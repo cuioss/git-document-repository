@@ -1,0 +1,436 @@
+= Quality Report
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This report reviews all code, tests and documents of the repository at commit 7169aa74.
+The libraries are in good condition, and their core guarantees hold.
+They are not yet reliable at the edges: input that is damaged, answers that are lost, and checks that had nothing to check.
+
+The review has 395 findings: none critical, 13 high, 95 medium, 247 low and 40 without a defect.
+Every finding of severity high is reproduced by a test. The security review is part of these numbers and has its own overview: xref:security.adoc[Security Review].
+
+The three most important results:
+
+. *The four-eyes rule can be bypassed*, and the checks for CI do not report it (xref:security-integrity.adoc#SEC-B-1[SEC-B-1], xref:git-forms-workflow.adoc#FORMS-A-9[FORMS-A-9]).
+. *Several checks report success although they checked nothing or not everything* (<<_a_check_that_checked_nothing_reports_success>>).
+. *One damaged or hostile object stops a whole repository*, also after a restart (<<_one_damaged_object_stops_everybody>>).
+
+No code, test or existing document was changed. Nearly every finding names its place and a recommendation, and most quote their evidence.
+
+== The Questions of the Review
+
+=== Is the Code Correct, Also in Edge Cases?
+
+Mostly yes. In `git-store` the review found no way to lose a commit that the remote accepted, to push over a branch that moved, or to merge content by guessing.
+Drafts exist in the clone only, and one fault of the host can destroy them (xref:security-integrity.adoc#SEC-B-6[SEC-B-6]).
+The full build passes: 5,308 runs of 5,115 different tests.
+
+The errors lie in edge cases that nobody planned for:
+
+* a push whose answer is lost (<<_a_lost_answer_of_a_push>>);
+* a single damaged commit, file or draft (<<_one_damaged_object_stops_everybody>>);
+* checkouts of a kind the package `worktrees` does not know, such as sparse ones (xref:git-core-worktrees.adoc#CORE-C-1[CORE-C-1], xref:git-core-worktrees.adoc#CORE-C-2[CORE-C-2]).
+
+=== Are There Hidden Traps and a False Feeling of Security?
+
+Yes. This is the most important result of the review.
+Several checks answer "all is well" although they did not look at everything.
+<<_a_check_that_checked_nothing_reports_success>> lists them.
+A misspelled configuration key switches a protection off, and nobody is told (<<_unknown_configuration_keys_are_ignored>>).
+
+=== Is the Claimed Security Posture Implemented? Does It Always Fail Closed?
+
+Not fully. The design is sound, and most controls hold: the remote policy, the signing, the held branches, the bounds of the parsers and the separation of drafts.
+The claimed posture has three gaps.
+
+* *Most signatures are checked in CI only.* At run time only commits of a key restricted by `paths` are checked. The store reads unsigned commits like signed ones, and the concept can be read otherwise (xref:security-integrity.adoc#SEC-B-5[SEC-B-5]).
+* *The four-eyes rule trusts tags and trailers nobody verified* (xref:security-integrity.adoc#SEC-B-1[SEC-B-1], xref:security-integrity.adoc#SEC-B-3[SEC-B-3], xref:security-integrity.adoc#SEC-B-4[SEC-B-4]).
+* *It does not always fail closed.* The category _fail-closed_ holds 55 findings. Their causes are below (<<_causes_behind_several_findings>>).
+
+xref:security.adoc[Security Review] answers this in detail and shows how findings combine.
+
+=== Are the Tests Real?
+
+Yes. They compare content, outcomes, details and references. Of 49 test methods drawn at random, 48 fail when the behaviour they name breaks.
+None is skipped, and none sleeps for a fixed time.
+The gap is what the authors did not expect. About 120 lines that refuse something are never executed, some of them in security code (xref:tests.adoc#TEST-2[TEST-2]).
+
+=== Are Generators Used Correctly? Are There Positive and Negative Tests?
+
+Mostly yes. The exception is `git-forms`: 30 of its 71 test classes take the content of their documents from fixed ASCII words (xref:tests.adoc#TEST-1[TEST-1]).
+Three defects of this review lie exactly there.
+Almost every rule has a positive and a negative test. Each part lists the test classes with a gap in its section _Tests_.
+
+=== Is the Documentation Well Structured, and Does It Represent the Code?
+
+Yes, with small errors. Requirements, design and guides have one place each, and all public elements have Javadoc.
+xref:documentation.adoc[Documentation and Build] answers this in detail. Two points weigh more than the others:
+
+* No document lists the duties of the application and the operator. The review compiled the list (xref:documentation.adoc#duties[Duties]).
+* Some documents promise more than the code does. Each part names the sentence and the correction.
+
+== The Findings That Matter Most
+
+These findings are of severity high. Each was reproduced by a test that asserts the correct behaviour and fails.
+
+[cols="5,3,2"]
+|===
+|What happens |What it takes |Finding
+
+|A pushed version tag switches the four-eyes rule off, and every check of CI stays clean.
+|A right to push tags
+|xref:security-integrity.adoc#SEC-B-1[SEC-B-1]
+
+|A completed finalize is performed again after a save, past the four-eyes rule.
+|A workflow that allows a save in a finalized state, and a rule without `editors`
+|xref:git-forms-workflow.adoc#FORMS-A-9[FORMS-A-9]
+
+|The version of a numbered entry hides an unsigned change, and `main` verifies clean.
+|A right to push to a collection branch; a reviewer approves the entry
+|xref:security-integrity.adoc#SEC-B-3[SEC-B-3]
+
+|A small push whose tree contains itself many times stops the application, also after a restart.
+|A right to push to any branch
+|xref:security-input.adoc#SEC-D-1[SEC-D-1]
+
+|One signed commit with an unreadable time stops every open, fetch and save.
+|A right to push; a key restricted by `paths` is in use
+|xref:git-store-signatures.adoc#STORE-D-1[STORE-D-1]
+
+|One YAML escape makes the reader throw. Such a file stops the search, the periodic fetch and the person directory.
+|A right to push
+|xref:git-forms-schema.adoc#FORMS-B-1[FORMS-B-1]
+
+|A long text under an ordinary `pattern` holds up every save and fetch.
+|A user of the application
+|xref:git-forms-schema.adoc#FORMS-B-2[FORMS-B-2]
+
+|One long value without white space holds up every save and fetch for many seconds.
+|A user of the application
+|xref:git-forms-schema.adoc#NEW-FORMS-B-1[NEW-FORMS-B-1]
+
+|A key with a number nobody allocated creates an entry and later blocks the collection.
+|An application that passes a key on unchecked
+|xref:git-forms-workflow.adoc#FORMS-A-1[FORMS-A-1]
+
+|An unreadable entry of a bound person counts as no entry, so the person gets a second pseudonym.
+|One damaged entry file
+|xref:git-directory-persons.adoc#DIR-A-1[DIR-A-1]
+
+|In a sparse checkout `commit` deletes every file outside the cone.
+|A direct user of the package `worktrees`
+|xref:git-core-worktrees.adoc#CORE-C-1[CORE-C-1]
+
+|In a `reftable` repository a commit in a linked tree moves the branch of the main tree.
+|A direct user of the package `worktrees`
+|xref:git-core-worktrees.adoc#CORE-C-2[CORE-C-2]
+
+|An operation on a removed working tree runs on the main one and answers `OK`.
+|A direct user of the package `worktrees`
+|xref:git-core-worktrees.adoc#CORE-C-3[CORE-C-3]
+|===
+
+== Causes Behind Several Findings
+
+Many findings above low share one of these causes. To repair the cause once is cheaper than to repair each finding.
+
+=== A Check That Checked Nothing Reports Success
+
+A check should say how much it checked, and it should not succeed when that is less than the caller expects.
+
+[cols="2,5"]
+|===
+|Check |Where it succeeds without a complete look
+
+|`VerifyAnchors`
+|Removed versions and checkpoints (xref:git-store-anchoring.adoc#STORE-E-1[STORE-E-1]), nothing to verify (xref:git-store-anchoring.adoc#STORE-E-4[STORE-E-4]), references that cannot be listed (xref:security-integrity.adoc#SEC-B-7[SEC-B-7])
+
+|`VerifyOutput`
+|No document found (xref:git-forms-output.adoc#FORMS-C-2[FORMS-C-2]), a report without its `document.yaml` (xref:git-forms-output.adoc#FORMS-C-3[FORMS-C-3])
+
+|`VerifyFourEyes`
+|A shallow clone or one without tags (xref:security-integrity.adoc#SEC-B-8[SEC-B-8]), references that cannot be listed (xref:security-integrity.adoc#SEC-B-7[SEC-B-7]), a rule declared on a `save` (xref:git-forms-workflow.adoc#FORMS-A-4[FORMS-A-4])
+
+|`VerifySignatures`
+|The source commit of a numbered entry (xref:security-integrity.adoc#SEC-B-3[SEC-B-3]), every branch the job does not name (xref:git-store-signatures.adoc#STORE-D-13[STORE-D-13])
+
+|The due check of the anchoring
+|A checkpoint that could not be made (xref:git-store-anchoring.adoc#STORE-E-9[STORE-E-9])
+
+|The finalize gate of the stages
+|A stage with a mistyped condition (xref:git-forms-output.adoc#FORMS-C-5[FORMS-C-5])
+
+|`Inbox.carryOpen`
+|Messages left behind (xref:git-messaging.adoc#MSG-2[MSG-2])
+|===
+
+=== An Unreadable Source Counts as Empty
+
+The libraries mostly distinguish "there is none" from "I cannot tell". In these places they do not, and the caller acts on a wrong "none":
+
+* an unreadable person entry (xref:git-directory-persons.adoc#DIR-A-1[DIR-A-1]) and an unreadable list of erasures (xref:git-directory-persons.adoc#DIR-A-2[DIR-A-2]);
+* a missing catalog file (xref:git-directory-catalogs.adoc#DIR-B-4[DIR-B-4]);
+* a directory of references that cannot be listed (xref:git-store-index.adoc#STORE-C-2[STORE-C-2], xref:security-integrity.adoc#SEC-B-7[SEC-B-7]); the draft expiry then deletes the drafts it does not see (xref:security-integrity.adoc#SEC-B-6[SEC-B-6]);
+* commits a listener could not read (xref:git-store-index.adoc#STORE-C-4[STORE-C-4]);
+* a linked working tree that cannot be read (xref:git-core-worktrees.adoc#CORE-C-6[CORE-C-6]) or was removed (xref:git-core-worktrees.adoc#CORE-C-3[CORE-C-3]).
+
+=== One Damaged Object Stops Everybody
+
+The libraries fail closed here, but too widely. One object of one person ends an operation for all:
+
+* a tree that contains itself many times (xref:security-input.adoc#SEC-D-1[SEC-D-1]);
+* a commit with an unreadable time (xref:git-store-signatures.adoc#STORE-D-1[STORE-D-1]) or one JGit cannot parse (xref:git-store-signatures.adoc#NEW-STORE-D-1[NEW-STORE-D-1]);
+* a YAML file with one escape (xref:git-forms-schema.adoc#FORMS-B-1[FORMS-B-1]);
+* a lock file left by a killed process (xref:security-boundary.adoc#SEC-A-7[SEC-A-7]);
+* a damaged draft (xref:git-store-drafts.adoc#STORE-B-6[STORE-B-6]), a damaged commit (xref:git-store-drafts.adoc#STORE-B-5[STORE-B-5]) or a slow upload (xref:git-store-drafts.adoc#STORE-B-4[STORE-B-4]) during the draft expiry.
+
+=== A Lost Answer of a Push
+
+When the remote took a push but the connection broke, the library reports a failure. The repeat then does the work twice or refuses it:
+
+* a second, identical version (xref:git-store-save.adoc#STORE-A-1[STORE-A-1]);
+* a second numbered entry (xref:git-store-save.adoc#NEW-STORE-A-1[NEW-STORE-A-1]);
+* a conflict of users with their own commit (xref:git-store-save.adoc#STORE-A-5[STORE-A-5]).
+
+=== Unknown Configuration Keys Are Ignored
+
+`git-forms` refuses an unknown key in its files. The shared configuration mostly ignores it, also when the key switches a protection on.
+See xref:git-store-drafts.adoc#STORE-B-3[STORE-B-3], xref:git-directory-catalogs.adoc#DIR-B-10[DIR-B-10], xref:git-messaging.adoc#MSG-9[MSG-9], xref:git-timestamp.adoc#TS-17[TS-17] and xref:documentation.adoc#DOCS-4[DOCS-4].
+
+=== Reading and Checking a User's Data Has No Useful Bound in Time
+
+A user supplies the data, and the save reads and validates it under the locks of the repository. So all other users wait.
+See xref:git-forms-schema.adoc#FORMS-B-2[FORMS-B-2], xref:git-forms-schema.adoc#NEW-FORMS-B-1[NEW-FORMS-B-1], xref:git-forms-schema.adoc#FORMS-B-3[FORMS-B-3], xref:git-forms-schema.adoc#FORMS-B-18[FORMS-B-18] and xref:security-input.adoc#SEC-D-3[SEC-D-3].
+
+=== User Text Reaches a Format Without Escaping
+
+* A field can add headings and directives to a generated report (xref:git-forms-output.adoc#FORMS-C-4[FORMS-C-4], xref:documentation.adoc#DOCS-1[DOCS-1]).
+* A save message can hide or imitate the trailers of a commit for stock Git (xref:git-store-signatures.adoc#STORE-D-2[STORE-D-2], xref:git-store-save.adoc#STORE-A-2[STORE-A-2]).
+
+== Decisions for the Owner
+
+These points cannot be decided by a review. The first five concern the guarantees the libraries give.
+
+[cols="5,3"]
+|===
+|Question |Findings
+
+|Does a tag count as a version only when it points at the version commit on `main`? The review recommends yes.
+|xref:security-integrity.adoc#SEC-B-1[SEC-B-1], xref:security-integrity.adoc#SEC-B-9[SEC-B-9], xref:security-integrity.adoc#SEC-B-10[SEC-B-10]
+
+|Is a finalize refused when the merge changes paths outside the document? This narrows GDR-STORE-6.
+|xref:security-integrity.adoc#SEC-B-2[SEC-B-2]
+
+|Is there a setting that refuses a finalize over an unverified commit?
+|xref:security-integrity.adoc#SEC-B-5[SEC-B-5], xref:security-integrity.adoc#SEC-B-3[SEC-B-3], xref:security-integrity.adoc#SEC-B-4[SEC-B-4]
+
+|What does `distinct-from` mean on a transition out of a finalized state, and does a list exclude one person or all?
+|xref:git-forms-workflow.adoc#FORMS-A-2[FORMS-A-2], xref:git-forms-workflow.adoc#FORMS-A-5[FORMS-A-5]
+
+|Does an unknown key of the shared configuration refuse the start, in all modules?
+|xref:git-store-drafts.adoc#STORE-B-3[STORE-B-3], xref:git-directory-catalogs.adoc#DIR-B-10[DIR-B-10], xref:git-messaging.adoc#MSG-9[MSG-9], xref:git-timestamp.adoc#TS-17[TS-17], xref:documentation.adoc#DOCS-4[DOCS-4]
+
+|How many entries and levels may a tree have?
+|xref:security-input.adoc#SEC-D-1[SEC-D-1]
+
+|How long may a whole transfer and the wait for it take?
+|xref:security-boundary.adoc#SEC-A-1[SEC-A-1]
+
+|Does a repeated finalize of the same source commit return the existing version?
+|xref:git-store-save.adoc#STORE-A-1[STORE-A-1], xref:git-store-save.adoc#STORE-A-9[STORE-A-9]
+
+|Does the draft expiry keep unreachable objects for some days, instead of deleting them at once?
+|xref:security-integrity.adoc#SEC-B-6[SEC-B-6]
+
+|May the store remove a leftover lock file when it opens the clone?
+|xref:security-boundary.adoc#SEC-A-7[SEC-A-7]
+
+|Is a clone directory of another account refused, or is the duty only documented?
+|xref:security-boundary.adoc#SEC-A-2[SEC-A-2]
+
+|Is `http.sslVerify=false` ignored, or documented?
+|xref:git-core-transport.adoc#CORE-A-7[CORE-A-7], xref:security-boundary.adoc#SEC-A-4[SEC-A-4]
+
+|Does `VerifyFourEyes` take the allowed signers?
+|xref:security-integrity.adoc#SEC-B-4[SEC-B-4]
+
+|Is a proof dated before its commit, or long after it, a finding of `VerifyAnchors`?
+|xref:git-timestamp.adoc#TS-1[TS-1]
+
+|May the attestation in a commit hold the subject of a user?
+|xref:documentation.adoc#DOCS-3[DOCS-3]
+
+|May a bound person or an administrator change the memberships in a confirmation?
+|xref:git-directory-persons.adoc#DIR-A-8[DIR-A-8]
+
+|Does a message to an entry nobody has bound get an outcome of its own?
+|xref:security-identity.adoc#SEC-C-4[SEC-C-4]
+
+|Do `false` and an empty list meet a deadline?
+|xref:git-forms-output.adoc#FORMS-C-9[FORMS-C-9]
+
+|Do the refusals of a JGit server over HTTPS count as a lost race?
+|xref:git-core-transport.adoc#CORE-A-8[CORE-A-8]
+
+|Does the placeholder `+{{name}}+` of a template refuse a line feed?
+|xref:git-forms-output.adoc#FORMS-C-4[FORMS-C-4]
+
+|Are direction overrides refused in names and message subjects, as they are in trailers?
+|xref:git-messaging.adoc#MSG-18[MSG-18]
+
+|Are updates of dependencies merged without a person? Does the snapshot deploy get a protected environment and a signing key of its own?
+|xref:security-input.adoc#SEC-D-6[SEC-D-6]
+
+|Are secret scanning and push protection switched on? Is an SBOM wanted, which needs a new plugin?
+|xref:security-input.adoc#SEC-D-7[SEC-D-7]
+
+|Must review threads be resolved before a merge?
+|xref:documentation.adoc#BUILD-6[BUILD-6]
+|===
+
+== The Parts
+
+[cols="4,5,1,1,1,1"]
+|===
+|Part |Covers |High |Medium |Low |Info
+
+|xref:tests.adoc[Tests and Generators]
+|Tests and generators, all modules
+|0 |1 |4 |0
+
+|xref:documentation.adoc[Documentation, Javadoc and Build]
+|Documents, Javadoc, build and release; the duties of application and operator
+|0 |3 |29 |7
+
+|xref:git-core-transport.adoc[git-core: Transport, Remote Policy and Identity]
+|`git-core`: transport, credentials, remote policy, cache
+|0 |10 |15 |2
+
+|xref:git-core-objects.adoc[git-core: Reading, Writing, Merging and References]
+|`git-core`: reading, writing, merging, notes; `git-testing`
+|0 |3 |12 |2
+
+|xref:git-core-worktrees.adoc[git-core: Linked Working Trees, and git-testing]
+|`git-core`: working trees
+|3 |8 |18 |3
+
+|xref:git-store-save.adoc[git-store: Save, Conflicts and Finalize]
+|`git-store`: save, finalize, conflicts
+|0 |7 |10 |1
+
+|xref:git-store-drafts.adoc[git-store: Drafts, Binaries and Configuration]
+|`git-store`: drafts, binaries, expiry, configuration
+|0 |7 |12 |3
+
+|xref:git-store-index.adoc[git-store: Index, Listeners and Schedules]
+|`git-store`: index, listeners, fetch
+|0 |4 |15 |2
+
+|xref:git-store-signatures.adoc[git-store: Signatures, Trailers and the Branch Hold]
+|`git-store`: signatures, allowed signers, held branches
+|1 |3 |15 |3
+
+|xref:git-store-anchoring.adoc[git-store: Anchoring and its Verification]
+|`git-store`: checkpoints, proofs, their verification
+|0 |9 |11 |2
+
+|xref:git-forms-schema.adoc[git-forms: Kinds, Schema and YAML]
+|`git-forms`: schema, validation, YAML
+|3 |4 |13 |0
+
+|xref:git-forms-workflow.adoc[git-forms: Workflow, Transitions and Running Numbers]
+|`git-forms`: workflow, transitions, four eyes
+|2 |6 |6 |1
+
+|xref:git-forms-output.adoc[git-forms: Generated Output, Search, Deadlines and Tools]
+|`git-forms`: templates, output, search, deadlines
+|0 |5 |16 |0
+
+|xref:git-timestamp.adoc[git-timestamp: RFC 3161 Anchor Provider]
+|`git-timestamp`
+|0 |2 |12 |5
+
+|xref:git-directory-persons.adoc[git-directory: Persons]
+|`git-directory`: persons
+|1 |4 |14 |1
+
+|xref:git-directory-catalogs.adoc[git-directory: Catalogs, Tags and Profile Images]
+|`git-directory`: catalogs, tags, images
+|0 |3 |11 |2
+
+|xref:git-messaging.adoc[git-messaging and git-messaging-inbox]
+|`git-messaging` and `git-messaging-inbox`
+|0 |3 |14 |2
+
+|xref:security.adoc[Security Review]
+|Security review: overview, threat model, chains
+|- |- |- |-
+
+|xref:security-boundary.adoc[Security Review: Transport, Processes and File System]
+|Security: transport, processes, file system
+|0 |3 |8 |1
+
+|xref:security-integrity.adoc[Security Review: Integrity and Evidence]
+|Security: integrity and evidence
+|2 |6 |5 |1
+
+|xref:security-identity.adoc[Security Review: Authorisation, Identity and Privacy]
+|Security: identity, authorisation, personal data
+|0 |3 |5 |1
+
+|xref:security-input.adoc[Security Review: Input, Denial of Service and Supply Chain]
+|Security: input, denial of service, supply chain
+|1 |1 |2 |1
+
+|*All*
+|
+|*13* |*95* |*247* |*40*
+|===
+
+Findings are numbered per part. An id that starts with `NEW` was found during the verification. A number without a section is one of the small corrections at the end of its part, or a finding the verification removed.
+
+== Method
+
+The review ran in three steps.
+
+. *Review.* The code was divided into 15 areas; documents, build and tests were three more. Each area was read completely by one reviewer with a written brief.
+. *Verification.* A second reviewer without knowledge of the first one tried to refute every finding. Where a test could decide, one was written that asserts the correct behaviour. These tests are not part of the repository.
+. *Security review.* Four reviewers worked with a threat model, and others verified their findings in the same way.
+
+The verification refuted three findings, merged three duplicates and dropped two observations of accepted limits. It also added findings, corrected many and changed several severities.
+More than 200 findings were reproduced by a test or a command. The others rest on a trace through the code or on reading.
+
+Some defects are reported from two sides, once in the code and once in the documents. They count twice:
+xref:git-forms-output.adoc#FORMS-C-4[FORMS-C-4] with xref:documentation.adoc#DOCS-1[DOCS-1], xref:git-store-drafts.adoc#STORE-B-3[STORE-B-3] with xref:documentation.adoc#DOCS-4[DOCS-4], and xref:git-store-save.adoc#STORE-A-2[STORE-A-2] with xref:git-store-signatures.adoc#STORE-D-2[STORE-D-2].
+
+[cols="1,5"]
+|===
+|Severity |Meaning
+
+|critical
+|Data loss, or a security guarantee broken in the recommended setup by an ordinary user or an outsider.
+
+|high
+|A documented guarantee does not hold in a realistic situation, or a wrong result is returned as a success.
+
+|medium
+|Wrong behaviour in an edge case, a protection that fails open under narrow conditions, a statement that leads to a wrong or insecure use, or a security guard without a test.
+
+|low
+|An inconsistency, a duplication, a wrong statement without a wrong use, or a weak test of a harmless branch.
+
+|info
+|An observation worth recording, no defect.
+|===
+
+_Verified_ in a finding says how: _reproduced_ by a test or a command, _by trace_ through the code to the effect, or _by reading_ of the text or code.
+
+== Limits
+
+* The review ran on Linux with a local remote. No Git server product, no Windows or macOS host and no public timestamp authority was used.
+* JGit, the YAML and the JSON Schema library were read where a finding depended on them, not as a whole.
+* The severities are the judgement of the reviewers. Where a severity is a close call, the finding says so.
+* Work in progress on two other branches (PLAN-30 and PLAN-31 of the epic `libraries-iteration-2`) is not reported again. Findings that touch it are marked.
+* Absolute times were measured on a busy machine. Only their growth is meaningful.

@@ -1,0 +1,508 @@
+= Quality Review: git-directory: Catalogs, Tags and Profile Images
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers the catalogs, the tags, the catalog check and the profile images of `git-directory`, with 11 test
+classes and the documents. The code is careful: failed reads fail closed, forged files are results, and refusals name no
+value. Two points matter most. The image module keeps metadata in chunks it does not know (<<DIR-B-1>>). A missing
+catalog file reads as an empty catalog, and stored tags are lost (<<DIR-B-4>>).
+
+Reviewed at commit 7169aa74. Method, severities and the other parts: xref:README.adoc[Quality Report].
+
+In the paths below, `ProfileImage`, `CatalogSnapshot` and the other classes without a path lie in
+`git-directory/src/main/java/de/cuioss/git/document/directory/`.
+
+== Overview
+
+[cols="6,1,2,2", options="header"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<DIR-B-1>>: Metadata in PNG and WebP chunks the module does not know is stored with the profile image
+|medium |security-claim |reproduced
+|<<DIR-B-4>>: A configured catalog whose file is missing reads as empty, and stored tags are lost
+|medium |fail-closed |reproduced
+|<<DIR-B-12>>: The removal of bytes after `IEND` has no test, and no test uses a real image
+|medium |test |by reading
+|<<DIR-B-2>>: `EXIF` and `XMP` inside a WebP animation frame are kept
+|low |security-claim |reproduced
+|<<DIR-B-3>>: No document says how to serve a stored image, which can carry arbitrary bytes
+|low |adoc |reproduced
+|<<DIR-B-5>>: A left-out entry that `order` lists makes its whole catalog unreadable
+|low |consistency |reproduced
+|<<DIR-B-10>>: A misspelt key directly below `directory` is ignored without a word
+|low |fail-closed |reproduced
+|<<DIR-B-9>>: The documents disagree on when the person directory reads the catalogs
+|low |adoc |by reading
+|<<DIR-B-11>>: Two rules are copied from other modules instead of shared
+|low |duplication |by reading
+|<<DIR-B-15>>: Smaller gaps and weak assertions in the catalog tests
+|low |test |by reading
+|<<small-corrections,DIR-B-6, DIR-B-7, DIR-B-8, DIR-B-14>>: Small corrections of documents and Javadoc
+|low |adoc, javadoc |by reading
+|<<DIR-B-13>>: The structure checks differ between the image formats
+|info |consistency |by reading
+|<<DIR-B-16>>: Observations on the catalog check and the ids
+|info |consistency |by reading
+|===
+
+== Findings
+
+[#DIR-B-1]
+=== DIR-B-1: Metadata in PNG and WebP chunks the module does not know is stored with the profile image
+
+*Severity:* medium. *Category:* security-claim. *Verified:* reproduced.
+
+*Where:* `ProfileImage.java:96`, `:99`, `:399-401`, `:775-777`; for JPEG `:613-619`.
+
+*Claimed:* "Before storing, the module must remove the image's metadata (location, camera) in its own code"
+(`doc/requirements/git-directory.adoc:313`). "The image is stored without its location and camera metadata"
+(`doc/concepts/data-protection.adoc:173`). `git-directory/doc/usage.adoc:692` says the same.
+
+*What happens:* The module drops four PNG chunks and two WebP chunks by name and copies every other chunk. Metadata also
+occurs in other chunks:
+
+* C2PA data ("content credentials"), in the PNG chunk `caBX` and the WebP chunk `C2PA`
+  (link:https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html[C2PA specification 2.2]);
+* Exif and XMP in the PNG chunks `zxIf` and `tXMP`
+  (link:https://exiftool.org/TagNames/PNG.html[ExifTool, PNG tags]) and in the WebP chunk `XMP\0`
+  (link:https://exiftool.org/TagNames/RIFF.html[ExifTool, RIFF tags]).
+
+C2PA is the realistic case. The PNG working group notes "Perhaps millions of 'caBX' chunks are thus out in the wild". It
+also notes that C2PA "might contain a thumbnail and might contain an original, uncropped image"
+(link:https://lists.w3.org/Archives/Public/public-png/2025Sep/att-0020/PNG_WG_Meeting_Minutes_-_Sep_29th__2025.pdf[minutes of 2025-09-29]).
+The image is committed, signed, and stays in the history after an erasure.
+
+A JPEG is treated better: `APPn` follows an allowlist, so C2PA data in `APP11` goes. Only a segment with a reserved
+marker, such as `FFF0`, is kept. No software that writes metadata there is known.
+
+`data-protection.adoc:181` says "Every other segment and chunk is kept". It stands below the opposite headline and does
+not say that a kept chunk can hold a position.
+
+*Evidence:*
+
+[source,java]
+----
+private static final Set<String> PNG_METADATA = Set.of("tEXt", "zTXt", "iTXt", "eXIf");
+private static final Set<String> WEBP_METADATA = Set.of("EXIF", "XMP ");
+----
+
+A PNG written by `javax.imageio` and a WebP written by libwebp got one extra chunk with a location text. After the
+check, the text is still there:
+
+----
+location and camera text left in caBX ==> expected: <false> but was: <true>
+location and camera text left in C2PA ==> expected: <false> but was: <true>
+----
+
+The same holds for `zxIf`, `tXMP`, `meTa`, `XMP\0` and the JPEG segment `FFF0`. The stripped PNG and WebP files decode
+to the original pixels. The six named chunks and the Exif, XMP, `APP11`, IPTC and `COM` segments of a JPEG are removed.
+
+*Recommendation:* Keep chunks by an allowlist, as for the `APPn` segments: image, palette, transparency, colour and
+animation. For a JPEG, keep only the defined table, frame and scan segments. Name the kept parts in the requirement.
+
+[#DIR-B-4]
+=== DIR-B-4: A configured catalog whose file is missing reads as empty, and stored tags are lost
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `CatalogSnapshot.java:919-922`; the effects in `TagReferences.java:106-109`, `PersonTags.java:114-133` and
+`CatalogSnapshot.java:899-911`.
+
+*Claimed:* "While a tag catalog cannot be read, the catalogs whose entries carry its tags must stay readable and usable"
+(`doc/requirements/git-directory.adoc:274-275`). `git-directory/doc/design.adoc:1250` says "A catalog without a file is
+an empty list", without the effect on tags.
+
+*What happens:* An operator changes the `file` of a tag catalog to a path that does not exist. The start succeeds. Every
+tag of that catalog now counts as unknown:
+
+* A person is returned without the stored tags of that catalog.
+* An application that writes back the tags it read removes them from the file on `main`. They remain in the Git history.
+* A catalog with an entry that carries such a tag becomes unreadable.
+* The only warning names the innocent catalog. `GIT_DIRECTORY-1` counts the missing one as loaded.
+
+A broken file is handled more strictly than a missing one: the tags are returned unchecked, and a search that names one
+is `UNAVAILABLE`. A missing schema file is refused as well (`CatalogSnapshot.java:1199-1200`).
+
+*Evidence:* The test leaves the file of the tag catalog `company` out of the commit:
+
+----
+the stored tags are returned
+  ==> expected: <[company:gip, skill:java]> but was: <[skill:java]>
+the catalog carrying the tag stays readable: MALFORMED catalog: unreadable
+  ==> expected: <true> but was: <false>
+----
+
+`saveTags` with the tags just read answers `OK`, and `company:gip` is gone from the entry file. The same test with a
+broken file passes.
+
+*Recommendation:* Treat a missing file or directory of a configured catalog as unreadable, with `GIT_DIRECTORY-101` and
+a rule such as `missing file`. Keep "empty" for the built-in catalogs. An operator who wants an empty catalog writes
+`entries: []`.
+
+[#DIR-B-12]
+=== DIR-B-12: The removal of bytes after `IEND` has no test, and no test uses a real image
+
+*Severity:* medium. *Category:* test. *Verified:* by reading.
+
+*Where:* `ProfileImageTest`, `ProfileImages` and `ProfileImageWritesTest` in the test sources of `git-directory`.
+
+*Claimed:* "bytes after `IEND` are dropped" (`git-directory/doc/design.adoc:1578-1579`).
+
+*What happens:* The code is right today: an `eXIf` chunk appended after `IEND` is dropped. No test of the module checks
+it. If `pngEnd` also wrote the rest of the file, the build would stay green and appended metadata would be stored. The
+JPEG twin has a test, `shouldRemoveImageAppendedAfterEoi`.
+
+Every test image is built by `ProfileImages` from generated bytes. An error in the shared understanding of a format
+shows in neither the builder nor the reader. These parts never occur in a test:
+
+* PNG: `PLTE`, `tRNS`, `iCCP`, an unknown chunk, animation chunks;
+* WebP: `ICCP`, `ALPH`, an unknown chunk;
+* any stripped image read by a decoder.
+
+*Recommendation:* Add a PNG with bytes after `IEND` and one case per chunk above. Compare the pixels of a PNG and a JPEG
+of `javax.imageio` before and after stripping. It is part of the JDK, so no dependency is needed.
+
+[#DIR-B-2]
+=== DIR-B-2: `EXIF` and `XMP` inside a WebP animation frame are kept
+
+*Severity:* low. *Category:* security-claim. *Verified:* reproduced.
+
+*Where:* `ProfileImage.java:896-921`, `:775-777`.
+
+*Claimed:* "WebP: the chunks `EXIF` and ``XMP ``" are removed (`git-directory/doc/design.adoc:1580`).
+
+*What happens:* `frame` checks the bitstreams of an `ANMF` chunk and passes over every other sub-chunk. The whole frame
+is then copied. link:https://www.rfc-editor.org/rfc/rfc9649[RFC 9649], 2.7.1.1, allows unknown chunks at the end of the
+frame data. No software that puts metadata there is known, so this needs a crafted file.
+
+*Evidence:* `EXIF left in the frame ==> expected: <false> but was: <true>`, and the same for `XMP`. The stripped
+animation was not checked with an independent decoder.
+
+*Recommendation:* Rebuild a frame from `ALPH` and its bitstream, or refuse a frame with any other sub-chunk.
+
+[#DIR-B-3]
+=== DIR-B-3: No document says how to serve a stored image, which can carry arbitrary bytes
+
+*Severity:* low. *Category:* adoc. *Verified:* reproduced for the kept bytes, by reading for the missing advice.
+
+*Where:* `git-directory/doc/usage.adoc:688-725`, `doc/concepts/directory-and-catalogs.adoc:539`.
+
+*What happens:* The concept excludes SVG because it "can carry script". That reads as if the accepted formats were free
+of it. A valid PNG with `+<script>alert(1)</script>+` in a private chunk is stored unchanged. An application may serve
+the image without a media type, or with that of the upload request. A browser may then read it as HTML. No document
+mentions the media type or `nosniff`. Execution in a browser was not tried.
+
+*Recommendation:* Add two sentences to the usage guide. Take the media type from `PersonEntry.Image.format()`, never
+from the upload. Send `X-Content-Type-Options: nosniff`.
+
+[#DIR-B-5]
+=== DIR-B-5: A left-out entry that `order` lists makes its whole catalog unreadable
+
+*Severity:* low. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `CatalogSnapshot.java:946`, `:1055`, `:1128-1130`.
+
+*Claimed:* An entry whose `id` or `name` is no string "is left out alone [...]; the rest of the catalog stays served"
+(`git-directory/doc/design.adoc:205-207`; also `git-directory/doc/extending.adoc:83-84`).
+
+*What happens:* The order is checked against the entries that remain. An order that lists the left-out entry therefore
+"names no entry", and the file is refused. `doc/requirements/git-directory.adoc:159-160` asks for that refusal, so the
+code follows the requirement and the design text is incomplete. `Catalogs.saveStep()` refuses such a save. Only a commit
+outside the check can cause it.
+
+*Evidence:* With `order: [java, audit]` and `name: 42` for `audit`:
+`expected: <[java]> but was: <[UNAVAILABLE catalog: unreadable]>`. Without the order, `java` is served.
+
+*Recommendation:* State the exception in the design and in `extending.adoc`, or skip left-out ids in `checkOrder`.
+
+[#DIR-B-10]
+=== DIR-B-10: A misspelt key directly below `directory` is ignored without a word
+
+*Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `DirectoryConfiguration.java:188-214`, against `:283-287` and `:318-322`.
+
+*What happens:* A catalog item and its mapping `tag` refuse an unknown key. The sections `directory` and
+`directory.persons` ignore one. With `confirmation-intervall: P1Y` the start succeeds and the periodic confirmation is
+off. With `catalog:` instead of `catalogs:` every application catalog is missing. `git-store` and `git-messaging-inbox`
+document that they ignore unknown keys; this module does not.
+
+*Evidence:* `accepted, the interval is null ==> expected: <MALFORMED> but was: <OK>`.
+
+*Recommendation:* Refuse unknown keys in both sections, with `persons.provider` as a known key. Otherwise document and
+test that they are ignored.
+
+[#DIR-B-9]
+=== DIR-B-9: The documents disagree on when the person directory reads the catalogs
+
+*Severity:* low. *Category:* adoc. *Verified:* by reading.
+
+*Where:* `git-directory/doc/design.adoc:97-98`, `git-directory/doc/usage.adoc:112-114` and `:769`.
+
+*Claimed:* "a write that sets no contacts never reads them" (design). "The person directory reads the catalogs only
+for a write that sets contacts or tags" (usage).
+
+*What happens:* Both are wrong, and they contradict each other. These calls use the catalogs:
+
+* a write that sets contacts or tags (`PersonTags.java:162`);
+* `entry` of a person with tags (`GitPersonDirectory.java:1058`);
+* a search with tags or with the teams below (`GitPersonDirectory.java:1113-1143`).
+
+The outcome table names `UNAVAILABLE` for "a write with contacts" only. An application that attaches the catalogs late
+shows unchecked tags, and its tag search is `UNAVAILABLE`.
+
+*Recommendation:* State the list once in the design and link to it from the usage guide.
+
+[#DIR-B-11]
+=== DIR-B-11: Two rules are copied from other modules instead of shared
+
+*Severity:* low. *Category:* duplication. *Verified:* by reading.
+
+*Where:* `DirectoryConfiguration.java:372-389`, `DirectoryYaml.java:278-322`.
+
+*Claimed:* "``isRepositoryPath`` is the one path rule" (`AGENTS.md:67-68`).
+
+*What happens:* `isRelativePath` writes the segment rule of `RepositoryReader.isRepositoryPath` out again, and so does
+`KindConfiguration` of `git-forms`. Both add the backslash and the control characters. The bound of a number's exponent
+is copied from `YamlReader` of `git-forms`; the Javadoc says so. The copies agree today. A change of one would not reach
+the others.
+
+*Recommendation:* Call `RepositoryReader.isRepositoryPath` in both configurations and add the extra characters, as
+`ListedPaths.java:121` does. Record the copy of the number bound in the design, or give it one owner.
+
+[#DIR-B-15]
+=== DIR-B-15: Smaller gaps and weak assertions in the catalog tests
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*What happens:* The code is right in each place, but these changes would fail no test:
+
+* The catalog check keeps the tip of its first attempt. The design says it reads the catalogs "on every attempt"
+  (`git-directory/doc/design.adoc:267`).
+* `Catalogs.retired` answers from a stale snapshot. The design cites `shouldAnswerWhetherAnEntryIsRetired` for this
+  (`design.adoc:993-995`), but that test covers the time before the attach only.
+* `DirectoryYaml` accepts a quoted text with a lone surrogate.
+* An application catalog may be named `communication-type`.
+
+Two assertions are weak. In `DirectoryConfigurationTest#shouldRefuseNamingKeyPathOnly`, several rows do not contain the
+value the test then looks for. Two tests of `CatalogsTest` prove a linear run time by a time limit, which can fail on a
+loaded machine.
+
+*Recommendation:* Add one test for each point. `DirectoryFixtures.changingMain` already moves `main` between two
+attempts.
+
+[#small-corrections]
+=== DIR-B-6, DIR-B-7, DIR-B-8, DIR-B-14: Small corrections
+
+*Severity:* low. *Category:* adoc, javadoc. *Verified:* by reading.
+
+[cols="3,4,4", options="header"]
+|===
+|Place |What is wrong |What it should say
+
+|[[DIR-B-6]]DIR-B-6: `git-directory/doc/design.adoc:21-27`
+|"The tags of a document [...] do not" exist. Lines 989 to 991 of the same file describe them.
+|They exist. Move GDR-DIR-11 to the implemented requirements.
+
+|[[DIR-B-7]]DIR-B-7: `git-directory/src/main/java/module-info.java:24-25`
+|The root of the list files "is a sequence". A root sequence is refused
+(`doc/requirements/git-directory.adoc:151`).
+|The root is a mapping. Only `erasures.yaml` has a root sequence.
+
+|DIR-B-7: `git-directory/README.adoc:108-109`
+|"whose root is a sequence" reads as if it held for the catalog files too.
+|Name `erasures.yaml` alone.
+
+|DIR-B-7: `git-directory/doc/extending.adoc:214`
+|The YAML reader "reads lists and ``erasures.yaml``".
+|It also reads `catalog.meta.yaml` and the entry files of a directory catalog.
+
+|DIR-B-7: `package-info.java:21-22`
+|`GitPersonDirectory` is "the read side" of the person directory.
+|It also writes: first login, contacts, image, initials, tags, erasure.
+
+|DIR-B-7: `CatalogEntry.java:35` and `:42-43`
+|The catalog `communication-type` and its field `pattern` are not named.
+|Add them.
+
+|DIR-B-7: `git-directory/doc/design.adoc:1612-1613`, `git-directory/doc/usage.adoc:776`
+|An image file above 262144 bytes is "not opened". The code opens it, compares the size and closes it
+(`GitPersonDirectory.java:1299-1308`).
+|"not served".
+
+|DIR-B-7: `git-directory/README.adoc:116`
+|The list of test dependencies lacks EasyMock.
+|Add it.
+
+|[[DIR-B-8]]DIR-B-8: `git-directory/doc/LogMessages.adoc:40-41`
+|`GIT_DIRECTORY-3` lists six operations; the code logs eleven.
+|Add `saveContacts`, `saveTags`, `saveInitials`, `saveImage` and `removeImage`.
+
+|[[DIR-B-14]]DIR-B-14: ADR-0013, line 99
+|"There is no fallback to today's root sequence" names a form the code refuses.
+|"A root sequence is refused."
+|===
+
+[#DIR-B-13]
+=== DIR-B-13: The structure checks differ between the image formats
+
+*Severity:* info. *Category:* consistency. *Verified:* by reading.
+
+*Where:* `ProfileImage.java:380-407`, `:763-765`, `:896-920`.
+
+The library decodes nothing, so none of these points harms it. A viewer may care:
+
+* The frames of an animated WebP are checked against the canvas; those of an animated PNG are not.
+* A JPEG segment `DNL` after the first scan is kept unread. It can redefine the number of lines
+  (link:https://www.digicamsoft.com/itu/itu-t81-49.html[ITU-T T.81], B.2.5). The limit of 4096 pixels, read from the
+  frame header, then does not bound the height of a crafted file.
+* Many large frames fit into 256 KiB. The limits bound one frame, not the work of a viewer.
+* Bytes after the end are dropped in a PNG and a JPEG; a WebP with such bytes is refused.
+* An empty `IDAT` counts as image data, and CRCs are not checked.
+* The colour profile of a PNG and a WebP is kept too; `git-directory/doc/usage.adoc:695-697` names it for a JPEG only.
+
+*Recommendation:* Say in the usage guide that animations are accepted and that the limits come from the headers.
+
+[#DIR-B-16]
+=== DIR-B-16: Observations on the catalog check and the ids
+
+*Severity:* info. *Category:* consistency. *Verified:* by reading.
+
+*Where:* `CatalogCheck.java:110-130`, `CatalogSnapshot.java:364-374`.
+
+* A save that repairs an unreadable catalog may drop its entries. The design says so (`design.adoc:276-278`).
+* Taking `retired: true` away again is not refused, and no requirement asks for it.
+* Ids that differ only in upper and lower case are two entries.
+* Two catalogs may name the same file.
+* `doc/requirements/git-directory.adoc:169` and `doc/concepts/directory-and-catalogs.adoc:207` leave out the
+  communication types, which carry display attributes too (`design.adoc:960`).
+
+*Recommendation:* Name the communication types in the two texts. The rest needs no change.
+
+== Claims that hold
+
+Test names without a class belong to `CatalogsTest`.
+
+[cols="4,3,4", options="header"]
+|===
+|Claim |Realised in |Tested by
+
+|A failed reread makes every read `UNAVAILABLE`, also after an unchecked exception
+|`Catalogs.java:323-341`, `:410-415`
+|`shouldBeStaleAfterFailedRefresh`, `shouldPropagateUncheckedExceptionOfRefresh`; `retired` while stale is untested
+
+|Before the attach every read is `UNAVAILABLE`
+|`Catalogs.java:410-415`
+|`shouldBeUnavailableBeforeAttach`
+
+|A failed attach leaves nothing published or subscribed
+|`Catalogs.java:255-311`
+|`shouldLeaveNoSnapshotAfterFailedAttach`, `shouldReleaseAttachWhoseSubscriptionThrows`
+
+|Only the writer's own clone is accepted
+|`Catalogs.java:220-222`
+|`shouldRefuseForeignClone`
+
+|A failed read never marks a newer snapshot stale
+|`Catalogs.java:323-341`, one monitor
+|`shouldNotLeaveNewerSnapshotStale`
+
+|While a tag catalog has a broken file, the catalogs with its tags stay usable, and a search naming one is
+`UNAVAILABLE`
+|`CatalogSnapshot.java:899-911`, `TagReferences.java:126-150`
+|`CatalogEntryTagsTest#shouldKeepCatalogsReadableWhileTheirTagCatalogIsUnreadable`
+
+|The catalog check refuses an unreadable catalog, a left-out entry and a deleted entry, and pushes nothing
+|`CatalogCheck.java:110-130`
+|`CatalogCheckTest`, one test per rule; a second attempt is untested
+
+|A catalog held back for a tag keeps its entries from deletion
+|`CatalogSnapshot.java:364-374`
+|`CatalogCheckTest#shouldRefuseDeletionFromACatalogHeldBackForItsTag`
+
+|A symbolic link serves no entry and cannot replace a catalog file
+|`MainTip.java:165-205`
+|`CatalogCheckTest#shouldRefuseCatalogFileAsSymbolicLink`, `#shouldSaveReplacementOfSymbolicLinkOnTip`
+
+|A refused query names the position, never the text or the tag
+|`TagReferences.java:126-150`, `SearchText`
+|`CatalogEntryTagsTest#shouldRefuseTagCriterionNamingThePositionOnly`,
+`CatalogSearchTest#shouldRefuseTextNamingThePositionOnly`
+
+|YAML is bounded: 1 MiB, strict UTF-8, depth 128, bounded numbers, no alias, anchor, tag or duplicate key
+|`DirectoryYaml.java`
+|`DirectoryYamlTest`
+
+|A file name that is no id is not logged
+|`CatalogSnapshot`, `NOT_AN_ID_FILE`
+|`shouldLogNoNameOfEntryFileThatIsNoId`
+
+|A configured path cannot leave the repository
+|`DirectoryConfiguration.java:379-389`; every read is a tree walk
+|`DirectoryConfigurationTest#shouldRefuseNamingKeyPathOnly`
+
+|An upload is bounded at 256 KiB before it is parsed and after the rebuild
+|`GitPersonDirectory.java:3013-3034`, `ProfileImage`
+|`ProfileImageTest#shouldBoundTheSize`, `#shouldBoundTheSizeAfterTheExifIsRebuilt`
+
+|A forged or truncated image is a result, never an exception
+|`ProfileImage`
+|`ProfileImageTest#shouldRefuseEveryTruncation`, `#shouldRefuseForgedHeader`
+
+|A JPEG loses every `APPn` and `COM` segment but the JFIF header, the colour data and the orientation, and every byte
+after `EOI`
+|`ProfileImage.java:525-537`, `:613-626`
+|`ProfileImageTest#shouldRemoveMetadata`, `#shouldKeepOnlyTheOrientation`, `#shouldRemoveImageAppendedAfterEoi`
+
+|A PNG loses every byte after `IEND`
+|`ProfileImage.java:402-404`
+|untested (<<DIR-B-12>>)
+
+|A stored image that was replaced or enlarged by hand is not served
+|`GitPersonDirectory.java:1299-1312`
+|`ProfileImageWritesTest#shouldAnswerTheReadAsResults`, `#shouldRefuseAnOversizedImageFileOnRead`
+|===
+
+== Tests
+
+The tests check content, not coverage. They run against a real writer and a local remote, and most refusals have a
+control that passes. Values come from the generators; the literal YAML files are the contract under test.
+
+The slice has 11 test classes. Four show no gap: `CatalogTextsTest`, `CatalogQueryTest`, `ProfileImageWritesTest` and
+`DomainTermAbsenceTest`.
+
+[cols="2,3,5", options="header"]
+|===
+|Class |Gap |What is missing
+
+|`ProfileImageTest`
+|Self-built files only (<<DIR-B-12>>)
+|Bytes after `IEND`, unknown chunks, metadata in a frame, files of a real encoder, a decoded result
+
+|`CatalogsTest`
+|Missing file (<<DIR-B-4>>), stale state (<<DIR-B-15>>)
+|A configured catalog without its file; `retired` while stale
+
+|`CatalogEntryTagsTest`
+|Missing file (<<DIR-B-4>>)
+|A tag of a catalog whose file does not exist
+
+|`CatalogSearchTest`
+|Order (<<DIR-B-5>>)
+|An order that lists a left-out entry
+
+|`CatalogCheckTest`
+|Attempts (<<DIR-B-15>>)
+|A second attempt on a tip that moved
+
+|`DirectoryYamlTest`
+|Unicode (<<DIR-B-15>>)
+|A quoted text with a lone surrogate
+
+|`DirectoryConfigurationTest`
+|Unknown keys (<<DIR-B-10>>), weak rows (<<DIR-B-15>>)
+|An unknown key of the section; the name `communication-type`; a planted value in every row
+|===

@@ -1,0 +1,323 @@
+= Quality Review: Tests and Generators
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+The suite is a real test suite, not a coverage exercise. Of 49 methods drawn at random, 48 fail when the behaviour they name
+breaks (<<_random_sample>>). Most rules have a positive and a negative case. All tests pass, and none is skipped.
+Two points stand out. Some refusals that protect data or proofs are never executed. `git-forms` writes its documents with
+fixed ASCII words.
+
+Reviewed at commit 7169aa74. Method, severities and the other parts: xref:README.adoc[Quality Report]. This part covers
+what holds for all modules. The gaps of single test classes are in the section _Tests_ of each module's part.
+
+== Overview
+
+[cols="5,1,1,1"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<TEST-2,TEST-2>>: Some refusals of the security-relevant code are never executed by a test
+|medium |test |by coverage run
+
+|<<TEST-1,TEST-1>>: `git-forms` takes the content of its test documents from literals; the requirement demands generators
+|low |test |by measurement
+
+|<<TEST-3,TEST-3>>: Ten test classes use generators without the controller, so a failure names no seed
+|low |test |by measurement
+
+|<<TEST-4,TEST-4>>: Doubles of single-method contracts are written by hand, and the lists of accepted exceptions are incomplete
+|low |test |by reading
+
+|<<NEW-tests-1,NEW-tests-1>>: Three tests use more than half of their time limit
+|low |test |by measurement
+|===
+
+== What was measured
+
+The full build ran once with `verify -Pcoverage` on Java 25, in a worktree of its own.
+
+[cols="2,1,1,1,1,1,1,1"]
+|===
+|Module |Test classes |Test methods |Tests run |Assertions |Lines covered |Branches covered |Skipped
+
+|`git-core` |35 |649 |939 |2,951 |96.6 % |86.7 % |0
+|`git-testing` |14 |99 |386 |332 |95.7 % |97.5 % |0
+|`git-store` |63 |1,027 |1,474 |4,711 |95.5 % |87.2 % |0
+|`git-forms` |71 |747 |1,227 |3,081 |95.4 % |90.5 % |0
+|`git-timestamp` |9 |154 |215 |533 |94.1 % |86.4 % |0
+|`git-directory` |36 |488 |807 |2,876 |96.3 % |88.8 % |0
+|`git-messaging` |11 |87 |171 |327 |100 % |100 % |0
+|`git-messaging-inbox` |13 |69 |89 |308 |97.0 % |91.1 % |0
+|===
+
+* _Test methods_ counts the methods in the source, _Tests run_ the executions Surefire reports, parameterised and
+  repeated ones included.
+* `git-testing` runs its 193 tests twice, the second time with JUnit's automatic closing turned off
+  (`git-testing/pom.xml:69-83`). So the build reports 5,308 runs of 5,115 different tests.
+* Coverage counts the tests of the module itself. A line that only the tests of a higher module reach counts as
+  uncovered.
+
+What the source shows beyond the numbers:
+
+* No test is disabled, and none sleeps for a fixed time (`Thread.sleep` does not occur).
+* No test catches or throws a broad exception type; the three broad catches of the repository are the permitted ones in
+  `LocalRepositoryExtension`.
+* Of the 3,320 test methods, six hold no assertion of their own. Each calls a helper that asserts, or verifies an
+  EasyMock mock.
+* 28 methods assert only success. Their names show that they are the accepted counterpart of a refusal. Two of them assert only
+  that nothing is thrown (`LinkedWorktreesTest.deleteAbsentTree`, `CommitIdentitiesTest.validAddresses`).
+* One method asserts on the log only (`TransitionSecretsTest.refusalLoggedByOutcome`), and the log line is its subject.
+* 39 assumptions guard abilities of the host, such as POSIX permissions, `git`, `ssh-keygen` or more than two processors. On the
+  reviewed machine all held; elsewhere the test is skipped.
+* The cross-checks of `git-store` that start through `ExternalTools.assumeCrossCheck` fail instead of being skipped when
+  `GIT_STORE_REQUIRE_CROSS_CHECKS=true` is set. No workflow of the repository sets it. Three others are skipped even then
+  (xref:git-store-signatures.adoc#STORE-D-14[STORE-D-14]).
+
+[#_random_sample]
+=== Random sample
+
+49 of the 3,320 methods were drawn at random, with a fixed number per module, and read. The question was: does the test fail
+when the behaviour it names is broken?
+
+* 48 do. They compare whole trees, references, outcomes and details, and many also assert that nothing was written.
+* One is weak: `GitCredentialTest.shouldEqualItself` compares a credential with itself. Nearly every wrong `equals` passes.
+
+The sample supports the judgement of this report. It is too small to exclude further weak tests; the known ones are in the
+sections _Tests_ of the other parts.
+
+== Findings
+
+[#TEST-1]
+=== TEST-1: `git-forms` takes the content of its test documents from literals; the requirement demands generators
+
+*Severity:* low. *Category:* test. *Verified:* by measurement.
+
+*Where:* 30 of the 71 test classes of `git-forms`, with 338 of its 747 test methods, among them
+`DocumentTransitionsTest`, `StageOperationsTest`, `AttachmentsTest`, `FourEyesTest` and `DocumentSearchTest`. The
+helpers they share (`IntegrityFixtures`, `TestPersons`, `TestCatalogs`, `ScriptedOperations`, `DueSearch`) draw no value
+either.
+
+*Claimed:* `doc/requirements/general.adoc`, GDR-GEN-5: "Tests must use JUnit 5 and take their test data from
+`cui-test-generator`." and "A test that needs data, or covers a range of values, must draw it from `cui-test-generator`
+generators." `doc/README.adoc:264` calls the requirement "met in part", but names only the doubles of `git-forms`.
+
+*What happens:* only the keys are generated. Titles, field values, file names, comments and contents are the same short
+ASCII words in every run, for example `"First"`, `"owner"` or `"A summary.\n"`. Umlauts, long values, text that looks like
+YAML and characters with a meaning in AsciiDoc reach these paths only where a test names them.
+
+Three defects of this review lie exactly there: xref:git-forms-output.adoc#FORMS-C-4[FORMS-C-4] (text that adds a section),
+xref:git-forms-output.adoc#FORMS-C-12[FORMS-C-12] (invisible characters) and
+xref:git-forms-output.adoc#NEW-forms-c-1[NEW-forms-c-1] (a file name with half a surrogate pair).
+
+[cols="2,1,1,4"]
+|===
+|Module |Test classes |Without a generator of its own |Remark
+
+|`git-core` |35 |14 |most draw through `TestCommits` and other test classes; the others check fixed names
+|`git-testing` |14 |4 |justified
+|`git-store` |63 |4 |justified
+|`git-forms` |71 |51 |30 are this finding; 20 test rules, formats and schemas; `VerifyOutputTest` draws through another class
+|`git-timestamp` |9 |4 |encodings with fixed bytes; justified
+|`git-directory` |36 |25 |19 draw through `DirectoryFixtures` and `ProfileImages`; the others test fixed rules
+|`git-messaging` |11 |8 |5 draw through `MessagingFixtures`
+|`git-messaging-inbox` |13 |12 |10 draw through `InboxFixtures`
+|===
+
+A literal is right for a boundary, a format, a workflow or a schema, as in `NumberBoundsTest` or `ConditionTest`. It is
+weak for a user's content.
+
+*Recommendation:* add one generator for user text to the test helpers of `git-forms`. It should give umlauts, surrogate pairs,
+characters with a meaning in YAML and AsciiDoc, and long lines. The generators in use, `GitGenerators.distinctTexts()` included,
+give ASCII letters only and would not find such defects. Start with the content helpers of `DocumentTransitionsTest` and
+`IntegrityFixtures`. Classes that assert on `"First"` need a change of their own.
+
+[#TEST-2]
+=== TEST-2: Some refusals of the security-relevant code are never executed by a test
+
+*Severity:* medium. *Category:* test. *Verified:* by coverage run.
+
+*What happens:* 911 lines of the main sources are not executed by the tests of their module. A rough classification:
+
+* 246 lines handle an I/O or JDK failure, and 89 pass on the failure of another call.
+* 98 lines throw. About half of them refuse malformed input, a third are argument checks.
+* About 120 lines are a refusal or a negative answer the class returns itself. A wrong condition there stays unnoticed.
+* The rest is mostly the continuation of these statements, closing code and `toString`.
+
+These uncovered refusals protect data or proofs. No test of a higher module reaches them either. The order is by weight.
+
+[cols="3,3,4"]
+|===
+|Place |Refusal without a test |Consequence of a wrong condition
+
+|`TransitionStep.java:223`
+|A save attempt finds the document in another state than the transition starts from.
+|Two transitions out of one state are both recorded. The tests of races cover the neighbouring rules only (`FrozenStateTest`,
+`ReviewedRevisionTest`).
+
+|`TransitionStep.java:308`, `:314`, `:319`, `:326`
+|The counter of running numbers cannot be read, is exhausted, or is behind the entries of its collection.
+|An entry is written into the directory of an existing one (xref:git-forms-workflow.adoc#FORMS-A-8[FORMS-A-8]).
+
+|`AnchorNotes.java:481`
+|The note was written onto another tip than the proof was built on.
+|Two proofs follow the same predecessor, and the chain of proofs forks.
+
+|`AnchorVerification.java:240`
+|A shallow clone ends `VerifyAnchors` as `INCOMPLETE`.
+|A cut history is checked as if it were whole. The job reports false findings or a read failure. The same rule of
+`VerifySignatures` has three tests (xref:git-store-anchoring.adoc#STORE-E-18[STORE-E-18]).
+
+|`TimeStampTokens.java:962`
+|At most 256 certificate paths are examined.
+|A crafted token keeps one verification busy (xref:git-timestamp.adoc#TS-11[TS-11]).
+
+|`SshSignatures.java:254`
+|Bytes after the end of the signature.
+|One signature has more than one accepted encoding (xref:git-store-signatures.adoc#STORE-D-3[STORE-D-3]).
+
+|`DocumentFinalization.java:927`
+|A numbered entry was saved again after the version that a repair completes.
+|`newerSaveExists` is `false`, and the caller takes the version for the latest state.
+
+|`JGitWorktreeOperations.java:456-459`
+|Somebody else wrote into the new target directory before it was claimed.
+|The rollback deletes files it does not own.
+|===
+
+Three more places are uncovered, with a smaller consequence:
+
+* `FileSigningKeySource.java:137`, `:179`, `:191`, `:210`, `:213`, `:219`, `:230`: a key file that is too large or damaged.
+  `SourceSigner` verifies every signature it makes, so a wrong key would be refused later and with another reason.
+* `AllowedSigners.java:493`: a line with options and a key type, but no key. Without the check the read ends in an exception.
+* `AnchorVerification.java:442`: a checkpoint tag that names no object. Here, too, an exception would replace the finding.
+
+The code at these places is correct as far as this review read it, unless a linked finding says otherwise.
+
+Coverage does not show a guard that is executed but not asserted. Two such guards are in
+xref:git-store-anchoring.adoc#STORE-E-18[STORE-E-18] and xref:git-timestamp.adoc#TS-3[TS-3].
+
+*Recommendation:* add one negative test per row of the table. Do not aim at the remaining uncovered lines for the sake of the
+number.
+
+[#TEST-3]
+=== TEST-3: Ten test classes use generators without the controller, so a failure names no seed
+
+*Severity:* low. *Category:* test. *Verified:* by measurement.
+
+*Where:*
+
+* `git-timestamp`: `Rfc3161AnchoringTest`, `Rfc3161ObtainTest`, `Rfc3161VerifyTest`, `TimestampConfigurationTest`,
+  `TimestampSecretsTest`, which is every class of the module that uses a generator.
+* `git-forms`: `ListDocumentsTest`, `NameFieldTest`, `PersonalDataTest`, and `VerifyOutputTest`, which draws through
+  `OutputCheckTest.word()`.
+* `git-messaging`: `MessagingConfigurationTest`.
+
+*What happens:* `@EnableGeneratorController` registers the extension that adds the seed to the message of a failure
+(`cui-test-generator` 3.0.2, `GeneratorControllerExtension`: "GeneratorController seed was …"). Without it a failure that
+depends on a generated value cannot be repeated. The other classes that use generators carry the annotation.
+
+*Recommendation:* add the annotation to the ten classes.
+
+[#TEST-4]
+=== TEST-4: Doubles of single-method contracts are written by hand, and the lists of accepted exceptions are incomplete
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Claimed:* GDR-GEN-5: "A test double of a simple functional contract must be built with EasyMock."
+`git-core/doc/design.adoc:2240`: "Three hand-written doubles stay, each for a reason EasyMock cannot meet".
+`git-store/doc/design.adoc:3315-3318` names four doubles with scripted state that "stay hand-written".
+
+*What happens:* the tests hold more hand-written doubles than the documents accept.
+
+[cols="1,4"]
+|===
+|Module |Not named in the design document
+
+|`git-core`
+|`RefusingReceiveProtocol`; in `JGitRepositoryOperationsTest` `RecordingConnectionFactory`; in `InCoreWriterTest`
+`SingleFileSource` and two anonymous signers; in `ReferenceUpdaterTest` `Recording` and `RecordingSource`; in
+`JGitWorktreeOperationsTest` three subclasses of `RefusingFS`
+
+|`git-store`
+|37 implementations, helpers included: 19 of `SigningKeySource`, 9 of `AnchorProvider`, 7 of `IndexContributor`, one each of
+`CommitListener` and `BinaryCheck`; for example `IndexInCallbackTest.Counter`, which counts the calls of one method
+
+|`git-forms`
+|all ten, among them `AccessCheckTest.Recording`, `IdentityVerificationTest.Recording`, `TypedLinkCheckTest.TeamCatalog`,
+`TestCatalogs`; `doc/README.adoc:264` records the module as open
+
+|`git-directory`
+|all eight, among them `DirectoryFixtures.HookedSigning`, `PrefilledEntryTest.ResolvingTo` and `FirstLoginTest.HookedResolution`,
+whose Javadoc gives the reason
+|===
+
+Many of them record state, sign with a real key or act in the middle of a call. A class of its own is the clearer choice
+there. The rule and the lists do not say so. `git-testing`, `git-timestamp`, `git-messaging` and `git-messaging-inbox` list
+their hand-written doubles with reasons.
+
+*Recommendation:* relax the wording of GDR-GEN-5 to "a double that only answers", or complete the lists. Rewriting the
+doubles gains nothing.
+
+[#NEW-tests-1]
+=== NEW-tests-1: Three tests use more than half of their time limit
+
+*Severity:* low. *Category:* test. *Verified:* by measurement.
+
+[cols="4,1,1,3"]
+|===
+|Test |Took |Limit |What its Javadoc says
+
+|`NumberBoundsTest.refusedInBoundedTime`, an integer of 3 Mi digits
+|13.7 s |20 s |"a bounded number takes milliseconds"
+
+|the same, a hexadecimal integer of 3 Mi digits
+|14.4 s |20 s |the same
+
+|`WorkflowStagesTest.longChainAfterCycleLastInFile`
+|1.8 s |3 s |"a margin of more than four either way"
+|===
+
+*What happens:* a machine that is 1.4 to 1.7 times slower fails these tests without a defect. The times come from one
+run with the coverage agent; other work on the machine may have added to them.
+
+`Rfc3161ObtainTest.shouldEndStalledBodyAtDeadline` and its variant with a busy pool are sensitive in the same way. The TLS
+connection and the headers must arrive within 800 ms, otherwise the assertion on the stalled body fails.
+
+*Recommendation:* raise the limits to 60 s and 6 s and correct the two Javadocs. For the numbers, remove the cause first:
+it is a defect of the reader (xref:git-forms-schema.adoc#NEW-FORMS-B-1[NEW-FORMS-B-1]).
+
+== How the generators are used
+
+* *Distinct values.* Tests that compare two generated values mostly use `GitGenerators.distinctTexts()`,
+  `Generators.uniqueValues(…)` or a different suffix per value. File contents in `git-core` come from `letterStrings(1, 40)`;
+  two of them are equal about once in 80,000 pairs. This is no realistic cause of a failing build.
+* *Ranges.* Length and number ranges are explicit at nearly every call, for example `letterStrings(24, 40)` or
+  `integers(1_000_000_000, 2_000_000_000)`.
+* *One value per run.* Most tests draw a value once, so they cover one point of the range per run. Eleven methods in six classes
+  repeat with `@RepeatedTest`, for example the round trips of `CodecTest`. No test uses `@GeneratorsSource` or `@TypeGeneratorSource`.
+* *Alphabet.* Nearly all texts are ASCII letters. Text outside ASCII is covered where a test names it.
+* *Seeds.* No fixed seed (`@GeneratorSeed`) is committed. `DerTest` draws from `SecureRandom` and cannot be repeated
+  (xref:git-timestamp.adoc#TS-12[TS-12]).
+
+== Positive and negative cases
+
+* 302 `@ParameterizedTest` methods cover refusal lists, formats and boundaries, 113 of them in
+  `git-store`.
+* Boundary values are tested on both sides in most places. Examples are the 16 MiB bound of a file read, the 1,000 digits of
+  a number and the 128 characters of a search text.
+* Twelve bounds are tested through the constant of the main code only, for example `ProfileImage.MAX_BYTES`,
+  `MessageBody.MAX_BYTES` and `TimestampTransport.MAX_REPLY_BYTES`. A changed constant would turn no test red.
+* Tests of failures run against real causes: a second writer on a real remote, a damaged object, an interrupted
+  transport. `ScriptedRepositoryOperations` and `MalformedObjects` make them repeatable. A push whose answer is lost cannot be
+  expressed yet (xref:git-store-save.adoc#STORE-A-16[STORE-A-16]).
+* Missing negative cases are listed in <<TEST-2,TEST-2>> and in the section _Tests_ of each module's part.
+
+== Time, order and host
+
+* *Time.* Threads are coordinated with latches and thread states. The waits carry a limit and end on an event. No test waits
+  to prove that nothing happens. The tight limits are in <<NEW-tests-1,NEW-tests-1>>.
+* *Order.* No test fixes an order, and none runs in parallel. This review found no test that needs another one to run before it.
+* *Host.* `AllowedSignersTest` expects local time, which is the rule it tests. `TagCriteriaTest` lowers generated letters with the
+  locale of the host; `Locale.ROOT` would be right.

@@ -1,0 +1,372 @@
+= Security Review: Input, Denial of Service and Supply Chain
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers the parsers and their bounds, the cost of an input, text that reaches an output, and dependencies, build and release.
+The parsers are careful: nearly every input has a bound on its size and depth, and a refusal is a result.
+The weak point is the shape of a Git tree, which has no bound: one small push can stop the whole application, also after a restart (<<SEC-D-1,SEC-D-1>>).
+
+Reviewed at commit 7169aa74. Threat model, attackers and overall result: xref:security.adoc[Security Review]. Severities: xref:README.adoc[Quality Report].
+
+Java files are named without their package.
+
+== Overview
+
+[cols="6,1,1,1"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<SEC-D-1,SEC-D-1>>: A small push whose tree contains itself many times stops the application, also after a restart
+|high |resource |reproduced
+
+|<<SEC-D-3,SEC-D-3>>: A nested document of 1 MB exhausts the memory in a save, before the schema refuses it
+|medium |resource |reproduced
+
+|<<SEC-D-4,SEC-D-4>>: `VerifyAnchors` uses names from a pushed checkpoint as file paths and prints them unescaped
+|low |security claim |reproduced
+
+|<<SEC-D-6,SEC-D-6>>: Dependency updates reach `main` and the signed snapshots without a person looking at them
+|low |build |by API and reading
+
+|<<SEC-D-7,SEC-D-7>>: Three observations on the supply chain
+|info |build |by API and reading
+|===
+
+The time to read one long value is part of xref:git-forms-schema.adoc#NEW-FORMS-B-1[NEW-FORMS-B-1].
+This review adds one effect to it: a stored document costs that time again at every start.
+Opening the index over three documents with a value of 1,000,000 letters took 2.6 seconds, against 45 milliseconds with short values.
+
+== Inputs and Their Bounds
+
+[cols="3,2,4,2"]
+|===
+|Input |Comes from |Bound |Finding
+
+|Tree of a pushed commit: number of entries, depth
+|a person who may push
+|*None*
+|<<SEC-D-1,SEC-D-1>>
+
+|Files of one document
+|a user, a person who may push
+|16 MiB per file; number and sum have no bound, an open question of ADR-0015
+|-
+
+|YAML of a document
+|a user, a person who may push
+|3,145,728 characters, depth 128, numbers of 1,000 digits; no anchor, alias, tag or duplicate key
+|xref:git-forms-schema.adoc#NEW-FORMS-B-1[NEW-FORMS-B-1], xref:git-forms-schema.adoc#FORMS-B-1[FORMS-B-1]
+
+|Data written as YAML
+|a user
+|Depth 128; the length is checked after the text is complete
+|<<SEC-D-3,SEC-D-3>>
+
+|YAML of persons and catalogs
+|a person who may push, an author of configuration
+|1 MiB, depth 128, numbers of 100 characters; 10,000 entry files per directory
+|xref:git-forms-schema.adoc#FORMS-B-1[FORMS-B-1]
+
+|`kinds.yaml`, workflow, template
+|an author of configuration
+|1 MiB each; a template 1,000,000 operations and 16 MiB of output
+|-
+
+|Uploaded file
+|a user
+|`store.binaries.max-size`, 16 MiB by default; streamed
+|-
+
+|Profile image
+|a user
+|256 KiB, 4,096 pixels per side; never decoded
+|<<input-duties,Duties>>
+
+|Message
+|a user
+|64 KiB for subject and text
+|-
+
+|Typed link, ULID
+|a user
+|One pass over the text; the length is bounded by the document
+|-
+
+|Allowed signers
+|the operator
+|64 KiB, 1,024 lines; regular files only
+|-
+
+|List of references in a checkpoint
+|a person who may push
+|16 MiB; the names are not checked
+|<<SEC-D-4,SEC-D-4>>
+
+|Proof in a note
+|a person who may push
+|16 MiB; a timestamp token 1 MiB, 16 certificates per path, 256 paths
+|-
+
+|Reply of the timestamp authority
+|an external service
+|1 MiB, 30 seconds for the whole reply; a redirect is refused
+|-
+|===
+
+== Findings
+
+[#SEC-D-1]
+=== SEC-D-1: A small push whose tree contains itself many times stops the application, also after a restart
+
+*Severity:* high. *Category:* resource. *Verified:* reproduced.
+
+*Attacker:* a person who may push to any branch of a collection, or a partner with a restricted key. An ordinary user of the application cannot do it.
+
+*Class:* CWE-409, CWE-770; OWASP 2025 A06, A10; CVSS 4.0 7.1 (`AV:N/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N`).
+
+*Where:* `StoreIndex.java:1154-1176`; `SignatureVerification.java:568-597`; `RepositoryReader.java:1122-1137`, `:1510-1525`.
+
+*Claimed:* "Sources are read in isolation." An unreadable one keeps its previous entries, and "Every other source is published fresh" (`git-store/doc/design.adoc:1020-1026`).
+
+*What happens:* A Git tree may name the same subtree many times. Each further level multiplies the number of paths and adds about 70 bytes to the push.
+The index and the check of restricted keys visit every path. Neither has a bound on the entries or the depth.
+
+* *Index.* With files the memory runs out. This is no `IOException`, so the isolation of the sources does not apply.
+With empty directories the time grows without a limit.
+* *Others wait.* Every save, finalize and fetch waits for the index before it returns. Its commit is on the remote by then.
+Searches answer `UNAVAILABLE`.
+* *Restricted keys.* While one key is restricted, the check runs under the lock of the transport. No save is pushed until it ends.
+A small commit of the partner is enough. Of others it takes a commit above 16 MiB.
+* *Restart.* The branch is in the clone, so the next start fails again. That also holds after the branch was deleted on the remote, until a fetch.
+* *Restart with a restricted key.* By reading: the check runs before a fetch is possible. Somebody must remove the branch from the clone by hand.
+A new clone also helps, but drafts exist in the old one only.
+* *`main`.* A finalize of that document carries the tree onto the protected `main`.
+
+*Evidence:* asserted with finite trees, the largest with 10,000,000 empty directories:
+
+[source]
+----
+100,000 files, 581 bytes in the clone      the index reads 100,000 entries
+1,000,000 files, heap of 96 MB             StoreIndex.open: OutOfMemoryError
+  after a restart                          OutOfMemoryError
+  after deleting the branch on the remote  OutOfMemoryError; with a fetch first: OK
+10,000,000 empty directories               a fetch takes 9.0 s (1,000,000: 0.7 s)
+  a save of another document meanwhile     pushed after 0.1 s, returns after 7.5 s
+  the same with a restricted key           the save takes 6.2 s
+finalize of a branch with 10,000 files     OK, main holds 10,000 files
+----
+
+*Also affected, by reading:* the notes of the anchors (`AnchorNotes.java:319-341`), finalize and save (`DocumentFinalization.java:707-753`, `SaveTrees.java:112-124`), `CloneReader.java:654-730` and `ListDocuments.java:529-541`.
+The catalogs and the person directory are not: they enter the named directories only and stop after 10,000 files.
+
+*Recommendation:* Put one bounded walk into `RepositoryReader` and use it in all these places. Count every entry and every directory entered.
+Above the bound, throw a specific `IOException`, as for a blob that is too large. The index then keeps the previous entries of that source.
+In the check of restricted keys, hold that one branch. An `IOException` there ends the open and the fetch for all branches (`BranchHold.java:455-457`).
+Say in the guide that an application fetches before it opens the index after such a repair.
+
+*Related:* xref:git-forms-schema.adoc#FORMS-B-1[FORMS-B-1] has the same attacker and a similar effect.
+
+[#SEC-D-3]
+=== SEC-D-3: A nested document of 1 MB exhausts the memory in a save, before the schema refuses it
+
+*Severity:* medium. *Category:* resource. *Verified:* reproduced.
+
+*Attacker:* a user, through an application that passes on nested data without a bound of its own.
+
+*Class:* CWE-770, CWE-409; OWASP 2025 A06; CVSS 4.0 6.0 (`AV:N/AC:L/AT:P/PR:L/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N`).
+
+*Where:* `YamlDocumentCodec.java:114-124`; `YamlWriter.java`; `DraftStaging.java:131-148`.
+
+*Claimed:* `encode` refuses data whose YAML would be longer than 3,145,728 characters (`YamlDocumentCodec.java`).
+
+*What happens:* The codec writes the whole text and measures it afterwards. The writer indents every item by two spaces per level.
+So an item of two characters below 120 lists becomes a line of more than 240.
+
+A transition that saves reads the document of the caller, adds kind and state, and writes it again. The schema is asked later.
+A schema that forbids the field therefore does not help. Memory that runs out affects every user of the process.
+
+*Evidence:* `submit` with a list of numbers below 120 lists, in a field the schema does not know:
+
+[source]
+----
+    263 bytes     222 ms, 2 MiB allocated        INVALID   (control)
+  20,261 bytes   2,019 ms, 1,769 MiB allocated   INVALID
+ 100,261 bytes   2,094 ms, 4,250 MiB allocated   IllegalArgumentException
+1,000,261 bytes, heap of 256 MB                  OutOfMemoryError
+----
+
+*Recommendation:* Count in `YamlWriter` while it writes, and stop at the limit, as `DocumentTemplate` does for its output.
+
+*Related:* xref:git-forms-schema.adoc#FORMS-B-5[FORMS-B-5] covers the exception that leaves `perform`.
+
+[#SEC-D-4]
+=== SEC-D-4: `VerifyAnchors` uses names from a pushed checkpoint as file paths and prints them unescaped
+
+*Severity:* low. *Category:* security claim. *Verified:* reproduced.
+
+*Attacker:* a person who may push a checkpoint tag.
+
+*Class:* CWE-22, CWE-150; OWASP 2025 A05.
+
+*Where:* `AnchorVerification.java:568-587`; `VerifyAnchors.java:163-176`.
+
+*What happens:* A checkpoint lists the references of its time in a file. The verification reads this file without checking who made the commit.
+It passes each name to JGit, which turns it into a path below the Git directory. A name may lead out of it.
+
+* An existing file that is no reference ends the run with exit code `2`. The other findings are then not printed. A missing file is an ordinary finding.
+* A named pipe blocks the run without end. The attacker must know one on the CI host.
+* Control characters of a name reach the terminal.
+
+No case ends in a false success, and no content of a file reaches the output.
+
+*Evidence:*
+
+----
+name of a missing file outside    exit 1  NO_PROOF, REFERENCE_UNREACHABLE
+name of an existing file outside  exit 2  FAILED anchors: IOException
+name of a named pipe              still running after 10 s, in RefDirectory.scanRef
+name with CR and ESC              exit 1, both characters in the output
+----
+
+*Recommendation:* Treat a name that is no valid reference name below `refs/` as `CHECKPOINT_UNREADABLE`, before the lookup.
+`Repository.isValidRefName` of JGit refuses `..` and the ASCII control characters, so this also repairs most of the output.
+For the rest, print through the escaping that xref:git-forms-output.adoc#FORMS-C-12[FORMS-C-12] asks for.
+
+*Related:* xref:git-store-anchoring.adoc#NEW-STORE-E-1[NEW-STORE-E-1] (protect the tags), xref:git-store-signatures.adoc#STORE-D-7[STORE-D-7], xref:git-forms-output.adoc#FORMS-C-12[FORMS-C-12].
+
+[#SEC-D-6]
+=== SEC-D-6: Dependency updates reach `main` and the signed snapshots without a person looking at them
+
+*Severity:* low, a decision for the owner. *Category:* build. *Verified:* by reading the workflows and through the GitHub API on 2026-12-24.
+
+*Attacker:* whoever controls a release of a dependency or of a Maven plugin.
+
+*Class:* CWE-1357, CWE-829; OWASP 2025 A03.
+
+*Where:* `.github/dependabot.yml`; `.github/project.yml:31-32`; `dependabot-auto-merge.yml` with the called workflow; the ruleset of `main`.
+
+*What happens:* Minor and patch updates get a label, and a job of the organisation merges them once the checks are green.
+This is the default of the organisation. `project.yml` does not set `dependabot-automerge`, and no document here records the choice.
+
+Every push to `main` then deploys snapshots. That job holds the signing key and the credentials for Maven Central, the same as a release.
+It runs without tests, so the code of a library does not run in it. A Maven plugin and the parent POM do take effect there.
+The build job runs the tests and fills the Maven cache the deploy job restores.
+
+The second effect is on the claims: the documents state many behaviours for exactly JGit 8.0.0. An update changes the version and leaves the statements.
+
+*Evidence:* Pull request 62 raised JGit from 7.8.0 to 7.8.1. The release App merged it after a day and a half, without a review.
+The rules of `main` require no approval, and the repository has no protected environment.
+What limits the risk: the check must be green, a release must be one to three days old, and all workflows are pinned to a commit.
+
+*Recommendation:* The owner decides and records it in `AGENTS.md`. The review suggests three steps:
+
+* Take JGit, `snakeyaml-engine`, `json-schema`, `cui-http`, the parent POM and the plugins out of the automatic merge, or require one approval for them.
+* Give the snapshot deploy an environment and a signing key of its own.
+* Set the runner's egress policy from `audit` to `block`.
+
+*Related:* xref:documentation.adoc#BUILD-3[BUILD-3], xref:documentation.adoc#BUILD-6[BUILD-6].
+
+[#SEC-D-7]
+=== SEC-D-7: Three observations on the supply chain
+
+*Severity:* info. *Category:* build. *Verified:* by reading, and through the GitHub API on 2026-12-24.
+
+* *Secret scanning and push protection are off* in the settings of this public repository. Switch both on; it needs no change of a file.
+* *No SBOM and no provenance.* The artifacts are signed and the build has a fixed timestamp. Neither the parent POMs nor the workflows create a list of components or an attestation.
+A new plugin needs the owner's approval.
+* *No lasting fuzzing.* The parsers have tests with malformed input, the DER reader also with random input. OpenSSF Scorecard reports the gap.
+xref:git-forms-schema.adoc#FORMS-B-1[FORMS-B-1] is the kind of defect a generator run finds. The generators the project already uses are enough.
+
+*Known vulnerabilities:* none for the versions in use: JGit 8.0.0.202612020050-r, snakeyaml-engine 3.2, json-schema 1.9.1, cui-http 3.2.
+Checked on 2026-12-24 in the GitHub Advisory Database and in OSV.
+
+== Controls that hold
+
+[cols="4,4,4"]
+|===
+|Threat or claim |Control in the code |Tested by
+
+|A YAML text multiplies itself through aliases, or is nested without end
+|Anchors, aliases, tags and a depth above 128 are refused (`YamlReader`, `DirectoryYaml`)
+|`YamlReaderTest#refused`, `DirectoryYamlTest#shouldRefuseDeepNesting`
+
+|A short number costs much time
+|1,000 digits and an exponent of 1,000 at most
+|`NumberBoundsTest#refusedInBoundedTime`, `DirectoryYamlTest#shouldRefuseHugeExponent`
+
+|A template multiplies its output
+|Bounds on size, nesting, operations and output (`DocumentTemplate`)
+|`DocumentTemplateTest#exponentialNesting`, `#deepNestingOverOneItem`, `#outputLimit`
+
+|A configuration file of any size is loaded
+|1 MiB for `kinds.yaml` and for a workflow
+|`KindConfigurationTest#fileAboveBoundInDirectory`, `#fileAboveBoundInCommit`, `WorkflowTest#malformed`
+
+|A directory with very many persons or entries
+|The read stops one file above 10,000 (`MainTip`)
+|`MainTipTest#shouldStopCollectingOneBeyondTheBound`, `CatalogsTest#shouldRefuseDirectoryAboveCeiling`
+
+|A large blob is loaded into memory
+|Its size is asked before it is opened (`RepositoryReader.readBlob`); the index keeps the source as it was
+|`RepositoryReaderTest#looseBlobAboveTheLimitIsNeverOpened`, `StoreIndexTest#oversizedBlobKeepsPreviousEntries`
+
+|An upload is larger than allowed or than declared
+|The bound applies to the declared length before a byte is read; another length is refused
+|`BinaryLimitsTest#aboveConfiguredLimitIsRefusedUnread`, `BinariesTest#lengthMismatchIsRefused`
+
+|A forged image header or a truncated image
+|Every length is checked against the file, and nothing is decoded (`ProfileImage`)
+|`ProfileImageTest#shouldRefuseForgedHeader`, `#shouldRefuseEveryTruncation`, `#shouldBoundTheDimensions`
+
+|The timestamp authority sends too much, stalls or redirects
+|1 MiB, one deadline up to the end of the reply, no redirect (`TimestampTransport`)
+|`Rfc3161ObtainTest#shouldBoundReplySize`, `#shouldEndStalledBodyAtDeadline`, `#shouldRefuseRedirect`
+
+|Forged DER lengths and types
+|A length is at most four octets and must fit the rest (`Der`)
+|`DerTest#shouldSurviveRandomInput`
+
+|The file of allowed signers is huge, a directory or a named pipe
+|Regular files up to 64 KiB and 1,024 lines (`AllowedSigners.java:207-236`)
+|`AllowedSignersTest#oversizedFile`, `#tooManyLines`, `#fifoIsNoRegularFile`
+
+|A pattern that takes exponential time on foreign text
+|The constant patterns have no nested repetition. A `pattern` of a schema is another matter: xref:git-forms-schema.adoc#FORMS-B-2[FORMS-B-2]
+|By reading
+
+|A changed workflow or action runs in the build
+|All called workflows are pinned to a commit. A pull request with a dependency of a known high vulnerability fails
+|By reading
+|===
+
+[[input-duties]]
+== What the application or the operator must do
+
+The full list is in xref:documentation.adoc#duties[Duties]. The concept of identity and signing states the first of these, without this reason. No document states the others.
+
+* *Grant the right to push narrowly.* Until <<SEC-D-1,SEC-D-1>> is repaired, everybody who may push a branch can stop the application. A partner with a restricted key can do it too.
+* *Know the repair.* Delete the branch on the remote, then start with a fetch before the index is opened.
+With a restricted key, also remove the branch from the clone by hand. A new clone would lose the drafts.
+* *Bound the data of a user* in size and depth before they reach the codec or a transition (<<SEC-D-3,SEC-D-3>>).
+* *Run `VerifyAnchors` in CI with a time limit*, and treat every exit code but `0` as a failure (<<SEC-D-4,SEC-D-4>>).
+* *Bound the decoding of a profile image.* The library checks width and height and does not decode. An image of 256 KiB can take 64 MiB or more once it is decoded.
+
+== Tests
+
+The bounds of the parsers are tested well, mostly at the limit and one beyond it. These security tests are missing:
+
+[cols="3,5"]
+|===
+|Class |Missing
+
+|`StoreIndexTest`, `BranchHoldTest`
+|A tree that contains itself many times, with files and with empty directories; the save of another document meanwhile (<<SEC-D-1,SEC-D-1>>)
+
+|`YamlDocumentCodecTest`
+|Nested data whose text would pass the limit, with a bound on the memory. `sizeLimit` tests one long text only (<<SEC-D-3,SEC-D-3>>)
+
+|`VerifyAnchorsTest`
+|A checkpoint made by somebody else, with names that are no references (<<SEC-D-4,SEC-D-4>>)
+|===
