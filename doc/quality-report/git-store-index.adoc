@@ -1,0 +1,546 @@
+= Quality Review: git-store: Index, Listeners and Schedules
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers the in-memory index, the events of a writer, the post-commit listeners and the periodic fetch and anchoring of `git-store`.
+The rules for order, retry and fairness between listeners are carefully built and well tested on a clone that can be read.
+The point that matters most is the clone that cannot be read for a moment: index and listeners then lose something and still answer as current (<<STORE-C-2>>, <<STORE-C-4>>).
+
+Reviewed at commit 7169aa74. Method, severities and the other parts: xref:README.adoc[Quality Report].
+
+Paths are relative to the repository. `store/` stands for `git-store/src/main/java/de/cuioss/git/document/store/` and `test/` for the same package below `git-store/src/test/java/`.
+Statements about JGit were checked against the source of version 8.0.0.
+
+== Overview
+
+[cols="6,1,1,1"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<STORE-C-1,STORE-C-1>>: A save step that fetches can stop every later write of the clone for good
+|medium |concurrency |reproduced
+
+|<<STORE-C-2,STORE-C-2>>: A directory of references that cannot be listed removes documents from the index, which still says that it is current
+|medium |fail-closed |reproduced
+
+|<<STORE-C-3,STORE-C-3>>: An index does not see the saves of another writer of the same clone and says that it is current
+|medium |fail-closed |reproduced
+
+|<<STORE-C-4,STORE-C-4>>: One failed read drops a queued move; the person directory then goes on answering a revoked role
+|medium |fail-closed |reproduced
+
+|<<STORE-C-5,STORE-C-5>>: The usage guide never names `isStale()` and `view()`
+|low |documentation |by reading
+
+|<<STORE-C-6,STORE-C-6>>: A subscription whose start cannot be read later delivers the whole history of the branch
+|low |correctness |reproduced
+
+|<<STORE-C-7,STORE-C-7>>: While a branch is held, a tip that cannot be read lets a held commit through to the listener
+|low |security claim |reproduced
+
+|<<STORE-C-8,STORE-C-8>>: `fetch()` does not emit the moves it made when it ends by an exception
+|low |fail-closed |by trace
+
+|<<STORE-C-9,STORE-C-9>>: The exception of a due check handed over after a save is lost
+|low |fail-closed |by trace
+
+|<<STORE-C-10,STORE-C-10>>: The index of a closed writer still says that it is current
+|low |fail-closed |reproduced
+
+|<<STORE-C-11,STORE-C-11>>: `isStale()` reads two flags one after the other
+|low |concurrency |by trace
+
+|<<STORE-C-12,STORE-C-12>>: The guide for contributors leaves out the limit to one writer
+|low |concurrency |by reading
+
+|<<STORE-C-13,STORE-C-13>>: Four texts say that a contributor calling `anchor()` is refused; it is not
+|low |javadoc |reproduced
+
+|<<STORE-C-14,STORE-C-14>>: A periodic fetch that was not cancelled goes on after the writer was closed
+|low |resource |reproduced
+
+|<<STORE-C-17,STORE-C-17>>: The failure contract is told in more than ten places, and the copies differ
+|low |duplication |by reading
+
+|<<STORE-C-19,STORE-C-19>>: Several failure branches of the listener dispatch have no test
+|low |test |by reading
+
+|<<small-corrections,STORE-C-15, STORE-C-16, NEW-STORE-C-1>>: Small corrections of documents
+|low |documentation |by reading
+
+|<<STORE-C-18,STORE-C-18>>: Four tests of an unreadable source assert no `isStale()`
+|info |test |by reading
+
+|<<STORE-C-20,STORE-C-20>>: Small observations
+|info |consistency |by reading
+|===
+
+== Findings
+
+[#STORE-C-1]
+=== STORE-C-1: A save step that fetches can stop every later write of the clone for good
+
+*Severity:* medium. *Category:* concurrency. *Verified:* reproduced.
+
+*Where:* `store/CloneSchedules.java:130-139`; `store/ExplicitSave.java:432-434`; `store/StoreIndex.java:212`, `234`, `256`; `store/ListenerDispatch.java:526-528`.
+
+*Claimed:* "The draft write, save, finalize and fetch take only locks the thread may take again." (`git-store/doc/design.adoc:622`, on a step that calls the writer) and "no thread waits for the index lock while holding a clone lock" (`design.adoc:1197`).
+
+*What happens:* A step runs under the transport lock of its save. A nested `writer.fetch()` takes that lock again and then emits its events.
+The emission waits for the index lock and for the lock of a subscription, while the outer save still holds the transport lock.
+A contributor or a listener on another thread holds one of those two locks and may fetch, so it waits for the transport lock.
+Both threads wait for good, and every later save, finalize and fetch of the clone waits behind them.
+
+*Who can reach it:* No step of `git-forms`, `git-directory` or `git-messaging-inbox` calls the writer.
+It takes an application whose step does. `SaveStep.java:51` says that it "should not"; the design says that it is safe.
+
+*Evidence:* Two tests with two threads each fail on "both threads end" after 20 seconds. The case of the contributor, shortened:
+
+[source]
+----
+index lock ReentrantLock[Locked by thread contributor]
+step        WAITING  StoreIndex$1.unchanged:256
+                     below SaveAttempt.step:222, RepositoryGuard.transport:302
+contributor WAITING  RepositoryGuard.transport:302
+                     below StoreIndex.contribute:982, StoreIndex.snapshot:643
+----
+
+With a listener, the step waits at `ListenerDispatch$Subscription.deliver:528`.
+An anchor provider that fetches beside a contributor that anchors closes the same kind of cycle by trace; this was not run.
+
+*Recommendation:* Refuse `save`, `finalizeVersion` and `fetch` inside a callback that holds a lock of the clone, as `anchor()`, `snapshot` and `open` do. Then correct design 622 and `IndexContributor.java:79-82`.
+
+[#STORE-C-2]
+=== STORE-C-2: A directory of references that cannot be listed removes documents from the index, which still says that it is current
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `store/StoreIndex.java:709-732`.
+
+*Claimed:* The index is stale when "the references of the clone could not be read" (`store/StoreIndex.java:511-512`). A finder "must answer `UNAVAILABLE` when its source is stale or cannot be read" (`doc/requirements/git-store.adoc:343`).
+
+*What happens:* The refresh trusts `getRefsByPrefix`. JGit reports no error when a directory cannot be listed; `RefDirectory.scanTree` skips it.
+The test uses missing permissions. By the source, any I/O error of the listing has the same effect, for example a lack of file descriptors.
+A branch created since the clone then leaves the index. A branch that was moved since goes back to the older commit in `packed-refs`.
+`isStale()` stays `false`, so no later fetch repairs it until some branch moves.
+Branches that are only in `packed-refs` are not affected.
+
+*Effect above the store:* `Inbox.find` answers `OK` with no message. `Inbox.carryOpen`, the rotation of the repository, answers `OK` with `0` and leaves the open message behind.
+
+*Evidence:* The directory is made unlistable during one fetch, which succeeds, and is listed again for the next one. Two controls without that step pass. After the second fetch:
+
+* store, new branch: "at the tip or stale, not at Optional.empty";
+* store, moved branch: "at the tip or stale, not at Optional[526c7df2…]", the former commit;
+* inbox: "find answers the message or UNAVAILABLE, not OK []" and "the rotation carries the open message or refuses, not OK 0".
+
+*Recommendation:* Put one checked listing into `RepositoryReader` of `git-core`. It walks the loose directories below `refs/` with an API that throws (`Files.walkFileTree`) and requires every loose name in the answer of JGit. Otherwise it throws an `IOException`, which marks the source unread.
+A comparison with `exactRef` alone is not enough: it answers `null` when the directory lacks search permission.
+
+*Related:* 18 other calls in `git-store` and `git-forms` list references the same way. xref:security-integrity.adoc#SEC-B-6[SEC-B-6] and xref:security-integrity.adoc#SEC-B-7[SEC-B-7] report their effect.
+
+[#STORE-C-3]
+=== STORE-C-3: An index does not see the saves of another writer of the same clone and says that it is current
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `store/CloneOpening.java:307-333`; `store/BranchHold.java:510-519`; `store/StoreIndex.java:256-262`.
+
+*Claimed:* "an index follows its clone, and a clone is as current as its last fetch" (`store/StoreIndex.java:523-524`).
+
+*What happens:* Two writers on one clone share its branches, but each has its own events.
+Only the moves of an _open_ are handed to the other writers. A save, finalize or fetch reaches the observers of its own writer only.
+The next fetch of the first writer finds every branch at its fetched tip and reports no move.
+So its index keeps the old state and its listeners are not called, until that branch moves again.
+
+*Who can reach it:* No library module opens a second writer. The usage guide speaks of "one writer per repository" (line 12).
+The design (2600-2606), the guide itself (883-888) and `BranchHoldTest` treat several writers of one clone as supported, and no text states this limit.
+
+*Evidence:* A save through the second writer, then a successful `fetch()` of the first. Its clone holds the commit, its index does not:
+"its index reads the commit or is stale; it reads Optional[63380de6…] for 105a80a5…". Its listener got nothing.
+
+*Recommendation:* Hand the moves of every operation to `RepositoryGuard.attached()`, as an open does. Otherwise state the limit in the Javadoc of `isStale()` and in the usage guide.
+
+[#STORE-C-4]
+=== STORE-C-4: One failed read drops a queued move; the person directory then goes on answering a revoked role
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `store/ListenerDispatch.java:646-653`, `696-704`.
+
+*Claimed:* "The store must call every registered listener in process with each new commit of its subscribed branches" (`doc/requirements/git-store.adoc:135`). A queued move "is neither lost nor delivered twice" (`store/ListenerDispatch.java:119-120`).
+
+*What happens:* The dispatch takes a move out of its queue and then walks the new commits.
+When the walk cannot read the clone, it logs at DEBUG and returns. The move is not put back, as it is after an exception of a listener.
+The commits arrive only with the next move of the same branch.
+While one commit between start and tip cannot be parsed, no walk of that branch succeeds, and the listener is never called again.
+
+*Effect above the store:* `GitPersonDirectory` and `Catalogs` read `main` again only when their listener is called.
+They are not marked stale, so they go on answering the former persons and catalogs as current.
+
+*Evidence:* The object files have no read permission during one delivery and are readable again after it. JGit itself names "a temporary lack of resources (e.g. max open files)" as a cause of such an error (`Pack.java:867-868`).
+
+* Store: another branch moves; the listener got `[]` in place of the commit.
+* Store, one unparsable commit below the tip, on the dispatch itself: after six healthy tips the listener "was called 0 times".
+* Directory: a role is revoked on `main`, and two later fetches succeed. "the revoked role is gone or the directory is UNAVAILABLE, not OK with 1 membership"; `find` still names the holder. The control without the failed walk passes.
+
+*Recommendation:* Put the id back when the walk fails, as after an exception of the listener, and log a WARN with the alias. For a lasting failure, tell the subscriber, so that the directory can answer `UNAVAILABLE`.
+
+[#STORE-C-5]
+=== STORE-C-5: The usage guide never names `isStale()` and `view()`
+
+*Severity:* low. *Category:* documentation. *Verified:* by reading.
+
+*Where:* `git-store/doc/usage.adoc:460-475`; `git-store/doc/design.adoc:996-1005`.
+
+*What happens:* _Build and read the index_ shows `entries`, `sourceEntries` and `snapshot` only.
+A consumer who follows it shows the entries of a failed refresh as current, and may read two collections from two refreshes.
+The Javadoc of both methods states the rule, and every finder of the library follows it.
+The method table of the design leaves out `isStale()`, `view()`, `snapshot()` and `close()`.
+
+*Recommendation:* Add two lines to the guide: ask `isStale()` before an answer that must be current, and read several sources from one `view()`. Complete the table.
+
+[#STORE-C-6]
+=== STORE-C-6: A subscription whose start cannot be read later delivers the whole history of the branch
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `store/ListenerDispatch.java:416-435`, `460-467`.
+
+*Claimed:* "nothing older than the subscription is delivered" (`store/StoreWriter.java:848-849`).
+
+*What happens:* `start()` answers an empty list when the reference cannot be read.
+The next move of the branch then has no boundary, and every commit the branch reaches goes to the listener.
+A listener that sends one message per commit sends one for each old commit.
+Only a DEBUG record tells that the start was not read.
+
+*Evidence:* The file of `main` holds no id while the listener subscribes, then its content is restored. The next fetch brings one new commit. "nothing older than the subscription is delivered" fails: the listener got 11 commits in place of 1.
+
+*Recommendation:* Let `subscribe` report the failure, or read the start again before the first walk. Log it at WARN.
+
+[#STORE-C-7]
+=== STORE-C-7: While a branch is held, a tip that cannot be read lets a held commit through to the listener
+
+*Severity:* low. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `store/ListenerDispatch.java:389`, `397-412`, `651`.
+
+*Claimed:* "no commit the hold holds the branch before reaches a listener" (`store/ListenerDispatch.java:67-68`).
+
+*What happens:* The dispatch asks `reaches` only while the hold holds the branch.
+`reaches` answers `true` when it cannot read the tip, so the check opens in the only case where it matters.
+The effect is small: the walk that follows must be able to read the clone.
+`Catalogs` and `GitPersonDirectory` read the branch itself, not the commit they are handed.
+Design 1288-1289 declares the behaviour, against the sentence above.
+
+*Evidence:* A dispatch with a held branch and a move the branch does not reach. With a readable tip nothing is delivered. With an unreadable one, "no commit the hold holds the branch before reaches a listener" fails: expected `[]`, but was `[1ef34843…]`.
+
+*Recommendation:* While the branch is held, answer `false` for an unreadable tip and keep the move queued. This fits with <<STORE-C-4>>.
+
+[#STORE-C-8]
+=== STORE-C-8: `fetch()` does not emit the moves it made when it ends by an exception
+
+*Severity:* low. *Category:* fail-closed. *Verified:* by trace.
+
+*Where:* `store/CloneSchedules.java:130-139`.
+
+*Claimed:* "``StoreEvents.Emission`` emits an operation's updates however it ends" (`AGENTS.md`, _Current state_, `git-store`).
+
+*What happens:* `fetch()` calls `events.emit(updates)` as a plain statement after the locked action.
+An unchecked exception or an `Error` of the hold skips it, although some branches moved already.
+The next fetch finds those branches at their fetched tips and reports no move, so the index stays old and says that it is current.
+The trigger is rare: `BranchHold.holdAll` turns every `IOException` into a result, and then the emission runs.
+
+*Evidence:* `ExplicitSave.java:432`, `DocumentFinalization.java:330` and `AnchorEngine.java:233` use `events.emission(updates)` in a try-with-resources. The design (1436, 2780) names these three only.
+
+*Recommendation:* Use `events.emission(updates)` in `fetch()` as well.
+
+[#STORE-C-9]
+=== STORE-C-9: The exception of a due check handed over after a save is lost
+
+*Severity:* low. *Category:* fail-closed. *Verified:* by trace.
+
+*Where:* `store/CloneSchedules.java:224-229`.
+
+*Claimed:* "Only the end of a schedule, whose exception reaches no caller, is logged" (`git-store/doc/design.adoc:3033`); "on the caller's executor it ends the periodic fetch or anchoring, which `failure()` of the schedule then returns" (`git-store/doc/usage.adoc:819-820`).
+
+*What happens:* A save, finalize or fetch hands a due check to the caller's `ScheduledExecutorService` through `execute`.
+The JDK executor runs it as a future that keeps the exception, and nobody holds that future.
+So a provider that throws on every call fails after every save without a trace.
+Only the next periodic run logs `GIT_STORE-116`, and it ends the periodic anchoring.
+
+*Evidence:* The body of the task has no completion flag and writes no record. `StoreSchedules.java:72-73` declares that no end is logged; it does not say that the exception is unreadable.
+
+*Recommendation:* Log one WARN with the alias when a handed-over due check does not complete, with a completion flag as in `scheduledAnchoring()`. Correct usage 819-820 and design 3032-3033.
+
+[#STORE-C-10]
+=== STORE-C-10: The index of a closed writer still says that it is current
+
+*Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `store/StoreClone.java:184-198`, `store/StoreIndex.java:528-530`.
+
+*What happens:* Closing the writer does not touch its indexes.
+An index the application forgot to close is refreshed by nothing any more, and `isStale()` stays `false`.
+A finder over it goes on answering `OK`, while `draftFinder()` answers `UNAVAILABLE` and `anchor()` answers `REFUSED`.
+The usage guide (152-153) tells the application to close the indexes first.
+
+*Evidence:* After `writer.close()` the assertion on `index.isStale()` fails: expected `true`, but was `false`.
+
+*Recommendation:* Let `isStale()` read the closed flag of the clone as well, or state the limit in its Javadoc.
+
+[#STORE-C-11]
+=== STORE-C-11: `isStale()` reads two flags one after the other and can answer `false` for an index that was stale the whole time
+
+*Severity:* low. *Category:* concurrency. *Verified:* by trace.
+
+*Where:* `store/StoreIndex.java:528-530`, `731-732`.
+
+*What happens:* A search reads `stale` as `false` while a failed document is recorded.
+A refresh then drops the last record and leaves another source unread.
+It writes `holdsFailedDocument = false` first and `stale = true` after.
+The search now reads the second flag as `false` and answers from an index with an unread source.
+The window is a few instructions long.
+
+*Evidence:* `return stale || holdsFailedDocument || closed;` reads three volatile fields without a lock.
+
+*Recommendation:* Keep the state in the published value itself, so that `view()` and its staleness come from one read.
+
+[#STORE-C-12]
+=== STORE-C-12: The guide for contributors promises freedom from waiting without the limit to one writer
+
+*Severity:* low. *Category:* concurrency. *Verified:* by reading.
+
+*Where:* `git-store/doc/extending.adoc:262-263`; `store/IndexContributor.java:83-88`.
+
+*Claimed:* "A save, finalize or fetch it makes never waits for a ``CommitListener``" (`extending.adoc:262`).
+
+*What happens:* The Javadoc limits the sentence to the writer of the index and warns of "a writer of another clone". The guide drops the limit.
+A second writer of the same clone has its own index lock and its own dispatch, so the limit holds for it too.
+Contributors of two writers that fetch through each other's writer take the two index locks in opposite order and can wait for good.
+No library module does this.
+
+*Recommendation:* Put the limit into the guide, say "another writer" in both places, and tell contributors not to call any other writer.
+
+[#STORE-C-13]
+=== STORE-C-13: Four texts say that a contributor calling `anchor()` is refused; it is not
+
+*Severity:* low. *Category:* javadoc. *Verified:* reproduced.
+
+*Where:* `store/StoreWriter.java:792-796`, `store/AnchorEngine.java:193-194`, `store/RepositoryGuard.java:191-193`, `git-store/doc/usage.adoc:813-816`.
+
+*Claimed:* "A call inside a callback whose thread holds a lock of the clone, […] an {@link IndexContributor} under the locks of its operation […], is refused" (`StoreWriter.java:792-795`).
+
+*What happens:* A contributor runs after its operation released the locks of the clone, as `IndexContributor.java:74-75` and design 1185-1187 say.
+So the check of the hold counts never applies to it, and `anchor()` runs a whole due check.
+It waits for the anchoring lock and for the provider while it holds the index lock.
+Every save of the writer waits at its emission meanwhile.
+
+*Evidence:* A contributor calls `writer.anchor()` during the refresh after a save: expected `REFUSED`, but was `OK`.
+
+*Recommendation:* Decide the behaviour; refusing is the safer choice. Then write the same sentence in all four places.
+
+[#STORE-C-14]
+=== STORE-C-14: A periodic fetch that was not cancelled goes on after the writer was closed
+
+*Severity:* low. *Category:* resource. *Verified:* reproduced.
+
+*Where:* `store/CloneSchedules.java:130-139`, `165-179`.
+
+*What happens:* The due check reads the closed flag before it does anything; the fetch never reads it.
+After `close()` a forgotten `FetchSchedule` goes on moving the branches of the clone directory.
+Another writer that opened the clone does not see these moves (<<STORE-C-3>>).
+The Javadoc of `StoreSchedules` asks the caller to end the schedule before the close.
+
+*Evidence:* One run of the scheduled fetch after `writer.close()` reaches the transport: expected `0` fetches, but was `1`.
+
+*Recommendation:* Let `fetch()` answer `REFUSED` once the clone is closed, as `anchor()` does.
+
+[#STORE-C-17]
+=== STORE-C-17: The failure contract of index and listeners is told in more than ten places, and the copies differ
+
+*Severity:* low. *Category:* duplication. *Verified:* by reading.
+
+*Where:* Javadoc of `StoreIndex` (77-127), `IndexContributor`, `CommitListener` (36-59), `StoreEvents`, `ListenerDispatch` (76-133) and `StoreWriter.subscribe`; design 1053-1171, 1311-1389, 2766-2795; usage 817-845; extending 288-333, 405-436; `AGENTS.md`.
+
+*What happens:* Each place tells in other words which failure keeps which listener from which commit.
+Many sentences have 60 to 100 words.
+A consumer who asks "my contributor threw, what now?" finds the answer inside a paragraph about the order of the dispatch.
+The copies have drifted: <<STORE-C-12>>, <<STORE-C-13>>, <<STORE-C-15>> and <<STORE-C-16>> are differences between them.
+
+*Recommendation:* Keep one normative table in `extending.adoc`: what threw, what the caller sees, what the index holds, who is called when. Let every other place state its own duty and link there.
+
+[#STORE-C-19]
+=== STORE-C-19: Several failure branches of the listener dispatch have no test
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Where:* `store/ListenerDispatch.java:409-412`, `431-433`, `464-466`, `700-703`, `778-781`.
+
+*What happens:* No test makes one of these reads fail, except for the walk (700-703), whose two tests stop after asserting that nothing was delivered.
+These changes would keep every test green: `reaches` answers `false` on a failed read, or `advanced` drops the known tips on one.
+No test covers the following behaviour either:
+
+* a healthy commit after a failed walk (<<STORE-C-4>>);
+* a listener that closes its own subscription in its call, which design 1227 allows;
+* a subscribed branch that is deleted and created again, as its own listener sees it;
+* a forced move onto an unrelated history;
+* an index beside many concurrent savers; `ConcurrentWritersTest` opens no index.
+
+*Recommendation:* Add one test per point to `CommitListenerTest`. Start with the failed walk and the listener that closes itself.
+
+[#small-corrections]
+=== Small corrections
+
+*Severity:* low. *Category:* documentation. *Verified:* by reading.
+
+[cols="1,2,3,3"]
+|===
+|Finding |Place |What is wrong |What it should say
+
+|[[STORE-C-15]]STORE-C-15
+|`git-store/doc/design.adoc:1432-1433`
+|"the emission then ends before the listener dispatch". For a document already recorded as failed, the listeners are called first (1145-1151, 2773-2775).
+|Name both cases, or link to <<STORE-C-17,the one place>> that states the rule.
+
+|STORE-C-15
+|`git-store/doc/design.adoc:1023-1024`
+|"Only a failure to read the clone's references keeps the whole previous index." An exception of a contributor does so too (1083).
+|Name the exception of a contributor as well.
+
+|[[STORE-C-16]]STORE-C-16
+|`git-store/doc/design.adoc:1094-1095`, `1212`
+|"so the record names no pseudonym" and "No message names a path, content, id or pseudonym". `GIT_STORE-117` logs the source and the document key (`store/StoreIndex.java:1017-1018`). For the inbox the source is `refs/heads/inbox/<pseudonym>`.
+|State that `GIT_STORE-117` names source and key, and with a per-key collection the readable key. `LogMessages.adoc:191-196` is correct.
+
+|[[NEW-STORE-C-1]]NEW-STORE-C-1
+|`store/StoreClone.java:168-170`
+|A failed read of index and listeners after a close is "each logged at debug level". An unread source of the index logs WARN `GIT_STORE-113` (`store/StoreIndex.java:767`).
+|Name the WARN for a source of the index.
+|===
+
+[#STORE-C-18]
+=== STORE-C-18: Four tests of an unreadable source assert no `isStale()`
+
+*Severity:* info. *Category:* test. *Verified:* by reading.
+
+*Where:* `test/StoreIndexTest.java:499`, `531`, `567`, `606`.
+
+*What happens:* The four tests assert the entries and the log records, not that the index says it is stale.
+A regression would still be noticed: `PerKeyCollectionTest` (510) asserts it for a new source and `StoreIndexTest` (477) for a known one.
+A failed listing of the references in `refresh()` has no such test anywhere.
+
+*Recommendation:* Assert `isStale()` in every test of the group `PerSource`, and add the case of <<STORE-C-2>>.
+
+[#STORE-C-20]
+=== STORE-C-20: Small observations
+
+*Severity:* info. *Category:* consistency. *Verified:* by reading.
+
+* `doc/concepts/evidence-and-companion-stores.adoc:147-148` names the index as an in-process listener. In the code it is an observer that is called before the listeners.
+* `StoreIndex.open` answers `OK` when one source could not be read; `isStale()` is then `true`. Its Javadoc (374-387) does not say so.
+* When the local branch cannot follow an accepted push (`store/SaveAttempt.java:389-395`), the listener gets the commit. The index reads the old tip and says that it is current until the next fetch.
+* `subscribe("refs/tags/x")` subscribes to `refs/heads/refs/tags/x` (`store/StoreClone.java:151`) and never fires.
+* A deleted branch calls no listener (`store/ListenerDispatch.java:382`). `CommitListener` does not say so.
+* `reads` is documented as constant per path. For `contribute` nothing says that its answer must depend on the document only, although the index calls it again only for a changed document.
+* A move that is put back goes to the end of the queue (`store/ListenerDispatch.java:689-693`, `727`). If the branch was forced onto another line meanwhile, that line is delivered first.
+* The list of delivered tips grows by one with every forced move (`store/ListenerDispatch.java:768-784`). In practice this is small.
+
+== Claims that hold
+
+[cols="4,3,3"]
+|===
+|Claim |Realised in |Tested by
+
+|A thread that holds the index lock never waits for the lock of a subscription of the same writer
+|`ListenerDispatch` 492-494, 526, 567, 796
+|`StoreIndexTest.listenerAndContributorThatFetchDoNotDeadlock`, `CommitListenerTest.closeFromWithinAContributorDoesNotWait`
+
+|Listeners that save onto each other's branch never deadlock
+|`ListenerDispatch` 438-441, 526
+|`CommitListenerTest.crossSubscriptionDeliveryDoesNotDeadlock`
+
+|`snapshot` and `open` are refused inside a save step, without waiting
+|`StoreIndex` 416, 620
+|`IndexInCallbackTest`
+
+|A branch the hold took back delivers no held commit, while its tip can be read (<<STORE-C-7>>)
+|`ListenerDispatch` 389, 651
+|`CommitListenerTest.putBackMoveIsNotDeliveredWhileItsBranchIsHeld`, `BranchHoldTest.lateEmissionDeliversNoHeldCommit`
+
+|A source whose objects cannot be read keeps its entries and makes the index stale; the other sources are fresh
+|`StoreIndex` 756-775, 732
+|`StoreIndexTest.unreadableSourceKeepsItsEntries`, `malformedCommitMovedSourceKeepsItsEntries`
+
+|A failing contributor holds back its own document only, is retried once per commit of the source, and leaves the index stale
+|`StoreIndex` 1013-1060, 529
+|`StoreIndexTest.staleWhileADocumentIsHeld`, `newCommitOfTheSourceRetriesTheFailedDocument`
+
+|Every index is called, also when one before it threw
+|`StoreEvents` 429-438
+|`CommitListenerTest.twoThrowingIndexesAreBothCalled`, `StoreIndexTest.failedEmissionRefreshesEveryOtherIndex`
+
+|A listener left uncalled by an exception gets its commits with the next operation that moves a reference; a failing one starves no other
+|`ListenerDispatch` 293-311, 671-683
+|`CommitListenerTest.skippedListenerCatchesUpOnTheNextDispatch`, `alwaysThrowingListenerStarvesNoOther`
+
+|One `view()` never mixes two refreshes
+|`StoreIndex` 727
+|`StoreIndexTest.viewIsOnePublishedIndex`
+
+|A snapshot leaves the current index as it is; a malformed commit makes it `FAILED`
+|`StoreIndex` 618-655
+|`StoreIndexTest.snapshotLeavesCurrentUnchanged`, `snapshotOfMalformedCommitFails`
+
+|The end of a schedule by an exception is logged once and can be read from the schedule
+|`CloneSchedules` 165-179, 264-274
+|`ScheduleFailureTest`
+
+|After the close no due check runs
+|`AnchorEngine` 233-240, `CloneSchedules` 226
+|`AnchorEngineTest.noDueCheckAfterClose`
+|===
+
+The main sources of this part hold no broad catch and no broad throw.
+
+== Tests
+
+The tests assert exact commit lists, exact entries and the identity of exceptions. They use generated names and contents, and threads meet on latches with a deadline.
+Positive and negative cases stand side by side.
+The weak spot is the unreadable clone: such tests stop after "nothing was delivered" or "the entries stayed" and never look at the next operation.
+
+Eight test classes were read, `BranchHoldTest` and `PerKeyCollectionTest` for their index parts only. `PerKeyCollectionTest` has no gap there.
+
+[cols="2,2,4"]
+|===
+|Class |Gap |What is missing
+
+|`CommitListenerTest`
+|failed reads
+|The points of <<STORE-C-19>>. `malformedCommitDeliversNothing` (755) makes no healthy move after the failed one.
+
+|`DebugRecordReferencesTest`
+|failed reads
+|`listenerReadFailure` (408) does not check that the move survives (<<STORE-C-4>>).
+
+|`StoreIndexTest`
+|unreadable references
+|A listing of references that fails (<<STORE-C-2>>); `isStale()` in four tests (<<STORE-C-18>>); a closed writer (<<STORE-C-10>>).
+
+|`IndexInCallbackTest`
+|nested operations
+|A step that calls `fetch` or `save` (<<STORE-C-1>>), and a contributor that calls `anchor()` (<<STORE-C-13>>).
+
+|`BranchHoldTest`
+|several writers
+|A save, finalize or fetch of the other writer; only its open is covered (<<STORE-C-3>>).
+
+|`IndexFootprintTest`
+|narrow measure
+|It measures the entry maps with one working branch, as its Javadoc says. The other fields of the index and many branches are not measured.
+
+|`ScheduleFailureTest`
+|closed writer
+|A close while a periodic fetch is scheduled (<<STORE-C-14>>).
+|===

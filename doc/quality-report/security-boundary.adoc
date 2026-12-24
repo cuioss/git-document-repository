@@ -1,0 +1,494 @@
+= Security Review: Transport, Processes and File System
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers the outer boundary: the Git server, credentials and TLS, external processes, the configuration of the host, files on disk and the client of the timestamp authority.
+The remote policy holds: with 74 forms of a URL and every redirect tried, no connection went outside the admitted origin.
+The weak points are time and files: a slow server (<<SEC-A-1,SEC-A-1>>) or one leftover lock file (<<SEC-A-7,SEC-A-7>>) stops all writers, and an existing clone directory is trusted whoever made it (<<SEC-A-2,SEC-A-2>>).
+
+Reviewed at commit 7169aa74. Threat model, attackers and overall result: xref:security.adoc[Security Review]. Severities: xref:README.adoc[Quality Report].
+
+Java files are named without their package. The tests ran against a TLS server on the loopback interface, with JGit 8.0.0 and Java 25.0.3 on Linux.
+
+== Overview
+
+[cols="6,1,1,1"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<SEC-A-1,SEC-A-1>>: A Git server that answers slowly stops every save, finalize, fetch and opening of a repository, without a limit and without a log line
+|medium |resource |reproduced
+
+|<<SEC-A-2,SEC-A-2>>: An existing clone directory is used whoever made it, and its configuration can send the token to a false server
+|medium |fail-closed |reproduced
+
+|<<SEC-A-7,SEC-A-7>>: One leftover lock file stops all writes of a repository, also after a restart
+|medium |resource |reproduced
+
+|<<SEC-A-3,SEC-A-3>>: The cache repository is readable by every account of the host, the clone is not
+|low |security claim |reproduced
+
+|<<SEC-A-4,SEC-A-4>>: A permissive TLS default of the JVM also applies to the connections of the library
+|low |security claim |reproduced
+
+|<<SEC-A-5,SEC-A-5>>: An anonymous fetch starts a Kerberos login of the service account when the server asks for it
+|low |security claim |reproduced
+
+|<<SEC-A-6,SEC-A-6>>: An upload cut off by the end of the process stays on disk in readable form
+|low |resource |reproduced
+
+|<<SEC-A-8,SEC-A-8>>: `worktreeAdd` throws an unchecked exception for two kinds of broken trees
+|low |fail-closed |reproduced
+
+|<<NEW-SEC-A-1,NEW-SEC-A-1>>: An address that is no valid URI throws a raw `RuntimeException`, and a server can end the periodic fetch with it
+|low |correctness |reproduced
+
+|<<SEC-A-9,SEC-A-9>>: The guide names one JDK log that prints the credential, not the second one
+|low |documentation |reproduced
+
+|<<SEC-A-10,SEC-A-10>>: `timestamp.url` may name any `https` host, and no document says who may set it
+|low |security claim |by reading
+
+|<<SEC-A-11,SEC-A-11>>: Two small observations
+|info |security claim |by reading
+|===
+
+== Findings
+
+[#SEC-A-1]
+=== SEC-A-1: A Git server that answers slowly stops every save, finalize, fetch and opening of a repository, without a limit and without a log line
+
+*Severity:* medium. *Category:* resource. *Verified:* reproduced.
+
+*Attacker:* mostly none: an overloaded server or proxy is enough. The operator of the Git server, or somebody who slows the connection down, can cause it on purpose.
+
+*Class:* CWE-400, CWE-667; OWASP 2025 A10.
+
+*Where:* `JGitRepositoryOperations.java:161`, `:785`; `RepositoryGuard.java:301-303`, `:318-327`; reached from `CloneSchedules.java:133`, `ExplicitSave.java:467`, `DocumentFinalization.java:347`, `CloneOpening.java:287`, `AnchorEngine.java:251`.
+
+*Claimed:* "so a silent remote cannot block a caller thread forever. It bounds the connect and every single read, not the whole operation." (`git-core/doc/design.adoc:762-763`).
+That is true. No document says what it means for `git-store`.
+
+*What happens:* The 60 seconds start again with each read. A server that sends one octet per second never reaches them.
+The transfer runs under the transport lock of the clone, and the wait for that lock has no limit.
+So one slow transfer blocks every user who saves, one thread each. Drafts and uploads go on. `expireDrafts` answers `CONFLICT`.
+
+Nothing in the process ends it. An interrupt changes nothing, so `shutdownNow()` of an executor does not help, and `FetchSchedule.cancel()` leaves a running fetch alone.
+`StoreWriter.close()` waits too while a due check of the anchoring transfers.
+
+With a server that is silent, each waiting call has its own 60 seconds, one after the other.
+
+*Evidence:* one octet per second, the fetch and the save interrupted after 3 seconds, the state after 23 seconds:
+
+[source]
+----
+fetch                         RUNNABLE  JGitRepositoryOperations.fetch(JGitRepositoryOperations.java:787)
+save, finalize, second fetch  WAITING   ReentrantLock$Sync.lock
+second StoreWriter.open       WAITING   ReentrantLock$Sync.lock
+draft                         OK after 15 ms
+log records                   none
+----
+
+*Recommendation:* Give a transport a deadline for the whole operation, as `git-timestamp` has one. The checked connection factory can test it between two reads.
+Wait for the transport lock with a limit and return a result. Log a transfer that runs long.
+Until then, describe the effect in the limits of `git-store/doc/usage.adoc`.
+
+*Related:* xref:git-core-transport.adoc#CORE-A-10[CORE-A-10] (the volume has no bound either), xref:git-store-save.adoc#STORE-A-17[STORE-A-17].
+
+[#SEC-A-2]
+=== SEC-A-2: An existing clone directory is used whoever made it, and its configuration can send the token to a false server
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced; with one account only.
+
+*Attacker:* another account of the host that may write to the parent directory of the clone. To read the token, the attacker also needs a position on the network.
+
+*Class:* CWE-282, CWE-295; OWASP 2025 A02, A08. The local account alone: CVSS 7.2, `CVSS:4.0/AV:L/AC:L/AT:P/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N`.
+
+*Where:* `JGitRepositoryOperations.java:376-379`, `:628-636`; the cache in `:932-937`.
+
+*Claimed:* nothing. `git-store/doc/usage.adoc:124-132` passes "a bare clone directory", and `doc/concepts/storage-engine.adoc:115` asks for persistent storage. Neither says who may write there.
+
+*What happens:* A directory that exists and is not empty is opened if it is a bare repository. `git-store` also compares its remote with the registered one.
+Nothing looks at the owner, the permissions or the rest of the configuration.
+
+If others may write to the parent directory, one of them can create the clone before the first start, with the right remote and `http.sslVerify=false`.
+The application then sends the token of the technical user to whoever answers under the name of the Git server. That user may push to `main`.
+The directory also stays the property of the attacker, with every draft and person written into it later.
+
+Stock Git refuses this case: "By default, Git will refuse to even parse a Git config of a repository owned by someone else" (https://git-scm.com/docs/git-config#Documentation/git-config.txt-safedirectory[`safe.directory`], manual of Git 2.56.1).
+
+*Evidence:* a server whose certificate the JVM does not trust:
+
+[source]
+----
+no directory:        open UNREACHABLE, no token received
+prepared directory:  open OK, fetch OK
+  no token is sent to the untrusted server ==> expected: <[]> but was: <[Basic c2Vy..., Basic c2Vy...]>
+----
+
+*Recommendation:* Say in the guide that the parent directory belongs to the account of the application and that nobody else may write to it.
+Refuse an existing directory of another owner, or one that others may write to. This needs an exception by configuration, as in Git: on a container platform the account can change with a restart.
+Ignoring `http.sslVerify=false`, as xref:git-core-transport.adoc#CORE-A-7[CORE-A-7] proposes, closes the way to the token.
+
+[#SEC-A-7]
+=== SEC-A-7: One leftover lock file stops all writes of a repository, also after a restart
+
+*Severity:* medium. *Category:* resource. *Verified:* reproduced; with lock files made by hand.
+
+*Attacker:* none needed. A process killed while JGit holds a lock leaves the file. A backup copied from a running clone can hold one too.
+
+*Class:* CWE-667, CWE-459; OWASP 2025 A10.
+
+*Where:* `BranchHold.java:443-448`, `:462-477`; `SaveAttempt.java:146`; `DocumentFinalization.java:378`; `DraftExpiry.java:216-243`.
+
+*What happens:* JGit locks a reference with a file beside it. Nothing removes such a file after its process ended.
+Every save and finalize starts with a fetch, and the fetch moves all branches one after the other. It ends at the first branch it cannot move.
+
+So a lock on the branch of one document stops every other document as soon as that branch has to move. The next start fails as well, because the opening does the same.
+The detail names the branch, not the lock file. No document describes the state or its repair; `doc/concepts/storage-engine.adoc:118-121` tells the application to retry.
+
+*Evidence:* one empty file each, then a restart:
+
+[cols="3,5"]
+|===
+|Leftover file |Effect
+
+|`refs/heads/<collection>/<id>.lock`, and the remote has moved that branch
+|Save and finalize of another document `FAILED`, `<branch>: the held tip was not moved`; the next `StoreWriter.open` `FAILED` with the same detail
+
+|`packed-refs.lock`
+|Every `expireDrafts` `FAILED`, `LockFailedException`: abandoned drafts stay for ever
+
+|`refs/drafts/<user>/<collection>/<id>.lock`
+|The draft of that user `CONFLICT`, the save `NOT_FOUND`
+|===
+
+*Recommendation:* Let the hold go on with the other branches and report the one it could not move.
+The clone belongs to one instance, so a lock file found when the first writer opens it is a leftover.
+Remove it with a warning, or name the file in the detail and describe the repair in the guide.
+
+*Related:* xref:git-store-save.adoc#STORE-A-11[STORE-A-11], xref:git-store-save.adoc#STORE-A-12[STORE-A-12], xref:git-store-anchoring.adoc#STORE-E-9[STORE-E-9], xref:git-core-transport.adoc#NEW-CORE-A-2[NEW-CORE-A-2]. The failure of one branch stops the store in xref:git-store-signatures.adoc#STORE-D-1[STORE-D-1] too. The rule on one instance: xref:documentation.adoc#DOCS-18[DOCS-18].
+
+[#SEC-A-3]
+=== SEC-A-3: The cache repository is readable by every account of the host, the clone is not
+
+*Severity:* low. *Category:* security claim. *Verified:* reproduced.
+
+*Attacker:* any account of the host that reaches the parent directory.
+
+*Class:* CWE-276, CWE-732; OWASP 2025 A01.
+
+*Where:* `JGitRepositoryOperations.java:938-939`; the clone for comparison `:586-590`.
+
+*Claimed:* Only for the clone: "so the clone is readable by its owner only" (`git-core/doc/design.adoc:268`). The section on the cache says nothing.
+
+*What happens:* `initCache` creates the directory with the umask of the process. `fetchCommit` accepts credentials and stores private content there, with the whole history of the commit (xref:git-core-transport.adoc#CORE-A-10[CORE-A-10]).
+Only direct users of `git-core` are affected; `git-store` has no cache. Stock Git uses the umask as well.
+
+*Evidence:* `the cache ==> expected: <rwx------> but was: <rwxr-xr-x>`. A caller who creates the directory with `rwx------` first keeps that mode.
+
+*Recommendation:* Create the cache with `rwx------`, as the clone. Otherwise name the difference in the guide.
+
+[#SEC-A-4]
+=== SEC-A-4: A permissive TLS default of the JVM also applies to the connections of the library
+
+*Severity:* low. *Category:* security claim. *Verified:* reproduced.
+
+*Attacker:* somebody on the network, after a mistake of the application or of another library in the same JVM.
+
+*Class:* CWE-295, CWE-297; OWASP 2025 A02, A07.
+
+*Where:* `JGitRepositoryOperations.java:1669-1676`, `:1682-1728`; missing in `git-core/doc/usage.adoc:472-500`.
+
+*What happens:* JGit connects through `HttpsURLConnection` and sets neither a host name verifier nor a socket factory while its check is on. The defaults of the JVM count.
+Some code sets a permissive default for its own test server. From then on the token of the technical user goes to anybody who answers under the admitted name.
+
+The check can also be lost for the whole account.
+A `CredentialsProvider` that answers every question with yes makes JGit write `sslVerify = false` for that origin into the *user* configuration (JGit `TransportHttp.java:868-869`, `:924-933`).
+Every later clone of the account, with any provider, then trusts any certificate there. This extends xref:git-core-transport.adoc#CORE-A-7[CORE-A-7], which names the configuration of the repository.
+
+*Evidence:* Without these settings the wrong name and the untrusted certificate are `UNREACHABLE`, and nothing is sent. With a permissive verifier, with a permissive socket factory, and after the answer yes:
+
+[source]
+----
+no credentials to a host of another name ==> expected: <[]> but was: <[Basic ...]>
+no credentials to a server without a trusted certificate ==> expected: <[]> but was: <[Basic ...]>
+the second provider's credentials stay here ==> expected: <[]> but was: <[Basic ...]>
+----
+
+*Recommendation:* Set a refusing verifier and an own socket factory on each connection of the checked factory; the JDK still matches the certificate name first. Or name both ways in the limits of the guide.
+
+*Related:* xref:git-core-transport.adoc#NEW-CORE-A-1[NEW-CORE-A-1], the same pattern with an authenticator.
+
+[#SEC-A-5]
+=== SEC-A-5: An anonymous fetch starts a Kerberos login of the service account when the server asks for it
+
+*Severity:* low. *Category:* security claim. *Verified:* reproduced; the login, not a token.
+
+*Attacker:* the operator of a server whose URL the policy admits.
+
+*Class:* CWE-522; OWASP 2025 A07.
+
+*Where:* `JGitRepositoryOperations.java:1013-1031`, `:1669-1676`.
+
+*Claimed:* "Without one it must be anonymous." (`doc/requirements/git-core.adoc:249`).
+
+*What happens:* The server answers `401` with `Negotiate`. The JDK handles that itself and starts a login of the account, before JGit sees the answer.
+
+Shown is the login. Not shown is that a token leaves the host: the test had no ticket and no key distribution centre.
+By the source of the JDK a token is sent once the account holds a valid ticket. A user without rights could then read a commit with the rights of the service.
+
+*Evidence:* `no login of the account for an anonymous fetch ==> expected: <[]> but was: <[com.sun.security.jgss.krb5.initiate]>`. A server that offers `Basic` starts no login.
+
+*Recommendation:* Name it in the limits of the guide. With `-Djavax.security.auth.useSubjectCredsOnly=true` the same test starts no login.
+
+*Related:* xref:git-core-transport.adoc#NEW-CORE-A-1[NEW-CORE-A-1]. Its remedy does not help here, because no authenticator is involved.
+
+[#SEC-A-6]
+=== SEC-A-6: An upload cut off by the end of the process stays on disk in readable form
+
+*Severity:* low. *Category:* resource. *Verified:* reproduced.
+
+*Attacker:* none needed. Whoever gets the clone or its backup can read the rest.
+
+*Class:* CWE-459, CWE-212; OWASP 2025 A10.
+
+*Where:* `DraftExpiry.java:185-243`; the file is written by JGit (`ObjectDirectoryPackParser.java:170`).
+
+*Claimed:* "The draft expiry must delete an upload older than its cutoff." (`doc/requirements/git-store.adoc:473-474`).
+
+*What happens:* JGit writes a received file to `objects/incoming_<number>.pack` and removes it in the same call. If the process ends in between, the file stays.
+It has no reference, so neither the expiry nor an erasure finds it. `git gc --prune=now` leaves it too. No document names it.
+
+*Evidence:* a process ended after three quarters of an upload of 400,000 octets. 221,489 octets of the content were readable. After an expiry past its cutoff:
+
+[source]
+----
+nothing of the cut upload is left ==> expected: <[]>
+  but was: <[noz1.tmp, insert_1.pack, incoming_14146675422371302738.pack]>
+----
+
+The other two names are further temporary files of JGit, placed by hand.
+
+*Recommendation:* Under the exclusive lock of the expiry, delete files of these three patterns directly below `objects/` that are older than the cutoff. No write of the process can run then.
+
+*Related:* xref:git-core-transport.adoc#CORE-A-16[CORE-A-16], xref:git-store-drafts.adoc#STORE-B-12[STORE-B-12].
+
+[#SEC-A-8]
+=== SEC-A-8: `worktreeAdd` throws an unchecked exception for two kinds of broken trees
+
+*Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
+
+*Attacker:* a person who may push a commit that somebody checks out.
+
+*Class:* CWE-248; OWASP 2025 A10.
+
+*Where:* `worktrees/JGitWorktreeOperations.java:244-245` (the catch list), `:411` (the checkout).
+
+*Claimed:* "an expected non-success must not be signalled by an exception." (`doc/requirements/general.adoc:52-53`). The design names the first exception for `commit` only (`git-core/doc/design.adoc:2154-2156`).
+
+*What happens:* A tree with a file or link and a directory of one name throws `DirCacheNameConflictException`. A tree cut inside an entry throws `ArrayIndexOutOfBoundsException`.
+The addition is rolled back, and nothing is written outside the target.
+
+*Evidence:* `Unexpected exception thrown: org.eclipse.jgit.errors.DirCacheNameConflictException: a a/inner`.
+
+*Recommendation:* Read the start tree through `RepositoryReader` before the claim, and add `IllegalStateException` to the catch list. Name both in the table of the design.
+
+*Related:* the same cause as xref:git-core-objects.adoc#CORE-B-1[CORE-B-1] and xref:git-core-objects.adoc#CORE-B-2[CORE-B-2].
+
+[#NEW-SEC-A-1]
+=== NEW-SEC-A-1: An address that is no valid URI throws a raw `RuntimeException`, and a server can end the periodic fetch with it
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Attacker:* the operator of the Git server; for a configured URL none, a typing error is enough.
+
+*Class:* CWE-248; OWASP 2025 A10.
+
+*Where:* `JGitRepositoryOperations.java:1721-1727`.
+
+*Claimed:* the same sentence as in <<SEC-A-8,SEC-A-8>>.
+
+*What happens:* The check of each connection calls `new URIish(URL)` of JGit. For a blank or a `{vbar}` in the path that constructor wraps the `URISyntaxException` in a raw `RuntimeException`.
+A clone from such a configured URL throws it.
+
+A server that answers with plain files chooses the names of the packs, and with them a part of the address. One such answer ends the periodic fetch.
+It stays ended when the server is healthy again. The log says so (`GIT_STORE-116`), and `FetchSchedule.failure()` returns the exception.
+
+*Evidence:*
+
+[source]
+----
+the schedule did not end ==> expected: <Optional.empty> but was: <Optional[java.lang.RuntimeException:
+  java.net.URISyntaxException: Illegal character in path at index 49: ...]>
+the next commit is fetched ==> expected: <true> but was: <false>
+----
+
+*Recommendation:* Call `url.toURI()` first, catch its `URISyntaxException` and refuse the connection as outside the policy. No broad catch is needed.
+
+[#SEC-A-9]
+=== SEC-A-9: The guide names one JDK log that prints the credential, not the second one
+
+*Severity:* low. *Category:* documentation. *Verified:* reproduced.
+
+*Attacker:* anybody who reads the output of the application.
+
+*Class:* CWE-532; OWASP 2025 A09.
+
+*Where:* `git-core/doc/usage.adoc:484-487`.
+
+*What happens:* The guide warns of the logger `sun.net.www.protocol.http.HttpURLConnection`. The system property `javax.net.debug` prints the same header, as a hex dump.
+An operator who looks for a certificate problem sets it and sends the output to support.
+`git-timestamp` refuses to send its own token under such a value; for the token of the technical user there is neither a refusal nor a sentence.
+
+*Evidence:* the decoded output of a clone holds the credentials with `plaintext` and with `all`, and not with `ssl:handshake`.
+
+*Recommendation:* Add the property to that limit of the guide.
+
+[#SEC-A-10]
+=== SEC-A-10: `timestamp.url` may name any `https` host, and no document says who may set it
+
+*Severity:* low. *Category:* security claim. *Verified:* by reading.
+
+*Attacker:* somebody who may edit the configuration but has no access to the host.
+
+*Class:* CWE-918; OWASP 2025 A01.
+
+*Where:* `TimestampConfiguration.java:145-168`; `git-timestamp/doc/usage.adoc:48`.
+
+*What happens:* The check covers the form of the URL, not its host. For Git remotes the application states an origin in code; here nothing is like it.
+Whoever changes only the URL receives the token `timestamp.credentials` and can probe internal `https` services.
+The effect is small: the certificate must be trusted, no redirect is followed, and the answer is not shown.
+
+*Recommendation:* One sentence in the guide: the section `timestamp` belongs to the operator, because its URL receives the token.
+
+[#SEC-A-11]
+=== SEC-A-11: Two small observations
+
+*Severity:* info. *Category:* security claim. *Verified:* by reading; the second point by a test.
+
+* The policy checks the origin, not the path (xref:git-core-transport.adoc#CORE-A-24[CORE-A-24]). A redirect within the host can lead the token of the technical user to another repository there. This matters on a host several organisations share.
+* `RemotePolicy.localOnly()` admits `//host/share/r.git`, because JGit sees no host in it. On Linux this is a local path. On Windows it would be a network path, against "no network remote" (`doc/requirements/git-core.adoc:29`).
+
+== Controls that hold
+
+"This review" means a test written for it; the suite of the repository has none for that part.
+
+[cols="4,4,4"]
+|===
+|Threat or claim |Control in the code |Tested by
+
+|A URL leads outside the admitted origin: other scheme or port, a host hidden in user information, odd separators, full-width letters, numeric addresses
+|`RemotePolicy.java:93-101`, and again for the address of each connection (`JGitRepositoryOperations.java:1682-1728`)
+|`RemotePolicyTest`; this review: 74 forms, each through `fetchCommit`, `cloneIfMissing` and `fetch`
+
+|A redirect carries the request or the token to another host or port
+|The checked connection factory of every transport (`JGitRepositoryOperations.java:1669-1676`)
+|`RedirectEndToEndTest`, `CredentialEndToEndTest#redirectDoesNotCarryCredentials`; clone and push: this review
+
+|A server of plain files names another host as its alternate
+|The same factory
+|This review
+
+|A server without a trusted certificate, or with one for another name, receives the token
+|The default checks of JGit and the JDK. Exceptions: <<SEC-A-2,SEC-A-2>>, <<SEC-A-4,SEC-A-4>>, xref:git-core-transport.adoc#CORE-A-7[CORE-A-7]
+|This review
+
+|A repository or a remote starts a hook or a program
+|`RefusingFS` overrides every start method of JGit's `FS`; the policy refuses `ssh` and `ext`. The one limit is stated (`doc/requirements/git-core.adoc:19-20`).
+|`RefusingFSTest`, `RemotePolicyTest`; the list of start points by reading the source of JGit 8.0.0
+
+|A name or a link in a pushed tree leads to a file outside the working tree
+|JGit checks each name before the checkout (`..`, `/`, `.git` and its short forms)
+|This review: 15 names, 2 links
+
+|The clone of another remote is used, also through a rewritten URL
+|`CloneOpening.java:366-384` compares the effective URLs of `origin`
+|`StoreWriterDraftTest`
+
+|Another account reads a new clone
+|It starts as a private temporary directory (`JGitRepositoryOperations.java:586-590`), also when the caller prepared an empty one that is open to all
+|This review
+
+|A silent Git server blocks a thread for ever
+|60 seconds per read. A slow server is <<SEC-A-1,SEC-A-1>>.
+|`JGitRepositoryOperationsTest#transportTimeout` checks the value only
+
+|The timestamp authority redirects, stalls or sends without end
+|No redirect, 30 seconds with the body, at most 1 MiB (`TimestampTransport.java`)
+|`Rfc3161ObtainTest#shouldRefuseRedirect`, `#shouldEndStalledBodyAtDeadline`, `#shouldBoundReplySize`
+
+|A debug log prints the token of the timestamp authority
+|The request is refused (`TimestampTransport.java:265-271`)
+|`TimestampSecretsTest#shouldRefuseCredentialedRequestUnderTlsDebug`, `#shouldRefuseCredentialedRequestUnderHeaderLogging`
+|===
+
+== What the application or the operator must do
+
+Only duties that no guide states. The full list is in xref:documentation.adoc#duties[Duties].
+
+[cols="5,4,2"]
+|===
+|Duty |What fails without it |See
+
+|Put the clone and the cache into a directory that belongs to the account of the application, and let nobody else write there
+|Another account reads the content, or gets the token
+|<<SEC-A-2,SEC-A-2>>, <<SEC-A-3,SEC-A-3>>
+
+|Watch for saves that do not return, and restart the process if one hangs
+|A slow server holds all writers
+|<<SEC-A-1,SEC-A-1>>
+
+|After a kill, a crash or a restored backup, and only while no process uses the clone: delete leftover `+*.lock+` files, and old `+incoming_*+`, `+insert_*+` and `+noz*+` files below `objects/`
+|Writes stop, or uploads nobody saved stay readable
+|<<SEC-A-7,SEC-A-7>>, <<SEC-A-6,SEC-A-6>>
+
+|Set no permissive default on `HttpsURLConnection`, and let no `CredentialsProvider` answer the question about a certificate
+|The token goes to a false server
+|<<SEC-A-4,SEC-A-4>>, xref:git-core-transport.adoc#CORE-A-7[CORE-A-7]
+
+|Set `javax.security.auth.useSubjectCredsOnly=true` where the account holds a Kerberos ticket
+|An anonymous fetch may carry the identity of the service
+|<<SEC-A-5,SEC-A-5>>
+
+|Do not use `javax.net.debug` with `plaintext` or `all` in production
+|The token is in the output
+|<<SEC-A-9,SEC-A-9>>
+
+|Let only the operator change the section `timestamp`
+|The token of the authority goes elsewhere
+|<<SEC-A-10,SEC-A-10>>
+
+|Limit the token of the technical user to the registered repositories
+|It opens other repositories of the same host
+|<<SEC-A-11,SEC-A-11>>
+|===
+
+== Tests
+
+These security tests are missing:
+
+[cols="3,5"]
+|===
+|Class |Missing
+
+|`RemotePolicyTest`
+|User information that imitates a host; a network path for the local policy
+
+|`RedirectEndToEndTest`
+|Clone and push; an alternate of a server of plain files
+
+|`CredentialEndToEndTest`
+|An untrusted certificate, a permissive default of the JVM, a server that offers `Negotiate`
+
+|`JGitRepositoryOperationsTest`
+|A server that sends slowly; the permissions of clone and cache; an address that is no URI
+
+|`JGitWorktreeOperationsTest`
+|Names and links in a tree that point outside; the two trees of <<SEC-A-8,SEC-A-8>>
+
+|`StoreWriterDraftTest`, `DraftExpiryTest`
+|A clone directory somebody else made; lock files and unfinished uploads of an earlier process
+|===

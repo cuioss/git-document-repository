@@ -1,0 +1,429 @@
+= Security Review: Authorisation, Identity and Privacy
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers who may do what, who is who, what one user sees of another, and what remains of an erased person.
+The design is sound: the libraries identify the user, ask the application for declared rights, and tie the own draft and the own inbox to the user.
+The weak point is the documentation: one guide advises deciding rights from roles that every user enters alone (<<SEC-C-1,SEC-C-1>>), and most operations do not say that they check no right.
+
+Reviewed at commit 7169aa74. Threat model, attackers and overall result: xref:security.adoc[Security Review]. Severities: xref:README.adoc[Quality Report].
+
+Java files are named without their package. No finding carries a CVSS score, because each effect depends on what the application passes on.
+
+== Overview
+
+[cols="6,1,1,1"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<SEC-C-1,SEC-C-1>>: A guide advises deciding rights from memberships, which every user enters alone at the first login
+|medium |security claim |reproduced
+
+|<<SEC-C-3,SEC-C-3>>: The search for personal data misses a name that is a key once its value is emptied
+|medium |fail-closed |reproduced
+
+|<<SEC-C-4,SEC-C-4>>: Whoever binds a prefilled entry also gets the messages already sent to it
+|medium |security claim |reproduced
+
+|<<SEC-C-2,SEC-C-2>>: The draft search answers any pseudonym and names the commit that opens the draft
+|low |security claim |reproduced
+
+|<<SEC-C-5,SEC-C-5>>: Most operations do not say at the method that they check no right
+|low |Javadoc |by reading
+
+|<<SEC-C-6,SEC-C-6>>: A first login may take the name of another member, also with invisible characters
+|low |security claim |reproduced
+
+|<<SEC-C-7,SEC-C-7>>: `AccessRequest` and `VerificationRequest` do not name the repository
+|low |Javadoc |by reading
+
+|<<SEC-C-8,SEC-C-8>>: The drafts of an erased person stay, and no operation removes them
+|low |security claim |reproduced
+
+|<<SEC-C-9,SEC-C-9>>: Two small observations
+|info |consistency |by reading
+|===
+
+== Findings
+
+[#SEC-C-1]
+=== SEC-C-1: A guide advises deciding rights from memberships, which every user enters alone at the first login
+
+*Severity:* medium. *Category:* security claim. *Verified:* reproduced.
+
+*Attacker:* a user of the application at the first login.
+
+*Class:* CWE-269, CWE-863; OWASP 2025 A01, A06.
+
+*Where:* `git-forms/doc/extending.adoc:76-77`; `GitPersonDirectory.java:1433-1504` (`create`), `:1553-1617` (`bind`), `:1891-1899`; `WorkflowTasks.java:158-179`.
+
+*Claimed:* "No right, approval or access derives from them" (`doc/concepts/directory-and-catalogs.adoc:17-18`).
+
+*What happens:* The guide on `AccessCheck` says: "An application decides from its own rights model, for example from the memberships of the person behind ``request.pseudonym()``".
+With the default directory the memberships are what the user entered. Only blank and unwritable texts are refused. The entry is valid at once, and nobody confirms it.
+
+An application that follows the guide grants the right to approve to everyone who enters the role.
+The signature, the attestation and the four-eyes rule are all in order afterwards.
+The same user is also a holder in `WorkflowTasks` and receives the requests sent to that role.
+
+The correct rule stands in two concepts only. The guide of `git-directory` warns for tags ("Derive no right from a tag", `usage.adoc:850`) and says nothing about memberships.
+
+*Evidence:* a check written as the guide advises, over the default directory:
+
+----
+PocSECCTest.selfDeclaredMembershipGrants
+nobody confirmed the role ==> expected: <DENIED> but was: <GRANTED>
+----
+
+*Recommendation:* Replace the example by "from its own login and groups", as `identity-and-signing.adoc:16-17` says.
+Add to `AccessCheck`, to `WorkflowTasks.holders` and to the duties in `git-directory/doc/usage.adoc`: the user enters memberships and contacts of the provider `git`; derive no right from them.
+
+*Related:* xref:git-directory-persons.adoc#DIR-A-5[DIR-A-5], xref:git-forms-workflow.adoc#FORMS-A-10[FORMS-A-10].
+
+[#SEC-C-3]
+=== SEC-C-3: The search for personal data misses a name that is a key once its value is emptied
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Attacker:* none; it affects the operator who answers a request for erasure.
+
+*Class:* CWE-212; OWASP 2025 A06.
+
+*Where:* `SchemaFields.java:159-167`; `FormSchema.java:428-429`; `git-forms/doc/usage.adoc:857-867`.
+
+*Claimed:* "The mark must cover everything below it." (`doc/requirements/git-forms.adoc`, GDR-FORMS-21).
+
+*What happens:* The search looks at the values of a marked object and never at its keys.
+The guide knows that a key of `phones` "may name a person itself". It also says that an empty text holds no value.
+An operator who empties the value leaves the name as the key in the current file.
+
+The search is then asked again, as the guide advises, and answers nothing.
+The guide reads this as "no marked field of a searched kind holds a value". The name stays on the branch, and the check that should find it is silent.
+The same holds for `null`, and for a mark on the object itself.
+
+*Evidence:* `object.values().stream().anyMatch(...)` (`SchemaFields.java:161`). A save empties the value of a name, then the search runs:
+
+----
+PocSECC3Test.searchAfterAClearingSave
+the search answers the document that still holds the name ==> expected: <1> but was: <0>
+PocSECC3Test.keyWithEmptiedValue
+phones, emptied ==> expected: <[/phones]> but was: <[]>
+----
+
+`PersonalDataTest` ("fields without a value") expects an empty list for an undeclared key with an empty value. The behaviour is therefore a choice, and its consequence is stated nowhere.
+
+*Recommendation:* Count a key the schema does not declare as a value when it lies below a mark.
+Do the same when the mark is on `additionalProperties` or `patternProperties`. Change the test case with it.
+Say in the guide: remove such a key, do not empty it.
+
+*Related:* xref:git-forms-schema.adoc#FORMS-B-6[FORMS-B-6].
+
+[#SEC-C-4]
+=== SEC-C-4: Whoever binds a prefilled entry also gets the messages already sent to it
+
+*Severity:* medium, at the lower end. *Category:* security claim. *Verified:* reproduced.
+
+*Attacker:* a user of the application at the first login who enters a team and role of the prefilled entry.
+
+*Class:* CWE-639, CWE-863; OWASP 2025 A01, A06.
+
+*Where:* `Dispatch.java:104-107`; `WorkflowTasks.java:175-179`; `GitPersonDirectory.java:1882-1888`; `doc/concepts/directory-and-catalogs.adoc:620-625`.
+
+*Claimed:* The caution on binding names one effect: a user can "appear as the person documents name".
+
+*What happens:* An administrator prefills an entry for a person who has not logged in yet.
+The directory answers it as a `PersonEntry.Member`, which has no component that tells it is unbound.
+`WorkflowTasks.holders` lists it, and `Messaging` delivers to it. So the documented request for a finalize goes into the inbox of an entry nobody owns.
+
+The inbox belongs to the pseudonym, and `bind` keeps the pseudonym.
+Whoever binds the entry first therefore reads every message sent before, with a query for the own inbox.
+No document of `git-messaging` or `git-messaging-inbox` mentions entries without a login.
+
+The wrong binding itself is an accepted risk. The document behind the link of a message stays under the control of the application.
+
+*Evidence:*
+
+----
+PocSECCTest.unboundEntryIsAHolder
+nobody has logged in for the entry ==> expected: <[]> but was: <[p-...]>
+PocSECC4Test.messagesBeforeTheBinding
+delivered to an entry nobody has logged in for ==> expected: not equal but was: <DELIVERED>
+a message sent before the binding is served ==> expected: <[]> but was: <[MessageBody[]]>
+----
+
+No module has the inbox and the default directory on one class path. The second test uses a double that answers as the first one shows.
+
+*Recommendation:* Name the effect in the caution and in the guides of both messaging modules.
+Let `WorkflowTasks.holders` ask for bound holders only, with `withBinding(BOUND)`. An outcome of its own for an unbound recipient would need the binding in `PersonEntry.Member`; that is the owner's decision.
+
+*Related:* xref:git-directory-persons.adoc#DIR-A-5[DIR-A-5].
+
+[#SEC-C-2]
+=== SEC-C-2: The draft search answers any pseudonym and names the commit that opens the draft
+
+*Severity:* low. *Category:* security claim. *Verified:* reproduced.
+
+*Attacker:* a user of the application, when the application takes the pseudonym or the commit id from a request.
+
+*Class:* CWE-639; OWASP 2025 A01.
+
+*Where:* `DraftFinder.java:50`; `Draft.java:30`; `Binaries.java:263`; `CloneWrites.java:257-260`; `StoreIndex.java:618-633`; `git-store/doc/usage.adoc:199-202`.
+
+*What happens:* A write of a draft takes a `Caller` and reaches the own draft only. The search beside it takes a pseudonym and no caller.
+Pseudonyms are no secret: every commit carries one. The answer names collection, id, time and commit id of each draft.
+`Binaries.open` and `StoreIndex.snapshot` accept that commit id and return the content.
+A discarded draft stays readable by its commit id until the next `expireDrafts`.
+
+No promise is broken. The rule "Who may read it is the application's access control" stands in the glossary only (`doc/README.adoc:94`).
+What `open` serves is rated in STORE-B-2. New are the source of the commit id and `snapshot`.
+
+*Evidence:*
+
+----
+PocSECC2Test.draftOfAnotherUserIsFoundAndOpened
+open serves the draft of another user ==> expected: <false> but was: <true>
+snapshot indexes the draft of another user ==> expected: <false> but was: <true>
+open serves a discarded draft ==> expected: <false> but was: <true>
+----
+
+*Recommendation:* Put the sentence of `InboxQuery` ("whether the user in front of it may read ... is the application's decision") at `DraftFinder`, `DraftQuery`, `Binaries.open`, `StoreIndex.snapshot` and `Attachments.open`, and into the guide.
+Consider a search that takes a `Caller` for the own drafts.
+
+*Related:* xref:git-store-drafts.adoc#STORE-B-2[STORE-B-2].
+
+[#SEC-C-5]
+=== SEC-C-5: Most operations do not say at the method that they check no right
+
+*Severity:* low. *Category:* Javadoc. *Verified:* by reading.
+
+*Attacker:* a user of the application, through a check the application forgot.
+
+*Class:* CWE-862; OWASP 2025 A01, A06.
+
+*Where:* the operations of the table in <<_what_the_application_or_the_operator_must_do>>.
+
+*What happens:* "The application decides" is the design of all modules. Only `AccessCheck`, `DocumentTransitions`, `Attachments`, `Inbox` and `InboxQuery` say so.
+A method that takes a `Caller` looks as if it authorises: `StoreWriter.save` resolves the person and refuses an unknown one.
+
+The rights of a workflow cover changes only. A document whose every state declares a right is still answered by `DocumentIndex.find`, with state, name and tags.
+
+*Recommendation:* Add one common sentence to the class Javadoc: "The caller is the author; whether this user may do this is the application's decision." Take the table below into the usage guides.
+
+*Related:* xref:git-directory-persons.adoc#DIR-A-11[DIR-A-11], xref:documentation.adoc#DOCS-2[DOCS-2].
+
+[#SEC-C-6]
+=== SEC-C-6: A first login may take the name of another member, also with invisible characters
+
+*Severity:* low. *Category:* security claim. *Verified:* reproduced.
+
+*Attacker:* a user of the application at the first login.
+
+*Class:* CWE-1007, CWE-451; OWASP 2025 A06.
+
+*Where:* `GitPersonDirectory.java:1891-1899` (`checkEntered`).
+
+*What happens:* A name is refused only when it is blank or holds an unpaired surrogate.
+The exact name of another member is accepted. So are a direction override, a line break, and a name of invisible characters only.
+Pseudonyms cannot be confused, but people read names. A reviewer can take two persons for one, or choose the wrong one in a person field.
+
+No operation changes the name of a bound entry afterwards; an administrator can only erase the entry. The unique initials are the one visible difference.
+The library is stricter elsewhere: a transition id refuses bidirectional characters (`Workflow.java:845-848`).
+
+*Evidence:* `PocSECCTest.namesNobodyCanTellApart`: each of five such names is accepted, `expected: <false> but was: <true>`.
+
+*Recommendation:* Refuse control and bidirectional characters and a name without a visible character.
+Say in the guide that names are entered by the user and not unique, and that an application shows the initials beside them.
+
+*Related:* xref:git-messaging.adoc#MSG-18[MSG-18].
+
+[#SEC-C-7]
+=== SEC-C-7: `AccessRequest` and `VerificationRequest` do not name the repository
+
+*Severity:* low. *Category:* Javadoc. *Verified:* by reading.
+
+*Attacker:* a user who holds a right in one repository.
+
+*Class:* CWE-863; OWASP 2025 A01.
+
+*Where:* `AccessRequest.java`; `VerificationRequest.java:42-43`; `git-forms/doc/extending.adoc:43-50`.
+
+*What happens:* The request holds the pseudonym, the key and the right. A key is a collection and an id.
+Two repositories may use the same collection name (`KindConfiguration.java:342-343` refuses it within one repository only).
+Both can then hold an entry `R-001` with equal keys. One check object shared by both cannot tell them apart.
+Ids of documents that are no numbered entries are ULIDs and do not collide.
+
+*Recommendation:* Say in `extending.adoc` that a check belongs to one repository, or add the alias to both records before the first release.
+
+[#SEC-C-8]
+=== SEC-C-8: The drafts of an erased person stay, and no operation removes them
+
+*Severity:* low. *Category:* security claim. *Verified:* reproduced.
+
+*Attacker:* none needed; another account of the host or a reader of a backup profits.
+
+*Class:* CWE-212, CWE-459; OWASP 2025 A06.
+
+*Where:* `AuthoredWrites.java:182-190`; `DraftExpiry.java:269-318`; `doc/concepts/data-protection.adoc:123-150`, from `:153`.
+
+*What happens:* The drafts of a person lie in the clone of every content repository, below the pseudonym. An erasure in the directory does not touch them.
+Afterwards the directory knows no pseudonym for the person, so `discardDraft` is `REFUSED`.
+The same call by an administrator is `OK` and deletes nothing, because it means the administrator's own draft.
+
+The search still lists the drafts under the old pseudonym. Only `expireDrafts` removes them, by age and for all users.
+`data-protection.adoc` does not contain the word "draft".
+
+*Evidence:* `PocSECCTest.draftsAfterAnErasure`: `outcome=REFUSED, detail=pseudonym: the pair has no entry`, and one draft is still listed where none is expected.
+
+*Recommendation:* Add drafts to _What Has to Be Done Right_: discard the drafts of the person on every instance before the erasure, then run `expireDrafts`, which collects the discarded commits.
+Consider an operation that discards the drafts of a pseudonym.
+
+*Related:* xref:git-directory-persons.adoc#DIR-A-10[DIR-A-10], xref:git-messaging.adoc#MSG-16[MSG-16].
+
+[#SEC-C-9]
+=== SEC-C-9: Two small observations
+
+*Severity:* info. *Category:* consistency. *Verified:* by reading.
+
+* `Inbox.deliver` is public and stores the sender of the delivery without comparing it with the caller (`Inbox.java:241-262`).
+  `Messaging` always passes the right pair, and the commit names the true author. The Javadoc could say that only `Messaging` calls it.
+* `doc/concepts/identity-and-signing.adoc:90-91` says that a commit erases the hash that links pseudonym and login. The history keeps it.
+  Correct it together with xref:git-directory-persons.adoc#DIR-A-3[DIR-A-3].
+
+== Controls that hold
+
+[cols="4,4,4"]
+|===
+|Threat or claim |Control in the code |Tested by
+
+|A user writes into the draft of another
+|The reference is built from the pseudonym the directory answers (`AuthoredWrites.java:182-190`)
+|`StoreWriterDraftTest`
+
+|A user marks a message of another as done
+|The path is built from the own pseudonym (`Inbox.java:321-335`); a foreign message is `NOT_FOUND`
+|`InboxDoneTest#onlyTheRecipient`
+
+|An upload is used through another writer, or twice
+|The handle is bound to its writer, claimed and spent (`Uploads.java:471-505`)
+|`BinariesTest`, among them `#foreignHandleIsRefused`
+
+|A denied or undecided check lets a call pass
+|Only `GRANTED` goes on; `null` and `UNAVAILABLE` end the call, an exception propagates (`AccessGate.java:105-120`)
+|`AccessCheckTest#deniedTransitionWritesNothing`, `#unavailableAndNoResult`, `#throwingCheckPropagates`
+
+|The right is asked too late
+|It is asked before the identity verification and before any write
+|`AccessCheckTest#grantedBeforeTheVerifier`
+
+|Content reaches the draft after the check and is saved under its answer
+|Every attempt compares the content again and ends as `CONFLICT` (`TransitionGuards.java:234-239`)
+|`StateRightOnDraftContentTest#draftWrittenAfterTheCheckDoesNotSlipPast`
+
+|An attached file escapes the right of the state
+|`attach` and `detach` ask it too
+|`AttachmentsAccessTest`
+
+|A draft forges the state of a document
+|State and kind are written by the library, from the tip (`StateMerge.java:78-90`)
+|`StateMergeTest`
+
+|A draft forges the completion of a stage
+|Every save compares the completion with the tip (`StageChecks.java:179-200`)
+|`StageOperationsTest#completionWrittenByOperationsOnly`
+
+|Logs, details and commits carry a name, a subject or an address
+|Details name positions and rules; commits carry the pseudonym. One exception: xref:git-forms-output.adoc#FORMS-C-8[FORMS-C-8]
+|`WritePathSecretsTest`, `DirectorySecretsTest`, `TransitionSecretsTest`, `MessagingSecretsTest`, `InboxSecretsTest`
+
+|Another account of the host reads a new clone
+|The clone starts as a private temporary directory (`JGitRepositoryOperations.java:586-590`)
+|No test
+|===
+
+== What the application or the operator must do
+
+These operations check no right of the user, and their Javadoc does not say so.
+The full list of duties is in xref:documentation.adoc#duties[Duties].
+
+[cols="4,4,3"]
+|===
+|Operation |What everybody gets who reaches it |See
+
+|`StoreWriter.draft`, `newDraft`, `save`, `finalizeVersion`; `Binaries.draft`, `newDraft`
+|A write to any document. A save checks no right, no frozen state and no four-eyes rule; those belong to `DocumentTransitions`.
+|<<SEC-C-5,SEC-C-5>>
+
+|`StoreWriter.draftFinder().find`
+|The list of any user's drafts, with commit ids
+|<<SEC-C-2,SEC-C-2>>
+
+|`Binaries.open`, `Attachments.open`, `StoreIndex.snapshot`
+|The content at any commit of the clone, drafts and held commits included. `Attachments` says only that `open` asks nothing.
+|<<SEC-C-2,SEC-C-2>>, xref:git-store-drafts.adoc#STORE-B-2[STORE-B-2]
+
+|`Binaries.upload`
+|Space in the clone
+|xref:git-store-drafts.adoc#STORE-B-12[STORE-B-12]
+
+|`StoreIndex.view`, `entries`, `sourceEntries`; `DocumentIndex.find`; `Deadlines.statuses`
+|Every document of the repository, with state, name and tags
+|<<SEC-C-5,SEC-C-5>>
+
+|`DocumentTransitions.possible`
+|The state of any document
+|<<SEC-C-5,SEC-C-5>>
+
+|`PersonDirectory.entry`, `find`, `image`
+|Name, contacts, tags and image of every person
+|<<SEC-C-5,SEC-C-5>>
+
+|`GitPersonDirectory.create`, `bind`
+|Any membership, and any unbound entry with one matching membership
+|<<SEC-C-1,SEC-C-1>>, <<SEC-C-4,SEC-C-4>>
+
+|`GitPersonDirectory.saveUnbound`, `save`, `confirm`, `saveContacts`, `saveTags`, `saveInitials`, `saveImage`, `removeImage`, `erase`
+|A change of the entry of any person. The guide says so, except for `saveUnbound`; the Javadoc names "the person or an administrator".
+|xref:git-directory-persons.adoc#DIR-A-11[DIR-A-11]
+
+|`Messaging.send`
+|A message to any member, in any number
+|<<SEC-C-5,SEC-C-5>>
+
+|`WorkflowTasks.find`, `holders`; `DueNotifications.find`
+|The tasks and deadlines of everybody, with the pseudonyms of the holders
+|<<SEC-C-1,SEC-C-1>>, <<SEC-C-4,SEC-C-4>>
+|===
+
+Three duties follow. No document states them completely at the right place:
+
+* *Derive no right from a membership or a contact* of the provider `git`. The user enters both.
+* *Decide who may call `saveContacts` for whom.* The guide of `git-directory` names the duty and not the effect on messages.
+  `Messaging` uses the preferred contact. A member who changes the contact of another receives that person's messages, and the report says `DELIVERED`.
+  This belongs to xref:git-directory-persons.adoc#DIR-A-11[DIR-A-11]. The change of the contact by another member was reproduced.
+* *Discard the drafts of a person before the erasure* (<<SEC-C-8,SEC-C-8>>).
+
+== Tests
+
+The tests of rights, of the own inbox and of secrets are thorough. These security tests are missing:
+
+[cols="3,5"]
+|===
+|Class |Missing
+
+|`PersonalDataTest`, `DocumentSearchTest`
+|A key that is a name, with an empty value (<<SEC-C-3,SEC-C-3>>)
+
+|`WorkflowTasksTest`, `InboxDeliveryTest`
+|A holder and a recipient whose entry is unbound (<<SEC-C-4,SEC-C-4>>)
+
+|`FirstLoginTest`
+|The name of another member, and a name with invisible or bidirectional characters (<<SEC-C-6,SEC-C-6>>)
+
+|`ErasureTest`
+|A draft of the erased person in the clone of a content repository (<<SEC-C-8,SEC-C-8>>)
+
+|`JGitRepositoryOperationsTest`
+|The permissions of a new clone on POSIX
+|===

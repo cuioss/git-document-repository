@@ -1,0 +1,643 @@
+= Quality Review: git-store: Drafts, Binaries and Configuration
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers the drafts of `git-store` with their expiry, its binaries, the opening of a clone, the configuration
+and the provider selection. It includes their 21 test classes, requirements, design and usage. Path rules, handles,
+limits and secrets are implemented with care and well tested. The point that matters most is the draft expiry: a single
+damaged draft, a damaged commit or a slow upload stops the retention for every user
+(<<STORE-B-6,STORE-B-6>>, <<STORE-B-5,STORE-B-5>>, <<STORE-B-4,STORE-B-4>>).
+
+Reviewed at commit 7169aa74. Method, severities and the other parts: xref:README.adoc[Quality Report].
+
+Classes named without a path lie in `git-store/src/main/java/de/cuioss/git/document/store/`, test classes in the same
+package below `git-store/src/test/java/`. The classes `Poc...Test` are the reproductions of this review. Each asserts
+the correct behaviour and fails while the defect exists; they are not part of the repository.
+
+== Overview
+
+[cols="6,1,2,2", options="header"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<STORE-B-1,STORE-B-1>>: An expected blob id with a non-ASCII character leaves `save` and `draft` as an exception
+|medium |correctness |reproduced
+|<<STORE-B-2,STORE-B-2>>: `Binaries.open` serves held commits and other users' drafts by commit id, and no document says so
+|medium |security-claim |reproduced
+|<<STORE-B-3,STORE-B-3>>: A misspelled configuration key is ignored in silence and leaves a protection off
+|medium |fail-closed |reproduced
+|<<STORE-B-4,STORE-B-4>>: One slow upload keeps the draft expiry from running
+|medium |concurrency |reproduced
+|<<STORE-B-5,STORE-B-5>>: A commit JGit cannot parse makes `expireDrafts` throw after it deleted drafts
+|medium |correctness |reproduced
+|<<STORE-B-6,STORE-B-6>>: One unreadable draft ends every expiry, so other users' drafts and all uploads stay
+|medium |correctness |reproduced
+|<<STORE-B-7,STORE-B-7>>: An expiry that ends as `CONFLICT` or `FAILED` does not tell which drafts it deleted
+|medium |correctness |reproduced
+|<<NEW-STORE-B-1,NEW-STORE-B-1>>: `StoreWriter.open` does not notice providers that do not fit its configuration
+|low |fail-closed |reproduced
+|<<NEW-STORE-B-2,NEW-STORE-B-2>>: The anchor verification accepts the commit-signing key when its signers file lists it
+|low |adoc |reproduced
+|<<STORE-B-8,STORE-B-8>>: A closed writer still accepts drafts, saves, uploads and an expiry
+|low |consistency |reproduced
+|<<STORE-B-9,STORE-B-9>>: The test for two spellings of one clone path compares equal paths
+|low |test |by reading
+|<<STORE-B-10,STORE-B-10>>: `StoreWriter.open` never compares the repository with the registry
+|low |consistency |by reading
+|<<STORE-B-11,STORE-B-11>>: The configuration records accept negative times; a negative expiry deletes every draft
+|low |fail-closed |reproduced
+|<<STORE-B-12,STORE-B-12>>: Uploads have no bound in number or total, and the limits do not say so
+|low |resource |by reading
+|<<STORE-B-13,STORE-B-13>>: No test covers a `BinaryCheck` or a `Transform` that throws
+|low |test |by reading
+|<<STORE-B-20,STORE-B-20>>: The test for secrets never checks the subject and the authority of the caller
+|low |test |by reading
+|<<small-corrections,STORE-B-14, STORE-B-15, STORE-B-16>>: Small corrections of documents and Javadoc
+|low |adoc, javadoc |by reading
+|<<STORE-B-17,STORE-B-17>>: One handle may be put at several paths of one call
+|info |consistency |reproduced
+|<<STORE-B-18,STORE-B-18>>: A `BinaryCheck` can change the stored content through its buffer
+|info |javadoc |reproduced
+|<<STORE-B-19,STORE-B-19>>: The clone needs a case-sensitive file system, and no document says so
+|info |security-claim |by reading, no run
+|===
+
+== Findings
+
+[#STORE-B-1]
+=== STORE-B-1: An expected blob id with a non-ASCII character leaves `save` and `draft` as an exception
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `AuthoredWrites.java:149-152`, `ExplicitSave.java:412-415`.
+
+*Claimed:* "Each refusal must be a result, not an exception." (`doc/requirements/git-store.adoc:482`).
+`doc/requirements/general.adoc:174` lists "a save whose expected blob id is no full object id" as `MALFORMED`.
+
+*What happens:* Both places ask `ObjectId.isId` and then call `ObjectId.fromString`. JGit 8.0.0 `isId` casts each
+character to a byte, so U+0130 counts as the digit `0`. `fromString` refuses the same text with an
+`IllegalArgumentException` whose message holds the value. A web client that sends such an id gets an exception instead
+of `MALFORMED`. Nothing is written.
+
+*Evidence:* 39 zeros followed by U+0130, through the public writer:
+
+----
+PocSTOREB1Test.saveRefusesTheExpectationAsAResult
+Unexpected exception thrown: java.lang.IllegalArgumentException:
+  Not ASCII string: 000000000000000000000000000000000000000İ
+----
+
+*Recommendation:* Use `GitIdentity.isFullCommitId` of `git-core` at both places, as `CloneWrites.start` does. The same
+pair of calls reads checkpoint files in `AnchorVerification.java:571-574`; correct it in the same change.
+
+[#STORE-B-2]
+=== STORE-B-2: `Binaries.open` serves held commits and other users' drafts by commit id, and no document says so
+
+*Severity:* medium. *Category:* security-claim. *Verified:* reproduced.
+
+*Where:* `CloneWrites.java:196-237`, `:257-260`; `Binaries.java:250-251`; `git-store/doc/usage.adoc:260-261`;
+`git-store/doc/design.adoc:3121-3130`.
+
+*Claimed:* `doc/requirements/git-store.adoc:422`: "every reader of the branch must read the last commit before it".
+The design closes the way to "another reference, such as another user's draft" for names only.
+
+*What happens:* `open` accepts any full commit id of the clone and checks neither the branch, nor the versions, nor the
+hold. The method takes no caller. A user who saves onto a held branch reads the offending commit id in the refusal.
+An application that passes `at` from a request then delivers the held content as a file of the document.
+
+The same holds for a draft of another user. Its commit id cannot be guessed, but the draft search answers it for any
+pseudonym (xref:security-identity.adoc#SEC-C-2[SEC-C-2]). Reading at a commit is required (GDR-STORE-27); the missing
+part is the warning.
+
+*Evidence:*
+
+----
+PocSTOREB2Test.openOfAHeldCommitIsRefused
+the commit id of the refusal opens no held content ==> expected: not equal but was: <held content>
+PocSTOREB2Test.openOfAnotherUsersDraftIsRefused
+open takes no caller, so it cannot tell whose draft it reads ==> expected: not equal but was: <private draft>
+----
+
+*Recommendation:* State in `Binaries.open`, `usage.adoc` and `design.adoc` that a commit id is not checked and opens held
+and draft content. Add that an application must not take it from a request unchecked. Alternatively accept only a commit
+that the target branch or a version of the document reaches.
+
+[#STORE-B-3]
+=== STORE-B-3: A misspelled configuration key is ignored in silence and leaves a protection off
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `StoreConfiguration.java:43-44`, `git-store/doc/usage.adoc:86`, `git-store/doc/design.adoc:2177-2178`.
+
+*What happens:* Unknown keys are ignored, "because the tree is shared with the modules above ``git-store``". No other
+module reads a key below `save`, `drafts`, `fetch`, `commit`, `signing`, `anchor` or `store`. There the reason does
+not apply, and four optional keys switch a protection on. With `signing.allowed-signer` no branch is ever held. With
+`commit.required-trailer` saves without the attested role pass. With a misspelled `anchor.provider` nothing is
+anchored. The start succeeds and logs nothing.
+
+*Evidence:* `StoreConfigurationTest.unknownKeysIgnored` pins the rule. No start reports one of four misspelled keys,
+and a branch that is held with the correct key is not held with the misspelled one:
+
+[subs="specialchars"]
+----
+PocSTOREB3Test.aMisspelledKeyOfAProtectionIsReported
+signing.allowed-signer ==> expected: <true> but was: <false>
+commit.required-trailer ==> expected: <true> but was: <false>
+anchor.providr ==> expected: <true> but was: <false>
+store.binaries.maxsize ==> expected: <true> but was: <false>
+PocSTOREB3Test.theHoldIsOffWithAMisspelledKey
+held with the misspelled key ==> expected: <1> but was: <0>
+----
+
+*Recommendation:* Refuse an unknown key as `MALFORMED` in the sections only `git-store` reads, as `git-forms` does in
+its own files. At least log a warning with the key, and name in `usage.adoc` the protections that stay off.
+
+[#STORE-B-4]
+=== STORE-B-4: One slow upload keeps the draft expiry from running
+
+*Severity:* medium. *Category:* concurrency. *Verified:* reproduced.
+
+*Where:* `Uploads.java:283-293`, `RepositoryGuard.java:215`; incomplete lists of lock holders in
+`RepositoryGuard.java:37`, `:83-84`, `:177`, `DraftExpiry.java:56`, `StoreWriter.java:708-709` and
+`git-store/doc/design.adoc:896-897`.
+
+*What happens:* An upload reads the caller's stream while it holds the shared side of the maintenance lock. The expiry
+only tries the exclusive side and never waits; the conflict at once is required (GDR-STORE-7). But here the client sets
+how long the lock is held. A client that sends a few bytes per minute, or uploads that overlap all day, let every
+`expireDrafts` end as `CONFLICT`, and expired drafts stay.
+
+`Binaries.java:161-162` says that an upload holds the lock. No text names the effect on the retention, and
+`usage.adoc` only advises to call again later. For a download the design promises the opposite (`:3138-3140`).
+
+*Evidence:* an upload whose client stalls after the first read; the expiry succeeds once the client goes on:
+
+----
+PocSTOREB4Test.aStalledUploadDoesNotKeepTheExpiryFromRunning
+the expiry runs during the upload: StoreResult[outcome=PassedOn[git=CONFLICT], value=null,
+  detail=maintenance: the lock is held by another operation, retry later]
+  ==> expected: <true> but was: <false>
+----
+
+*Recommendation:* Name the upload in each list and in the limits of `usage.adoc`, with the advice to bound the time of
+a request body. The upload with a transform reads its stream before it takes the lock; receiving a large content first
+would free the expiry in the same way.
+
+[#STORE-B-5]
+=== STORE-B-5: A commit JGit cannot parse makes `expireDrafts` throw after it deleted drafts
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `DraftExpiry.java:332-339`.
+
+*Claimed:* `git-store/doc/design.adoc:925-926`: "A failed collection is the passed-on ``FAILED``". The Javadoc in
+`DraftExpiry.java:180-182` says the same.
+
+*What happens:* The garbage collection catches `GitAPIException` and `JGitInternalException`. JGit 8.0.0
+`GarbageCollectCommand` wraps checked exceptions only, and `GC` runs on the calling thread. One damaged commit behind
+any reference of the clone therefore ends the call with an unchecked exception. The stale drafts are deleted by then,
+and the caller does not learn which. Every later expiry throws again, and a scheduler of the application may stop.
+Every other read of the module converts this failure.
+
+*Evidence:* a branch of the clone on a commit that ends after its tree line:
+
+----
+PocSTOREB5Test.anUnparsableCommitEndsTheCollectionAsFailed
+first run ==> Unexpected exception thrown: java.lang.ArrayIndexOutOfBoundsException:
+  Index 46 out of bounds for length 46
+second run ==> Unexpected exception thrown: java.lang.ArrayIndexOutOfBoundsException:
+  Index 46 out of bounds for length 46
+----
+
+*Recommendation:* Run the call through the conversion of `git-core` (`RepositoryReader.read`), so the failure becomes
+the documented `FAILED`. Add the collection to the failure analysis of `design.adoc`.
+
+[#STORE-B-6]
+=== STORE-B-6: One unreadable draft ends every expiry, so other users' drafts and all uploads stay
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `DraftExpiry.java:267-285`, `:301`, `:217-221`.
+
+*Claimed:* `doc/requirements/git-store.adoc:99`: "drafts unchanged for `drafts.expiry` must be deleted".
+
+*What happens:* The expiry reads the drafts of all users in the order of their names and stops at the first one it
+cannot read. Later drafts, unused uploads and the garbage collection are skipped. The design describes this for one
+run. It does not say that every later run stops at the same draft, so the retention ends for every user. The detail
+names neither the draft nor its user. The user cannot remove the draft either: `discardDraft` ends as `FAILED` too.
+
+*Evidence:* a damaged draft of `alice`, a stale draft of `zoe` and a stale upload, after two runs:
+
+----
+PocSTOREB6Test.anUnreadableDraftDoesNotKeepTheOthers
+the stale draft of the other user is gone ==> expected: <null> but was: <Ref[refs/drafts/zoe/...]>
+the stale upload is gone ==> expected: <[]> but was: <[Ref[refs/uploads/...]]>
+the result names the damaged draft: ... detail=refs/drafts/: CorruptObjectException
+its user can discard the damaged draft: StoreResult[outcome=PassedOn[git=FAILED], ...]
+----
+
+*Recommendation:* Keep the unreadable draft and go on with the others, the uploads and the collection. End the run as
+`FAILED` with the number of drafts it could not read. Describe in `usage.adoc` how an operator finds and removes such
+a reference.
+
+[#STORE-B-7]
+=== STORE-B-7: An expiry that ends as `CONFLICT` or `FAILED` does not tell which drafts it deleted
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `DraftExpiry.java:194-198`, `:217-241`.
+
+*Claimed:* `git-store/doc/design.adoc:880-881`: "The result is `OK` with the sorted full names of the deleted drafts".
+
+*What happens:* The drafts are deleted first. When another process holds `gc.pid`, when the collection fails or when an
+upload reference is locked, the result replaces the list of the deleted drafts. `GIT_STORE-4` is written for `OK`
+only. The caller retries as `usage.adoc` advises, and gets `OK` with an empty list. No result and no log record names
+or counts the deleted drafts.
+
+*Evidence:* one stale draft, `gc.pid` held during the first run:
+
+----
+PocSTOREB7Test.theDeletedDraftsAreReportedByOneOfTheRuns
+a run reports the deleted draft:
+  first  outcome=PassedOn[git=CONFLICT], detail=gc: skipped, another collection holds gc.pid
+  second outcome=OK, value=[]
+  log    GIT_STORE-4: Expired the drafts of repository alias: 0 deleted
+  ==> expected: <true> but was: <false>
+----
+
+*Recommendation:* Log the number of deleted drafts whatever the end of the run, and carry the names to the caller also
+for an incomplete cleanup. Say in `usage.adoc` which of the three `CONFLICT` details follow a deletion.
+
+[#NEW-STORE-B-1]
+=== NEW-STORE-B-1: `StoreWriter.open` does not notice providers that do not fit its configuration
+
+*Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `CloneOpening.java:171-198`, `StoreProviders.java:55`; `git-store/doc/usage.adoc:124-136`.
+
+*Claimed:* `doc/requirements/git-store.adoc:244-245`: "the start must fail when that key equals the commit-signing key".
+
+*What happens:* `StoreProviders.select` compares the two keys of the configuration it is given. `open` takes the
+providers and a configuration as separate arguments and compares nothing. Providers selected with one configuration
+and opened with another one can sign commits and proofs with one key. Providers built with the public constructor and no
+anchor provider open under `anchor.provider: signed`; the due check then anchors nothing and reports success.
+`usage.adoc:135` shows that constructor. Both cases need an error in the wiring of the application, hence low.
+
+*Evidence:*
+
+----
+PocNEWSTOREB1Test.aWriterNeverSignsCommitsAndProofsWithOneKey
+one public key signs the save commit and the proof ==> expected: <false> but was: <true>
+PocNEWSTOREB1Test.openRefusesProvidersWithoutTheConfiguredAnchorProvider
+anchor.provider is signed, and the due check anchors nothing as a success:
+  StoreResult[outcome=OK, value=Anchoring[anchored=[], pending=[]]] ==> expected: <false> but was: <true>
+----
+
+*Recommendation:* Let `open` refuse a configuration with `anchor.provider` whose providers hold no provider of that id.
+State in the Javadoc of `StoreProviders` and of `open` that both arguments must come from one configuration.
+
+[#NEW-STORE-B-2]
+=== NEW-STORE-B-2: The anchor verification accepts the commit-signing key when its signers file lists it
+
+*Severity:* low. *Category:* adoc. *Verified:* reproduced.
+
+*Where:* `AllowedSigners.java:765-767`, `SignedAnchorProvider.java:294-307`; `git-store/doc/usage.adoc:709-722`.
+
+*Claimed:* `doc/concepts/evidence-and-companion-stores.adoc:119`: "a Git administrator without the anchor key cannot forge
+proofs".
+
+*What happens:* `VerifySignatures` and `VerifyAnchors` each take a file of allowed signers. A line without `namespaces`
+counts for commits and for proofs. An operator who passes one file to both commands trusts the commit-signing key for
+proofs. The separation of the keys then no longer protects the anchoring. No document says that the anchor file must
+not list the commit-signing key.
+
+*Evidence:* a proof signed with the commit key, one file with both keys:
+
+----
+PocNEWSTOREB2Test.aProofMadeWithTheCommitKeyIsRefusedByTheVerification
+a proof of the commit-signing key: StoreResult[outcome=OK, value=2026-12-24T21:00:50Z, detail=null]
+  ==> expected: <false> but was: <true>
+----
+
+*Recommendation:* Say in `usage.adoc` and at `VerifyAnchors` that the file lists anchor keys only. Advise
+`namespaces="git-document-anchor"` and `namespaces="git"` on the lines of the two files.
+
+[#STORE-B-8]
+=== STORE-B-8: A closed writer still accepts drafts, saves, uploads and an expiry
+
+*Severity:* low. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `CloneWrites.java:286`, `AnchorEngine.java:235`, `ExplicitSave.java:478`; `StoreWriter.java:956-976`.
+
+*What happens:* Only the draft search, the anchoring and the pause of a save read the closed flag. Every other
+operation works on the released repository. The Javadoc of `close` asks to close after the operations returned and says
+nothing about a later call. A request during the shutdown of an application can still push a save.
+
+*Evidence:*
+
+----
+PocSTOREB8Test.aClosedWriterRefusesEveryOperation
+draft: StoreResult[outcome=OK, ...] ==> expected: <false> but was: <true>
+save: Saved[commitId=...] ==> expected: <false> but was: <true>
+upload: StoreResult[outcome=OK, value=BinaryRef[size=1]] ==> expected: <false> but was: <true>
+expiry: StoreResult[outcome=OK, value=[]] ==> expected: <false> but was: <true>
+----
+
+*Recommendation:* Refuse every operation of a closed writer with one outcome, or state at `close` that later calls are
+not checked.
+
+[#STORE-B-9]
+=== STORE-B-9: The test for two spellings of one clone path compares equal paths
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Where:* `RepositoryGuardTest.java:207-214`, `:191-205`.
+
+*Claimed:* `RepositoryGuard.java:129-130`: "two spellings of one directory share the guard".
+
+*What happens:* `oneGuardPerClone` compares `path` with `path.resolve("x").getParent()`, which is the same path. The
+test stays green when `RepositoryGuard.canonical` returns its argument unchanged. The guard keeps the collection of one
+writer away from the new objects of another, so the rule matters. The code is correct: `PocSTOREB9Test`
+passes for a symbolic link and for a `..` segment. `removedOnFailure` proves that the lock is removed, but not that the exception reaches the caller.
+
+*Recommendation:* Compare a directory with a symbolic link to it and with a spelling that has a `..` segment. Use
+`assertThrows` in `removedOnFailure`.
+
+[#STORE-B-10]
+=== STORE-B-10: `StoreWriter.open` never compares the repository with the registry
+
+*Severity:* low. *Category:* consistency. *Verified:* by reading.
+
+*Where:* `CloneOpening.java:171-198`.
+
+*Claimed:* `git-store/doc/design.adoc:174`: "The registry lists the repositories a store may open."
+
+*What happens:* `open` takes a `StoreRepository` and never reads `configuration.repositories()`. A record the
+application builds itself opens, and its alias, whose form only the registry checks, goes into details and log lines.
+The remote policy still holds, because the clone operation of `git-core` checks the remote.
+
+*Recommendation:* Refuse a record the registry does not hold, or reword the design: the registry validates and lists,
+and the application chooses what it opens.
+
+[#STORE-B-11]
+=== STORE-B-11: The configuration records accept negative times; a negative expiry deletes every draft
+
+*Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `StoreConfiguration.java:525-527`, `:544-546`, `:622-626`.
+
+*Claimed:* `doc/requirements/git-store.adoc:288`: "Each must be positive".
+
+*What happens:* `StoreConfiguration.from` checks durations and periods. The public constructors of `Drafts`, `Fetch`
+and `Anchor` check for `null` only, while those of `Save` and `Binaries` check their range. An application that builds
+the records in code with a negative period loses every current draft at the next expiry.
+
+*Evidence:*
+
+----
+PocSTOREB11Test.aNegativeExpiryBuiltInCodeDeletesNoCurrentDraft
+a draft written now is not expired ==> expected: <[]> but was: <[refs/drafts/alice/...]>
+----
+
+*Recommendation:* Check the rule of `from` in the constructors as well.
+
+[#STORE-B-12]
+=== STORE-B-12: Uploads have no bound in number or total, and the limits do not say so
+
+*Severity:* low. *Category:* resource. *Verified:* by reading.
+
+*Where:* `Uploads.java:279-294`; `git-store/doc/usage.adoc`, sections _Upload and download a binary_ and _Limits_.
+
+*What happens:* `store.binaries.max-size` bounds one upload. A content that its check refuses is already stored and
+stays until the next collection; an abandoned upload stays for `drafts.expiry`. A client that may upload can fill the
+volume of the clone, and then the saves of all users fail. The single facts are documented, the consequence is not.
+
+*Recommendation:* Add to the limits: the application bounds the rate and number of uploads per user and runs the
+expiry often enough.
+
+[#STORE-B-13]
+=== STORE-B-13: No test covers a `BinaryCheck` or a `Transform` that throws
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Where:* `BinaryLimitsTest`, nested classes `Checks` and `Transforms`.
+
+*Claimed:* `git-store/doc/extending.adoc:510-511`: "An exception of `update`, `accepted()` or `apply` propagates
+unchanged to the caller of the upload, nothing referenced."
+
+*What happens:* Every check in the tests answers normally, and every transform returns an array. A change that creates
+the reference before the check decides, or that swallows an exception of `update`, leaves all tests green.
+
+*Recommendation:* Add tests in which `update`, `accepted` and `apply` throw and `apply` returns `null`. Each asserts the
+same exception and no upload reference.
+
+[#STORE-B-20]
+=== STORE-B-20: The test for secrets never checks the subject and the authority of the caller
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Where:* `WritePathSecretsTest.java:201-208`.
+
+*Claimed:* `doc/requirements/general.adoc:299-300`: no "subject of a person" may appear in a detail, a log message or
+the metadata of a commit.
+
+*What happens:* The test collects every text of a run and searches it for passwords, names, addresses and keys. The
+authority and subject of the caller are not in the list, and uploads, binaries and the expiry are no part of the run.
+A change that adds the subject to a detail stays unnoticed.
+
+*Recommendation:* Add both values of each caller to the list, and an upload, an open and an expiry to the run.
+
+[#small-corrections]
+=== Small corrections (STORE-B-14, STORE-B-15, STORE-B-16)
+
+*Severity:* low. *Category:* adoc, javadoc. *Verified:* by reading.
+
+[cols="3,4,4", options="header"]
+|===
+|Place |What is wrong |What it should say
+
+|`BinaryRef.java:22-23` (STORE-B-14)
+|links an overload of `StoreWriter.draft` with binaries, which does not exist
+|link `Binaries#draft`
+|`git-store/doc/design.adoc:354-355` (STORE-B-14)
+|"``draft`` and `newDraft` each have an overload that also takes binaries"; line 3055 says the opposite
+|name `Binaries.draft` and `Binaries.newDraft`
+|`git-store/doc/design.adoc:343-344`, ADR-0003 line 31 (STORE-B-15)
+|name `main` as the start of a first draft and of a missing target branch without exception; part of the known work on
+`PER_KEY` collections (PLAN-31), which does not list these two places
+|a branch of a `PER_KEY` collection starts empty
+|`git-store/doc/design.adoc:34-35` (STORE-B-16)
+|the list of what is implemented lacks the draft search, the typed link and the per-key collections
+|add GDR-STORE-25, -28 and -29
+|`git-store/doc/design.adoc:2237-2239` (STORE-B-16)
+|"the finders themselves are in the modules above"; `DraftFinder` is in `git-store`
+|name `DraftFinder`
+|`doc/requirements/git-store.adoc:395` (STORE-B-16)
+|"That search must replace ``StoreWriter.drafts``": the method does not exist
+|remove the sentence
+|`doc/requirements/git-store.adoc:284-301` (STORE-B-16)
+|GDR-STORE-20 lacks the bound of 100 years on durations, which the code enforces
+|state the bound
+|ADR-0015 line 146 (STORE-B-16)
+|the heading "A higher process-wide stream-file threshold" stands over a text about a lower one
+|"A lower process-wide stream-file threshold"
+|`git-store/doc/LogMessages.adoc:17`, `GitStoreLogMessages.java:28` (STORE-B-16)
+|say that a message names a path; no template does
+|remove "a path"
+|`RepositoryRegistryTest.java:425-426` (STORE-B-16)
+|describes an earlier behaviour
+|remove the sentence
+|===
+
+[#STORE-B-17]
+=== STORE-B-17: One handle may be put at several paths of one call
+
+*Severity:* info. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `Uploads.java:447-449`.
+
+*Claimed:* `doc/requirements/git-store.adoc:475`: a handle must be accepted "only once".
+
+*What happens:* A call may claim a handle it already holds, which a repeated attempt of a save needs. A draft that
+names one handle at two paths is therefore `OK` and holds two files of one blob (`PocSTOREB17Test`). This is harmless;
+no document and no test mentions it.
+
+*Recommendation:* Say that one call may name a handle more than once, or refuse it, and add the test.
+
+[#STORE-B-18]
+=== STORE-B-18: A `BinaryCheck` can change the stored content through its buffer
+
+*Severity:* info. *Category:* javadoc. *Verified:* reproduced.
+
+*Where:* `Uploads.java:421-427`, `BinaryCheck.java:49-56`, `git-store/doc/extending.adoc:459-460`.
+
+*What happens:* `update` receives the buffer that is written afterwards. A check that writes into it changes the stored
+content, without the bound of 1 MiB that a transform has. The documents say that the buffer is reused, not that it must
+stay unchanged.
+
+*Evidence:* `PocSTOREB17Test.aCheckThatWritesIntoItsBufferChangesNothing`: `+expected: <original> but was: <########>+`.
+
+*Recommendation:* Add one sentence at `update`: the check must not modify the buffer.
+
+[#STORE-B-19]
+=== STORE-B-19: The clone needs a case-sensitive file system, and no document says so
+
+*Severity:* info. *Category:* security-claim. *Verified:* by reading; no run, since it needs such a file system.
+
+*Where:* `StoreReferences.java:157`, `:385-402`.
+
+*What happens:* A draft lies under the pseudonym of its user, and JGit keeps a loose reference as a file. On a
+case-insensitive file system the pseudonyms `mueller` and `Mueller` would share their drafts. The provider `git` avoids
+this with ids in upper case. A provider of the operator may not.
+
+*Recommendation:* State in `usage.adoc` that the clone needs a case-sensitive file system. Alternatively require in the
+contract of `PersonDirectory` that pseudonyms differ by more than case.
+
+== Claims that hold
+
+[cols="4,3,4", options="header"]
+|===
+|Claim |Realised in |Tested by
+
+|The anchor key differs from the commit-signing key: the start fails when both public keys are equal, whatever source
+or spelling names them, and when a key cannot be read (GDR-STORE-18). Limits: the start only, and one configuration for
+selection and open (<<NEW-STORE-B-1,NEW-STORE-B-1>>)
+|`StoreProviders.java:364-376`; an early check of equal references in `StoreConfiguration.java:197-199`
+|`StoreProvidersTest.Signed#equalPublicKeys`, `#sameKeyUnderAnotherSpelling`, `#selectsSigned`,
+`StoreConfigurationTest.AnchorKey`
+|No signing instance of `signed` exists without that comparison, and its key cannot change while it runs
+|package-private constructor `SignedAnchorProvider.java:149`; `obtain` checks each signature with the key read at start
+|`StoreProvidersTest.Signed#selectsSigned`
+|A user's drafts lie under the pseudonym; a search lists those of one user only (GDR-STORE-2)
+|`StoreReferences.java:385-402`, `DraftReferences.java:367-377`
+|`StoreWriterDraftTest#listsDraftsOfUserOnly`, `#invalidPseudonym`
+|Drafts and uploads are never pushed, fetched or listed by a checkpoint
+|`StoreReferences.java:71-79`, `:124`, `:369-373`
+|`StoreWriterDraftTest#pushNeverCarriesDrafts`, `BinariesTest#uploadReferenceLivesUntilConsumed`
+|A reference name given to `open` reaches only the target branch or a version of the document; the path belongs to the
+document
+|`CloneWrites.java:200`, `:257-267`
+|`BinariesTest#openTakesOnlyAnExactVersionReference`, `#openRefusals`
+|A handle is accepted by its writer only, and by one call only; it is retired after a push whose end is unknown
+|`BinaryRef.java:76`, `Uploads.java:476-502`, `:559-561`
+|`BinariesTest#foreignHandleIsRefused`, `#consumedHandleIsRefused`, `#handleOfARunningSaveIsRefused`,
+`#handleIsRetiredAfterAnAmbiguousPush`
+|A caller cannot put an arbitrary object of the clone by its id
+|`CloneWrites.java:132`, `SaveBinaries.java:106`
+|`BinariesTest#rawPutBlobIsRefusedByDrafts`, `#rawPutBlobOfAStepIsRefused`
+|A length above the limit is refused before a byte is read; a use lowers the limit and never raises it
+|`Uploads.java:199-204`, `:325-331`; `BlobStreams.write` of `git-core`
+|`BinaryLimitsTest#aboveConfiguredLimitIsRefusedUnread`, `#higherLimitNeverRaises`
+|A draft write onto expected blob ids replaces nothing its caller has not read
+|`AuthoredWrites`, `DraftReferences`
+|`ExpectedDraftTest#refusedWhenTheFileChanged`, `#absenceAndPresenceAreCompared`
+|The expiry keeps a draft that changed meanwhile and one second younger than the bound
+|`DraftExpiry.java:304-316`
+|`DraftExpiryTest#keepsDraftChangedMeanwhile`, `#keepsDraftJustYoungerThanExpiry`
+|A remote with user information is refused, and no rendering shows a user, a password, a query or a fragment
+|`RepositoryRegistry.java:98-100`, `StoreRepository.java:67-130`
+|`RepositoryRegistryTest#remoteWithUserInformation`, `#questionMarkInPasswordRendersNoSecret`
+|A clone of another remote is refused
+|`CloneOpening.java:208-212`
+|`StoreWriterDraftTest#refusesForeignClone`, `#refusesCloneWithUnparsableOrigin`
+|Exactly one candidate carries a configured provider id; a provider that cannot be loaded ends the start as a result
+|`StoreProviders.java:161-200`, `:316-323`
+|`StoreProvidersTest#missingSigningKeySource`, `#duplicateSigningKeySource`,
+`#loadRefusesFailingProviderWithoutItsMessage`
+|No refusal or rendering of the configuration names a configured value or a key reference
+|`ConfigurationTree.java:75-95`, `StoreConfiguration` renderings
+|`StoreConfigurationTest#renderingHidesKeys`, `#malformedValue`
+|Persons, contacts and person queries render no name, contact value, tag or text
+|`PersonEntry.java:122-126`, `:160-163`, `PersonQuery.java:202-207`
+|`PersonEntryTest#rendersNoName`, `PersonQueryTest#rendersWithoutTheText`
+|===
+
+== Tests
+
+The slice has 21 test classes and the test double `TestPersonDirectory`. The tests check content: they compare
+references, commits, bytes and details, cover positive and negative cases, and use the generators for names, times and
+contents. 9 classes have no gap; the others lack the cases below.
+
+[cols="2,4,4", options="header"]
+|===
+|Class |Gap |What is missing
+
+|`BinariesTest`
+|commit ids of held branches and of other users; one handle at two paths
+|the documented behaviour of `open` for both (<<STORE-B-2,STORE-B-2>>), a decision on <<STORE-B-17,STORE-B-17>>
+|`BinaryLimitsTest`
+|no check or transform that throws
+|<<STORE-B-13,STORE-B-13>>; the detail in `lowerLimitRefusesUnread`
+|`BinaryStreamingTest`
+|the finalize is not measured
+|one phase more
+|`CodecTest`
+|tests only a codec of its own, as `design.adoc` states
+|nothing; the contract is tested in `git-forms`
+|`DraftExpiryTest`
+|no readable draft beside a damaged one, no unchecked failure of the collection, no expiry during an upload, no report of
+deleted drafts after a skipped collection
+|the four cases of <<STORE-B-4,STORE-B-4>> to <<STORE-B-7,STORE-B-7>>
+|`ExpectedDraftTest`
+|`malformedExpectations` passes a text of the wrong length only
+|a text of 40 characters that is no object id (<<STORE-B-1,STORE-B-1>>)
+|`RepositoryGuardTest`
+|`oneGuardPerClone` compares equal paths
+|<<STORE-B-9,STORE-B-9>>
+|`RepositoryRegistryTest`
+|a historical sentence in a Javadoc
+|<<small-corrections,Small corrections>>
+|`StoreConfigurationTest`
+|`unknownKeysIgnored` pins the silence; the constructors are not tested with a bad value
+|<<STORE-B-3,STORE-B-3>>, <<STORE-B-11,STORE-B-11>>
+|`StoreWriterDraftTest`
+|a closed writer is tested for the search only; one spelling of the clone path
+|<<STORE-B-8,STORE-B-8>>, <<STORE-B-9,STORE-B-9>>
+|`TypedLinkTest`
+|no DEL or C1 control character in a fragment
+|one case each
+|`WritePathSecretsTest`
+|subject and authority of the caller, uploads and the expiry
+|<<STORE-B-20,STORE-B-20>>
+|===

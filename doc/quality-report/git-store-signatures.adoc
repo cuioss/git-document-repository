@@ -1,0 +1,593 @@
+= Quality Review: git-store: Signatures, Trailers and the Branch Hold
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers how `git-store` signs and verifies commits, reads `signing.allowed-signers`, writes the identity trailers and holds a branch.
+The cryptography and the path rule are sound: no way was found to forge a signature or to change files outside a key's paths unnoticed.
+The rules for which key counts differ from stock tools in narrow cases (<<STORE-D-4>>, <<STORE-D-6>>).
+The point that matters most is availability: one commit on any branch can stop the whole store.
+
+Reviewed at commit 7169aa74. Method, severities and the other parts: xref:README.adoc[Quality Report].
+
+Paths are relative to the repository. `store/` stands for `git-store/src/main/java/de/cuioss/git/document/store/` and `test/` for the same package below `git-store/src/test/java/`.
+Statements about stock tools were run with Git 2.56.1 and OpenSSH 8.9p1.
+
+== Overview
+
+[cols="6,1,1,1"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<STORE-D-1,STORE-D-1>>: One commit with an unreadable time, signed with any key, stops every open, fetch and save while a key is restricted
+|high |fail-closed |reproduced
+
+|<<NEW-STORE-D-1,NEW-STORE-D-1>>: One commit JGit cannot parse, on any branch, stops every open and fetch
+|medium |fail-closed |reproduced
+
+|<<STORE-D-2,STORE-D-2>>: A save message can hide `Actor` and every other trailer from stock Git
+|medium |security claim |reproduced
+
+|<<STORE-D-3,STORE-D-3>>: Most refusals of the signature decoder have no test
+|medium |test |by reading
+
+|<<STORE-D-4,STORE-D-4>>: The store accepts keys that OpenSSH rejects
+|low |security claim |reproduced
+
+|<<STORE-D-5,STORE-D-5>>: An unsigned commit can be listed with the wrong reason
+|low |correctness |reproduced
+
+|<<STORE-D-6,STORE-D-6>>: A commit without a time is judged at 1970
+|low |correctness |reproduced
+
+|<<STORE-D-7,STORE-D-7>>: The guard against bidirectional characters leaves out the isolates
+|low |security claim |reproduced
+
+|<<STORE-D-8,STORE-D-8>>: The key file is read without a bound, and no document mentions its permissions
+|low |resource |reproduced
+
+|<<STORE-D-11,STORE-D-11>>: The tests of the save and finalize methods cover half of the overloads
+|low |test |by reading
+
+|<<STORE-D-13,STORE-D-13>>: No document says which references CI has to verify
+|low |security claim |by reading
+
+|<<STORE-D-14,STORE-D-14>>: Three cross-checks are skipped silently, also when they are required
+|low |test |by reading
+
+|<<STORE-D-15,STORE-D-15>>: No test covers modes, symbolic links and submodules outside the paths of a key
+|low |test |by reading
+
+|<<STORE-D-16,STORE-D-16>>: `VerifySignatures` is tested with one reference only
+|low |test |by reading
+
+|<<STORE-D-17,STORE-D-17>>: Two tests of the allowed signers miss the defect they are named for
+|low |test |by reading
+
+|<<STORE-D-20,STORE-D-20>>: An unpaired surrogate in a trailer value is signed as `?`
+|low |correctness |reproduced
+
+|<<small-corrections,STORE-D-9, -10, -12>>: Small corrections of documents
+|low |documentation |by reading
+
+|<<STORE-D-18,STORE-D-18>>: The header reader for large commits takes `parent` lines anywhere
+|info |consistency |by reading
+
+|<<STORE-D-19,STORE-D-19>>: A commit with a `gpgsig-sha256` header gets another verdict than from Git
+|info |consistency |reproduced
+
+|<<STORE-D-21,STORE-D-21>>: Test helpers for signed raw commits exist several times
+|info |duplication |by reading
+|===
+
+== Findings
+
+[#STORE-D-1]
+=== STORE-D-1: One commit with an unreadable time, signed with any key, stops every open, fetch and save while a key is restricted
+
+*Severity:* high. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `store/SignatureVerification.java:532-537`, `store/BranchHold.java:418-458`; reached from `:222` (open) and `:287` (every fetch, also that of each save and finalize).
+
+*Claimed:* "Every other unverified commit must only be listed by the verification, never hold a branch." (`doc/requirements/git-store.adoc:430`).
+"An unsigned commit, one with an unknown key or one with an expired key is listed by the verification, but holds no branch" (`doc/concepts/identity-and-signing.adoc:203`).
+
+*What happens:* The verification reads the committer time before it looks up the key.
+A missing committer line or a time beyond the range of `Instant` therefore ends the check with an exception, even for a key nobody listed.
+`holdAll` checks all branches in one `try`, so the failure of one branch is the failure of the store.
+
+A person who may push any one branch can cause this with stock Git, also when the remote has `receive.fsckObjects=true`:
+`GIT_COMMITTER_DATE="@99999999999999999 +0000" git commit -S --allow-empty -m m`.
+From then on `open`, every fetch, and every save and finalize of every document fail.
+The detail names no branch. The failure lasts until somebody deletes the branch on the remote.
+
+No wrong content is read or written. The failure analysis of `git-store/doc/design.adoc` says that a malformed commit ends the hold.
+It does not say that an unknown key on an unrelated branch is enough, and the requirement says the opposite.
+`SignatureVerification.verify` of such a branch is `FAILED` and lists none of its commits.
+
+*Evidence:*
+
+[source,java]
+----
+PersonIdent committer = RepositoryReader.committer(commit);
+AllowedSigners.CommitKey key = allowedSigners.checkCommit(decoded.publicKeyBlob(),
+        committer.getWhenAsInstant());
+----
+
+A test pushed the commit with stock Git, then fetched and saved onto `main`:
+
+[source]
+----
+fetch: StoreResult[outcome=PassedOn[git=FAILED], value=null,
+  detail=byfrafhvf: hold: CorruptObjectException] ==> expected: <true> but was: <false>
+save onto main: NotSaved[outcome=PassedOn[git=FAILED],
+  reason=byfrafhvf: hold: CorruptObjectException] ==> Unexpected type
+----
+
+`open` fails with the same detail. The same commit without a signature, or with a normal time, stops nothing.
+The tests used a time out of range. The missing committer line, a finalize and the exit code `2` of `VerifySignatures` were traced in the code, not run.
+
+`BranchHoldTest.recheckedAfterAFailedHold` uses the effect as a fixture and does not question its reach.
+
+*Recommendation:* Look up the key first and answer `UNKNOWN_KEY` without a time. For a listed key, list the commit as unverified instead of throwing.
+Name the branch in the detail when a hold fails.
+
+*Related:* xref:security-boundary.adoc#SEC-A-7[SEC-A-7] and xref:security-input.adoc#SEC-D-1[SEC-D-1]: `BranchHold.holdAll` ends at the first branch that fails. If it went on with the others, one branch would not stop the store.
+
+[#NEW-STORE-D-1]
+=== NEW-STORE-D-1: One commit JGit cannot parse, on any branch, stops every open and fetch
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `git-core/src/main/java/de/cuioss/git/document/core/JGitRepositoryOperations.java:763-807`, reached from `BranchHold.fetch` and `StoreWriter.open`.
+
+*What happens:* JGit reads each line directly after `tree` that starts with `p` as a parent. It throws when the line holds no object id.
+Stock Git with its default configuration accepts a push of such a commit.
+The store fetches all branches in one call, so this one commit ends the call, and `main` does not move.
+Each save and finalize starts with this fetch, so by trace they fail too.
+The commit needs no signature, and the store no signers file. The detail names no branch.
+
+A remote with `receive.fsckObjects=true` refuses the push. No document tells the operator to require that.
+`git-store/doc/design.adoc:2887` records the effect only for a test remote.
+The way over HTTPS and the behaviour of hosting products were not checked.
+
+*Evidence:* The test fetched from stock `git-upload-pack` in a local process. The pushed commit had the line `pfoo bar` after its tree line.
+
+[source]
+----
+fetch: StoreResult[outcome=PassedOn[git=FAILED], value=null,
+  detail=remote origin (file:///…): InvalidObjectIdException] ==> expected: <true> but was: <false>
+main moved to its new tip ==> expected: <AnyObjectId[6251e481…]> but was: <AnyObjectId[ac06e53b…]>
+----
+
+`StoreWriter.open` fails in the same way. The control without that line passes.
+
+*Recommendation:* State in `git-store/doc/usage.adoc` that the remote must check pushed objects.
+Consider a second fetch branch by branch after such a failure, so that the other branches are read and the detail names the bad one.
+
+[#STORE-D-2]
+=== STORE-D-2: A save message can hide `Actor` and every other trailer from stock Git
+
+*Severity:* medium. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `store/IdentityTrailers.java:450-458`.
+
+*Claimed:* "every save and version commit carries the application's attestation, checkable with stock Git as before" (ADR 0009, lines 124-125).
+
+*What happens:* The store refuses a message with a line that starts with `---`, because `git interpret-trailers` would not read the trailers after it.
+Two other contents have a stronger effect and are accepted:
+
+* a line `# ------------------------ >8 ------------------------`, which Git reads as the end of the message
+* a NUL character
+
+After either, `git log --format='%(trailers)'` and `git interpret-trailers --parse` print nothing.
+An auditor with stock Git then finds no `Actor` and no attestation in a correctly signed commit.
+The trailers are still in the commit and signed. JGit reads them, so the workflow and `VerifyFourEyes` are not deceived.
+
+*Evidence:* A test saved through `StoreWriter` and read the pushed commit with stock Git, with the same result for both messages:
+
+[source]
+----
+stock Git reads the actor ==> expected: <p-uhixetfapkmtqnuw> but was: <>
+stock Git reads the attestation, it prints: [] ==> expected: <true> but was: <false>
+----
+
+*Recommendation:* Refuse control characters other than line breaks and tab, and a scissors line, in `checkMessage`. Name both in the two message sections of `git-store/doc/design.adoc`.
+
+[#STORE-D-3]
+=== STORE-D-3: Most refusals of the signature decoder have no test
+
+*Severity:* medium. *Category:* test. *Verified:* by reading; the code itself holds.
+
+*Where:* `store/SshSignatures.java:234-255` and `:273-281`; `test/SshSignaturesTest.java:221-226`.
+
+*What happens:* No test asserts the refusal of another version, of bytes after the blob, of a wrong preamble, or of an unknown hash name.
+The signature type, the signature length and the accepted hash `sha256` have no test either.
+`SshSignaturesTest.malformed` asserts only that the result is `Malformed`, so an input refused by accident at an earlier step passes.
+
+*Evidence:* These changes of the main code leave the build green: dropping `!reader.atEnd()`, the version check, or the check of the hash name.
+Without the last one, the store would hash with SHA-512 for every unknown name.
+A test with hand-built blobs showed that the code refuses all these cases today.
+
+*Recommendation:* Add one parameterised test over hand-built blobs with the expected reason per case. Assert the reason in `malformed` too.
+
+[#STORE-D-4]
+=== STORE-D-4: The store accepts keys that OpenSSH rejects
+
+*Severity:* low. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `store/AllowedSigners.java:232`, `:478-504`, `:598-602`, `:690-715`.
+
+*Claimed:* "so it never accepts a key OpenSSH would reject" (`git-store/doc/design.adoc:1655`, also the Javadoc of `AllowedSigners`).
+
+*What happens:* The sentence holds for namespace patterns only. `ssh-keygen -Y verify` and `git verify-commit` refuse the key of each of these lines, and the store finds it valid:
+
+* a principal that matches nobody, `+!p+` or `+p,!p+`, since the store never reads the principal
+* an unquoted option value, such as `namespaces=git` or `valid-before=20300101`
+* a key after a bare carriage return in a comment line
+* another Unicode space, such as U+2003, between the fields
+
+The file is trusted configuration, so an outsider cannot use this.
+It is a trap for an administrator who disables a key by negating its principal.
+
+*Evidence:* Six lines, each with the same failure: `expected: <refused> but was: <VALID>`.
+
+*Recommendation:* Refuse these lines as `MALFORMED`. State in the documents that the principal is required and not compared.
+
+[#STORE-D-5]
+=== STORE-D-5: An unsigned commit can be listed with the wrong reason
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `store/SignatureVerification.java:516-534`.
+
+*Claimed:* `UNSIGNED`: "The commit carries no `gpgsig` header." (`store/SignatureVerification.java:147`).
+
+*What happens:* The signature comes from JGit `getRawGpgSignature`, which also searches the message.
+An unsigned commit with a message line `gpgsig …` is listed as `NOT_SSH`, `INVALID` or `MALFORMED`, depending on the rest of the line.
+JGit misses the line when it directly follows an empty line.
+Such a commit never counts as valid, but `INVALID` suggests tampering where there is only a missing signature.
+
+*Evidence:* Message `subject`, empty line, `body`, `gpgsig abc`: `expected: <[… reason=UNSIGNED]> but was: <[… reason=NOT_SSH]>`.
+
+*Recommendation:* Return `UNSIGNED` when `gpgsigHeaders(raw)` is 0.
+
+[#STORE-D-6]
+=== STORE-D-6: A commit without a time is judged at 1970
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `store/SignatureVerification.java:535-537`.
+
+*Claimed:* "The signature verification checks a key at the committer time the commit states, as `git verify-commit` does" (`git-store/doc/usage.adoc:852-853`).
+
+*What happens:* For the line `committer a <a>` JGit returns the time 0, and the store checks the key at 1970-01-01.
+Git uses the current time. A key that ended in 2020 is thus valid for the store and expired for Git.
+A remote with `receive.fsckObjects=true` refuses the commit, and the holder of a key can back-date a commit anyway, which is a documented limit.
+
+*Evidence:* `a key that ended in 2020 signs no commit without a time … expected: <false> but was: <true>`.
+
+*Recommendation:* Treat a line without a time like an unreadable one, together with <<STORE-D-1>>.
+
+[#STORE-D-7]
+=== STORE-D-7: The guard against bidirectional characters leaves out the isolates
+
+*Severity:* low. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `store/IdentityTrailers.java:339-351`; the same range in `git-forms/src/main/java/de/cuioss/git/document/forms/Workflow.java:136-140` and `:847`.
+
+*What happens:* The code refuses U+202A to U+202E, as documented. The isolates U+2066 to U+2069 reorder text in the same way and pass.
+A trailer value or a transition id with one can be displayed in another order than it is stored.
+The values come from the application, so the risk is small.
+
+*Evidence:* For each of the four isolates: `expected: <attestation: trailer 1: value control character> but was: <null>`.
+
+*Recommendation:* Add U+2066 to U+2069 at both places and in both design documents.
+
+[#STORE-D-8]
+=== STORE-D-8: The key file is read without a bound, and no document mentions its permissions
+
+*Severity:* low. *Category:* resource. *Verified:* reproduced for a FIFO; by reading for a device.
+
+*Where:* `store/FileSigningKeySource.java:132-141`; compare `store/AllowedSigners.java:207-237`.
+
+*What happens:* The source asks for the size and then reads the whole file. A FIFO and a device have the size 0 and pass.
+With a FIFO the save blocks; with an endless device the memory runs out. Both need a wrong configuration.
+A key file that every user of the host can read is used without a log line. No document tells the operator to restrict it.
+
+*Evidence:* `the read of the key file ends without a writer ==> expected: <true> but was: <false>`, after five seconds.
+
+*Recommendation:* Read the file as `AllowedSigners` does: a regular file only, with a bounded read. Add one sentence on file permissions to `git-store/doc/usage.adoc`.
+
+[#STORE-D-11]
+=== STORE-D-11: The tests of the save and finalize methods cover half of the overloads
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Where:* `test/StoreWriterSignatureTest.java:323` and `:352`; `git-store/doc/design.adoc:1549`; ADR 0009, line 38.
+
+*What happens:* `StoreWriter` has four public `save` and four public `finalizeVersion` methods. The tests of "both forms" call two of each.
+Nothing asserts for the overloads with a `SaveReceipt` that a non-success of the directory is passed on.
+The two documents still speak of two methods each.
+
+*Recommendation:* Extend both tests to all overloads. Write "every `save` and ``finalizeVersion``" without a number.
+
+[#STORE-D-13]
+=== STORE-D-13: No document says which references CI has to verify
+
+*Severity:* low. *Category:* security claim. *Verified:* by reading.
+
+*Where:* `git-store/doc/usage.adoc:712-727`; `doc/concepts/identity-and-signing.adoc:249`; `store/VerifySignatures.java:145-158`.
+
+*What happens:* `VerifySignatures` checks the references it is given and says nothing about others. The usage text shows `<reference>...` without a rule for the choice.
+The concept names `main` only. An operator who follows it never verifies working branches, collection branches or inbox branches, and the build is green.
+
+*Recommendation:* Say which references to pass and show a command that lists them, such as `git for-each-ref`.
+
+*Related:* xref:security-integrity.adoc#SEC-B-3[SEC-B-3]: checking `main` alone can never show a change to a numbered entry.
+
+[#STORE-D-14]
+=== STORE-D-14: Three cross-checks are skipped silently, also when they are required
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Where:* `test/SshSignaturesTest.java:320`, `test/FileSigningKeySourceTest.java:148`, `test/SignedAnchorProviderTest.java:712`.
+
+*Claimed:* "One that cannot run logs `GIT_STORE_TEST-1` and is skipped, or fails when `GIT_STORE_REQUIRE_CROSS_CHECKS` is `true`." (`git-store/doc/design.adoc:1730`).
+
+*What happens:* The three tests call `assumeTrue` of JUnit instead of `ExternalTools.assumeCrossCheck`.
+Without `ssh-keygen` they are skipped without a log record, even when the variable is `true`.
+
+*Recommendation:* Use `assumeCrossCheck` in the three tests.
+
+[#STORE-D-15]
+=== STORE-D-15: No test covers modes, symbolic links and submodules outside the paths of a key
+
+*Severity:* low. *Category:* test. *Verified:* by reading; the code itself holds.
+
+*Where:* `store/SignatureVerification.java:563-597`.
+
+*What happens:* A restricted key that only changes a file mode, or adds a symbolic link or a submodule entry, is found today. A test written for the review showed it.
+No test of the repository asserts it. A change that compares only entries with content would open this way and leave the build green.
+
+*Recommendation:* Add a parameterised case over the three kinds to `SignatureVerificationTest`, each expecting `OUTSIDE_PATHS`.
+
+[#STORE-D-16]
+=== STORE-D-16: `VerifySignatures` is tested with one reference only
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Where:* `store/VerifySignatures.java:145-158`; `test/VerifySignaturesTest.java`.
+
+*What happens:* The exit code is carried across the references. A change that sets it anew for each reference would let a valid last reference hide an unsigned commit on the first one.
+No test would notice.
+
+*Recommendation:* Add an unsigned and a valid reference in both orders, expecting `1`, and an unsigned and an unknown one, expecting `2`.
+
+[#STORE-D-17]
+=== STORE-D-17: Two tests of the allowed signers miss the defect they are named for
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Where:* `test/AllowedSignersTest.java:151-162` and `:422`.
+
+*What happens:* `validityInSystemZone` computes the expected value with the default zone of the machine.
+On a machine in UTC it also passes when the code reads every timestamp as UTC.
+`oversizedFile` has no file of exactly 64 KiB, so `>=` instead of `>` stays unnoticed.
+
+*Recommendation:* Set a default zone other than UTC around the first test. Add the exact size to the second.
+
+[#STORE-D-20]
+=== STORE-D-20: An unpaired surrogate in a trailer value is signed as `?`
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `store/IdentityTrailers.java:339-351`.
+
+*Claimed:* The attestation trailers are written "verbatim and in order" (`doc/requirements/git-store.adoc`, GDR-STORE-13).
+
+*What happens:* A value cut in the middle of a character outside the basic plane passes the check. UTF-8 cannot encode it, so the commit holds `?` in its place.
+The save is a success. `git-directory` refuses such a text in its searches.
+
+*Evidence:* The value `x` with U+D83D: `written: x? ==> array contents differ at index [1]`.
+
+*Recommendation:* Refuse an unpaired surrogate in a value as `MALFORMED`.
+
+[#small-corrections]
+=== Small corrections
+
+All are of severity low, verified by reading; STORE-D-10 also with stock Git.
+
+[cols="1,3,4,4"]
+|===
+|Finding |Place |What is wrong |What it should say
+
+|[[STORE-D-9]]STORE-D-9
+|`git-store/doc/design.adoc:1571`; `store/Attestation.java:94-95`
+|"a bound tested before the list is copied": `Attestation.of` copies its trailers first and then tests their number.
+|Test `trailers.length` first, or limit the sentence to an attestation the application implements itself.
+
+|[[STORE-D-10]]STORE-D-10
+|`git-store/doc/design.adoc:405`, `:1615-1617`; `store/IdentityTrailers.java:97`
+|"``git interpret-trailers`` reads a line that starts with `---` as the end of the message". Git 2.56.1 does so for `---` and `--- foo`. After `----` and `---- foo` it still reads the trailers.
+|The rule is the store's own and stricter than Git. An AsciiDoc listing delimiter in a message is refused by it.
+
+|[[STORE-D-12]]STORE-D-12
+|ADR 0009, lines 21-32 and 125; `git-store/doc/design.adoc:403`
+|ADR 0009 describes ADR 0005 in the present tense with trailers its Decision no longer has. "as before" does not say before what.
+|Name the text as the state ADR 0009 replaced. Drop "as before".
+|===
+
+[#STORE-D-18]
+=== STORE-D-18: The header reader for large commits takes `parent` lines anywhere
+
+*Severity:* info. *Category:* consistency. *Verified:* by reading.
+
+*Where:* `store/SignatureVerification.java:739-745`.
+
+*What happens:* For a commit above 16 MiB, every header line that starts with `parent` counts. JGit and Git read parents only directly after the tree.
+The hold then checks more commits, never fewer.
+
+*Recommendation:* Stop taking parents at the first other line.
+
+[#STORE-D-19]
+=== STORE-D-19: A commit with a `gpgsig-sha256` header gets another verdict than from Git
+
+*Severity:* info. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `store/SignatureVerification.java:122` and `:625-649`.
+
+*What happens:* Git removes the `gpgsig-sha256` header from the signed payload, and the store keeps it.
+A signature over the payload without that header is good for Git and `INVALID` for the store. Over the payload with it, the result is the other way round.
+Only repositories in transition to SHA-256 have the header, and in the second case the signature covers it.
+
+*Recommendation:* Name the difference under _Header form_ in `git-store/doc/design.adoc`.
+
+[#STORE-D-21]
+=== STORE-D-21: Test helpers for signed raw commits exist several times
+
+*Severity:* info. *Category:* duplication. *Verified:* by reading.
+
+*Where:* `test/SourceSignerTest.java:110`, `test/CommitSignatureTest.java:215`; the header helpers of `SignatureVerificationTest` and `BranchHoldTest`.
+
+*What happens:* Two methods remove the signature from a commit, and two classes write a `gpgsig` header by hand.
+
+*Recommendation:* Put them into one package-private helper beside `TestKeys`. Keep it independent of the main code, as the methods are now.
+
+== Claims that hold
+
+[cols="4,3,4"]
+|===
+|Claim |Realised in |Tested by
+
+|Every save and version commit is SSH-signed; draft commits are not
+|`CommitSignatures`, `SourceSigner`
+|`CommitSignatureTest`: `saveCommitIsSigned`, `stepSaveCommitIsSigned`, `perDocumentFinalizeIsSigned`, `numberedFinalizeIsSigned`
+
+|No commit embeds a key that did not make its signature
+|`SourceSigner.sign`, which verifies before it encodes
+|`SourceSignerTest.replacedKey`
+
+|A key source that refuses, is unavailable or throws leads to no push
+|`CommitSignatures`, `SaveAttempt`
+|`CommitSignatureTest`: `refusingTestSource`, `signatureNotMade`, `throwingSource`
+
+|Only Ed25519 keys are accepted
+|`SshSignatures.verify`, `AllowedSigners.parseLine`
+|`SshSignaturesTest.otherKeyType`, `AllowedSignersTest.rsaLineRefusesTheFile`
+
+|A signature of another namespace does not count
+|`SshSignatures.verify`
+|`SshSignaturesTest.wrongNamespace`
+
+|A second `gpgsig` header is `INVALID`
+|`SignatureVerification.check`
+|`SignatureVerificationTest.secondGpgsigHeader`
+
+|A shallow history is never a success
+|`SignatureVerification.verify`
+|`SignatureVerificationTest.shallowBoundary`, `VerifySignaturesTest.shallowHistory`
+
+|An unknown reference, an unreadable file or a wrong call ends `VerifySignatures` with `2`, never `0`
+|`VerifySignatures.run`
+|`VerifySignaturesTest`: `failures`, `invalidPath`, `usageError`
+
+|Keys come from the configuration, never from the repository
+|`AllowedSigners.from`
+|`SignatureVerificationTest.repositoryKeysAreNeverConsulted`
+
+|One bad line makes the whole signers file unreadable, and an unreadable file ends open and fetch
+|`AllowedSigners.read`, `BranchHold.holdAll`
+|`AllowedSignersTest`: `refusedOptions`, `refusedKeys`, `refusedPaths`; `BranchHoldTest.unreadableFileEndsOpenAndFetch`
+
+|The changed paths are all that differ from any parent, compared byte for byte
+|`SignatureVerification.changedRawPaths`
+|`SignatureVerificationTest`: `mergeCountsEitherParent`, `renameCountsBothNames`, `rootCommitCountsEveryFile`; `BranchHoldTest.scopeComparedByBytes`
+
+|A fetch writes branches beside `refs/heads/`, so nothing moves past the hold
+|`StoreReferences.FETCH_REF_SPECS`, `BranchHold`
+|`BranchHoldTest`: `heldOnFetch`, `deletedBranchReleasesItsHold`
+
+|A save or finalize onto a held branch is refused on every attempt
+|`SaveAttempt.run`, `DocumentFinalization.attempt`
+|`BranchHoldTest.writesRefused`
+
+|The store pushes no commit of its own that it would hold
+|`BranchHold`
+|`BranchHoldTest`: `ownCommitOutsidePathsRefused`, `ownOversizedCommitRefused`
+
+|Only a valid signature without restriction releases a hold
+|`BranchHold.States.add`
+|`BranchHoldTest.restoreReleases`
+
+|An offending merge cannot restore itself through an old parent
+|`BranchHold.States.takingOver`
+|`BranchHoldTest.carriedOffenseDoesNotRestoreARollback`
+
+|A changed signers file or a failed hold leads to a full new check
+|`BranchHold.holdAll`
+|`BranchHoldTest`: `recheckedAfterAFailedHold`, `recheckedAfterAPushCheckedWithAnotherList`
+
+|An attestation cannot carry a reserved key, a key twice or a line break
+|`IdentityTrailers.check`
+|`IdentityTrailersTest.reserved`; `AttestationTest`: `duplicateKey`, `valueOnOneLine`, `valueUnicodeLineSeparator`
+
+|An attestation is read once, before anything is written
+|`IdentityTrailers.read`
+|`IdentityTrailersTest`: `readsOnce`, `listChangedAfterRead`
+
+|The trailers are covered by the signature
+|`SourceSigner`
+|`CommitSignatureTest.attestationTrailersAreSigned`
+
+|Stock tools refuse a signers line with `paths`
+|OpenSSH
+|`GitVerifyCommitCompatibilityTest.gitVerifyCommitRefusesPathsLine`
+|===
+
+== Tests
+
+The tests of this part are strong. They assert contents and exact details, use generated values, and have positive and negative cases; `BranchHoldTest` covers every shape of a merge.
+Fourteen test classes were read; five of them have no gap.
+
+[cols="2,3,4"]
+|===
+|Class |Gap |What is missing
+
+|`SshSignaturesTest`
+|<<STORE-D-3>>, <<STORE-D-14>>
+|The expected reason per malformed blob, `sha256`, other hash names and signature types; the logged skip
+
+|`SignatureVerificationTest`
+|<<STORE-D-1>>, <<STORE-D-5>>, <<STORE-D-6>>, <<STORE-D-15>>, <<STORE-D-19>>
+|An unknown key with an unreadable time, `gpgsig` in a message, a line without a time, modes and links, `gpgsig-sha256`
+
+|`BranchHoldTest`
+|<<STORE-D-1>>
+|A failed check on one branch and its effect on the others
+
+|`AllowedSignersTest`
+|<<STORE-D-4>>, <<STORE-D-17>>
+|Principals, unquoted values, separators, a zone other than UTC, the exact size bound
+
+|`FileSigningKeySourceTest`
+|<<STORE-D-8>>, <<STORE-D-14>>
+|A file above 64 KiB, a FIFO, two keys in one file; the logged skip
+
+|`VerifySignaturesTest`
+|<<STORE-D-16>>
+|More than one reference
+
+|`StoreWriterSignatureTest`
+|<<STORE-D-11>>
+|The overloads with a `SaveReceipt`
+
+|`IdentityTrailersTest`
+|<<STORE-D-2>>
+|A NUL character and a scissors line in the message
+
+|`AttestationTest`
+|<<STORE-D-7>>, <<STORE-D-20>>
+|The isolates and an unpaired surrogate
+|===

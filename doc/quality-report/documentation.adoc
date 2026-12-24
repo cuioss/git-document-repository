@@ -1,0 +1,824 @@
+= Quality Review: Documentation, Javadoc and Build
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers all AsciiDoc documents, the Javadoc as documentation, the agent instructions and the build. The
+documentation is well structured and mostly true to the code; no finding is high or critical. The point that matters
+most: what the application and the operator must do themselves is spread over many documents and complete in none.
+
+Reviewed at commit 7169aa74. Method, severities and the other parts: xref:README.adoc[Quality Report].
+
+== Overview
+
+[cols="6,1,2,1"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<DOCS-1,DOCS-1>>: Generated output takes user text as it is, and no guide tells the application to render it safely
+|medium |security claim |by reading
+
+|<<DOCS-2,DOCS-2>>: No document lists all duties of the application and the operator, among them the protection of the server
+|medium |security claim |by reading
+
+|<<DOCS-3,DOCS-3>>: The documents contradict each other on whether the attestation may hold the user's subject
+|medium |consistency |by reading
+
+|<<DOCS-4,DOCS-4>>: The usage guide says that unknown keys are ignored, and not that a misspelled key leaves a protection off
+|low |AsciiDoc |by trace
+
+|<<DOCS-8,DOCS-8>>: The State column of the index omits two limits and lists requirements that are met
+|low |AsciiDoc |by reading
+
+|<<DOCS-10,DOCS-10>>: The descriptions of `REFUSED`, `UNAVAILABLE` and `INCOMPLETE` omit operations that answer them
+|low |consistency |by reading
+
+|<<DOCS-18,DOCS-18>>: The documents disagree on whether several application instances may serve one repository
+|low |consistency |by reading
+
+|<<DOCS-22,DOCS-22>>: Some requirements are migration steps, bind the operator, or hold design text
+|low |consistency |by reading
+
+|<<DOCS-23,DOCS-23>>: The module section of `AGENTS.md` is a second design document
+|low |duplication |by script
+
+|<<DOCS-24,DOCS-24>>: One sentence in six breaks the project's own limit of 25 words
+|low |AsciiDoc |by script
+
+|<<DOCS-27,DOCS-27>>: The modules are described in five places, and the glossary exists twice
+|low |duplication |by reading
+
+|<<DOCS-28,DOCS-28>>: No usage guide says where the artifacts come from
+|low |AsciiDoc |by reading
+
+|<<BUILD-2,BUILD-2>>: Statements on the build name versions the build no longer uses
+|low |AsciiDoc |by reading
+
+|<<BUILD-3,BUILD-3>>: The Maven wrapper downloads Maven without a checksum
+|low |build |by reading
+
+|18 small documentation errors: <<small-corrections,Small Corrections>>
+|low |AsciiDoc, Javadoc |by reading
+
+|<<DOCS-25,DOCS-25>>: The Javadoc is complete, but the main entry points are too long to use
+|info |Javadoc |by script
+
+|<<DOCS-31,DOCS-31>>: The agent instructions disagree on how to build
+|info |consistency |by reading
+
+|<<BUILD-6,BUILD-6>>: A pull request can merge with unresolved review threads
+|info |build |by API
+
+|4 observations on single texts: <<small-corrections,Small Corrections>>
+|info |AsciiDoc |by reading
+|===
+
+== Is the Documentation Sensibly Structured?
+
+Yes. The layout has one place for each kind of statement, and the documents keep to it.
+
+* *One entry.* `doc/README.adoc` leads to concepts, requirements, decisions and modules.
+* *Requirement and design match.* The 124 requirement ids run without gaps. Of these, 121 have a design section under
+  the same anchor. The three others are general requirements (<<DOCS-30,DOCS-30>>).
+* *Every module has the same guides.* All eight modules hold a README, a design, a usage and an extension guide.
+* *Links work.* Of 2,758 links and anchors in 77 documents one is broken (<<DOCS-12,DOCS-12>>).
+
+Two things weaken the structure:
+
+* *There is no document for the operator.* Duties stand in requirements, concepts and guides (<<DOCS-2,DOCS-2>>).
+* *The weight lies in the design documents.* Four of them hold 120,000 of the 270,000 words. They are hard to read
+  (<<DOCS-24,DOCS-24>>).
+
+== Does It Represent the Current Code?
+
+=== AsciiDoc
+
+Mostly yes. The mechanical comparisons are nearly clean:
+
+* All 65 log messages stand in the `LogMessages.adoc` of their module, with the same identifier and text.
+* Four of the five outcome tables match their enum. The table of `GitOutcome` lacks five constants (<<DOCS-9,DOCS-9>>).
+
+The errors have one pattern. A plan finished the work, and a status line elsewhere kept the old state. Examples are
+<<DOCS-6,DOCS-6>>, <<DOCS-7,DOCS-7>>, <<DOCS-11,DOCS-11>> and <<DOCS-20,DOCS-20>>. A sample of 19 statements on external
+products and standards was compared with the cited sources; no source contradicts its text.
+
+=== Javadoc
+
+Yes. All 989 public and protected elements and all 112 methods of public interfaces have a comment. This part found
+three comments wrong or incomplete: <<DOCS-10,DOCS-10>>, <<DOCS-11,DOCS-11>> and <<BUILD-1,BUILD-1>>. The parts on the
+modules hold further ones. The weak point is the length (<<DOCS-25,DOCS-25>>).
+
+== Is It Free of Duplication, Contradiction and Ambiguity?
+
+No, but the number of cases is small for the size.
+
+[cols="1,4"]
+|===
+|Kind |Cases
+
+|Duplication
+|`AGENTS.md` repeats the design (<<DOCS-23,DOCS-23>>). The modules are described five times and the glossary twice
+(<<DOCS-27,DOCS-27>>).
+
+|Contradiction
+|The subject in the attestation (<<DOCS-3,DOCS-3>>). The number of instances (<<DOCS-18,DOCS-18>>). Names in documents
+(<<DOCS-5,DOCS-5>>). Links or files as evidence (<<DOCS-13,DOCS-13>>). "Every commit" is signed (<<DOCS-15,DOCS-15>>).
+
+|Ambiguity
+|Who fulfils a "must" of a requirement (<<DOCS-22,DOCS-22>>). What an outcome tells the caller to do (<<DOCS-10,DOCS-10>>).
+|===
+
+[[duties]]
+== Duties of the Application and the Operator
+
+The guarantees of the libraries hold only when these duties are met. Every row was checked at the named place.
+"Nowhere" means that no document states the duty.
+
+=== Git Server and Repositories
+
+[cols="3,3,3"]
+|===
+|Duty |Stated in |What fails without it
+
+|Protect `main`: only the technical user pushes, nobody force-pushes, nobody else deletes
+|`git-store.adoc:92`, `git-directory.adoc:140`, `git-directory/doc/usage.adoc:857-858`; not in the guide of `git-store`
+|Versions and person entries can be rewritten.
+
+|Protect version tags, checkpoint tags and `refs/notes`
+|Nowhere. `evidence-and-companion-stores.adoc:127-133` assumes it for tags and names the loss of notes.
+|Versions and proofs can be deleted or moved. A foreign version tag switches the four-eyes rule off
+(xref:security-integrity.adoc#SEC-B-1[SEC-B-1]).
+
+|Give the right to push to the technical user only, on every branch and tag, and forbid force-pushes
+|Demanded for `main` only; `identity-and-signing.adoc:16-24` describes the technical user as the one way in
+|Unsigned content reaches `main` with the next approval (xref:security-integrity.adoc#SEC-B-2[SEC-B-2],
+xref:security-integrity.adoc#SEC-B-3[SEC-B-3]).
+
+|Decide who may read each repository
+|`identity-and-signing.adoc:16-18`, `data-protection.adoc:236-253`
+|Everyone who may read sees all documents and their history.
+
+|Delete a repository after its retention period
+|`data-protection.adoc:256-257`
+|Data stay beyond their period; the store deletes nothing.
+
+|Delete the old repository, its clones and backups after a rotation
+|`general.adoc:423`
+|Erased personal data remain.
+|===
+
+=== Keys and Evidence
+
+[cols="3,3,3"]
+|===
+|Duty |Stated in |What fails without it
+
+|Protect the commit-signing key
+|`identity-and-signing.adoc:240`
+|Anybody who holds it can sign as the application.
+
+|Take the allowed signers from the trusted CI configuration, never from the checkout
+|`git-store/doc/usage.adoc:722`, `identity-and-signing.adoc:242-245`
+|An attacker names the own key as allowed.
+
+|Run `VerifySignatures` and `VerifyAnchors` in CI
+|`git-store/doc/usage.adoc:712-722`, `identity-and-signing.adoc:249`
+|A foreign commit or a missing proof stays unnoticed.
+
+|Let `VerifySignatures` check every branch and every version tag, not `main` alone
+|Nowhere; `identity-and-signing.adoc:249` names `main` only
+|An unsigned change of a numbered entry stays unnoticed (xref:security-integrity.adoc#SEC-B-3[SEC-B-3]).
+
+|Verify signatures in the application after a fetch, and decide what a finding means
+|`identity-and-signing.adoc:249`; in no guide
+|Unsigned content is shown and decided on like any other (xref:security-integrity.adoc#SEC-B-5[SEC-B-5]).
+
+|Run `VerifyOutput` and `VerifyFourEyes` in CI
+|`git-forms/doc/usage.adoc:945`, `:963`
+|A changed output or a version approved by its own editor stays unnoticed.
+
+|Give `VerifyFourEyes` the whole history with all tags, and a configuration the repository cannot change
+|Nowhere
+|The job is green and checked nothing, or judged by changed rules (xref:security-integrity.adoc#SEC-B-8[SEC-B-8],
+xref:security-integrity.adoc#SEC-B-14[SEC-B-14]).
+
+|Use one signing key per repository and environment
+|Nowhere
+|A signed commit of a test installation is valid in production (xref:security-integrity.adoc#SEC-B-12[SEC-B-12]).
+
+|Keep the anchor key apart from the signing key, and a copy of the proofs outside the administrator's control
+|`evidence-and-companion-stores.adoc:100-104`, `:130-137`
+|One person can rewrite the history and its proofs without a trace.
+
+|Schedule the periodic fetch and the periodic anchoring, and watch `failure()` of both
+|`git-store/doc/usage.adoc:489-502`, `:650-662`
+|The index becomes old; versions stay without proof.
+|===
+
+=== Host and Process
+
+[cols="3,3,3"]
+|===
+|Duty |Stated in |What fails without it
+
+|Install `RefusingFS.systemReader` before the first use of JGit
+|`git-core.adoc:19-20`; `git-core/doc/usage.adoc:83` calls it optional; not in the guide of `git-store`
+|JGit starts the `git` program once per JVM.
+
+|Keep the JDK logger `sun.net.www.protocol.http.HttpURLConnection` above `FINE`, and do not set `javax.net.debug` to `plaintext` or `all`
+|`git-core/doc/usage.adoc:484-487`; the property nowhere (xref:security-boundary.adoc#SEC-A-9[SEC-A-9])
+|The credential of the technical user is written to the log.
+
+|Keep the clone, the cache and their backup readable by the account of the application only, in a parent directory nobody else may write to
+|`git-core/doc/design.adoc:266-269`: on POSIX a new clone is readable by its owner only. No guide mentions it.
+|Other accounts of the host read drafts, persons and messages, or get the token of the technical user
+(xref:security-boundary.adoc#SEC-A-2[SEC-A-2]).
+
+|Keep the clone on persistent storage with a backup, and run one instance per repository
+|`storage-engine.adoc:113-117`, `git-store/doc/usage.adoc:851`
+|Drafts are lost, or exist on one instance only (<<DOCS-18,DOCS-18>>).
+
+|Restore a clone with the owner and the modes it had, before the application starts
+|Nowhere
+|The next draft expiry can destroy fresh drafts (xref:security-integrity.adoc#SEC-B-6[SEC-B-6]).
+
+|Call `expireDrafts`
+|`storage-engine.adoc:118-121`, `git-store/doc/usage.adoc:451`
+|Abandoned drafts and garbage stay in the clone.
+|===
+
+=== Personal Data
+
+[cols="3,3,3"]
+|===
+|Duty |Stated in |What fails without it
+
+|Keep secrets and personal identifiers out of the attestation
+|`identity-and-signing.adoc:91-93`, `git-directory/README.adoc:85-88`, `data-protection.adoc:160-164`; `general.adoc:311`
+says otherwise (<<DOCS-3,DOCS-3>>)
+|They stay in the signed history for ever.
+
+|Keep names and addresses out of catalog ids, keys of a per-key collection and message texts
+|`git-directory.adoc:19`, `git-store.adoc:515-516`, `messaging.adoc:274-279`
+|They reach paths, references, logs and history.
+
+|Log a result detail only where a pseudonym may appear
+|`git-forms/doc/usage.adoc:1181-1183`
+|A log links a person to a draft.
+
+|Do not pass `--names` to `ListDocuments` in CI
+|`git-forms/doc/usage.adoc:1039`
+|The CI log holds names.
+
+|Inform the users about the processing of their data
+|`data-protection.adoc:202-205`
+|The duty of the law stays with the operator.
+
+|After an erasure in the directory, erase the inbox too, and call `Inbox.expire`
+|`git-messaging-inbox.adoc:75-76`, `git-messaging-inbox/doc/usage.adoc:113-131`
+|Messages of an erased person remain.
+|===
+
+=== Rights and Content
+
+[cols="3,3,3"]
+|===
+|Duty |Stated in |What fails without it
+
+|Decide who may read a draft and who may write a document
+|`doc/README.adoc:92-94`, `identity-and-signing.adoc:16-17`
+|The libraries check no reader.
+
+|Decide who may write another person's entry, and derive no right from a tag
+|`git-directory/doc/usage.adoc:844-851`
+|Any caller can change the contacts, tags, initials and image of a person, change an unbound entry, and erase a person.
+
+|Derive no right from a membership or a contact of the provider `git`
+|In no guide; one advises the opposite (xref:security-identity.adoc#SEC-C-1[SEC-C-1])
+|A user grants a right to themselves by entering a role.
+
+|Call `create` or `bind` before the first write of a new user, and drop held pseudonyms of ended logins
+|`git-directory/doc/usage.adoc:840-843`
+|The writes of the user are refused; the ceiling of 10,000 is reached.
+
+|Write documents of `git-forms` only through `DocumentTransitions` and `Attachments`, with paths of the own document
+|`git-forms/doc/usage.adoc:1207-1211`
+|Frozen states, distinct performers and rights are not checked.
+
+|Pass `Catalogs.saveStep()` with every save of a catalog
+|`directory-and-catalogs.adoc:93-102`, `git-directory/doc/usage.adoc:366-367`
+|An entry can be deleted, or a catalog become unreadable.
+
+|Render generated output with includes and passthroughs switched off
+|Nowhere (<<DOCS-1,DOCS-1>>)
+|User text acts as markup in the rendered document.
+|===
+
+== Findings
+
+[#DOCS-1]
+=== DOCS-1: Generated output takes user text as it is, and no guide tells the application to render it safely
+*Severity:* medium. *Category:* security claim. *Verified:* by reading.
+
+*Where:* `git-forms/doc/usage.adoc:725-749` (Write a template) and `:1186-1232` (Limits, Known gaps).
+
+*Claimed:* "Nothing is escaped: the output is AsciiDoc, not HTML" (`DocumentTemplate.java:47-48`).
+
+*What happens:* A user enters a text with a line feed and a heading, or with `include::`. The template copies it into
+`report.adoc`. The output then shows a section nobody approved, or the renderer of the application reads a file.
+
+*Evidence:* `DocumentTemplate.java:298` appends the value unchanged. The design and ADR-0008 state this too, and none
+names the consequence. The concept leaves the PDF to the application (`schema-driven-documents.adoc:68`). No document
+mentions includes, passthroughs or a safe mode.
+
+*Recommendation:* Say in both sections that a value is inserted verbatim. Advise a `pattern` for fields of one line,
+and rendering without includes and passthroughs. This is the documentation side of FORMS-C-4; count the two once.
+
+[#DOCS-2]
+=== DOCS-2: No document lists all duties of the application and the operator, among them the protection of the server
+*Severity:* medium. *Category:* security claim. *Verified:* by reading.
+
+*Where:* `git-store/doc/usage.adoc`, `git-store/README.adoc`; partial lists in `identity-and-signing.adoc:236-262`,
+`data-protection.adoc:153-208` and `git-directory/doc/usage.adoc:838-860`.
+
+*Claimed:* "An existing version must never be moved or deleted" (`git-store.adoc:89`).
+
+*What happens:* An operator follows the guide of `git-store` and starts the application. Nothing told them to protect
+`main`, the version tags or the notes on the server. A person with push rights moves a version tag or deletes a proof.
+
+*Evidence:* "protect" occurs once in the guide of `git-store`, as a cause of `REJECTED` (`:768`). No document asks for
+the protection of tags or notes. The three partial lists do not refer to each other, and the guide links none.
+
+*Recommendation:* Make one page of duties from the tables in <<duties,the section on duties>>, and link it from every
+usage guide. Call `RefusingFS.systemReader` a step of the setup, not an option.
+
+[#DOCS-3]
+=== DOCS-3: The documents contradict each other on whether the attestation may hold the user's subject
+*Severity:* medium. *Category:* consistency. *Verified:* by reading.
+
+*Where:* GDR-NFR-3, `doc/requirements/general.adoc:309-311`.
+
+*Claimed:* An application may record personal data "such as a session id or the subject of its authority".
+
+*What happens:* An application that follows the requirement writes the subject into every signed commit. It links the
+pseudonym to the login for ever, and an erasure in the person directory no longer separates them.
+
+*Evidence:* The same requirement says that no subject may appear in the message of a commit (`:298-301`, `:324-326`).
+The attestation is part of that message. GDR-DIR-2 says "the subject must never reach a repository"
+(`git-directory.adoc:39`). `identity-and-signing.adoc:91-93`, ADR-0005:98 and `git-directory/README.adoc:85-88` forbid
+it too. `data-protection.adoc:160-164` leaves the choice to the application.
+
+*Recommendation:* The owner decides one rule. If the subject is forbidden, end the sentence of GDR-NFR-3 after "no
+personal data", and adapt Open Question 2 of the concept on identity.
+
+[#DOCS-4]
+=== DOCS-4: The usage guide says that unknown keys are ignored, and not that a misspelled key leaves a protection off
+*Severity:* low. *Category:* AsciiDoc. *Verified:* by trace.
+
+*Where:* `git-store/doc/usage.adoc:86`, `git-store/doc/design.adoc:2177-2178`.
+
+*Claimed:* "Keys outside this list are ignored, because the tree is shared with the modules above `git-store`."
+
+*What happens:* An operator writes `signing.allowed-signer`. The start succeeds, and no branch is ever checked.
+
+*Evidence:* `BranchHold.java:345-347` passes every commit when no allowed signers are configured. The reason given
+covers sections of other modules only, not a misspelled key in a section of `git-store`.
+
+*Recommendation:* Name the keys whose absence turns a protection off: `signing.allowed-signers`,
+`commit.required-trailers`, `anchor.provider`. The behaviour itself is STORE-B-3.
+
+[#DOCS-8]
+=== DOCS-8: The State column of the index omits two limits and lists requirements that are met
+*Severity:* low. *Category:* AsciiDoc. *Verified:* by reading.
+
+*Where:* `doc/README.adoc:255-330`; `git-core/doc/design.adoc:16-17`.
+
+*Claimed:* "The State column names the requirements not yet implemented; every other requirement is implemented. It
+also names the open defects and limits" (`doc/README.adoc:251-252`).
+
+*What happens:* A reader takes GDR-CORE-16 and GDR-DIR-18 for met without a limit.
+
+*Evidence:* Their notes say "Met in part" (`git-core.adoc:204`) and "Not met for an entry file written outside the
+module" (`git-directory.adoc:338`). GDR-GEN-3, GDR-GEN-4, GDR-GEN-7 and GDR-NFR-1 to GDR-NFR-4 are listed although
+met. GDR-GEN-5 names `git-forms` only; `git-store` has such doubles too, for example `StoreProvidersTest.java:750`.
+The design of `git-core` calls GDR-CORE-2 to 16 implemented and is silent on 17 to 22.
+
+*Recommendation:* List only what is open or limited. Add the two requirements, correct GDR-GEN-5, and remove the rows
+that are met. In the design of `git-core` name the range GDR-CORE-2 to GDR-CORE-22.
+
+[#DOCS-10]
+=== DOCS-10: The descriptions of `REFUSED`, `UNAVAILABLE` and `INCOMPLETE` omit operations that answer them
+*Severity:* low. *Category:* consistency. *Verified:* by reading.
+
+*Where:* `StoreOutcome.java:35-55`, `doc/requirements/general.adoc:144-157`, `git-store/doc/usage.adoc:741-754`.
+
+*Claimed:* `UNAVAILABLE`: "A key source or a provider cannot be reached, or a save step refused with it [...]; retry
+later" (`usage.adoc:751-752`).
+
+*What happens:* The draft search of a closed writer answers `UNAVAILABLE` too. A caller that retries waits for ever.
+
+*Evidence:*
+
+* `UNAVAILABLE`: every search over a stale source (`Finder.java:35`), and a closed writer (`CloneWrites.java:287`).
+* `REFUSED`: a held branch (`SaveAttempt.java:152`), an exhausted version number (`DocumentFinalization.java:399`), and
+  a call from a callback (`StoreIndex.java:417`). The guide names them; the Javadoc and the requirement do not.
+* `INCOMPLETE`: the due check of the anchoring (`AnchorNotes.java:458-489`) is missing in the Javadoc and the
+  requirement. The requirement also omits a verification that ends at a shallow boundary (`AnchorVerification.java:240`).
+
+*Recommendation:* Describe each constant by its meaning. Leave the list of the operations to the methods.
+
+[#DOCS-18]
+=== DOCS-18: The documents disagree on whether several application instances may serve one repository
+*Severity:* low. *Category:* consistency. *Verified:* by reading.
+
+*Where:* `git-as-document-persistence.adoc:162`, `storage-engine.adoc:117`, ADR-0003:81.
+
+*Claimed:* "*One application instance* serves a repository".
+
+*What happens:* An operator reads the messaging concept and starts two instances. The drafts of a user are then on one
+of them only.
+
+*Evidence:* GDR-INBOX-5 speaks of "every sending instance" (`git-messaging-inbox.adoc:75-76`).
+`git-directory/README.adoc:74-75` and `git-store/doc/usage.adoc:181` name commits of other instances.
+
+*Recommendation:* State once what several instances may share and what not. Link that text from the other places.
+
+[#DOCS-22]
+=== DOCS-22: Some requirements are migration steps, bind the operator, or hold design text
+*Severity:* low. *Category:* consistency. *Verified:* by reading.
+
+*Where:* `doc/requirements/`.
+
+*Claimed:* A requirement holds "its "must" statements, no design text" (`AGENTS.md`, _Documentation_).
+
+*What happens:* An auditor reads "implemented" and takes the branch protection of the server for a feature of the
+library.
+
+*Evidence:*
+
+* Migration steps: `git-store.adoc:395` replaces `StoreWriter.drafts`, and `git-forms.adoc:237` replaces
+  `Deadlines.due`. Neither method exists. `git-forms.adoc:232` replaces entry types in the same way.
+* Duties of others: `git-store.adoc:92`, `:515-516`, `git-directory.adoc:19`, `:140`, `general.adoc:421-423`,
+  `git-messaging-inbox.adoc:75-76`.
+* Design text: the outcome tables of `general.adoc:60-240` hold details and the wording of messages of Git and JGit.
+
+*Recommendation:* Remove the migration steps. Move the duties of others to the page of <<DOCS-2,DOCS-2>>, and link them.
+
+[#DOCS-23]
+=== DOCS-23: The module section of `AGENTS.md` is a second design document
+*Severity:* low. *Category:* duplication. *Verified:* by script.
+
+*Where:* `AGENTS.md:38-330`.
+
+*Claimed:* "One paragraph per module: its package, its entry types and where the rest is" (`AGENTS.md:40`).
+
+*What happens:* Every agent session loads this text. Each change of behaviour has to be repeated in it.
+
+*Evidence:* The section holds 4,191 of the 6,408 words. The entry of `git-forms` has 1,186 words, more than the README
+of that module. One sentence of the entry of `git-store` has 238 words. The file also says that only the index names
+the application Audit-Notary; five ADRs name it (0009, 0010, 0011, 0013, 0016).
+
+*Recommendation:* Reduce each entry to the package, the entry types and the few rules an implementer breaks without
+knowing them. The entry of `git-timestamp` with 60 words shows the form.
+
+[#DOCS-24]
+=== DOCS-24: One sentence in six breaks the project's own limit of 25 words
+*Severity:* low. *Category:* AsciiDoc. *Verified:* by script.
+
+*Where:* mainly the design documents.
+
+*Claimed:* "A sentence has at most 25 words. A paragraph has at most 5 lines; 8 lines is the hard limit"
+(`doc/README.adoc:77`).
+
+*What happens:* A reader does not find a rule inside a sentence of 150 words and more.
+
+*Evidence:* Two scripts count 17 and 19 percent of about 13,000 sentences above the limit, and over 110 above 60 words.
+
+[cols="3,1,1,1"]
+|===
+|Document |Sentences |Above 25 words |Above 60 words
+
+|`git-directory/doc/design.adoc` |734 |36 % |29
+|`git-directory/doc/usage.adoc` |338 |30 % |3
+|`git-store/doc/design.adoc` |1,562 |28 % |28
+|`git-timestamp/doc/design.adoc` |354 |26 % |4
+|`git-core/doc/design.adoc` |1,131 |25 % |7
+|`git-forms/doc/design.adoc` |1,690 |23 % |19
+|`git-store/doc/usage.adoc` |383 |19 % |5
+|===
+
+The worst places are `git-directory/doc/design.adoc:1637` and `git-store/doc/design.adoc:2674`, both lists of test cases.
+Worst for a consumer is `git-store/doc/usage.adoc:817-845`, the rules on callbacks that throw.
+
+*Recommendation:* Start with the usage guides. In the design documents name the test class instead of its cases.
+
+[#DOCS-27]
+=== DOCS-27: The modules are described in five places, and the glossary exists twice
+*Severity:* low. *Category:* duplication. *Verified:* by reading.
+
+*Where:* root `README.adoc:38-88`, `AGENTS.md:27-36`, `doc/README.adoc:255-330`, `module-structure.adoc:38-75`, the
+READMEs of the modules; the glossary in `doc/README.adoc:86-112` and ADR-0011:35-59.
+
+*Claimed:* "State a fact once, where it belongs" (`doc/README.adoc`).
+
+*What happens:* A newcomer who starts at the root README does not learn that the library has a document search.
+
+*Evidence:* The root README describes `git-forms` without tags, search, attached files and personal data
+(`README.adoc:56-60`). `AGENTS.md` names them. The rows of the two glossaries are the same, word by word.
+
+*Recommendation:* Keep one sentence per module in the root README, and the full list in the README of the module.
+Replace the glossary of ADR-0011 by a link.
+
+[#DOCS-28]
+=== DOCS-28: No usage guide says where the artifacts come from
+*Severity:* low. *Category:* AsciiDoc. *Verified:* by reading.
+
+*Where:* the section on setup of all usage guides; root `README.adoc:94-100`.
+
+*What happens:* A newcomer copies the dependency with the version `0.1.0-SNAPSHOT`. Maven does not find it, because it
+is not on Maven Central.
+
+*Evidence:* Only `README.adoc:124` and `doc/clients/pm-mcp-core.adoc:324` name the snapshot repository. The dependency in
+the root README has no version.
+
+*Recommendation:* Add one sentence with the repository to the root README and link it from the guides, until the first
+release.
+
+[#BUILD-2]
+=== BUILD-2: Statements on the build name versions the build no longer uses
+*Severity:* low. *Category:* AsciiDoc. *Verified:* by reading, and by comparing the class files.
+
+*Where:* `git-core/doc/design.adoc:2269-2271`, `:2311`, `:2317-2318`; `git-timestamp/doc/design.adoc:50`;
+`git-core/pom.xml:129`; `pom.xml:49`, `:57`, `:64`.
+
+*What happens:* The texts name `cui-java-parent` 1.7.7 and the Enforcer 3.6.3. The build uses 2.2.0 and 3.7.0.
+
+*Evidence:* `pom.xml:9` and the managed version in `cui-parent-pom` 2.2.0. The reasoning still holds: the class
+`ResolverUtil` filters optional dependencies in both versions.
+
+*Recommendation:* Replace 1.7.7 by 2.2.0 and 3.6.3 by 3.7.0, in the links too.
+
+[#BUILD-3]
+=== BUILD-3: The Maven wrapper downloads Maven without a checksum
+*Severity:* low. *Category:* build. *Verified:* by reading.
+
+*Where:* `.mvn/wrapper/maven-wrapper.properties`.
+
+*What happens:* The CI runs `./mvnw`, also in the job that signs and deploys the snapshots. A manipulated download would
+run with those secrets.
+
+*Evidence:* The file has no `distributionSha256Sum`. `mvnw:226-247` compares the checksum only when it is set. The
+workflows and actions, in contrast, are pinned to a commit. The download uses HTTPS, which limits the risk.
+
+*Recommendation:* Add `distributionSha256Sum` for Maven 3.9.16.
+
+[#DOCS-25]
+=== DOCS-25: The Javadoc is complete, but the main entry points are too long to use
+*Severity:* info. *Category:* Javadoc. *Verified:* by script. That the comments are too long is a judgement.
+
+*Where:* `DocumentTransitions` (2,737 words), `StoreIndex` (1,799), `GitPersonDirectory` (1,374),
+`StoreWriter.finalizeVersion` (1,158), `StoreWriter` (1,122), `RepositoryReader` (1,064).
+
+*What happens:* A developer who opens the help for `StoreWriter.save` gets 903 words, most of them on rare failures.
+
+*Evidence:* 87 comments have more than 300 words, 24 of them more than 600. The median is 46 words. Of 3,709 `@param`
+texts, private members included, 486 only repeat the name of the parameter.
+
+*Recommendation:* Put the contract into the first two paragraphs, and link the design section for the rest.
+
+[#DOCS-31]
+=== DOCS-31: The agent instructions disagree on how to build
+*Severity:* info. *Category:* consistency. *Verified:* by reading.
+
+*Where:* `AGENTS.md:384-394`, `CLAUDE.md` (Build Commands), `.claude/skills/land-spec/SKILL.md:51`,
+`.claude/skills/release/SKILL.md:10`, `:28`, `:95`.
+
+*What happens:* An agent may take the pre-commit run without tests for the quality gate.
+
+*Evidence:* `AGENTS.md` gives `./mvnw` commands; `CLAUDE.md` and the skill `land-spec` forbid them. `AGENTS.md:393` runs
+the profile with `-DskipTests`; the gate of `CLAUDE.md` runs it with tests. The release skill cites a rule "Pre-1.0
+(CLAUDE.md)" and a script `customize.sh`. Neither exists here.
+
+*Recommendation:* Mark the `./mvnw` commands as those for people. Remove the two references from the release skill.
+
+[#BUILD-6]
+=== BUILD-6: A pull request can merge with unresolved review threads
+*Severity:* info. *Category:* build. *Verified:* by reading the rules of `main` through the GitHub API.
+
+*Where:* the ruleset of the branch `main`.
+
+*Claimed:* "Every comment gets a reply and is resolved" (`AGENTS.md`, _Git Workflow_ 5).
+
+*What happens:* The rule rests on the discipline of the run that merges. The server does not enforce it.
+
+*Evidence:* `required_review_thread_resolution` is `false`. For plan runs, that no approval is required follows the owner's
+decision of 2026-12-20. For updates by Dependabot no decision is recorded (xref:security-input.adoc#SEC-D-6[SEC-D-6]).
+Force pushes, deletion and a merge without the check `build / conclusion` are blocked.
+
+*Recommendation:* Switch the setting on, if the owner wants the rule to be enforced.
+
+[[small-corrections]]
+=== Small Corrections
+
+All are of the severity low, except the four marked as info.
+
+[cols="1,2,3,4"]
+|===
+|Finding |Place |What is wrong |What it should say
+
+|[[DOCS-5]]DOCS-5
+|`general.adoc:301`, `:324-326`; `evidence-and-companion-stores.adoc:49`; `git-as-document-persistence.adoc:57`;
+`data-protection.adoc:26`
+|They say that names are in the person directory only. A schema may mark a field for personal data.
+|"Commits name persons by pseudonym only. A document holds personal data only in a field marked with `gdr-personal`
+(GDR-FORMS-21)."
+
+|[[DOCS-6]]DOCS-6
+|`git-directory.adoc:128-130`, `doc/README.adoc:316-317`, `git-directory/doc/design.adoc:24-25`
+|An "open defect" of GDR-DIR-7 that no longer exists: every write of `git-store` asks the directory, which refuses an
+unbound pseudonym.
+|Remove the note and the two entries; list GDR-DIR-7 as implemented.
+
+|[[DOCS-7]]DOCS-7
+|`git-directory/doc/design.adoc:26-27`
+|"The tags of a document [...] do not [exist]". They do.
+|List GDR-DIR-11 as implemented: "The tags of a document are GDR-FORMS-10."
+
+|[[DOCS-9]]DOCS-9
+|`general.adoc`, table of `GitOutcome`
+|"The table lists exactly its constants", but five of 25 are missing.
+|Add `PATH_NOT_FOUND` (cache repository), `NO_COMMON_ANCESTOR` (merge base), `BINARY_FILE` and `RANGE_REFUSED` (blame),
+and `UNAVAILABLE` (raised by no operation of `git-core`). The texts are in `git-core/doc/usage.adoc:454-459`. In the row
+`NOT_FOUND`, limit the path to path history and blame.
+
+|[[DOCS-11]]DOCS-11
+|`general.adoc:165`, `StoreOutcome.java:75`
+|GDR-STORE-24 is called "not met" and "not yet implemented". The person search exists.
+|Remove both remarks. Keep "no operation of the libraries raises it".
+
+|[[DOCS-12]]DOCS-12
+|`git-messaging-inbox/doc/design.adoc:423`
+|The link goes to an anchor that does not exist.
+|`usage.adoc#_read_what_a_save_or_finalize_wrote`
+
+|[[DOCS-13]]DOCS-13
+|`git-as-document-persistence.adoc:171`, `schema-driven-documents.adoc:72`
+|"evidence files stay links, not blobs". Attached files are stored as blobs (`schema-driven-documents.adoc:62`).
+|"A file up to the configured size is attached to the document; larger evidence stays a link."
+
+|[[DOCS-14]]DOCS-14
+|`transition-run.svg`, `git-forms/README.adoc:11`
+|The picture shows the verifier but not the checks before it.
+|Add before the verifier: frozen state, access check, reviewed commit, distinct performers. The order is that of
+`TransitionRunner.java:491`, `:396`, `:403`, `:405`, `:618`.
+
+|[[DOCS-15]]DOCS-15
+|`git-as-document-persistence.adoc:52-53`, `:142-143`; `identity-and-signing.adoc:40`; ADR-0005 title and `:32`;
+`document-workflow-states.svg:11`, `:77`
+|"every commit" is signed and carries identity trailers. Drafts are not signed; checkpoints and notes carry no trailers.
+|"Every commit the store pushes is signed; every save and version commit carries the identity trailers."
+
+|[[DOCS-16]]DOCS-16
+|`git-as-document-persistence.adoc:146`, `evidence-and-companion-stores.adoc:32`, `:147-149`,
+`store-classes-and-listeners.svg:12`
+|The index and the anchoring are called listeners. The store updates the index itself before it calls the listeners, and
+the anchoring is a due check.
+|"After every pushed save or finalize the store updates its indexes, then calls the listeners of the application. The
+anchoring runs on its own schedule."
+
+|[[DOCS-17]]DOCS-17
+|ADR-0002:29-31, `storage-engine.adoc:28`, `storage-engine-overview.svg:56`
+|Deleting the clone "loses [the drafts] and nothing else".
+|"Beyond that it holds the drafts, uploads no save has used yet, and proofs and checkpoints not yet pushed. Deleting the
+clone loses them."
+
+|[[DOCS-19]]DOCS-19
+|`storage-engine.adoc:84-85`, ADR-0001:30-31, ADR-0003:31
+|"A missing target branch starts at ``main``". That is wrong for a per-key collection.
+|Add: "The branch of a per-key collection starts empty (GDR-STORE-29)." The topic is known (PLAN-31); these places are
+not on its list.
+
+|[[DOCS-20]]DOCS-20
+|ADR-0014:52-53, `:126`; `messaging.adoc:283`; `git-as-document-persistence.adoc:186-187`
+|Finished work is called open: the resolved sender, the binary content service, "seven modules".
+|ADR-0014:52-53: remove the sentence "That section records that `git-store` does not do this yet". Attachments: "Deferred
+(D16)", with the present reason. "the eight modules".
+
+|[[DOCS-21]]DOCS-21
+|ADR-0012:58; ADR-0015:146; ADR-0004:28-35; ADR-0017
+|One new commit instead of one per kept branch; the title "A higher [...] threshold" over a text that lowers it; two
+modules missing; four sections missing.
+|"with one new root commit per kept branch"; "A lower process-wide stream-file threshold"; add `git-messaging` and
+`git-messaging-inbox`; add the sections `doc/README.adoc:179-185` requires.
+
+|[[DOCS-26]]DOCS-26
+|`git-forms/doc/design.adoc:1985`
+|"PLAN-29" means another plan of the current epic.
+|"The first such failure ends the whole listing, so a caller never takes [...]", without a plan.
+
+|[[NEW-DOCS-1]]NEW-DOCS-1
+|`git-forms/doc/design.adoc:1981`
+|It describes a method `due` that `Deadlines` does not have.
+|"``statuses`` reads the index and the clone only; it writes no file, reference or object and keeps nothing between calls."
+
+|[[BUILD-1]]BUILD-1
+|`git-directory/src/main/java/module-info.java:25`
+|"list files of the catalogs, whose root is a sequence". `CatalogSnapshot` refuses such a file.
+|"whose root is a mapping with the sequence ``entries``"
+
+|[[BUILD-4]]BUILD-4
+|`git-timestamp/doc/usage.adoc:104`
+|It does not say that `ServiceLoader` finds the provider on the module path only.
+|Add: "On the class path `StoreProviders.load` does not find it, because the module has no services file. Pass the
+configured instance to `select`."
+
+|[[DOCS-29]]DOCS-29 (info)
+|`git-forms.adoc:36-37`, ADR-0008:223-229
+|Only links are named as a check an outside validator lacks.
+|"only the library checks `gdr-link`, `gdr-catalogs`, `gdr-tag` and ``gdr-person``"
+
+|[[DOCS-30]]DOCS-30 (info)
+|`git-core/doc/design.adoc`, shared design
+|GDR-GEN-6, GDR-GEN-7 and GDR-GEN-8 have no design section, although they are not design only.
+|Three short sections: `DomainTermAbsenceTest` and ADR-0011; ADR-0012 and `directory.persons.repository`; ADR-0012 and
+`Inbox.carryOpen`.
+
+|[[BUILD-5]]BUILD-5 (info)
+|`git-forms/doc/usage.adoc:61`
+|The list of test dependencies lacks EasyMock.
+|"``cui-test-juli-logger``, EasyMock and ArchUnit"
+
+|[[NEW-DOCS-2]]NEW-DOCS-2 (info)
+|`module-structure.adoc:18`; `schema-driven-documents.adoc:7`; `directory-and-catalogs.adoc:539`; `git-core.adoc:166`
+|"form rendering", which the libraries do not do; "person entries" as schema-driven documents; no source for "SVG
+[...] can carry script"; GDR-CORE-20 stands before GDR-CORE-16.
+|"schema validation"; remove "person entries"; cite the SVG specification; order by number.
+|===
+
+== Claims That Hold
+
+Each row was opened at the named line. The parts on the modules hold the claims on their behaviour.
+
+[cols="4,3,3"]
+|===
+|Claim |Realised in |Tested by
+
+|A dependency between modules outside the module graph fails the build
+|`pom.xml:104-124`, one edge list per module POM
+|the enforcer run of every build
+
+|A consumer of `git-core` alone receives no dependency of the other modules
+|`git-core/pom.xml:101-127`, `:134-157`
+|the enforcer run of every build
+
+|No main class catches or throws a broad exception type, except `LocalRepositoryExtension`
+|search over all main sources
+|not tested; checked by search
+
+|Every workflow and action is pinned to a commit
+|`.github/workflows/`
+|not tested; checked by reading
+
+|The signing and deployment secrets reach only the snapshot job of the default branch
+|the reusable build workflow at `fa42ed8c`
+|not tested; checked by reading
+
+|A draft is never pushed
+|`StoreReferences.java:71-72`
+|`StoreReferencesTest`, `StoreWriterDraftTest`
+
+|Every commit of the store except a draft is signed
+|the five places that build commit metadata; only `DraftReferences.java:347` passes no signing
+|`CommitSignatureTest`, `StoreWriterSignatureTest`
+
+|A held branch refuses a save
+|`SaveAttempt.java:150-152`
+|`BranchHoldTest#writesRefused`
+
+|An anchor key equal to the signing key stops the start
+|`StoreProviders.java:376`
+|`StoreProvidersTest` (display name GDR-STORE-18)
+
+|An attestation cannot set the trailer keys of the library
+|`IdentityTrailers.java:116-117`
+|`AttestationTest`, `IdentityTrailersTest`
+
+|The access check runs before the verifier, and both before a write
+|`TransitionRunner.java:396`, `:618`
+|`AccessCheckTest#grantedBeforeTheVerifier`, `IdentityVerificationTest#calledOnceBeforeAnyWrite`
+
+|An unbound pseudonym authors no save
+|`GitPersonDirectory.java:901-928`
+|`PrefilledEntryTest#shouldRefuseUnboundPseudonymAsAuthor`
+
+|The log messages in the documents are those of the code
+|65 records in seven holders
+|not tested, by the owner's rule; compared by script
+|===
+
+== Tests
+
+No test reads a document, by the owner's decision of 2026-12-04, and this review proposes none. This part therefore
+read no test class as a whole. Test classes were opened only at the methods named above, to confirm that they cover the
+claim. The quality of the tests is in xref:tests.adoc[Tests and Generators] and in the parts on the modules.
