@@ -364,7 +364,7 @@ class CloneReaderTest {
         var child = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))),
                 broken);
         var other = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
-        var draft = Constants.R_HEADS + word();
+        var draft = StoreReferences.DRAFTS + word() + "/" + word() + "/" + word();
         var branch = Constants.R_HEADS + word();
         point(repository, draft, child);
         point(repository, branch, other);
