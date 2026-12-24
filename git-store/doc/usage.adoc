@@ -204,9 +204,9 @@ the user holds none, and answers the passed-on `CONFLICT` with that draft kept o
 key)` deletes the user's draft of a document, `OK` also where there is none; discard first and then call `newDraft`
 when a save must carry only its own edits, not those of an earlier save that failed. Its `CONFLICT` keeps the draft
 when a draft write moved it during the call; it can also come after the draft is deleted, when a process outside the
-store moves or locks the applied-draft reference `refs/applied/...`. That is safe: the next draft starts anew on the
-target tip and its save applies nothing of the discarded one, and the next discard or `expireDrafts` deletes the
-reference left (`DraftReferences.discard`).
+store moves or locks a reference the saves of the draft left, below `refs/applied/` or `refs/applying/`. That is safe:
+the next draft starts anew on the target tip and its save applies nothing of the discarded one, and the next discard or
+`expireDrafts` deletes the references left (`DraftReferences.discard`).
 
 An application that answers a change as saved without calling `save` checks the attestation with
 `writer.checkAttestation(attestation)`, which answers `MALFORMED` where `save` would.

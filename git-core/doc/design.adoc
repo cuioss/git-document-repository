@@ -557,7 +557,7 @@ commit-graph file lists from that file: the parents the file names would select 
 names would be merged (`InCoreMergerTest.malformedMergeBaseInACommitGraph` and `mergeBaseFromTheCommitObjects` show
 both with JGit's own merger). A clean merge inserts the merged tree through the merger's inserter but writes no
 commit and moves no reference; the caller builds the merge commit from the tree id. The empty tree of a merge without a
-common ancestor is inserted the same way.
+common ancestor is served from memory and never written.
 
 Before the merger runs, each of the three trees is opened as a tree. A commit is parsed without a look at the object
 its tree line names, and `RevWalk.parseTree`, with which the merger parses its base and its tips, takes the tree of a
@@ -570,6 +570,15 @@ so neither when `ThreeWayMerger.setBase` fails nor when `Merger.merge` fails to 
 The merger reports no conflicting paths, so on failure the library computes them with a `NameConflictTreeWalk` over base
 and tips that applies the merger's rule: a path conflicts when its entry (object id or file mode) differs from the base
 on both sides and between the sides.
+
+`mergedFiles(repository, reader, ours, theirs, paths)` answers, for files a caller names by the bytes of their paths,
+the states a merge of two commits may give them, by the same rule (`InCoreMerger.side`): one state for a file that
+merges cleanly, those of both sides for one that conflicts, absence being a state (`PathEntry.ABSENT`). A file on one
+side against a directory on the other, without an entry of the merge base there, conflicts; so does a change of the mode
+alone when both sides made different ones. It answers nothing for several merge bases and for trees the merger refuses.
+The answer reads only: the merger inserts into an inserter that keeps no object, and its reader serves the empty tree
+of a merge without a merge base from memory, so the object database stays as it was (`InCoreMergerTest`, nested class
+`MergedFiles`). `git-store` judges the merges of a branch with it (xref:../../git-store/doc/design.adoc#GDR-STORE-26[design of GDR-STORE-26]).
 
 `merge` returns the sealed `MergeResult`, which carries its content as data:
 
@@ -603,12 +612,9 @@ on both sides and between the sides.
 `merge` catches `IllegalStateException` and `IllegalArgumentException` around the merger call alone; the detail is the
 exception's simple class name, never its message, which names the path (`refusedPathInATip`,
 `modeWithoutATypeInATip`, `twoEntriesOfOneNameInATip`). That catch is in one method, `InCoreMerger.attempt`, which
-runs the merger over two tips and returns whether the merge is clean, or the class name it was refused with. Its public
-form takes the repository and the trees of the merge base and the two tips, and runs the merge of `merge` from the
-trees on: it opens each tree as a tree, creates the merger and closes the merger's inserter and reader (`attemptOnTrees`,
-`attemptOnTreesRefusesWhatIsNoTree`, `attemptOnTreesClosesTheMerger`). `git-store` asks the same question of trees alone
-through it (GDR-STORE-26), so the two cannot differ on which failures are a refusal, and no caller creates a merger of
-its own.
+runs the merger over two tips and returns whether the merge is clean, or the class name it was refused with. `merge`
+and `mergedFiles` both ask through it, so the two cannot differ on which failures are a refusal, and no caller creates
+a merger of its own (`attemptOnTrees`, `attemptOnTreesRefusesWhatIsNoTree`).
 
 `MergeResult` composes the shape of xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3] instead of extending
 `GitResult`: an outcome of the closed `GitOutcome` list, and for every non-success a detail free of what
@@ -997,6 +1003,8 @@ from its object
 |`update(Repository, RefUpdate)`, `delete(Repository, RefUpdate)` |The objects a reference update parses and the
 ancestry it decides a fast-forward on, on a walk of the reader (`RefUpdate.update(RevWalk)`, `delete(RevWalk)`), with
 JGit's unchecked parse failures converted as in every other member
+|`update(ObjectReader, RefUpdate)`, `delete(ObjectReader, RefUpdate)` |The same with the caller's reader, for one that
+answers for an object otherwise than the repository does, as the header-only reader of the hold in `git-store`
 |`parseCommit(RevWalk, AnyObjectId)` |A commit, an annotated tag peeled to its commit (`RevWalk.parseCommit`)
 |`parseAny(RevWalk, AnyObjectId)` |An object of any type as it is (`RevWalk.parseAny`)
 |`parseRaw(RevWalk, AnyObjectId, byte[])` |The raw bytes of a commit already read (`RevCommit.parse`)
@@ -1023,6 +1031,9 @@ a loose or a whole packed object
 tree or, for a gitlink, a commit of another repository), empty when the tree holds nothing there
 |`findEntry(ObjectReader, String, AnyObjectId)` |The raw mode and the object id of the entry at a path of a tree in one
 `TreeWalk.forPath`, as the record `PathEntry`, empty when the tree holds nothing there
+|`findEntries(ObjectReader, AnyObjectId, Set<ByteBuffer>)` |What a tree holds at each of several paths, named by their
+bytes, in one walk that enters only the directories leading to one: the record `TreeEntries` with the files, the
+directories and the files the tree holds twice
 |`read(AnyObjectId, String, ObjectRead)` |Any other read, a tree walk among them, under the same conversion
 |===
 
@@ -1661,6 +1672,9 @@ is gone or a file replaced it. Not refused is a symbolic link that replaced the 
 |lies below a path the working tree holds as a file or a symbolic link, while the index holds entries below that path
 or `HEAD` holds a directory there. A path whose parent directory the working tree no longer holds at all is not
 refused: the commit carries its deletion (`deletionBelowADeletedDirectory`).
+|`PATH_REFUSED`
+|`excluded by an ignore rule and not in the index`
+|is a file of the working tree that an ignore rule excludes and that the index does not hold, also one `HEAD` holds.
 |`CONFLICT`
 |`unresolved conflict`
 |has an index entry of a stage above 0 at it or below it.
@@ -1673,7 +1687,17 @@ that holds no object id is `FAILED`. Without listed paths `commit` concludes a m
 |===
 
 The rules are checked in the order of the table: the file system and the tracked entries of every path first, then the
-conflicts, then the heads of an operation.
+ignore rules, then the conflicts, then the heads of an operation.
+
+*Ignored paths.* `AddCommand.call` of JGit 8.0.0.202612020050-r skips a file of the working tree that is excluded by an
+ignore rule and has no entry in the index, and reports nothing (link:{jgit-src}/api/AddCommand.java[`AddCommand`]):
+left to it, a call that also lists a changed path would commit without the ignored one and end as `OK`, and a call that
+lists the ignored path alone would end as `NOTHING_TO_COMMIT`. `ListedPaths.ignored` asks the same walk the same
+question before the staging and refuses the path (`ignoredBesideATrackedChange`, `ignoredAlone`,
+`belowAnIgnoredDirectory`, `ignoredAndRemovedFromTheIndex`). Refusing was chosen over staging: `git add` refuses such a
+path without `--force` too (link:https://git-scm.com/docs/git-add[git-add]), and an ignored file is often one that must
+not be shared. A tracked file is never ignored, so its change is committed whatever the rules say (`trackedIgnoredPath`).
+Without listed paths an ignored file stays out of the commit, as with `git add --all`.
 
 The rules run before `AddCommand` reads the working tree. A writer of the working tree can replace a directory above a
 listed path by a file or a link in between, and `AddCommand` then stages that entry and drops the entries below it.

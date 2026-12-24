@@ -369,8 +369,8 @@ Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
 
 * The static members of `RepositoryReader` are the one read path of every module for a commit, an object, a blob and a
   path it reads itself: `parseCommit`, `parseAny`, `parseRaw`, `isMergedInto`, `next`, `author`, `committer`,
-  `readBlob`, `openBlob`, `findBlobSize`, `findMode`, `findRawMode`, `findObjectId`, `findEntry`, and `read` for any
-  other walk. Each takes the caller's `RevWalk` or `ObjectReader`, `author` and `committer` the parsed `RevCommit`.
+  `readBlob`, `openBlob`, `findBlobSize`, `findMode`, `findRawMode`, `findObjectId`, `findEntry`, `findEntries`,
+  and `read` for any other walk. Each takes the caller's `RevWalk` or `ObjectReader`, `author` and `committer` the parsed `RevCommit`.
   `JGitRepositoryOperations.log` and `readFile` read through them too.
 * Create the walk with `RepositoryReader.walk(repository)`, or `walk(reader)` over a reader of the caller's own. It
   reads every commit from its object, never from a commit-graph file, so a commit that is missing, too large or
@@ -380,6 +380,7 @@ Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
 * Run a reference update of your own with `RepositoryReader.update(repository, update)` or
   `delete(repository, update)` instead of `RefUpdate.update()` or `delete()`: JGit's own walk there would decide a
   fast-forward on the parents a commit-graph file names (`RepositoryReaderCommitGraphTest.updateDecidesOnTheObjects`).
+  A caller with an `ObjectReader` of its own passes that instead of the repository.
   Both throw `CorruptObjectException` for an object of the update that JGit cannot parse, the object a reference to
   delete stands on included (`updateRefusesAnUnparseableCommit`).
 * `log` reads the author and committer of every commit it lists through `author` and `committer`. A listed commit, the
@@ -420,8 +421,8 @@ return GitCommitInput.builder().root(root).message(content()).author(identity())
 
 Source: `CommitListedPathsTest`, helper `input`.
 
-* A listed path names one file by its repository-relative path. A directory, a path that leaves the working tree and a
-  path whose kind changed between file and directory are `PATH_REFUSED`, an unresolved conflict at a listed path and a
+* A listed path names one file by its repository-relative path. A directory, a path that leaves the working tree, a
+  path whose kind changed between file and directory and an untracked path an ignore rule excludes are `PATH_REFUSED`, an unresolved conflict at a listed path and a
   merge in progress `CONFLICT`, each before anything is staged. The detail names the place in the list
   (`paths[1]: a directory`), not the path (xref:design.adoc#GDR-CORE-20[Design, GDR-CORE-20]).
 * An entry of the index outside the listed paths is not committed and stays staged.

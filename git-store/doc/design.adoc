@@ -244,6 +244,8 @@ key and nothing else (<<GDR-STORE-29>>) |yes
 |`refs/drafts/<pseudonym>/<collection>/<id>` |intermediate saves of one user for one document or entry |*never*
 |`refs/applied/<pseudonym>/<collection>/<id>` |the draft commit a save last applied while a newer draft was kept
 (<<GDR-STORE-3>>) |*never*
+|`refs/applying/<pseudonym>/<collection>/<id>/<save commit id>` |the draft commit a save applies, written before its
+push and deleted once the draft is settled (<<GDR-STORE-3>>) |*never*
 |`refs/anchoring/...` |a proof or checkpoint commit whose push failed, kept until the next due check
 (<<anchoring-implementation>>) |*never*
 |`refs/fetched/heads/<branch>` |the remote branch as the last fetch wrote it, before the hold of <<GDR-STORE-26>>
@@ -275,8 +277,8 @@ checked it |*never*
   `expectedBlobIds: a file changed since it was read`, nothing written and every upload kept for the next call
   (`ExpectedDraftTest`). A caller that rewrites a whole file from what it read, one key of a data file for example,
   uses it and reads again on the conflict, so it never replaces a draft write it has not seen.
-* `StoreWriter.discardDraft(caller, key)` deletes the draft the user holds for a document and its applied reference
-  (`refs/applied/...`), each by compare-and-delete under the draft lock, so it waits for a running save of that draft;
+* `StoreWriter.discardDraft(caller, key)` deletes the draft the user holds for a document and what its saves recorded
+  about it (`refs/applied/...`, `refs/applying/...`), each by compare-and-delete under the draft lock, so it waits for a running save of that draft;
   without a draft it answers `OK`, and a draft write that moves the draft meanwhile ends it as the passed-on
   `CONFLICT`, the draft kept (`StoreWriterDraftTest#discardOfAMovedDraftIsAConflict`); a draft reference that cannot
   be read ends it as the passed-on `FAILED`, naming the reference and the class of the error only
@@ -340,8 +342,9 @@ none is set) equals the registered remote, read through JGit 8.0.0 `RemoteConfig
 and writes the next draft commit, its edits applied onto the draft's tree, by
 compare-and-swap (xref:../../doc/requirements/git-core.adoc#GDR-CORE-5[GDR-CORE-5]):
 
-* The first commit's parent is the local target branch's tip, else `main`'s: the state the user started from. Only
-  when neither exists is it a root commit.
+* The first commit's parent is the local target branch's tip, else `main`'s: the state the user started from. It is a
+  root commit when neither exists, and for a per-key collection without its branch, which starts empty and never at
+  `main` (<<GDR-STORE-29>>).
 * The first commit is written in core, then published by an update that expects the reference absent and writes no
   reflog. A refused first write, such as two edits of one path, leaves no draft to list.
 * That update's `LOCK_FAILURE` means another writer published first or the lock was not acquired; JGit 8.0.0 reports
@@ -416,7 +419,8 @@ credentials: the remote branches into the clone-only `refs/fetched/heads/`, the 
 pruning there what the remote no longer has (xref:../../doc/requirements/git-core.adoc#GDR-CORE-7[GDR-CORE-7]). The
 hold then moves every branch of the clone to its checked tip. A target held before a commit outside the paths of its
 key ends the save as `NotSaved`, `REFUSED`, detail `<target>: held before <commit id>`, nothing written or pushed; the
-draft is kept. The base is the target's local tip, so a target the remote deleted starts at `main` again.
+draft is kept. The base is the target's local tip, so a target the remote deleted starts at `main` again, and that of
+a per-key collection empty (<<GDR-STORE-29>>).
 
 JGit 8.0.0 `Transport.fetch` adds to the given list, for each given specification, the first configured specification
 of the clone, in configuration order, that has a destination and whose source equals the given one's, and no further
@@ -426,8 +430,8 @@ remote reference only to the destination of the first specification that matches
 so the added `refs/heads/*` writes nothing; `FetchProcess.deleteStaleTrackingRefs` deletes the references matching the
 destination of any specification of the list, the added ones included, which prunes a branch the remote deleted (_Clone-only fetch namespace_ in <<GDR-STORE-26>>)
 (link:{jgit-src}/transport/FetchProcess.java[JGit 8.0.0 `FetchProcess`], checked in the sources jar of
-`org.eclipse.jgit` 8.0.0.202612020050-r). No specification of the list has a destination below `refs/drafts/` or
-`refs/applied/`, so drafts and applied-draft references are never pruned; a configured specification whose destination
+`org.eclipse.jgit` 8.0.0.202612020050-r). No specification of the list has a destination below `refs/drafts/`,
+`refs/applied/` or `refs/applying/`, so drafts and what their saves recorded are never pruned; a configured specification whose destination
 lies there would be added too if it were the first configured one with a destination for the source of a given one.
 
 *Changes.* The draft's changes are the paths changed from the merge base of draft tip and base (JGit's
@@ -440,6 +444,46 @@ gitlink check and the symbolic-link mode apply as to any changed path.
 save records the applied draft commit in `refs/applied/<pseudonym>/<collection>/<id>`; the next save of a draft
 descending from it takes only the paths changed since. So it does not overwrite another writer's later change to a
 path saved already. The reference lives in the clone only and is deleted with the draft.
+
+That reference is written after the push, so it can be out of date: its write fails, the acknowledgment of the push is
+lost, or the process ends in between. A save therefore records the draft commit it applies before it pushes, as
+`refs/applying/<pseudonym>/<collection>/<id>/<save commit id>`, a clone-only reference named by the commit it is about
+to push:
+
+[cols="2,3"]
+|===
+|Situation |Record
+
+|it cannot be written |the save ends as the passed-on `FAILED`, detail `<target>: the applied draft was not recorded`,
+nothing pushed and the draft kept
+|the push published nothing (a lost lease, a rejection) |deleted
+|the push may have been published unseen (`FAILED`, `UNREACHABLE`) |kept
+|the draft is deleted after the save, or its applied-draft reference is written |every record of the draft deleted
+|the draft is kept and its applied-draft reference cannot be written |kept; the save is `Saved`
+|===
+
+The next save reads the records with the draft tip. After the fetch of an attempt it takes as applied the newest draft
+commit, of those the draft descends from, that the applied-draft reference names or a record whose save commit the
+base holds. When only a record names it, the save writes the applied-draft reference first; when that fails, it ends as
+the same `FAILED`, nothing applied. So it never applies a change again. A record whose save commit is not on the base
+was not published and counts for nothing. A draft a former save applied as a whole and left has no changes; the step
+of the save still runs, over the tip alone, since the caller's own edits are not on the branch yet. A save without a
+commit (_Nothing left to change_) publishes nothing and writes no record; when it can neither delete the draft nor
+write the applied-draft reference, it ends as `FAILED` too.
+
+The rule is `AppliedDrafts`, public because `git-forms` counts the changes of a draft from the same commit
+(xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]).
+
+Limit: a target branch the remote deleted or rewrote after the save no longer holds the save commit. A record of that
+save then counts as not published, and the draft's changes are applied again.
+
+Not chosen: a mark in memory, which a restart loses; a second reference written only when the first write failed, which
+fails with it.
+
+Tests (`AppliedDraftTest`): `deletionIsNotAppliedAgain` (a file the draft once deleted and another writer wrote later
+stays, with and without an older applied-draft reference), `nothingAppliedWhileTheReferenceIsOutOfDate`,
+`lostAcknowledgment`, `unpublishedSaveIsAppliedLater`, `unrecordedSavePushesNothing`,
+`unchangedSaveIsNotSavedWithoutItsRecord`, `discardDeletesTheRecords`.
 
 *Commit and push.* `InCoreWriter` of `git-core` writes one commit, the base its only parent and the changes its edits,
 and pushes it with the base as lease; a new target against the zero-id lease. Every put of a draft's file is a
@@ -522,7 +566,8 @@ path. Nothing is written or pushed; the draft is kept. A gitlink names a commit 
 refuses it as the finalize does (<<GDR-STORE-6>>), instead of failing to read an object the clone lacks.
 
 *No draft, no changes.* A save without a draft is the passed-on `NOT_FOUND`. A draft without changes is `Saved` with
-the existing target's tip, with no commit, push or step call; without a target it is `NotSaved`, passed-on
+the existing target's tip, with no commit, push or step call, except one a former save applied as a whole and left
+(_Applied drafts_), whose step runs; without a target it is `NotSaved`, passed-on
 `NOT_FOUND`, detail `draft: no changes and no target branch`, draft kept.
 
 *Nothing left to change.* A draft with changes can still leave the tree of the tip as it is: another writer made the
@@ -641,15 +686,14 @@ every writer that opens it:
 |===
 
 A save takes the shared maintenance side, then its draft lock, then the transport lock per attempt; the expiry takes
-only the exclusive side, so no cycle arises. Under the draft lock a save reads the draft and its `refs/applied/`
-reference only after every earlier save of that draft in the process settled, so it never re-applies their changes.
+only the exclusive side, so no cycle arises. Under the draft lock a save reads the draft and what its saves recorded
+only after every earlier save of that draft in the process settled, so it never re-applies their changes.
 
 A draft lock exists only while a save holds or awaits it: one atomic operation of the lock map on its reference name
 registers or releases it with its holder count, and the last holder removes it. So the map is bounded by the saves in
 flight, and no save takes a lock no longer in it. The guard map is bounded by the clone paths opened and never shrinks.
 
-The draft lock is in-process only; if writing the `refs/applied/` reference of a kept draft fails, the next save
-applies the draft's changes since its merge base. The guard leaves open the window between reading a reference and
+The draft lock is in-process only. The guard leaves open the window between reading a reference and
 moving it; the expected-id comparison under the reference's lock closes it, also against a writer outside the process
 (xref:../../doc/requirements/git-core.adoc#GDR-CORE-5[GDR-CORE-5]).
 
@@ -844,8 +888,11 @@ would find the same missing `v<n>` and be refused. A caller that always pins, as
 
 A completed finalize is logged as `GIT_STORE-5` with version and commit, an incomplete one as `GIT_STORE-105`, one that put
 nothing on the remote as `GIT_STORE-106` with its outcome (`git-store/doc/LogMessages.adoc`). A detail names a
-reference or field, never a path, content or pseudonym, and an exception by class name (`Class.getName()`) only
-(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+reference or field, never a path or content, and an exception by class name (`Class.getName()`) only
+(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The references a detail of a save or finalize names
+are branches and versions, never a draft reference, which carries the pseudonym of its author. The branch of a per-key
+collection carries its readable key, which an application may choose to be a pseudonym (<<GDR-STORE-29>>); a detail that
+names such a branch, as that of a held one does, names it too.
 
 [cols="2,1"]
 |===
@@ -878,8 +925,9 @@ Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]
 `StoreWriter.expireDrafts(now)` deletes every draft whose tip's committer time is at or before `now` minus
 `drafts.expiry`, computed in UTC. Each delete is a compare-and-delete expecting the tip read as stale; a draft changed
 meanwhile gets `CONFLICT` and is kept. The result is `OK` with the sorted full names of the deleted drafts, possibly
-none; the run is logged as `GIT_STORE-4` with their number. Every `refs/applied/` reference (<<GDR-STORE-3>>) whose
-draft is gone is deleted the same way, so it keeps no draft commit from the garbage collection.
+none; the run is logged as `GIT_STORE-4` with their number. Every reference below `refs/applied/` or `refs/applying/`
+(<<GDR-STORE-3>>) whose draft is gone is deleted the same way, so it keeps no draft commit from the garbage collection
+(`DraftExpiryTest#deletesOrphanedAppliedReferences`).
 
 Every upload reference `refs/uploads/<ulid>` whose ULID time lies at or before the same cutoff is deleted expecting its
 blob (`Uploads.deleteStale`). The collection below then removes an upload no draft or save consumed. A younger one is
@@ -2511,16 +2559,16 @@ never from the repository.
   accepted push whose fetched reference could not be written (a save or finalize keeps such a push and moves the branch
   regardless), which the hold would otherwise take back on the open. Then every commit of every fetched tip is
   checked, that tip included, and the next fetch writes the fetched reference from the remote.
-* A fetch checks the commits reachable from the fetched tip and not from the branch's current tip, when that tip is
-  the one this writer's hold left the branch at, or a commit this writer pushed onto tips its hold checked, lies on the
-  first-parent chain of the fetched tip, and the file lists the same lines as at the previous check
-  (`AllowedSigners.sameLines`). Otherwise, also after any change of the file, it checks every commit again, since a
-  changed file may make an earlier commit offending or restoring. The checked tips are kept per writer: writers that
-  share a clone share its branches, and a tip another writer moved a branch to was not checked by this one, so it is
-  checked again with its history.
-* It also checks every commit again when one of those added commits is offending, since that commit may take over the
-  states of an offense before the current tip, and after a hold that failed part way, which may have moved some
-  branches under a file that the next hold no longer reads.
+* The hold keeps the state of every commit it judged (`HoldStates`): the offending commits unresolved and resolved as
+  seen from it, or the held tip and the offending commit of a branch that ends there. A state follows from the history
+  of the commit and the listed lines alone, so it holds for every branch and every later call. A fetch, the check
+  before a push and the hold after a rewritten branch therefore read and verify the commits without a state only, also
+  while a branch stays held (`BranchHoldCostTest`).
+* The states are dropped when the file lists other lines than at the previous check (`AllowedSigners.sameLines`), since
+  a changed file may make an earlier commit offending or restoring, and when no entry carries `paths` any more. The
+  next check then judges every commit again. A check that failed part way leaves the states of the commits it completed.
+* The states are kept per writer and in memory only, one entry for each judged commit, also of one no branch reaches any
+  more; commits that see the same offenses share the sets. A writer that shares the clone judges for itself.
 
 *Offending and restored.* A commit whose check is `OUTSIDE_PATHS` is offending. Seen from a later commit, it is
 resolved when a commit between the two, itself included, is signed with a key valid and unrestricted at its committer
@@ -2550,17 +2598,17 @@ parent holds it, absent where it lacks it
 content (xref:../../doc/requirements/git-core.adoc#GDR-CORE-6[GDR-CORE-6],
 xref:../../doc/adr/0001-Documents_are_written_in_core_without_working_trees_and_references_move_by_compare-and-swap.adoc[ADR 0001]):
 a file is taken from the side that changed it, and one both parents changed
-differently conflicts, also where their lines would merge cleanly. The hold applies the rule file by file to the merge
-base and the two parents, all read through its own walk. Whether JGit refuses the merge, for a path or a file mode it
-rejects, a tree with two entries of one name or a tree too large, is asked of `InCoreMerger.attempt` of `git-core` on
+differently conflicts, also where their lines would merge cleanly. The hold keeps no copy of it: it hands the two
+parents, the files and its own reader to `InCoreMerger.mergedFiles`, which answers per file the states a merge may give
+it, one for a clean file and that of either parent for a conflicting one. A file one parent holds where the other holds
+a directory, without an entry of the merge base there, conflicts. Whether JGit refuses the merge, for a path or a file mode it
+rejects, a tree with two entries of one name or a tree too large, is asked there of JGit's merger on
 the three trees alone, which reads no commit (checked in the sources of JGit 8.0.0.202612020050-r: for two entries of
 one name, two files or a file and a directory, `DirCacheBuilder` throws an `IllegalStateException` out of the merger;
-for a mode without a file type, such as `644`, `DirCacheEntry.setFileMode` throws an `IllegalArgumentException`). That
-method creates the merger and closes the merger's inserter and reader however the merge ends, so the hold creates no
-merger and leaves none open (`BranchHoldTest.closesTheMergeWhenItsBaseCannotBeRead`). For parents without a merge base
-it inserts the empty tree into the clone, an object no reference names (JGit 8.0.0 `ObjectDirectoryInserter.insert`
-writes a loose object at once unless the repository holds it). It opens each of the three trees
-as a tree first: a parent or a merge base whose tree line names a commit is an `IncorrectObjectTypeException`, where
+for a mode without a file type, such as `644`, `DirCacheEntry.setFileMode` throws an `IllegalArgumentException`). The answer is empty then, and for several merge bases, and the first parent counts. The
+question writes no object into the clone, neither the merged tree nor, for parents without a merge base, the empty tree
+(`BranchHoldCostTest`; design of xref:../../git-core/doc/design.adoc#GDR-CORE-6[GDR-CORE-6]). A parent or a merge base
+whose tree line names a commit is an `IncorrectObjectTypeException`, where
 JGit's merger would merge that commit's tree (`BranchHoldTest.treeLineNamingACommitIsNotMerged`). Unlike `merge` of
 `InCoreMerger`, which returns a failed read as a result, the hold ends as `FAILED` when an object cannot be read.
 
@@ -2575,8 +2623,8 @@ made on an old commit and merged into the branch would make that commit's conten
 another parent changed the same file without offense, one commit does not settle both offenses, and the repair takes
 two, first the content the earlier offense asks for, then one the merge asks for.
 
-The check walks the commits in topological order, parents first, and carries per commit the offending commits it
-reaches unresolved and those resolved. An unsigned commit, a commit of an unknown or expired key, and one of a
+The check walks the commits without a state in topological order, parents first, and carries per commit the offending
+commits it reaches unresolved and those resolved. An unsigned commit, a commit of an unknown or expired key, and one of a
 restricted key are never restoring, so an unsigned revert does not resume reading. Every other unverified commit is not
 held back; the verification lists it.
 
@@ -2584,7 +2632,8 @@ held back; the verification lists it.
 unresolved offending commit is reachable; without one the branch is absent from the clone. A branch held before its
 fetched tip is recorded as `StoreWriter.HeldBranch(branch, heldCommitId, offendingCommitId)`: the full branch name, the
 held commit (`null` when the branch is absent) and the oldest unresolved offending commit the next commit of the chain
-reaches. The record carries the branch name and commit ids only, never a key, principal or path. `StoreWriter.heldBranches()` returns the
+reaches, the first one in a topological walk, parents first, from that commit. Of several on side lines with equal or
+skewed commit times it names one. The record carries the branch name and commit ids only, never a key, principal or path. `StoreWriter.heldBranches()` returns the
 holds as the last open or fetch left them, sorted by branch. A hold is released in one of two ways: by the hold after
 which the fetched tip reaches no unresolved offending commit, the branch reading on to that tip; or when the remote
 deleted the branch, the clone's branch then deleted with it and nothing restored.
@@ -2633,9 +2682,9 @@ kept. Pushed, the commit would be held by the next open or fetch of every clone,
 `AllowedSigners.from`, and a commit that cannot be read as the passed-on `FAILED` naming the exception class. The
 refusal is logged at debug level with the alias only.
 
-The history below the commit was checked by the hold of the attempt, with the file as it read it then. When the file
-lists other lines at the check before the push, that history was not judged with them, so the check walks the commit's
-whole history again with the new file, as a hold on open does. A commit on a history the new file would hold is
+The history below the commit was judged by the hold of the attempt, with the file as it read it then, so its states
+are known. When the file lists other lines at the check before the push, that history was not judged with them, so the
+check judges the commit's whole history with the new file, as a hold on open does. A commit on a history the new file would hold is
 refused the same way, with the detail `<target branch>: held before <offending commit id>`, and nothing pushed; the
 next fetch then holds the branch.
 
@@ -2705,6 +2754,11 @@ pair.
   be written keep the accepted push: `main` moves to it and a reopen of the clone keeps it. A fetch whose emission is
   held up in a listener until a later fetch held `main` before its commit delivers that commit to no listener of
   `main`.
+* `HoldStatesTest`: over random histories the states are the same in whatever order and in however many calls the
+  commits are judged, and those of one file are not used for another.
+* `BranchHoldCostTest`: counted by the commits read and verified, a fetch onto a branch that stays held judges its new
+  commits only, and so do the check before a push and a fetch of a rewritten branch; the check of a merge, with and
+  without a merge base, adds no object to the clone.
 * `AnchorEngineTest` (nested class `Held`): no checkpoint while a branch is held, the version anchored, the checkpoint
   created after the release.
 * `StoreReferencesTest`: the namespace and its specifications; `PUSH_REF_SPECS` never carry `refs/fetched/`.
@@ -2749,12 +2803,12 @@ the draft in one walk, `SaveTreesTest`), and `read` for any other tree or commit
 failures, `LargeObjectException` and the `DateTimeException` of a committer line beyond `Instant.MAX` included, into
 `CorruptObjectException`, an `IOException`, with the JGit exception as its cause and the object named
 (`RepositoryReaderTest` of `git-core`). `git-store` keeps no conversion of its own and no main source of it catches
-`ArrayIndexOutOfBoundsException` or `LargeObjectException`: the tree walks of `BranchHold` (`entries`, and the merge
-of `refused` with its read of the merge base), the commit reads of `SignatureVerification` (`check`, `treeOf`,
+`ArrayIndexOutOfBoundsException` or `LargeObjectException`: the tree reads of the hold (`RepositoryReader.findEntries`, and
+`InCoreMerger.mergedFiles` with its read of the merge base), the commit reads of `SignatureVerification` (`check`, `treeOf`,
 `headerOnly`) and `ExplicitSave.readBlob` (through `RepositoryReader.readBlob`) run through the reader too
 (`BranchHoldTest.truncatedMergeBaseTreeKeepsTheJGitCause`, `truncatedPathTreeKeepsTheJGitCause`). The one JGit 8.0.0
 read the reader cannot wrap is the merger's own tree read, `CanonicalTreeParser.reset` inside
-`StrategySimpleTwoWayInCore`, whose `LargeObjectException` `InCoreMerger.attempt` of `git-core` maps as a refused
+`StrategySimpleTwoWayInCore`, whose `LargeObjectException` `InCoreMerger` of `git-core` maps as a refused
 merge. The malformed shapes the tests write are those of `MalformedObjects` of `git-testing`. A `LargeObjectException`
 of a parse, a tree walk or a blob read is therefore a `CorruptObjectException` in the handling below. `git-forms` and `git-directory` read through the same reader. The
 results of `RepositoryReader`, `snapshot`, `history` and `changes`, return `FAILED` with the detail
@@ -2872,8 +2926,8 @@ to load: the unchecked `LargeObjectException` of JGit 8.0.0 `ObjectLoader.getCac
 (`truncatedCheckpointTreeEndsIncomplete`), and so is a commit, tree or blob too large to load. A reference update of
 the phase is a read too: JGit 8.0.0 `RefUpdate.update` and `RefUpdate.delete` parse the object the reference stands on
 with `RevWalk.parseAny` (`safeParseOld`), also for a forced update or a deletion, so the deletion and the forced update
-of a kept checkpoint reference (`Checkpoints.deleteRef`, `setRef`) parse their targets through
-`RepositoryReader.parseAny` first, on the walk the update then borrows (`ReferenceUpdates`, shared with the hold). A
+of a kept checkpoint reference (`Checkpoints.deleteRef`, `setRef`) run through `RepositoryReader.update` and `delete`,
+which convert that failure. A
 stale kept checkpoint reference at a commit JGit cannot parse or load is thus a `CorruptObjectException`
 (`CheckpointsTest.staleKeptReferenceAtMalformedCommit`, `staleKeptReferenceAtLargeCommit`). The tag a checkpoint gets
 expects no old object, and its commit was parsed through the reader or written by the call; the kept proof references
@@ -2990,11 +3044,9 @@ a| The configured `signing.allowed-signers` cannot be read or is malformed. The 
 large to load (the unchecked `LargeObjectException` of `ObjectLoader.getCachedBytes`). Every read of the hold, its
 tree walks and the merger's read of the merge base included, runs through `RepositoryReader`, which converts both into
 `CorruptObjectException` with the JGit exception as its cause (`BranchHoldTest.truncatedMergeBaseTreeKeepsTheJGitCause`,
-`truncatedPathTreeKeepsTheJGitCause`). A reference update of the hold parses the current, the
-expected and the new commit through `RepositoryReader.parseAny` on its own walk before `RefUpdate` runs
-(`ReferenceUpdates`, shared with the checkpoints of the anchoring), so a commit
-JGit 8.0.0 `RefUpdate.safeParseOld` or `safeParseNew` would parse raw is a `CorruptObjectException` instead; a commit
-another writer moves the reference to between that parse and the update fails the expected-id check of the swap first.
+`truncatedPathTreeKeepsTheJGitCause`). A reference update of the hold runs through `RepositoryReader.update` or
+`delete` with the reader of the hold, so a commit JGit 8.0.0 `RefUpdate.safeParseOld` or `safeParseNew` cannot parse is
+a `CorruptObjectException`.
 The compare-and-swap of a branch is lost on every attempt. JGit's merger refuses the trees of an offending merge.
 | A non-success of `AllowedSigners.from` ends the operation with that result: `open` after releasing the clone, a fetch
 after the fetch ran and with no branch moved by the hold. The `IOException`, `CorruptObjectException` included, is
@@ -3004,7 +3056,7 @@ push (`BranchHoldTest.unloadableTreeEndsTheCheckWithItsResult`). A lost swap is 
 passed-on `FAILED`, detail `<branch>: the held tip was not moved`. A save, finalize or due check ends with that
 result, as with any failed fetch. The merger's `LargeObjectException` on an offending merge's trees, the
 `IllegalStateException` it throws for a tree with two entries of one name and the `IllegalArgumentException` it throws
-for a file mode or, as `InvalidPathException`, for a path it rejects are caught by type in `InCoreMerger.attempt` of
+for a file mode or, as `InvalidPathException`, for a path it rejects are caught by type in `InCoreMerger` of
 `git-core` and read as a refused merge (<<GDR-STORE-26>>); the hold catches none of them. Every other exception
 propagates; an `IllegalStateException` elsewhere (`a held commit reaches no offending commit`) would mark a broken
 invariant of the hold, not an expected failure.
