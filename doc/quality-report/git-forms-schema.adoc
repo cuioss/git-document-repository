@@ -1,0 +1,672 @@
+= Quality Review: git-forms: Kinds, Schema and YAML
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers how `git-forms` reads kinds, schemas and YAML, validates data and lays out files.
+It includes the link, tag and person fields.
+The parsing is strict, no detail quotes content, and almost every refusal has an exact test.
+Two points matter most. One YAML escape makes the reader throw instead of returning a result (<<FORMS-B-1>>).
+Reading and validating a user's data has no useful bound in time (<<FORMS-B-2>>, <<NEW-FORMS-B-1>>, <<FORMS-B-3>>, <<FORMS-B-18>>).
+
+Reviewed at commit 7169aa74. Method, severities and the other parts: xref:README.adoc[Quality Report].
+
+Paths are relative to the repository. `forms/` stands for `git-forms/src/main/java/de/cuioss/git/document/forms/`.
+Library behaviour was checked for `dev.harrel:json-schema` 1.9.1 and `snakeyaml-engine` 3.2.
+The times were measured on a machine that ran other builds. Their growth matters, not their absolute value.
+
+== Overview
+
+[cols="6,1,1,1"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<FORMS-B-1,FORMS-B-1>>: One YAML escape makes the reader throw; one such file stops the document search, the periodic fetch and the person directory
+|high |fail-closed |reproduced
+
+|<<FORMS-B-2,FORMS-B-2>>: A long text under an ordinary `pattern` holds up every save, finalize and fetch of a repository
+|high |resource |reproduced
+
+|<<NEW-FORMS-B-1,NEW-FORMS-B-1>>: One long value without white space holds up every save, finalize and fetch for many seconds
+|high |resource |reproduced
+
+|<<FORMS-B-3,FORMS-B-3>>: A recursive schema with two branches costs double time and memory per level of the data
+|medium |resource |reproduced
+
+|<<FORMS-B-4,FORMS-B-4>>: A bundled schema of an older dialect is accepted, and limits, person and link checks inside it do nothing
+|medium |fail-closed |reproduced
+
+|<<FORMS-B-6,FORMS-B-6>>: Renaming a property marked as personal data hides its stored values from the search, and no document says so
+|medium |documentation |reproduced
+
+|<<FORMS-B-18,FORMS-B-18>>: `uniqueItems` compares every pair of items, and `maxItems` does not prevent it
+|medium |resource |reproduced
+
+|<<FORMS-B-5,FORMS-B-5>>: A document just below the size limit makes a save throw instead of returning a result
+|low |fail-closed |reproduced
+
+|<<FORMS-B-7,FORMS-B-7>>: Two ways to declare the reserved key `gdr` are not refused
+|low |correctness |reproduced
+
+|<<FORMS-B-8,FORMS-B-8>>: A duplicate `$anchor` or `$id` is accepted, and the two checks then use different schemas
+|low |correctness |reproduced
+
+|<<FORMS-B-9,FORMS-B-9>>: The formats `gdr-person`, `gdr-tag` and `gdr-link` are accepted at places where they check nothing
+|low |fail-closed |reproduced
+
+|<<FORMS-B-10,FORMS-B-10>>: A split property with an unusable name is refused by an exception at first use, not at load
+|low |consistency |reproduced
+
+|<<FORMS-B-11,FORMS-B-11>>: `kinds.yaml` may name the collections `main` and `checkpoints`, which the store reserves
+|low |consistency |reproduced
+
+|<<FORMS-B-12,FORMS-B-12>>: Two classes read blobs themselves instead of through `RepositoryReader`
+|low |duplication |by reading
+
+|<<FORMS-B-13,FORMS-B-13>>: Four test spots prove less than they claim
+|low |test |by reading
+
+|<<FORMS-B-17,FORMS-B-17>>: A size limit above the range of `int` is dropped without a word
+|low |fail-closed |reproduced
+
+|<<small-corrections,FORMS-B-14, -15, -16, -19>>: Small corrections of documents and Javadoc
+|low |documentation |by reading
+|===
+
+== Findings
+
+[#FORMS-B-1]
+=== FORMS-B-1: One YAML escape makes the reader throw; one such file stops the document search, the periodic fetch and the person directory
+
+*Severity:* high. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `forms/YamlReader.java:168-180`; the same code again in `git-directory/src/main/java/de/cuioss/git/document/directory/DirectoryYaml.java:133-146`.
+
+*Claimed:* "Data read from a repository, a document, its parts joined or a fragment, always ends in a result." (`git-forms/doc/design.adoc:475`).
+"The contributor throws for no unreadable data." (`git-forms/doc/extending.adoc`, _IndexContributor of a kind_).
+
+*What happens:* A double-quoted text may hold an escape by number, such as `"\u00e9"`.
+The YAML library parses the digits with `Integer.parseInt` and does not catch its `NumberFormatException`.
+Two inputs reach it: eight digits above the range of `int`, from `"\U80000000"` to `"\UFFFFFFFF"`, and a text that ends directly behind `"\u`, `"\U` or `"\x`.
+Both readers catch only the exceptions of the library, so this one leaves them.
+
+A person with push access puts `title: "\UFFFFFFFF"` into one `document.yaml`.
+The next fetch of the application throws. The index is stale from then on, and every document search answers `UNAVAILABLE` until the file is corrected.
+The periodic fetch ends for good, and opening the index throws after a restart.
+
+One person file with the same text makes the whole person directory stale. Every read is `UNAVAILABLE`, and with it every save that needs a pseudonym.
+Other malformed files are left out alone, as documented. The person directory needs a change of its `main`, a document only one of its branch.
+
+An ordinary user reaches the exception only through an application that passes on YAML text written by the user.
+The codec of the library never writes such an escape. No data is changed in any case.
+
+*Evidence:* The library's `ScannerImpl.scanFlowScalarNonSpaces` calls `parseInt` at bytecode offset 339; its exception table covers 344 to 360 only.
+Every test ran with the control `title: [`, which behaves as documented:
+
+[source]
+----
+fetch of [title: [] threw none, search answers MALFORMED
+  documents: items/<id>: the file cannot be read, stale false
+fetch of [title: "\UFFFFFFFF"] threw java.lang.NumberFormatException:
+  For input string: "FFFFFFFF" under radix 16,
+  search answers UNAVAILABLE documents: the index is stale, stale true
+persons: UNAVAILABLE directory: stale, the last read of main failed
+----
+
+The same exception left `YamlDocumentCodec.decode`, `FormSchema.parse`, `Workflow.parse`, `KindConfiguration.fromDirectory`, `StoreIndex.open`, `DocumentTransitions.perform`, `DirectoryYaml.read` and `Catalogs.attach`.
+`Inbox` of `git-messaging-inbox` decodes its files with the same codec.
+A run over 400,000 generated YAML texts found no other unchecked exception.
+
+*Recommendation:* Catch `NumberFormatException` by its type in `YamlReader.root` and return `MALFORMED` like other text that is not well-formed.
+Do the same in `DirectoryYaml`, or let it use one shared reader. Add both inputs to the refused texts of `YamlReaderTest`.
+
+[#FORMS-B-2]
+=== FORMS-B-2: A long text under an ordinary `pattern` holds up every save, finalize and fetch of a repository
+
+*Severity:* high. *Category:* resource. *Verified:* reproduced.
+
+*Where:* `forms/SchemaChecks.java:178-270` (a pattern is only compiled); the match is in `PatternEvaluator` of the validator. The module's own walkers match property names the same way: `forms/MandatoryFields.java:148-156`, `forms/EvaluatedLocations.java:112-126`.
+
+*Claimed:* "The step runs under the store's save locks and must return within milliseconds" (`git-forms/doc/design.adoc:2548`).
+"Every other save, finalize and fetch of the clone waits while it runs" (`SaveStep.java:49-52` of `git-store`).
+
+*What happens:* The validation runs inside that step. It searches each pattern in the user's text without any bound, and a text may be about three million characters long.
+A pattern that starts with a repeat and has no `^` is tried again from every position.
+So the time grows with the square of the length.
+
+The mail pattern that the guide of `git-directory` shows for contacts is of this kind (`git-directory/doc/usage.adoc:317`).
+`git-directory` bounds its match. `git-forms` does not, and none of its documents mentions the limit.
+`maxLength` beside the pattern does not help, because the validator evaluates every keyword.
+
+The owner of the schema writes the pattern; any user who may save the document supplies the text.
+Nothing interrupts the match. Extrapolated from the times below, the longest permitted text would hold the repository for more than a day.
+
+A pattern with a group repeated per character fails differently: 10,000 letters end in a `StackOverflowError`, which leaves `perform`.
+This needs no bad intent, only a long text.
+Patterns of the form `^...$` with a single class per repeat are harmless.
+
+*Evidence:* Time of `SchemaValidator.validate`, each case limited to 20 seconds:
+
+[source]
+----
+[^@\s]+@[^@\s]+      letters      10,000: 1351 ms   20,000: 5300 ms
+same, maxLength 254  letters      10,000: 1498 ms   20,000: 5950 ms
+\s+$                 spaces + x   10,000: 1137 ms   20,000: 5520 ms
+^(\w+\s?){1,50}$     letters + !  20: 137 ms   24: 1816 ms   27: 12878 ms
+^(\w|[ -])+$         letters      1,000: 20 ms   10,000: StackOverflowError
+^[^@\s]+@[^@\s]+$    letters      2,000,000: 104 ms   (control)
+----
+
+End to end, one thread saved a text of 25,000 letters under the mail pattern with `maxLength` 254, and another thread fetched: "the fetch waited 9677 ms".
+With the anchored pattern the fetch took 54 ms.
+
+*Recommendation:* Give the validator an own evaluator of `pattern` through `ValidatorFactory.withEvaluatorFactory`.
+It counts the reads of the match, as `Contacts` of `git-directory` does, and reports an exhausted budget as a violation at the field.
+Bound the length of a matched text as well, since a budget does not stop the stack overflow. State both limits in `usage.adoc`, _Limits_ and _Write a schema_.
+
+[#NEW-FORMS-B-1]
+=== NEW-FORMS-B-1: One long value without white space holds up every save, finalize and fetch for many seconds
+
+*Severity:* high. *Category:* resource. *Verified:* reproduced.
+
+*Where:* `forms/YamlReader.java:128-129`; `forms/TransitionStep.java:443`, `:449`.
+
+*Claimed:* "Every other save, finalize and fetch of the clone waits while it runs, so a step is expected to return within milliseconds" (`SaveStep.java:49-51` of `git-store`).
+
+*What happens:* The YAML library reads 1,024 characters at a time. Each time it copies everything it has read of the current value.
+So the time grows with the square of the length of a value without white space, up to the limit of 3 Mi characters.
+
+The step of a save decodes the draft and the file on the branch while it holds the locks of the repository.
+Any user who may save a document can supply such a value, for example an image as Base64 in a text field.
+It needs no special schema. `maxLength` does not help, because the text is decoded before it is validated.
+A user who repeats the refused save keeps the repository busy.
+A stored value costs the time again at every opening of the index. Three documents with 1,000,000 letters each took 2.6 s, against 45 ms.
+
+*Evidence:* One thread performed `submit` with a field of 3,000,000 letters, while another thread fetched:
+
+[source]
+----
+     1,000 letters                   OK       the longest fetch took    629 ms   (control)
+ 3,000,000 letters                   OK       the longest fetch took 18,743 ms
+ 3,000,000 letters, maxLength 200    INVALID  the longest fetch took 15,405 ms
+----
+
+The time to read one value alone, with the default buffer and with a larger one:
+
+[source]
+----
+buffer  1,024 (default)   750,000 letters: 997 ms   1,500,000: 1,764 ms   3,000,000: 7,825 ms, 17.6 GB allocated
+buffer 65,536             750,000 letters:  16 ms   1,500,000:    32 ms   3,000,000:   125 ms,  0.3 GB allocated
+----
+
+*Recommendation:* Set the buffer of the reader with `LoadSettingsBuilder.setBufferSize`, to 64 Ki or to the length of the text.
+`DirectoryYaml` of `git-directory` uses the same library with the same default. Name the remaining cost in the limits of `usage.adoc`.
+
+[#FORMS-B-3]
+=== FORMS-B-3: A recursive schema with two branches costs double time and memory per level of the data
+
+*Severity:* medium. *Category:* resource. *Verified:* reproduced.
+
+*Where:* `forms/MandatoryFields.java:131-161`; `OneOfEvaluator`, `AnyOfEvaluator` and `AllOfEvaluator` of the validator.
+
+*Claimed:* "the validator therefore meets at most a chain of 11 schemas at each of the levels of the data, a product bounded at parse" (`forms/SchemaChecks.java:47-50`).
+"A schema applied a second time to the same value is not walked again" (`forms/SchemaValidator.java:189-190`).
+
+*What happens:* A tree of conditions is usually written as `oneOf` with one branch per kind of node.
+Two of the branches, such as "and" and "or", describe the same children.
+The validator evaluates every branch and remembers no result. So each level of the data doubles the work.
+`MandatoryFields` has the same effect for `allOf`, because it starts a new set of visited schemas per calling schema.
+
+The bound of 11 limits the stack. It does not limit the work.
+The owner of the schema decides its shape, any user decides the depth of the data, up to 128 nested lists and objects.
+The memory runs out before the time does, and an `OutOfMemoryError` concerns the whole application.
+
+*Evidence:* Time and allocated memory for data nested 8, 12 and 16 levels deep:
+
+[source]
+----
+validate, oneOf of and/or/field       34 ms,  3 MB    62 ms, 67 MB    975 ms, 1241 MB
+validate, allOf of two branches       15 ms,  1 MB   106 ms, 30 MB    803 ms,  555 MB
+required, allOf of two branches      127 ms,  4 MB   399 ms, 63 MB   1177 ms,  980 MB
+personalFields, allOf (no doubling)    4 ms             7 ms             4 ms
+----
+
+With 20 levels, the second case ended the test process: "java.lang.OutOfMemoryError: Java heap space". Written as flow YAML, that document has about 400 characters.
+`NestingDepthTest` covers a single path per level only.
+
+*Recommendation:* Share the visited schemas per value in `MandatoryFields`, as `SchemaFields` does.
+For the validator, bound the number of evaluations per check, or refuse at load a recursive schema that reaches the same child through two branches. State the limit in _Write a schema_.
+
+[#FORMS-B-4]
+=== FORMS-B-4: A bundled schema of an older dialect is accepted, and limits, person and link checks inside it do nothing
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `forms/FormSchema.java:226-228`, the only check of `$schema` in the module.
+
+*Claimed:* "``$schema`` must be absent or the URI of Draft 2020-12." (`git-forms/doc/design.adoc:215`); likewise `git-forms/doc/usage.adoc:603` and `git-forms/doc/extending.adoc`, _What is not an extension point_.
+
+*What happens:* The check looks at the root of the file only.
+A schema below `$defs` with an own `$id` may name Draft 7 as its `$schema`.
+The validator then applies the rules of Draft 7 inside it.
+Draft 7 ignores every keyword beside a `$ref` and does not know `prefixItems`, `dependentSchemas` or `unevaluatedProperties`.
+
+The checks of `git-forms` read the same schema as Draft 2020-12 and report nothing.
+Inside such a schema a save therefore checks no limit, no person field and no link field that stands beside a `$ref`.
+Only the author of a schema that bundles an older one can cause this. Without an `$id` the nested `$schema` has no effect.
+
+*Evidence:* The same bundled schema with and without `"$schema": "http://json-schema.org/draft-07/schema#"`, and a `code` of 100 letters:
+
+[source]
+----
+properties: code: {"$ref": "#/definitions/a", "maxLength": 3}
+            by:   {"$ref": "#/definitions/a", "format": "gdr-person"}
+without: /contact/code must have at most 3 characters; formats at /contact/by, /contact/team
+with:    Valid[], formats []
+----
+
+*Recommendation:* Check `$schema` in `SchemaChecks` for every schema object of the file, with the rule and the reason of the root.
+
+[#FORMS-B-6]
+=== FORMS-B-6: Renaming a property marked as personal data hides its stored values from the search, and no document says so
+
+*Severity:* medium. *Category:* documentation. *Verified:* reproduced.
+
+*Where:* `git-forms/doc/usage.adoc:867-884`, `doc/adr/0017-A_schema_marks_personal_data_and_the_library_finds_the_marked_fields_and_clears_none.adoc`, _Consequences_.
+
+*Claimed:* "Ask the search again. An empty list means that no marked field of a searched kind holds a value." (`usage.adoc:867`).
+
+*What happens:* The search starts from the marks of the current schema.
+Suppose a schema marks `reporter`, and a later version calls the property `reportedBy`, marked as well.
+Documents saved earlier keep `reporter` until somebody edits them, and the search does not answer them.
+
+The operator follows the guide, gets an empty list and reports the erasure as complete.
+The list _What to know before relying on it_ names drafts, the history, narratives and other gaps, but not this one.
+ADR-0017 rejects another solution because it would miss fields of an earlier schema.
+
+*Evidence:* For the data `reporter: Jane Doe`, `FormSchema.personalFields` answers `[/reporter]` with the first schema and `[]` with the second.
+
+*Recommendation:* Add the case to the list in `usage.adoc` and to the consequences of ADR-0017.
+A marked property stays in the schema, marked and optional, until no document holds it. No change of the code is needed.
+
+[#FORMS-B-18]
+=== FORMS-B-18: `uniqueItems` compares every pair of items, and `maxItems` does not prevent it
+
+*Severity:* medium. *Category:* resource. *Verified:* reproduced.
+
+*Where:* `UniqueItemsEvaluator` of the validator, used with `forms/DataNode.java`.
+
+*Claimed:* "The step runs under the store's save locks and must return within milliseconds" (`git-forms/doc/design.adoc:2548`).
+
+*What happens:* The validator uses a hash set only for its own node classes. `DataNode` is none of them, so it compares each item with every earlier one.
+A list with `uniqueItems: true` is ordinary, and any user can save a long list of distinct texts.
+The save holds the repository meanwhile, as in <<FORMS-B-2>>, on a smaller scale.
+`maxItems` beside it does not help, because the validator evaluates every keyword.
+
+*Evidence:* With `"maxItems": 100`, 5,000 items took 444 ms and 10,000 items 2291 ms.
+End to end with 20,000 items, the fetch of another thread waited 5707 ms.
+
+*Recommendation:* Replace the evaluator of `uniqueItems` together with that of `pattern` (<<FORMS-B-2>>) by one with a hash set.
+`DataNode` already has `equals` and a matching `hashCode`.
+
+[#FORMS-B-5]
+=== FORMS-B-5: A document just below the size limit makes a save throw instead of returning a result
+
+*Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `forms/YamlDocumentCodec.java:119-122`; callers without a guard: `forms/DraftStaging.java:148` and `:422`, `forms/TransitionStep.java:459`, `forms/StageChecks.java:163`, `forms/Attachments.java:371`.
+
+*Claimed:* "Data read from a repository, a document, its parts joined or a fragment, always ends in a result." (`git-forms/doc/design.adoc:475`).
+The Javadoc of `perform` names `IllegalArgumentException` only for a key of another collection.
+
+*What happens:* `decode` measures the text as written, `encode` the text it writes. The second may be longer.
+The library adds the kind and the state to every document it saves, some dozen characters.
+So a document the codec itself wrote just below 3,145,728 characters makes the save throw. A list in flow style grows as well.
+Nothing is written before the exception, so no data is lost. Documents of this size are rare.
+
+*Evidence:* A save of 1,200,000 items in flow style, and one of a document encoded 20 characters below the limit, both end with:
+"Unexpected exception thrown: java.lang.IllegalArgumentException: value: the YAML would be longer than 3145728 code points, which decode refuses".
+
+*Recommendation:* Give the codec a package-private `encode` that returns a `FormsResult`, and use it at these five places.
+
+[#FORMS-B-7]
+=== FORMS-B-7: Two ways to declare the reserved key `gdr` are not refused
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `forms/SchemaChecks.java:551-592`.
+
+*Claimed:* It refuses "a property `gdr`, in `properties` or `required` of the document or of a split part, also in a schema applied to the same value" (`git-forms/doc/usage.adoc:606-608`).
+
+*What happens:* The check finds split parts only in the root's own `properties`.
+A schema that describes the part through `allOf` of the root may declare and require `gdr`.
+The library hides `gdr` from the validation, so that field can never be set, and every finalize reports it as missing.
+A name in `dependentRequired` is not looked at either.
+
+*Evidence:* Both schemas load: "expected: <PassedOn[store=MALFORMED]> but was: <OK>".
+
+*Recommendation:* Collect the split parts from the root and every schema applied in place to it. Read `dependentRequired` as well.
+
+[#FORMS-B-8]
+=== FORMS-B-8: A duplicate `$anchor` or `$id` is accepted, and the two checks then use different schemas
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `forms/SchemaResources.java:107` and `:130`.
+
+*Claimed:* "So `validate` and `required` follow the same target" (`git-forms/doc/design.adoc:548`).
+
+*What happens:* For two schemas of the same name, `git-forms` keeps the first and the validator the last. Nothing refuses the second.
+The two checks then judge a document by different schemas.
+The search for reference cycles also looks at the first only, so a cycle in the second ends in a `StackOverflowError` at the first save.
+
+*Evidence:* With a duplicate `$id`, `validate` reports `/p/n` by the second schema and `required` reports `/p/first` by the first.
+With a duplicate `$anchor` whose second schema refers to itself, `validate` ends with a `StackOverflowError`.
+
+*Recommendation:* Refuse a second `$anchor`, `$dynamicAnchor` or `$id` of the same resolved address in `SchemaResources`.
+
+[#FORMS-B-9]
+=== FORMS-B-9: The formats `gdr-person`, `gdr-tag` and `gdr-link` are accepted at places where they check nothing
+
+*Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `forms/SchemaChecks.java:385-394`.
+
+*What happens:* A schema may describe a map from person to role with `"propertyNames": {"format": "gdr-person"}`.
+Its author expects every key to be checked for a current member. No save checks them, and loading the schema gives no hint.
+The mark `gdr-personal` at the same place is refused.
+
+*Evidence:* `gdr-person` below `propertyNames` and `gdr-tag` below `not` both load with `OK`. The control with `gdr-personal` is `MALFORMED`.
+
+*Recommendation:* Apply the position check of `gdr-personal` to the three formats and to `gdr-catalogs`.
+
+[#FORMS-B-10]
+=== FORMS-B-10: A split property with an unusable name is refused by an exception at first use, not at load
+
+*Severity:* low. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `forms/DocumentLayout.java:108-112`; `Definition.of` in `forms/DocumentTransitions.java:697-709`.
+
+*Claimed:* "A property of a schema may carry any name but ``gdr``" (`doc/adr/0008-Documents_are_schema-driven_YAML_data_with_AsciiDoc_fragments_and_generated_output.adoc:220`).
+
+*What happens:* A schema splits off the property `details/summary`, whose name cannot be a file name.
+`FormSchema.parse` and `Definition.of` return `OK`. The first class that builds the layout throws an `IllegalArgumentException`.
+The design documents that exception (`design.adoc:658-659`). The rules in _Write a schema_ do not name it.
+
+*Evidence:* `Definition.of` answers `OK`; `new DocumentLayout(kind, schema)` throws "gdr-split: a split property that is no name segment".
+
+*Recommendation:* Refuse the name in `FormSchema.parse`, where `gdr-split` is checked, and correct the sentence of ADR-0008.
+
+[#FORMS-B-11]
+=== FORMS-B-11: `kinds.yaml` may name the collections `main` and `checkpoints`, which the store reserves
+
+*Severity:* low. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `forms/KindConfiguration.java:478`; the reserved names are in `DocumentCollection` of `git-store`.
+
+*What happens:* The configuration loads. The application then fails on start with an exception from `forms/DocumentEntries.java:94-101`.
+A link into such a kind is reported as a link to a missing target.
+
+*Evidence:* `collection: main` and `collection: checkpoints`: "expected: <PassedOn[store=MALFORMED]> but was: <OK>".
+
+*Recommendation:* Ask `DocumentCollection.of` at load and return its refusal. Name the two words in `design.adoc:103-104`.
+
+[#FORMS-B-12]
+=== FORMS-B-12: Two classes read blobs themselves instead of through `RepositoryReader`
+
+*Severity:* low. *Category:* duplication. *Verified:* by reading.
+
+*Where:* `forms/KindConfiguration.java:286-299`, `forms/OutputCheck.java:426-432`.
+
+*Claimed:* "``RepositoryReader`` is the one reader of the commits, objects, blobs and paths every module reads itself" (`AGENTS.md`).
+
+*What happens:* Both open the blob, ask its size and load it, with the same comment. `RepositoryReader.readBlob` does the same.
+It also turns JGit's unchecked exceptions into a `CorruptObjectException`; the copies do not. No wrong result was found.
+
+*Recommendation:* Call `RepositoryReader.readBlob` at both places.
+
+[#FORMS-B-13]
+=== FORMS-B-13: Four test spots prove less than they claim
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Where:* `ValidationSecretsTest.java:75-93`, `YamlDocumentCodecTest.java:250`, `YamlReaderTest`.
+
+*What happens:*
+
+* The secret text of `ValidationSecretsTest` starts and ends with a tilde. A JSON Pointer writes a tilde as `+~0+`, so the check that no pointer holds the secret can never fail.
+* `assertNoLogLine` of the same class passes when nothing was logged at all.
+* `Collections.shuffle(strings)` has no seed, so a failing order cannot be repeated.
+* No test gives the reader a text above its limit of 3,145,728 characters. If the setting were lost, no test would fail.
+
+*Recommendation:* Use a secret without a tilde or slash for the pointer, and assert the number of log records.
+Shuffle with a generator. Add a refused text one character above the limit.
+
+[#FORMS-B-17]
+=== FORMS-B-17: A size limit above the range of `int` is dropped without a word
+
+*Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `forms/SchemaChecks.java:178-186`; `AbstractEvaluatorFactory.java:41-45` of the validator.
+
+*What happens:* The validator drops a keyword it cannot build. `git-forms` knows this and compiles every pattern itself for that reason.
+A limit such as `"minLength": 3000000000` fails the same way and is not checked. No sensible schema holds such a number.
+
+*Evidence:* The schema loads, and a text of one letter is `Valid[]`.
+
+*Recommendation:* Refuse a size limit outside `int` in `SchemaChecks`, beside the patterns.
+
+[#small-corrections]
+=== Small corrections
+
+*Severity:* low. *Category:* documentation. *Verified:* by reading; the row on `y` and `n` against the sources of PyYAML and the classes of SnakeYAML 2.4.
+
+[cols="1,3,4,4"]
+|===
+|Finding |Place |What is wrong |What it should say
+
+|FORMS-B-14
+|`doc/requirements/general.adoc:301`, `git-forms/doc/design.adoc:203-207`, `doc/concepts/data-protection.adoc:26`
+|They say that only the person entry holds a name and that documents hold none. A schema may mark fields with personal data (GDR-FORMS-21).
+|The libraries write no name into a document. An application's schema may hold personal data in fields it marks with `gdr-personal`.
+
+|FORMS-B-15
+|`git-forms/doc/design.adoc:253-254`
+|It quotes a reason for `gdr-personal` that the code never returns.
+|`gdr-personal: on a schema that marks no field`
+
+|FORMS-B-15
+|`git-forms/doc/design.adoc:216-275`
+|The table reads as complete, but the reasons for `$schema`, `required` that is no array, `gdr-split`, `gdr-title` and `gdr` are missing.
+|Link to the full list in `usage.adoc`, _Write a schema_, and keep one list.
+
+|FORMS-B-15
+|`git-forms/doc/design.adoc:713`, Javadoc `forms/SchemaChecks.java:543-545`
+|Only `$ref` and `allOf` are said to be followed for the reserved key.
+|Every keyword applied to the same value, as `usage.adoc:606-608` says.
+
+|FORMS-B-15
+|`git-forms/doc/usage.adoc:79-81`
+|It names four of the seven markers of the prefix `gdr-`.
+|Add `gdr-tag`, `gdr-catalogs` and `gdr-personal`.
+
+|FORMS-B-15
+|`git-forms/doc/usage.adoc`, _Limits_
+|The size limit of a YAML text is missing.
+|At most 3,145,728 characters for a document, a part and a schema.
+
+|FORMS-B-15
+|`git-forms/doc/design.adoc`, _Failure analysis_
+|The table omits `YamlReader`, `KindConfiguration`, `SchemaResources`, `SchemaValidator` and `SchemaChecks`.
+|One row each: which exception the called library throws and how it ends.
+
+|FORMS-B-16
+|`git-forms/src/main/java/module-info.java`, `forms/package-info.java`
+|They describe kinds, validation, layout and codec only. `DocumentTransitions`, `Workflow`, `DocumentIndex`, `Attachments` and `OutputCheck` are missing.
+|The entry types by task, as `git-forms/README.adoc` lists them.
+
+|FORMS-B-16
+|`git-forms/doc/LogMessages.adoc:15-16`, Javadoc of `GitFormsLogMessages`
+|"a message names a number, a directory or a commit id"; messages also name a mechanism and an outcome.
+|Add both to the sentence.
+
+|FORMS-B-16
+|Javadoc `forms/FormSchema.java:38-52`, `YamlReaderTest.java:56`
+|"reads three things" is followed by a fourth and a fifth; the exponent bound is 1000, not the range of `int`.
+|Drop the count; name the bound.
+
+|FORMS-B-19
+|`git-forms/doc/design.adoc:855-858`
+|PyYAML and SnakeYAML are said to read `y` and `n` as booleans. Both take only the long forms, such as `yes` and `off`.
+|Drop `y` and `n`, or say that only the YAML 1.1 type page lists them.
+
+|FORMS-B-19
+|`doc/concepts/schema-driven-documents.adoc:221`
+|"A collection is one of two kinds"; the store has a third, `PER_KEY`.
+|"A collection of `git-forms` is one of two kinds"
+|===
+
+== Claims that hold
+
+[cols="4,3,4"]
+|===
+|Claim |Realised in |Tested by
+
+|`kinds.yaml` is read up to 1 MiB, never through a symbolic link, and only as UTF-8
+|`KindConfiguration.fromDirectory`, `fromRepository`
+|`KindConfigurationTest`: `symbolicLink`, `fileAtBoundFromDirectory`, `fileAboveBoundInDirectory`, `fileAboveBoundInCommit`, `notUtf8`
+
+|Two kinds never share a collection of one physical repository, within the documented limits of the comparison
+|`KindConfiguration.normalisedRemote`
+|`KindConfigurationTest.twoAliasesOneCollectionRefused`
+
+|A detail of a refused configuration, schema or document quotes no value; the exception of <<FORMS-B-1>> quotes its digits
+|`KindConfiguration`, `SchemaChecks`, `YamlReader`
+|`KindConfigurationTest.malformed`; `ValidationSecretsTest`: `refusedSchema`, `yamlCodec`
+
+|No text of the validator library reaches a result
+|`SchemaValidator.KEY_ONLY`, `message`
+|`ValidationSecretsTest`: `validate`, `dataKeyedPointer`
+
+|No schema is loaded from the network or another file
+|`SchemaChecks.checkReferences`
+|`SchemaResourceReferencesTest.outsideTheFile`
+
+|A pattern that does not compile is refused at load
+|`SchemaChecks.checkPatterns`
+|`SchemaValidatorTest.refused`
+
+|An unknown keyword or format with the prefix `gdr-` is refused and not quoted
+|`SchemaChecks.checkPrefix`
+|`ConfigurationNamesTest.unknownReservedNameIsRefused`
+
+|Nesting is limited to 128 levels before any recursion, in both directions
+|`DataNode`, `YamlReader`, `YamlDocumentCodec`
+|`NestingDepthTest`: `decodeRefused`, `validateRefused`, `requiredRefused`, `encodeRefused`, `schemaFileRefused`
+
+|A reference cycle on the same value and a chain of more than 11 schemas are refused; this bounds the stack, not the work (<<FORMS-B-3>>)
+|`InPlaceCycles`
+|`SchemaResourceReferencesTest.inPlaceCycleRefused`; `NestingDepthTest`: `chainRefused`, `depthTimesChain`
+
+|A number has at most 1,000 digits and an exponent of at most 1,000
+|`YamlReader`
+|`NumberBoundsTest`: `refusedInBoundedTime`, `roundTripAtTheBound`
+
+|Anchors, aliases, tags, duplicate keys, several documents and lone surrogates are refused
+|`YamlReader`
+|`YamlReaderTest.refused`
+
+|Equal data give the same bytes, and what `encode` accepts `decode` reads
+|`YamlDocumentCodec`, `YamlWriter`
+|`YamlDocumentCodecTest`: `byteIdentical`, `canonical`, `atTheBound`
+
+|Paths are built from checked name segments only
+|`DocumentLayout`
+|`DocumentLayoutTest`: `refusedSegments`, `refusedCollection`
+
+|A document that records another kind is refused, naming neither
+|`Reserved`, `TransitionStep`
+|`RecordedKindTest.mismatchedRecordedKindRefused`
+
+|A newly entered person must be a current member; a directory that cannot answer ends the save
+|`TransitionStep.checkPersons`
+|`PersonFieldCheckTest`: `newFormerMember`, `unknownPseudonym`, `staleDirectory`, `unreadableTipData`
+
+|A tag or a restricted link must name an entry of an allowed catalog; an unreadable catalog ends the save
+|`CatalogReferences`
+|`CatalogFieldCheckTest`: `referenceRefused`, `retiredTag`, `retiredLinkTarget`, `unreadableTagCatalog`
+
+|A link that names no target is refused, and no link text reaches a detail or a log line
+|`CatalogReferences`, `LinkTargets`
+|`TypedLinkCheckTest`: `danglingLinksAtEveryLocation`, `linkTextsStayOutOfDetailsAndLogs`
+
+|A resolver that throws leads to no push
+|`TransitionStep`, `UnchangedSave`
+|`TypedLinkCheckTest`: `throwingResolverOnChangedSave`, `uncheckedIoResolverOnUnchangedSave`
+
+|A finding in a marked field names no key the schema does not declare
+|`FormSchema.named`, `TransitionStep.invalid`
+|`PersonalDataTest.findingsNameNoUndeclaredKey`
+
+|A field marked as personal data can be neither a deadline field nor a tag field
+|`Definition.of`
+|`PersonalDataTest.markOnAFieldTheIndexHolds`
+
+|The name of a document is in no rendering of an index entry
+|`DocumentEntry.toString`
+|`NameFieldTest.entryTextCarriesNoName`
+|===
+
+== Tests
+
+The tests of this part check content, not coverage. They assert exact details, positions and pointers, and almost every class has accepted and refused cases.
+Names and values come from generators; boundary values and schemas are fixed, which is right where the literal is the contract.
+The gaps lie where a cost or an unchecked exception of a library was not expected.
+
+27 test classes were read. 16 have no gap; the others are:
+
+[cols="2,2,4"]
+|===
+|Class |Gap |What is missing
+
+|`YamlReaderTest`
+|<<FORMS-B-1>>, <<FORMS-B-13>>
+|Escapes with numbers above the range of `int`, a text that ends inside an escape, and a text above the size limit. The only escape tested is a lone surrogate.
+
+|`SchemaValidatorTest`
+|<<FORMS-B-2>>, <<FORMS-B-4>>, <<FORMS-B-18>>
+|A costly pattern, a long list under `uniqueItems`, and a nested `$schema`
+
+|`NestingDepthTest`, `SchemaRequiredTest`
+|<<FORMS-B-3>>
+|A recursive schema with two branches into the same child
+
+|`PersonalDataTest`
+|<<FORMS-B-6>>
+|A marked property that was renamed or removed
+
+|`YamlDocumentCodecTest`
+|<<FORMS-B-5>>, <<FORMS-B-13>>
+|Decoded content that becomes too long when written; a seed for the shuffled order
+
+|`ReservedKeyTest`
+|<<FORMS-B-7>>
+|A split part described through `allOf` of the root; `dependentRequired`
+
+|`SchemaResourceReferencesTest`
+|<<FORMS-B-8>>
+|A duplicate `$anchor` or `$id`
+
+|`CatalogFieldCheckTest`
+|<<FORMS-B-9>>
+|A format below `propertyNames` or `not`
+
+|`KindConfigurationTest`
+|<<FORMS-B-11>>
+|The collections `main` and `checkpoints`
+
+|`ValidationSecretsTest`
+|<<FORMS-B-13>>
+|A secret the pointer check can find; a check that a log record exists
+|===

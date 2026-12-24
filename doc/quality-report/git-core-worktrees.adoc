@@ -1,0 +1,879 @@
+= Quality Review: git-core: Linked Working Trees, and git-testing
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers the package `worktrees` of `git-core` and the module `git-testing`: all main classes, all 22 test classes, their requirements, design, usage and Javadoc.
+The code is careful where it was designed to be: hooks, filters, signatures, rollback, concurrent additions and listed paths behave as documented.
+It does not recognise repository states that real checkouts have. In three of them a commit answers `OK` and is wrong: it deletes files, or it lands on the branch of another working tree.
+
+Reviewed at commit 7169aa74. Method, severities and the other parts: xref:README.adoc[Quality Report].
+
+A file named without a path is in `git-core/src/main/java/de/cuioss/git/document/core/worktrees/` or `git-testing/src/main/java/de/cuioss/git/document/testing/`.
+"JGit" is version 8.0.0, "git" is the installed git 2.56.1.
+The document store does not use the package `worktrees` (`git-core/doc/design.adoc:1194-1195`). Its consumer is the tool described in `doc/clients/pm-mcp-core.adoc`, which works on developers' checkouts. The severities are judged for that use.
+
+== Overview
+
+[cols="6,1,1,1"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<CORE-C-1,CORE-C-1>>: In a sparse checkout `commit` deletes every file outside the cone
+|high |correctness |reproduced
+
+|<<CORE-C-2,CORE-C-2>>: In a `reftable` repository a commit in a linked tree moves the branch of the main tree
+|high |correctness |reproduced
+
+|<<CORE-C-3,CORE-C-3>>: An operation on a removed working tree runs on the main one and answers `OK`
+|high |fail-closed |reproduced
+
+|<<CORE-C-4,CORE-C-4>>: A directory with an unusable `.git` is committed as a submodule with the null id, its files are left out
+|medium |correctness |reproduced
+
+|<<CORE-C-5,CORE-C-5>>: The documented way out of a crashed addition does not lead out
+|medium |correctness |reproduced
+
+|<<CORE-C-6,CORE-C-6>>: A linked tree that cannot be read counts as gone, and its administration is deleted
+|medium |fail-closed |reproduced
+
+|<<CORE-C-7,CORE-C-7>>: A merge resolved to our side can never be concluded
+|medium |correctness |reproduced
+
+|<<CORE-C-9,CORE-C-9>>: `worktreeRemove` deletes the repository of a submodule with its commits
+|medium |correctness |reproduced
+
+|<<CORE-C-12,CORE-C-12>>: A branch that is being rebased can be checked out a second time
+|medium |correctness |reproduced
+
+|<<CORE-C-18,CORE-C-18>>: A listed file of another working tree is left out of the commit silently
+|medium |correctness |reproduced
+
+|<<CORE-C-23,CORE-C-23>>: The test isolation lets the host's global ignore file through
+|medium |security claim |reproduced
+
+|<<CORE-C-8,CORE-C-8>>: The unborn branch of the main tree can be created and checked out again
+|low |correctness |reproduced
+
+|<<CORE-C-10,CORE-C-10>>: No document says that a commit of every change takes conflict markers along
+|low |javadoc |reproduced
+
+|<<CORE-C-11,CORE-C-11>>: A space in the directory name of a linked tree makes `git fsck` fail
+|low |correctness |reproduced
+
+|<<CORE-C-13,CORE-C-13>>: A removal that fails half way can leave a tree that cannot be removed
+|low |resource |reproduced
+
+|<<CORE-C-14,CORE-C-14>>: A failed write of the index is ignored when linked roots are unstaged
+|low |fail-closed |by trace
+
+|<<CORE-C-15,CORE-C-15>>: A refused addition leaves the parent directories it created
+|low |resource |reproduced
+
+|<<CORE-C-16,CORE-C-16>>: The rollback of an addition deletes files of other programs
+|low |correctness |reproduced
+
+|<<CORE-C-17,CORE-C-17>>: The deletion of a submodule is reported and never committed
+|low |correctness |reproduced
+
+|<<CORE-C-19,CORE-C-19>>: `Worktree.head` differs between `worktreeAdd` and `worktreeList`
+|low |consistency |reproduced
+
+|<<CORE-C-22,CORE-C-22>>: Small corrections in the documents of `worktrees`
+|low |adoc |by reading
+
+|<<CORE-C-24,CORE-C-24>>: The empty JGit configuration of the isolation throws when JGit saves it
+|low |resource |reproduced
+
+|<<CORE-C-25,CORE-C-25>>: The list of isolated test classes is out of date, and one class is not isolated
+|low |consistency |by reading
+
+|<<CORE-C-26,CORE-C-26>>: Five modules do not follow the isolation rule, without a reason
+|low |consistency |by reading
+
+|<<CORE-C-27,CORE-C-27>>: `git-store` keeps its own copies of malformed objects
+|low |duplication |by reading
+
+|<<CORE-C-28,CORE-C-28>>: Generated user names cannot be asserted absent, and two tests hide it
+|low |test |by reading
+
+|<<CORE-C-29,CORE-C-29>>: The isolation of the system configuration has no real test
+|low |test |by reading
+
+|<<CORE-C-30,CORE-C-30>>: Small corrections in the documents of `git-testing`
+|low |adoc |by reading
+
+|<<NEW-CORE-C-1,NEW-CORE-C-1>>: No test deletes a tree that holds a symbolic link
+|low |test |by reading
+
+|<<CORE-C-20,CORE-C-20>>: Hooks JGit does not know are skipped silently
+|info |consistency |reproduced
+
+|<<CORE-C-21,CORE-C-21>>: Ignored files of a clean tree are deleted, which no document says
+|info |javadoc |by reading
+
+|<<CORE-C-31,CORE-C-31>>: Three small promises of `git-testing` hold only nearly
+|info |javadoc |reproduced in part
+|===
+
+== Findings
+
+[#CORE-C-1]
+=== CORE-C-1: In a sparse checkout `commit` deletes every file outside the cone
+
+*Severity:* high. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `JGitWorktreeOperations.java:924-927`; for the status `:1108`.
+
+*Claimed:* "The library must stage every change of a working tree (changed, untracked, deleted)" (`doc/requirements/git-core.adoc:140`).
+
+*What happens:* In a sparse checkout the index marks the files outside the cone as deliberately absent.
+JGit's `AddCommand` does not read that mark and drops every entry without a file. The commit then deletes all these files.
+It happens without any edit as well: a clean sparse tree gives a commit instead of `NOTHING_TO_COMMIT`.
+`worktreeStatus` skips the marked entries, so it calls the tree clean and gives no warning.
+A listed path outside the cone is committed as a deletion too. A listed path inside the cone leaves the other entries alone.
+The files stay in the history, but the commit removes them for everyone who takes it over.
+
+*Evidence:* `git sparse-checkout set a`, one edit in `a/f`, `commit` without paths, outcome `OK`:
+
+----
+no file left the commit ==> expected: <[a/f, b/f, top]> but was: <[a/f, top]>
+----
+
+On the unchanged sparse tree: `expected: <NOTHING_TO_COMMIT> but was: <OK>`. The cause is in JGit's `api/AddCommand.java:259-266`. `git add -A` keeps the entries.
+With `--sparse-index` JGit cannot read the index; status and commit are `FAILED`, and nothing is written.
+
+*Recommendation:* Put back every marked entry whose file is absent after the staging, as `ListedPaths.stage` does for unlisted entries. Otherwise refuse a sparse checkout. Name both sparse forms in the limits of `git-core/doc/usage.adoc`.
+
+[#CORE-C-2]
+=== CORE-C-2: In a `reftable` repository a commit in a linked tree moves the branch of the main tree
+
+*Severity:* high. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `LinkedWorktrees.java:86-103` (writing), `:142-149` (reading); `JGitWorktreeOperations.java:371-427`, `:898-956`.
+
+*Claimed:* "Their administration files must follow Git's layout, so `git worktree list` lists them" (`doc/requirements/git-core.adoc:133`). "An existing repository of either format is opened as it is" (`git-core/doc/design.adoc:97`).
+
+*What happens:* In the `reftable` format git keeps the `HEAD` of a linked tree in a table below `worktrees/<id>/reftable/`.
+The library writes the plain file `HEAD` of the `files` format, so git reads the new tree as detached and without a commit.
+JGit opens the table of the common directory only. In a linked tree it therefore reads the `HEAD` of the main tree.
+A commit there takes the content of the linked tree and moves the branch of the main tree, outcome `OK`.
+Linked trees made by git are affected in the same way, and their branch is not recognised as checked out.
+The format is chosen per repository, for example through `init.defaultRefFormat`.
+
+*Evidence:* New branch `topic` in a linked tree, one edit, `commit` with the linked root:
+
+----
+the branch of the main tree did not move ==> expected: <40197586…> but was: <05d0a463…>
+the branch of the linked tree moved ==> expected: not equal but was: <40197586…>
+----
+
+`git worktree list --porcelain` shows the added tree with `HEAD 0000…` and `detached`. For a tree of git `worktreeList` names the branch `.invalid`, and a second tree on the same branch is `OK`.
+A commit in the main tree is right. JGit opens the one table in `internal/storage/file/FileReftableDatabase.java:82-83`.
+
+*Recommendation:* Refuse every operation on a linked tree of a `reftable` repository, `worktreeAdd` included, with its own detail. State it in the limits of `git-core/doc/usage.adoc`.
+
+[#CORE-C-3]
+=== CORE-C-3: An operation on a removed working tree runs on the main one and answers `OK`
+
+*Severity:* high. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `JGitWorktreeOperations.java:1191-1202`, used by `commit`, `worktreeStatus`, `worktreeList` and `releaseBranchReservation`.
+
+*Claimed:* "``NOT_A_REPOSITORY``: The path holds no repository" (`git-core/doc/usage.adoc:461`). "@param root the working-tree root" (`WorktreeOperations.java:393`).
+
+*What happens:* When `root/.git` does not exist, the library lets JGit search the parent directories, also when `root` itself does not exist.
+A linked tree always lies inside the main one, so the search always ends at the main repository.
+One client removes a linked tree while another still commits with its root. That commit takes every uncommitted change of the main tree and moves the main branch.
+It carries the author and the message of the second client. The status of the removed root is the status of the main tree.
+Only a private Javadoc comment mentions the search.
+
+*Evidence:* `worktreeRemove`, then `commit` with the removed root, while the main tree holds a new file `unfinished`:
+
+----
+the path holds no repository ==> expected: <NOT_A_REPOSITORY> but was: <OK>
+the main branch did not move ==> expected: <02c52e79…> but was: <abc7cccf…>
+----
+
+The commit contains `unfinished`. The existing tests use a directory outside every repository, where the search finds nothing.
+
+*Recommendation:* Require `root/.git` for every operation of this package and do not search the parents. Read it with `Files.readAttributes`, so that a denied access is `FAILED` and not absence.
+
+[#CORE-C-4]
+=== CORE-C-4: A directory with an unusable `.git` is committed as a submodule with the null id, its files are left out
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `JGitWorktreeOperations.java:925-927`, `:1002-1027`.
+
+*Claimed:* "Without a listed path it must carry every change of the working tree" (`doc/requirements/git-core.adoc:169-170`).
+
+*What happens:* JGit reports a directory with a `.git` entry as a submodule. When no commit can be read there, it stores the null id.
+The library unstages the roots of registered linked trees only. Three states reach the commit, each with outcome `OK`:
+
+* an empty `.git` file, as an interrupted `worktreeAdd` leaves it;
+* a linked tree whose administration was pruned while it was moved away;
+* a nested repository without a commit, for example after `git init` in a subdirectory.
+
+*Evidence:* The tree of the commit holds `160000 commit 0000000000000000000000000000000000000000 wt`; `git fsck` warns `nullSha1`. The assertion: `no entry names the null id ==> expected: <false> but was: <true>`.
+git adds the files of the first two directories. It refuses the third: `does not have a commit checked out`.
+
+*Recommendation:* Refuse the commit when the staged index holds a submodule entry with the null id, and write the index back.
+
+[#CORE-C-5]
+=== CORE-C-5: The documented way out of a crashed addition does not lead out
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `JGitWorktreeOperations.java:371-416`; `LinkedWorktrees.java:86-93`; `WorktreeOperations.java:68-72`; `git-core/doc/design.adoc:1538-1544`.
+
+*Claimed:* "``releaseBranchReservation`` deletes a branch reservation a crashed process or a failed release left behind, so the branch can be added again" (`git-core/doc/design.adoc:1538-1539`).
+
+*What happens:* An addition claims its target directory before it reserves the branch. So a crash that leaves a reservation always leaves the directory with an empty `.git` as well.
+After the release the same addition ends `ALREADY_EXISTS`.
+A crash during the checkout also leaves a registered tree with the lock `initializing`. The branch then stays `BRANCH_CHECKED_OUT`, and `worktreeRemove` answers `WORKTREE_LOCKED`.
+The interface has no operation that lifts the lock or removes the rest.
+
+*Evidence:* An addition ended without its rollback, then the release, which is `OK`:
+
+----
+the branch can be added again ==> expected: <OK> but was: <BRANCH_CHECKED_OUT>
+the tree left behind can be removed ==> expected: <OK> but was: <WORKTREE_LOCKED>
+----
+
+The test `crashedProcessRecovered` creates a reservation alone. No crash of an addition leaves that state.
+
+*Recommendation:* Let the release also remove a tree with the library's own lock text. Its caller already guarantees that no addition of that branch runs. Document what a crash before the checkout leaves.
+
+[#CORE-C-6]
+=== CORE-C-6: A linked tree that cannot be read counts as gone, and its administration is deleted
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `LinkedWorktrees.java:158`; `JGitWorktreeOperations.java:866-867`.
+
+*Claimed:* "a segment that cannot be resolved for another reason, a directory without access or a symbolic-link loop, ends the removal `FAILED` with the exception class, nothing removed" (`WorktreeOperations.java:111-113`).
+
+*What happens:* `prunable` is `!Files.exists(gitFile)`, and `Files.exists` is also false when the access is denied.
+A tree the process may not enter is thus listed as prunable. `worktreeRemove` skips the check for changes and deletes the administration directory, outcome `OK`.
+The staged changes, the reflog and the `HEAD` of a detached tree are lost. The files of the tree stay.
+
+*Evidence:* A linked tree with a staged change and no permissions:
+
+----
+the tree cannot be inspected ==> expected: <FAILED> but was: <OK>
+the administration directory is kept ==> expected: <true> but was: <false>
+----
+
+git refuses the same removal with rc 128. The existing test `inaccessibleDirectoryFails` closes another directory, not the tree itself.
+
+*Recommendation:* Decide `prunable` with `Files.readAttributes`. Only a missing file, or a parent that is a file, means gone; every other `IOException` ends the call as `FAILED`.
+
+[#CORE-C-7]
+=== CORE-C-7: A merge resolved to our side can never be concluded
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `JGitWorktreeOperations.java:920`, `:939-943`, `:973-977`.
+
+*Claimed:* "Without listed paths `commit` concludes a merge" (`git-core/doc/design.adoc:1672`).
+
+*What happens:* A merge conflicts, and the user keeps the content of `HEAD`. The staged tree then equals `HEAD`.
+JGit reports an empty commit without looking at the merge heads (`api/CommitCommand.java:309-316`).
+The library answers `NOTHING_TO_COMMIT` and writes the conflict entries back into the index. Every retry ends the same way.
+
+*Evidence:*
+
+----
+the merge is concluded ==> expected: <OK> but was: <NOTHING_TO_COMMIT>
+nothing is left in conflict ==> expected: <> but was: <UU f>
+----
+
+git concludes the same merge with two parents.
+
+*Recommendation:* Allow an unchanged tree when the repository holds merge heads.
+
+[#CORE-C-9]
+=== CORE-C-9: `worktreeRemove` deletes the repository of a submodule with its commits
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `JGitWorktreeOperations.java:877-881`.
+
+*Claimed:* "Removes a clean, unlocked linked working tree" (`WorktreeOperations.java:102`). No document names a limit for submodules.
+
+*What happens:* git keeps the repository of a submodule of a linked tree in the administration directory of that tree.
+A submodule at its recorded commit is clean, whatever its other branches hold. The removal deletes the administration directory and with it every commit that exists only there.
+
+*Evidence:* An initialised submodule with a commit on a local branch, switched back to the recorded commit:
+
+----
+a tree with a submodule is not removed ==> expected: not equal but was: <OK>
+the repository of the submodule is kept ==> expected: <true> but was: <false>
+----
+
+git refuses: `working trees containing submodules cannot be moved or removed`.
+
+*Recommendation:* Refuse the removal while the administration directory holds `modules`, with its own detail, and name submodules in the limits.
+
+[#CORE-C-12]
+=== CORE-C-12: A branch that is being rebased can be checked out a second time
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced for a rebase, by reading for a bisect.
+
+*Where:* `JGitWorktreeOperations.java:796-801`.
+
+*Claimed:* "``BRANCH_CHECKED_OUT`` for a branch checked out in the main or another linked" working tree (`git-core/doc/design.adoc:1371`).
+
+*What happens:* During a rebase `HEAD` is detached, and git records the branch in `rebase-merge/head-name`. The library compares the current `HEAD` of each tree only.
+So `worktreeAdd` puts the branch into a second tree. When the rebase ends, it moves the branch under that tree, whose files are the old ones.
+The next commit of every change there undoes the rebased content.
+
+*Evidence:* A stopped rebase of `topic`, then `worktreeAdd` for `topic`: `the branch is being rebased ==> expected: <BRANCH_CHECKED_OUT> but was: <OK>`. git: `'topic' is already used by worktree`.
+
+*Recommendation:* Read `rebase-merge/head-name`, `rebase-apply/head-name` and `BISECT_START` of every working tree in `checkedOut`.
+
+[#CORE-C-18]
+=== CORE-C-18: A listed file of another working tree is left out of the commit silently
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `ListedPaths.java:169-233`, `:337-358`.
+
+*Claimed:* "A listed path that names nothing, in the working tree, the index and `HEAD`, adds no change" (`WorktreeOperations.java:161-162`).
+
+*What happens:* JGit does not descend into a directory with a `.git` entry. A listed file below it is neither staged nor refused.
+Every linked tree lies inside the main one, so a client easily names such a file relative to the main root.
+The call answers `OK` with the other listed paths, and the caller believes the file is committed.
+PLAN-31 covers the similar case of an ignored listed path. This file is not ignored.
+
+*Evidence:* `commit(main, paths = [f, wt/f])` with changes in both files: `the file exists and is not committed ==> expected: <PATH_REFUSED> but was: <OK>`.
+
+*Recommendation:* Refuse a listed path with a parent directory that holds a `.git` entry as `PATH_REFUSED`.
+
+[#CORE-C-23]
+=== CORE-C-23: The test isolation lets the host's global ignore file through
+
+*Severity:* medium. *Category:* security claim (isolation of the tests). *Verified:* reproduced.
+
+*Where:* `HermeticGitConfigurationExtension.java:161-211`.
+
+*Claimed:* "The module must provide a fixture that isolates a test from the Git configuration of the host" (`doc/requirements/git-testing.adoc:40`). A setting of the machine "cannot change what the test observes" (`HermeticGitConfiguration.java:27-28`).
+
+*What happens:* The isolation replaces the three configuration files, but not the directory JGit reads the global ignore file from.
+JGit reads `~/.config/git/ignore` exactly when `core.excludesFile` is unset, which the empty configuration guarantees.
+A test then misses a file the host ignores, or passes although the code left such a file behind.
+No test of the repository is known to fail from it today, because generated names rarely match an ignore rule.
+
+*Evidence:* A host with an ignore file for `*.host`, inside the isolation: `the ignore file of the host does not count ==> expected: <[a.host]> but was: <[]>`. The code is in JGit's `treewalk/WorkingTreeIterator.java:1352-1363`.
+
+*Recommendation:* Override `getXdgConfigDirectory` in the isolating reader to return `null`, which JGit handles, and name the ignore file in the Javadoc and the design.
+
+[#CORE-C-8]
+=== CORE-C-8: The unborn branch of the main tree can be created and checked out again
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `JGitWorktreeOperations.java:663-679`.
+
+*What happens:* For a new branch the library checks only that no reference exists. A branch without a commit has none.
+With the main tree on the orphan branch `fresh`, `worktreeAdd` creates `fresh` and checks it out a second time.
+The main tree moves to the start commit of the addition. No content is lost, and the case needs an orphan branch and the same name.
+
+*Evidence:* `the main working tree is on the branch ==> expected: <BRANCH_CHECKED_OUT> but was: <OK>`. Afterwards `git worktree list` shows both trees on `[fresh]`. git refuses.
+
+*Recommendation:* Call `checkedOut` for a new branch as well.
+
+[#CORE-C-10]
+=== CORE-C-10: No document says that a commit of every change takes conflict markers along
+
+*Severity:* low. *Category:* javadoc. *Verified:* reproduced.
+
+*Where:* `WorktreeOperations.java:128-131`; `git-core/doc/usage.adoc:415-446`.
+
+*What happens:* A file in conflict is refused as `CONFLICT` when it is listed. The call without paths stages it as it is and concludes the merge, markers included.
+That is what the requirement asks for and what `git add -A && git commit` does. The interface does not say it, and the refusal of the listed path suggests the opposite.
+
+*Evidence:* `no conflict marker is committed ==> expected: <false> but was: <true>`, with a merge commit of two parents.
+
+*Recommendation:* Add one sentence to the interface and to the usage document: check `worktreeStatus(root)` for conflicting paths first.
+
+[#CORE-C-11]
+=== CORE-C-11: A space in the directory name of a linked tree makes `git fsck` fail
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `LinkedWorktrees.java:87`.
+
+*Claimed:* "Their administration files must follow Git's layout" (`doc/requirements/git-core.adoc:133`).
+
+*What happens:* The administration directory takes the name of the target directory unchanged. git turns it into a valid part of a reference name first, because `worktrees/<id>/HEAD` is a reference.
+
+*Evidence:* Target `my tree`: `git fsck` ends with rc 8 and `error: worktrees/my tree/HEAD: badRefName: invalid refname format`. `git status` works in the tree.
+
+*Recommendation:* Replace what a reference name may not hold, as git does.
+
+[#CORE-C-13]
+=== CORE-C-13: A removal that fails half way can leave a tree that cannot be removed
+
+*Severity:* low. *Category:* resource. *Verified:* reproduced.
+
+*Where:* `JGitWorktreeOperations.java:881`; `LinkedWorktrees.java:163-166`, `:229-249`.
+
+*What happens:* The deletion stops at the first file it cannot delete, such as one in a read-only build directory. The files visited before are gone.
+When the `.git` file is among the remaining ones, the next call finds tracked files missing and answers `WORKTREE_DIRTY`, now and later.
+When the `.git` file went first, the next call is `OK` and leaves the rest of the directory on disk. The order is that of the file system.
+
+*Evidence:* First call `FAILED` with `AccessDeniedException` and 4 tracked files gone. With the access restored: `the removal can be finished ==> expected: <OK> but was: <WORKTREE_DIRTY>`.
+
+*Recommendation:* Delete the administration directory also when the tree could be deleted only in part, as git does. State it in the interface.
+
+[#CORE-C-14]
+=== CORE-C-14: A failed write of the index is ignored when linked roots are unstaged
+
+*Severity:* low. *Category:* fail-closed. *Verified:* by trace.
+
+*Where:* `JGitWorktreeOperations.java:1023`, against `ListedPaths.java:323-327`.
+
+*Claimed:* "The root of a registered linked working tree inside it is not staged" (`WorktreeOperations.java:130`).
+
+*What happens:* JGit answers `false` when it cannot put the new index in place (`internal/storage/file/LockFile.java:489-508`). `unstageLinkedRoots` drops that answer, so the commit would hold the linked trees as submodules.
+`ListedPaths` throws an `IOException` for the same answer. The trigger is rare, such as a file held open on Windows.
+
+*Recommendation:* Use one helper for both places that throws on `false`.
+
+[#CORE-C-15]
+=== CORE-C-15: A refused addition leaves the parent directories it created
+
+*Severity:* low. *Category:* resource. *Verified:* reproduced for the parents, by trace for the claim.
+
+*Where:* `JGitWorktreeOperations.java:436-453`, `:512-515`.
+
+*Claimed:* "A refused or failed addition removes what it created and nothing else" (`git-core/doc/design.adoc:1318`).
+
+*What happens:* `claimTarget` creates missing parent directories and records none of them. The rollback removes the target only.
+The mark `claimed` is set after the `.git` file was created. When that creation fails for lack of space, the new target directory stays as well.
+
+*Evidence:* An addition at `x/y/wt` for a branch that is checked out: `the created parents are gone ==> expected: <false> but was: <true>`.
+
+*Recommendation:* Say that created parents stay, and set the mark before the `.git` file is created.
+
+[#CORE-C-16]
+=== CORE-C-16: The rollback of an addition deletes files of other programs
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `JGitWorktreeOperations.java:511-526`.
+
+*Claimed:* "removes only what it created itself: the target directory or its contents" (`WorktreeOperations.java:66-67`).
+
+*What happens:* The caller may supply an empty directory as target. The rollback lists it again and deletes every entry it finds, also one another program wrote during the checkout.
+
+*Evidence:* A file `notes.txt` written before the rollback: `only what the addition wrote is removed ==> expected: <true> but was: <false>`.
+
+*Recommendation:* Demand exclusive use of the target in the interface, as `worktreeRemove` does for its tree.
+
+[#CORE-C-17]
+=== CORE-C-17: The deletion of a submodule is reported and never committed
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `JGitWorktreeOperations.java:925-926`.
+
+*Claimed:* "The library must stage every change of a working tree (changed, untracked, deleted)" (`doc/requirements/git-core.adoc:140`).
+
+*What happens:* JGit keeps a submodule entry without a directory in the index (`api/AddCommand.java:259-266`). The status lists the submodule as deleted, and the commit never takes it. `git add -A` stages the deletion.
+
+*Evidence:* Status `deleted=[sub]`, then `the reported change is committed ==> expected: <OK> but was: <NOTHING_TO_COMMIT>`.
+
+*Recommendation:* Name submodules as a limit in `git-core/doc/usage.adoc`, together with <<CORE-C-9,CORE-C-9>>.
+
+[#CORE-C-19]
+=== CORE-C-19: `Worktree.head` differs between `worktreeAdd` and `worktreeList`
+
+*Severity:* low. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `JGitWorktreeOperations.java:422`, `:819`; `LinkedWorktrees.java:150-155`.
+
+*Claimed:* "``head`` the `HEAD` commit id; `null` when unborn or not recorded as an id" (`WorktreeOperations.java:329`).
+
+*What happens:* `worktreeAdd` returns the commit id for a tree on a branch, and `worktreeList` returns it for the main tree. For a linked tree on a branch the list returns `null`. A client that prints the list shows it like an unborn tree.
+
+*Evidence:* The added and the listed value of the same tree are not equal: `head=d54aadab…` against `head=null`.
+
+*Recommendation:* Resolve the branch of a linked tree in `worktreeList`; the repository is open there.
+
+[#CORE-C-22]
+=== CORE-C-22: Small corrections in the documents of `worktrees`
+
+*Severity:* low. *Category:* adoc. *Verified:* by reading; the row on conflicting paths is reproduced.
+
+[cols="3,4,4"]
+|===
+|Place |What is wrong |What it should say
+
+|`git-core/doc/design.adoc:1195`
+|It names `GDR-CORE-12` to `GDR-CORE-15` as implemented and omits `GDR-CORE-20`.
+|Name `GDR-CORE-20` too.
+
+|`git-core/doc/design.adoc:1205-1215`
+|The table of types has no row for `ListedPaths`.
+|Add the row: the rules of the listed paths (package-private).
+
+|`LinkedWorktrees.java:50`; `git-core/doc/design.adoc:1199-1202`, `:1562`
+|"taken from … and changed in five points", "an earlier version": history, which the project's documents do not keep.
+|State the current behaviour. The origin is told in `doc/clients/pm-mcp-core.adoc`.
+
+|`JGitWorktreeOperations.java:1088-1091`; `git-core/doc/design.adoc:1494-1496`
+|JGit is said to put a conflicting path into none of its other sets. For a submodule in conflict it also reports `modified`.
+|Give the removal from the other sets as the reason. The result of the library is right.
+
+|`git-core/doc/usage.adoc:424-425`
+|Only a merge in progress is named as the `CONFLICT` of a listed path.
+|Add a cherry-pick and a revert in progress.
+
+|`JGitWorktreeOperations.java` (class Javadoc), `WorktreeOperations.java:60-90`, `git-core/doc/design.adoc:1296-1345`
+|The rules of the start point and the rollback are told three times in full.
+|Keep them in the design and link to it.
+|===
+
+[#CORE-C-24]
+=== CORE-C-24: The empty JGit configuration of the isolation throws when JGit saves it
+
+*Severity:* low. *Category:* resource. *Verified:* reproduced.
+
+*Where:* `HermeticGitConfigurationExtension.java:193-210`.
+
+*What happens:* The isolation answers with a configuration that has no file. JGit stores the measured properties of the file system in its own configuration, on a thread of its own.
+The save dereferences the missing file. The first isolated test of a JVM prints an uncaught `NullPointerException`, also in the builds of consumers.
+The tests stay green, and the measurement is repeated in every JVM.
+
+*Evidence:* `Cannot invoke "java.io.File.getParentFile()" because "file" is null`. The same trace is in the test output of `GitWorktreeListCompatibilityTest` and `LocalRepositoryExtensionTest`.
+
+*Recommendation:* Override `save()` of the empty configuration to do nothing.
+
+[#CORE-C-25]
+=== CORE-C-25: The list of isolated test classes is out of date, and one class is not isolated
+
+*Severity:* low. *Category:* consistency. *Verified:* by reading.
+
+*Where:* `git-testing/doc/design.adoc:192-220`; `git-core/src/test/java/de/cuioss/git/document/core/RepositoryReaderTest.java:740`, `:770`.
+
+*Claimed:* "Every test class of `git-core` and `git-testing` that opens a repository on disk carries ``@HermeticGitConfiguration``" (`git-testing/doc/design.adoc:192`).
+
+*What happens:* `RepositoryReaderTest` opens repositories on disk in two tests and has no annotation.
+`CredentialEndToEndTest`, `CommitListedPathsTest` and `CommitListedPathsRefusalTest` carry it and are missing in the list.
+`ReferenceFormatFixtureTest` rightly carries none, but is not among the special cases.
+
+*Recommendation:* Annotate `RepositoryReaderTest`. Replace the list by the rule and the special cases; a search for the annotation gives the list.
+
+[#CORE-C-26]
+=== CORE-C-26: Five modules do not follow the isolation rule, without a reason
+
+*Severity:* low. *Category:* consistency. *Verified:* by reading.
+
+*Where:* `git-testing/doc/usage.adoc:46-47`; `git-testing/doc/extending.adoc:71-73`; `git-testing/doc/design.adoc:205-208`.
+
+*Claimed:* "Annotate the test class with `@HermeticGitConfiguration` when any of its tests opens a repository on disk" (`git-testing/doc/usage.adoc:46`).
+
+*What happens:* 102 test classes of `git-store`, `git-forms`, `git-timestamp`, `git-directory` and `git-messaging-inbox` open repositories on disk. None carries the annotation.
+The design states this as a fact and gives no reason. So these tests read the configuration of the developer's machine.
+No setting was found that turns one red, apart from a file JGit cannot parse. Four classes of `git-store` with 182 tests stay green with `transfer.fsckObjects = true`.
+
+*Recommendation:* Register the extension for these modules, or state the reason beside the rule.
+
+[#CORE-C-27]
+=== CORE-C-27: `git-store` keeps its own copies of malformed objects
+
+*Severity:* low. *Category:* duplication. *Verified:* by reading.
+
+*Where:* `SignatureVerificationTest.java:375-386`, `:423-430`; `AnchorVerificationTest.java:932-964`; `BranchHoldTest.java:358-366`, all in the tests of `git-store`.
+
+*Claimed:* "``MalformedObjects`` is the one set of them: the modules keep no copies of their own" (`git-testing/doc/design.adoc:226-227`).
+
+*What happens:* The three classes write four shapes the shared set already has. These are a tree line without an object id, a commit that ends after its tree line, a parent line that names a tree, and a truncated tree.
+When a later JGit reads one of them without a failure, `MalformedObjectsTest` turns red and the copies do not.
+
+*Recommendation:* Use the factories. Keep raw text only where a shape needs more.
+
+[#CORE-C-28]
+=== CORE-C-28: Generated user names cannot be asserted absent, and two tests hide it
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Where:* `GitCredentialGenerator.java:45-49`; `JGitRepositoryOperationsTest.java:1458-1491` of `git-core`.
+
+*Claimed:* "A test that asserts a generated value absent from output … must not use a letters-only generator" (`git-testing/doc/design.adoc:87-88`).
+
+*What happens:* The credential generator draws user names of 1 to 20 letters. A name of one letter occurs in every text, so an assertion of its absence fails by chance.
+The tests for a refused fetch, push and clone are named "neither the token nor the user". They check the token and `@` in the detail, and only the token in the log.
+A log record that names the user turns no test red.
+
+*Recommendation:* Build the credential from distinct texts with one character a URL has to encode, and assert both values absent.
+
+[#CORE-C-29]
+=== CORE-C-29: The isolation of the system configuration has no real test
+
+*Severity:* low. *Category:* test. *Verified:* by reading, and by reading out the host's configurations.
+
+*Where:* `HermeticGitConfigurationTest.java:93-96`, `:251-254`, `:292-305`.
+
+*What happens:* The stand-in host of the test replaces the user configuration only. The system and the JGit configuration are those of the real machine.
+Without a system configuration file the assertion "is empty" holds without the isolation.
+The assertion on the JGit configuration is real only on a machine where JGit already stored its measurements.
+
+*Recommendation:* Let the stand-in host answer all three configurations with a marker. Assert the marker outside and its absence inside. `ReferenceFormatFixtureTest` shows the shape.
+
+[#CORE-C-30]
+=== CORE-C-30: Small corrections in the documents of `git-testing`
+
+*Severity:* low. *Category:* adoc. *Verified:* by reading.
+
+[cols="3,4,4"]
+|===
+|Place |What is wrong |What it should say
+
+|`git-testing/doc/design.adoc:50-51`
+|A later `RuntimeException` of the cleanup is said to be suppressed. An unchecked exception of the deletion propagates in place of the first failure, as lines 362-364 say.
+|Limit the sentence to the closing of the repository and to an `IOException` of the deletion.
+
+|`git-testing/doc/design.adoc:416`
+|"The five other modules"
+|Seven other modules exist.
+
+|`git-testing/doc/design.adoc:231-277`
+|The table of the factories has no row for `rawModeTree`. The same table is in the Javadoc and in the usage document.
+|Keep one table and link to it.
+
+|`git-testing/README.adoc:38`, `AGENTS.md:86`, `MalformedObjects.java:41`
+|Each shape is said to be named with the exception it raises. `withoutAuthorCommit`, `withoutCommitterCommit`, `malformedCommitterCommit` and `rawModeTree` raise none when they are parsed.
+|"named with the exception it raises, if any"
+
+|`doc/requirements/git-testing.adoc`
+|`MalformedObjects`, `CommitGraphs` and the fixed `files` format have a design section and no requirement.
+|Add the requirements.
+
+|`git-testing/doc/usage.adoc:107-119`
+|One source is given for two excerpts. The first is from `JGitRepositoryOperationsTest`.
+|Name both sources.
+
+|`git-testing/doc/design.adoc:89`
+|"Three plans met such a flake" is history.
+|Leave the sentence out.
+|===
+
+[#NEW-CORE-C-1]
+=== NEW-CORE-C-1: No test deletes a tree that holds a symbolic link
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Where:* `LinkedWorktrees.java:229-249`; `LinkedWorktreesTest.java:281-328`.
+
+*Claimed:* "Deletes a worktree directory (never following symbolic links)" (`LinkedWorktrees.java:162`).
+
+*What happens:* The statement is true: `Files.walkFileTree` does not follow links unless it is told to. No test holds a link inside a tree that is removed or rolled back.
+With `FOLLOW_LINKS` added, a removal would delete files outside the working tree, and every test would stay green.
+
+*Recommendation:* Put a link to a directory outside the tree into the tree of `deleteTree` and assert that its content survives.
+
+[#CORE-C-20]
+=== CORE-C-20: Hooks JGit does not know are skipped silently
+
+*Severity:* info. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `JGitWorktreeOperations.java:172-174`, `:906-910`; `WorktreeOperations.java:187`.
+
+*What happens:* The commit refuses `pre-commit`, `commit-msg` and `post-commit`. git also runs `prepare-commit-msg` and `reference-transaction`, and `post-checkout` for a new working tree.
+A rule enforced by one of these is passed over without a log record. `WorktreeOperations.java:187` promises the refusal for "a present hook".
+
+*Evidence:* With a hook that refuses, git ends the commit; the library answers `OK` for both names. `commit-msg` is refused as documented.
+
+*Recommendation:* Name the hooks that are not looked for, or add them to the list.
+
+[#CORE-C-21]
+=== CORE-C-21: Ignored files of a clean tree are deleted, which no document says
+
+*Severity:* info. *Category:* javadoc. *Verified:* by reading.
+
+*Where:* `JGitWorktreeOperations.java:877-881`; `WorktreeOperations.java:102`.
+
+*What happens:* A tree with ignored files only is clean, and the removal deletes them, for example a local `.env`. git does the same.
+
+*Recommendation:* One sentence in the interface: ignored files are no change and are deleted.
+
+[#CORE-C-31]
+=== CORE-C-31: Three small promises of `git-testing` hold only nearly
+
+*Severity:* info. *Category:* javadoc. *Verified:* the first row is reproduced, the others by reading.
+
+[cols="3,5,3"]
+|===
+|Place |What holds only nearly |Correction
+
+|`DistinctTextGenerator.java:31`; `git-testing/doc/design.adoc:105-106`
+|A distinct text "never reads as a commit id". A value such as `gdrdistinct7-ge110` has the form of `git describe`, and JGit resolves it when an object starts with `e110`.
+|Leave `g` out of the letters.
+
+|`MalformedObjects.java:411-413`
+|A truncated tree writes its entry name as US-ASCII; another character becomes `?`.
+|Write UTF-8, as `rawModeTree` does.
+
+|`InMemoryRepositoryExtension.java:108`
+|"A repository that cannot be initialised is closed again" holds for an `IOException` only.
+|Narrow the sentence.
+|===
+
+== Claims that hold
+
+Rows with a limit name the finding. Test names without a class are those of `JGitWorktreeOperationsTest`.
+
+[cols="4,3,4"]
+|===
+|Claim |Realised in |Tested by
+
+|A filter driver of the repository is never run: the addition, the removal or the status ends `REFUSED_BY_POLICY`. The one process left is JGit's own `git` call per JVM, a stated limit (`git-core/doc/usage.adoc`, _Limits_)
+|`RefusingFS`, set on every repository the class opens (`JGitWorktreeOperations.java:1192`, `:1205`)
+|`filterDriverRefused` (addition, removal), `WorktreeStatusTest#cleanFilterRefused`; a commit has no such test
+
+|A present `pre-commit`, `commit-msg` or `post-commit` hook refuses the commit before anything is staged. Other hooks: <<CORE-C-20,CORE-C-20>>
+|`JGitWorktreeOperations.java:906-910`
+|`hookRefused`, `postCommitHookRefused`; `commit-msg` only by the reproduction of this review
+
+|A commit is never signed, also when the repository sets `commit.gpgSign`
+|`JGitWorktreeOperations.java:919`
+|`commitsEveryChange` sets the option and asserts that the commit has no signature
+
+|A branch name git would read as something else is refused before anything is written, and the detail does not repeat it
+|`JGitWorktreeOperations.java:705-731`
+|`invalidBranchNameRefused`, `gitBranchNamesRefused`, `GitWorktreeListCompatibilityTest#branchNameGuardAgreesWithGit`
+
+|Of concurrent additions for one target or one existing branch exactly one succeeds. An unborn branch: <<CORE-C-8,CORE-C-8>>
+|`JGitWorktreeOperations.java:380-385`, `:436-463`, `LinkedWorktrees.java:192-198` (atomic `Files.createFile`)
+|`concurrentAdditions`, `reservedBranchCheckedOut`
+
+|The rollback deletes a created branch only while it is at its start commit
+|`JGitWorktreeOperations.java:536-585`
+|`branchDeletionResultRead`, `heldRefLockReported`
+
+|No step of the rollback is skipped because another one failed
+|`JGitWorktreeOperations.java:588-615`
+|`rollBackRunsEveryStep` and the tests on suppressed failures
+
+|The release of a reservation deletes one file, named by the SHA-1 of the branch, so no text of the caller forms a path
+|`LinkedWorktrees.java:201-222`
+|`onlyNamedReservation`, `noReservation`, the `invalidBranchNameRefused` of the release
+
+|A removal compares real paths and the identity of the administration directory, so another repository at the path is kept
+|`JGitWorktreeOperations.java:858-880`
+|`removeThroughSymlink`, `replacedRepositoryAndReusedPath`, `removalThroughLoopFails`
+
+|A removal does not follow a symbolic link inside the tree
+|`LinkedWorktrees.java:229-249` (`walkFileTree` without `FOLLOW_LINKS`)
+|untested: <<NEW-CORE-C-1,NEW-CORE-C-1>>
+
+|The reflog of a linked tree is written into that tree, sanitised as JGit does; a failure of it does not fail the commit
+|`JGitWorktreeOperations.java:944-945`, `:987-1000`, `:1056-1085`
+|`linkedReflog`, `linkedReflogSanitisedAsJGit`, `reflogFailureKeepsCommit`
+
+|A commit of listed paths carries these paths and nothing else; other staged entries stay staged
+|`ListedPaths.java:272-289`, `JGitWorktreeOperations.java:929-938`
+|`CommitListedPathsTest#carriesTheListedPathOnly`, `#stagedByAnotherProcessIsNotCarried`, `#stagingKeepsUnlistedEntries`
+
+|A listed path outside the tree, through a link or in conflict is refused before anything is staged; the detail names its place only
+|`ListedPaths.java:140-233`
+|the 19 test methods of `CommitListedPathsRefusalTest`, which compare the whole detail and the index
+
+|A call that finds nothing to commit restores the index. For a merge this is the wrong end: <<CORE-C-7,CORE-C-7>>
+|`JGitWorktreeOperations.java:973-977`, `ListedPaths.java:366-377`
+|`CommitListedPathsTest#nothingToCommitRestoresTheIndex`, `#nothingToCommitRestoresTheWholeIndex`
+
+|The five sets of a status; conflicting and ignored paths are in no other set. Sparse entries: <<CORE-C-1,CORE-C-1>>
+|`JGitWorktreeOperations.java:1105-1147`
+|`WorktreeStatusTest#mapsEachCategory`, `#disjointSets`, `#unionEqualsJGitUnion`
+
+|No log record or detail carries a name, an e-mail address or a commit message; no INFO record carries a path
+|the records and details of `JGitWorktreeOperations` and `ListedPaths`; a failure gives its class only
+|`Secrets#noPersonalDataInLogsOrDetails` with distinct texts
+
+|The fixtures create repositories in the `files` format whatever the host sets
+|`LocalRepositoryExtension.java:158-159`
+|`ReferenceFormatFixtureTest`, which first shows that the host setting takes effect
+
+|The temporary directories of the fixtures are owner-only on POSIX and deleted after every test
+|`TemporaryDirectories.java:56-75`, `:96-123`
+|`TemporaryDirectoriesTest`, `LocalRepositoryExtensionTest`
+
+|`GitCredential.toString()` masks the token
+|`GitCredential.java`
+|`GitCredentialTest#shouldRenderUsernameAndMaskToken`
+
+|A test is isolated from the host's user, system and JGit configuration. The ignore file is not: <<CORE-C-23,CORE-C-23>>
+|`HermeticGitConfigurationExtension.java:161-211`
+|`HermeticGitConfigurationTest`; the system configuration only nominally (<<CORE-C-29,CORE-C-29>>)
+
+|Each malformed shape raises the JGit exception its factory names
+|`MalformedObjects.java:118-346`
+|`MalformedObjectsTest`, each shape on a raw JGit read
+|===
+
+== Tests
+
+The tests prove behaviour, not coverage. They compare whole trees, whole indexes and whole details, and they have more negative than positive cases.
+The generators are used as the project asks: unique names from letters outside the hexadecimal digits, and distinct texts for assertions of absence. The credential generator is the exception (<<CORE-C-28,CORE-C-28>>).
+The common weakness is the setup: every repository is a plain, full checkout made by the library or by JGit. No test holds a sparse checkout, a `reftable` repository, a submodule or a missing root.
+
+22 test classes were read, 8 in `worktrees` and 14 in `git-testing`; 13 have no gap worth naming.
+
+[cols="3,2,5"]
+|===
+|Class |Gap |What is missing
+
+|`JGitWorktreeOperationsTest`
+|repository forms
+|sparse checkout (<<CORE-C-1,CORE-C-1>>), `reftable` (<<CORE-C-2,CORE-C-2>>), removed root (<<CORE-C-3,CORE-C-3>>), dangling `.git` (<<CORE-C-4,CORE-C-4>>), unborn branch as target (<<CORE-C-8,CORE-C-8>>), submodule (<<CORE-C-9,CORE-C-9>>)
+
+|`JGitWorktreeOperationsTest#crashedProcessRecovered`
+|unreal state
+|It creates the reservation alone. A crash also leaves the claimed target directory (<<CORE-C-5,CORE-C-5>>).
+
+|`JGitWorktreeOperationsTest#inaccessibleDirectoryFails`
+|wrong directory
+|It closes an unrelated directory, not the working tree to remove (<<CORE-C-6,CORE-C-6>>).
+
+|`JGitWorktreeOperationsTest`, hooks
+|one of three names
+|No test installs a `commit-msg` hook (<<CORE-C-20,CORE-C-20>>). Removing it from the list turns no test red.
+
+|`WorktreeStatusTest`
+|states
+|sparse entries and submodules; `disjointSets` follows mostly from the expected sets of `mapsEachCategory`
+
+|`CommitListedPathsTest`
+|states
+|a merge resolved to the content of `HEAD` (<<CORE-C-7,CORE-C-7>>), a path in a nested repository (<<CORE-C-18,CORE-C-18>>)
+
+|`LinkedWorktreesTest`
+|unreadable file, link
+|a `.git` file that exists and cannot be read (<<CORE-C-6,CORE-C-6>>), a symbolic link inside a deleted tree (<<NEW-CORE-C-1,NEW-CORE-C-1>>)
+
+|`GitWorktreeListCompatibilityTest`
+|names
+|a directory name with a space, checked with `git fsck` (<<CORE-C-11,CORE-C-11>>). The class is skipped without an installed Git and is the only proof of the layout.
+
+|`InMemoryRepositoryExtensionTest`
+|failure
+|the closing after an unchecked failure of the creation (<<CORE-C-31,CORE-C-31>>)
+
+|`HermeticGitConfigurationTest`
+|isolation
+|the ignore file (<<CORE-C-23,CORE-C-23>>), saving the empty configuration (<<CORE-C-24,CORE-C-24>>), the system configuration (<<CORE-C-29,CORE-C-29>>)
+
+|`DistinctTextGeneratorTest`
+|commit ids
+|the form of `git describe`; only full ids are checked (<<CORE-C-31,CORE-C-31>>)
+
+|`GitCredentialGeneratorTest`
+|absence
+|It asserts the absence of a letters-only token, against the rule of the module (<<CORE-C-28,CORE-C-28>>).
+|===

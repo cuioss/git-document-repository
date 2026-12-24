@@ -1,0 +1,576 @@
+= Quality Review: git-forms: Workflow, Transitions and Running Numbers
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers the workflow of `git-forms`: `Workflow`, `DocumentTransitions` with its helpers, stages, running numbers
+and `VerifyFourEyes`, with 30 test classes and the documents. The code is careful: rules are checked on every attempt of a
+save, and races and lost pushes are tested in depth. Two points matter most. A completed finalize can be repeated after a
+later save (<<FORMS-A-9,FORMS-A-9>>), and an entry can be created under a number nobody allocated (<<FORMS-A-1,FORMS-A-1>>).
+
+Reviewed at commit 7169aa74. Method, severities and the other parts: xref:README.adoc[Quality Report].
+
+In the paths below, classes without a path lie in `git-forms/src/main/java/de/cuioss/git/document/forms/`. The documents
+`design.adoc`, `usage.adoc` and `extending.adoc` are those of `git-forms/doc/`.
+
+== Overview
+
+[cols="6,1,2,2", options="header"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<FORMS-A-1,FORMS-A-1>>: A key with a number nobody allocated creates an entry and later blocks the collection
+|high |correctness |reproduced
+|<<FORMS-A-9,FORMS-A-9>>: A completed finalize is performed again after a save in its state, past the four-eyes rule
+|high |correctness |reproduced
+|<<FORMS-A-2,FORMS-A-2>>: `distinct-from` on a transition out of a finalized state does not see the people before the version
+|medium |security-claim |reproduced
+|<<FORMS-A-3,FORMS-A-3>>: A document in a state the workflow no longer declares loses its frozen mark and its right
+|medium |fail-closed |reproduced
+|<<FORMS-A-4,FORMS-A-4>>: `VerifyFourEyes` is silent on a rule declared on a `save`
+|medium |security-claim |reproduced
+|<<FORMS-A-7,FORMS-A-7>>: Without expected blob ids a stale file reverts another writer's change; the design denies it
+|medium |adoc |reproduced
+|<<FORMS-A-8,FORMS-A-8>>: No test covers the refusal of an unusable counter
+|medium |test-gap |by trace
+|<<NEW-forms-a-1,NEW-forms-a-1>>: `complete` and `reopen` drop the caller's edit of the stage's own part and report success
+|medium |correctness |reproduced
+|<<FORMS-A-5,FORMS-A-5>>: A longer `distinct-from` list can exclude fewer people
+|low |adoc |by reading
+|<<FORMS-A-6,FORMS-A-6>>: The identity verification is not bound to the content it approves
+|low |adoc |reproduced
+|<<FORMS-A-10,FORMS-A-10>>: The four-eyes rule separates pseudonyms, while the usage guide speaks of persons
+|low |adoc |by reading
+|<<FORMS-A-11,FORMS-A-11>>: A counter lowered by hand gives a used number to another entry
+|low |consistency |reproduced
+|<<small-corrections,FORMS-A-12, FORMS-A-13>>: Small corrections of Javadoc, usage guide and diagram
+|low |javadoc, adoc |by reading
+|<<FORMS-A-16,FORMS-A-16>>: Small observations
+|info |consistency |by reading
+|===
+
+== Findings
+
+[#FORMS-A-1]
+=== FORMS-A-1: A key with a number nobody allocated creates an entry and later blocks the collection
+
+*Severity:* high. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `TransitionContext.java:190-198, 573-580`; `TransitionStep.java:325-328, 714-719`.
+
+*Claimed:* "An entry of a numbered kind must receive a readable running number (prefix and zero-padded counter) on its first
+save, from the collection branch's counter file changed in the same commit."
+(`doc/requirements/git-forms.adoc:196-198`).
+
+*What happens:* A caller performs `submit` with the key `R-002` in a collection that holds no such entry. The key is no ULID,
+so nothing is allocated. The missing file is read as the initial state, and the entry is saved as `R-002`. The counter is
+not touched. Any other name works too, such as `foo`.
+
+Later the counter reaches the number before it. From then on every new entry of the collection is refused. Only a repair
+of the counter by hand ends this.
+
+The trigger is an application that passes the id of a request on without looking it up. No document asks for that check. The
+design says only that a key with a number "is saved under it and allocates nothing" (`design.adoc:2200`).
+
+*Evidence:*
+[source,java]
+----
+if (numbering == null || !Ulid.isValid(key.id()) || RunningNumbers.isAssigned(kind, key)) {
+    return null;                                          // TransitionContext.java:576
+}
+----
+The reproduction expects a refusal and gets `Performed` for `R-002` and for `foo`. The branch then holds
+`items/R-002/document.yaml` and `items/foo/document.yaml`, and no `.counter`. In a second run the first new entry becomes
+`R-001`. The second and third end with `items/.counter: behind the entries of the collection`.
+
+Three tests create entries this way and so pin it: `DocumentTransitionsTest#numberedWithoutTemplate`,
+`VerifyFourEyesTest#numberedKind` and `ReviewedRevisionTest#numberedBranchMovesWithOtherEntries`.
+
+*Recommendation:* On every attempt, check a key of a numbered kind that is no ULID. Refuse it when neither the tip nor `main`
+holds a file of its directory. Adapt the three tests. Until then, state in `usage.adoc`, _Number entries_, that the caller must
+check that the entry exists.
+
+[#FORMS-A-9]
+=== FORMS-A-9: A completed finalize is performed again after a save in its state, past the four-eyes rule
+
+*Severity:* high. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `TransitionContext.java:337-360, 383-408`; `TransitionRunner.java:489-531`.
+
+*Claimed:* "A disallowed transition must be refused with the outcome transition refused."
+(`doc/requirements/git-forms.adoc:91`). "Every other transition whose `from` is not the current state stays
+`TRANSITION_REFUSED`, and so does a finalize transition whose finalize is complete." (`design.adoc:1315-1316`).
+
+*What happens:* A document is finalized into `approved` by `approve`, with `distinct-from: [submit]`. A save then changes it
+within `approved`: a stage is reopened and completed, or a declared transition stays in that state. Now `approve` is
+performed once more, although its `from` is `review`.
+
+The library takes the finalize for an unfinished one, because no version holds the present tip. It finalizes the new content
+as the next version. The four-eyes rule counts since the last version and finds no `submit`. So the person who submitted can
+make a version of own content that nobody reviewed.
+
+The person still needs the right of `approve` and passes its identity verification. The case needs a workflow that allows a
+save in a finalized state. A frozen state or `reopen-on-save` prevents it; both are off by default. With
+`distinct-from: [editors]` the author of the later save is refused.
+
+*Evidence:*
+[source,java]
+----
+FormsResult<Boolean> finalized = definition.kind().isNumbered()     // TransitionContext.java:353
+        ? latestVersionHolds(key, tip.get())
+        : FormsResult.ok(anyVersionContains(key, tip.get()));
+----
+`enteredThrough` then finds the commit that entered the state, but nobody asks whether a version already holds that commit.
+
+* Workflow with stages: the author's own `approve` before version 1 is `SAME_PERSON`. After another person approved, the
+  author changes a stage and the title and performs `approve`. Expected `TRANSITION_REFUSED`, got `Performed` with version 2.
+  `main` holds `title: Never reviewed`. `possible` listed no transition.
+* `VerifyFourEyes` over that repository ends with exit code 0 and prints nothing.
+* A transition `amend` from `approved` to `approved` has the same effect, also for an entry of a numbered kind.
+
+`DocumentTransitionsFinalizeRetryTest#completeFinalizeIsRefused` repeats the finalize without a save in between. The design
+defines completeness by the present tip (`design.adoc:1280-1281`), which contradicts its own sentence quoted above.
+
+*Recommendation:* Treat a finalize as complete when a version holds the commit that entered the state. A finalize that failed
+stays resumable, since no version holds its entering commit. Correct the definition in the design and add the three cases
+as tests.
+
+[#FORMS-A-2]
+=== FORMS-A-2: `distinct-from` on a transition out of a finalized state does not see the people before the version
+
+*Severity:* medium. *Category:* security-claim. *Verified:* reproduced.
+
+*Where:* `VersionHistory.java:65-83`; `TransitionGuards.java:347-359`; ADR 0016, lines 194-206;
+`doc/concepts/schema-driven-documents.adoc:139-140`.
+
+*Claimed:* "``distinct-from`` keeps a transition from the person who performed an earlier one or edited the document"
+(concept, lines 139-140). The example of ADR 0016 declares
+`{ id: publish, from: approved, to: published, distinct-from: [editors] }`.
+
+*What happens:* The rule counts the commits since the last version. In the example `approve` has just created a version, so
+usually no commit is left when `publish` is performed. The author who wrote and submitted the document can publish it.
+`possible` answers that no rule excludes the author, and `VerifyFourEyes` reports nothing.
+
+The requirement, the design and the usage guide state the bound "since the last version", and tests pin it. So the code does
+what GDR-FORMS-20 demands. The example and the concept promise more, and the loader accepts the rule without a word. The
+approval by a second person before the version still holds.
+
+The rule keeps a small effect there. A `publish` that carries content of its performer is refused.
+
+*Evidence:* The workflow of ADR 0016, unchanged: the author's `approve` is `SAME_PERSON`, as intended. After the approval by
+another person, the author's `publish` is expected to be `SAME_PERSON` and is `Performed` with version 2. `VerifyFourEyes`
+ends with exit code 0.
+
+*Recommendation:* Decide what the rule means on a transition that leaves a finalized state. Either count from the version
+before the current one, or refuse such a declaration on loading. In both cases correct the example and the concept, and
+state the consequence in `usage.adoc`, _Distinct performers_.
+
+[#FORMS-A-3]
+=== FORMS-A-3: A document in a state the workflow no longer declares loses its frozen mark and its right
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `Workflow.java:881-884, 894-897, 940-943`; `TransitionRunner.java:207-221`; `Attachments.java:299-302`.
+
+*Claimed:* "Once a document is in a frozen state, every transition, every stage operation, every intermediate save and every
+attaching and detaching of a file must be refused before any write" (`doc/requirements/git-forms.adoc:337-338`).
+
+*What happens:* An application renames the frozen state `released` to `published` in its workflow file. Documents finalized
+before keep `state: released`. The workflow answers "not frozen", "not finalized" and "no right" for that name.
+
+Transitions are refused, since none leaves an unknown state. Stage operations and attached files are not. They change the
+released document, and a right the state had is not asked. The usage guide warns of a renamed kind id
+(`usage.adoc:1202-1207`), and not of a renamed state.
+
+*Evidence:* `return declared != null && declared.frozen();` (`Workflow.java:896`). Before the rename `reopen` is
+`DOCUMENT_FROZEN`. After it `reopen` with an edit is `Performed`, `attach` is `OK`, and `possible` answers
+`state=released, editable=true, frozen=false`. With `right: archive` on the state, the same call is `ACCESS_DENIED` before the
+rename and `Performed` after it, without a question to the access check.
+
+*Recommendation:* Refuse every operation on a document whose state the workflow does not declare, with a detail that names no
+value. Add renamed and removed states to the limits in `usage.adoc`.
+
+[#FORMS-A-4]
+=== FORMS-A-4: `VerifyFourEyes` is silent on a rule declared on a `save`
+
+*Severity:* medium. *Category:* security-claim. *Verified:* reproduced.
+
+*Where:* `VerifyFourEyes.java:275-299`; `usage.adoc:965-988`.
+
+*Claimed:* "``VerifyFourEyes`` reports the versions in a repository that break the rule nevertheless" and exit code "``0``: no
+checked version breaks the rule" (`usage.adoc:965-977`).
+
+*What happens:* `distinct-from` may stand on a transition with the mechanism `save`, such as a sign-off before the approval.
+The library enforces it there. The check reads only the transitions a version commit names, which are finalizes. A version
+whose sign-off broke the rule is passed over without a line, also not as `not checked`.
+
+The requirement speaks of "every version [...] whose performer its workflow's rule names" (`git-forms.adoc:403`). By its
+letter it is met. The reader of the usage guide expects more.
+
+*Evidence:* `if (ruled.isEmpty()) { return; }` (`VerifyFourEyes.java:287-289`). With the rule in force, the library refuses the
+sign-off by the submitter as `SAME_PERSON`. The same history, written before the rule was declared, gives exit code 0 and no
+output.
+
+*Recommendation:* Apply the rule to every commit between two versions that names a transition with `distinct-from`. Otherwise
+print a line for each rule the check cannot read, and state the limit in the usage guide.
+
+[#FORMS-A-7]
+=== FORMS-A-7: Without expected blob ids a stale file reverts another writer's change; the design denies it
+
+*Severity:* medium. *Category:* adoc. *Verified:* reproduced.
+
+*Where:* `design.adoc:1323-1324`; `usage.adoc:334-353`; `StateMerge.java:112-129`.
+
+*Claimed:* "The merge rule decides what the step writes into `document.yaml`, so a transition never undoes another writer's
+change on the tip." (`design.adoc:1323-1324`).
+
+*What happens:* Two people load the same document. The first saves a new title. The second changes only the owner and sends
+the whole file as an edit. Every top-level key of that file that differs from the present tip counts as changed. The title
+goes back to the old value, and the result is `Performed`.
+
+The same happens within one object: two people who change `street` and `city` of one address overwrite each other.
+
+This is the required behaviour: "A file saved without one must overwrite a concurrent change."
+(`doc/requirements/git-store.adoc:70-71`). A caller who passes `expectedBlobIds` gets `Conflicting` instead. The defect is in
+the documents. The sentence of the design is wrong. The usage guide names the parameter, but not what its absence costs, and
+its example omits it.
+
+*Evidence:* Expected the other writer's title, got `{title=T, owner=mine, …} after Performed`. For the address, expected
+both changes, got `{street=Old, city=New}`. With `expectedBlobIds` the second call is `Conflicting` and nothing is lost.
+
+*Recommendation:* Correct the sentence of the design. Add a paragraph and an example with `expectedBlobIds` to `usage.adoc`,
+_Perform a transition_, as the normal way to save a file a user has loaded.
+
+[#FORMS-A-8]
+=== FORMS-A-8: No test covers the refusal of an unusable counter
+
+*Severity:* medium. *Category:* test-gap. *Verified:* by trace.
+
+*Where:* `TransitionStep.java:301-328`; `design.adoc:2188-2195`.
+
+*What happens:* The design names four counters that refuse a new entry: unreadable, exhausted, too many digits, and behind the
+entries. The code is right in all four cases; a trial with each of them was refused and left the branch unchanged. No test of
+the module reaches any of them, because every test lets the library write the counter.
+
+The last check protects data. Without it the new entry is written into the directory of an existing one. A put or a move
+replaces the file that is there (`SaveStep.java:211` in `git-store`). A change that drops the check would pass every test.
+
+*Evidence:* `CounterCodecTest` covers the decoding alone. The details `exhausted` and `behind the entries of the collection`
+occur in no test.
+
+*Recommendation:* Add one parameterised test over the four counters. It asserts `MALFORMED`, the detail and the unchanged
+branch.
+
+[#NEW-forms-a-1]
+=== NEW-forms-a-1: `complete` and `reopen` drop the caller's edit of the stage's own part and report success
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `DraftStaging.java:399`; `DocumentTransitions.java:505-506, 569-570`; `usage.adoc:456-491`.
+
+*What happens:* A form has one button "Save and complete". The application passes the filled part as an edit of `complete`. The
+library removes that edit and completes the part as the draft or the branch holds it. The result is `Performed`. The input
+is lost, and the user is recorded as the one who completed the old content.
+
+The Javadoc says so in half a sentence: "an edit of the part of the stage is replaced by the part the operation writes". The
+usage guide does not mention it. The same edit as a put by blob id is refused as `MALFORMED`.
+
+*Evidence:*
+[source,java]
+----
+edits.removeIf(edit -> edit.path().equals(partPath) && !(edit instanceof GitTreeEdit.PutBlob));
+----
+The branch holds `answer: old`, and `complete` carries `answer: new`. Expected a refusal or the new answer. The result is
+`Performed`, and the saved part holds `answer: old` with a completion by the caller.
+
+*Recommendation:* Write the edit as the content of the part, or refuse it like the put by blob id. Add a test for the chosen
+behaviour and one sentence to the usage guide.
+
+[#FORMS-A-5]
+=== FORMS-A-5: A longer `distinct-from` list can exclude fewer people
+
+*Severity:* low. *Category:* adoc. *Verified:* by reading.
+
+*Where:* `TransitionGuards.java:393-402`; ADR 0016, lines 218-219; `doc/concepts/schema-driven-documents.adoc:139-140`;
+`usage.adoc:436-438`.
+
+*Claimed:* "``distinct-from`` lists the transitions whose performer may not perform this one" (ADR 0016, line 218).
+
+*What happens:* Only the one newest commit that carries any listed transition counts. With `[submit, note]` the submitter may
+approve after another person wrote a note. With `[submit]` alone the submitter may not. The requirement, the design and
+`FourEyesTest#newestAmongTheListedTransitions` state this as intended.
+
+An author of a workflow file who adds a transition to the list expects a stricter rule. ADR 0016 and the concept support that
+expectation, and the usage guide does not name the consequence.
+
+*Recommendation:* Say in the usage guide that a list excludes one person, and that `editors` excludes everyone who saved.
+Correct the two sentences. Excluding the newest performer of each listed transition would be the stricter alternative; that
+is a decision of the owner.
+
+[#FORMS-A-6]
+=== FORMS-A-6: The identity verification is not bound to the content it approves
+
+*Severity:* low. *Category:* adoc. *Verified:* reproduced.
+
+*Where:* `VerificationRequest.java:42-43`; `extending.adoc:97-145`.
+
+*What happens:* A verification may take as long as a renewed sign-in. If another person saves meanwhile, the approval finalizes
+the content that is there afterwards. The request holds the attestation, the pseudonym, the key, the transition and the
+stage. It holds no commit, so the verifier cannot show or record what is approved.
+
+`Change.reviewed` closes the gap: such a call ends as `CHANGED_SINCE_REVIEW`. The usage guide says that a call without it
+"finalizes the tip its save finds" (`usage.adoc:434`). The part on the verifier in `extending.adoc` says nothing of it.
+
+*Evidence:* Expected the summary the approver saw. Version 1 holds "Changed while the approver signed in."
+
+*Recommendation:* State in `extending.adoc` that the verification covers the operation and not the content, and point to
+`Change.reviewed`. Consider the reviewed commit as a component of `VerificationRequest`.
+
+[#FORMS-A-10]
+=== FORMS-A-10: The four-eyes rule separates pseudonyms, while the usage guide speaks of persons
+
+*Severity:* low. *Category:* adoc. *Verified:* by reading.
+
+*Where:* `TransitionGuards.java:393-402`; `usage.adoc:436-443`.
+
+*What happens:* The rule compares the pseudonyms of the commits. A person whose entry was erased gets a new pseudonym at the
+next login (`git-directory/doc/design.adoc:803-804`). The rule then takes the same human for two people. The design says
+"pseudonym" (`design.adoc:3096-3103`); the usage guide says "the person who submitted".
+
+*Recommendation:* One sentence in the limits of `usage.adoc`: the rule separates pseudonyms, and a second pseudonym of one
+person passes it.
+
+[#FORMS-A-11]
+=== FORMS-A-11: A counter lowered by hand gives a used number to another entry
+
+*Severity:* low. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `TransitionStep.java:301-328`; `design.adoc:2161-2162`.
+
+*What happens:* The check "behind the entries" looks at the files on the tip only. An entry `R-001` has a version. Its directory
+is removed and the counter lowered by hand. The next new entry becomes `R-001` too. Its approval creates version 2 of `R-001`,
+which holds another entry than version 1.
+
+The library never lowers the counter or deletes an entry. It takes a hand edit or a restore.
+
+*Recommendation:* Refuse a number that already has a version. Otherwise state in the usage guide that the counter must never be
+lowered.
+
+[#small-corrections]
+=== Small corrections
+
+[cols="1,3,4,4", options="header"]
+|===
+|Id |Place |What is wrong |What it should say
+
+|[[FORMS-A-12]]FORMS-A-12
+|`Workflow.java:86-103` (Javadoc)
+|The list of refused workflows is incomplete.
+|Add an empty `distinct-from`, a `distinct-from` that lists a transition on `intermediate-save`, and a `save` between
+finalized states beside `reopen-on-save`.
+
+|FORMS-A-12
+|`FormsOutcome.java:32-36`, `usage.adoc:1079-1080`
+|`INVALID` is described without the tag fields, the links restricted by `gdr-catalogs` and the attached files. The Javadoc also
+omits the change of a completed stage.
+|Name them in both places.
+
+|FORMS-A-12
+|`FormsOutcome.java:84-89`
+|`CHANGED_SINCE_REVIEW` is raised when "the tip of the branch is no longer that commit". For a numbered kind the tip may move
+with other entries (`TransitionGuards.java:257-276`).
+|For a numbered kind, the files of the entry differ from that commit.
+
+|[[FORMS-A-13]]FORMS-A-13
+|`doc/resources/diagrams/transition-run.svg`, shown in `git-forms/README.adoc:11`
+|The diagram shows the identity verification and neither the access check nor the rules for every writer.
+|Add the access check before the verification, and the frozen state, the reviewed commit and the distinct performer to the
+box of each attempt.
+|===
+
+[#FORMS-A-16]
+=== FORMS-A-16: Small observations
+
+*Severity:* info. *Category:* consistency. *Verified:* by reading.
+
+* A transition may have the id `editors`. In `distinct-from` the word always means every editor (`Workflow.java:689-691`), so
+  that transition cannot be listed.
+* Names refuse the bidirectional controls U+202A to U+202E only (`Workflow.java:136-140, 845-848`). The isolates U+2066 to
+  U+2069 pass into ids and trailers. The author of the workflow file is trusted.
+* A change of the file mode alone passes the check of a completed stage's fragments (`StageChecks.java:255-265`).
+  `ContentChange` counts a mode as content.
+* The constructor of `DocumentTransitions` does not notice a clone that belongs to another writer
+  (`DocumentTransitions.java:305-332`). `StoreWriter.repository()` gives the right one.
+* `TransitionSave.java:216` and `design.adoc:1789` cite "JLS 21"; the compile target is Java 25.
+
+*Recommendation:* None is needed. The second, third and fifth are small changes.
+
+== Claims that hold
+
+[cols="4,3,4", options="header"]
+|===
+|Claim |Realised in |Tested by
+
+|The rules for every writer are checked again on each attempt of a save (`requirements/git-forms.adoc:341-342, 397-398`)
+|`TransitionStep.java:209-234`, `TransitionGuards.java:234-255`
+|`FrozenStateTest#concurrentSaveRacingFrozenFinalize`, `ReviewedRevisionTest#tipMovingDuringTheCallIsRefused`,
+`FourEyesTest#ruleHoldsOnTheAttempt`
+
+|The access check is asked before the verifier and before any write (`:97-98`)
+|`TransitionRunner.java:385-420, 508-521`
+|`AccessCheckTest#deniedTransitionWritesNothing`, `#grantedBeforeTheVerifier`
+
+|An undecided access check is neither a denial nor a grant (`:98-99`)
+|`AccessGate`
+|`AccessCheckTest#unavailableAndNoResult`, `#throwingCheckPropagates`
+
+|A workflow that needs an access check or a verifier cannot be used without one (`:99`)
+|the constructor, `DocumentTransitions.java:305-332`
+|`AccessCheckTest#missingCheckRefusedAtConstruction`, `IdentityVerificationTest#missingVerifierRefusedAtConstruction`
+
+|The right of the state is asked for edits and for draft content, also content written after the check (`:100-103`;
+exception <<FORMS-A-3,FORMS-A-3>>)
+|`TransitionRunner.stateRight`, `TransitionGuards.java:234-239`
+|`AccessCheckTest#deniedStateRight`, `StateRightOnDraftContentTest#draftWrittenAfterTheCheckDoesNotSlipPast`
+
+|An unfinished finalize is completed by its own transition only (`:104-106`)
+|`TransitionContext.java:383-408`
+|`FinalizeResumeByTransitionTest#resumedOnlyByItsOwnTransition`
+
+|A resumed finalize asks the right, the verification and the checks of a finalize again (`design.adoc:1302-1308`)
+|`TransitionRunner.java:508-521`, `TransitionSave.java:287-316`
+|`AccessCheckTest#resumedFinalizeAsksTheRight`, `IdentityVerificationTest#resumedFinalizeIsVerified`,
+`StageGateTest#openStageBlocksResumedFinalize`
+
+|The identity is verified once, before any write. `UNAVAILABLE`, `null` and an exception never count as verified
+(`design.adoc:2027-2051`)
+|`TransitionRunner.verify`
+|`IdentityVerificationTest#calledOnceBeforeAnyWrite`, `#unavailableIsNotNotVerified`, `#noResultAndVirtualMachineError`
+
+|The evidence trailer is written only after `VERIFIED`, whatever the caller attests
+|`TransitionCall.java:154-170`
+|`IdentityVerificationTest#evidenceTrailer`, `#preMarkedAttestationCarriesNoEvidence`
+
+|A pseudonym that changes during a call writes nothing
+|`TransitionRunner.java:130-131`
+|`IdentityVerificationTest#identityChangedWhileVerifyingWritesNothing`
+
+|Every commit names its transition or stage operation; an operation the caller attests is replaced (`:112-113`)
+|`TransitionCall.java:154-170`
+|`OperationTrailerTest#callerOperationIsReplaced`
+
+|A frozen document is changed by nothing the library writes (`:336-342`; exception <<FORMS-A-3,FORMS-A-3>>)
+|`TransitionGuards.frozenIn`, `Attachments.java:299-301`
+|`FrozenStateTest`, races included
+
+|With `reopen-on-save`, the first save of a finalized document reopens it in one commit
+|`Workflow.REOPEN_ID`, `TransitionGuards.java:185-189`
+|`ReopenOnSaveTest#firstSaveReopens`
+
+|A call with a reviewed commit writes only what was reviewed
+|`TransitionGuards.java:243-250, 308-314`
+|`ReviewedRevisionTest`
+
+|A listed `save` that changes nothing is refused (`:401-402`)
+|`TransitionSave.java:253-263`, `UnchangedSave.java:102-140`
+|`FourEyesTest#listedTransitionWithoutChange`, `#listedTransitionWithContentAlreadySaved`
+
+|A draft cannot forge the state, the kind or a completion; a completed part is read-only (exception: a file mode,
+<<FORMS-A-16,FORMS-A-16>>)
+|`StateMerge`, `StageChecks`
+|`StateMergeTest#draftWritesNoOtherReservedKey`, `StageOperationsTest#completionWrittenByOperationsOnly`,
+`#completedPartIsReadOnly`
+
+|An open stage blocks the submission and every finalize (`usage.adoc:489-490`)
+|`StageChecks`
+|`StageGateTest`
+
+|Entries created at the same time never share a number (`:199`)
+|the counter read on each attempt, the push with a lease
+|`ConcurrentNumberingTest`, with real threads and with a scripted race
+
+|No detail, log line or commit message carries a value, a pseudonym or an attested text (GDR-NFR-3)
+|`TransitionOutcomes`, `GitFormsLogMessages`
+|`TransitionSecretsTest`
+
+|The rules do not hold for a save past the library, and the consumer is told
+|by design
+|not applicable: `usage.adoc:453-454, 1208-1209`, `git-forms/README.adoc:34`
+|===
+
+== Tests
+
+The tests are real content tests. They run against a local remote and assert the outcome, the references and that nothing was
+written. Negative cases, lost pushes and races are covered well. Most data are literals, see xref:tests.adoc#TEST-1[TEST-1].
+
+Of 30 test classes read, 13 have no gap worth a note. The others:
+
+[cols="3,2,5", options="header"]
+|===
+|Class |Gap |What is missing
+
+|`DocumentTransitionsTest`
+|<<FORMS-A-1,FORMS-A-1>>, <<FORMS-A-7,FORMS-A-7>>
+|`numberedWithoutTemplate` pins an entry without allocation; no two writers in one object
+
+|`DocumentTransitionsFinalizeRetryTest`
+|<<FORMS-A-9,FORMS-A-9>>
+|A save between a completed finalize and its repetition
+
+|`StageOperationsTest`
+|<<NEW-forms-a-1,NEW-forms-a-1>>, <<FORMS-A-9,FORMS-A-9>>
+|An edit of the own part with content; an operation in a finalized state; a change of the file mode alone
+
+|`RunningNumbersTest`
+|<<FORMS-A-1,FORMS-A-1>>, <<FORMS-A-8,FORMS-A-8>>
+|A number that was never allocated; a refused counter in a save
+
+|`FourEyesTest`
+|<<FORMS-A-2,FORMS-A-2>>
+|A guarded transition out of a finalized state; a list that names a finalize
+
+|`VerifyFourEyesTest`
+|<<FORMS-A-4,FORMS-A-4>>, <<FORMS-A-1,FORMS-A-1>>
+|A rule on a `save`; the message for a version commit without a performer; `numberedKind` creates its entry by hand
+
+|`FrozenStateTest`
+|<<FORMS-A-3,FORMS-A-3>>
+|A document in a state the workflow does not declare
+
+|`WorkflowFormatTest`
+|<<FORMS-A-3,FORMS-A-3>>, <<FORMS-A-16,FORMS-A-16>>
+|It pins the answers for an unknown state; of the bidirectional controls it has U+202E only
+
+|`PossibleTransitionsTest`
+|<<FORMS-A-1,FORMS-A-1>>, <<FORMS-A-3,FORMS-A-3>>
+|A number without an entry; an unknown state
+
+|`ReviewedRevisionTest`
+|<<FORMS-A-1,FORMS-A-1>>
+|It creates numbered entries by hand
+
+|`IdentityVerificationTest`
+|<<FORMS-A-6,FORMS-A-6>>
+|Content that changes while the verifier runs
+
+|`StateMergeTest`
+|<<FORMS-A-7,FORMS-A-7>>
+|Two changes within one object
+
+|`AccessCheckTest`, `ReopenOnSaveTest`
+|test-gap
+|The right of a finalized state, asked for `gdr-reopen` with edits
+
+|`VersionHistoryTest`
+|test-gap
+|A chain of several versions
+
+|`WorkflowTest`
+|weak assertion
+|One refusal checks the outcome and the file name only
+
+|`WorkflowApplicationFileTest`
+|test-gap
+|The copied workflow file can fall behind the one of the application; nothing compares them
+|===

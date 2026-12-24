@@ -1,0 +1,563 @@
+= Quality Review: git-core: Reading, Writing, Merging and References
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers the code of `git-core` that reads objects, writes commits in core, merges, moves references and keeps notes.
+The central guarantees hold: no reference is moved by force, no concurrent change is lost, and no content is merged by guessing.
+The point that matters most is the merge base. With commit times out of order the library can name the wrong one and report success (<<CORE-B-4>>).
+
+Reviewed at commit 7169aa74. Method, severities and the other parts: xref:README.adoc[Quality Report].
+
+Paths are relative to the repository. `core/` stands for `git-core/src/main/java/de/cuioss/git/document/core/`, `coretest/` for the same package below `git-core/src/test/java/`, and `store/` for `git-store/src/main/java/de/cuioss/git/document/store/`.
+Statements about stock Git were run with Git 2.56.1. Statements about JGit refer to the sources of 8.0.0.
+
+== Overview
+
+[cols="6,1,1,1"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<CORE-B-4,CORE-B-4>>: With commit times out of order, a merge base can be an ancestor of another one, and the wrong one comes first
+|medium |correctness |reproduced
+
+|<<CORE-B-1,CORE-B-1>>: A branch whose tree holds one name twice makes every write throw instead of returning `FAILED`
+|medium |fail-closed |reproduced
+
+|<<NEW-CORE-B-1,NEW-CORE-B-1>>: A finalize writes a file whose name is not UTF-8 under another name and reports success
+|medium |correctness |reproduced
+
+|<<CORE-B-2,CORE-B-2>>: The merge throws an unchecked exception for a tree that ends inside an entry
+|low |fail-closed |reproduced
+
+|<<CORE-B-3,CORE-B-3>>: Reading and writing a note throw an unchecked exception for a notes tree that ends inside an entry
+|low |fail-closed |reproduced
+
+|<<CORE-B-5,CORE-B-5>>: A signer that returns no signature yields an unsigned commit reported as `OK`
+|low |fail-closed |reproduced
+
+|<<CORE-B-10,CORE-B-10>>: A path with an unpaired surrogate deletes another file than named
+|low |correctness |reproduced
+
+|<<CORE-B-9,CORE-B-9>>: A note is read without a bound of its own
+|low |resource |by reading
+
+|<<CORE-B-12,CORE-B-12>>: The collision detection of blob streams depends on the configuration of the host
+|low |security claim |by reading
+
+|<<CORE-B-11,CORE-B-11>>: The test of concurrent updates on disk passes when no update succeeds
+|low |test |by reading
+
+|<<CORE-B-14,CORE-B-14>>: Several refusal and failure branches have no test
+|low |test |by reading
+
+|<<CORE-B-6,CORE-B-6>>: README and usage guide leave out the members that throw checked exceptions
+|low |adoc |by reading
+
+|<<CORE-B-7,CORE-B-7>>: The design says a failed signing inserts nothing
+|low |adoc |reproduced
+
+|<<CORE-B-8,CORE-B-8>>: The design names another JGit call than the merge uses
+|low |adoc |by reading
+
+|<<CORE-B-13,CORE-B-13>>: The extension guide omits the credentials of `fetchCommit`
+|low |adoc |by reading
+
+|<<CORE-B-15,CORE-B-15>>: Four edge cases differ from the documented outcomes and exceptions
+|info |javadoc |reproduced; one by trace
+
+|<<CORE-B-16,CORE-B-16>>: A clean merge can hold two spellings of one name
+|info |consistency |reproduced
+|===
+
+== Findings
+
+[#CORE-B-4]
+=== CORE-B-4: With commit times out of order, a merge base can be an ancestor of another one, and the wrong one comes first
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `core/RepositoryReader.java:690-711`; used by `core/InCoreMerger.java:167-170`, `store/SaveTrees.java`, `store/BranchHold.java` and `CloneReader` of `git-forms`.
+
+*Claimed:* "The library must name the merge base of two revisions: a commit both histories hold that is no ancestor of another such commit." (`doc/requirements/git-core.adoc:213-214`).
+
+*What happens:* `mergeBases` returns what JGit's `RevFilter.MERGE_BASE` finds, sorted by commit time.
+JGit visits commits by their time and marks the ancestors of a base only as far as it has already read them.
+An older commit with a later time is therefore visited too early and stays in the result.
+
+The history needs three things. An older commit has a later time than its successors, for example because the clock of one machine ran ahead.
+At least two commits lie between it and the true base. Both sides also reach it on a way around the true base.
+
+Then `mergeBase` returns the older commit as `OK`. `InCoreMerger.merge` answers `CONFLICT` with `merge base: more than one`, on every call, although there is one base.
+Stock Git names the right commit for the same history.
+
+From 2038-01-19 on, a wrong clock is not needed. JGit keeps the time in an `int`, so a history across that date is out of order for it.
+There `mergeBases` and `merge` are wrong; `mergeBase` is right, because the library sorts by the full time.
+
+Drafts and ordinary saves have one linear side and are not affected. The store meets the case only in histories with merges on both sides, made by hand or by another tool.
+`BranchHold` then takes the state of the first parent, its documented careful choice.
+
+*Evidence:* A test built the history `OLDER` (time T+1000), two commits (T+10, T+20) and `BEST` (T+30).
+Two branches start at `OLDER` and both merge `BEST`. The test first asserts that `OLDER` is an ancestor of `BEST`.
+
+[source]
+----
+mergeBases          ==> expected: <[BEST]> but was: <[OLDER, BEST]>
+mergeBases reversed ==> expected: <[BEST]> but was: <[OLDER, BEST]>
+mergeBase           ==> expected: <OK BEST> but was: <OK OLDER>
+merge               ==> expected: not equal but was: <merge base: more than one>
+----
+
+`git merge-base --all` prints `BEST` only. The same test with rising times passes.
+
+*Recommendation:* After the walk, drop every base that is merged into another one, with the existing `isMergedInto`. This costs nothing for the usual single base.
+Add the history to `RepositoryReaderMergeBaseTest`; today no test has a parent that is newer than its child.
+
+[#CORE-B-1]
+=== CORE-B-1: A branch whose tree holds one name twice makes every write throw instead of returning `FAILED`
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `core/InCoreWriter.java:176-177`, `:268`, `:286`; reached from `ReferenceUpdater.compareAndSwap`, `StoreWriter.draft` and `StoreWriter.save` (`store/SaveAttempt.java:341`).
+
+*Claimed:* "an expected non-success must not be signalled by an exception" (`doc/requirements/general.adoc:52-53`).
+"``FAILED`` also covers three failures JGit raises unchecked" (`git-core/doc/design.adoc:376`) lists a refused path, a too large tree and an invalid `gpg.format`, not this one.
+
+*What happens:* The writer reads the tree of the parent with JGit's `DirCache.read`.
+For two files of one name JGit throws `IllegalStateException`, for a file and a directory of one name its subclass `DirCacheNameConflictException`.
+Nothing catches either. The message of the exception holds the path.
+
+Such a tree arrives by an ordinary fetch. A Git server without `receive.fsckObjects` accepts its push; with that setting it refuses it.
+From then on every draft and every save on that branch ends in the exception, and the application gets no result to handle.
+Nothing wrong is written. `InCoreMerger` returns the same tree as `FAILED`, so the two operations disagree.
+
+*Evidence:*
+
+[source,java]
+----
+DirCache tree = firstParentTree == null ? DirCache.newInCore()
+        : RepositoryReader.read(firstParentTree, "tree", () -> DirCache.read(reader, firstParentTree));
+----
+
+Tests called `write`, `compareAndSwap`, `StoreWriter.draft` and `StoreWriter.save` on such a branch and expected a result:
+
+[source]
+----
+java.lang.IllegalStateException: Duplicate stages not allowed: 0 x
+org.eclipse.jgit.errors.DirCacheNameConflictException: x x/y
+----
+
+*Recommendation:* Map the `IllegalStateException` of this one `DirCache.read` call to `FAILED` by its class name.
+Add the case to the design and to the Javadoc of `write`, and name `receive.fsckObjects` as advice for the server.
+
+[#NEW-CORE-B-1]
+=== NEW-CORE-B-1: A finalize writes a file whose name is not UTF-8 under another name and reports success
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `store/DocumentFinalization.java:719`, `:759-773`.
+
+*Claimed:* "A finalize must merge the document's working branch into `main` and store the merge commit as the next version" (`doc/requirements/git-store.adoc:78`).
+
+*What happens:* Git stores a file name as bytes. The finalize reads each changed name with `TreeWalk.getPathString`.
+For a name that is not UTF-8, JGit then guesses another encoding. The finalize writes the guessed text back as UTF-8.
+The version on `main` therefore holds the file under other bytes than the finalized branch, in a signed commit and with the outcome `OK`.
+
+The document is then stuck. When the file changes on the working branch, the next finalize ends as `CONFLICT` with `1 conflicting paths`.
+This lasts until somebody repairs `main` or the branch by hand.
+
+Such a name comes from another Git client, for example on a host with a Latin-1 locale. The library itself writes UTF-8.
+The first version onto an absent `main` keeps the names, because it takes the whole tree.
+`BranchHold` compares names as bytes for this very reason (`git-store/doc/design.adoc:2435-2436`).
+
+*Evidence:* A test pushed a working branch with the file `Prüfung.adoc`, its name in ISO-8859-1, and finalized it onto an existing `main`.
+The test prints each name with one character per byte:
+
+[source]
+----
+the version holds the names of its source ==>
+  expected: <[Prüfung.adoc, x]> but was: <[PrÃ¼fung.adoc, x]>
+----
+
+A second test changed the file and finalized again: `outcome=PassedOn[git=CONFLICT]`. Both tests pass with the name in UTF-8.
+
+*Recommendation:* Refuse a changed path that does not survive the way from bytes to text and back.
+The finalize refuses a gitlink the same way today, as `MALFORMED` with nothing written.
+Comparing `Constants.encode(path)` with `TreeWalk.getRawPath` is enough. State the limit in the usage guide of `git-store`.
+
+[#CORE-B-2]
+=== CORE-B-2: The merge throws an unchecked exception for a tree that ends inside an entry
+
+*Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `core/InCoreMerger.java:149`, `:345-354`, `:372-402`.
+
+*Claimed:* `ArrayIndexOutOfBoundsException` of a malformed tree is "converted into `CorruptObjectException` by `RepositoryReader` ..., the one place that catches them" (`git-core/doc/design.adoc:2144-2146`).
+
+*What happens:* The merge opens each tree through `RepositoryReader`, but JGit's merger then walks it directly.
+For a tree that ends inside an entry, `merge` and the public `attempt` throw `ArrayIndexOutOfBoundsException`.
+Expected are `NotMerged` with `FAILED`, and a `CorruptObjectException`.
+
+The reach is small. Neither JGit nor stock Git serves such a tree, so an ordinary fetch does not bring it in.
+It must be written into the repository directly or sent by a hostile server.
+Both callers in `git-store` wrap the call themselves (`BranchHold`, `DocumentFinalization`). An application that calls `git-core` directly is not protected.
+
+*Evidence:* The test covered a cut root tree and a cut subtree, each cut in the name and in the object id:
+
+[source]
+----
+java.lang.ArrayIndexOutOfBoundsException: Index 11 out of bounds for length 11
+  at org.eclipse.jgit.treewalk.CanonicalTreeParser.parseEntry(CanonicalTreeParser.java:346)
+  ...
+  at de.cuioss.git.document.core.InCoreMerger.merge(InCoreMerger.java:148)
+----
+
+*Recommendation:* Run the merge in `mergeTrees` and the walk in `conflictingPathsOf` under `RepositoryReader.read`. Then drop the wrappers of the two callers.
+
+[#CORE-B-3]
+=== CORE-B-3: Reading and writing a note throw an unchecked exception for a notes tree that ends inside an entry
+
+*Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `core/GitNotes.java:133-139`, `:211-215`.
+
+*Claimed:* the same sentence as in <<CORE-B-2>> (`git-core/doc/design.adoc:2144-2146`).
+
+*What happens:* `GitNotes` reads the notes with JGit's `NoteMap`, outside `RepositoryReader`, and catches `IOException` and `LargeObjectException` only.
+A notes tree that ends inside an entry makes `read` and `write` throw `ArrayIndexOutOfBoundsException`. The reference stays as it is.
+
+The reach is as small as in <<CORE-B-2>>. The anchoring of `git-store` is not affected: it reads the same notes tree through `RepositoryReader` before each write and ends as `INCOMPLETE`.
+
+*Evidence:* All eight cases of the test failed: `read` and `write`, on a cut root tree and a cut fan-out directory.
+Each tree was cut once in the name and once in the object id.
+
+[source,java]
+----
+NoteMap notes = NoteMap.read(reader, RepositoryReader.parseCommit(walk, notesCommit));
+ObjectId note = notes.get(commit.get());
+...
+} catch (IOException | LargeObjectException e) {
+----
+
+*Recommendation:* Run the `NoteMap` reads of both methods under `RepositoryReader.read`, and add the case to their Javadoc.
+
+[#CORE-B-5]
+=== CORE-B-5: A signer that returns no signature yields an unsigned commit reported as `OK`
+
+*Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `core/InCoreWriter.java:546-548`.
+
+*Claimed:* "the commit is signed before insertion through ``Signer.signObject(...)``" (`git-core/doc/design.adoc:360-363`).
+
+*What happens:* The signer is code of the caller. When it returns `null`, JGit writes the commit without a signature header.
+The writer does not check, so the caller gets `OK` and a commit id for an unsigned commit.
+A signer that returns `null` breaks JGit's contract, and the signer of `git-store` never does. The effect would be silent, though.
+
+*Evidence:*
+
+[source]
+----
+a commit that was to be signed is not ==> expected: <FAILED> but was: <OK>
+the written commit carries a signature ==> expected: not <null>
+----
+
+*Recommendation:* Return `FAILED` when the commit carries no signature after `signObject`, and state the rule in `GitCommitSigning`.
+
+[#CORE-B-10]
+=== CORE-B-10: A path with an unpaired surrogate deletes another file than named
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `core/InCoreWriter.java:341`, `:500`; `core/RepositoryReader.java:1561-1576`.
+
+*Claimed:* "``GitTreeEdit.Delete`` removes a path." (`git-core/doc/design.adoc:288`).
+
+*What happens:* Java encodes an unpaired surrogate, half of a character outside the basic plane, as `?`.
+A delete of the name `a` followed by such a half therefore removes the file `a?` and returns `OK`.
+A put is safe, because the check for Windows refuses `?`. The tree must already hold a name with `?`, which only another tool can write.
+
+*Evidence:*
+
+[source]
+----
+the entry a? is kept ==> expected: <true> but was: <false>
+expected: <NOT_FOUND> but was: <OK>
+----
+
+*Recommendation:* Refuse a path with an unpaired surrogate as `not a valid path`, for a delete and in `isRepositoryPath`.
+State in the usage guide that names that are not UTF-8 are listed in a decoded form that cannot be used to read them back.
+
+[#CORE-B-9]
+=== CORE-B-9: A note is read without a bound of its own
+
+*Severity:* low. *Category:* resource. *Verified:* by reading.
+
+*Where:* `core/GitNotes.java:138`; `git-core/doc/usage.adoc`, section _Limits_.
+
+*What happens:* `GitNotes.read` loads the whole note. The only bound is JGit's threshold for streaming, 50 MiB by default.
+`readFile` and `blame` refuse content above 16 MiB before they load it, and the usage guide lists both limits. It has no entry for notes.
+Only a direct consumer of `git-core` is affected; `git-store` reads its notes with its own bound.
+
+*Evidence:* `return GitResult.ok(reader.open(note, Constants.OBJ_BLOB).getBytes());`
+
+*Recommendation:* Read the note with `RepositoryReader.readBlob` and a stated bound, or add the missing bound to _Limits_.
+
+[#CORE-B-12]
+=== CORE-B-12: The collision detection of blob streams depends on the configuration of the host
+
+*Severity:* low. *Category:* security claim. *Verified:* by reading.
+
+*Where:* `core/BlobStreams.java:308`, `:435-436`; `git-core/doc/design.adoc:1761`.
+
+*Claimed:* "a colliding content is caught by the collision detection of the blob digest" (`core/BlobStreams.java:436`).
+
+*What happens:* JGit chooses its SHA-1 implementation from `core.sha1Implementation` or a system property.
+The default detects collisions. With `jdkNative` the switch `setDetectCollision(true)` does nothing.
+A blob that collides with a stored one would then be reported as stored, and a read would return the other content.
+Such a pair must be prepared on purpose. This is a limit to state, not an open door. No collision was run.
+
+*Evidence:* `public SHA1 setDetectCollision(boolean detect) { return this; }` in JGit's `SHA1Native`.
+
+*Recommendation:* State the dependence on `core.sha1Implementation` in the class Javadoc and in _Limits_.
+
+[#CORE-B-11]
+=== CORE-B-11: The test of concurrent updates on disk passes when no update succeeds
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Where:* `coretest/ReferenceUpdaterTest.java:438-459`.
+
+*Claimed:* "concurrent updaters on a local repository never lose a commit, the losers conflict" (display name of the test).
+
+*What happens:* Every assertion of `concurrentLocal` accepts a run without a winner. A change that makes every concurrent update on disk end as `CONFLICT` keeps it green.
+Other tests notice a total failure of a single writer, not one that needs concurrency.
+
+*Evidence:*
+
+[source,java]
+----
+() -> assertTrue(succeeded.isEmpty() || succeeded.contains(head.name()),
+        "the reference points at the head of that history"));
+----
+
+*Recommendation:* Assert that at least one update succeeded. The first writer that holds the lock file wins.
+
+[#CORE-B-14]
+=== CORE-B-14: Several refusal and failure branches have no test
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Where:* `GitNotesTest`, `ReferenceUpdaterTest`, `BlobStreamsTest` and `RepositoryReaderBlameTest` in `coretest/`.
+
+*What happens:* Each of these cases can break without a failing test:
+
+* a note too large to be read, and a notes reference at an object that is no commit;
+* a compare-and-swap and a delete of a packed reference, the usual state after a clone or a garbage collection;
+* a compare-and-swap that meets a real lock file; only a double answers `LOCK_FAILURE` today;
+* a SHA-1 collision in a blob stream, and a `copy` into a target that fails;
+* a blame over a history with a tree that ends inside an entry.
+
+*Evidence:* A search of the four classes found no such input. `ReferenceUpdaterTest` reads `packed-refs` only to check that it did not change.
+
+*Recommendation:* Add the tests. `MalformedObjects` and the lock file helper of `ReferenceUpdaterTest` cover most of the setup.
+
+[#small-corrections]
+=== Small corrections
+
+Four statements in the documents of `git-core`, each of severity low.
+
+[cols="2,4,4"]
+|===
+|Place |What is wrong |What it should say
+
+|[[CORE-B-6]]*CORE-B-6* +
+`git-core/README.adoc:14-16`, `git-core/doc/usage.adoc:19-20`
+|"Every expected outcome is a `GitResult` ..., never an exception", with the merge as the one deviation. `InCoreMerger.attempt` and the static members of `RepositoryReader` return plain values and throw `IOException`.
+|Name both as the second deviation.
+
+|[[CORE-B-7]]*CORE-B-7* +
+`git-core/doc/design.adoc:393`
+|"Nothing is inserted in either case." After a failed signing the blobs and the tree stay as loose objects. A test counted two object files. The Javadoc of `GitCommitSigning` states it correctly.
+|"No commit is inserted", with a link to that Javadoc. This matters for retention and erasure.
+
+|[[CORE-B-8]]*CORE-B-8* +
+`git-core/doc/design.adoc:536-537`
+|The merge runs `newMerger(repository)`. The code calls `newMerger` with an inserter and the configuration, so that it can close both.
+|The call as it is, with the reason. A maintainer who follows the design would bring a resource leak back.
+
+|[[CORE-B-13]]*CORE-B-13* +
+`git-core/doc/extending.adoc:24`, `:78`
+|The optional credentials are those "of `FetchInput`, `PushInput` or ``CloneInput``". `GitFetchCommitInput` carries some too, with stricter rules.
+|Add `GitFetchCommitInput` in both places, with a link to GDR-CORE-21.
+|===
+
+[#CORE-B-15]
+=== CORE-B-15: Four edge cases differ from the documented outcomes and exceptions
+
+*Severity:* info. *Category:* javadoc. *Verified:* reproduced; the damaged delta by trace.
+
+*Where:* `core/ReferenceUpdater.java:333-340`, `:386-388`; `core/InCoreWriter.java:265`; `core/RepositoryReader.java:412-423`.
+
+*What happens:*
+
+* `compareAndDelete` of an absent reference with the zero id as the expected id returns `REJECTED` with the detail `refs/heads/absent: NEW`. The Javadoc says `CONFLICT` for a reference that is gone.
+* A signature with a character outside ASCII throws `IllegalArgumentException` when the commit is inserted. The Javadoc attributes unchecked exceptions to the signer only.
+* `RepositoryReader.read` is public and takes code of the caller. It also turns an `ArrayIndexOutOfBoundsException` of that code into "corrupt object".
+* A damaged delta in a pack makes JGit throw `IllegalArgumentException`, which `RepositoryReader.read` does not convert.
+
+*Evidence:* Tests showed the first three. The fourth follows from `BinaryDelta.apply`, called by `Pack.load` in JGit.
+
+*Recommendation:* Refuse the zero id as the expected id. Add the other three to the failure analysis of the design and to the Javadoc of `read`.
+
+[#CORE-B-16]
+=== CORE-B-16: A clean merge can hold two spellings of one name
+
+*Severity:* info. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `core/InCoreMerger.java:212-228`; `git-core/doc/design.adoc:307-309`.
+
+*Claimed:* "One strictness everywhere keeps every written tree portable" (`git-core/doc/design.adoc:308-309`), in the section on `InCoreWriter`.
+
+*What happens:* One side adds `README`, the other adds `readme`. The merge is clean, and its tree holds both names.
+`InCoreWriter` refuses the same pair. A caller that commits the merged tree gets a commit that cannot be checked out on Windows or macOS.
+The finalize of `git-store` writes the merge through `InCoreWriter`, so the pair is refused there.
+
+*Evidence:* The test expected a refusal and got `Merged[treeId=...]`.
+
+*Recommendation:* State in GDR-CORE-6 of the design that the merged tree is not checked for portable names.
+
+== Claims that hold
+
+[cols="4,3,4"]
+|===
+|Claim |Realised in |Tested by
+
+|A reference moves only from the id it was read at, never by force
+|`ReferenceUpdater.compareAndSwap`
+|`ReferenceUpdaterTest`: `lostRaceRetried`, `lastAttemptLost`, `neverForces`, `neverForcesObserved`, `concurrentInMemory`
+
+|A delete never removes a reference that moved meanwhile
+|`ReferenceUpdater.compareAndDelete`
+|`ReferenceUpdaterTest`: `deleteRacingNewerDraft`, `referenceGone`, `lockNeverReleased`
+
+|An invalid reference name is refused before a file is touched
+|`ReferenceUpdater`
+|`ReferenceUpdaterTest`: `escapingNameRefused`, `oneComponentNamesRefused`
+
+|No reflog is written
+|`ReferenceUpdater`
+|`ReferenceUpdaterTest`: `writesNoReflog`, `deleteWritesNoReflog`
+
+|The writer touches no reference and no file outside `objects/`
+|`InCoreWriter`
+|`InCoreWriterTest.onlyObjectsChange`
+
+|The signature covers exactly the stored commit without its signature
+|`InCoreWriter`
+|`InCoreWriterTest.signedCommit`
+
+|A signer that throws never leads to a commit
+|`InCoreWriter`
+|`InCoreWriterTest`: `signingFailure`, `invalidGpgFormat`, `signerExceptionPropagates`
+
+|A name a put creates is valid on Linux, Windows and macOS
+|`InCoreWriter`, with JGit's `ObjectChecker`
+|`InCoreWriterTest`: `invalidPutPath`, `refusedOnEveryHost`
+
+|Edits that overlap, repeat or differ only in spelling are refused
+|`InCoreWriter`
+|`InCoreWriterTest`: `overlappingPaths`, `caseFoldDuplicate`, `normalizedDuplicate`, `directoryInTwoSpellings`, `putCaseFoldsOntoParentName`
+
+|An annotated tag is never followed for a write
+|`InCoreWriter`, `ReferenceUpdater`
+|`InCoreWriterTest.parentIsAnnotatedTag`, `ReferenceUpdaterTest.referenceAtAnnotatedTag`
+
+|A file changed differently on both sides is a conflict; no content is merged
+|`InCoreMerger`
+|`InCoreMergerTest`: `contentConflict`, `fileModeConflict`, `deleteModifyConflict`, `addAddConflict`, `fileDirectoryConflict`
+
+|The merge writes no commit and moves no reference
+|`InCoreMerger`
+|`InCoreMergerTest.writesNoCommit`
+
+|Several true merge bases are a conflict, not a guess
+|`InCoreMerger`
+|`InCoreMergerTest.multipleMergeBases`
+
+|Commits are read from their objects, never from a commit-graph file; `blame` is a declared exception
+|`RepositoryReader.walk`
+|`RepositoryReaderCommitGraphTest`, `InCoreMergerTest.mergeBaseFromTheCommitObjects`
+
+|JGit's unchecked parse failures become a `CorruptObjectException` with the cause, in every member of the reader
+|`RepositoryReader.read`
+|`RepositoryReaderTest`: `parseMembersConvert`, `walksConvert`, `entryLookupOnMalformedTrees`
+
+|A blob above the limit is refused before its content is opened
+|`RepositoryReader.readBlob`, `openBlob`, `blame`
+|`RepositoryReaderTest.looseBlobAboveTheLimitIsNeverOpened`, `RepositoryReaderBlameTest.bound`
+
+|A stream of another length than declared stores nothing, and a length over the limit is refused unread
+|`BlobStreams.write`
+|`BlobStreamsTest`: `refusedBeforeReading`, `shortStreamRefused`, `longStreamRefused`, `callerStreamFailure`
+
+|Concurrent writers of notes never lose the note of another
+|`GitNotes.write`
+|`GitNotesTest`: `safetyOnLocal`, `livenessInMemory`
+
+|A notes reference lies below `refs/notes/`
+|`GitNotes`
+|`GitNotesTest.refusedNotesRef`
+
+|The prefix of a snapshot is literal and matches whole segments
+|`RepositoryReader.snapshot`
+|`RepositoryReaderSnapshotTest`: `prefix`, `refusedPrefix`
+
+|A detail names the field and the reason, never content, a path or a person
+|the results of `InCoreWriter`, `GitNotes`, `InCoreMerger`
+|`InCoreWriterTest.detailsCarryNoInput`, `GitNotesTest.detailsCarryNoContent`, `MergeResultTest.detailCarriesCountOnly`
+|===
+
+== Tests
+
+The tests of this part are strong. They assert exact outcomes, details and object ids, use generated values, and pair accepted with refused input.
+Several first show that JGit alone behaves differently, so the assertion proves the library's own code.
+Twelve test classes were reviewed; four of them have no gap: `RepositoryReaderSnapshotTest`, `RepositoryReaderCommitGraphTest`, `MergeResultTest` and `DomainTermAbsenceTest`.
+
+[cols="2,3,4"]
+|===
+|Class |Gap |What is missing
+
+|`RepositoryReaderMergeBaseTest`
+|<<CORE-B-4>>
+|A parent that is newer than its child, and a history across 2038-01-19 with one base
+
+|`RepositoryReaderTest`
+|<<CORE-B-10>>
+|A path with an unpaired surrogate and a name that is not UTF-8
+
+|`RepositoryReaderBlameTest`
+|<<CORE-B-14>>
+|A tree that ends inside an entry
+
+|`BlobStreamsTest`
+|<<CORE-B-12>>, <<CORE-B-14>>
+|A SHA-1 collision; a target of `copy` that fails
+
+|`InCoreWriterTest`
+|<<CORE-B-1>>, <<CORE-B-5>>, <<CORE-B-7>>, <<CORE-B-10>>
+|A parent tree with one name twice, a signer that returns `null`, the objects a failed signing leaves, an unpaired surrogate
+
+|`InCoreMergerTest`
+|<<CORE-B-2>>
+|A tree that ends inside an entry
+
+|`ReferenceUpdaterTest`
+|<<CORE-B-11>>, <<CORE-B-14>>, <<CORE-B-15>>
+|A winner in the concurrent test on disk, a real lock file for a swap, a packed reference, the zero id
+
+|`GitNotesTest`
+|<<CORE-B-3>>, <<CORE-B-14>>
+|A notes tree that ends inside an entry, a large note, a notes reference at an object that is no commit
+|===
