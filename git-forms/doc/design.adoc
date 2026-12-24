@@ -1979,7 +1979,8 @@ The rules, inclusive at the bound (a deadline due at `at` is due):
 *The field of an offset.* `Definition.of` checks every deadline with an `offset` against the schema of the kind,
 since the workflow alone does not know how a field is declared. A pointer is followed name by name through the
 `properties` of the schemas reached so far, each with the schemas it references; the field of an offset is therefore no
-item of a list and no property only another keyword describes. The property must declare, in its own schema or in one
+item of a list and no property only another keyword describes. A schema whose `type` permits no object has no
+properties to follow. The property must declare, in its own schema or in one
 it references:
 
 * `"format": "date-time"`, for any offset; or

@@ -782,11 +782,15 @@ public final class DocumentTransitions {
         /**
          * The values of {@code format} the field of a deadline declares: in its own schema and in every schema it
          * reaches through references. Each step of a pointer is followed through {@code properties} of the schemas so
-         * reached; an item of a list and a property another keyword describes declare no format here.
+         * reached; an item of a list and a property another keyword describes declare no format here. The properties
+         * of a value whose {@code type} permits no object, such as a list, describe nothing.
          */
         private static Set<@Nullable Object> formats(FormSchema schema, String field) {
             List<Map<?, ?>> reached = withReferenced(schema, List.of(schema.schema()));
             for (String name : DataField.path(field)) {
+                if (!reached.stream().allMatch(Definition::permitsObject)) {
+                    return Set.of();
+                }
                 List<Map<?, ?>> below = new ArrayList<>();
                 for (Map<?, ?> holding : reached) {
                     if (holding.get("properties") instanceof Map<?, ?> properties
@@ -799,6 +803,12 @@ public final class DocumentTransitions {
             Set<@Nullable Object> formats = new HashSet<>();
             reached.forEach(declaring -> formats.add(declaring.get(FORMAT)));
             return formats;
+        }
+
+        /** Whether the {@code type} of a schema permits an object; one that declares no type does. */
+        private static boolean permitsObject(Map<?, ?> schema) {
+            @Nullable Object type = schema.get("type");
+            return type == null || "object".equals(type) || type instanceof List<?> types && types.contains("object");
         }
 
         /**
