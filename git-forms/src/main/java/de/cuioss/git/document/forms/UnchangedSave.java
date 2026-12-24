@@ -59,7 +59,8 @@ final class UnchangedSave {
      * {@code approved} to {@code approved} writes identical content): the checks of the step are applied to the saved
      * commit through the view {@link CloneReader#savedCommit(String)}. A refusal ends the transition as the refusal of
      * a step would, before anything is finalized or written. When the step's edits equal the files of the saved commit,
-     * the commit stands; otherwise its output is stale, and the edits are written through a second draft and save with a
+     * the commit stands, and a transition a {@code distinct-from} lists is refused, since no commit names its performer
+     * ({@link TransitionGuards#mustBeRecorded}); otherwise its output is stale, and the edits are written through a second draft and save with a
      * fresh step, whose commit the transition continues with. That second draft changes the stale paths against the
      * saved commit, so its save always runs the step. The checks run outside a save of the store, with the failures a
      * save of the store maps: a {@link ReadFailure} of the clone reader, an I/O failure reading the saved commit, and an
@@ -98,6 +99,9 @@ final class UnchangedSave {
             return TransitionOutcomes.fromCapture(check);
         }
         if (stale.isEmpty()) {
+            if (context.guards().mustBeRecorded(call)) {
+                return TransitionOutcomes.nothingRecorded(call, receipt);
+            }
             return new Result.Performed(commitId, call.key(), null);
         }
         return rewrite(call, view, stale, receipt);
@@ -128,7 +132,9 @@ final class UnchangedSave {
             TransitionSave.takeOver(receipt, rewriteReceipt);
         }
         return switch (result) {
-            case SaveResult.Saved(String commitId) -> new Result.Performed(commitId, call.key(), null);
+            case SaveResult.Saved(String commitId) -> !step.wrote(commitId) && context.guards().mustBeRecorded(call)
+                    ? TransitionOutcomes.nothingRecorded(call, receipt)
+                    : new Result.Performed(commitId, call.key(), null);
             case SaveResult.Conflicting(List<String> paths) -> new Result.Conflicting(paths);
             case SaveResult.NotSaved notSaved -> TransitionOutcomes.refused(step, notSaved);
         };

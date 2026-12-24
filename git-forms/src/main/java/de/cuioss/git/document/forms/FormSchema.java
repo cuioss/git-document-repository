@@ -46,7 +46,10 @@ import org.jspecify.annotations.Nullable;
  * top-level property of type {@code string} it marks the name field of the kind ({@link #titleProperty()},
  * GDR-FORMS-14), the field whose value names a document to a person. A kind without the keyword has no name field.
  * A fourth thing is the annotation keyword {@value #CATALOGS} beside {@code "format": "gdr-link"}: the catalogs a link
- * field may reference (GDR-FORMS-12), checked on every save and ignored outside the library like the other two.
+ * field may reference (GDR-FORMS-12), checked on every save and ignored outside the library like the other two. A fifth
+ * is the annotation keyword {@value #PERSONAL}, ignored outside the library as well: with the value {@code true} it
+ * marks the value its schema applies to, at any depth and with everything below it, as personal data
+ * ({@link #personalFields(Map)}, GDR-FORMS-21). A schema without a mark states nothing about personal data.
  * <p>
  * A schema the library does not accept is the passed-on {@link StoreOutcome#MALFORMED}, its detail naming the schema
  * file and the problem, never content of the schema (GDR-NFR-3): text that is not UTF-8 or not JSON within the JSON
@@ -68,7 +71,9 @@ import org.jspecify.annotations.Nullable;
  * on a top-level property of type {@code object} (also in a schema only a reference selects), {@value #TITLE} that is
  * not a boolean, not on a top-level property of type {@code string} (also in a schema only a reference selects) or on
  * more than one property, {@value #CATALOGS} that is no non-empty array of unique catalog names or stands in a schema
- * object without {@code "format": "gdr-link"}, {@code required} that is
+ * object without {@code "format": "gdr-link"}, {@value #PERSONAL} that is not a boolean, or that is {@code true} where
+ * it marks no field, in a schema only {@code not}, {@code propertyNames}, {@code contentSchema} or
+ * {@code additionalItems} applies, {@code required} that is
  * not an array of unique strings, {@code required} in a sub-schema of {@code oneOf}, {@code anyOf}, {@code not},
  * {@code if}, {@code then}, {@code else} or {@code contains} (also in a schema such a sub-schema references), where
  * deferring it to
@@ -104,10 +109,17 @@ public final class FormSchema {
     public static final String CATALOGS = "gdr-catalogs";
 
     /**
+     * The annotation keyword that marks a value as personal data (GDR-FORMS-21): with the value {@code true} the value
+     * its schema applies to and everything below it, at any depth, also below {@code items} and behind a
+     * {@code $ref}.
+     */
+    public static final String PERSONAL = "gdr-personal";
+
+    /**
      * The annotation keywords of the library, each with the reserved prefix: the one list of them. A keyword with
      * that prefix that is not in it is refused when a schema is parsed.
      */
-    static final Set<String> KEYWORDS = Set.of(SPLIT, TITLE, CATALOGS);
+    static final Set<String> KEYWORDS = Set.of(SPLIT, TITLE, CATALOGS, PERSONAL);
 
     private static final YamlReader YAML = new YamlReader();
 
@@ -161,6 +173,9 @@ public final class FormSchema {
     private final List<String> splitProperties;
     private final @Nullable String titleProperty;
     private final boolean declaresTags;
+    private final SchemaFields fields;
+    private final List<String> personalLocations;
+    private final boolean titleIsPersonal;
     private final SchemaResources resources;
     private final SchemaValidator.Prepared prepared;
 
@@ -176,6 +191,11 @@ public final class FormSchema {
         this.titleProperty = titleProperty(schema);
         this.declaresTags = resources.schemaObjects().stream()
                 .anyMatch(object -> LinkFields.TAG_FORMAT.equals(object.get("format")));
+        this.fields = new SchemaFields(resources);
+        this.personalLocations = resources.schemaObjects().stream().filter(SchemaFields::isMarked)
+                .map(object -> SchemaChecks.location(resources, schema, object)).sorted().toList();
+        this.titleIsPersonal = titleProperty != null && !personalLocations.isEmpty()
+                && fields.marksProperty(schema, titleProperty);
     }
 
     /**
@@ -366,7 +386,8 @@ public final class FormSchema {
      * list or a search result.
      *
      * @return the name of the top-level property of type {@code string} with {@value #TITLE} {@code true}, or empty
-     *         for a schema without the keyword, whose kind has no name field
+     *         for a schema without the keyword, whose kind has no name field; also for a name field marked with
+     *         {@value #PERSONAL}, whose value the library shows nowhere (GDR-FORMS-21)
      */
     public Optional<String> titleProperty() {
         return Optional.ofNullable(titleProperty);
@@ -378,17 +399,90 @@ public final class FormSchema {
      * written into a detail or a log message (GDR-NFR-3).
      *
      * @param document the decoded content of {@value DocumentLayout#DOCUMENT_FILE}
-     * @return the value of the name field, or {@code null} for a schema without a name field and for a document that
-     *         holds no string there
+     * @return the value of the name field, or {@code null} for a schema without a name field, for a name field marked
+     *         with {@value #PERSONAL} (GDR-FORMS-21) and for a document that holds no string there
      */
     @Nullable
     String titleOf(Map<String, ?> document) {
-        return titleProperty != null && document.get(titleProperty) instanceof String title ? title : null;
+        return titleProperty != null && !titleIsPersonal && document.get(titleProperty) instanceof String title ? title : null;
+    }
+
+    /**
+     * Returns where the schema marks personal data (GDR-FORMS-21): the schema objects of the file with
+     * {@value #PERSONAL} {@code true}. An empty list means that the schema states nothing about personal data, not that
+     * a document of the kind holds none.
+     *
+     * @return the JSON Pointers of the schema objects within the schema file, sorted, each key of an enclosing
+     *         {@code patternProperties} named {@code *}; unmodifiable
+     */
+    public List<String> personalLocations() {
+        return personalLocations;
+    }
+
+    /**
+     * Returns the fields of a document that hold personal data (GDR-FORMS-21): every value the schema marks with
+     * {@value #PERSONAL} that holds something. The fields are found from the structure of the schema, so the data need
+     * not match it; where only a validation tells whether a schema applies ({@code anyOf}, {@code oneOf}, {@code if},
+     * {@code dependentSchemas}, {@code contains}) the mark counts. {@code null}, an empty text, and an object or a list
+     * that holds nothing else hold no value.
+     *
+     * @param data the data of the document joined with its parts
+     * @return the JSON Pointer (RFC 6901) of each field, at the place of the mark and not of the values below it, in
+     *         the order of the data, unmodifiable. A pointer holds declared names and positions only: for a field below
+     *         a key that no {@code properties} declares it is the pointer of the object that holds the key, the empty
+     *         pointer for the document itself. Never a value
+     * @throws NullPointerException     if {@code data} is {@code null}
+     * @throws IllegalArgumentException if the data holds a value outside the JSON data model or is nested deeper than
+     *                                  128 levels
+     */
+    public List<String> personalFields(Map<String, ?> data) {
+        return fields(data).personal();
+    }
+
+    /** The marked fields and the tags of a document, found from the structure of the schema. */
+    SchemaFields.Found fields(Map<String, ?> data) {
+        Objects.requireNonNull(data, "data");
+        DataNode.requireDataModel(data);
+        if (personalLocations.isEmpty() && !declaresTags) {
+            return new SchemaFields.Found(List.of(), List.of());
+        }
+        return fields.find(schema, Reserved.without(data, splitProperties));
+    }
+
+    /**
+     * The violations with the locations a finding may name: a pointer into a marked field never holds a key the schema
+     * does not declare ({@link SchemaFields#named}).
+     */
+    List<Violation> named(List<Violation> violations, Map<String, ?> data) {
+        return personalLocations.isEmpty() ? violations : violations.stream()
+                .map(violation -> new Violation(named(violation.pointer(), data), violation.message())).toList();
+    }
+
+    /** The JSON Pointer a finding names for a location of the data ({@link SchemaFields#named}). */
+    String named(String pointer, Map<String, ?> data) {
+        return personalLocations.isEmpty() ? pointer : fields.named(schema, data, pointer);
+    }
+
+    /** Whether a top-level property is marked as personal data. */
+    boolean marksProperty(String property) {
+        return !personalLocations.isEmpty() && fields.marksProperty(schema, property);
+    }
+
+    /**
+     * The first tag field the schema marks as personal data, which {@link DocumentTransitions.Definition#of} refuses.
+     *
+     * @return the JSON Pointer within the schema file of the schema object that declares the format, or empty
+     */
+    Optional<String> markedTagField() {
+        if (personalLocations.isEmpty() || !declaresTags) {
+            return Optional.empty();
+        }
+        return fields.markedTagField(schema).map(object -> SchemaChecks.location(resources, schema, object));
     }
 
     /**
      * Whether a schema object of the file declares {@code "format": "gdr-tag"} (GDR-FORMS-10): only a document of
-     * such a schema can hold a tag, so only its data are evaluated for their tag fields.
+     * such a schema can hold a tag, so only its data are searched for tag fields.
      *
      * @return whether the schema declares a tag field
      */

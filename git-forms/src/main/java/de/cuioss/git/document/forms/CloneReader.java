@@ -27,8 +27,10 @@ import java.util.TreeMap;
 import java.util.function.Function;
 
 
+import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RepositoryReader;
+import de.cuioss.git.document.core.RepositoryReader.PathChange;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreReferences;
@@ -61,6 +63,9 @@ import org.jspecify.annotations.Nullable;
  * reader turns into a {@link ReadFailure} like any other. A reader serves the thread of one transition.
  */
 final class CloneReader {
+
+    /** The reader of the changes between two commits, stateless. */
+    private static final RepositoryReader READER = new RepositoryReader();
 
     private final Repository repository;
 
@@ -438,9 +443,8 @@ final class CloneReader {
     }
 
     /**
-     * Reads the file the draft started from: the file at the merge base of the draft and the branch
-     * ({@code RepositoryReader.mergeBases} of {@code git-core}) when the draft exists and they have a common commit,
-     * else the file on the branch, so that a draft that does not exist yet has changed nothing.
+     * Reads the file the draft started from: the file at the commit {@link #startCommit} answers, so that a draft that
+     * does not exist yet has changed nothing.
      *
      * @param draft  the full name of the draft reference
      * @param branch the full name of the branch of the key
@@ -449,8 +453,7 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure, and for a file larger than {@link OutputCheck#MAX_FILE_BYTES}
      */
     Optional<byte[]> startedFrom(String draft, String branch, String path) {
-        @Nullable ObjectId mergeBase = exists(draft) ? mergeBase(draft, branch) : null;
-        return mergeBase == null ? read(branch, path) : read(mergeBase, path);
+        return startCommit(draft, branch).flatMap(start -> readAt(start, path));
     }
 
     /**
@@ -472,8 +475,22 @@ final class CloneReader {
     }
 
     /**
-     * The commit a draft started from: the merge base of the draft and the branch, as {@link #startedFrom} reads a
-     * file of it, else the tip of the branch.
+     * The applied-draft reference of a draft reference: the same name below {@link StoreReferences#APPLIED} instead of
+     * {@link StoreReferences#DRAFTS}.
+     *
+     * @param draft the full name of the draft reference
+     * @return the full name of the reference
+     */
+    static String appliedRef(String draft) {
+        return StoreReferences.APPLIED + draft.substring(StoreReferences.DRAFTS.length());
+    }
+
+    /**
+     * The commit the changes of a draft count from, as the save of the store counts them: the draft commit a former
+     * save applied, the applied-draft reference below {@link StoreReferences#APPLIED}, when the draft descends from it;
+     * else the merge base of the draft and the branch ({@code RepositoryReader.mergeBases} of {@code git-core}); else
+     * the tip of the branch. A save keeps a draft its author wrote again meanwhile, and what it applied is no change
+     * of that draft any more, while a value the author took back is one.
      *
      * @param draft  the full name of the draft reference
      * @param branch the full name of the branch of the key
@@ -482,8 +499,33 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure while reading the clone
      */
     Optional<String> startCommit(String draft, String branch) {
-        @Nullable ObjectId mergeBase = exists(draft) ? mergeBase(draft, branch) : null;
+        Optional<String> written = tip(draft);
+        if (written.isEmpty()) {
+            return tip(branch);
+        }
+        Optional<String> applied = tip(appliedRef(draft));
+        if (applied.isPresent() && contains(written.get(), applied.get())) {
+            return applied;
+        }
+        @Nullable ObjectId mergeBase = mergeBase(draft, branch);
         return mergeBase == null ? tip(branch) : Optional.of(mergeBase.name());
+    }
+
+    /**
+     * The files that differ between two commits, for example those a draft changed since {@link #startCommit}
+     * ({@code RepositoryReader.changes} of {@code git-core}).
+     *
+     * @param from the full id of the older commit
+     * @param to   the full id of the newer commit
+     * @return the changed paths, in the order of the trees
+     * @throws ReadFailure for an I/O failure while reading the clone, a commit it does not hold included
+     */
+    List<PathChange> changes(String from, String to) {
+        GitResult<List<PathChange>> changes = READER.changes(repository, from, to);
+        if (!changes.isOk()) {
+            throw new ReadFailure(new IOException(changes.detail()));
+        }
+        return Objects.requireNonNull(changes.value());
     }
 
     /**

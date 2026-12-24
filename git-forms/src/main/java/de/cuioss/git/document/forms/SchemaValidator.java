@@ -48,7 +48,9 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A violation names the JSON Pointer of the failing value (RFC 6901) and a message composed by this class from the
  * failing keyword and the constraint of the schema: a number or a type name, nothing else. The validator's own messages
- * are never used, because they may quote the value of the instance (GDR-NFR-3).
+ * are never used, because they may quote the value of the instance (GDR-NFR-3). A pointer can hold a key of the data, one
+ * of a free-form map for example. In a field marked with {@value FormSchema#PERSONAL} it names declared properties and
+ * positions only and ends at the object that holds such a key (GDR-FORMS-21).
  * <p>
  * The keyword {@code format} is an annotation only and never asserted: the Draft 2020-12 dialect of the library enables
  * the vocabulary {@code format-annotation}, its default evaluators hold none for {@code format}, and its
@@ -151,7 +153,8 @@ public final class SchemaValidator {
                 .map(error -> violation(schema, error))
                 .toList();
         return new Evaluation(new ValidationResult.Invalid(
-                        violations.isEmpty() ? List.of(new Violation("", "does not match the schema")) : violations),
+                        violations.isEmpty() ? List.of(new Violation("", "does not match the schema"))
+                                : schema.named(violations, data)),
                 List.of());
     }
 
@@ -201,7 +204,8 @@ public final class SchemaValidator {
         Objects.requireNonNull(schema, "schema");
         Objects.requireNonNull(data, "data");
         DataNode.requireDataModel(data);
-        List<String> missing = MandatoryFields.missing(schema, Reserved.without(data, schema.splitProperties()));
+        List<String> missing = MandatoryFields.missing(schema, Reserved.without(data, schema.splitProperties()))
+                .stream().map(pointer -> schema.named(pointer, data)).toList();
         return missing.isEmpty() ? new ValidationResult.Valid() : new ValidationResult.MandatoryFieldsMissing(missing);
     }
 

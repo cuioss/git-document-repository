@@ -246,7 +246,8 @@ final class TransitionSave {
      * allocated a running number (GDR-FORMS-9) continues with the key of that number: the finalize finalizes the entry
      * under it, {@link Result.Performed#key()} reports it, and so does {@link Result.NotPerformed#allocatedKey()} of a
      * finalize that failed or created no version of the saved state, under which the caller performs the transition
-     * again.
+     * again. A transition a {@code distinct-from} lists is refused when its save wrote no commit
+     * ({@link TransitionGuards#mustBeRecorded}), whether the save ran no step or its tree equalled the tip.
      */
     private Result afterSave(TransitionCall call, TransitionStep step, String commitId, SaveReceipt receipt) {
         String saved = commitId;
@@ -256,6 +257,8 @@ final class TransitionSave {
                 return verified;
             }
             saved = performed.commitId();
+        } else if (!step.wrote(commitId) && context.guards().mustBeRecorded(call)) {
+            return TransitionOutcomes.nothingRecorded(call, receipt);
         }
         @Nullable DocumentKey allocated = step.allocated()
                 .map(number -> new DocumentKey(call.key().collection(), number)).orElse(null);

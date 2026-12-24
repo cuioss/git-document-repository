@@ -107,8 +107,9 @@ final class TransitionContext {
 
     /**
      * Whether the draft of a caller holds changed content of a document or entry (GDR-FORMS-5, {@link ContentChange}):
-     * its files differ from those of the commit the draft started from, beyond what the library writes itself. A
-     * caller without a draft holds none.
+     * its files differ from those of the commit its changes count from ({@link CloneReader#startCommit}), beyond what
+     * the library writes itself. That is what a save applies: after a save that kept a newer draft, the changes since
+     * the draft commit it applied. A caller without a draft holds none.
      *
      * @param pseudonym the pseudonym of the caller
      * @param key       the document or entry
@@ -132,6 +133,10 @@ final class TransitionContext {
         Optional<String> start = clone.startCommit(reference, branchOf(key));
         if (start.isEmpty()) {
             return FormsResult.ok(!after.blobIds(directory).isEmpty());
+        }
+        if (clone.changes(start.get(), draft.get()).stream()
+                .noneMatch(change -> change.path().startsWith(directory + "/"))) {
+            return FormsResult.ok(false);
         }
         var before = clone.savedCommit(start.get());
         return FormsResult.ok(ContentChange.between(ContentChange.Side.of(before, directory),

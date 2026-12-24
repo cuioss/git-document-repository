@@ -24,6 +24,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.SaveResult;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
@@ -68,6 +69,20 @@ final class TransitionOutcomes {
      */
     static Result stageNotInWorkflow() {
         return new Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED, STAGE_NOT_IN_WORKFLOW);
+    }
+
+    /**
+     * The result of a transition a {@code distinct-from} lists whose save wrote no commit (GDR-FORMS-20). The receipt
+     * of the call then names no commit either.
+     *
+     * @param call    the call
+     * @param receipt the receipt of the call
+     * @return {@link FormsOutcome#NOTHING_RECORDED} with {@value TransitionGuards#NOT_RECORDED}
+     */
+    static Result nothingRecorded(TransitionCall call, SaveReceipt receipt) {
+        receipt.clear();
+        receipt.recordKey(call.key());
+        return new Result.NotPerformed(FormsOutcome.NOTHING_RECORDED, TransitionGuards.NOT_RECORDED);
     }
 
     /**

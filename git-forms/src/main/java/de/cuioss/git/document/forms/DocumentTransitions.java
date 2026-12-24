@@ -655,6 +655,8 @@ public final class DocumentTransitions {
 
         private static final String FORMAT = "format";
 
+        private static final String MARKED = "marked with " + FormSchema.PERSONAL + ", whose value the index would hold";
+
         private final Kind kind;
         private final FormSchema schema;
         private final Workflow workflow;
@@ -682,7 +684,10 @@ public final class DocumentTransitions {
          *         {@code stages[<n>].narrative[<m>]: a fragment the template does not insert}, and for a deadline with
          *         an {@code offset} whose field the schema declares neither with {@code "format": "date-time"} nor,
          *         for an offset of whole days, with {@code "format": "date"} (GDR-FORMS-6, detail
-         *         {@code deadlines[<n>].offset: ...}), naming the key path and the rule, never a value
+         *         {@code deadlines[<n>].offset: ...}), and for a field the schema marks with
+         *         {@value FormSchema#PERSONAL} although a deadline is computed from it or it is a tag field
+         *         (GDR-FORMS-21, detail {@code deadlines[<n>].field: ...} or the path of the schema file with the JSON
+         *         Pointer of the tag field), naming the key path and the rule, never a value
          * @throws NullPointerException     if an argument other than {@code template} is {@code null}
          * @throws IllegalArgumentException if a template is given for a kind without one or none for a kind with one
          */
@@ -695,6 +700,7 @@ public final class DocumentTransitions {
                 throw new IllegalArgumentException("template: given exactly when the kind declares one");
             }
             return stageMismatch(kind, schema, workflow, template).or(() -> offsetMismatch(schema, workflow))
+                    .or(() -> markedField(schema, workflow))
                     .<FormsResult<Definition>>map(detail -> FormsResult.passOn(
                             StoreResult.of(StoreOutcome.MALFORMED, detail)))
                     .orElseGet(() -> FormsResult.ok(new Definition(kind, schema, workflow, template)));
@@ -740,6 +746,27 @@ public final class DocumentTransitions {
                 }
             }
             return Optional.empty();
+        }
+
+        /**
+         * The first field that is marked as personal data and whose value the index holds (GDR-FORMS-21): the field a
+         * deadline is computed from, then a tag field. The field of {@code met-by} may be marked: the index holds only
+         * whether it is set.
+         */
+        private static Optional<String> markedField(FormSchema schema, Workflow workflow) {
+            List<Deadline> deadlines = workflow.deadlines();
+            for (int index = 0; index < deadlines.size(); index++) {
+                @Nullable String field = switch (deadlines.get(index).rule()) {
+                    case Deadline.DateField(String name) -> name;
+                    case Deadline.FieldOffset(String name, var _) -> name;
+                    case Deadline.Within _, Deadline.ReviewInterval _ -> null;
+                };
+                if (field != null && schema.marksProperty(field)) {
+                    return Optional.of("deadlines[" + index + "].field: " + MARKED);
+                }
+            }
+            return schema.markedTagField()
+                    .map(location -> schema.path() + ": " + location + ": a tag field " + MARKED);
         }
 
         /**

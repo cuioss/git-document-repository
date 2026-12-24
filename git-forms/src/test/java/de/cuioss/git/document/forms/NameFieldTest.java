@@ -146,7 +146,7 @@ class NameFieldTest {
     }
 
     private static DocumentEntry entry(@Nullable String name) {
-        return new DocumentEntry("review", name, Map.of(), Map.of(), Set.of(), Set.of(), List.of());
+        return new DocumentEntry("review", name, Map.of(), Map.of(), Set.of(), Set.of(), List.of(), List.of());
     }
 
     @Test
@@ -174,11 +174,11 @@ class NameFieldTest {
         var name = GitGenerators.distinctTexts().next();
 
         var text = new DocumentEntry("review", name, Map.of("triage", StageStatus.OPEN), Map.of(), Set.of(), Set.of(),
-                List.of()).toString();
+                List.of(), List.of()).toString();
 
         assertAll(
                 () -> assertEquals("DocumentEntry[state=review, stages={triage=OPEN}, deadlineFields=[], notHolding=[],"
-                        + " met=[], tags=0]", text, "the state and the status, the tags as a count"),
+                        + " met=[], tags=0, personalFields=0]", text, "the state and the status, the tags as a count"),
                 () -> assertFalse(text.contains(name), "no name"));
     }
 }

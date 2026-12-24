@@ -144,6 +144,7 @@ final class TransitionStep implements SaveStep {
     private @Nullable Captured captured;
     private @Nullable String allocated;
     private boolean ran;
+    private @Nullable String lastTip;
     private @Nullable SaveReceipt receipt;
     private @Nullable DocumentKey receiptKey;
 
@@ -191,6 +192,7 @@ final class TransitionStep implements SaveStep {
     @Override
     public Outcome apply(Attempt attempt) {
         ran = true;
+        lastTip = attempt.tip();
         return check(attempt);
     }
 
@@ -401,6 +403,17 @@ final class TransitionStep implements SaveStep {
     }
 
     /**
+     * Whether a save that ran the step wrote the commit it returned: a save whose tree equals the tip of its attempt
+     * writes none and returns that tip.
+     *
+     * @param commitId the full id of the commit the save returned
+     * @return whether the commit is another one than the tip of the last attempt
+     */
+    boolean wrote(String commitId) {
+        return !commitId.equals(lastTip);
+    }
+
+    /**
      * Returns the refusal the last attempt captured.
      *
      * @return the outcome, the detail and the findings of the refusal, or empty when the last attempt was not refused
@@ -581,29 +594,32 @@ final class TransitionStep implements SaveStep {
      */
     private Optional<Refusal> checkReferences(Map<String, @Nullable Object> values,
             List<SchemaValidator.FormatAnnotation> formats, HeldFields held) {
-        Optional<Refusal> brokenLink = refusal(references.links(values, formats, held));
+        Optional<Refusal> brokenLink = refusal(references.links(values, formats, held), values);
         if (brokenLink.isPresent()) {
             return brokenLink;
         }
-        return refusal(references.tags(values, formats, held));
+        return refusal(references.tags(values, formats, held), values);
     }
 
     /** The refusal of a check of references: its failure passed on, or its violations as invalid data. */
-    private Optional<Refusal> refusal(CatalogReferences.Checked checked) {
+    private Optional<Refusal> refusal(CatalogReferences.Checked checked, Map<String, @Nullable Object> values) {
         FormsResult<?> failure = checked.failure();
         if (failure != null) {
             @Nullable String detail = failure.detail();
             return Optional.of(refuse(failure.outcome(), detail == null ? NO_DETAIL : detail, null));
         }
-        return invalid(checked.violations());
+        return invalid(checked.violations(), values);
     }
 
-    /** The refusal of violations as invalid data, or empty when there are none. */
-    private Optional<Refusal> invalid(List<Violation> violations) {
+    /**
+     * The refusal of violations as invalid data, or empty when there are none; a violation in a field marked as
+     * personal data names no key the schema does not declare (GDR-FORMS-21).
+     */
+    private Optional<Refusal> invalid(List<Violation> violations, Map<String, @Nullable Object> values) {
         if (violations.isEmpty()) {
             return Optional.empty();
         }
-        ValidationResult.Invalid invalid = new ValidationResult.Invalid(violations);
+        ValidationResult.Invalid invalid = new ValidationResult.Invalid(schema.named(violations, values));
         return Optional.of(refuse(invalid.outcome(), invalid.detail().orElseThrow(), invalid));
     }
 
@@ -643,7 +659,7 @@ final class TransitionStep implements SaveStep {
             }
             violations.add(new Violation(field.pointer(), NOT_A_CURRENT_MEMBER));
         }
-        return invalid(violations);
+        return invalid(violations, values);
     }
 
     /** Whether a non-success of the directory says that a pseudonym names no current member. */

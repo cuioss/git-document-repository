@@ -63,6 +63,10 @@ final class TransitionGuards {
     /** The detail of a transition whose performer the rule {@code distinct-from} names. */
     static final String SAME_PERSON = "distinct-from: the performer wrote a commit the transition names";
 
+    /** The detail of a transition a {@code distinct-from} lists whose save wrote no commit. */
+    static final String NOT_RECORDED =
+            "distinct-from: the save changed nothing, so no commit records the transition";
+
     /** The detail of a transition distinct from the editors that would save content of its own. */
     static final String EDITOR_CONTENT = "distinct-from: the call saves content of its own";
 
@@ -352,6 +356,23 @@ final class TransitionGuards {
         String directory = directory(key);
         return names(transition, pseudonym, history.since(key, directory, tip), directory)
                 ? Optional.of(new Refused(FormsOutcome.SAME_PERSON, SAME_PERSON)) : Optional.empty();
+    }
+
+    /**
+     * Whether a call must leave a commit that names its performer (GDR-FORMS-20): a transition on {@code save} that the
+     * {@code distinct-from} of another one lists. The rule reads the performer from that commit, so a save that
+     * changes nothing would be a performed transition the rule never sees. A stage operation is no transition, whatever
+     * its name. A listed {@code finalize} is not held to it: it ends in a version, and the rule counts since the last
+     * version only.
+     *
+     * @param call the call
+     * @return whether a save without a commit refuses the call
+     */
+    boolean mustBeRecorded(TransitionCall call) {
+        Transition transition = call.transition();
+        return call.stageOperation() == null && transition.mechanism() == Mechanism.SAVE
+                && workflow.transitions().stream()
+                .anyMatch(other -> other.distinct().transitions().contains(transition.id()));
     }
 
     /**

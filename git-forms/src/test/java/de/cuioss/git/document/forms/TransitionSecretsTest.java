@@ -21,6 +21,7 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,7 +30,11 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.logging.LogRecord;
+import java.util.stream.Collectors;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -46,6 +51,7 @@ import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.api.Git;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -160,6 +166,73 @@ class TransitionSecretsTest {
                 assertTrue(texts.stream().noneMatch(text -> text.contains(secret)),
                         () -> "a log record or a detail carries a pseudonym, an attested value, a message of the "
                                 + "verifier, a data value or a pointer");
+            }
+        }
+    }
+
+    /** A schema with a marked text, a marked reference to a catalog, and a free-form map of marked values. */
+    private static final String MARKED_SCHEMA = """
+            {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "required": ["owner"],
+             "properties": {"title": {"type": "string"},
+                            "owner": {"type": "string", "maxLength": 40, "gdr-personal": true},
+                            "contact": {"type": "string", "format": "gdr-link", "gdr-personal": true},
+                            "phones": {"type": "object", "additionalProperties":
+                                       {"type": "string", "maxLength": 40, "gdr-personal": true}}}}
+            """;
+
+    private static byte[] marked(String owner, String phoneOf, String phone) {
+        return bytes("title: A title\nowner: " + owner + "\nphones:\n  " + phoneOf + ": " + phone + "\n");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-21, GDR-NFR-3: the value of a marked field, and a key that is one, is in no result, no log"
+            + " record and no commit message of a save that succeeds and of one the validation refuses")
+    void markedValueLeaksNowhere(@Remote LocalRemote remote) throws Exception {
+        DocumentTransitionsTest.seedMain(remote);
+        var key = DocumentTransitionsTest.document();
+        var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        var target = StoreReferences.target(key);
+        var author = TestPersons.caller("p-author");
+        var saved = WORDS.next();
+        var phoneOf = WORDS.next();
+        var phone = WORDS.next();
+        var refused = WORDS.next() + "x".repeat(40);
+        var link = WORDS.next();
+        var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(),
+                Objects.requireNonNull(FormSchema.parse("schemas/marked.schema.json", bytes(MARKED_SCHEMA)).value()),
+                Workflow.defaultWorkflow(), Objects.requireNonNull(DocumentTemplate.parse(
+                        "templates/plain.adoc.tpl", bytes("= {{title}}\n")).value()));
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
+                     new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
+            var tooLong = fixture.perform(author, DocumentTransitionsTest.ATTESTATION, key, "submit",
+                    List.of(new GitTreeEdit.Put(document, marked(refused, phoneOf, refused))));
+            var noLink = fixture.perform(author, DocumentTransitionsTest.ATTESTATION, key, "submit",
+                    List.of(new GitTreeEdit.Put(document, bytes("owner: " + saved + "\ncontact: " + link + "\n"))));
+            var submitted = fixture.perform(author, DocumentTransitionsTest.ATTESTATION, key, "submit",
+                    List.of(new GitTreeEdit.Put(document, marked(saved, phoneOf, phone))));
+
+            List<String> texts = new ArrayList<>(logTexts());
+            for (DocumentTransitions.Result result : List.of(tooLong, noLink, submitted)) {
+                texts.add(result.toString());
+                texts.add(String.valueOf(result.detail()));
+            }
+            try (var git = new Git(remote.repository())) {
+                git.log().all().call().forEach(commit -> texts.add(commit.getFullMessage()));
+            }
+            var violations = assertInstanceOf(ValidationResult.Invalid.class, new SchemaValidator().validate(
+                    definition.schema(), Map.of("owner", refused, "phones", Map.of(phoneOf, refused)))).violations();
+            assertAll(
+                    () -> assertEquals(FormsOutcome.INVALID, tooLong.outcome(), "refused by the schema"),
+                    () -> assertEquals(FormsOutcome.INVALID, noLink.outcome(), "refused by the check of the links"),
+                    () -> assertEquals(FormsOutcome.OK, submitted.outcome(), "saved"),
+                    () -> assertTrue(DocumentTransitionsTest.files(remote.repository(), target).get(document)
+                            .contains(saved), "the value is in the document"),
+                    () -> assertEquals(Set.of("/owner", "/phones"),
+                            violations.stream().map(Violation::pointer).collect(Collectors.toSet()),
+                            "a violation names the marked field, and the map instead of its key"));
+            for (String secret : List.of(saved, phoneOf, phone, refused, link)) {
+                assertTrue(texts.stream().noneMatch(text -> text.contains(secret)),
+                        () -> "a result, a log record or a commit message carries a value or a key of a marked field");
             }
         }
     }

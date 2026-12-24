@@ -37,6 +37,7 @@ import static de.cuioss.git.document.forms.IntegrityFixtures.summary;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -52,6 +53,7 @@ import de.cuioss.git.document.forms.DocumentTransitionsTest.Performed;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -164,6 +166,75 @@ class FourEyesTest {
                     () -> assertEquals(SAME_PERSON, byTheNewest, "who wrote the newest commit of a listed transition"),
                     () -> assertEquals(1, Objects.requireNonNull(byAnEarlier.version()).number(),
                             "who wrote an earlier commit of another listed transition"));
+        }
+    }
+
+    /** {@link #DISTINCT} with the self-loop {@code note} listed: a sign-off that stays in {@code review}. */
+    private static final String SIGN_OFF = DISTINCT.replace("[submit]", "[note]");
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a listed transition whose save changes nothing is refused, since no commit would name"
+            + " its performer; with edits it is performed and counts")
+    void listedTransitionWithoutChange(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        var receipt = new SaveReceipt();
+        try (var fixture = IntegrityFixtures.open(temp, remote, SIGN_OFF)) {
+            var submitted = submitted(fixture, key);
+
+            var signedOff = fixture.transitions().perform(REVIEWER, ATTESTATION, key, "note",
+                    DocumentTransitions.Change.of(List.of(), "Sign off"), receipt);
+            var unchanged = tip(remote.repository(), target);
+            performed(fixture.perform(REVIEWER, ATTESTATION, key, "note", List.of(summary(key, "Signed off.\n"))));
+            var guarded = perform(fixture, REVIEWER, key, "approve");
+            var another = performed(perform(fixture, THIRD, key, "approve"));
+
+            assertAll(
+                    () -> assertEquals(refused(FormsOutcome.NOTHING_RECORDED,
+                            "distinct-from: the save changed nothing, so no commit records the transition"), signedOff,
+                            "not reported as performed"),
+                    () -> assertEquals(ObjectId.fromString(submitted), unchanged, "nothing written"),
+                    () -> assertTrue(receipt.commitId().isEmpty(), "the receipt names no commit"),
+                    () -> assertEquals(SAME_PERSON, guarded, "the recorded sign-off counts"),
+                    () -> assertEquals(1, Objects.requireNonNull(another.version()).number(), "another person"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a listed transition whose draft holds only what the branch holds already is refused")
+    void listedTransitionWithContentAlreadySaved(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        try (var fixture = IntegrityFixtures.open(temp, remote, SIGN_OFF)) {
+            submitted(fixture, key);
+            // the draft of the reviewer changes the fragment against the commit it starts from; the author saves the
+            // same text first, so the step of the reviewer's save runs and its tree equals the tip
+            DocumentTransitionsTest.value(fixture.writer().draft(REVIEWER, key,
+                    List.of(summary(key, "Agreed.\n")), "Autosave"));
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "note", List.of(summary(key, "Agreed.\n"))));
+            var saved = tip(remote.repository(), StoreReferences.target(key));
+
+            var signedOff = perform(fixture, REVIEWER, key, "note");
+
+            assertAll(
+                    () -> assertEquals(FormsOutcome.NOTHING_RECORDED, signedOff.outcome(), "not performed"),
+                    () -> assertEquals(saved, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing written"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a transition no rule lists is performed without a change")
+    void unlistedTransitionWithoutChange(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        try (var fixture = open(remote)) {
+            var submitted = submitted(fixture, key);
+
+            var noted = performed(perform(fixture, REVIEWER, key, "note"));
+
+            assertEquals(submitted, noted.commitId(), "performed with the commit that stands");
         }
     }
 
@@ -309,6 +380,9 @@ class FourEyesTest {
                         detail(DISTINCT.replace("[submit]", "[sign-off]")), "an unknown transition"),
                 () -> assertEquals("workflows/w.yaml: transitions[4].distinct-from: names the transition itself",
                         detail(DISTINCT.replace("[submit]", "[approve]")), "the transition itself"),
+                () -> assertEquals("workflows/w.yaml: transitions[4].distinct-from: names a transition on"
+                        + " intermediate-save, which no commit records",
+                        detail(DISTINCT.replace("[submit]", "[submit, edit]")), "a transition that writes a draft"),
                 () -> assertEquals("workflows/w.yaml: transitions[4].distinct-from: an empty list",
                         detail(DISTINCT.replace("[submit]", "[]")), "an empty list"),
                 () -> assertEquals("workflows/w.yaml: transitions[0].distinct-from: not allowed for the mechanism"
