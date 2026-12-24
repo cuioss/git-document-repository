@@ -151,7 +151,7 @@ final class SaveAttempt {
             if (held.isPresent()) {
                 return Optional.of(new SaveResult.NotSaved(StoreOutcome.REFUSED, held.get()));
             }
-            Base base = base(repository, request.target());
+            Base base = base(repository, request);
             try (RevWalk walk = RepositoryReader.walk(repository)) {
                 RevCommit draftCommit = RepositoryReader.parseCommit(walk, drafted.draft());
                 @Nullable ObjectId baseId = base.commit();
@@ -312,10 +312,14 @@ final class SaveAttempt {
      * ({@link SaveBinaries.Session#retire}); a lost lease or a rejection leaves them usable. Edits
      * that leave the target as it is settle the draft without a commit;
      * when that result is {@link SaveResult.Saved}, the step's binaries are consumed the same way, and a
-     * {@link SaveResult.NotSaved} leaves them usable.
+     * {@link SaveResult.NotSaved} leaves them usable. An edit of a per-key collection outside its readable key, of the
+     * draft or of the step, ends the save as {@link StoreOutcome#MALFORMED} before a commit is written (GDR-STORE-29).
      */
     private Optional<SaveResult> apply(SaveRequest request, Drafted drafted, Base base, List<GitTreeEdit> edits,
             SaveBinaries.Puts puts) throws IOException {
+        if (!edits.stream().allMatch(edit -> DocumentPaths.isWritable(request.key(), edit.path()))) {
+            return Optional.of(new SaveResult.NotSaved(StoreOutcome.MALFORMED, DocumentPaths.OUTSIDE_KEY));
+        }
         if (leavesTargetAsItIs(clone.repository(), base, edits)) {
             SaveResult same = unchanged(request, drafted.draft(), base);
             if (same instanceof SaveResult.Saved) {
@@ -438,17 +442,18 @@ final class SaveAttempt {
     }
 
     /**
-     * The base of an attempt: the local tip of the target branch, else of {@code main} with the zero-id lease, else
-     * nothing with the zero-id lease. The fetch before has pruned a target branch the remote deleted.
+     * The base of an attempt: the local tip of the target branch, else of the branch it starts at ({@code main}, or
+     * none for a branch that starts empty) with the zero-id lease, else nothing with the zero-id lease. The fetch before has pruned a target branch the remote deleted.
      */
-    private static Base base(Repository repository, String target) throws IOException {
-        Ref targetRef = repository.exactRef(target);
+    private static Base base(Repository repository, SaveRequest request) throws IOException {
+        Ref targetRef = repository.exactRef(request.target());
         @Nullable ObjectId tip = targetRef == null ? null : targetRef.getObjectId();
         if (tip != null) {
             return new Base(tip, tip, tip);
         }
-        Ref main = repository.exactRef(StoreReferences.MAIN);
-        @Nullable ObjectId start = main == null ? null : main.getObjectId();
+        @Nullable String startBranch = StoreReferences.start(request.key()).orElse(null);
+        @Nullable Ref startRef = startBranch == null ? null : repository.exactRef(startBranch);
+        @Nullable ObjectId start = startRef == null ? null : startRef.getObjectId();
         return new Base(start, ObjectId.zeroId(), ObjectId.zeroId());
     }
 

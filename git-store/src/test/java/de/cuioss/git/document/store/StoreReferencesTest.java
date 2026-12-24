@@ -225,7 +225,7 @@ class StoreReferencesTest {
         @EnumSource(Kind.class)
         @DisplayName("GDR-STORE-2: a draft is refs/drafts/<pseudonym>/<collection>/<id> for every kind")
         void draft(Kind kind) {
-            var key = key(kind, Ulid.next());
+            var key = key(kind, kind == Kind.PER_KEY ? pseudonym() + "/" + Ulid.next() : Ulid.next());
             var pseudonym = pseudonym();
 
             assertEquals("refs/drafts/" + pseudonym + "/" + key.collection().name() + "/" + key.id(),

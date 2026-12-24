@@ -30,15 +30,9 @@ The cut below removes all three. ADR-0004 weighs the alternatives
 the Apache License 2.0. Its modules are released together and consumed separately, so a consumer takes only what it
 needs.
 
-image::../resources/diagrams/module-structure.svg["Module structure: seven existing modules drawn solid, git-messaging among them, and the planned module git-messaging-inbox drawn dashed, with their dependencies",align=center]
+image::../resources/diagrams/module-dependency-graph.svg["Module structure: the eight modules and their dependencies",align=center]
 
-One module is planned: `git-messaging-inbox`, the application-local channel with inbox, done and the tasks of a
-workflow. Its edges are proposed: `git-messaging-inbox` -> `git-messaging` and `git-forms`. The design is in
-xref:messaging.adoc[Messaging] and
-xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014];
-the requirements are in xref:../requirements/git-messaging-inbox.adoc[`git-messaging-inbox`].
-
-All seven existing modules are implemented; `git-core` hardens with the one limit of
+All eight modules are implemented; `git-core` hardens with the one limit of
 xref:../requirements/git-core.adoc#GDR-CORE-1[GDR-CORE-1].
 
 [cols="1,4"]
@@ -75,7 +69,7 @@ condition language, deadlines, typed links, running numbers, identity verificati
 |Message model, the call `send`, channel SPI, mapping of communication types to channels, fallback along
 `messaging.fallback` (xref:messaging.adoc[Messaging], xref:../requirements/git-messaging.adoc[requirements])
 
-|`git-messaging-inbox` (planned)
+|`git-messaging-inbox` (optional)
 |The channel `INTERNAL`: inbox per recipient in `persons`, done, retention, erase operation, tasks and due
 notifications of a workflow (xref:messaging.adoc#_the_local_inbox[Messaging, The Local Inbox],
 xref:../requirements/git-messaging-inbox.adoc[requirements])
@@ -92,8 +86,7 @@ interface, is not part of this repository; its kinds of documents are configurat
 The messaging modules
 (xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014]):
 
-* `git-messaging` builds on `git-store`. The planned `git-messaging-inbox` adds proposed edges only, to
-  `git-messaging` and `git-forms`.
+* `git-messaging` builds on `git-store`, `git-messaging-inbox` on `git-messaging` and `git-forms`.
 * Neither depends on `git-directory`: both reach `PersonDirectory` through `git-store`.
 * The channel SPI of `git-messaging`, `MessageChannel`, is a further service interface. The application maps each
   communication type to at most one channel; `git-messaging-inbox` provides the channel of `INTERNAL`.
@@ -170,8 +163,8 @@ xref:../clients/pm-mcp-core.adoc[Client: `pm-mcp-core`].
 . *Add the messaging modules* after the designs they build on.
 ** `git-messaging` is added. It follows the person directory work of PLAN-03 and the contacts and type catalog of
    PLAN-07.
-** `git-messaging-inbox` follows `git-messaging`, the workflow model of PLAN-15 and PLAN-16, the person search of
-   PLAN-19 and the document search of `git-forms`. PLAN-10 builds it, with the new collection kind and the inbox search.
+** `git-messaging-inbox` is added. It follows `git-messaging`, the workflow model of PLAN-15 and PLAN-16, the person
+   search of PLAN-19 and the document search of `git-forms`.
 
 == Open Questions
 

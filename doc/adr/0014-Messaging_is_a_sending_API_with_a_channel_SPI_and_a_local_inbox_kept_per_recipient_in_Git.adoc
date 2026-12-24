@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: Messaging is two modules, git-messaging-inbox still planned. git-messaging holds the model, the call send(sender, attestation, recipients, body, types...), the channel SPI and the mapping of communication types to channels; git-messaging-inbox is the application-local channel. A body is a subject and plain text, together at most 64 KiB, and a document link filled from messaging.link-template. Each type and recipient gets one outcome, with no retry; a recipient without an address falls back along messaging.fallback, at most once per channel. The inbox lives in the persons repository, one branch per recipient through a new collection kind of git-store, read through find(InboxQuery); done messages leave the current record after messaging.inbox.retention, and an erase operation the application calls with the directory erasure removes a person's messages. Tasks and due notifications are computed from the workflow, never stored.
+// summary: Messaging is two modules, git-messaging and git-messaging-inbox. git-messaging holds the model, the call send(sender, attestation, recipients, body, types...), the channel SPI and the mapping of communication types to channels; git-messaging-inbox is the application-local channel. A body is a subject and plain text, together at most 64 KiB, and a document link filled from messaging.link-template. Each type and recipient gets one outcome, with no retry; a recipient without an address falls back along messaging.fallback, at most once per channel. The inbox lives in the persons repository, one branch per recipient through the collection kind PER_KEY of git-store, read through find(InboxQuery); done messages leave the current record after messaging.inbox.retention, and an erase operation the application calls after the directory erasure removes a person's messages; the application runs both and the library schedules nothing. A rotation carries the open messages, one signed root commit per recipient. Tasks and due notifications are computed from the workflow, never stored.
 // tags: messaging, inbox, spi, data-protection, erasure, workflow
 // affects: git-messaging, git-messaging-inbox, git-store, git-forms
 // supersedes:
@@ -33,15 +33,15 @@ always provide a fully qualified link to the document to edit. In addition the a
 main application can implement stuff like email, teams, ...
 ____
 
-The decisions D1 to D16 and D25 to D29 below are the owner's. Those of 2026-12-11 refine or replace earlier ones, as
-each says. `git-messaging` exists; `git-messaging-inbox`, the new collection kind and the query records are design.
+The decisions D1 to D16 and D25 to D33 below are the owner's. Those of 2026-12-11 refine or replace earlier ones, as
+each says. Both modules exist.
 
 === Modules and the call
 
 * *D1, two modules (owner, 2026-12-07).*
 ** `git-messaging` holds the model, the API, the channel SPI and the mapping of communication types to channels.
 ** `git-messaging-inbox` is the application-local channel with the inbox.
-** The proposed edges are `git-messaging` -> `git-store` and `git-messaging-inbox` -> `git-messaging` and `git-forms`.
+** The edges are `git-messaging` -> `git-store` and `git-messaging-inbox` -> `git-messaging` and `git-forms`.
    Neither module depends on `git-directory`.
 * *D2, communication types (owner, 2026-12-08).* A type is an open id from the communication-type catalog of PLAN-07,
   such as `CommunicationType.of("teams")`. The constants `INTERNAL` and `EMAIL` name the types every application has.
@@ -83,15 +83,14 @@ each says. `git-messaging` exists; `git-messaging-inbox`, the new collection kin
 ** It lies in the `persons` repository, beside the other personal data
    (xref:0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012],
    D12).
-** Each recipient has one branch, holding that recipient's messages as files. A new collection kind of `git-store`
-   keys the branch by the recipient's pseudonym. The concept proposes its name, for example `PER_KEY`; PLAN-10 builds
-   it.
+** Each recipient has one branch, holding that recipient's messages as files. The collection kind `PER_KEY` of
+   `git-store` keys the branch by the recipient's pseudonym.
 ** A message is keyed by a ULID.
-** A recipient's messages are read through `find(InboxQuery)` of PLAN-10
+** A recipient's messages are read through `find(InboxQuery)`
    (xref:0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]).
 ** Marking a message done is a signed, attested save.
 * *D11, retention (owner, 2026-12-08).* A done message leaves the current record after `messaging.inbox.retention`,
-  default `P90D`. The removal works like the expiry of a draft. The history keeps the message.
+  default `P90D`. The removal works like the expiry of a draft (D31). The history keeps the message.
 * *D12, erasure (owner, 2026-12-08, refined 2026-12-11).*
 ** Erasing a person removes the messages in that person's inbox from the current record; the history keeps them
    (2026-12-08).
@@ -180,6 +179,22 @@ The owner settled these on 2026-12-22, when the module was built. They close the
 * *D29, the unknown pseudonym.* `PersonDirectory.entry` answers the passed-on `NOT_FOUND` for a pseudonym without an
   entry, and `MALFORMED` for a text outside the provider's form of a pseudonym. `git-messaging` reports both, and a
   former member, as `UNKNOWN_RECIPIENT` (D17). Every other non-success is the directory's and is passed on.
+
+=== Decisions of the module `git-messaging-inbox`
+
+The owner settled these on 2026-12-24, when the module was built.
+
+* *D30, one draft per message.* The key of a write names the recipient and a ULID. The draft is
+  `refs/drafts/<sender>/inbox/<recipient>/<ulid>`, the branch `refs/heads/inbox/<recipient>`. The collection kind of
+  D10 is `PER_KEY`. A draft of its own keeps every write apart from a failed one (D24), also when discarding the failed
+  draft fails.
+* *D31, the application runs the retention and the erasure.* Both are operations taking the caller and the attestation of
+  whoever runs them, typically a technical user with a person entry of its own. The library schedules nothing, as with
+  the expiry of drafts.
+* *D32, one root commit per kept branch.* A rotation of `persons` writes one signed root commit on `main` with the
+  current files and one on each recipient's branch with its open messages.
+* *D33, what a due search covers.* It covers the deadlines of the current state that are not met, each once, a review
+  interval at its latest occurrence. A deadline whose date already lay in the past counts from the save that set it.
 
 The documents use the domain terms: a draft is finalized into a version
 (xref:0011-Git_terms_name_Git_objects_in_git-core_and_domain_terms_name_everything_above_it.adoc[ADR-0011]).
@@ -273,8 +288,8 @@ keeps the window instead.
 * Assignment to a person and attachments are not available.
 * `git-messaging` builds on the person directory work of PLAN-03 and the contacts and type catalog of PLAN-07.
 * `git-messaging-inbox` needs `git-messaging`, the workflow model of PLAN-15 and PLAN-16, the person search of PLAN-19
-  and the document search of `git-forms`. PLAN-10 builds it, with the new collection kind and `find(InboxQuery)`.
-* The rotation of ADR-0012 does not yet say how the recipient branches are carried.
+  and the document search of `git-forms`. It uses the collection kind `PER_KEY` of `git-store`.
+* The rotation of ADR-0012 carries the recipient branches as D32 says; the rest of it is a later plan.
 
 === When this is revisited
 

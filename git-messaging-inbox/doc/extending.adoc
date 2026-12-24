@@ -1,0 +1,53 @@
+= Extending `git-messaging-inbox`
+:toc: macro
+
+Where a caller of `git-messaging-inbox` plugs in its own code, and where it cannot. Behaviour:
+xref:design.adoc[`git-messaging-inbox` Design]; use: xref:usage.adoc[Using `git-messaging-inbox`].
+
+toc::[]
+
+== Overview
+
+`git-messaging-inbox` defines no extension point of its own. It uses those of the modules below it, and an application
+that wants another inbox replaces the module as a whole.
+
+== Extension points
+
+[cols="1,2,2"]
+|===
+|Extension point |Supplied through |Called by
+
+|`PersonDirectory` of `git-store` |`StoreProviders.select` for the writer, and the constructor of `WorkflowTasks`
+|every write, for the pseudonym of the caller; `WorkflowTasks`, for the holders of a role
+|`SigningKeySource` of `git-store` |`StoreProviders.select` |every write
+|`Attestation` of `git-store` |each call that writes |the save
+|A commit listener of `git-store` |the writer of `persons` |after every save, for example to tell an open user
+interface that a message arrived
+|===
+
+The contracts are in xref:../../git-store/doc/extending.adoc[Extending `git-store`].
+
+=== Person directory
+
+*Contract.* `WorkflowTasks` calls `find(PersonQuery.anyMembership(Set.of(role)))` once per role and search. A provider
+that cannot evaluate memberships answers `NOT_SUPPORTED`, which the task search passes on. The order of the holders is
+the provider's.
+
+*Failure behaviour.* A non-success ends the call and is returned. An exception propagates.
+
+=== Another channel for `internal`
+
+An application may map its own `MessageChannel` to `internal` and open no `Inbox`
+(xref:../../git-messaging/doc/extending.adoc#_the_channel_of_internal[Extending `git-messaging`, The channel of
+`internal`]). `WorkflowTasks` and `DueNotifications` do not need an inbox. An
+application that uses either keeps the dependency on this module; one that uses neither can leave the module out.
+
+== What is not an extension point
+
+* *The storage.* There is no storage SPI
+  (xref:../../doc/requirements/git-messaging-inbox.adoc#GDR-INBOX-1[GDR-INBOX-1]). The layout and the message file are
+  those of the module, and a message takes no further field.
+* *The collection.* `Inbox.COLLECTION` is fixed. A second inbox in the same repository is not possible.
+* *The life cycle.* A message is open or done. There is no further state and no way back from done.
+* *What creates a task.* Only `notify` of a state does.
+* *The schedules.* The module starts no thread and takes no scheduler; the application calls it.

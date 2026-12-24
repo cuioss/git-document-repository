@@ -2277,9 +2277,8 @@ adding no plugin and no dependency:
   dependency on an artifact `de.cuioss:git-*` except `git-testing` in scope `test`, against which every module may test.
   Each module lists its allowed edges in its own POM, one `<include>` per edge, appended with
   `combine.children="append"` in an execution of the same id. `git-store` lists `git-core`; `git-forms`,
-  `git-timestamp` and `git-messaging` each list `git-store`; `git-directory` lists `git-forms`; `git-core` and
-  `git-testing` list none. A
-  new module adds exactly the edges the graph names.
+  `git-timestamp` and `git-messaging` each list `git-store`; `git-directory` lists `git-forms`; `git-messaging-inbox`
+  lists `git-messaging` and `git-forms`; `git-core` and `git-testing` list none. A new module adds exactly the edges the graph names.
 * *`consumer-isolation`*, an execution of `git-core` (phase `validate`, transitive), bans every artifact in scope
   `compile` or `runtime` outside the closure a consumer of `git-core` alone receives. Test and provided scope never
   reach a consumer and stay outside the rule.
@@ -2313,9 +2312,9 @@ and provided dependencies
 direct optional compile dependency would pass it; the check of declared dependencies has no such filter. A new compile
 dependency of `git-core` enters both rules only after the owner's approval.
 
-`DomainTermAbsenceTest` of `git-core`, `git-testing`, `git-store`, `git-forms`, `git-timestamp`, `git-directory` and
-`git-messaging` is a JUnit Jupiter test with an ArchUnit rule. Its test dependency is
-`com.tngtech.archunit:archunit` 1.5.1, declared in scope `test` by each of the seven modules, its version managed by `cui-java-bom` 1.7.7
+`DomainTermAbsenceTest` of `git-core`, `git-testing`, `git-store`, `git-forms`, `git-timestamp`, `git-directory`,
+`git-messaging` and `git-messaging-inbox` is a JUnit Jupiter test with an ArchUnit rule. Its test dependency is
+`com.tngtech.archunit:archunit` 1.5.1, declared in scope `test` by each of the eight modules, its version managed by `cui-java-bom` 1.7.7
 (link:https://repo1.maven.org/maven2/de/cuioss/cui-java-bom/1.7.7/cui-java-bom-1.7.7.pom[`cui-java-bom` 1.7.7 POM]);
 `archunit-junit5` is not used.
 
@@ -2464,7 +2463,7 @@ Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3].
 
 Tests assert the rules with a JUL log capture and with checks of result details. The log capture is
 `cui-test-juli-logger`, declared in the test scope of `git-core`, `git-store`, `git-forms`, `git-timestamp`,
-`git-directory` and `git-messaging` (see the section GDR-GEN-1 of each module's document).
+`git-directory`, `git-messaging` and `git-messaging-inbox` (see the section GDR-GEN-1 of each module's document).
 
 The rules cover the loggers of the modules and what they hand to JGit. They cannot cover a logger of the JDK:
 `sun.net.www.protocol.http.HttpURLConnection`, the logger of the HTTP client JGit's transport uses, writes the headers

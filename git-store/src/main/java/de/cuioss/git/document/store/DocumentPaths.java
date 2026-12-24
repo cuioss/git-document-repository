@@ -34,8 +34,9 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A path belongs to the document or entry {@code <collection>/<id>} when it is the file {@code <collection>/<id>}, a
  * file at any depth below the directory {@code <collection>/<id>/}, or the file {@code <collection>/<id>.<suffix>} with
- * a non-empty suffix, which may hold further dots but no slash. An id holds no dot and no slash ({@link DocumentKey}),
- * so the first dot after the id starts the suffix. A path whose segment after the collection starts with a dot, such as
+ * a non-empty suffix, which may hold further dots but no slash. An id holds no dot, and no slash but the one of a
+ * {@link DocumentCollection.Kind#PER_KEY} collection, whose id is {@code <key>/<ulid>} ({@link DocumentKey}), so the
+ * first dot after the id starts the suffix. A path whose segment after the collection starts with a dot, such as
  * the counter file {@value #COUNTER} of a numbered collection, belongs to no document. Every path is repository-relative,
  * its segments separated by {@code /}.
  * <p>
@@ -44,6 +45,9 @@ import org.jspecify.annotations.Nullable;
  * {@link #changed}.
  */
 final class DocumentPaths {
+
+    /** The detail of an edit of a per-key collection outside the readable key; it names no path. */
+    static final String OUTSIDE_KEY = "edits: a path outside the readable key";
 
     /** The counter file of a numbered collection, below the collection's directory; no document. */
     static final String COUNTER = ".counter";
@@ -68,7 +72,9 @@ final class DocumentPaths {
             return Optional.empty();
         }
         String rest = path.substring(prefix.length());
-        int slash = rest.indexOf('/');
+        // the id of a per-key collection holds the readable key and a slash: the search starts behind them
+        int from = collection.kind() == DocumentCollection.Kind.PER_KEY ? rest.indexOf('/') + 1 : 0;
+        int slash = rest.indexOf('/', from);
         String id;
         if (slash < 0) {
             int dot = rest.indexOf('.');
@@ -100,6 +106,19 @@ final class DocumentPaths {
     static boolean belongs(DocumentKey key, String path) {
         Objects.requireNonNull(key, "key");
         return key(key.collection(), path).filter(key::equals).isPresent();
+    }
+
+    /**
+     * Tells whether a write of a document or entry may name a path: any path but for a per-key collection, whose branch
+     * holds only files kept under its readable key (GDR-STORE-29).
+     *
+     * @param key  the key of the document or entry
+     * @param path the repository-relative path
+     * @return whether the path may be written, moved or deleted
+     */
+    static boolean isWritable(DocumentKey key, String path) {
+        return key.readableKey().map(readable -> path.startsWith(key.collection().name() + "/" + readable + "/"))
+                .orElse(true);
     }
 
     /**

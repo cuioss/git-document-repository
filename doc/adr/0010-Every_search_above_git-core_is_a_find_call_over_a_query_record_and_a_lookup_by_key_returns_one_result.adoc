@@ -111,7 +111,7 @@ The owner also settled four details on 2026-12-08:
   provider over the operator's own source has no such bound and returns every match its source holds.
 * *A finder answers for one repository.* Merging the sorted lists of several repositories is the application's task.
 * *The document finder returns the key with its library entry*, so the caller can open the document.
-* *The inbox of PLAN-10 follows the convention* with `find(InboxQuery)`.
+* *The inbox follows the convention* with `find(InboxQuery)`.
 
 `Finder`, `TagCriteria` and `PersonQuery` lie in `git-store`, `CatalogQuery` in `git-directory`. `PersonDirectory` and
 `Catalogs` are finders, and `holders`, `unbound` and `unconfirmed` do not exist. `DraftQuery` with the finder of

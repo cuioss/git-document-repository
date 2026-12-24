@@ -129,10 +129,9 @@ constructor without parameters. The tests register `LoadedChannel` this way
 
 === The channel of `internal`
 
-The channel mapped to `internal` receives `Delivery.Internal`. It is the place of the planned module
-`git-messaging-inbox`, which saves the message into the recipient's inbox
-(xref:../../doc/concepts/messaging.adoc#_the_local_inbox[Messaging, The Local Inbox]). An application may map its own
-channel there until then.
+The channel mapped to `internal` receives `Delivery.Internal`. The `Inbox` of
+xref:../../git-messaging-inbox/doc/usage.adoc[`git-messaging-inbox`] is such a channel: it saves the message into the
+recipient's inbox. An application may map a channel of its own there instead.
 
 Such a channel writes with the `Caller` and the `Attestation` of the delivery. The `Caller` expects the pseudonym the
 send resolved, so a write is refused as `CONFLICT` when the directory answers differently by then. The channel passes

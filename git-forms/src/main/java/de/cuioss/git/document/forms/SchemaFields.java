@@ -273,7 +273,8 @@ final class SchemaFields {
 
     /**
      * The ways from a value to one below it that the schemas tell apart, each as the function from a schema to those it
-     * applies there: every declared property, every pattern, every two patterns one key may match, the other keys, every leading item and the items after.
+     * applies there: every declared property, every pattern, every two patterns one key may match, the other keys,
+     * every leading item and the items after.
      */
     private List<UnaryOperator<List<Map<?, ?>>>> below(List<Map<?, ?>> schemas) {
         Set<String> names = new LinkedHashSet<>();

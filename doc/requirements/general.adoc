@@ -16,13 +16,13 @@ same id in its design document.
 == GDR-GEN-1: Module Layering and Dependency Isolation
 
 * The Maven build must consist of `git-core`, `git-testing`, `git-store`, `git-forms`, `git-timestamp`,
-  `git-directory` and `git-messaging`, released together under one version.
+  `git-directory`, `git-messaging` and `git-messaging-inbox`, released together under one version.
 * A module must depend only on the modules the dependency graph of the module structure allows; the build must fail
   when a module declares any other dependency on a module of the build.
 * A consumer that depends on `git-core` alone must receive no third-party dependency of the modules above it.
 * No public type of any module may carry a term of a domain (assessment, threat model, incident, risk register).
 
-image::../resources/diagrams/module-dependency-graph.svg["Module dependency graph of git-document-repository: seven existing modules and their dependencies",align=center]
+image::../resources/diagrams/module-dependency-graph.svg["Module dependency graph of git-document-repository: the eight modules and their dependencies",align=center]
 
 Design:
 
@@ -341,6 +341,7 @@ Design:
   on parties outside the libraries.
 * xref:../../git-messaging/doc/design.adoc#GDR-NFR-3[`git-messaging`, GDR-NFR-3]: its test, and what a channel must
   keep out of its details.
+* xref:../../git-messaging-inbox/doc/design.adoc#GDR-NFR-3[`git-messaging-inbox`, GDR-NFR-3]: its test.
 
 [#GDR-NFR-4]
 == GDR-NFR-4: Native Image
@@ -401,17 +402,19 @@ owner's decisions D10, D11, D12 and D15 of 2026-12-08 and 2026-12-09.
 * An installation must be able to keep the person entries in the repository of its documents; that repository is not
   rotated.
 
-NOTE: Met in part: the inbox of PLAN-10 does not exist yet.
-
 [#GDR-GEN-8]
 == GDR-GEN-8: Rotation of `persons`
 
-Source: ADR-0012, owner's decision D13 of 2026-12-08, the owner's answer of 2026-12-09 on the switch-over and the
-owner's answers of 2026-12-10 on the catalog history and its e-mail addresses.
+Source: ADR-0012, owner's decision D13 of 2026-12-08, the owner's answer of 2026-12-09 on the switch-over, the
+owner's answers of 2026-12-10 on the catalog history and its e-mail addresses, and the owner's decision of 2026-12-24 on
+the kept branches
+(xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014], D32).
 
-* A rotation must replace the history of `persons` with one signed root commit holding its current files, so every
-  pseudonym still resolves.
-* It must start a new checkpoint chain at that root and end the chain of the old repository.
+* A rotation must replace the history of `persons` with one signed root commit per kept branch:
+** `main` with its current files, so every pseudonym still resolves;
+** the branch of each recipient with that inbox's open messages. Done messages are the one exception to the current files:
+   the rotation drops them (xref:git-messaging-inbox.adoc#GDR-INBOX-8[GDR-INBOX-8]).
+* It must start a new checkpoint chain at the root commit of `main` and end the chain of the old repository.
 * It must leave `content` untouched.
 * An installation that keeps catalogs with the person entries must move them to `content`, with their history, before
   it rotates. The moved history must hold no person entry, and no e-mail address in an author or committer field.
@@ -419,5 +422,6 @@ owner's answers of 2026-12-10 on the catalog history and its e-mail addresses.
 * A running application must stop its writes to `persons`, rotate, and restart with the new remote.
 * The operator must delete the old repository, its clones and its backups; until then the erased data remain there.
 
-NOTE: Not met: the rotation is designed in ADR-0012 and implemented by a later plan. Until then it is a manual task of
-the operator, for which the libraries give no operation or procedure.
+NOTE: Met in part: `Inbox.carryOpen` of `git-messaging-inbox` carries the inboxes. The rest of the rotation is designed in
+ADR-0012 and implemented by a later plan. Until then it is a manual task of the operator, for which the libraries give
+no operation.

@@ -15,8 +15,8 @@ delivery per recipient and channel. For a recipient without a contact of a reque
 `messaging.fallback` are tried in their order. Expected outcomes are
 `MessagingResult`s and `DeliveryReport`s, never exceptions.
 
-It ships no channel: no e-mail client, no chat client and no inbox. The channel of the type `internal` is the planned
-module `git-messaging-inbox`; every other channel is the application's. It stores nothing, retries nothing and
+It ships no channel: no e-mail client, no chat client and no inbox. The channel of the type `internal` is that of
+the module `git-messaging-inbox`; every other channel is the application's. It stores nothing, retries nothing and
 schedules nothing. It reads the text of a message only to measure it, and never as markup.
 
 Rationale: xref:../doc/concepts/messaging.adoc[Messaging] and
