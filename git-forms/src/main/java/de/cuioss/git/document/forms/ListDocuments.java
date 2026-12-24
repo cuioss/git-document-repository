@@ -94,8 +94,9 @@ import org.jspecify.annotations.Nullable;
  * <li>the id of the kind;</li>
  * <li>the state, {@code gdr.state}, the initial state of the workflow for a file without one;</li>
  * <li>the name, the value of the name field of the kind ({@link FormSchema#titleProperty()}), printed only with
- * {@value #NAMES}; {@code -} without the option, for a kind without a name field and for a document without a
- * name.</li>
+ * {@value #NAMES}; {@code -} without the option, for a kind without a name field, for a document without a name and for
+ * a name field the schema marks as personal data ({@value FormSchema#PERSONAL}, GDR-FORMS-21), whose value is never
+ * printed.</li>
  * </ol>
  * A name is personal data when it names a person, so it is printed only on request, to standard output only, and is
  * never logged (GDR-NFR-3); a run in CI, whose output is kept in a log, does not pass {@value #NAMES}.

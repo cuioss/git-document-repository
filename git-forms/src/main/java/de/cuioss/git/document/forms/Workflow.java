@@ -118,7 +118,9 @@ public final class Workflow {
     /**
      * The id of the transition the library defines for a workflow with {@code reopen-on-save} (GDR-FORMS-18): from a
      * state marked {@code finalized} and not {@code frozen} into the state the option names. No workflow file declares
-     * it, so a commit that carries {@code Transition: gdr-reopen} was written through it.
+     * it. {@link DocumentTransitions} writes the trailer {@code Transition: gdr-reopen} for this transition only. The
+     * trailer alone proves no more than any other: a caller of {@code StoreWriter} can write it as well, through
+     * {@code Attestation.operation}.
      */
     public static final String REOPEN_ID = RESERVED_ID_PREFIX + Workflow.REOPEN;
 
@@ -331,7 +333,8 @@ public final class Workflow {
 
     /**
      * Refuses a {@code distinct-from} entry that names no transition of the workflow: an id the file declares, or
-     * {@value #REOPEN_ID} in a workflow with {@code reopen-on-save}.
+     * {@value #REOPEN_ID} in a workflow with {@code reopen-on-save}; and one that names a transition on
+     * {@code intermediate-save}, which writes a draft and no commit the rule could read its performer from.
      */
     private static void refuseUnknownDistinct(Map<String, Transition> transitions, boolean reopens) {
         int index = 0;
@@ -340,6 +343,11 @@ public final class Workflow {
                 if (!transitions.containsKey(id) && !(reopens && REOPEN_ID.equals(id))) {
                     throw new Malformed(TRANSITIONS + "[" + index + "]." + DISTINCT_FROM
                             + ": names no transition of the workflow");
+                }
+                Transition listed = transitions.get(id);
+                if (listed != null && listed.mechanism() == Mechanism.INTERMEDIATE_SAVE) {
+                    throw new Malformed(TRANSITIONS + "[" + index + "]." + DISTINCT_FROM
+                            + ": names a transition on intermediate-save, which no commit records");
                 }
             }
             index++;

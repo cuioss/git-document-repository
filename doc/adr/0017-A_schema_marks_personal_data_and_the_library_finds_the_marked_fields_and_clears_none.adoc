@@ -1,0 +1,82 @@
+= ADR-0017: A schema marks personal data, and the library finds the marked fields and clears none
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+// adr-metadata
+// summary: The annotation keyword gdr-personal marks a field of a schema as personal data. The library keeps the value of a marked field out of the listing, the index, every detail, exception, log and commit message, and the document search answers which documents hold one, naming the fields by JSON Pointer. It clears nothing: the application clears a field with an ordinary save, and the history keeps the earlier value until the repository is deleted after its retention period. The fields are found from the structure of the schema, so a document that no longer matches its schema stays searchable.
+// tags: data-protection, gdpr, erasure, schema, keyword, search
+// affects: git-forms
+// supersedes:
+// end-adr-metadata
+
+== Status
+
+Accepted
+
+== Decision
+
+xref:0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc[ADR-0006] keeps
+names out of documents: a field names a person by pseudonym. A kind of document may still need a field that holds
+personal data, such as the name of an external contact. How does a schema say so, and what does the library do with it
+when a person asks for erasure
+(link:https://eur-lex.europa.eu/eli/reg/2016/679/oj[Regulation (EU) 2016/679], Art. 17)?
+
+*The decision (owner, 2026-12-23 and 2026-12-24):*
+
+* *A schema marks the field* with the annotation keyword `"gdr-personal": true`, at any depth. The mark covers
+  everything below it.
+* *The library only finds the marked fields.* The document search answers the documents that hold a value in one and
+  names the fields, never a value. The application clears them with an ordinary save. The library offers no write that
+  clears them, and the history keeps the earlier values.
+* *The name field may be marked.* The name is then missing from the listing and from the index entry; the application
+  reads it from the document.
+* *The search is not limited to one person.* A marked field holds free text, so the library cannot tell whose data it
+  is. The search answers every document with a marked value and combines with the other criteria of `DocumentQuery`.
+* *A schema without a mark means "not stated"*, not "holds no personal data". There is no option of the store for it.
+* *A document that no longer matches its schema stays searchable.* Marked fields and tag fields are found from the
+  structure of the schema, not from a successful validation. A search fails only for a document that cannot be
+  read as one of its kind, such as a file that cannot be decoded or one that records another kind
+  (xref:../../git-forms/doc/design.adoc#GDR-FORMS-11[design of GDR-FORMS-11]).
+* *A mark on a deadline field or a tag field is refused* when the definition of the kind is loaded, because the index
+  holds the values of both. That includes two entries of `patternProperties`, one with the mark and one with the format,
+  unless the literal texts the patterns start with show that no key matches both.
+
+Requirement: xref:../requirements/git-forms.adoc#GDR-FORMS-21[GDR-FORMS-21]. Concept:
+xref:../concepts/data-protection.adoc#_personal_data_in_a_document[Data Protection, Personal Data in a Document].
+
+== Alternatives rejected
+
+=== A write that clears the marked fields
+
+*Rejected because* only the application knows whose data a field holds, whether a retention duty still covers it and
+which transition of the workflow may change the document. A save of its own would pass the rights and the rules of the
+workflow by.
+
+=== An encrypted field type
+
+*Rejected* as in
+xref:0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc[ADR-0006],
+_An encrypted keyring in Git with erasure by key rotation_: it needs keys outside Git and their destruction in every
+backup.
+
+=== Reading the marks from a validation
+
+A JSON Schema validator collects the annotations of the schemas a value satisfies.
+
+*Rejected because* a value the schema refuses has no annotations. A field of a document saved under an earlier version
+of the schema would then be missing from the answer to an erasure request, or end every search.
+
+== Consequences
+
+* An operator sees where the documents of a kind hold personal data, and an application answers an erasure request
+  from one search per repository.
+* The mark supports a control. It proves neither that the processing is lawful nor that every field with personal data
+  is marked.
+* A cleared value stays in every earlier commit and version. No content repository is rotated
+  (xref:0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]);
+  the value is gone once the repository, its clones and backups are deleted after the retention period.
+* Where the structure of a schema does not tell whether a mark applies, under `oneOf`, `anyOf` or `if`, the value is
+  counted. A search may name a field that holds no personal data; it leaves none out.

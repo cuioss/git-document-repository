@@ -92,5 +92,12 @@ public enum FormsOutcome implements FormsResult.Outcome {
      * Same person: raised by a transition that declares {@code distinct-from} (GDR-FORMS-20) when its performer wrote a
      * commit the rule names since the last version; the detail names no pseudonym, and nothing is saved.
      */
-    SAME_PERSON
+    SAME_PERSON,
+
+    /**
+     * Nothing recorded: raised by a transition on {@code save} that a {@code distinct-from} of the workflow lists
+     * (GDR-FORMS-20) when its save changed nothing, so that no commit names its performer and the rule could not see
+     * it; the detail names the rule, never data, and nothing is saved. The same transition with a change is performed.
+     */
+    NOTHING_RECORDED
 }

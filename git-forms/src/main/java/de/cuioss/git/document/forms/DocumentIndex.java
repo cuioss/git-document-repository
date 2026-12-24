@@ -66,13 +66,14 @@ import org.jspecify.annotations.Nullable;
  * is never passed on.</li>
  * <li>{@link StoreOutcome#MALFORMED} for a criterion that is malformed or unknown, the detail naming its position and
  * the rule: a {@code kind} the search was not built for, a {@code state} no searched kind has, a stage of
- * {@code openStages} no searched kind declares, and a tag criterion that is no reference {@code <catalog>:<id>}, names
+ * {@code openStages} no searched kind declares, {@code personalData} when no searched kind marks a field with
+ * {@value FormSchema#PERSONAL}, and a tag criterion that is no reference {@code <catalog>:<id>}, names
  * no tag catalog applying to documents or names no entry of its catalog. Such a criterion is never answered with an
  * empty list.</li>
  * <li>{@link StoreOutcome#MALFORMED} as well for a document of a searched kind that cannot be decoded, whether or not
  * it would match: the search fails as a whole and returns no partial list. The detail names the key of the document
- * and the problem. A search with tag criteria fails the same way for a document whose stored data do not match the
- * schema, since its tag fields cannot be told.</li>
+ * and the problem. A document whose stored data do not match the schema is searched like every other: its tag fields and
+ * its fields marked as personal data are found from the structure of the schema.</li>
  * </ul>
  * No detail names a value of a criterion, a tag, a name or a field value (GDR-NFR-3). The search only reads: the
  * published values of the index, the catalog resolver and, for a due search, the history of the clone. It holds no
@@ -94,6 +95,12 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
     /** The detail of a search that names a stage no searched kind declares. */
     static final String UNKNOWN_STAGE = "openStages: no stage of a searched kind";
 
+    /**
+     * The detail of a search for personal data over kinds that mark none. An empty list would read as a statement that
+     * no document holds any, which a schema without a mark does not make.
+     */
+    static final String NOTHING_MARKED = "personalData: no searched kind marks personal data";
+
     /** The rule of a tag criterion outside the form of a reference. */
     static final String NOT_A_REFERENCE = "not of the form <catalog>:<id>";
 
@@ -111,9 +118,6 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
 
     /** The problem of a document with an earlier version of its file that cannot be decoded. */
     static final String UNDECODABLE_VERSION = "a version of the file cannot be read";
-
-    /** The problem of a document whose tag fields cannot be told. */
-    static final String TAGS_UNKNOWN = "the data do not match the schema, so its tags cannot be read";
 
     /** The problem of a document whose state history cannot be read. */
     static final String HISTORY_UNREADABLE = "the state history cannot be read";
@@ -153,7 +157,8 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
      * The contributor to register for the collection of a kind when the application opens its {@link StoreIndex}: it
      * builds the {@link DocumentEntry} of every document or entry of that collection from the kind's schema and
      * workflow, keeping its state, its name (GDR-FORMS-14), the status per stage, what the deadlines of the workflow
-     * need and its tags, never other data. A document without its file is left out; one that cannot be read is kept
+     * need, its tags and the JSON Pointers of the fields marked as personal data that hold a value (GDR-FORMS-21), never
+     * other data. A document without its file is left out; one that cannot be read is kept
      * as {@link DocumentEntry#unreadable()}, so that a search and {@link Deadlines#statuses} report it. The
      * contributor reads no attached file.
      *
@@ -251,7 +256,7 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
         return StoreResult.ok(List.copyOf(hits));
     }
 
-    /** The refusal of a state, a stage or a tag criterion the searched kinds do not know, or empty. */
+    /** The refusal of a state, a stage, a mark or a tag criterion the searched kinds do not know, or empty. */
     private Optional<StoreResult<List<Hit>>> refusedCriterion(DocumentQuery query, List<Searched> searched) {
         @Nullable String state = query.state();
         if (state != null
@@ -263,6 +268,10 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
                     .noneMatch(declared -> declared.name().equals(stage))) {
                 return Optional.of(StoreResult.of(StoreOutcome.MALFORMED, UNKNOWN_STAGE));
             }
+        }
+        if (query.personalData()
+                && searched.stream().allMatch(one -> one.definition().schema().personalLocations().isEmpty())) {
+            return Optional.of(StoreResult.of(StoreOutcome.MALFORMED, NOTHING_MARKED));
         }
         return refusedTag(query.tags());
     }
@@ -322,9 +331,6 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
             if (!entry.isReadable()) {
                 return Optional.of(malformed(key, UNDECODABLE));
             }
-            if (!query.tags().isEmpty() && entry.tags() == null) {
-                return Optional.of(malformed(key, TAGS_UNKNOWN));
-            }
             if (matchesEntry(query, entry)) {
                 Optional<StoreResult<List<Hit>>> failed = addHit(searched, query, files, current, hits);
                 if (failed.isPresent()) {
@@ -366,7 +372,7 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
         return Optional.empty();
     }
 
-    /** Whether an entry satisfies the criteria on its own fields: state, open stages and tags. */
+    /** Whether an entry satisfies the criteria on its own fields: state, open stages, personal data and tags. */
     private static boolean matchesEntry(DocumentQuery query, DocumentEntry entry) {
         @Nullable String state = query.state();
         if (state != null && !state.equals(entry.state())) {
@@ -376,6 +382,9 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
             if (entry.stages().get(stage) != StageStatus.OPEN) {
                 return false;
             }
+        }
+        if (query.personalData() && entry.personalFields().isEmpty()) {
+            return false;
         }
         @Nullable List<String> tags = entry.tags();
         return query.tags().matches(tags == null ? List.of() : tags);

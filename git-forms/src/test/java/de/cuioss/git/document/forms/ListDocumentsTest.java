@@ -264,6 +264,26 @@ class ListDocumentsTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-21: a name the schema marks as personal data is not printed, also not with --names")
+    void markedNameIsNotPrinted(@LocalRepository Repository repository) throws Exception {
+        String name = GitGenerators.distinctTexts().next();
+        fixture(repository, name);
+        Path marked = configuration("marked", ASSESSMENT_SCHEMA.replace("\"gdr-title\": true",
+                "\"gdr-title\": true, \"gdr-personal\": true"), RISK_WORKFLOW);
+
+        var shown = list(repository, ListDocuments.NAMES);
+        var ran = run(ListDocuments.NAMES, repository.getDirectory().toString(), marked.toString(), ALIAS);
+
+        assertAll(
+                () -> assertTrue(shown.out().contains(name), "a name without the mark is printed"),
+                () -> assertEquals(ListDocuments.LISTED, ran.code(), "every document is listed"),
+                () -> assertEquals(shown.lines().size(), ran.lines().size(), "the marked one as well"),
+                () -> assertTrue(ran.lines().stream().allMatch(line -> line.endsWith("\t" + ListDocuments.NONE)),
+                        "without a name"),
+                () -> assertFalse((ran.out() + ran.err()).contains(name), "printed nowhere"));
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-16, GDR-NFR-3: the name is printed with --names only, to standard output, and never logged")
     void namesOnlyWithTheFlag(@LocalRepository Repository repository) throws Exception {
         var name = GitGenerators.distinctTexts().next();

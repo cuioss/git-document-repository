@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: The application's user interface defines which workflow features exist; one rule places each: the library holds what must hold for every writer and be verifiable from the repository alone, the library declares and calls while the application decides what needs the application's login or rights, and presentation and domain stay in the application, as configuration where the library offers a mechanism. One workflow file serves both: transitions with an id, an optional initial state, step-up, an optional mechanism derived from a state marked finalized, notify on a state, rights as opaque names asked through the callback AccessCheck, keys under x- kept for the application. The library lists the transitions possible for a user and writes the transition or stage operation into every save and version commit it makes for one, as a reserved trailer. The rules that must hold for every writer are keys of the same file, checked on every attempt of a save against the tip it commits on: a frozen state, reopen-on-save, the reviewed commit of a transition, and distinct-from, which a check for CI reads from the trailers.
+// summary: The application's user interface defines which workflow features exist; one rule places each: the library holds what must hold for every writer and be verifiable from the repository alone, the library declares and calls while the application decides what needs the application's login or rights, and presentation and domain stay in the application, as configuration where the library offers a mechanism. One workflow file serves both: transitions with an id, an optional initial state, step-up, an optional mechanism derived from a state marked finalized, notify on a state, rights as opaque names asked through the callback AccessCheck, keys under x- kept for the application. The library lists the transitions possible for a user and writes the transition or stage operation into every save and version commit it makes for one, as a reserved trailer. The rules that must hold for every writer are checked on every attempt of a save against the tip it commits on. Three are keys of the same file: a frozen state, reopen-on-save, and distinct-from, which a check for CI reads from the trailers. The fourth, the reviewed commit of a transition, is passed with the call.
 // tags: workflow, rights, access-check, placement, trailers, configuration, frozen, four-eyes, deadlines
 // affects: git-forms, git-store
 // supersedes:
@@ -185,9 +185,11 @@ commit of one finalize name one transition (owner, 2026-12-23).
 
 === Rules that hold for every writer
 
-Four features of the placement must hold whoever writes and however many writers there are. Each is a key of the
-workflow file. `DocumentTransitions` and `Attachments` check each before anything is written and again on every attempt
-of a save, against the tip that attempt commits on, so a writer that races another is refused and nothing is saved.
+Four features of the placement must hold whoever writes and however many writers there are. Three are keys of the
+workflow file; the fourth, the reviewed commit, is passed with the call and declared nowhere. `DocumentTransitions`
+checks each before anything is written and again on every attempt of a save, against the tip that attempt commits on, so
+a writer that races another is refused and nothing is saved. `Attachments` writes into the draft of the caller and saves
+nothing: it checks the frozen state and the right of the state once, before it writes the draft.
 
 [source,yaml]
 ----
@@ -207,14 +209,16 @@ transitions:
   `DOCUMENT_FROZEN` (the name is the owner's decision of 2026-12-08). No transition leaves such a state.
 * *Reopen on save.* `reopen-on-save: <state>` gives every finalized state that is not frozen the transition
   `gdr-reopen` into that state. The application performs it for the first save of a finalized document; its one commit
-  holds the saved content and the state, and the next finalize gives the next version. Only the library writes an id
-  with the prefix `gdr-`, so the history tells this save from a declared transition.
+  holds the saved content and the state, and the next finalize gives the next version. No workflow file
+  declares an id with the prefix `gdr-`, so the trailer names no declared transition. It is no proof that the library
+  wrote the commit: a caller of `StoreWriter` can pass the same id through `Attestation.operation`.
 * *The reviewed commit.* A transition may be given the id of the commit its reviewer saw. It is performed only while
   the document is as that commit holds it, and saves no content of its own; a branch that moved on is
   `CHANGED_SINCE_REVIEW` (owner, 2026-12-08).
 * *Distinct performers.* `distinct-from` lists the transitions whose performer may not perform this one, and with
   `editors` every author of a save since the last version; a performer the rule names is `SAME_PERSON` (owner,
-  2026-12-08). It is off unless a transition declares it. The rule reads the trailers `Actor` and `Transition`, so the
+  2026-12-08). It is off unless a transition declares it. A listed transition on `save` that changes nothing is refused
+  as `NOTHING_RECORDED`, since no commit would name its performer (owner, 2026-12-24). The rule reads the trailers `Actor` and `Transition`, so the
   main class `VerifyFourEyes` checks the versions of a repository against it in CI, without the application. That
   check applies the workflow as it is configured when it runs, from the commit given with `--since` (owner,
   2026-12-08).

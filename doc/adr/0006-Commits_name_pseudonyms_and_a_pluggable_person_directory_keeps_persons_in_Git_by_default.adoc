@@ -25,6 +25,9 @@ amends the erasure consequence of this decision. A rotation of the persons' repo
 entries are gone once the old repository, its clones and backups are deleted. The rotation is design that a later plan
 implements.
 
+xref:0017-A_schema_marks_personal_data_and_the_library_finds_the_marked_fields_and_clears_none.adoc[ADR-0017]
+amends the rule that a document holds no personal details: a schema may mark a field that holds them.
+
 == Status
 
 Accepted
@@ -144,12 +147,13 @@ one cannot.
   Erasure removes the entry only from the current state and every application view.
 * Readers of the persons' repository read its history. A smaller circle needs a separate repository for the person
   entries with restricted readers.
-* Documents hold no personal details; a report refers to the system holding them.
+* Documents hold no personal details; a report refers to the system holding them. A kind that needs a field with
+  personal details marks it
+  (xref:0017-A_schema_marks_personal_data_and_the_library_finds_the_marked_fields_and_clears_none.adoc[ADR-0017]).
 
 === When this is revisited
 
-When a regulator or data protection officer requires erasure from the default provider's history, or a document kind
-must hold personal details itself.
+When a regulator or data protection officer requires erasure from the default provider's history.
 
 == Links
 

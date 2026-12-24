@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -44,8 +45,11 @@ import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.SigningKeySource;
+import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.juli.TestLogLevel;
@@ -289,6 +293,241 @@ class StateRightOnDraftContentTest {
                             "the target branch unchanged"));
         } finally {
             TestPersons.forget(caller);
+        }
+    }
+
+    /**
+     * A key source that runs an action once, while a save signs its commit: the save has read the draft by then, so a
+     * draft write of the action is newer than what the save applies, and the save keeps that draft.
+     */
+    private static final class DuringSave implements SigningKeySource {
+
+        private final TestSigning signing = new TestSigning(Integer.MAX_VALUE);
+        private final AtomicReference<Runnable> action = new AtomicReference<>();
+
+        @Override
+        public String id() {
+            return signing.id();
+        }
+
+        @Override
+        public StoreResult<byte[]> sign(String keyReference, byte[] data) {
+            var once = action.getAndSet(null);
+            if (once != null) {
+                once.run();
+            }
+            return signing.sign(keyReference, data);
+        }
+
+        @Override
+        public StoreResult<String> publicKey(String keyReference) {
+            return signing.publicKey(keyReference);
+        }
+    }
+
+    /**
+     * Submits a document with an edit of its author while an autosave of the author lands, and returns the fixture
+     * whose clone holds that newer draft.
+     */
+    private Fixture submittedWithNewerDraft(LocalRemote remote, DocumentKey key, AccessCheck check, GitTreeEdit saved,
+            GitTreeEdit newer) {
+        StageOperationsTest.seed(remote, key, "draft", TRIAGED, null, null);
+        var during = new DuringSave();
+        var fixture = DocumentTransitionsTest.openChecked(temp, remote,
+                StageOperationsTest.definition(IntegrityFixtures.workflow(RIGHTS)), during,
+                DocumentTransitionsTest.VERIFY_EVERY, check);
+        value(fixture.writer().fetch());
+        during.action.set(() -> autosave(fixture, AUTHOR, key, newer));
+        performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of(saved)));
+        assertNull(during.action.get(), "the newer draft was written during the save");
+        return fixture;
+    }
+
+    private static GitTreeEdit titled(DocumentKey key, String title) {
+        return new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                DocumentTransitionsTest.data(title, "owner", "review"));
+    }
+
+    private static Object title(LocalRemote remote, DocumentKey key) {
+        return DocumentTransitionsTest.decoded(remote, StoreReferences.target(key), key).get("title");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: after a save that kept a newer draft, a call whose draft adds no content is not asked"
+            + " for the right of the state")
+    void newerDraftWithoutNewContent(@Remote LocalRemote remote) {
+        var key = document();
+        var check = new Recording(Map.of("amend", AccessResult.DENIED));
+        try (var fixture = submittedWithNewerDraft(remote, key, check, notes(key, "Saved.\n"),
+                     notes(key, "Saved.\n"))) {
+
+            var approved = performed(perform(fixture, key, "approve"));
+
+            assertAll(
+                    () -> assertEquals(List.of("submit", "edit", "approve"), check.rights(),
+                            "the content of the draft is saved already, so nothing asks for amend"),
+                    () -> assertEquals(1, Objects.requireNonNull(approved.version()).number(), "performed"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: after a save that kept a newer draft, a draft that takes the saved content back is"
+            + " changed content: the right of the state is asked, and its holder performs the call")
+    void newerDraftTakesSavedContentBack(@Remote LocalRemote remote) {
+        var key = document();
+        var check = new Recording(Map.of());
+        try (var fixture = submittedWithNewerDraft(remote, key, check, notes(key, "Saved.\n"),
+                     notes(key, "Notes.\n"))) {
+
+            var approved = perform(fixture, key, "approve");
+
+            assertAll(
+                    () -> assertEquals(FormsOutcome.OK, approved.outcome(), () -> "performed: " + approved.detail()),
+                    () -> assertEquals(List.of("submit", "edit", "approve", "amend"), check.rights(),
+                            "the right of the state is asked"),
+                    () -> assertEquals("Notes.\n", DocumentTransitionsTest.files(remote.repository(),
+                                    StoreReferences.target(key)).get(directory(key) + StageOperationsTest.NOTES),
+                            "the content taken back is saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a field the newer draft takes back to its value before the save is taken back")
+    void newerDraftTakesSavedFieldBack(@Remote LocalRemote remote) {
+        var key = document();
+        var check = new Recording(Map.of());
+        try (var fixture = submittedWithNewerDraft(remote, key, check, titled(key, "Saved title"),
+                     titled(key, "A title"))) {
+            var saved = title(remote, key);
+
+            performed(perform(fixture, key, "approve"));
+
+            assertAll(
+                    () -> assertEquals("Saved title", saved, "the first save"),
+                    () -> assertEquals("A title", title(remote, key), "the value the author took back"),
+                    () -> assertEquals(List.of("submit", "edit", "approve", "amend"), check.rights(),
+                            "the right of the state is asked"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a field the newer draft only repeats does not undo a later change of another writer")
+    void newerDraftDoesNotUndoAnotherWriter(@Remote LocalRemote remote) {
+        var key = document();
+        var check = new Recording(Map.of());
+        try (var fixture = submittedWithNewerDraft(remote, key, check, titled(key, "Saved title"),
+                     notes(key, "More notes.\n"))) {
+            var target = StoreReferences.target(key);
+            Map<String, byte[]> files = new LinkedHashMap<>();
+            DocumentTransitionsTest.files(remote.repository(), target)
+                    .forEach((path, content) -> files.put(path, bytes(content)));
+            files.put(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                    DocumentTransitionsTest.data("Title of another writer", "owner", "review"));
+            DocumentTransitionsTest.commit(remote.repository(), target, files,
+                    Objects.requireNonNull(tip(remote.repository(), target)));
+
+            performed(perform(fixture, key, "approve"));
+
+            assertAll(
+                    () -> assertEquals("Title of another writer", title(remote, key), "the later value stays"),
+                    () -> assertEquals("More notes.\n", DocumentTransitionsTest.files(remote.repository(), target)
+                            .get(directory(key) + StageOperationsTest.NOTES), "the new content of the draft is saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5, GDR-FORMS-9: the newer draft of an entry a save numbered is content under its former"
+            + " key, also when it repeats the saved content: the right of the state is asked, and nothing is saved")
+    void newerDraftOfANumberedEntry(@Remote LocalRemote remote) {
+        DocumentTransitionsTest.seedMain(remote);
+        var kind = DocumentTransitionsTest.numbered();
+        var key = new DocumentKey(DocumentTransitionsTest.collection(kind), Ulid.next());
+        var check = new Recording(Map.of());
+        var during = new DuringSave();
+        var workflow = IntegrityFixtures.workflow(RIGHTS.substring(0, RIGHTS.indexOf("stages:")));
+        try (var fixture = DocumentTransitionsTest.openChecked(temp, remote,
+                     DocumentTransitionsTest.defined(kind, DocumentTransitionsTest.schema(), workflow, null), during,
+                     DocumentTransitionsTest.VERIFY_EVERY, check)) {
+            value(fixture.writer().fetch());
+            var entry = new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                    DocumentTransitionsTest.data("An entry", "owner", null));
+            during.action.set(() -> autosave(fixture, AUTHOR, key, entry));
+            var first = performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of(entry)));
+            check.requests.clear();
+
+            var second = perform(fixture, key, "submit");
+
+            assertAll(
+                    () -> assertEquals("R-001", first.key().id(), "the first save numbered the entry"),
+                    () -> assertEquals(List.of("submit", "edit"), check.rights(), "the right of the state is asked"),
+                    () -> assertEquals(refused(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
+                            directory(key) + DocumentLayout.DOCUMENT_FILE + ": missing file"), second,
+                            "the entry is under its number"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a value another save of the same draft applied meanwhile does not undo a later change of"
+            + " another writer")
+    void overlappingSaveOfTheSameDraft(@Remote LocalRemote remote) {
+        DocumentTransitionsTest.seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        var during = new DuringSave();
+        var caller = TestPersons.caller("p-overlapping");
+        var changed = new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                DocumentTransitionsTest.data("Changed", "owner", "review"));
+        var newer = new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                DocumentTransitionsTest.data("Changed", "another owner", "review"));
+        try (var fixture = DocumentTransitionsTest.openChecked(temp, remote,
+                     DocumentTransitionsTest.perDocumentDefinition(
+                             IntegrityFixtures.workflow(IntegrityFixtures.WORKFLOW)),
+                     during, DocumentTransitionsTest.VERIFY_EVERY, new Recording(Map.of()))) {
+            IntegrityFixtures.submitted(fixture, key);
+            // the call has written its draft and looks its caller up for the save: another call of the same caller
+            // saves that draft and keeps a newer one, then another writer changes the saved field
+            TestPersons.beforeLookup(caller, 2, () -> {
+                during.action.set(() -> autosave(fixture, caller, key, newer));
+                performed(IntegrityFixtures.perform(fixture, caller, key, "note"));
+                Map<String, byte[]> files = new LinkedHashMap<>();
+                DocumentTransitionsTest.files(remote.repository(), target)
+                        .forEach((path, content) -> files.put(path, bytes(content)));
+                files.put(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                        DocumentTransitionsTest.data("Title of another writer", "owner", "review"));
+                DocumentTransitionsTest.commit(remote.repository(), target, files,
+                        Objects.requireNonNull(tip(remote.repository(), target)));
+            });
+
+            performed(fixture.perform(caller, ATTESTATION, key, "note", List.of(changed)));
+
+            var saved = DocumentTransitionsTest.decoded(remote, target, key);
+            assertAll(
+                    () -> assertEquals("Title of another writer", saved.get("title"), "the later value stays"),
+                    () -> assertEquals("another owner", saved.get("owner"), "the new content of the draft is saved"));
+        } finally {
+            TestPersons.forget(caller);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a draft that shares no commit with the branch of another writer deletes none of its"
+            + " fields")
+    void draftWithoutACommonCommit(@Remote LocalRemote remote) {
+        var key = document();
+        var target = StoreReferences.target(key);
+        var path = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.WORKFLOW)) {
+            // the clone holds neither main nor this branch, so the draft of the call has no parent
+            DocumentTransitionsTest.commit(remote.repository(), target,
+                    Map.of(path, DocumentTransitionsTest.data("Title of another writer", "owner", "draft")));
+
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit",
+                    List.of(new GitTreeEdit.Put(path, DocumentTransitionsTest.data("Changed", null, "draft")))));
+
+            var saved = DocumentTransitionsTest.decoded(remote, target, key);
+            assertAll(
+                    () -> assertEquals("Changed", saved.get("title"), "the field of the draft"),
+                    () -> assertEquals("owner", saved.get("owner"), "the field only the other writer has"));
         }
     }
 

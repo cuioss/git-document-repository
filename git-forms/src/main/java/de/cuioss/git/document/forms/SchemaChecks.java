@@ -36,7 +36,7 @@ import org.jspecify.annotations.Nullable;
  * or {@code examples}, the value of {@code dependentRequired} or {@code $vocabulary}, or a map of named sub-schemas),
  * {@value FormSchema#SPLIT} that is not a boolean on a top-level property of type {@code object},
  * {@value FormSchema#TITLE} that is not a boolean on a top-level property of type {@code string} or that marks more
- * than one property, {@code required} that
+ * than one property, {@value FormSchema#PERSONAL} that is not a boolean or that marks no field, {@code required} that
  * is not an array of unique strings, and {@code required} under a keyword that decides between alternatives or
  * conditions, and a {@code pattern} or a key of {@code patternProperties} that does not compile as a regular expression
  * ({@link #checkPatterns}). The checks reach every schema of the file a validator may apply, those that only a
@@ -76,6 +76,14 @@ final class SchemaChecks {
     /** The reason of a schema that marks more than one property as the name field. */
     static final String SECOND_TITLE = FormSchema.TITLE + ": on more than one property";
 
+    /**
+     * The problem of {@value FormSchema#PERSONAL} where it marks no field: in a schema that only a keyword applies which
+     * describes no field, or for the properties or items a schema leaves unevaluated although it leaves none.
+     */
+    static final String MARKS_NO_FIELD = FormSchema.PERSONAL + ": on a schema that marks no field";
+
+    private static final String NOT_A_BOOLEAN = ": not a boolean";
+
     /** The problem of {@value FormSchema#CATALOGS} whose value names no catalogs; it quotes nothing of the schema. */
     static final String NO_CATALOG_NAMES = FormSchema.CATALOGS + ": not a non-empty array of unique catalog names";
 
@@ -114,7 +122,7 @@ final class SchemaChecks {
     private static final Set<String> CONDITIONAL = Set.of("oneOf", "anyOf", "not", "if", "then", "else", "contains");
 
     /** The keywords that only hold sub-schemas for references; not part of the schema they are declared in. */
-    private static final Set<String> DEFINITIONS = Set.of("$defs", "definitions");
+    static final Set<String> DEFINITIONS = Set.of("$defs", "definitions");
 
     private SchemaChecks() {
     }
@@ -156,6 +164,9 @@ final class SchemaChecks {
                 .filter(property -> Boolean.TRUE.equals(property.get(FormSchema.TITLE))).count() > 1) {
             problem = SECOND_TITLE;
         }
+        if (problem == null && new SchemaFields(resources).holdsUnreachableMark(root)) {
+            problem = MARKS_NO_FIELD;
+        }
         Set<Object> schemaObjects = FormSchema.identitySet();
         schemaObjects.addAll(schemas);
         for (int index = 0; problem == null && index < schemas.size(); index++) {
@@ -184,8 +195,7 @@ final class SchemaChecks {
      */
     private static @Nullable String checkPatterns(SchemaResources resources, Map<?, ?> root, Set<Object> schemaObjects,
             Map<?, ?> schema) {
-        @Nullable String pointer = resources.pointerOf(schema);
-        String location = pointer == null ? "" : withoutPatternKeys(root, schemaObjects, pointer);
+        String location = location(resources, root, schemaObjects, schema);
         if (schema.get(PATTERN) instanceof String pattern && !compiles(pattern)) {
             return location + "/" + PATTERN + ": " + NOT_A_PATTERN;
         }
@@ -197,6 +207,27 @@ final class SchemaChecks {
             }
         }
         return null;
+    }
+
+    /**
+     * The locations of schema objects as a reason or a result names them: the JSON Pointer of each within the file,
+     * every key of an enclosing {@value #PATTERN_PROPERTIES} named {@code *}.
+     *
+     * @param resources the resources of the file
+     * @param root      the root of the schema file
+     * @param schemas   schema objects of the file
+     * @return the location of each, empty for the root
+     */
+    static List<String> locations(SchemaResources resources, Map<?, ?> root, List<Map<?, ?>> schemas) {
+        Set<Object> schemaObjects = FormSchema.identitySet();
+        schemaObjects.addAll(resources.schemaObjects());
+        return schemas.stream().map(schema -> location(resources, root, schemaObjects, schema)).toList();
+    }
+
+    private static String location(SchemaResources resources, Map<?, ?> root, Set<Object> schemaObjects,
+            Map<?, ?> schema) {
+        @Nullable String pointer = resources.pointerOf(schema);
+        return pointer == null ? "" : withoutPatternKeys(root, schemaObjects, pointer);
     }
 
     /**
@@ -306,6 +337,10 @@ final class SchemaChecks {
         if (problem == null) {
             problem = checkMark(schema, FormSchema.TITLE, "string", topLevelProperty);
         }
+        if (problem == null && schema.containsKey(FormSchema.PERSONAL)
+                && !(schema.get(FormSchema.PERSONAL) instanceof Boolean)) {
+            problem = FormSchema.PERSONAL + NOT_A_BOOLEAN;
+        }
         if (problem == null) {
             problem = checkCatalogs(schema);
         }
@@ -338,8 +373,8 @@ final class SchemaChecks {
 
     /**
      * Refuses what a schema object spells with the reserved prefix {@value #RESERVED_PREFIX} and the library does not
-     * define (GDR-FORMS-2): a keyword other than {@value FormSchema#SPLIT}, {@value FormSchema#TITLE} and
-     * {@value FormSchema#CATALOGS}, and a {@code format} other than {@value LinkFields#LINK_FORMAT},
+     * define (GDR-FORMS-2): a keyword other than {@value FormSchema#SPLIT}, {@value FormSchema#TITLE},
+     * {@value FormSchema#CATALOGS} and {@value FormSchema#PERSONAL}, and a {@code format} other than {@value LinkFields#LINK_FORMAT},
      * {@value LinkFields#PERSON_FORMAT} and {@value LinkFields#TAG_FORMAT}. A validator
      * ignores a keyword and a format it does not know, so a misspelt one would otherwise change nothing and say
      * nothing. Only the keywords of a schema object are looked at: a property may be named with the prefix. The
@@ -574,7 +609,7 @@ final class SchemaChecks {
         }
         @Nullable Object mark = schema.get(keyword);
         if (!(mark instanceof Boolean)) {
-            return keyword + ": not a boolean";
+            return keyword + NOT_A_BOOLEAN;
         }
         if (Boolean.TRUE.equals(mark) && !(topLevelProperty && type.equals(schema.get("type")))) {
             return keyword + ": only on a top-level property of type " + type;

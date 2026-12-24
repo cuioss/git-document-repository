@@ -79,7 +79,7 @@ final class DueSearch {
      * @return the entry
      */
     static DocumentEntry entry(String state, Map<String, String> fields, Set<Integer> notHolding) {
-        return new DocumentEntry(state, null, Map.of(), fields, notHolding, Set.of(), List.of());
+        return new DocumentEntry(state, null, Map.of(), fields, notHolding, Set.of(), List.of(), List.of());
     }
 
     /**

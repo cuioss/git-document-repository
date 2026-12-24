@@ -127,7 +127,9 @@ public sealed interface ValidationResult
     /**
      * Mandatory fields of the schema are missing in the data.
      *
-     * @param pointers the JSON Pointers (RFC 6901) of the missing fields, distinct; never empty
+     * @param pointers the JSON Pointers (RFC 6901) of the missing fields, distinct; never empty. For a field marked as
+     *                 personal data below a key the schema does not declare it is the pointer of the object that holds
+     *                 the key, the empty pointer for the document itself (GDR-FORMS-21)
      * @since 0.1
      */
     record MandatoryFieldsMissing(List<String> pointers) implements ValidationResult {
@@ -137,13 +139,13 @@ public sealed interface ValidationResult
          *
          * @param pointers the JSON Pointers
          * @throws NullPointerException     if {@code pointers} or one of its elements is {@code null}
-         * @throws IllegalArgumentException if {@code pointers} is empty or a pointer does not start with {@code /}
+         * @throws IllegalArgumentException if {@code pointers} is empty or a pointer is neither empty nor starts with {@code /}
          */
         public MandatoryFieldsMissing {
             Objects.requireNonNull(pointers, "pointers");
             for (String pointer : pointers) {
                 Objects.requireNonNull(pointer, "pointers");
-                if (!pointer.startsWith("/")) {
+                if (!pointer.isEmpty() && !pointer.startsWith("/")) {
                     throw new IllegalArgumentException("pointers: not the JSON Pointer of a field");
                 }
             }

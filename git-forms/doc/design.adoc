@@ -22,15 +22,16 @@ its only module dependency. It holds:
 * running numbers, allocated on the first save (<<GDR-FORMS-9>>);
 * person fields, checked on save against the person directory (<<GDR-FORMS-13>>);
 * the name field of a kind (<<GDR-FORMS-14>>) and the kind every save records in the document (<<GDR-FORMS-15>>);
-* the main class that lists the documents of a repository (<<GDR-FORMS-16>>).
+* the main class that lists the documents of a repository (<<GDR-FORMS-16>>);
+* fields marked as personal data, kept out of what the library shows and found by the search (<<GDR-FORMS-21>>).
 
 Its closed outcome list is `FormsOutcome`, its result `FormsResult`, and it has its own log messages
 (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3],
 xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). The code returns every outcome of `FormsOutcome`:
 `OK`, `INVALID`, `MANDATORY_FIELDS_MISSING`, `MISMATCH`, `TRANSITION_REFUSED`, `ACCESS_DENIED`, `DOCUMENT_FROZEN`,
-`CHANGED_SINCE_REVIEW`, `SAME_PERSON`, `IDENTITY_NOT_VERIFIED`, `SAVED_NOT_FINALIZED` and `STAGES_OPEN`. It passes on
-the outcomes of the store, `MALFORMED` among them. Every
-requirement <<GDR-FORMS-1>> to <<GDR-FORMS-20>> is implemented.
+`CHANGED_SINCE_REVIEW`, `SAME_PERSON`, `NOTHING_RECORDED`, `IDENTITY_NOT_VERIFIED`, `SAVED_NOT_FINALIZED` and
+`STAGES_OPEN`. It passes on the outcomes of the store, `MALFORMED` among them. Every
+requirement <<GDR-FORMS-1>> to <<GDR-FORMS-21>> is implemented.
 
 Rationale: xref:../../doc/concepts/schema-driven-documents.adoc[Schema-Driven Documents]. Requirements:
 xref:../../doc/requirements/git-forms.adoc[`git-forms` Requirements]. Usage: xref:usage.adoc[Using `git-forms`].
@@ -246,8 +247,12 @@ array, an anchor no schema declares, a non-canonical array index.
 | `required` under `oneOf`, `anyOf`, `not`, `if`, `then`, `else` or `contains`.
 
 | `a keyword with the prefix gdr- that the library does not define`
-| A keyword of a schema object that starts with `gdr-` and is none of `gdr-split`, `gdr-title` and `gdr-catalogs`,
-such as `"gdr-titel": true`.
+| A keyword of a schema object that starts with `gdr-` and is none of `gdr-split`, `gdr-title`, `gdr-catalogs` and
+`gdr-personal`, such as `"gdr-titel": true`.
+
+| `gdr-personal: not a boolean`, or `gdr-personal: only below not, propertyNames, contentSchema or additionalItems,
+where it marks no field`
+| A `gdr-personal` of another type, or a mark no field of the data can have (<<GDR-FORMS-21>>).
 
 | `gdr-catalogs: not a non-empty array of unique catalog names`, or `gdr-catalogs: only beside the format gdr-link`
 | A `gdr-catalogs` of another shape, or in a schema object whose `format` is not `gdr-link` (<<GDR-FORMS-12>>).
@@ -564,7 +569,8 @@ findings; the findings are data of the result.
 The JSON Pointer of a `Violation`, and each pointer of `MandatoryFieldsMissing`, carries the property names of the data.
 A schema with `patternProperties` or `additionalProperties` accepts keys the user chooses, so a pointer is document
 data. A caller treats it as data and never logs it (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]); the
-message never carries it.
+message never carries it. At a location marked as personal data the pointer names no key the schema does not declare
+(<<GDR-FORMS-21>>).
 
 === Stages and `required`
 
@@ -1319,10 +1325,21 @@ another writer's change on the tip. Its inputs:
 
 * TIP: the decoded file on the attempt's tip;
 * DRAFT: the file the draft stages, with the new state;
-* BASE: the file at the commit the draft started from. That is the merge base of the draft reference and the target
-  branch, else `main`, in the bare clone (`RevFilter.MERGE_BASE` of JGit 8.0.0), read once before the save. Without a
-  draft yet, or without a common commit, BASE is the file of the branch the draft's copy is read from, so the draft
-  has changed nothing.
+* BASE: the file at the commit the changes of the draft count from (`CloneReader.startCommit`), in the bare clone, read
+  on every attempt, within the save. The save holds the lock of the draft, so no other save of the same draft applies
+  changes between the read and the merge, and a value it applied is no change of this one
+  (`StateRightOnDraftContentTest#overlappingSaveOfTheSameDraft`). The store counts the changes a save applies the same way
+  (xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]):
+** the draft commit a former save applied, the applied-draft reference below `refs/applied/`, when the draft descends
+   from it. A save keeps a draft its author wrote again meanwhile; what that save applied is no change any more, and a
+   value the author took back since is one;
+** else the merge base of the draft reference and the target branch, else `main` (`RevFilter.MERGE_BASE` of JGit
+   8.0.0);
+** without a draft yet, the branch the draft's copy is read from, so the draft has changed nothing;
+** for a draft without a common commit, nothing. Such a draft was written in a repository without `main` before the
+   branch was fetched, or the history of the branch was replaced on the remote. Every key it holds is a change, and it
+   deletes no key of the branch (`StateRightOnDraftContentTest#draftWithoutACommonCommit`): a key its author removed
+   stays and is removed with a further save.
 
 A top-level key the draft changed is one whose value in DRAFT differs from BASE, compared deeply, or one DRAFT added or
 deleted. The step writes TIP with DRAFT's value for every changed key (removed where DRAFT deleted it), every other
@@ -1358,6 +1375,9 @@ or written.
 When the regenerated files equal those of the saved commit, the transition continues with it. When the
 output there is stale, the regenerated files are written through a second draft and save with a fresh step, and the
 transition continues with, and finalizes, that commit. A save that ran the step is not verified again.
+
+A transition on `save` that a `distinct-from` lists is not performed this way: without a commit it is
+`NOTHING_RECORDED` (<<GDR-FORMS-20>>).
 
 [#rights]
 === Rights and the Access Check
@@ -1414,8 +1434,16 @@ A call changes the content when it carries edits of the caller, and when it carr
 content from the draft of the caller. A transition on `save` or `finalize`, `complete` and `reopen` save that draft
 whoever wrote it and however: an autosave through `StoreWriter.draft`, an attached file, a draft filled in an earlier
 state or under a right revoked since. `TransitionContext.draftHoldsContent` compares the files of the directory of the
-document or entry in the draft with those of the commit the draft started from, the merge base of the merge rule. The
-package-private `ContentChange` counts a difference as changed content unless it is what the library writes itself:
+document or entry in the draft with those of the commit the changes of the draft count from, the commit of BASE in the
+merge rule: after a save that kept a newer draft, the draft that save applied. A draft that only repeats what was saved
+is thus no changed content, and one that takes saved content back is. A draft without a common commit is
+compared with an empty directory, as BASE is empty then, so it is changed content also when it only repeats the tip.
+While the branch holds no file of the document or
+entry, there is no saved content to repeat: every file of the draft is compared with an empty directory. So a draft kept
+under the ULID of an entry a save has numbered asks for the right, although the call then ends as `MALFORMED`, since the
+entry is under its number. The files that differ come from `RepositoryReader.changes` of `git-core`
+(`CloneReader.changes`), and only when one lies in the directory is its content compared. The package-private
+`ContentChange` counts a difference as changed content unless it is what the library writes itself:
 `gdr.kind` and `gdr.state` of `document.yaml`, the `gdr.completion` of the part of a stage, and the generated output
 of a kind with a template. The part of a stage that an operation creates with its completion alone is no content
 either; in a part no stage of the workflow owns, `gdr.completion` is content like every other key. A file added,
@@ -1468,8 +1496,9 @@ for want of a check.
 Tests: `AccessCheckTest` (a denied transition before the verifier and with nothing written, the order with the
 verifier, `UNAVAILABLE` and no result, a throwing check, the right of the state with and without edits, the resumed
 finalize, the stage operations, the construction), `StateRightOnDraftContentTest` (a `save` transition, a `finalize`
-transition and `complete` without edits over a draft with changed content, the same calls without it, and a draft
-written after the check) and `AttachmentsAccessTest`.
+transition and `complete` without edits over a draft with changed content, the same calls without it, a draft
+written after the check, and a newer draft a save kept, which repeats the saved content or takes it back) and
+`AttachmentsAccessTest`.
 
 [#possible-transitions]
 === Possible Transitions
@@ -1529,7 +1558,8 @@ Tests: `OperationTrailerTest`; in `git-store`, `IdentityTrailersTest`.
 
 === Result
 
-The draft written before a save stays when the save does not succeed, as every draft of the user does. The result is
+The draft written before a save stays when the save does not succeed, as every draft of the user does. After
+`NOTHING_RECORDED` it is settled: the store found nothing in it that the branch lacks. The result is
 the sealed `DocumentTransitions.Result`, which carries its findings as data, as `SaveResult` and `ValidationResult` do:
 
 [cols="1,4",options="header"]
@@ -1543,7 +1573,7 @@ data.
 | `Conflicting` | The conflicting paths of the save, or those where the transition's draft write overtook a change it
 had not read, such as an autosave (<<GDR-FORMS-5>>).
 | `NotPerformed` | `TRANSITION_REFUSED`, `ACCESS_DENIED`, `DOCUMENT_FROZEN`, `CHANGED_SINCE_REVIEW`, `SAME_PERSON`,
-`IDENTITY_NOT_VERIFIED`, `SAVED_NOT_FINALIZED`, `STAGES_OPEN`, or the passed-on
+`NOTHING_RECORDED`, `IDENTITY_NOT_VERIFIED`, `SAVED_NOT_FINALIZED`, `STAGES_OPEN`, or the passed-on
 outcome of the store or Git. `allocatedKey` holds the running number's key this call's save allocated, when that save
 succeeded and its finalize failed or finalized no saved state (<<GDR-FORMS-9>>); `null` for every other result. The
 constructor of outcome and detail stays and passes `null`.
@@ -2309,7 +2339,7 @@ Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-11[GDR-FORMS-1
 |the current state, the initial state when the file has no `gdr.state`; `null` for a document that cannot be read
 
 |`name`
-|the value of the name field of the kind (<<GDR-FORMS-14>>), `null` without one
+|the value of the name field of the kind (<<GDR-FORMS-14>>), `null` without one and for a field marked as personal data
 
 |`stages`
 |the status per stage name, in the order of the workflow (<<stages>>)
@@ -2318,8 +2348,11 @@ Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-11[GDR-FORMS-1
 |what the deadlines need (<<GDR-FORMS-6>>)
 
 |`tags`
-|the values of the tag fields (<<GDR-FORMS-10>>), as stored and in the order of the fields; `null` when the stored
-data do not match the schema, so that no annotation tells which fields are tag fields
+|the values of the tag fields (<<GDR-FORMS-10>>), as stored and in the order of the fields; `null` for a document that
+cannot be read
+
+|`personalFields`
+|the JSON Pointers of the fields marked as personal data that hold a value, never a value (<<GDR-FORMS-21>>)
 |===
 
 `DocumentIndex.contributor(definition)` is the `IndexContributor<DocumentEntry>` of one kind, and
@@ -2327,11 +2360,16 @@ data do not match the schema, so that no annotation tells which fields are tag f
 `document.yaml` and the parts with the kind's codec, joins them and keeps the components above, never other data. It
 reads no attached file (<<attached-files>>). A document without its file is left out. A file or part that cannot be
 decoded, that records another kind (<<GDR-FORMS-15>>) or whose `gdr.state` is no string is kept as
-`DocumentEntry.unreadable()`, so that a search reports it. The contributor throws for no content. The tags are read
-only for a schema that declares a tag field, by one evaluation of the joined data.
+`DocumentEntry.unreadable()`, so that a search reports it. The contributor throws for no content.
 
-`DocumentEntry.toString()` names the state, the stage statuses, the names of the deadline fields and the number of
-tags; the name, the field values and the tags are data and stay out (<<GDR-NFR-3>>).
+The tag fields and the marked fields are found in one walk over the structure of the schema and the joined data
+(`SchemaFields`, <<field-lookup>>), without a validation. So a document that no longer matches its schema, because a
+value left an enumeration or a property is no longer allowed, keeps its tags and stays searchable (the owner's decision
+of 2026-12-24). A save still reads its tag fields from the validation. The two differ only where the structure does not
+tell whether a field is a tag field: the index then holds a value the save did not check as a tag.
+
+`DocumentEntry.toString()` names the state, the stage statuses, the names of the deadline fields and the numbers of
+tags and of marked fields; the name, the field values, the tags and the pointers are data and stay out (<<GDR-NFR-3>>).
 
 === The Search
 
@@ -2361,6 +2399,9 @@ than one repository and an empty list are an `IllegalArgumentException`.
 
 |`openStages`
 |for which every named stage is open
+
+|`personalData`
+|that holds a value in a field marked as personal data (<<GDR-FORMS-21>>)
 |===
 
 `find` reads, per document, the current entry: the one of the indexed target branch of its key, else the one of
@@ -2378,11 +2419,14 @@ The refusals, in this order:
   the index it began with.
 . A criterion that is malformed or unknown is `MALFORMED`, the detail naming its position and never its value: a
   `kind` the search was not built for, a `state` no searched kind has, a stage of `openStages` no searched kind
-  declares, and a tag criterion (`tags.allOf[0]`) that is no reference, names no tag catalog applying to documents or
-  names no entry of its catalog. A tag criterion of a catalog the resolver cannot read is `UNAVAILABLE`.
-. A document of a searched kind that cannot be decoded is `MALFORMED` for the whole search, whether or not it would
-  match: `documents: <collection>/<id>: the file cannot be read`. No partial list is returned. A search with tag
-  criteria fails the same way for a document whose stored data do not match the schema, since its tags cannot be told.
+  declares, `personalData` when no searched kind marks a field, and a tag criterion (`tags.allOf[0]`) that is no
+  reference, names no tag catalog applying to documents or names no entry of its catalog. A tag
+  criterion of a catalog the resolver cannot read is `UNAVAILABLE`.
+. A document of a searched kind that cannot be read as one of its kind is `MALFORMED` for the whole search, whether or not
+  it would match: `documents: <collection>/<id>: the file cannot be read`. That is a file or a part that cannot be
+  decoded, a part whose property `document.yaml` holds as well, data nested too deep (`DocumentLayout.join`), a reserved
+  key `gdr` that is no mapping or holds a state that is no string, and a file that records another kind. No partial list
+  is returned. Data that can be decoded and do not match the schema end no search.
 . For a search with `dueAtOrBefore`, a state history that cannot be read from the clone is `UNAVAILABLE`, never the
   Git outcome. An earlier version of the file that cannot be decoded is the `MALFORMED` of the third case.
 
@@ -2398,7 +2442,7 @@ Decisions taken with the implementation:
 * `Deadlines.statuses` stays beside the search, for the open and the met deadlines a due search does not list.
 
 Tests: `DocumentSearchTest` (kind, state and tag with one `find`; tags with a due deadline and an open stage; the
-order; every refusal; several kinds), `CatalogFieldCheckTest#taggedDocumentIsFound` (a document tagged by a save),
+order; every refusal; several kinds; a document that no longer matches its schema; the search for personal data), `CatalogFieldCheckTest#taggedDocumentIsFound` (a document tagged by a save),
 `DeadlinesTest`, `DeadlineBoundariesTest` and `DeadlineRulesTest` (the due search over the library entry),
 `StagesTest`, `NameFieldTest` and `RecordedKindTest` (the contributor).
 
@@ -2577,7 +2621,8 @@ on a top-level property whose `type` is not `string`.
 
 * `FormSchema.titleProperty()` returns the marked property, empty for a kind without a name field.
 * The index contributor of the kind (<<GDR-FORMS-11>>) keeps the name as the component `name` of `DocumentEntry`:
-  the value of the property when it is a string, else `null`.
+  the value of the property when it is a string, else `null`. A name field marked with `gdr-personal` stays the name
+  field of the kind, and the entry holds no name (<<GDR-FORMS-21>>).
 * `DocumentEntry.toString()` leaves the name out, so an entry printed into a log or an exception message carries
   none.
 
@@ -2736,7 +2781,8 @@ file: a root commit that holds it, or a commit whose tree differs at its path fr
 
 | name
 | The value of the name field (<<GDR-FORMS-14>>) with `--names`. `-` without the option, for a kind without a name
-field and for a document without a name.
+field, for a document without a name and, also with the option, for a name field marked as personal data
+(<<GDR-FORMS-21>>).
 |===
 
 [source,text]
@@ -2910,9 +2956,10 @@ transitions.perform(caller, attestation, key, Workflow.REOPEN_ID, Change.of(edit
 Source: `ReopenOnSaveTest#firstSaveReopens`.
 
 * *One commit.* The save writes the edits and `gdr.state` of the named state in one commit, which carries the trailer
-  `Transition: gdr-reopen` (<<operation-trailer>>). `Workflow.parse` refuses a declared id that starts with `gdr-`, and
-  the store reserves the trailer key, so only the library writes this trailer: the history tells the start of a next
-  version from every declared transition.
+  `Transition: gdr-reopen` (<<operation-trailer>>). `Workflow.parse` refuses a declared id that starts with `gdr-`, so
+  the trailer names no declared transition, and `DocumentTransitions` writes it for this one only. It is no proof that
+  the library wrote the commit: the store reserves the key against the attestation of a caller, but a caller of
+  `StoreWriter` can pass the same id through `Attestation.operation`.
 * *The right.* The transition needs the right of the state it leaves, the right to change the content of a document in
   that state (<<rights>>), and no identity verification. A state without a right leaves it open to every caller.
 * *The next version.* The document is then in a state that is not finalized, where the declared transitions apply. Its
@@ -3075,9 +3122,26 @@ no person, no commit and no transition
 `samePerson` (<<possible-transitions>>).
 
 *The file.* `Workflow.parse` refuses a `distinct-from` that is no list of non-blank strings, an empty one, an entry
-that names no transition of the workflow (`gdr-reopen` counts in a workflow with `reopen-on-save`), the transition's
+that names no transition of the workflow (`gdr-reopen` counts in a workflow with `reopen-on-save`), one that names a
+transition on `intermediate-save`, which writes a draft and no commit the rule could read
+(`distinct-from: names a transition on intermediate-save, which no commit records`), the transition's
 own id (`distinct-from: names the transition itself`) and the key on a transition on `intermediate-save`, which
 writes no save commit.
+
+*A listed transition leaves a commit.* The rule reads the performer of a listed transition from its commit. A transition
+on `save` whose save changes nothing writes none, so the rule would never see it: the same person could perform the
+guarded transition, and `VerifyFourEyes` would report nothing. Such a call is refused as `NOTHING_RECORDED` with the
+detail `distinct-from: the save changed nothing, so it records no performer` (the owner's decision of 2026-12-24),
+whether the store called no step or the step wrote the tree the tip holds already (`TransitionGuards.mustBeRecorded`,
+`TransitionStep.wrote`): the commit such a save returns is the tip, and another person may have written it. Nothing is
+saved, and a passed `SaveReceipt` holds no commit. The store has settled the draft, which held nothing the branch lacks; a
+newer draft written meanwhile is kept. Only a self-loop can end this way: every other transition changes `gdr.state`. With a change the transition is performed, also when the change
+is a stale output the call regenerates; when another call regenerates it first, this one is refused. So is a retry of a
+call whose first save was pushed although its answer was lost: that commit stands and names the performer. A listed
+`finalize` is not refused: it ends in a version, and the rule counts since the last one.
+
+Tests: `FourEyesTest#listedTransitionWithoutChange`, `listedTransitionWithContentAlreadySaved`,
+`listedTransitionOverAStaleOutput` and `unlistedTransitionWithoutChange`.
 
 === The Check for CI
 
@@ -3147,6 +3211,109 @@ and a numbered kind finalized under a workflow without the rule and judged by on
 without the rule, content in the commit of the transition itself, a kind without the rule whose schema is missing,
 version commits that are not checked, the usage errors and the exit codes, and the files of the
 repository unchanged by a run.
+
+[#GDR-FORMS-21]
+== GDR-FORMS-21: Personal Data Marked in a Schema
+
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-21[GDR-FORMS-21]. Decision:
+xref:../../doc/adr/0017-A_schema_marks_personal_data_and_the_library_finds_the_marked_fields_and_clears_none.adoc[ADR-0017].
+
+A schema marks a field that holds personal data with the annotation keyword `gdr-personal`:
+
+[source,json]
+----
+"properties": {"title": {"type": "string", "gdr-title": true, "gdr-personal": true},
+               "people": {"type": "array", "items": {"$ref": "#/$defs/person"}},
+               "phones": {"type": "object",
+                          "additionalProperties": {"type": "string", "gdr-personal": true}}},
+"$defs": {"person": {"type": "object",
+                     "properties": {"name": {"type": "string", "gdr-personal": true},
+                                    "team": {"type": "string"}}}}
+----
+
+Source: `DocumentSearchTest.MARKED_SCHEMA`, shortened. The mark may stand on any schema that describes a field, at any
+depth, and covers everything below it; at the root it covers the whole document. `false` marks nothing.
+
+*Parse.* `FormSchema.parse` refuses as the passed-on `MALFORMED` (`SchemaChecks`) a value that is no boolean
+(`gdr-personal: not a boolean`), and a mark that marks no field (`gdr-personal: on a schema that marks no
+field`): only `not`, `propertyNames`, `contentSchema` or `additionalItems` reaches it, or it stands in
+an `unevaluatedProperties` or `unevaluatedItems` to which nothing is left: the schema, or one it applies through `allOf`
+or a reference, has `additionalProperties` or `items`, or such an applied schema has the same `unevaluated` keyword.
+Such a mark would change nothing and say nothing.
+
+*What `FormSchema` answers.*
+
+* `personalLocations()`: the JSON Pointers of the marked schema objects within the schema file that apply to a field,
+  sorted, a key of `patternProperties` as `*`. A mark in an entry of `$defs` no reference selects marks no field and is
+  not listed. An empty list means that the schema states nothing about personal data, not that its
+  documents hold none.
+* `personalFields(data)`: the JSON Pointers of the marked fields of a document that hold a value. `null`, an empty text,
+  and an object or list that holds nothing else are no value, so a field cleared in any of these ways is not found
+  again; `false` and `0` are values.
+
+[#field-lookup]
+=== Finding a Field from the Structure
+
+`SchemaFields` finds the marked fields and the tag fields (<<GDR-FORMS-10>>) from the schema and the data alone. The
+data may violate the schema (the owner's decision of 2026-12-24). It walks the data from the root and applies to each
+value the schemas the structure assigns to it:
+
+* a property: its entry of `properties`, every matching entry of `patternProperties`, and `additionalProperties` when
+  neither selects it;
+* an item: its entry of `prefixItems` or `items`, and `contains`;
+* the value itself: every schema of `allOf`, `anyOf` and `oneOf`, `if`, `then` and `else`, every schema of
+  `dependentSchemas`, and the target of every reference;
+* `unevaluatedProperties` and `unevaluatedItems`: a property or an item that neither the schema itself nor a schema it
+  applies for certain selects, through `allOf` or a reference that can select one schema only. Which of several schemas a
+  `$dynamicRef` binds to depends on the evaluation, so none of them counts here.
+
+*The rule where the structure does not tell.* Only a validation tells whether a branch of `anyOf` or `oneOf`, a
+conditional, a dependent schema or `contains` applies. The walk counts each as applied: a value is counted rather than
+left out. A search may thus name a field that holds no personal data under the branch the document satisfies.
+
+*The pointer.* A location is named by declared names and positions only. A key that neither `properties` nor `required`
+names, one of a free-form map for example, is data and may itself name a person. The pointer then ends at the object that
+holds the key: a number in `phones` is named `/phones`, and the empty pointer is the document itself.
+
+=== Where the Mark Takes Effect
+
+* *The index entry.* `DocumentEntry.name()` is `null` for a marked name field, `personalFields()` holds the pointers,
+  and a value that is both marked and a tag is no tag of the entry.
+* *A field whose value the index needs.* `Definition.of` refuses a mark on it as the passed-on `MALFORMED` (the owner's
+  decision of 2026-12-24):
+** the `field` of a deadline: `deadlines[<n>].field: marked with gdr-personal, whose value the index would hold`;
+** a tag field: `<schema file>: <pointer>: a tag field marked with gdr-personal, whose value the index would hold`, the
+   pointer naming the schema that declares the format. A mark on an object that holds a tag field covers the tag and is
+   refused as well. The check follows pairs of schemas that apply to the same value, one towards a mark and one towards
+   a tag field, so its cost is bounded by the pairs of schemas of the file. Two patterns of
+   `patternProperties`, one with the mark and one with the format, are refused unless the literal texts they start with
+   show that no key matches both, as `^t_` and `^p_` do. A pattern is combined with the
+   `additionalProperties` of another schema even when that schema selects every key the pattern matches. So a schema can be refused although mark and tag never meet; declare the
+   names in `properties` then.
++
+The `met-by` field of a deadline may be marked: the index holds only whether it has a value.
+* *The listing.* `ListDocuments` prints `-` for a marked name, also with `--names` (<<GDR-FORMS-16>>).
+* *Findings.* A `Violation`, and a pointer of `MandatoryFieldsMissing`, at a marked location is named by the pointer rule
+  above, so it quotes no key of a marked map. Elsewhere it is unchanged (<<GDR-FORMS-2>>). No message, detail,
+  log record or commit message carries a data value, marked or not (<<GDR-NFR-3>>).
+* *The search.* `DocumentQuery.withPersonalData()` matches a document whose entry names a marked field
+  (<<GDR-FORMS-11>>). The criterion combines with every other one and is not limited to a person: a marked field holds
+  free text.
+
+When no searched kind marks a field, the criterion is `MALFORMED`
+(`personalData: no searched kind marks personal data`): an empty list would read as "no document holds personal data",
+which nobody has stated. Among several kinds, one without a mark has no match; `personalLocations()` tells which.
+
+*What the mark does not cover.* Narratives, attached files with their display names, and the generated output are no
+fields of the schema. The store has no option for a schema without a mark (the owner's decision of 2026-12-23). The
+search reads the current state of a document: no draft and no earlier version. The module
+clears nothing: the application does, with an ordinary save.
+
+Tests: `PersonalDataTest` (each refusal at parse; the locations; the marked fields per keyword, below `items`, behind a
+`$ref` and for data the schema refuses; the pointers of findings; the name field; the refusals of `Definition.of`),
+`DocumentSearchTest` (the search, a document that no longer matches its schema, one that cannot be decoded, a field
+cleared by a save), `ListDocumentsTest#markedNameIsNotPrinted`, `TransitionSecretsTest#markedValueLeaksNowhere` and, for
+the messages of exceptions, `PersonalDataTest#exceptionNamesNoValue`.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-forms`
@@ -3219,6 +3386,8 @@ These tests cover the parts of the requirement that `git-forms` touches:
 * `NameFieldTest` and `ListDocumentsTest`: the name of a document. The text form of an index entry carries none, and
   the listing prints one only with `--names`, to standard output, with none in a diagnostic or a log record
   (<<GDR-FORMS-14>>, <<GDR-FORMS-16>>).
+* `PersonalDataTest`, `ListDocumentsTest#markedNameIsNotPrinted` and `TransitionSecretsTest#markedValueLeaksNowhere`: a
+  field marked as personal data (<<GDR-FORMS-21>>).
 * `TransitionSecretsTest`: transitions. With every log record captured down to trace, it performs transitions that
   succeed, are refused for missing fields, are refused as invalid and are refused by the verifier. It asserts that no
   log record and no result detail carries the pseudonym, an attested value, a data value or a JSON Pointer. A verifier

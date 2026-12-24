@@ -16,7 +16,7 @@ xref:../README.adoc#_public_types[README] lists every top-level public type.
 * *Configuration*: the kinds, and per kind a `DocumentTransitions.Definition` of schema, workflow and template.
 * *Transitions*: `DocumentTransitions` runs transitions and the stage operations `complete` and `reopen`. Every save
   validates, checks links, allocates running numbers and regenerates the output.
-* *Read side*: the index contributors of `Stages` and `Deadlines`, and the building blocks such as `SchemaValidator`,
+* *Read side*: the document search `DocumentIndex` over the library index entry, and the building blocks such as `SchemaValidator`,
   `DocumentLayout` and the codecs.
 * *Verification from CI*: `OutputCheck` and `VerifyOutput` compare the committed with the regenerated output.
 
@@ -368,8 +368,11 @@ history names the transition of each commit (`OperationTrailerTest`); a draft co
 [#rules-for-every-writer]
 === Declare the rules that hold for every writer
 
-Four rules are declared in the workflow file and enforced by `DocumentTransitions` and `Attachments`, whatever the
-application's user interface allows. Each is off unless declared.
+Four rules hold whatever the application's user interface allows. Three are declared in the workflow file, each off
+unless declared: a frozen state, reopen on save and distinct performers. The fourth, the reviewed commit, is declared
+nowhere: the application passes it with the call. `DocumentTransitions` checks them before it writes anything and on
+every attempt of a save; `Attachments`, which writes a draft and saves nothing, checks the frozen state and the right of
+the state once, before it writes the draft.
 
 [source,yaml]
 ----
@@ -425,7 +428,8 @@ transitions.perform(reviewer, attestation, key, "approve", Change.of(List.of(), 
 Source: `ReviewedRevisionTest#reviewedTipIsFinalized`. When the branch has moved on, before or during the call, the
 call is `CHANGED_SINCE_REVIEW` with nothing saved: show the reviewer the current revision and perform again with its
 commit. Such a call carries no edits of content and its caller holds no draft with changed content, else it is
-`CHANGED_SINCE_REVIEW` too. A retry after a failed finalize passes the same commit and is resumed. For a numbered
+`CHANGED_SINCE_REVIEW` too. A finalize can fail after its save; the tip of the branch is then the commit of that save.
+The retry passes the commit first reviewed, not the current tip, and is resumed. For a numbered
 kind the entry must be unchanged since the commit; saves of other entries do not count. `shown` is a full commit id;
 a call without `reviewed` finalizes the tip its save finds (xref:design.adoc#GDR-FORMS-19[Design, GDR-FORMS-19]).
 
@@ -437,6 +441,14 @@ version, each as
 `SAME_PERSON`, before the identity verification and nothing saved. A call on a transition with `editors` carries no
 edits of content, and a commit an application writes through `StoreWriter` with the trailer of such a transition and
 changed content makes its author an editor. The detail names no person (xref:design.adoc#GDR-FORMS-20[Design, GDR-FORMS-20]).
+
+The rule reads who performed a listed transition from its commit. A listed transition on `save` that stays in its state
+and changes nothing would leave none, so it is refused as `NOTHING_RECORDED`
+(`FourEyesTest#listedTransitionWithoutChange`); with an edit it is performed. A call that is repeated because its answer
+was lost is refused the same way when its first save reached the remote: read the commits of the document to tell the two
+apart, since that commit names the performer in its trailer `Actor`. For a sign-off without edits, give the
+sign-off a state of its own, such as `signed-off` between `review` and `approved`: the change of state is then the
+commit. A transition on `intermediate-save` cannot be listed.
 
 The rules hold for the writes of `DocumentTransitions` and `Attachments`. A save an application makes through
 `StoreWriter` directly is checked for none of them.
@@ -507,7 +519,8 @@ key follows. The matches are in key order.
 * `kind(id)` or `withKind(id)`, and `withState(state)`;
 * `withTags(criteria)`: `TagCriteria.allOf`, `anyOf` and `noneOf` of `git-store` over the tags of the document;
 * `withOpenStages(names...)`: every named stage is open;
-* `withDueAtOrBefore(at)`: a deadline of the current state is due at or before `at` and not met.
+* `withDueAtOrBefore(at)`: a deadline of the current state is due at or before `at` and not met;
+* `withPersonalData()`: a field marked as personal data holds a value (<<personal-data>>).
 
 [source,java]
 ----
@@ -523,11 +536,13 @@ What a search answers instead of a list:
   when the state history of a document cannot be read;
 * `MALFORMED` for a criterion that is malformed or unknown, naming its position and never its value
   (`tags.allOf[0]: no entry of its tag catalog`): an unknown kind, state, stage or tag is never an empty list;
-* `MALFORMED` for a document that cannot be decoded, naming its key: the search fails as a whole and returns no
-  partial list;
-* `MALFORMED` naming the key, for a search with tag criteria, when the data of a document can be decoded but do not
-  match its schema: its tag fields cannot be told. A search without tag criteria still reads its state
-  (`DocumentSearchTest#tagsThatCannotBeTold`).
+* `MALFORMED` for a document that cannot be read as one of its kind, naming its key: a file or a part that cannot be
+  decoded, a part whose property `document.yaml` holds as well, data nested too deep, a file whose reserved key `gdr` is
+  no mapping or holds a state that is no string, and one that records another kind. The search fails as a whole and
+  returns no partial list.
+
+A document whose data can be decoded but no longer match its schema, after a value left an enumeration for example, is
+searched like every other, by its tags too (`DocumentSearchTest#documentThatNoLongerMatchesItsSchema`).
 
 A search answers for one repository. Details: xref:design.adoc#GDR-FORMS-11[Design, GDR-FORMS-11].
 
@@ -603,7 +618,11 @@ completion of a stage and the attached files lie under the reserved key `gdr`, w
   `"gdr-split": false` is accepted on any schema node (`SchemaChecks.checkMark`);
 * `gdr-title` other than a boolean, `"gdr-title": true` anywhere but on a top-level property of type `string`, and
   `"gdr-title": true` on more than one property (`gdr-title: on more than one property`);
-* a keyword that starts with `gdr-` and is none of `gdr-split`, `gdr-title` and `gdr-catalogs`, and a `format` whose
+* `gdr-personal` other than a boolean, and `"gdr-personal": true` where it marks no field: only below `not`,
+  `propertyNames`, `contentSchema` or `additionalItems`, or in an `unevaluatedProperties` or `unevaluatedItems` to
+  which nothing is left: the schema, or one it applies through `allOf` or a reference, has `additionalProperties` or
+  `items`, or such an applied schema has the same `unevaluated` keyword;
+* a keyword that starts with `gdr-` and is none of `gdr-split`, `gdr-title`, `gdr-catalogs` and `gdr-personal`, and a `format` whose
   value starts with `gdr-` and is none of `gdr-link`, `gdr-person` and `gdr-tag`, on any schema of the file: the prefix is reserved, so a misspelt
   `gdr-titel` is refused instead of ignored. The detail quotes neither. A property may be named `gdr-…`
   (`ConfigurationNamesTest#prefixOutsideKeywordsIsAccepted`);
@@ -624,7 +643,8 @@ is the name of a document. `FormSchema.titleProperty()` returns the name of the 
 `DocumentEntry.name()` of the index entry returns the value, the name of the document
 (xref:design.adoc#GDR-FORMS-14[Design, GDR-FORMS-14]). A kind needs no name field. `"format": "gdr-link"` marks a link
 field, `"format": "gdr-person"` a person field and `"format": "gdr-tag"` a tag field; `"gdr-catalogs"` restricts a
-link field to named catalogs. Any other `format` is an annotation only and asserts nothing.
+link field to named catalogs, and `"gdr-personal": true` marks a field that holds personal data (<<personal-data>>).
+Any other `format` is an annotation only and asserts nothing.
 
 === Lay out the files of a document
 
@@ -802,6 +822,68 @@ document that names a person who left or was erased stays saveable. In a list th
 such a person may move or shift in it, but appears no more often than before. A directory that is not attached or is
 stale ends the save with the passed-on `UNAVAILABLE`.
 
+[#personal-data]
+=== Mark personal data and answer an erasure request
+
+A field should name a person by pseudonym (_Name persons in a document_). Where a kind needs a field with personal data
+itself, its schema marks the field:
+
+[source,json]
+----
+"properties": {"title": {"type": "string", "gdr-title": true, "gdr-personal": true},
+               "people": {"type": "array", "items": {"$ref": "#/$defs/person"}},
+               "phones": {"type": "object",
+                          "additionalProperties": {"type": "string", "gdr-personal": true}}},
+"$defs": {"person": {"type": "object",
+                     "properties": {"name": {"type": "string", "gdr-personal": true},
+                                    "team": {"type": "string"}}}}
+----
+
+Source: `DocumentSearchTest.MARKED_SCHEMA`, shortened. The mark may stand at any depth and covers everything below it.
+`FormSchema.personalLocations()` answers where a schema marks personal data. The name field may be marked: the name is
+then in no listing and no index entry, and the application reads it from the document. A mark on the `field` of a
+deadline or on a tag field is `MALFORMED` when `Definition.of` builds the definition, because the index holds the values
+of both (`PersonalDataTest#markOnAFieldTheIndexHolds`).
+
+To answer an erasure request, find the documents that hold personal data:
+
+[source,java]
+----
+StoreResult<List<DocumentIndex.Hit>> found = documents.find(DocumentQuery.all().withPersonalData());
+----
+
+Source: `DocumentSearchTest#personalData`. Each `Hit` names the marked fields that hold a value,
+`hit.entry().personalFields()`, as JSON Pointers and never a value: `["/people/1/name", "/phones"]` for a document with a
+name in the second of its `people` and an entry in `phones`. A key the schema does not declare, such as a key of
+`phones`, is not named, because it may name a person itself; the pointer ends at the object that holds it.
+
+Then, per document:
+
+. Read the document and decide whose data the fields hold. The search does not know the person: a marked field holds free
+  text.
+. Clear the fields with an ordinary save, a transition of the workflow with the edited file
+  (`DocumentSearchTest#clearedField`). A removed key, `null`, an empty text and an empty list or object hold no value,
+  so the search does not answer the document again. The save regenerates the output.
+. Ask the search again. An empty list means that no marked field of a searched kind holds a value.
+
+What to know before relying on it:
+
+* *A schema without a mark states nothing.* It does not say that its documents hold no personal data. A search over kinds
+  that mark nothing is `MALFORMED`, never an empty list; among several kinds check `personalLocations()` of each.
+* *The history keeps the value.* Every earlier commit and version holds it until the repository is deleted after its
+  retention period (xref:../../doc/concepts/data-protection.adoc#_personal_data_in_a_document[Data Protection, Personal
+  Data in a Document]).
+* *The current state only.* The search reads no draft and no earlier version. The next save of a user whose draft holds
+  the value can bring it back.
+* *A frozen document* takes no save, so its fields cannot be cleared.
+* *Fields of the schema only.* Narratives, attached files with their names, and an output nothing regenerates are not
+  searched.
+* *One repository.* An application with several asks each.
+* *A doubtful value counts.* Under `oneOf`, `anyOf` or `if` the search names a field also when the document satisfies
+  another branch (xref:design.adoc#field-lookup[Design, Finding a Field from the Structure]).
+
+The mark supports a control. It does not prove that the processing is lawful or that every field is marked.
+
 === Number entries
 
 [source,java]
@@ -952,7 +1034,8 @@ and `<alias>` is the `repository` of the kinds the repository holds. The columns
 . the state;
 . the name, the value of the field the schema marks with `gdr-title`.
 
-The name is printed only with `--names`; otherwise the column holds `-`, as it does for a kind without a name field.
+The name is printed only with `--names`; otherwise the column holds `-`, as it does for a kind without a name field. A
+name the schema marks with `gdr-personal` is never printed, also not with `--names`.
 A name may name a person. Do not pass `--names` in CI: its output is kept like a log, and a log holds no name
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
@@ -1017,11 +1100,16 @@ answers otherwise; `possible` tells beforehand.
 |Nothing written, and nothing changes the document any more. `possible` answers `frozen()`.
 |`CHANGED_SINCE_REVIEW` |The call names a reviewed commit, and the branch has moved on from it, or the call would save
 content of its own.
-|Nothing saved. Show the reviewer the current revision and perform again with its commit, without edits.
+|Nothing saved. Show the reviewer the current revision and perform again with its commit, without edits. The retry of a
+finalize that failed after its save is the exception: it passes the commit first reviewed, not the current tip.
 |`SAME_PERSON` |`distinct-from` of the transition names the caller: the last performer of a listed transition, or
 with `editors` an author of a save, since the last version.
 |Nothing saved, and the verifier was not called on a first call. Another person performs the transition; `possible`
 answers `samePerson()`.
+|`NOTHING_RECORDED` |A `distinct-from` lists the transition, and its save changed nothing, so no commit would name its
+performer.
+|Nothing saved. The draft held nothing the branch lacks and is settled, as after every save that changes nothing. Perform
+the transition with an edit, or give a sign-off without edits a state of its own.
 |`IDENTITY_NOT_VERIFIED` |The `IdentityVerifier` returned `NOT_VERIFIED`.
 |Nothing written. Perform again once the user is verified; every perform calls the verifier again.
 |`SAVED_NOT_FINALIZED` |The save succeeded, but the finalize only completed an earlier finalize, whose version holds

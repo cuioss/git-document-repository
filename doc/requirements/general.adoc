@@ -206,6 +206,14 @@ exactly its constants:
 |`TRANSITION_REFUSED` |transition refused |workflow
 |`ACCESS_DENIED` |access denied |a transition, a stage operation or a change of content whose right the application's
 access check denies (xref:git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5])
+|`DOCUMENT_FROZEN` |document frozen |a transition, a stage operation, an intermediate save and an attached file in a
+frozen state (xref:git-forms.adoc#GDR-FORMS-17[GDR-FORMS-17])
+|`CHANGED_SINCE_REVIEW` |changed since review |a transition with a reviewed commit the branch has moved on from, or
+that would save content of its own (xref:git-forms.adoc#GDR-FORMS-19[GDR-FORMS-19])
+|`SAME_PERSON` |same person |a transition whose `distinct-from` names its performer
+(xref:git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20])
+|`NOTHING_RECORDED` |nothing recorded |a transition on `save` that a `distinct-from` lists, when its save changes
+nothing (xref:git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20])
 |`IDENTITY_NOT_VERIFIED` |identity not verified |a transition that requires identity verification, when the
 application's verifier returns not verified (xref:git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7])
 |`SAVED_NOT_FINALIZED` |saved, not finalized |transition on `finalize` whose finalize completed only an earlier one

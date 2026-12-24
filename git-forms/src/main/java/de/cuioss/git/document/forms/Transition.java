@@ -33,7 +33,8 @@ import org.jspecify.annotations.Nullable;
  * requires identity verification. A transition that declares a {@code right} runs only after the {@link AccessCheck}
  * of the application returned {@link AccessResult#GRANTED} for it; the right is an opaque name the library never
  * interprets. A transition that declares {@code distinct-from} ({@link Distinct}, GDR-FORMS-20) is refused as
- * {@link FormsOutcome#SAME_PERSON} for a performer the rule names.
+ * {@link FormsOutcome#SAME_PERSON} for a performer the rule names. A transition on {@link Mechanism#SAVE} that such a
+ * declaration lists is refused as {@link FormsOutcome#NOTHING_RECORDED} when its save changes nothing.
  *
  * @param id        the id of the transition, unique within its workflow; written as the trailer {@code Transition} of
  *                  the commits of the transition

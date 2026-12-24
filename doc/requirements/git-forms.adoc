@@ -223,10 +223,10 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-10[GDR-FORMS-10].
 Source:
 xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010],
 owner's decisions D6 and D7 of 2026-12-08, the owner's answer of 2026-12-08 on the match and the owner's decisions of
-2026-12-10.
+2026-12-10 and 2026-12-24.
 
 * The module must keep one library index entry per document, carrying its state, its name, its stage status, its
-  deadline fields and its tags.
+  deadline fields, its tags and the location of its fields that hold personal data (<<GDR-FORMS-21>>).
 * The name must be the value of the property the kind's schema marks with `gdr-title`. A kind without that mark has no
   name.
 * The entry must replace the entry types of the deadlines and the stages (<<GDR-FORMS-5>>, <<GDR-FORMS-6>>).
@@ -241,6 +241,9 @@ owner's decisions D6 and D7 of 2026-12-08, the owner's answer of 2026-12-08 on t
 * A search that meets a document it cannot decode must fail as a whole with `MALFORMED`, never return a partial list.
   The detail must name the document's key and the problem. A document whose Git objects cannot be read makes the source
   unreadable instead (xref:git-store.adoc#GDR-STORE-22[GDR-STORE-22]).
+* A document that can be decoded and no longer matches the schema of its kind must stay searchable by every criterion.
+  Its tag fields must be found from the structure of the schema, not from a successful validation. Where the structure
+  does not tell whether a field is a tag field, its value must be counted.
 * A state history that cannot be read makes the source unreadable too: a search for due deadlines must answer
   `UNAVAILABLE`, never pass the Git outcome on.
 
@@ -285,7 +288,8 @@ Identity and name of a document], owner's decisions of 2026-12-08.
   the annotation keyword `gdr-title`. The mark is optional: a kind without it has no name.
 * A schema with more than one mark, a mark anywhere else or a mark that is no boolean must be refused as malformed
   when it is loaded.
-* The module must expose the name field of a kind and keep the name of every document in its index.
+* The module must expose the name field of a kind and keep the name of every document in its index, unless the field is
+  marked as personal data (<<GDR-FORMS-21>>).
 * The name must stay data of the document: no path, reference, commit message, trailer, log line or result detail may
   carry it (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
@@ -318,7 +322,8 @@ Identity and name of a document], owner's decisions of 2026-12-08.
 * The creation time of a document must come from its ULID, that of a numbered entry from its first commit.
 * The tool must write nothing into the repository, keep no index file and read every file bounded, as the store does.
 * The name must be printed only on explicit request and to standard output only, and it must never be logged
-  (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+  (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]). A name marked as personal data must not be printed at all
+  (<<GDR-FORMS-21>>).
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-16[GDR-FORMS-16].
 
@@ -352,7 +357,7 @@ the reserved prefix `gdr-` and the next version number are the owner's decisions
   state that is not finalized.
 * In such a workflow the first save of a document in a finalized state that is not frozen must move it to that state
   in the same commit as the saved content.
-* That commit must carry the transition id `gdr-reopen`, which only the library writes (<<GDR-FORMS-5>>).
+* That commit must carry the transition id `gdr-reopen`, which no workflow may declare (<<GDR-FORMS-5>>).
 * No other save may leave such a document finalized: a stage operation on it must be refused until it is reopened,
   and a workflow that declares a save from a finalized state into a finalized state must be refused on loading.
 * The next finalize of the document must give the next version.
@@ -381,7 +386,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-19[GDR-FORMS-19].
 == GDR-FORMS-20: Performer Distinct from Earlier Performers
 
 Source: xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016];
-the default, the name of the outcome and the limit of the check are the owner's decisions of 2026-12-08.
+the default, the name of the outcome and the limit of the check are the owner's decisions of 2026-12-08, the refusal
+of a save that records nothing the owner's decision of 2026-12-24.
 
 * A transition must be able to declare the transitions whose performer must not perform it (`distinct-from`), and
   with the word `editors` every author of a save since the last version. Without the declaration nothing is checked.
@@ -392,6 +398,8 @@ the default, the name of the outcome and the limit of the check are the owner's 
   commits on.
 * The rule must be read from the repository alone: the author and the transition of a commit are its trailers
   (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
+* A transition on `save` that another one declares must be refused with the outcome nothing recorded when its save
+  changes nothing, since no commit would then name its performer. The same transition with a change must be performed.
 * A check must report every version in the history of a repository whose performer its workflow's rule names, and run
   from CI without the application. It must read only the workflows that declare the rule.
 * The check applies the workflow as it is configured when it runs. It must take the commit from which the rule holds
@@ -399,3 +407,29 @@ the default, the name of the outcome and the limit of the check are the owner's 
 * No outcome, detail or line of the check may name a person (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-20[GDR-FORMS-20].
+
+[#GDR-FORMS-21]
+== GDR-FORMS-21: Personal Data Marked in a Schema
+
+Source: xref:../adr/0017-A_schema_marks_personal_data_and_the_library_finds_the_marked_fields_and_clears_none.adoc[ADR-0017],
+owner's decisions of 2026-12-23 and 2026-12-24.
+
+* A schema must be able to mark a field as personal data with the annotation keyword `gdr-personal`, at any depth, also
+  below `items` and behind a reference. The mark must cover everything below it. A mark that is no boolean must be
+  refused as malformed when the schema is loaded.
+* The module must expose the locations a schema marks. A schema without a mark must be read as "not stated", never as
+  "holds no personal data", and the store must offer no option for it.
+* No listing, index entry, result detail, exception message, log message or commit message may carry the value of a
+  marked field (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+* The name field of a kind may be marked. The name must then be missing from the listing and from the index entry.
+* A mark on a field of a deadline whose value the index holds, or on a tag field, must be refused as malformed when the
+  definition of the kind is loaded, naming the position.
+* The document search (<<GDR-FORMS-11>>) must offer a criterion for the documents that hold a value in a marked field,
+  which combines with every other one. A match must name those fields by JSON Pointer, never a value. The criterion must
+  not be limited to one person.
+* Marked fields must be found from the structure of the schema, so a document that no longer matches its schema is
+  answered too. Where the structure does not tell whether a mark applies, the value must be counted.
+* The module must change no document for an erasure request: the application clears a field with an ordinary save, and
+  the history keeps the earlier value.
+
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-21[GDR-FORMS-21].

@@ -106,6 +106,7 @@ final class TransitionSave {
             return TransitionOutcomes.passOn(draftRef);
         }
         String draft = Objects.requireNonNull(draftRef.value());
+        // read here only to end the call before its draft is written; the step reads the base of each attempt
         FormsResult<Map<String, @Nullable Object>> base;
         try {
             base = staging.base(draft, call.key(), call.documentPath());
@@ -127,7 +128,7 @@ final class TransitionSave {
         TransitionStep step;
         SaveResult saved;
         try (var restoreGuard = new DraftRestoreGuard(call, drafted)) {
-            step = context.step(call, Objects.requireNonNull(base.value()));
+            step = context.step(call, () -> staging.base(draft, call.key(), call.documentPath()));
             step.recordAllocationsIn(receipt, call.key());
             saved = writer.save(call.caller(), call.commitAttestation(), call.key(),
                     call.change().expectedBlobIds(), call.change().message(), step, receipt);
@@ -246,7 +247,8 @@ final class TransitionSave {
      * allocated a running number (GDR-FORMS-9) continues with the key of that number: the finalize finalizes the entry
      * under it, {@link Result.Performed#key()} reports it, and so does {@link Result.NotPerformed#allocatedKey()} of a
      * finalize that failed or created no version of the saved state, under which the caller performs the transition
-     * again.
+     * again. A transition a {@code distinct-from} lists is refused when its save wrote no commit
+     * ({@link TransitionGuards#mustBeRecorded}), whether the save ran no step or its tree equalled the tip.
      */
     private Result afterSave(TransitionCall call, TransitionStep step, String commitId, SaveReceipt receipt) {
         String saved = commitId;
@@ -256,6 +258,8 @@ final class TransitionSave {
                 return verified;
             }
             saved = performed.commitId();
+        } else if (!step.wrote(commitId) && context.guards().mustBeRecorded(call)) {
+            return TransitionOutcomes.nothingRecorded(call, receipt);
         }
         @Nullable DocumentKey allocated = step.allocated()
                 .map(number -> new DocumentKey(call.key().collection(), number)).orElse(null);
@@ -298,7 +302,7 @@ final class TransitionSave {
      * @return {@code null} when the tip passes the checks; otherwise the result that ends the transition
      */
     private @Nullable Result checkResumed(TransitionCall call, String tipCommitId) {
-        TransitionStep check = context.step(call, Map.of());
+        TransitionStep check = context.step(call, () -> FormsResult.ok(Map.of()));
         try {
             if (check.checkSaved(context.reader().savedCommit(tipCommitId)) instanceof SaveStep.Edits) {
                 return null;

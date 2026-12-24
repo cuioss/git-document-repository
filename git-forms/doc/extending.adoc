@@ -243,9 +243,11 @@ contract states.
 it keeps the library index entry and nothing else: the state, the name of the document, the value of the property the
 schema marks with `gdr-title` (xref:design.adoc#GDR-FORMS-14[Design, GDR-FORMS-14]), the status per stage, the
 string values of the fields a `field` rule of a deadline names with the positions of the deadlines whose `when` does
-not hold or whose `met-by` field is set, and the tags. A name may be personal data, so the index of a kind with a
+not hold or whose `met-by` field is set, the tags, and the JSON Pointers of the fields marked with `gdr-personal` that
+hold a value, never the value (xref:design.adoc#GDR-FORMS-21[Design, GDR-FORMS-21]). A name marked that way is not
+kept. Another name may be personal data, so the index of a kind with a
 name field holds it in memory (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]);
-`DocumentEntry.toString()` leaves out the name, the field values and the tags.
+`DocumentEntry.toString()` leaves out the name, the field values, the tags and the pointers.
 
 It answers `reads(path)` with `false` for the attached files of a document, the paths below `files/`, so the index
 reads none of them. A document without its file is left out; one whose file or part cannot be decoded is kept as
@@ -312,8 +314,8 @@ These parts are fixed:
   and `all`. `Condition` is sealed.
 * *The schema dialect.* Only JSON Schema Draft 2020-12 within one file; the refusals are listed in
   xref:usage.adoc#_write_a_schema[Using `git-forms`, Write a schema]. `format` asserts nothing; the only keywords of
-  `git-forms` are the annotations `gdr-split`, `gdr-title` and `gdr-catalogs` and the formats `gdr-link`,
-  `gdr-person` and `gdr-tag`. No
+  `git-forms` are the annotations `gdr-split`, `gdr-title`, `gdr-catalogs` and `gdr-personal` and the formats
+  `gdr-link`, `gdr-person` and `gdr-tag`. No
   validator, vocabulary or format evaluator can be registered.
 * *The mechanisms.* A transition runs on `intermediate-save`, `save` or `finalize` of the store; `Mechanism` is an
   enum. An application's own transition id, such as `approve` or `publish`, binds to one of them.
@@ -324,9 +326,9 @@ These parts are fixed:
   reads its own file for them.
 * *The data layout and the deadline rules.* The paths of `DocumentLayout` and the reserved key `gdr` are fixed;
   `Deadline.Rule` is sealed over `within`, `review-interval`, `field` and `field` with `offset`.
-* *The rules for every writer.* A frozen state, reopen on save, the reviewed commit and `distinct-from` are declared in
-  the workflow file and enforced by the library; no code of the application takes part in them, and none can relax
-  them.
+* *The rules for every writer.* A frozen state, reopen on save and `distinct-from` are declared in the workflow file;
+  the reviewed commit is passed with a call (`Change.reviewed`). The library enforces them; no code of the application
+  takes part in them, and none can relax them.
 * *Attached files.* `Attachments` stores a file as uploaded: no check of its content, no conversion and no naming rule
   can be plugged in. An application that checks a content does so before it calls `attach`.
 * *The transitions.* `DocumentTransitions` and its per-attempt step are final and package-private in their parts. A

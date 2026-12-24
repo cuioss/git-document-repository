@@ -142,7 +142,9 @@ import org.jspecify.annotations.Nullable;
  * {@code Actor} of any save since the last version, nor by a call that saves changed content itself. The commits are
  * those that changed the directory of the document or entry and that its highest version does not hold. For a call
  * that saves, the rule is checked on the clone after the rights and before the verifier, and on every attempt of the
- * save; a call it names is {@link FormsOutcome#SAME_PERSON}, nothing saved. A workflow without the key asks nothing.
+ * save; a call it names is {@link FormsOutcome#SAME_PERSON}, nothing saved. The listed transition must leave the commit
+ * the rule reads: on {@code save} it is {@link FormsOutcome#NOTHING_RECORDED} when its save changes nothing. A workflow
+ * without the key asks nothing.
  * <p>
  * A transition on {@code finalize} whose save succeeded and whose finalize did not is resumed by performing it again:
  * its {@code from} is no longer the current state, but when the workflow has a transition of that id on
@@ -402,7 +404,8 @@ public final class DocumentTransitions {
      *         {@link FormsOutcome#DOCUMENT_FROZEN} for a document or entry in a frozen state,
      *         {@link FormsOutcome#CHANGED_SINCE_REVIEW} for a call that names a reviewed commit the branch moved on
      *         from, {@link FormsOutcome#SAME_PERSON} for a performer the rule {@code distinct-from} names,
-     *         {@link FormsOutcome#IDENTITY_NOT_VERIFIED} when the verifier
+     *         {@link FormsOutcome#NOTHING_RECORDED} for a transition on {@code save} that a {@code distinct-from} lists
+     *         and whose save changed nothing, {@link FormsOutcome#IDENTITY_NOT_VERIFIED} when the verifier
      *         returned {@link VerificationResult#NOT_VERIFIED}, {@link FormsOutcome#SAVED_NOT_FINALIZED} for a
      *         finalize that only completed an earlier finalize of another save, the saved state staying on the branch
      *         until the transition is performed again, or the passed-on outcome of the store or of Git, for example
@@ -655,6 +658,8 @@ public final class DocumentTransitions {
 
         private static final String FORMAT = "format";
 
+        private static final String MARKED = "marked with " + FormSchema.PERSONAL + ", whose value the index would hold";
+
         private final Kind kind;
         private final FormSchema schema;
         private final Workflow workflow;
@@ -682,7 +687,10 @@ public final class DocumentTransitions {
          *         {@code stages[<n>].narrative[<m>]: a fragment the template does not insert}, and for a deadline with
          *         an {@code offset} whose field the schema declares neither with {@code "format": "date-time"} nor,
          *         for an offset of whole days, with {@code "format": "date"} (GDR-FORMS-6, detail
-         *         {@code deadlines[<n>].offset: ...}), naming the key path and the rule, never a value
+         *         {@code deadlines[<n>].offset: ...}), and for a field the schema marks with
+         *         {@value FormSchema#PERSONAL} although a deadline is computed from it or it is a tag field
+         *         (GDR-FORMS-21, detail {@code deadlines[<n>].field: ...} or the path of the schema file with the JSON
+         *         Pointer of the tag field), naming the key path and the rule, never a value
          * @throws NullPointerException     if an argument other than {@code template} is {@code null}
          * @throws IllegalArgumentException if a template is given for a kind without one or none for a kind with one
          */
@@ -695,6 +703,7 @@ public final class DocumentTransitions {
                 throw new IllegalArgumentException("template: given exactly when the kind declares one");
             }
             return stageMismatch(kind, schema, workflow, template).or(() -> offsetMismatch(schema, workflow))
+                    .or(() -> markedField(schema, workflow))
                     .<FormsResult<Definition>>map(detail -> FormsResult.passOn(
                             StoreResult.of(StoreOutcome.MALFORMED, detail)))
                     .orElseGet(() -> FormsResult.ok(new Definition(kind, schema, workflow, template)));
@@ -740,6 +749,27 @@ public final class DocumentTransitions {
                 }
             }
             return Optional.empty();
+        }
+
+        /**
+         * The first field that is marked as personal data and whose value the index holds (GDR-FORMS-21): the field a
+         * deadline is computed from, then a tag field. The field of {@code met-by} may be marked: the index holds only
+         * whether it is set.
+         */
+        private static Optional<String> markedField(FormSchema schema, Workflow workflow) {
+            List<Deadline> deadlines = workflow.deadlines();
+            for (int index = 0; index < deadlines.size(); index++) {
+                @Nullable String field = switch (deadlines.get(index).rule()) {
+                    case Deadline.DateField(String name) -> name;
+                    case Deadline.FieldOffset(String name, var _) -> name;
+                    case Deadline.Within _, Deadline.ReviewInterval _ -> null;
+                };
+                if (field != null && schema.marksProperty(field)) {
+                    return Optional.of("deadlines[" + index + "].field: " + MARKED);
+                }
+            }
+            return schema.markedTagField()
+                    .map(location -> schema.path() + ": " + location + ": a tag field " + MARKED);
         }
 
         /**

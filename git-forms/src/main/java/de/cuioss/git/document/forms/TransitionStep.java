@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -40,13 +41,13 @@ import org.jspecify.annotations.Nullable;
  * run by the store on every attempt of the save, the first and each re-application onto a new remote tip.
  * <p>
  * The step reads the current state from the file of the document or entry on the tip the attempt commits on (a missing
- * file or a file without {@code gdr.state} is in the initial state of the workflow) and refuses the attempt when it is not
- * the {@code from} of the transition. It writes that file as the merge of {@link StateMerge}: the file on the tip, with
- * the value of the draft for every top-level key the draft changed against the file it started from, the base the step
- * is created with, and {@code gdr.state} set to the {@code to} of the transition; so a transition that changes only the
- * state writes the tip's content with the new state and never restores an untouched field from the draft's copy. The
- * merge is computed per attempt, so a re-applied attempt on a new tip merges again. The step then joins the data with
- * its parts, validates them without {@code required}, checks every link field of the data through {@link LinkTargets}
+ * file or a file without {@code gdr.state} is in the initial state of the workflow) and refuses the attempt when it is
+ * not the {@code from} of the transition. It writes that file as the merge of {@link StateMerge}: the file on the tip,
+ * with the value of the draft for every top-level key the draft changed against the file it started from, the base read
+ * on every attempt, and {@code gdr.state} set to the {@code to} of the transition; so a transition that changes only
+ * the state writes the tip's content with the new state and never restores an untouched field from the draft's copy.
+ * The merge is computed per attempt, so a re-applied attempt on a new tip merges again. The step then joins the data
+ * with its parts, validates them without {@code required}, checks every link field of the data through {@link LinkTargets}
  * (GDR-FORMS-8), and checks {@code required} when the transition leaves the initial state or has the mechanism
  * {@code finalize}. A link field whose text is of neither link form, or whose target does not exist, refuses the
  * attempt as {@link ValidationResult.Invalid} with a {@link Violation} at the JSON Pointer of the field, the message
@@ -136,7 +137,7 @@ final class TransitionStep implements SaveStep {
     private final PersonDirectory persons;
     private final String unit;
     private final String documentPath;
-    private final Map<String, @Nullable Object> base;
+    private final Supplier<FormsResult<Map<String, @Nullable Object>>> base;
     private final @Nullable Allocation allocation;
     private final @Nullable StageChecks stageChecks;
     private final TransitionGuards.OfCall guarded;
@@ -144,6 +145,7 @@ final class TransitionStep implements SaveStep {
     private @Nullable Captured captured;
     private @Nullable String allocated;
     private boolean ran;
+    private @Nullable String lastTip;
     private @Nullable SaveReceipt receipt;
     private @Nullable DocumentKey receiptKey;
 
@@ -158,7 +160,9 @@ final class TransitionStep implements SaveStep {
      * @param unit        the ULID of the document, the running number of the entry, or the ULID of the draft of a new
      *                     entry
      * @param documentPath the path of {@value DocumentLayout#DOCUMENT_FILE} of {@code unit}
-     * @param base         the decoded file the draft started from, empty when there was none (see {@link StateMerge})
+     * @param base         reads the decoded file the draft started from, empty when there was none (see
+     *                     {@link StateMerge}); asked on every attempt, within the save, which holds the lock of the
+     *                     draft, so it belongs to the draft the save applies
      * @param allocation   the layout and numbering of a numbered kind when {@code unit} is the ULID of a new entry,
      *                     which receives its running number on every attempt; {@code null} otherwise
      * @param stageChecks  the stage checks of the save for a kind whose workflow declares stages, with the stage
@@ -170,7 +174,7 @@ final class TransitionStep implements SaveStep {
     @SuppressWarnings("java:S107")
     TransitionStep(TransitionGuards.OfCall guarded, Definition definition, OutputCheck output,
             LinkTargets links, PersonDirectory persons, String unit, String documentPath,
-            Map<String, @Nullable Object> base, @Nullable Allocation allocation, @Nullable StageChecks stageChecks) {
+            Supplier<FormsResult<Map<String, @Nullable Object>>> base, @Nullable Allocation allocation, @Nullable StageChecks stageChecks) {
         this.guarded = guarded;
         this.transition = guarded.transition();
         this.kind = definition.kind().id();
@@ -191,6 +195,7 @@ final class TransitionStep implements SaveStep {
     @Override
     public Outcome apply(Attempt attempt) {
         ran = true;
+        lastTip = attempt.tip();
         return check(attempt);
     }
 
@@ -401,6 +406,17 @@ final class TransitionStep implements SaveStep {
     }
 
     /**
+     * Whether the save of the step wrote the commit it returned: a save whose draft changes nothing never runs the step,
+     * and one whose tree equals the tip of its attempt writes no commit; both return the tip, whoever wrote it.
+     *
+     * @param commitId the full id of the commit the save returned
+     * @return whether the step ran and the commit is another one than the tip of its last attempt
+     */
+    boolean wrote(String commitId) {
+        return ran && !commitId.equals(lastTip);
+    }
+
+    /**
      * Returns the refusal the last attempt captured.
      *
      * @return the outcome, the detail and the findings of the refusal, or empty when the last attempt was not refused
@@ -436,8 +452,21 @@ final class TransitionStep implements SaveStep {
             }
             tip = decoded.value();
         }
-        return FormsResult.ok(codec.encode(StateMerge.merge(tip, Objects.requireNonNull(draft.value()), base, kind,
-                transition.to())));
+        FormsResult<Map<String, @Nullable Object>> started = started();
+        if (!started.isOk()) {
+            return new FormsResult<>(started.outcome(), null, started.detail());
+        }
+        return FormsResult.ok(codec.encode(StateMerge.merge(tip, Objects.requireNonNull(draft.value()),
+                Objects.requireNonNull(started.value()), kind, transition.to())));
+    }
+
+    /** The base of the merge; an I/O failure while reading the clone is the failure the rules of an attempt answer. */
+    private FormsResult<Map<String, @Nullable Object>> started() {
+        try {
+            return base.get();
+        } catch (CloneReader.ReadFailure e) {
+            return TransitionGuards.readFailed(e).result();
+        }
     }
 
     /**
@@ -581,29 +610,32 @@ final class TransitionStep implements SaveStep {
      */
     private Optional<Refusal> checkReferences(Map<String, @Nullable Object> values,
             List<SchemaValidator.FormatAnnotation> formats, HeldFields held) {
-        Optional<Refusal> brokenLink = refusal(references.links(values, formats, held));
+        Optional<Refusal> brokenLink = refusal(references.links(values, formats, held), values);
         if (brokenLink.isPresent()) {
             return brokenLink;
         }
-        return refusal(references.tags(values, formats, held));
+        return refusal(references.tags(values, formats, held), values);
     }
 
     /** The refusal of a check of references: its failure passed on, or its violations as invalid data. */
-    private Optional<Refusal> refusal(CatalogReferences.Checked checked) {
+    private Optional<Refusal> refusal(CatalogReferences.Checked checked, Map<String, @Nullable Object> values) {
         FormsResult<?> failure = checked.failure();
         if (failure != null) {
             @Nullable String detail = failure.detail();
             return Optional.of(refuse(failure.outcome(), detail == null ? NO_DETAIL : detail, null));
         }
-        return invalid(checked.violations());
+        return invalid(checked.violations(), values);
     }
 
-    /** The refusal of violations as invalid data, or empty when there are none. */
-    private Optional<Refusal> invalid(List<Violation> violations) {
+    /**
+     * The refusal of violations as invalid data, or empty when there are none; a violation in a field marked as
+     * personal data names no key the schema does not declare (GDR-FORMS-21).
+     */
+    private Optional<Refusal> invalid(List<Violation> violations, Map<String, @Nullable Object> values) {
         if (violations.isEmpty()) {
             return Optional.empty();
         }
-        ValidationResult.Invalid invalid = new ValidationResult.Invalid(violations);
+        ValidationResult.Invalid invalid = new ValidationResult.Invalid(schema.named(violations, values));
         return Optional.of(refuse(invalid.outcome(), invalid.detail().orElseThrow(), invalid));
     }
 
@@ -643,7 +675,7 @@ final class TransitionStep implements SaveStep {
             }
             violations.add(new Violation(field.pointer(), NOT_A_CURRENT_MEMBER));
         }
-        return invalid(violations);
+        return invalid(violations, values);
     }
 
     /** Whether a non-success of the directory says that a pseudonym names no current member. */

@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -56,7 +57,8 @@ class DocumentHistoryTest {
     }
 
     private static DocumentEntry draft(String date) {
-        return new DocumentEntry(DRAFT, null, Map.of(), Map.of("answer-by", date), Set.of(1), Set.of(), null);
+        return new DocumentEntry(DRAFT, null, Map.of(), Map.of("answer-by", date), Set.of(1), Set.of(), null,
+                List.of());
     }
 
     private DocumentHistory history(LocalRemote remote, Versions versions) throws Exception {

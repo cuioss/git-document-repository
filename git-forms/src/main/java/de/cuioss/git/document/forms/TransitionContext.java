@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 
 import de.cuioss.git.document.core.GitResult;
@@ -107,8 +108,12 @@ final class TransitionContext {
 
     /**
      * Whether the draft of a caller holds changed content of a document or entry (GDR-FORMS-5, {@link ContentChange}):
-     * its files differ from those of the commit the draft started from, beyond what the library writes itself. A
-     * caller without a draft holds none.
+     * its files differ from those of the commit its changes count from ({@link CloneReader#startCommit}), beyond what
+     * the library writes itself. That is what a save applies: after a save that kept a newer draft, the changes since
+     * the draft commit it applied. Every file of the draft counts when it shares no commit with the branch, and while
+     * the branch holds no file of the document or entry, since there is no saved content it could repeat: also under
+     * the ULID of an entry a former save numbered, where the call then saves nothing. A caller without a draft holds
+     * none.
      *
      * @param pseudonym the pseudonym of the caller
      * @param key       the document or entry
@@ -128,14 +133,22 @@ final class TransitionContext {
         }
         String directory = Objects.requireNonNull(layout.directory(key.id()).value(),
                 VALID_KEY);
-        var after = clone.savedCommit(draft.get());
-        Optional<String> start = clone.startCommit(reference, branchOf(key));
-        if (start.isEmpty()) {
-            return FormsResult.ok(!after.blobIds(directory).isEmpty());
+        var after = ContentChange.Side.of(clone.savedCommit(draft.get()), directory);
+        @Nullable String tip = tipOf(key);
+        if (tip == null || clone.savedCommit(tip).blobIds(directory).isEmpty()) {
+            return FormsResult.ok(ContentChange.between(ContentChange.Side.EMPTY, after, guards.scope(directory)));
         }
-        var before = clone.savedCommit(start.get());
-        return FormsResult.ok(ContentChange.between(ContentChange.Side.of(before, directory),
-                ContentChange.Side.of(after, directory), guards.scope(directory)));
+        Optional<String> started = clone.startCommit(reference, branchOf(key));
+        if (started.isEmpty()) {
+            return FormsResult.ok(ContentChange.between(ContentChange.Side.EMPTY, after, guards.scope(directory)));
+        }
+        String start = started.get();
+        if (clone.changes(start, draft.get()).stream()
+                .noneMatch(change -> change.path().startsWith(directory + "/"))) {
+            return FormsResult.ok(false);
+        }
+        return FormsResult.ok(ContentChange.between(ContentChange.Side.of(clone.savedCommit(start), directory), after,
+                guards.scope(directory)));
     }
 
     /**
@@ -504,10 +517,10 @@ final class TransitionContext {
      * The step of a save of a call, merging the file against a base.
      *
      * @param call the transition
-     * @param base the decoded file the draft started from, empty when there was none
+     * @param base reads the decoded file the draft started from, empty when there was none, on every attempt
      * @return a fresh step
      */
-    TransitionStep step(TransitionCall call, Map<String, @Nullable Object> base) {
+    TransitionStep step(TransitionCall call, Supplier<FormsResult<Map<String, @Nullable Object>>> base) {
         return new TransitionStep(guards.of(call), definition, output, links, persons,
                 call.key().id(),
                 call.documentPath(), base, allocation(call.key()), stageChecks(call));

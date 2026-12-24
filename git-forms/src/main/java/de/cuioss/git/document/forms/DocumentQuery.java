@@ -36,23 +36,28 @@ import org.jspecify.annotations.Nullable;
  * not met; each match then names its due deadlines. {@code null} restricts nothing.</li>
  * <li>{@code openStages}: every stage named is open for the document: it applies and is not completed. An empty set
  * restricts nothing.</li>
+ * <li>{@code personalData}: the document holds a value in a field its schema marks with {@value FormSchema#PERSONAL}
+ * (GDR-FORMS-21); the entry of each match names those fields ({@link DocumentEntry#personalFields()}). {@code false}
+ * restricts nothing.</li>
  * </ul>
  * The record holds the criteria as given and checks only that {@code tags}, {@code openStages} and its names are not
  * {@code null}. The finder refuses a criterion that is malformed or unknown as
  * {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED}, naming its position ({@code kind}, {@code state},
- * {@code tags.allOf[0]}, {@code openStages}) and never its value.
+ * {@code tags.allOf[0]}, {@code openStages}, {@code personalData}) and never its value.
  *
  * @param kind          the id of the kind, or {@code null}
  * @param state         the state, or {@code null}
  * @param tags          the tag criteria
  * @param dueAtOrBefore the instant a deadline of a match is due at or before, or {@code null}
  * @param openStages    the names of the stages that are open for a match, possibly none
+ * @param personalData  whether a match holds a value in a field marked as personal data
  * @since 0.1
  */
 public record DocumentQuery(@Nullable String kind, @Nullable String state, TagCriteria tags,
-@Nullable Instant dueAtOrBefore, Set<String> openStages) {
+@Nullable Instant dueAtOrBefore, Set<String> openStages, boolean personalData) {
 
-    private static final DocumentQuery ALL = new DocumentQuery(null, null, TagCriteria.none(), null, Set.of());
+    private static final DocumentQuery ALL = new DocumentQuery(null, null, TagCriteria.none(), null, Set.of(),
+            false);
 
     /**
      * Checks the components and copies the stage names immutably.
@@ -62,6 +67,7 @@ public record DocumentQuery(@Nullable String kind, @Nullable String state, TagCr
      * @param tags          the tag criteria
      * @param dueAtOrBefore the instant, or {@code null}
      * @param openStages    the stage names
+     * @param personalData  whether a match holds personal data
      * @throws NullPointerException if {@code tags}, {@code openStages} or a stage name is {@code null}
      */
     public DocumentQuery {
@@ -97,7 +103,8 @@ public record DocumentQuery(@Nullable String kind, @Nullable String state, TagCr
      * @throws NullPointerException if {@code id} is {@code null}
      */
     public DocumentQuery withKind(String id) {
-        return new DocumentQuery(Objects.requireNonNull(id, "kind"), state, tags, dueAtOrBefore, openStages);
+        return new DocumentQuery(Objects.requireNonNull(id, "kind"), state, tags, dueAtOrBefore, openStages,
+                personalData);
     }
 
     /**
@@ -108,7 +115,8 @@ public record DocumentQuery(@Nullable String kind, @Nullable String state, TagCr
      * @throws NullPointerException if {@code current} is {@code null}
      */
     public DocumentQuery withState(String current) {
-        return new DocumentQuery(kind, Objects.requireNonNull(current, "state"), tags, dueAtOrBefore, openStages);
+        return new DocumentQuery(kind, Objects.requireNonNull(current, "state"), tags, dueAtOrBefore, openStages,
+                personalData);
     }
 
     /**
@@ -119,7 +127,7 @@ public record DocumentQuery(@Nullable String kind, @Nullable String state, TagCr
      * @throws NullPointerException if {@code criteria} is {@code null}
      */
     public DocumentQuery withTags(TagCriteria criteria) {
-        return new DocumentQuery(kind, state, criteria, dueAtOrBefore, openStages);
+        return new DocumentQuery(kind, state, criteria, dueAtOrBefore, openStages, personalData);
     }
 
     /**
@@ -130,7 +138,8 @@ public record DocumentQuery(@Nullable String kind, @Nullable String state, TagCr
      * @throws NullPointerException if {@code instant} is {@code null}
      */
     public DocumentQuery withDueAtOrBefore(Instant instant) {
-        return new DocumentQuery(kind, state, tags, Objects.requireNonNull(instant, "dueAtOrBefore"), openStages);
+        return new DocumentQuery(kind, state, tags, Objects.requireNonNull(instant, "dueAtOrBefore"), openStages,
+                personalData);
     }
 
     /**
@@ -141,7 +150,17 @@ public record DocumentQuery(@Nullable String kind, @Nullable String state, TagCr
      * @throws NullPointerException if a name is {@code null}
      */
     public DocumentQuery withOpenStages(String... stages) {
-        return new DocumentQuery(kind, state, tags, dueAtOrBefore, Set.copyOf(List.of(stages)));
+        return new DocumentQuery(kind, state, tags, dueAtOrBefore, Set.copyOf(List.of(stages)), personalData);
+    }
+
+    /**
+     * Returns this query restricted to the documents that hold a value in a field marked as personal data
+     * (GDR-FORMS-21). A kind whose schema marks no field has no match: it states nothing about personal data.
+     *
+     * @return the query
+     */
+    public DocumentQuery withPersonalData() {
+        return new DocumentQuery(kind, state, tags, dueAtOrBefore, openStages, true);
     }
 
     /**

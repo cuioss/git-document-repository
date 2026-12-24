@@ -30,7 +30,6 @@ import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreOutcome;
-import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import org.jspecify.annotations.Nullable;
@@ -61,10 +60,11 @@ final class DraftStaging {
     }
 
     /**
-     * The decoded file the draft started from, the base of the merge of {@link StateMerge}: the file at the merge base
-     * of the draft and the branch of the key when the draft exists and they have a common commit, else the file on that
-     * branch ({@link CloneReader#startedFrom(String, String, String)}), so that a draft that does not exist yet has
-     * changed nothing; empty when there is no file.
+     * The decoded file the draft started from, the base of the merge of {@link StateMerge}: the file at the commit the
+     * changes of the draft count from ({@link CloneReader#startCommit}), the draft commit a former save applied, else
+     * the merge base of the draft and the branch of the key; the tip of that branch for a draft that does not exist
+     * yet, which has changed nothing; empty for a draft that shares no commit with the branch, which deletes nothing of
+     * it, and when there is no file.
      *
      * @param draft        the full name of the draft reference
      * @param key          the document or entry
@@ -336,16 +336,8 @@ final class DraftStaging {
      */
     private boolean applied(Restoring restoring) {
         CloneReader clone = context.reader();
-        Optional<String> applied = clone.tip(appliedRef(restoring.draftRef()));
+        Optional<String> applied = clone.tip(CloneReader.appliedRef(restoring.draftRef()));
         return applied.isPresent() && clone.contains(applied.get(), restoring.commitId());
-    }
-
-    /**
-     * The applied-draft reference of a draft reference: the same name below {@link StoreReferences#APPLIED} instead of
-     * {@link StoreReferences#DRAFTS}.
-     */
-    private static String appliedRef(String draftRef) {
-        return StoreReferences.APPLIED + draftRef.substring(StoreReferences.DRAFTS.length());
     }
 
     /**

@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -41,6 +42,7 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 
 
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.IndexContributor;
@@ -72,7 +74,8 @@ import org.junit.jupiter.params.provider.MethodSource;
  * criterion is {@code MALFORMED} naming its position and never its value; a stale index, a tag catalog that cannot be
  * read and a state history that cannot be read are {@code UNAVAILABLE}; one document that cannot be decoded fails the
  * whole search as {@code MALFORMED} naming its key. A document tagged through a save is searched in
- * {@link CatalogFieldCheckTest}.
+ * {@link CatalogFieldCheckTest}. A document the current schema refuses stays searchable, and the documents that hold
+ * personal data are found with the pointers of the fields (GDR-FORMS-21).
  * <p>
  * The schema, the workflow, the catalogs and the instants are literals, being the contract; the keys are generated
  * ULIDs.
@@ -485,25 +488,159 @@ class DocumentSearchTest {
         }
     }
 
-    @Test
-    @DisplayName("GDR-FORMS-11: a document whose data do not match the schema fails a tag search, naming its key")
-    void tagsThatCannotBeTold(@Remote LocalRemote remote) {
-        var main = DocumentTransitionsTest.seedMain(remote);
-        var tagged = seeded(remote, main, REVIEW, GIP);
-        var mismatched = item();
-        DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(mismatched),
-                Map.of(directory(mismatched) + DocumentLayout.DOCUMENT_FILE,
-                        bytes("title: 7\nlabels: [company:gip]\ngdr:\n  state: review\n")), main);
-        try (var search = open(remote, new TestCatalogs())) {
+    /**
+     * The schema of the item with fields marked as personal data (GDR-FORMS-21): the name field, the field
+     * {@code name} of every item of {@code people}, behind a reference, and the values of the free-form map
+     * {@code phones}. It allows no other property, and {@code status} is an enumeration.
+     */
+    private static final String MARKED_SCHEMA = """
+            {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+             "additionalProperties": false,
+             "properties": {"title": {"type": "string", "gdr-title": true, "gdr-personal": true},
+                            "status": {"enum": ["new", "known"]},
+                            "labels": {"type": "array", "items": {"type": "string", "format": "gdr-tag"}},
+                            "people": {"type": "array", "items": {"$ref": "#/$defs/person"}},
+                            "phones": {"type": "object",
+                                       "additionalProperties": {"type": "string", "gdr-personal": true}}},
+             "$defs": {"person": {"type": "object",
+                                  "properties": {"name": {"type": "string", "gdr-personal": true},
+                                                 "team": {"type": "string"}}}}}
+            """;
 
-            var byTag = search.find(tagged(GIP));
-            var byState = search.keys(DocumentQuery.all().withState(REVIEW));
+    private static DocumentTransitions.Definition markedItems() {
+        return DocumentTransitionsTest.defined(
+                new Kind("item", "register", COLLECTION, "schemas/item.schema.json", "templates/plain.adoc.tpl",
+                        "workflows/note.yaml", null),
+                Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(MARKED_SCHEMA)).value()),
+                Objects.requireNonNull(Workflow.parse("workflows/note.yaml", bytes(NOTE_WORKFLOW)).value()),
+                template());
+    }
+
+    /** Writes the text of a document onto its working branch on the remote and returns its key. */
+    private static DocumentKey written(LocalRemote remote, ObjectId main, String document) {
+        var key = item();
+        DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
+                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, bytes(document)), main);
+        return key;
+    }
+
+    static Stream<Arguments> noLongerMatching() {
+        return Stream.of(
+                Arguments.of("a value the enumeration no longer holds", "status: retired\n"),
+                Arguments.of("a property the schema no longer allows", "reference: R-1\n"),
+                Arguments.of("a value of another type", "phones: none\n"));
+    }
+
+    @ParameterizedTest(name = "GDR-FORMS-11, GDR-FORMS-21: a document with {0} is found by its tag and its marked field")
+    @MethodSource("noLongerMatching")
+    void documentThatNoLongerMatchesItsSchema(String what, String line, @Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var valid = written(remote, main, "labels: [company:gip]\nstatus: new\n");
+        var mismatched = written(remote, main, line + "labels: [company:acme]\npeople:\n  - name: Someone\n");
+        try (var search = open(remote, new TestCatalogs(), List.of(markedItems()), Function.identity())) {
+
+            var byItsTag = search.keys(tagged(ACME));
+            var byAnotherTag = search.keys(tagged(GIP));
+            var byMark = search.keys(DocumentQuery.all().withPersonalData());
+
+            assertAll(what,
+                    () -> assertFalse(new SchemaValidator().validate(markedItems().schema(),
+                            value(new YamlDocumentCodec(markedItems().schema()).decode(bytes(line))))
+                            instanceof ValidationResult.Valid, "the schema refuses the data"),
+                    () -> assertEquals(List.of(mismatched), byItsTag, "found by the tag it holds"),
+                    () -> assertEquals(List.of(valid), byAnotherTag, "ends no search it does not match"),
+                    () -> assertEquals(List.of(mismatched), byMark, "found by the field that holds personal data"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-21: the search answers the documents that hold a value in a marked field, each with the"
+            + " pointers of those fields, and combines with the other criteria")
+    void personalData(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var named = written(remote, main, "title: A person\nlabels: [company:gip]\n");
+        var listed = written(remote, main,
+                "people:\n  - team: audit\n  - name: Someone\n  - name: ''\nphones:\n  Someone Else: '1'\n");
+        written(remote, main, "labels: [company:gip]\npeople:\n  - team: audit\n");
+        written(remote, main, "title: ''\npeople: []\nphones: {}\n");
+        try (var search = open(remote, new TestCatalogs(), List.of(markedItems()), Function.identity())) {
+
+            var hits = value(search.find(DocumentQuery.all().withPersonalData()));
+            var tagged = search.keys(tagged(GIP).withPersonalData());
+            var inState = search.keys(DocumentQuery.kind("item").withState("done").withPersonalData());
+
+            Map<DocumentKey, List<String>> fields = new LinkedHashMap<>();
+            hits.forEach(hit -> fields.put(hit.key(), hit.entry().personalFields()));
+            assertAll(
+                    () -> assertEquals(Map.of(named, List.of("/title"), listed, List.of("/people/1/name", "/phones")),
+                            fields, "the marked fields with a value; a key of the free-form map is not named"),
+                    () -> assertEquals(List.of(named), tagged, "together with a tag"),
+                    () -> assertEquals(List.of(), inState, "together with a state"),
+                    () -> assertTrue(hits.stream().allMatch(hit -> hit.entry().name() == null),
+                            "a marked name is in no entry"),
+                    () -> assertFalse(hits.toString().contains("/people"), "the text form names no field"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-21: an application clears the found fields with an ordinary save; the search answers the"
+            + " document no more, its output is regenerated, and the history keeps the earlier value")
+    void clearedField(@Remote LocalRemote remote) {
+        var key = written(remote, DocumentTransitionsTest.seedMain(remote),
+                "title: A person\nstatus: known\nphones:\n  Home: '1'\n");
+        var target = StoreReferences.target(key);
+        var before = Objects.requireNonNull(DocumentTransitionsTest.tip(remote.repository(), target));
+        try (var search = open(remote, new TestCatalogs(), List.of(markedItems()), Function.identity())) {
+            var found = value(search.find(DocumentQuery.all().withPersonalData())).getFirst();
+
+            var cleared = bytes("status: known\n");
+            var saved = search.fixture().perform(TestPersons.caller("p-author"), DocumentTransitionsTest.ATTESTATION,
+                    key, "finish", List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, cleared)));
+
+            var after = search.keys(DocumentQuery.all().withPersonalData());
+            var files = DocumentTransitionsTest.files(remote.repository(), target);
+            assertAll(
+                    () -> assertEquals(List.of("/title", "/phones"), found.entry().personalFields(), "found"),
+                    () -> assertEquals(FormsOutcome.OK, saved.outcome(), () -> "saved: " + saved.detail()),
+                    () -> assertEquals(List.of(), after, "no document holds a marked value any more"),
+                    () -> assertTrue(files.values().stream().noneMatch(text -> text.contains("A person")),
+                            "neither the data nor the generated output"),
+                    () -> assertTrue(new String(new CloneReader(search.fixture().bareClone()).readAt(before.name(),
+                            directory(key) + DocumentLayout.DOCUMENT_FILE).orElseThrow(), StandardCharsets.UTF_8)
+                            .contains("A person"), "the earlier commit keeps the value"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-21: over kinds that mark nothing the search is MALFORMED, since an empty list would say that"
+            + " no document holds personal data")
+    void personalDataNowhereMarked(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var marked = written(remote, main, "title: A person\n");
+        try (var search = open(remote, new TestCatalogs(), List.of(markedItems(), notes()), Function.identity())) {
+
+            var ofTheUnmarkedKind = search.find(DocumentQuery.kind("note").withPersonalData());
+            var ofBoth = search.keys(DocumentQuery.all().withPersonalData());
 
             assertAll(
-                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "documents: " + COLLECTION + "/"
-                                    + mismatched.id() + ": " + DocumentIndex.TAGS_UNKNOWN), byTag,
-                            "its tag fields cannot be told, so no tag search is complete"),
-                    () -> assertEquals(sorted(tagged, mismatched), byState, "a search without tags reads its state"));
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, DocumentIndex.NOTHING_MARKED),
+                            ofTheUnmarkedKind, "refused, naming the criterion"),
+                    () -> assertEquals(List.of(marked), ofBoth, "a kind that marks a field is searched"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-21: a document that cannot be decoded fails the search for personal data, naming its key")
+    void personalDataWithUndecodableDocument(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        written(remote, main, "title: A person\n");
+        var undecodable = written(remote, main, "title: [\n");
+        try (var search = open(remote, new TestCatalogs(), List.of(markedItems()), Function.identity())) {
+
+            var result = search.find(DocumentQuery.all().withPersonalData());
+
+            assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "documents: " + COLLECTION + "/" + undecodable.id()
+                    + ": " + DocumentIndex.UNDECODABLE), result, "no document is left out silently");
         }
     }
 
@@ -612,7 +749,7 @@ class DocumentSearchTest {
         var query = DocumentQuery.kind("item").withState(REVIEW).withTags(TagCriteria.allOf(GIP))
                 .withOpenStages("triage").withDueAtOrBefore(T);
         var entry = new DocumentEntry(REVIEW, "A name", Map.of("triage", StageStatus.OPEN), Map.of("due-by",
-                "2026-12-01"), Set.of(), Set.of(), List.of(GIP));
+                "2026-12-01"), Set.of(), Set.of(), List.of(GIP), List.of());
         var hit = new DocumentIndex.Hit(key, entry, List.of(new DocumentIndex.Due(
                 new Deadline(REVIEW, new Deadline.DateField("due-by"), null, null), T)));
 

@@ -36,19 +36,21 @@ import org.jspecify.annotations.Nullable;
  * the collection of the kind from the kind's schema and workflow.
  * <p>
  * It decodes the file of the document, joins it with its parts and keeps the state (the initial state when the file
- * has no {@code gdr.state}), the name the file holds in the name field ({@link FormSchema#titleProperty()}), the
+ * has no {@code gdr.state}), the name the file holds in the name field ({@link FormSchema#titleProperty()}) unless the
+ * schema marks it as personal data, the
  * status per stage ({@link Stages#status(Stage, Map)}), the string values of the top-level fields the {@code field}
  * rules of the workflow name, the positions of the deadlines whose {@code when} does not hold and of those whose
- * {@code met-by} field is set, and the values of the tag fields, never other data. A document without its file is left
- * out; a file or a part that cannot be decoded, a file whose reserved key is no mapping or holds a state that is no
+ * {@code met-by} field is set, the values of the tag fields, and the JSON Pointers of the fields marked as personal data
+ * that hold a value (GDR-FORMS-21), never such a value or other data. A document without its file is left
+ * out; a file or a part that cannot be decoded, a part whose property the file holds as well, data nested deeper than
+ * {@link DocumentLayout#join} takes, a file whose reserved key is no mapping or holds a state that is no
  * string, and a file that records another kind than the kind of the collection (GDR-FORMS-15) gives
  * {@link DocumentEntry#unreadable()}. The contributor reads no attached file ({@link IndexContributor#reads(String)}),
  * so the index holds none in memory.
  * <p>
- * The tag fields are the locations the schema's evaluation annotates with {@code "format": "gdr-tag"}
- * ({@link LinkFields#collectTags}). Only a kind whose schema declares that format is evaluated; stored data the schema
- * does not accept have no annotations, so the tags of such a document are unknown and its entry holds {@code null} for
- * them. An instance holds no state beyond the definition and may serve every thread.
+ * The tag fields and the marked fields are found from the structure of the schema and the data ({@link SchemaFields}),
+ * not from a validation, so a stored document the schema no longer accepts is found by them as well. An instance holds no
+ * state beyond the definition and may serve every thread.
  */
 final class DocumentEntries implements IndexContributor<DocumentEntry> {
 
@@ -56,7 +58,6 @@ final class DocumentEntries implements IndexContributor<DocumentEntry> {
     private final DocumentCollection collection;
     private final DocumentLayout layout;
     private final YamlDocumentCodec codec;
-    private final SchemaValidator validator = new SchemaValidator();
     private final Set<String> dateFields;
 
     /**
@@ -129,8 +130,9 @@ final class DocumentEntries implements IndexContributor<DocumentEntry> {
             return DocumentEntry.unreadable();
         }
         Map<String, @Nullable Object> whole = joined.get();
+        SchemaFields.Found found = definition.schema().fields(whole);
         return new DocumentEntry(state.get(), definition.schema().titleOf(data), stages(whole), keptFields(data),
-                notHolding(whole), met(whole), tags(whole).orElse(null));
+                notHolding(whole), met(whole), found.tags(), found.personal());
     }
 
     @Override
@@ -186,21 +188,5 @@ final class DocumentEntries implements IndexContributor<DocumentEntry> {
             }
         }
         return positions;
-    }
-
-    /**
-     * The values of the tag fields of the joined data: none for a schema without a tag field, empty for data the
-     * schema does not accept, whose tag fields no annotation tells.
-     */
-    private Optional<List<String>> tags(Map<String, @Nullable Object> whole) {
-        if (!definition.schema().declaresTags()) {
-            return Optional.of(List.of());
-        }
-        SchemaValidator.Evaluation evaluation = validator.evaluate(definition.schema(), whole);
-        if (!(evaluation.validation() instanceof ValidationResult.Valid)) {
-            return Optional.empty();
-        }
-        return Optional.of(
-                LinkFields.collectTags(whole, evaluation.formats()).stream().map(LinkFields.Field::text).toList());
     }
 }
