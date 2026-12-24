@@ -19,6 +19,7 @@ import static de.cuioss.git.document.messaging.inbox.DocumentFixtures.*;
 import static de.cuioss.git.document.messaging.inbox.InboxFixtures.*;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -223,6 +224,21 @@ class DueNotificationsTest {
                             found.stream().map(DueNotification::becameDue).toList()),
                     () -> assertEquals(List.of(repaired.key(), kept.key()),
                             found.stream().map(DueNotification::key).toList()));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-7: a broken version within the state of a deadline counted from entering it is MALFORMED")
+    void namesABrokenVersionOfTheState(@Remote LocalRemote remote) throws Exception {
+        var note = new Versions(remote, notes()).save(START, content(REVIEW)).save(day(1), BROKEN)
+                .save(day(2), content(REVIEW));
+        try (var searches = Searches.open(remote, temp, notes())) {
+
+            var refused = searches.due().find(DueQuery.window(Instant.EPOCH, END));
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, refused.outcome()),
+                    () -> assertTrue(refused.detail().contains(note.key().id()), refused::detail));
         }
     }
 

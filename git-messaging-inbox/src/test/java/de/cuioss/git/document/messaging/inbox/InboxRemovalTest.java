@@ -279,6 +279,29 @@ class InboxRemovalTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-INBOX-3, GDR-INBOX-4, GDR-INBOX-5: an inbox the store holds back is REFUSED, never reported as done")
+    void refusesAHeldInbox(@Remote LocalRemote remote) throws Exception {
+        var person = pseudonym();
+        var held = StoreResult.of(StoreOutcome.REFUSED, "inbox: the store holds a branch back");
+        try (var other = open(remote, temp)) {
+            var done = done(other.inbox(), delivered(other.inbox(), person));
+            try (var instance = openHolding(remote, temp, other.signing())) {
+                var inbox = instance.inbox();
+
+                assertAll(
+                        () -> assertEquals(held, inbox.erase(caller(pseudonym()), attestation(), person)),
+                        () -> assertEquals(held,
+                                inbox.expire(caller(pseudonym()), attestation(), START.plus(Duration.ofDays(90)))),
+                        () -> assertEquals(held,
+                                inbox.markDone(caller(person), attestation(), done.id(), done.blobId())),
+                        () -> assertEquals(StoreResult.ok(0),
+                                inbox.erase(caller(pseudonym()), attestation(), pseudonym()), "another person"),
+                        () -> assertEquals(1, filesOf(remote.repository(), branch(person))));
+            }
+        }
+    }
+
     private static int filesOf(Repository repository, String branch) {
         try {
             return files(repository, branch).size();

@@ -198,7 +198,8 @@ rotation.
   current record. The application calls it after the erasure in the person directory, with a caller and an attestation
   as well (D31).
 * *Rotation.* A rotation of `persons` keeps the open messages and drops the history, done messages included. Each
-  recipient's branch becomes one signed root commit in the new repository, holding its open messages (D32).
+  recipient's branch with open messages becomes one signed root commit in the new repository, holding these messages
+  (D32).
 
 The erase operation is the application's duty: `git-messaging-inbox` does not depend on `git-directory` and learns of
 no erasure on its own. An application that erases a person and forgets the inbox leaves the messages in place.

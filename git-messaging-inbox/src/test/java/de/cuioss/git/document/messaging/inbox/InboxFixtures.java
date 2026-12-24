@@ -24,6 +24,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
@@ -86,6 +87,7 @@ import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.eclipse.jgit.treewalk.TreeWalk;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The fixtures of the tests of {@code git-messaging-inbox}: a writer over a local remote with real signatures, a clock a
@@ -324,18 +326,40 @@ final class InboxFixtures {
     }
 
     static Instance open(LocalRemote remote, Path temp, TestClock clock, Map<String, ?> configuration) {
+        return open(remote, temp, clock, configuration, null);
+    }
+
+    /**
+     * Opens an instance that restricts the key of another one to paths outside every inbox, so the store holds each
+     * inbox that instance wrote to before its commits (GDR-STORE-26).
+     */
+    static Instance openHolding(LocalRemote remote, Path temp, Signing restricted) throws IOException {
+        var signers = temp.resolve(word() + ".allowed");
+        Files.writeString(signers, word() + "@example.org paths=\"" + word() + "/\" "
+                + value(restricted.publicKey("")) + "\n");
+        return open(remote, temp, new TestClock(), Map.of(), signers);
+    }
+
+    private static Instance open(LocalRemote remote, Path temp, TestClock clock, Map<String, ?> configuration,
+            @Nullable Path allowedSigners) {
         var signing = new Signing();
         var persons = new Persons();
-        var writer = writer(remote, temp, signing, persons, clock);
+        var writer = writer(remote, temp, signing, persons, clock, allowedSigners);
         return new Instance(writer, value(Inbox.open(writer, configuration, clock)), signing, persons, clock);
     }
 
     static StoreWriter writer(LocalRemote remote, Path temp, Signing signing, Persons persons, Clock clock) {
+        return writer(remote, temp, signing, persons, clock, null);
+    }
+
+    private static StoreWriter writer(LocalRemote remote, Path temp, Signing signing, Persons persons, Clock clock,
+            @Nullable Path allowedSigners) {
         Map<String, Object> tree = new LinkedHashMap<>();
         tree.put("save", Map.of("max-attempts", 5));
         tree.put("drafts", Map.of("expiry", "P30D"));
         tree.put("fetch", Map.of("interval", "PT10M"));
-        tree.put("signing", Map.of("key", "test-key"));
+        tree.put("signing", allowedSigners == null ? Map.of("key", "test-key")
+                : Map.of("key", "test-key", "allowed-signers", allowedSigners.toString()));
         return value(StoreWriter.open(new StoreRepository("persons", remote.uri().toString(), word(), null),
                 temp.resolve(word() + ".git"),
                 new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word())),

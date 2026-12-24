@@ -140,6 +140,21 @@ class WorkflowTasksTest {
     }
 
     @Test
+    @DisplayName("GDR-INBOX-6: a stale index is UNAVAILABLE also for a kind whose workflow names no role")
+    void isUnavailableForAQuietKind(@Remote LocalRemote remote) {
+        try (var searches = Searches.open(remote, temp, quiet())) {
+            var fresh = searches.tasks().find(TaskQuery.all());
+            searches.index().close();
+
+            var stale = searches.tasks().find(TaskQuery.all());
+
+            assertAll(
+                    () -> assertEquals(StoreResult.ok(List.of()), fresh),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, stale.outcome()));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-INBOX-6: the holders a request to act on a document goes to are those of the role of its state")
     void namesTheHoldersForARequest(@Remote LocalRemote remote) {
         var approver = pseudonym();

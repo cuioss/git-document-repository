@@ -423,7 +423,7 @@ final class ExplicitSave {
             return report(target, SaveResult.NotSaved.of(composed));
         }
         var session = binaries.open();
-        var request = new SaveRequest(author, target, StoreReferences.start(key).orElse(null),
+        var request = new SaveRequest(author, target, key,
                 Objects.requireNonNull(draftRef.value()), expected,
                 Objects.requireNonNull(composed.value()), step, new ArrayList<>(), session);
         RepositoryGuard guard = clone.guard();

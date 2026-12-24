@@ -157,6 +157,9 @@ class InboxDeliveryTest {
     void refusesWhatItCannotTake(@Remote LocalRemote remote) {
         var body = body();
         var broken = new MessageBody(word(), "a \uD800 surrogate", document());
+        var target = document();
+        var tooLong = new MessageBody(word(), "",
+                new DocumentLink(target.alias(), target.kind(), target.id(), "x".repeat(4_000_000)));
         try (var instance = open(remote, temp)) {
             var inbox = instance.inbox();
 
@@ -164,12 +167,15 @@ class InboxDeliveryTest {
                     word(), body, link(body)));
             var surrogate = inbox.deliver(delivery(pseudonym(), pseudonym(), broken));
             var recipient = inbox.deliver(delivery(pseudonym(), "no/pseudonym", body));
+            var size = inbox.deliver(delivery(pseudonym(), pseudonym(), tooLong));
 
             assertAll(
                     () -> assertEquals(ChannelResult.failed("inbox: not an internal delivery"), external),
                     () -> assertEquals(ChannelResult.failed("inbox: the body is not valid Unicode"), surrogate),
                     () -> assertEquals(new MessagingResult.PassedOn(StoreOutcome.MALFORMED), recipient.outcome()),
                     () -> assertEquals("recipient: invalid", recipient.detail()),
+                    () -> assertEquals(ChannelResult.failed("inbox: the body or its link is longer than 65536 characters"),
+                            size),
                     () -> assertEquals(List.of(), references(remote.repository(), "refs/heads/")));
         }
     }

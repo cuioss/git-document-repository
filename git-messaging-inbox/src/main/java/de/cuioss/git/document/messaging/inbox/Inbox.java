@@ -31,6 +31,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -100,6 +101,15 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
     /** The detail of a delivery whose text has no UTF-8 form. */
     static final String NOT_UNICODE = "inbox: the body is not valid Unicode";
 
+    /** The detail of a delivery with a text above the bound. */
+    static final String TOO_LONG = "inbox: the body or its link is longer than " + MessageFile.MAX_LENGTH + " characters";
+
+    /** The detail of an operation on an inbox whose newest commits the store does not read (GDR-STORE-26). */
+    public static final String HELD = "inbox: the store holds a branch back";
+
+    /** The detail of a repository whose branch of another collection leaves no room for the branches of the inbox. */
+    static final String TAKEN = "inbox: the branch refs/heads/" + CHANNEL + " is taken";
+
     /** The detail of a recipient that names no branch. */
     static final String INVALID_RECIPIENT = "recipient: invalid";
 
@@ -146,7 +156,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      *                      {@code messaging.inbox.retention}, by default {@code P90D}
      * @param clock         the clock of the instants a message is received and marked done
      * @return {@link StoreOutcome#OK} with the inbox; {@link StoreOutcome#MALFORMED} naming the key of a retention that
-     *         is no positive ISO 8601 period; or the non-success of {@link StoreIndex#open}
+     *         is no positive ISO 8601 period; {@link StoreOutcome#REFUSED} with the detail
+     *         {@code inbox: the branch refs/heads/inbox is taken} for a repository that holds the branch of a numbered collection of the same name; or the non-success of
+     *         {@link StoreIndex#open}
      * @throws NullPointerException if an argument is {@code null}
      */
     public static StoreResult<Inbox> open(StoreWriter persons, Map<String, ?> configuration, Clock clock) {
@@ -155,6 +167,13 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         StoreResult<InboxConfiguration> read = InboxConfiguration.from(configuration);
         if (!read.isOk()) {
             return refusedToOpen(read);
+        }
+        StoreResult<Boolean> taken = OpenMessages.hasBranch(persons, "refs/heads/" + CHANNEL);
+        if (!taken.isOk()) {
+            return refusedToOpen(taken);
+        }
+        if (Boolean.TRUE.equals(taken.value())) {
+            return refusedToOpen(StoreResult.of(StoreOutcome.REFUSED, TAKEN));
         }
         Period retention = value(read).retention();
         StoreResult<StoreIndex<Held>> index = StoreIndex.open(persons,
@@ -187,9 +206,10 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
     private static final class Messages implements IndexContributor<Held> {
 
         @Override
-        public @Nullable Held contribute(Document document) {
+        public Held contribute(Document document) {
+            // a file of the message under another name is reported like one that cannot be decoded
             byte[] content = document.files().get(MessageFile.path(document.key()));
-            return content == null ? null : new Held(MessageFile.decode(document.key(), content).orElse(null));
+            return new Held(content == null ? null : MessageFile.decode(document.key(), content).orElse(null));
         }
     }
 
@@ -211,7 +231,8 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      *
      * @param delivery the delivery, of the form {@link Delivery.Internal}
      * @return a delivery made; {@link de.cuioss.git.document.messaging.MessagingOutcome#FAILED} for a delivery of
-     *         another form or a body with an unpaired surrogate; or the outcome of the store passed on
+     *         another form, a body with an unpaired surrogate, or a body or a link of more than 65,536 characters; or the
+     *         outcome of the store passed on
      * @throws NullPointerException if {@code delivery} is {@code null} or its body holds no document link, which
      *                              {@code Messaging.send} refuses
      */
@@ -224,6 +245,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         }
         if (!MessageFile.isWritable(body)) {
             return ChannelResult.failed(NOT_UNICODE);
+        }
+        if (!MessageFile.isWithinBound(body, link)) {
+            return ChannelResult.failed(TOO_LONG);
         }
         StoreResult<DocumentKey> named = InboxWrites.newKey(COLLECTION, recipient);
         if (!named.isOk()) {
@@ -287,8 +311,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * @return {@link StoreOutcome#OK} with the message as it is done, also for one that was done before;
      *         {@link StoreOutcome#MALFORMED} for an id that is no ULID and for a file that cannot be read as a message;
      *         the passed-on {@link GitOutcome#NOT_FOUND} for a message the caller's inbox does not hold;
-     *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #STALE} for one not found while the index does
-     *         not hold every branch at its tip; the passed-on {@link GitOutcome#CONFLICT} for a message that changed
+     *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #STALE} for one not found or found done while the
+     *         index does not hold every branch at its tip; {@link StoreOutcome#REFUSED} with the detail {@value #HELD}
+     *         for one not found while the store holds the inbox back; the passed-on {@link GitOutcome#CONFLICT} for a message that changed
      *         or was removed since it was read; or the
      *         non-success of the person directory, the fetch or the save, nothing being marked
      * @throws NullPointerException if an argument is {@code null}
@@ -317,18 +342,35 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         }
         Optional<Held> held = held(key);
         if (held.isEmpty()) {
-            return index.isStale() ? StoreResult.of(StoreOutcome.UNAVAILABLE, STALE)
-                    : passedOn(GitOutcome.NOT_FOUND, NO_MESSAGE);
+            return notFound(key);
         }
         InboxMessage message = held.get().message();
         if (message == null) {
             return unreadable(key);
         }
         if (message.isDone()) {
-            return StoreResult.ok(message);
+            // a stale index may hold a message another instance removed
+            return index.isStale() ? StoreResult.of(StoreOutcome.UNAVAILABLE, STALE) : StoreResult.ok(message);
         }
         return message.blobId().equals(blobId) ? markDone(caller.expecting(recipient), attestation, key, message)
                 : passedOn(GitOutcome.CONFLICT, CHANGED);
+    }
+
+    private StoreResult<InboxMessage> notFound(DocumentKey key) {
+        if (index.isStale()) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+        }
+        return isHeld(StoreReferences.target(key)::equals) ? StoreResult.of(StoreOutcome.REFUSED, HELD)
+                : passedOn(GitOutcome.NOT_FOUND, NO_MESSAGE);
+    }
+
+    /** Whether the store holds a branch back whose name matches, as the last fetch left it. */
+    private boolean isHeld(Predicate<String> branch) {
+        return writer.heldBranches().stream().map(StoreWriter.HeldBranch::branch).anyMatch(branch);
+    }
+
+    private static boolean isInbox(String branch) {
+        return branch.startsWith(BRANCHES);
     }
 
     private StoreResult<InboxMessage> markDone(Caller caller, Attestation attestation, DocumentKey key,
@@ -342,7 +384,8 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         return switch (saved) {
             case SaveResult.Saved _ -> StoreResult.ok(done);
             // the save fetched the branch: another device of the recipient may have marked the message done
-            case SaveResult.Conflicting _ -> held(key).map(Held::message).filter(InboxMessage::isDone)
+            case SaveResult.Conflicting _ -> index.isStale() ? StoreResult.of(StoreOutcome.UNAVAILABLE, STALE)
+                    : held(key).map(Held::message).filter(InboxMessage::isDone)
                     .map(StoreResult::ok).orElseGet(() -> passedOn(GitOutcome.CONFLICT, CHANGED));
             case SaveResult.NotSaved _ -> passOn(saved.toResult());
         };
@@ -368,7 +411,8 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      *         directory, of the fetch, or of the first inbox that could not be saved; the other inboxes are written all
      *         the same, unless the remote cannot be reached or refuses the credentials, which ends the run; or
      *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #STALE} when the index did not hold every branch
-     *         at its tip, so an expired message may be left. What was removed stays removed, and a later run removes
+     *         at its tip, or {@link StoreOutcome#REFUSED} with the detail {@value #HELD} when the store holds an inbox
+     *         back, so an expired message may be left. What was removed stays removed, and a later run removes
      *         the rest
      * @throws NullPointerException if an argument is {@code null}
      */
@@ -405,6 +449,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         LOGGER.info(GitMessagingInboxLogMessages.INFO.EXPIRED, removed);
         if (failure == null && stale) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+        }
+        if (failure == null && isHeld(Inbox::isInbox)) {
+            return StoreResult.of(StoreOutcome.REFUSED, HELD);
         }
         return failure == null ? StoreResult.ok(removed) : failure;
     }
@@ -461,8 +508,8 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * @param attestation the attestation of the caller
      * @param recipient   the pseudonym of the person
      * @return {@link StoreOutcome#OK} with the number of files removed, {@code 0} for a person without messages;
-     *         {@link StoreOutcome#MALFORMED} for a text that is no pseudonym; or the non-success of the person
-     *         directory, the fetch or the save, nothing being removed
+     *         {@link StoreOutcome#MALFORMED} for a text that is no pseudonym; {@link StoreOutcome#REFUSED} with the detail
+     *         {@value #HELD} while the store holds the inbox back; or the non-success of the person directory, the fetch or the save, nothing being removed
      * @throws NullPointerException if an argument is {@code null}
      */
     public StoreResult<Integer> erase(Caller caller, Attestation attestation, String recipient) {
@@ -475,6 +522,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         StoreResult<Caller> started = start(caller);
         if (!started.isOk()) {
             return passOn(started);
+        }
+        if (isHeld(value(branch)::equals)) {
+            return StoreResult.of(StoreOutcome.REFUSED, HELD);
         }
         StoreResult<Boolean> present = OpenMessages.hasBranch(writer, value(branch));
         if (!present.isOk()) {
@@ -504,7 +554,8 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * @return {@link StoreOutcome#OK} with the number of messages carried; {@link StoreOutcome#MALFORMED} when
      *         {@code target} is the writer of this inbox, or for a file that cannot be read as a message, since it may
      *         be an open one, nothing being written; {@link StoreOutcome#UNAVAILABLE} while the index does not hold
-     *         every branch at its tip; or the non-success of the person directory, a fetch or the first save that
+     *         every branch at its tip; {@link StoreOutcome#REFUSED} with the detail {@value #HELD} while the store
+     *         holds an inbox back, nothing being written; or the non-success of the person directory, a fetch or the first save that
      *         fails, which ends the call
      * @throws NullPointerException if an argument is {@code null}
      */
@@ -521,6 +572,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         }
         if (index.isStale()) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+        }
+        if (isHeld(Inbox::isInbox)) {
+            return StoreResult.of(StoreOutcome.REFUSED, HELD);
         }
         Map<String, List<InboxMessage>> open = new TreeMap<>();
         for (Map.Entry<String, Map<DocumentKey, Held>> inbox : inboxes().entrySet()) {

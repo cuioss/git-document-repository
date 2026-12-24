@@ -3283,6 +3283,9 @@ one key share no draft, so a save carries the changes of its own file only.
 * *Saves* are the saves of <<GDR-STORE-3>>. Two instances that create one branch at the same time both save, the later
   one on top of the earlier. A draft whose branch another draft created meanwhile shares no commit with it; the save
   applies its changes path by path all the same.
+* *Only files of the key.* An edit, a binary or a move of a save step that names a path outside `<collection>/<key>/` is
+  `MALFORMED`, detail `edits: a path outside the readable key`. A draft is refused before it is written, a save before its
+  commit (`DocumentPaths.isWritable`). Several files under one key may change in one save.
 * *Removal* deletes the file in a save. The branch stays when its last file is gone, with an empty tree, and takes the
   next file.
 * *No versions.* A finalize is `MALFORMED`, detail `key: content without versions`.

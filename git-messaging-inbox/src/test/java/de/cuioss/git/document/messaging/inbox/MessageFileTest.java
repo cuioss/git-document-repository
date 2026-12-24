@@ -95,6 +95,25 @@ class MessageFileTest {
     }
 
     @Test
+    @DisplayName("GDR-INBOX-1: a message at the bound is read back, also when every character is escaped, one above is not")
+    void bindsTheLengthOfAMessage() {
+        // the codec writes a byte order mark as an escape sequence
+        var text = "\uFEFF".repeat(MessageFile.MAX_LENGTH - 1);
+        var link = URI.create("a".repeat(MessageFile.MAX_LENGTH));
+        var fragment = new DocumentLink("register", "note", "1", text);
+        var bound = new InboxMessage("p-ada", ID, "", "p-ben", new MessageBody("a", text, fragment), link, START, START);
+        var above = new InboxMessage("p-ada", ID, "", "p-ben", new MessageBody("ab", text, fragment), link, START,
+                START);
+
+        assertAll(
+                () -> assertEquals(bound.body(), MessageFile.decode(KEY, MessageFile.encode(bound)).orElseThrow().body()),
+                () -> assertTrue(MessageFile.isWithinBound(bound.body(), link)),
+                () -> assertFalse(MessageFile.isWithinBound(above.body(), link)),
+                () -> assertFalse(MessageFile.isWithinBound(body(), URI.create("a" + link))),
+                () -> assertEquals(Optional.empty(), MessageFile.decode(KEY, MessageFile.encode(above))));
+    }
+
+    @Test
     @DisplayName("GDR-INBOX-1: a text or a fragment with an unpaired surrogate cannot be written")
     void knowsWhatItCannotWrite() {
         var link = document();

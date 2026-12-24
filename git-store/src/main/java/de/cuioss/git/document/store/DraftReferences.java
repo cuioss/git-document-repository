@@ -165,6 +165,9 @@ final class DraftReferences {
         if (!draftRef.isOk()) {
             return draftRef;
         }
+        if (!copy.stream().allMatch(edit -> DocumentPaths.isWritable(key, edit.path()))) {
+            return StoreResult.of(StoreOutcome.MALFORMED, DocumentPaths.OUTSIDE_KEY);
+        }
         String refName = Objects.requireNonNull(draftRef.value());
         for (int attempt = 1; attempt <= attempts; attempt++) {
             Optional<StoreResult<String>> written = attempt(author, key, refName,

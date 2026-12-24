@@ -60,6 +60,7 @@ public final class WorkflowTasks implements Finder<WorkflowTask, TaskQuery> {
     static final String UNKNOWN_STATE = "state: no state of the kind";
 
     private final WorkflowDocuments documents;
+    private final StoreIndex<DocumentEntry> index;
     private final PersonDirectory persons;
 
     /**
@@ -76,6 +77,7 @@ public final class WorkflowTasks implements Finder<WorkflowTask, TaskQuery> {
     public WorkflowTasks(Collection<Definition> definitions, StoreIndex<DocumentEntry> index, Repository clone,
             PersonDirectory persons) {
         this.documents = new WorkflowDocuments(definitions, index, clone);
+        this.index = index;
         this.persons = Objects.requireNonNull(persons, "persons");
     }
 
@@ -116,7 +118,8 @@ public final class WorkflowTasks implements Finder<WorkflowTask, TaskQuery> {
     private StoreResult<List<WorkflowTask>> tasks(Definition definition,
             Map<Membership, StoreResult<List<String>>> holders) {
         Workflow workflow = definition.workflow();
-        if (workflow.states().stream().allMatch(state -> workflow.notify(state).isEmpty())) {
+        // over a stale index the search below answers, so no kind hides that its source is not current
+        if (!index.isStale() && workflow.states().stream().allMatch(state -> workflow.notify(state).isEmpty())) {
             return StoreResult.ok(List.of());
         }
         // one search of the kind reads one published index, so a document that moves is in one state only

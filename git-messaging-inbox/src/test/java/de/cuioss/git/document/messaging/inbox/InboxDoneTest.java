@@ -220,6 +220,20 @@ class InboxDoneTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-INBOX-3: a message a stale index holds as done is UNAVAILABLE, since it may be removed")
+    void doesNotAnswerDoneWhileStale(@Remote LocalRemote remote) {
+        var recipient = pseudonym();
+        try (var instance = open(remote, temp)) {
+            var done = done(instance.inbox(), delivered(instance.inbox(), recipient));
+            instance.inbox().close();
+
+            var stale = instance.inbox().markDone(caller(recipient), attestation(), done.id(), done.blobId());
+
+            assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, "inbox: the index is stale"), stale);
+        }
+    }
+
     private static int count(LocalRemote remote, String recipient) throws IOException {
         int count = 0;
         try (var walk = new RevWalk(remote.repository())) {

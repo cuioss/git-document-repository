@@ -65,6 +65,9 @@ the recipient:
 
 The application passes the writer of the `persons` repository to `Inbox.open`. There is no storage SPI.
 
+`Inbox.open` is `REFUSED` while the repository holds the branch `refs/heads/inbox`, which a numbered collection named
+`inbox` uses: Git cannot keep a branch below it.
+
 === The message file
 
 `MessageFile` writes the canonical YAML of `YamlDocumentCodec`
@@ -94,8 +97,11 @@ Source: `MessageFileTest.isStable`.
   leaves it as it is.
 * *`received` and `done`* are instants with the precision of a millisecond. `done` is absent for an open message.
 * *A text with an unpaired surrogate* has no UTF-8 form. Such a body is refused as `FAILED` before anything is written.
+* *A body, a fragment or a filled link of more than 65,536 characters* is refused the same way, and a file that holds one
+  is no message. So the codec can always write and read a message, also with the key `done` added.
 
-A file with a missing or malformed key is no message. The searches of its recipient report it (<<GDR-INBOX-2>>).
+A file with a missing or malformed key is no message, and neither is one with another suffix or in a directory of the
+id. The searches of its recipient report it (<<GDR-INBOX-2>>).
 
 === The delivery
 
@@ -166,7 +172,8 @@ tip of an attempt is a conflict, so a removed message is never written again.
 written
 |removed or changed since the caller read it |passed-on `CONFLICT`, `message: changed since it was read`
 |not in the inbox of the caller |passed-on `NOT_FOUND`, `message: not in the inbox`
-|not found while the index is stale |`UNAVAILABLE`, `inbox: the index is stale`
+|not found, or found done, while the index is stale |`UNAVAILABLE`, `inbox: the index is stale`
+|not found while the store holds the inbox back |`REFUSED`, `inbox: the store holds a branch back`
 |===
 
 The write has a draft of its own like every write, so a later save never carries a mark that failed.
@@ -187,6 +194,8 @@ removed, and neither is a file that is no message; those are counted in `GIT_MES
 leaves the range of the calendar never ends.
 
 A run over a stale index removes what the index knows and returns `UNAVAILABLE`, since an expired message may be left.
+While the store holds an inbox back (xref:../../git-store/doc/design.adoc#GDR-STORE-26[`git-store`, GDR-STORE-26]), the
+clone does not show its newest messages, so the run returns `REFUSED` in the same way.
 
 === The removal
 
@@ -207,7 +216,8 @@ Requirement: xref:../../doc/requirements/git-messaging-inbox.adoc#GDR-INBOX-5[GD
 
 `Inbox.erase(caller, attestation, recipient)` fetches and removes every file of the recipient's branch in one save,
 with the `Removal` of <<GDR-INBOX-4>>. It removes what cannot be read as a message too. The branch stays, without
-files. A person without a branch or without files is `OK` with `0`.
+files. A person without a branch or without files is `OK` with `0`. An inbox the store holds back is `REFUSED`: its
+messages are on the remote although the clone does not show them.
 
 The operation asks the person directory for the caller only, never for the recipient, whose entry is erased by then.
 The application calls it after the erasure in the person directory, once every sending instance has taken that up and
@@ -241,7 +251,7 @@ the index.
 `WorkflowTasks.holders(kind, state)` returns the holders of the role of a state as recipients of a request to finalize.
 The module knows no right and lists no holder of one.
 
-A stale index, a document that cannot be decoded and a person directory that cannot answer give their own non-success,
+A stale index, also for a kind without `notify`, a document that cannot be decoded and a person directory that cannot answer give their own non-success,
 never a partial list.
 
 Test: `WorkflowTasksTest`.
@@ -280,12 +290,21 @@ The search knows the commits the clone has received, and the commit time is the 
 that arrives after the search with a commit time inside its window would fall into no window. The window must therefore
 end before the last fetch, with a margin (xref:usage.adoc#_notify_about_due_deadlines[Using `git-messaging-inbox`]).
 
-A document that cannot be decoded is `MALFORMED`, naming it. An earlier version that cannot be decoded is passed over:
-it neither ends the run of versions nor dates it, since a search made while it was the current one had no answer. A
-history that cannot be read is `UNAVAILABLE`. Nothing is stored about a notification, and the module sends none.
+A document that cannot be decoded is `MALFORMED`, naming it. An earlier version that cannot be decoded is passed over by
+`DocumentHistory`: it neither ends the run of versions nor dates it, since a search made while it was the current one had
+no answer. A history that cannot be read is `UNAVAILABLE`.
+
+*Limit.* For the rules `within` and `review-interval` the document search itself reads the history of the state to find
+the due instant (xref:../../git-forms/doc/design.adoc#GDR-FORMS-6[`git-forms`, GDR-FORMS-6]). It answers `MALFORMED` for a
+version of that state it cannot read, before `DocumentHistory` is asked, and the due search passes that on.
+
+The matches and the commits their histories start at come from one published index. A match that was saved while the
+search ran is `UNAVAILABLE`, `documents: a match changed during the search`, and the application searches the window again.
+
+Nothing is stored about a notification, and the module sends none.
 
 Tests: `DueNotificationsTest` (each rule, windows, a condition that starts to hold, `met-by`, a state left and entered
-again, more versions than a page, a broken version) and `DocumentHistoryTest` (a version saved after the search, a removed document).
+again, more versions than a page, a broken version, also within a state with a `within` deadline) and `DocumentHistoryTest` (a version saved after the search, a removed document).
 
 [#GDR-INBOX-8]
 == GDR-INBOX-8: Rotation of `persons`
@@ -298,6 +317,8 @@ signed root commit holding the open messages and nothing else. Ids, contents and
 
 * *It writes nothing when it cannot read everything.* A file that is no message may be an open one, so it refuses the
   whole call as `MALFORMED`, naming the id.
+* *It writes nothing while the store holds an inbox back.* The clone would show a part of the messages only, so the call
+  is `REFUSED`.
 * *It can be repeated.* An inbox that has a branch in the new repository is left as it is. A call that ended early is
   called again until it is `OK`.
 * *The caller is resolved by the directory of the target writer*, so the person entries are carried first.

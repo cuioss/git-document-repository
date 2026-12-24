@@ -46,6 +46,9 @@ import org.jspecify.annotations.Nullable;
  */
 final class DocumentPaths {
 
+    /** The detail of an edit of a per-key collection outside the readable key; it names no path. */
+    static final String OUTSIDE_KEY = "edits: a path outside the readable key";
+
     /** The counter file of a numbered collection, below the collection's directory; no document. */
     static final String COUNTER = ".counter";
 
@@ -103,6 +106,19 @@ final class DocumentPaths {
     static boolean belongs(DocumentKey key, String path) {
         Objects.requireNonNull(key, "key");
         return key(key.collection(), path).filter(key::equals).isPresent();
+    }
+
+    /**
+     * Tells whether a write of a document or entry may name a path: any path but for a per-key collection, whose branch
+     * holds only files kept under its readable key (GDR-STORE-29).
+     *
+     * @param key  the key of the document or entry
+     * @param path the repository-relative path
+     * @return whether the path may be written, moved or deleted
+     */
+    static boolean isWritable(DocumentKey key, String path) {
+        return key.readableKey().map(readable -> path.startsWith(key.collection().name() + "/" + readable + "/"))
+                .orElse(true);
     }
 
     /**

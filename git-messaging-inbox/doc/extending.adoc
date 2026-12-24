@@ -37,9 +37,10 @@ the provider's.
 
 === Another channel for `internal`
 
-An application may map its own `MessageChannel` to `internal` and leave this module out
+An application may map its own `MessageChannel` to `internal` and open no `Inbox`
 (xref:../../git-messaging/doc/extending.adoc#_the_channel_of_internal[Extending `git-messaging`, The channel of
-`internal`]). `WorkflowTasks` and `DueNotifications` do not need the inbox and stay usable.
+`internal`]). `WorkflowTasks` and `DueNotifications` do not need an inbox. An
+application that uses either keeps the dependency on this module; one that uses neither can leave the module out.
 
 == What is not an extension point
 

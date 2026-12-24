@@ -19,9 +19,11 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -360,6 +362,39 @@ class PerKeyCollectionTest {
                                 parse(remote.repository(), secondCommit).getParent(0).name()),
                         () -> assertEquals(new TreeSet<>(Set.of(file(first), file(second))),
                                 paths(remote.repository(), StoreReferences.target(first))));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-29: an edit, a binary and a step outside the readable key are MALFORMED and write nothing")
+        void refusesAPathOutsideTheKey(@Remote LocalRemote remote) {
+            var collection = perKey();
+            var readable = readable();
+            var key = key(collection, readable);
+            var other = key(collection, readable());
+            var caller = persons.caller(readable());
+            var refused = StoreResult.of(StoreOutcome.MALFORMED, "edits: a path outside the readable key");
+            byte[] bytes = content().getBytes(StandardCharsets.UTF_8);
+
+            try (var writer = open(remote)) {
+                var edit = writer.draft(caller, key, put(other, content()), word());
+                var deletion = writer.draft(caller, key, List.of(new GitTreeEdit.Delete(readable + ".yaml")), word());
+                var upload = value(writer.binaries().upload(new ByteArrayInputStream(bytes), bytes.length));
+                var binary = writer.binaries().draft(caller, key, List.of(), Map.of(file(other), upload), word());
+                value(writer.draft(caller, key, put(key, content()), word()));
+                var step = writer.save(caller, ATTESTATION, key, Map.of(), word(),
+                        _ -> new SaveStep.Edits(put(other, content())));
+                var move = writer.save(caller, ATTESTATION, key, Map.of(), word(),
+                        _ -> new SaveStep.Edits(List.of(), Map.of(), Map.of(file(key), file(other))));
+                var none = StoreReferences.target(key);
+
+                assertAll(
+                        () -> assertEquals(refused, edit),
+                        () -> assertEquals(refused, deletion),
+                        () -> assertEquals(refused, binary),
+                        () -> assertEquals(SaveResult.NotSaved.of(refused), step),
+                        () -> assertEquals(SaveResult.NotSaved.of(refused), move),
+                        () -> assertNull(remote.repository().exactRef(none)));
             }
         }
 

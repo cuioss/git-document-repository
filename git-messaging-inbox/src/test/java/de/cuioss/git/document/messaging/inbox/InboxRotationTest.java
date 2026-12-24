@@ -127,4 +127,22 @@ class InboxRotationTest {
                     () -> assertEquals(List.of(), references(rotated.repository(), "refs/heads/")));
         }
     }
+
+    @Test
+    @DisplayName("GDR-INBOX-8: while the store holds an inbox back, nothing is carried")
+    void refusesAHeldInbox(@Remote LocalRemote old, @Remote LocalRemote rotated) throws Exception {
+        try (var other = open(old, temp);var to = open(rotated, temp)) {
+            delivered(other.inbox(), pseudonym());
+            try (var from = openHolding(old, temp, other.signing())) {
+                delivered(from.inbox(), pseudonym());
+
+                var refused = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+
+                assertAll(
+                        () -> assertEquals(
+                                StoreResult.of(StoreOutcome.REFUSED, "inbox: the store holds a branch back"), refused),
+                        () -> assertEquals(List.of(), references(rotated.repository(), "refs/heads/")));
+            }
+        }
+    }
 }

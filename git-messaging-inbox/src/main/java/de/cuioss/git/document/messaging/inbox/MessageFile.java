@@ -48,6 +48,12 @@ final class MessageFile {
     /** The suffix of a message file. */
     static final String SUFFIX = ".yaml";
 
+    /**
+     * The most characters of the subject and the text together, of the fragment and of the filled link. With them every
+     * file stays below the limit of the codec, also when each character is escaped.
+     */
+    static final int MAX_LENGTH = 65_536;
+
     private static final String SUBJECT = "subject";
     private static final String TEXT = "text";
     private static final String SENDER = "sender";
@@ -102,13 +108,22 @@ final class MessageFile {
         return StandardCharsets.UTF_8.newEncoder().canEncode(body.subject() + '\n' + body.text() + '\n' + fragment);
     }
 
+    /** Tells whether the texts of a message are within {@link #MAX_LENGTH}. */
+    static boolean isWithinBound(MessageBody body, URI link) {
+        DocumentLink document = body.link();
+        String fragment = document == null || document.fragment() == null ? "" : document.fragment();
+        return body.subject().length() + body.text().length() <= MAX_LENGTH && fragment.length() <= MAX_LENGTH
+                && link.toString().length() <= MAX_LENGTH;
+    }
+
     /**
      * Encodes a message.
      *
      * @param message the message, its blob id left out of account
      * @return the content of its file
      * @throws NullPointerException     if the body holds no document link
-     * @throws IllegalArgumentException if the body is not {@linkplain #isWritable writable}
+     * @throws IllegalArgumentException if the body is not {@linkplain #isWritable writable} or not {@linkplain #isWithinBound
+     *                                  within the bound}
      */
     static byte[] encode(InboxMessage message) {
         DocumentLink document = Objects.requireNonNull(message.body().link(), "body: link");
@@ -151,9 +166,13 @@ final class MessageFile {
         try {
             DocumentLink document = new DocumentLink(text(target, REPOSITORY), text(target, KIND), text(target, ID),
                     target.containsKey(FRAGMENT) ? text(target, FRAGMENT) : null);
+            MessageBody body = new MessageBody(text(data, SUBJECT), text(data, TEXT), document);
+            URI link = new URI(text(data, LINK));
+            if (!isWithinBound(body, link)) {
+                return Optional.empty();
+            }
             return Optional.of(new InboxMessage(key.readableKey().orElseThrow(), Inbox.messageId(key), blobId(content),
-                    text(data, SENDER),
-                    new MessageBody(text(data, SUBJECT), text(data, TEXT), document), new URI(text(data, LINK)),
+                    text(data, SENDER), body, link,
                     Instant.parse(text(data, RECEIVED)),
                     data.containsKey(DONE) ? Instant.parse(text(data, DONE)) : null));
         } catch (IllegalArgumentException | URISyntaxException | DateTimeParseException _) {

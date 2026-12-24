@@ -312,10 +312,14 @@ final class SaveAttempt {
      * ({@link SaveBinaries.Session#retire}); a lost lease or a rejection leaves them usable. Edits
      * that leave the target as it is settle the draft without a commit;
      * when that result is {@link SaveResult.Saved}, the step's binaries are consumed the same way, and a
-     * {@link SaveResult.NotSaved} leaves them usable.
+     * {@link SaveResult.NotSaved} leaves them usable. An edit of a per-key collection outside its readable key, of the
+     * draft or of the step, ends the save as {@link StoreOutcome#MALFORMED} before a commit is written (GDR-STORE-29).
      */
     private Optional<SaveResult> apply(SaveRequest request, Drafted drafted, Base base, List<GitTreeEdit> edits,
             SaveBinaries.Puts puts) throws IOException {
+        if (!edits.stream().allMatch(edit -> DocumentPaths.isWritable(request.key(), edit.path()))) {
+            return Optional.of(new SaveResult.NotSaved(StoreOutcome.MALFORMED, DocumentPaths.OUTSIDE_KEY));
+        }
         if (leavesTargetAsItIs(clone.repository(), base, edits)) {
             SaveResult same = unchanged(request, drafted.draft(), base);
             if (same instanceof SaveResult.Saved) {
@@ -447,7 +451,7 @@ final class SaveAttempt {
         if (tip != null) {
             return new Base(tip, tip, tip);
         }
-        @Nullable String startBranch = request.start();
+        @Nullable String startBranch = StoreReferences.start(request.key()).orElse(null);
         @Nullable Ref startRef = startBranch == null ? null : repository.exactRef(startBranch);
         @Nullable ObjectId start = startRef == null ? null : startRef.getObjectId();
         return new Base(start, ObjectId.zeroId(), ObjectId.zeroId());

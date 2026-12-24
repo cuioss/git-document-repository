@@ -35,6 +35,8 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * GDR-INBOX-2: one search over a query record answers the inbox of a recipient by status and time from the index, never
@@ -111,13 +113,14 @@ class InboxQueryTest {
                 instance.inbox().find(InboxQuery.of(pseudonym())), "a closed inbox");
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(strings = {".yaml", ".yml", "/message.yaml"})
     @DisplayName("GDR-INBOX-2: a file that is no message fails the search of its recipient only, naming the id")
-    void namesTheUnreadableMessage(@Remote LocalRemote remote) throws Exception {
+    void namesTheUnreadableMessage(String suffix, @Remote LocalRemote remote) throws Exception {
         var broken = pseudonym();
         var recipient = pseudonym();
         var id = Ulid.next();
-        commit(remote.repository(), branch(broken), Map.of("inbox/" + broken + "/" + id + ".yaml",
+        commit(remote.repository(), branch(broken), Map.of("inbox/" + broken + "/" + id + suffix,
                 bytes("subject: " + word() + "\n")), START);
         try (var instance = open(remote, temp)) {
             var message = delivered(instance.inbox(), recipient);

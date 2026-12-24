@@ -65,6 +65,9 @@ public final class DueNotifications implements Finder<DueNotification, DueQuery>
     /** The detail of a window that ends before it starts. */
     static final String INVERTED = "since: after until";
 
+    /** The detail of a search during which a document it found was saved. */
+    static final String MOVED = "documents: a match changed during the search";
+
     private final WorkflowDocuments documents;
     private final StoreIndex<DocumentEntry> index;
     private final Repository clone;
@@ -91,8 +94,8 @@ public final class DueNotifications implements Finder<DueNotification, DueQuery>
      * @param query the window
      * @return {@link StoreOutcome#OK} with the notifications by the instant they became due and then by document;
      *         {@link StoreOutcome#MALFORMED} for a window that ends before it starts, for a kind the search does not
-     *         cover, and for a document that cannot be decoded, the detail naming its key; {@link StoreOutcome#UNAVAILABLE} for a stale index or a history that cannot be read; never a partial
-     *         list
+     *         cover, and for a document that cannot be decoded, the detail naming its key; {@link StoreOutcome#UNAVAILABLE} for a stale
+     *         index, a history that cannot be read or a match saved while the search ran; never a partial list
      * @throws NullPointerException if {@code query} is {@code null}
      */
     @Override
@@ -103,17 +106,17 @@ public final class DueNotifications implements Finder<DueNotification, DueQuery>
         }
         DocumentQuery due = DocumentQuery.all().withDueAtOrBefore(query.until());
         @Nullable String kind = query.kind();
+        // the commit of each match is read from this index, so a match the search read from a newer one is refused
+        StoreIndex.View<DocumentEntry> view = index.view();
         StoreResult<List<DocumentIndex.Hit>> hits = documents.find(kind == null ? due : due.withKind(kind));
         if (!hits.isOk()) {
             return Inbox.passOn(hits);
         }
         List<DueNotification> notifications = new ArrayList<>();
-        // published after the search or read by it: a newer commit of a document is skipped by its history
-        StoreIndex.View<DocumentEntry> view = index.view();
         for (DocumentIndex.Hit hit : Inbox.value(hits)) {
-            Optional<String> commit = indexedCommit(view, hit.key());
+            Optional<String> commit = indexedCommit(view, hit);
             if (commit.isEmpty()) {
-                return DocumentHistory.unreadable(hit.key());
+                return StoreResult.of(StoreOutcome.UNAVAILABLE, MOVED);
             }
             StoreResult<List<DueNotification>> found = notifications(hit, commit.get(), query);
             if (!found.isOk()) {
@@ -145,13 +148,18 @@ public final class DueNotifications implements Finder<DueNotification, DueQuery>
         return StoreResult.ok(notifications);
     }
 
-    /** The commit a document is indexed at: that of its own branch, else that of {@code main}. */
-    private static Optional<String> indexedCommit(StoreIndex.View<DocumentEntry> view, DocumentKey key) {
+    /**
+     * The commit a match is indexed at: that of its own branch, else that of {@code main}. Empty when the index holds
+     * another entry for the document than the match, so its history would be read from another version.
+     */
+    private static Optional<String> indexedCommit(StoreIndex.View<DocumentEntry> view, DocumentIndex.Hit hit) {
+        DocumentKey key = hit.key();
         for (String source : List.of(StoreReferences.target(key), StoreReferences.MAIN)) {
             Optional<StoreIndex.SourceEntries<DocumentEntry>> read = view.sourceEntries(source, key.collection())
                     .filter(entries -> entries.entries().containsKey(key));
             if (read.isPresent()) {
-                return read.map(StoreIndex.SourceEntries::commitId);
+                return read.filter(entries -> hit.entry().equals(entries.entries().get(key)))
+                        .map(StoreIndex.SourceEntries::commitId);
             }
         }
         return Optional.empty();
