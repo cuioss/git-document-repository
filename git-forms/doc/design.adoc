@@ -1980,7 +1980,8 @@ The rules, inclusive at the bound (a deadline due at `at` is due):
 since the workflow alone does not know how a field is declared. A pointer is followed name by name through the
 `properties` of the schemas reached so far, each with the schemas it references; the field of an offset is therefore no
 item of a list and no property only another keyword describes. A schema whose `type` permits no object has no
-properties to follow. The property must declare, in its own schema or in one
+properties to follow, and a name that can be an index, such as `0`, is followed below the root only where a `type` rules
+out a list. The property must declare, in its own schema or in one
 it references:
 
 * `"format": "date-time"`, for any offset; or

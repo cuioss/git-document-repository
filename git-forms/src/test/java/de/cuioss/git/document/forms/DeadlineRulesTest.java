@@ -51,6 +51,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
@@ -434,15 +435,18 @@ class DeadlineRulesTest {
                 () -> assertEquals(mismatch, define(PART_SCHEMA, PART_WORKFLOW.replace("field: received-on",
                         "field: triage/day")), "a plain name with a slash is one top-level property"),
                 () -> assertEquals(mismatch, define(PART_SCHEMA, PART_WORKFLOW.replace("field: received-on",
-                        "field: /triage/calls/0")), "an item of a list is not followed"),
-                () -> assertEquals(mismatch, define(PART_SCHEMA.replace("\"calls\": {\"type\": \"array\",",
-                                "\"calls\": {\"type\": \"array\", \"properties\": {\"0\": {\"format\": \"date-time\"}},"),
-                        PART_WORKFLOW.replace("field: received-on", "field: /triage/calls/0")),
-                        "the properties of a list describe none of its items"),
-                () -> assertTrue(define(PART_SCHEMA.replace("\"calls\": {\"type\": \"array\",",
-                                        "\"calls\": {\"type\": [\"object\", \"null\"], \"properties\": {\"0\": {\"format\": \"date-time\"}},"),
-                                PART_WORKFLOW.replace("field: received-on", "field: /triage/calls/0")).isOk(),
-                        "a property named by a number"));
+                        "field: /triage/calls/0")), "an item of a list is not followed"));
+    }
+
+    @ParameterizedTest(name = "GDR-FORMS-6: a property named by a number holds the field of an offset, type {0}: {1}")
+    @CsvSource(delimiter = ';', value = {"\"type\": \"object\",;true", "\"type\": [\"object\", \"null\"],;true",
+            "\"type\": \"array\",;false", "\"type\": [\"object\", \"array\"],;false", "'';false"})
+    void offsetOnAPropertyNamedByANumber(String type, boolean accepted) {
+        String declared = "{" + type + " \"properties\": {\"0\": {\"format\": \"date-time\"}},";
+
+        assertEquals(accepted, define(PART_SCHEMA.replace("\"calls\": {\"type\": \"array\",", "\"calls\": " + declared),
+                PART_WORKFLOW.replace("field: received-on", "field: /triage/calls/0")).isOk(),
+                "accepted only where the schema rules out a list");
     }
 
     static Stream<Arguments> marksOnThePointer() {

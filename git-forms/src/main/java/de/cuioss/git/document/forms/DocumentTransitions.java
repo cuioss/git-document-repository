@@ -782,13 +782,16 @@ public final class DocumentTransitions {
         /**
          * The values of {@code format} the field of a deadline declares: in its own schema and in every schema it
          * reaches through references. Each step of a pointer is followed through {@code properties} of the schemas so
-         * reached; an item of a list and a property another keyword describes declare no format here. The properties
-         * of a value whose {@code type} permits no object, such as a list, describe nothing.
+         * reached; an item of a list and a property another keyword describes declare no format here. A segment
+         * that may name an item of a list ends the walk ({@link #namesProperty}).
          */
         private static Set<@Nullable Object> formats(FormSchema schema, String field) {
+            List<String> path = DataField.path(field);
             List<Map<?, ?>> reached = withReferenced(schema, List.of(schema.schema()));
-            for (String name : DataField.path(field)) {
-                if (!reached.stream().allMatch(Definition::permitsObject)) {
+            for (int depth = 0; depth < path.size(); depth++) {
+                String name = path.get(depth);
+                // the data are a mapping, so the first segment is always a property
+                if (depth > 0 && !namesProperty(reached, name)) {
                     return Set.of();
                 }
                 List<Map<?, ?>> below = new ArrayList<>();
@@ -805,10 +808,21 @@ public final class DocumentTransitions {
             return formats;
         }
 
-        /** Whether the {@code type} of a schema permits an object; one that declares no type does. */
-        private static boolean permitsObject(Map<?, ?> schema) {
+        /**
+         * Whether a segment of a pointer into a value names a property of an object and no item of a list, by the
+         * {@code type} of the schemas applied to the value. The data say nothing here, so a segment that can be an
+         * index names a property only where a type rules out a list.
+         */
+        private static boolean namesProperty(List<Map<?, ?>> applied, String segment) {
+            return applied.stream().allMatch(schema -> permits(schema, "object"))
+                    && (SchemaResources.itemIndex(segment) < 0
+                    || applied.stream().anyMatch(schema -> !permits(schema, "array")));
+        }
+
+        /** Whether the {@code type} of a schema permits a type of value; a schema that declares none permits each. */
+        private static boolean permits(Map<?, ?> schema, String name) {
             @Nullable Object type = schema.get("type");
-            return type == null || "object".equals(type) || type instanceof List<?> types && types.contains("object");
+            return type == null || name.equals(type) || type instanceof List<?> types && types.contains(name);
         }
 
         /**
