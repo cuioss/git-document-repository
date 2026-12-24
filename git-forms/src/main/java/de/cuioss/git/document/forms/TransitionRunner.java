@@ -104,7 +104,8 @@ final class TransitionRunner {
      * called and before any draft is written: a malformed attestation ends the transition with the passed-on
      * {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED}, and the verifier is not called. Whether the
      * attestation carries every key of {@code commit.required-trailers} is checked by the store on the save, since the
-     * writer exposes no configuration.
+     * writer exposes no configuration. An edit outside the directory of the document or entry ends the transition next
+     * ({@link OwnFiles}), before anything is read.
      *
      * @param caller      the caller
      * @param attestation what the caller attests about themselves
@@ -126,6 +127,10 @@ final class TransitionRunner {
         StoreResult<Attestation> frozen = TransitionCall.freeze(attestation);
         if (!frozen.isOk()) {
             return report(NO_MECHANISM, TransitionOutcomes.passOn(frozen));
+        }
+        Optional<TransitionGuards.Refused> foreign = context.foreignEdits(change.edits(), key);
+        if (foreign.isPresent()) {
+            return report(NO_MECHANISM, TransitionOutcomes.notPerformed(foreign.get().result()));
         }
         // every write of the transition expects the pseudonym resolved here, so a binding published meanwhile ends it
         var invocation = new Invocation(caller.expecting(pseudonym), pseudonym, attestation,
@@ -156,11 +161,12 @@ final class TransitionRunner {
      * {@link DocumentTransitions#reopen}: the current state, the lookup of the stage, a stage the workflow does not have
      * refused as {@link FormsOutcome#TRANSITION_REFUSED}, a frozen state refused as
      * {@link FormsOutcome#DOCUMENT_FROZEN}, the rights of the operation and, for a call that changes the content, of
-     * the current state ({@link AccessGate}), the one call of the verifier when the stage declares
+     * the current state ({@link AccessGate}), a draft that changes a file outside the directory of the document
+     * ({@link OwnFiles}), the one call of the verifier when the stage declares
      * {@code step-up} for the operation, before anything is written, then the save of the self-loop of the
      * current state on {@code save} named after the operation, whose step writes the part of the stage. The pseudonym
-     * of the caller is resolved once and the attestation frozen and checked right after it, before the verifier, as
-     * for {@link #perform}. Logged with the mechanism {@code save}.
+     * of the caller is resolved once, and the attestation frozen and checked and the edits of the call checked right
+     * after it, before the verifier, as for {@link #perform}. Logged with the mechanism {@code save}.
      *
      * @param caller      the caller
      * @param attestation what the caller attests about themselves
@@ -183,6 +189,10 @@ final class TransitionRunner {
         StoreResult<Attestation> frozen = TransitionCall.freeze(attestation);
         if (!frozen.isOk()) {
             return report(NO_MECHANISM, TransitionOutcomes.passOn(frozen));
+        }
+        Optional<TransitionGuards.Refused> foreign = context.foreignEdits(change.edits(), key);
+        if (foreign.isPresent()) {
+            return report(NO_MECHANISM, TransitionOutcomes.notPerformed(foreign.get().result()));
         }
         String documentPath = context.documentPath(key);
         FormsResult<String> current;
@@ -218,6 +228,14 @@ final class TransitionRunner {
         Optional<FormsResult<Boolean>> denied = gate.refusal(pseudonym, key, required.right(), stateRight.asked());
         if (denied.isPresent()) {
             return report(mechanism, TransitionOutcomes.notPerformed(denied.get()));
+        }
+        try {
+            barred = context.foreignDraft(pseudonym, key);
+        } catch (ReadFailure e) {
+            return report(mechanism, TransitionOutcomes.readFailed(e));
+        }
+        if (barred.isPresent()) {
+            return report(mechanism, TransitionOutcomes.notPerformed(barred.get().result()));
         }
         if (verify) {
             @Nullable Result refusal = verify(new VerificationRequest(attestation, pseudonym, key, selfLoop,
@@ -370,8 +388,8 @@ final class TransitionRunner {
     /**
      * Admits a transition found in the current state: the form of its reviewed commit (GDR-FORMS-19), its own right,
      * then the right of the state when the call saves changed content, then, on the clone and before the verifier,
-     * the reviewed commit and the persons its performer must differ from (GDR-FORMS-20), which the save checks again
-     * on every attempt.
+     * the files the draft of the caller changes (GDR-FORMS-22), the reviewed commit and the persons its performer must
+     * differ from (GDR-FORMS-20), which the save checks again on every attempt.
      *
      * @param invocation the caller, its pseudonym and the key of the call
      * @param found      the transition
@@ -400,7 +418,10 @@ final class TransitionRunner {
         Optional<TransitionGuards.Refused> barred;
         try {
             @Nullable String tip = context.tipOf(key);
-            barred = reviewed == null ? Optional.empty() : context.guards().movedOn(key, reviewed, tip);
+            barred = context.foreignDraft(pseudonym, key);
+            if (barred.isEmpty() && reviewed != null) {
+                barred = context.guards().movedOn(key, reviewed, tip);
+            }
             if (barred.isEmpty()) {
                 barred = context.guards().samePerson(found, pseudonym, key, tip, false);
             }

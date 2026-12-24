@@ -196,7 +196,25 @@ final class TransitionStep implements SaveStep {
     public Outcome apply(Attempt attempt) {
         ran = true;
         lastTip = attempt.tip();
+        // the edits of the attempt are the draft's alone here: the edits of this step are its result
+        Optional<TransitionGuards.Refused> foreign = OwnFiles.attempt(attempt, directory());
+        if (foreign.isPresent()) {
+            startAttempt();
+            return refuse(foreign.get().outcome(), foreign.get().detail(), null);
+        }
         return check(attempt);
+    }
+
+    /** Forgets what the last attempt captured, allocated and recorded. */
+    private void startAttempt() {
+        captured = null;
+        allocated = null;
+        recordKey(receiptKey);
+    }
+
+    /** The directory of the document or entry, for a new entry that of its ULID. */
+    private String directory() {
+        return Objects.requireNonNull(output.layout().directory(unit).value(), NAME_SEGMENT);
     }
 
     /**
@@ -207,9 +225,7 @@ final class TransitionStep implements SaveStep {
      * @return the edits the step makes, or a refusal whose outcome and findings {@link #captured()} returns
      */
     Outcome check(Attempt attempt) {
-        captured = null;
-        allocated = null;
-        recordKey(receiptKey);
+        startAttempt();
         Optional<byte[]> tipContent = attempt.tipContent(documentPath);
         FormsResult<String> current = readState(codec, tipContent, documentPath, kind, initialState);
         if (!current.isOk()) {
@@ -227,8 +243,7 @@ final class TransitionStep implements SaveStep {
             return refuse(written.outcome(), Objects.requireNonNull(written.detail()), null);
         }
         byte[] content = Objects.requireNonNull(written.value());
-        String directory = Objects.requireNonNull(output.layout().directory(unit).value(), NAME_SEGMENT);
-        Optional<TransitionGuards.Refused> guard = guarded.attempt(attempt, directory, content);
+        Optional<TransitionGuards.Refused> guard = guarded.attempt(attempt, directory(), content);
         if (guard.isPresent()) {
             return refuse(guard.get().outcome(), guard.get().detail(), null);
         }
@@ -326,7 +341,7 @@ final class TransitionStep implements SaveStep {
             return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
                     counterPath + ": behind the entries of the collection", null);
         }
-        String draftDirectory = Objects.requireNonNull(layout.directory(unit).value(), NAME_SEGMENT);
+        String draftDirectory = directory();
         List<GitTreeEdit> further = new ArrayList<>();
         further.add(new GitTreeEdit.Delete(documentPath));
         further.add(new GitTreeEdit.Put(counterPath, COUNTER.encode(next)));
