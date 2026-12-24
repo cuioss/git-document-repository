@@ -137,18 +137,7 @@ final class SaveAttempt {
      * @throws IOException if the references of the clone cannot be read
      */
     Drafted drafted(String draftRef, ObjectId draft, String target) throws IOException {
-        Repository repository = clone.repository();
-        @Nullable Ref recorded = repository.exactRef(StoreReferences.applied(draftRef));
-        String prefix = StoreReferences.applying(draftRef);
-        Map<ObjectId, ObjectId> applying = new LinkedHashMap<>();
-        for (Ref ref : repository.getRefDatabase().getRefsByPrefix(prefix)) {
-            String save = ref.getName().substring(prefix.length());
-            @Nullable ObjectId applied = ref.getObjectId();
-            if (applied != null && ObjectId.isId(save)) {
-                applying.put(ObjectId.fromString(save), applied);
-            }
-        }
-        return new Drafted(draft, recorded == null ? null : recorded.getObjectId(), applying,
+        return new Drafted(draft, AppliedDrafts.records(clone.repository(), draftRef),
                 committing.signatures().lazy(target));
     }
 
@@ -177,9 +166,9 @@ final class SaveAttempt {
                 RevCommit draftCommit = RepositoryReader.parseCommit(walk, drafted.draft());
                 @Nullable ObjectId baseId = base.commit();
                 @Nullable RevCommit baseCommit = baseId == null ? null : RepositoryReader.parseCommit(walk, baseId);
-                @Nullable ObjectId applied = SaveTrees.applied(repository, draftCommit, baseCommit, drafted.recorded(),
-                        drafted.applying());
-                if (applied != null && !applied.equals(drafted.recorded())
+                @Nullable ObjectId applied = AppliedDrafts.newest(repository, draftCommit, baseCommit,
+                        drafted.records());
+                if (applied != null && !applied.equals(drafted.records().applied())
                         && !setApplied(StoreReferences.applied(request.draft()), applied)) {
                     // the step may read the reference as well: with an older one it would take back what a save applied
                     return Optional.of(notSaved(GitOutcome.FAILED, request.target() + NOT_RECORDED));
@@ -632,14 +621,11 @@ final class SaveAttempt {
     /**
      * The draft a save works on and its signing, both read once at its start.
      *
-     * @param draft    the draft commit every attempt applies
-     * @param recorded the draft commit the applied-draft reference records; {@code null} when none
-     * @param applying the draft commits former saves recorded before their push and did not settle, by the id of the
-     *                 save commit
-     * @param signing  the signing, prepared by the first attempt that writes a commit and re-used by the later ones
+     * @param draft   the draft commit every attempt applies
+     * @param records what the former saves of the draft recorded about the draft commits they applied
+     * @param signing the signing, prepared by the first attempt that writes a commit and re-used by the later ones
      */
-    record Drafted(ObjectId draft, @Nullable ObjectId recorded, Map<ObjectId, ObjectId> applying,
-    CommitSignatures.Lazy signing) {
+    record Drafted(ObjectId draft, AppliedDrafts.Records records, CommitSignatures.Lazy signing) {
     }
 
     /**

@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -397,7 +398,7 @@ class InCoreMergerTest {
                     () -> assertEquals(Optional.of(Map.of(path(name), Set.of(entryAt(repository, executable, name)))),
                             clean, "both sides changed to one mode"),
                     () -> assertEquals(Optional.of(Map.of(path(name),
-                            Set.of(entryAt(repository, executable, name), entryAt(repository, link, name)))),
+                                    Set.of(entryAt(repository, executable, name), entryAt(repository, link, name)))),
                             conflict, "the sides changed to different modes"),
                     () -> assertConflicting(repository, executable, link, List.of(name)));
         }
@@ -498,7 +499,7 @@ class InCoreMergerTest {
                             path(oursPath), Set.of(entryAt(repository, ours, oursPath)),
                             path(theirsPath), Set.of(entryAt(repository, theirs, theirsPath)))), merged),
                     () -> assertEquals(before, after, "nothing was written"),
-                    () -> assertFalse(objectFiles(repository).equals(before), "the merge itself writes its tree"),
+                    () -> assertNotEquals(objectFiles(repository), before, "the merge itself writes its tree"),
                     () -> assertFalse(repository.getObjectDatabase().has(Constants.EMPTY_TREE_ID),
                             "and not the empty tree"));
         }

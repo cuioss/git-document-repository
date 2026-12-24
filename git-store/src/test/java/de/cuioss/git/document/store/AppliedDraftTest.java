@@ -178,9 +178,9 @@ class AppliedDraftTest {
         var operations = new ScriptedRepositoryOperations();
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var writer = value(CloneOpening.writer(new CloneOpening.Arguments(
-                new StoreRepository(word(), remote.uri().toString(), word(), null), temp.resolve(word() + ".git"), user,
-                BranchHoldTest.configuration(null), List.of(), operations,
-                Clock.fixed(Instant.ofEpochSecond(1_700_000_000), ZoneOffset.UTC), RecordingLeasePause.recording()),
+                        new StoreRepository(word(), remote.uri().toString(), word(), null), temp.resolve(word() + ".git"), user,
+                        BranchHoldTest.configuration(null), List.of(), operations,
+                        Clock.fixed(Instant.ofEpochSecond(1_700_000_000), ZoneOffset.UTC), RecordingLeasePause.recording()),
                 new StoreProviders(TestKeys.ed25519().source(), persons, null)));
         return new Fixture(writer, operations, persons.caller(Author.of(pseudonym)), key,
                 value(StoreReferences.draft(pseudonym, key)), remote.repository(), deleted, kept);

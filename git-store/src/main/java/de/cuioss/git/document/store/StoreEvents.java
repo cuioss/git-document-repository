@@ -95,7 +95,7 @@ import org.jspecify.annotations.Nullable;
  * of a subscription are never waited for in both orders.
  * <p>
  * An update names a reference and object ids only, never a path or a content (GDR-NFR-3); the branch of a per-key
-     * collection carries its readable key, which may be a pseudonym (GDR-STORE-29).
+ * collection carries its readable key, which may be a pseudonym (GDR-STORE-29).
  */
 final class StoreEvents {
 

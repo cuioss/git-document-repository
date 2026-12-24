@@ -290,17 +290,15 @@ final class DraftStaging {
      * store settled the draft, and it also leaves a save that pushed nothing, since the references the fetches of its
      * attempts moved reach the listeners and contributors as well; such a save applied no draft. So the Git state
      * decides: a draft the save deleted is not written again (as in
-     * {@link #restore}), and a draft the save kept because the author wrote it again meanwhile has its applied-draft
-     * reference ({@code refs/applied/<pseudonym>/<collection>/<id>}, the draft commit the save applied) at the commit
-     * the call wrote or at a later draft commit of the author that has it in its history; that draft is left as it is,
-     * since the pushed commit carries what the call staged. A draft whose applied-draft reference is absent or names
-     * an earlier commit was not applied by this save and is restored, as far as {@link #restore} restores it: a draft
+     * {@link #restore}), and of a draft the save kept because the author wrote it again meanwhile the clone records the
+     * draft commit the save applied ({@link CloneReader#applied}): the commit
+     * the call wrote or a later draft commit of the author that has it in its history; that draft is left as it is,
+     * since the pushed commit carries what the call staged. A draft of which no applied commit or only
+     * an earlier one is recorded was not applied by this save and is restored, as far as {@link #restore} restores it: a draft
      * the save deleted and the author wrote again from the pushed commit, while a listener or contributor ran, has no
-     * applied-draft reference but does not have the call's commit in its history, so it is left as that write left it,
+     * record but does not have the call's commit in its history, so it is left as that write left it,
      * the pushed commit and the draft carrying what the call staged. Best effort as {@link #restore}: a failed read of
-     * the clone restores nothing, and what happened is returned, never thrown. The store writes the applied-draft
-     * reference best effort as well, so a save whose write of that reference failed is not recognised and its draft is
-     * restored.
+     * the clone restores nothing, and what happened is returned, never thrown.
      *
      * @param call    the stage operation whose step or save threw
      * @param drafted the draft its call wrote
@@ -319,7 +317,7 @@ final class DraftStaging {
             return Restoration.NOTHING;
         }
         try {
-            if (applied(restoring)) {
+            if (applied(call, restoring)) {
                 return Restoration.SKIPPED;
             }
         } catch (ReadFailure _) {
@@ -329,14 +327,14 @@ final class DraftStaging {
     }
 
     /**
-     * Whether a save applied the draft commit the call wrote: the applied-draft reference of the draft names that
-     * commit or a later draft commit that has it in its history.
+     * Whether a save applied the draft commit the call wrote: the newest draft commit a save applied
+     * ({@link CloneReader#applied}) is that commit or a later draft commit that has it in its history.
      *
      * @throws ReadFailure for an I/O failure while reading the clone
      */
-    private boolean applied(Restoring restoring) {
+    private boolean applied(TransitionCall call, Restoring restoring) {
         CloneReader clone = context.reader();
-        Optional<String> applied = clone.tip(CloneReader.appliedRef(restoring.draftRef()));
+        Optional<String> applied = clone.applied(restoring.draftRef(), context.branchOf(call.key()));
         return applied.isPresent() && clone.contains(applied.get(), restoring.commitId());
     }
 
