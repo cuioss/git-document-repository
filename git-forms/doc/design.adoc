@@ -1437,8 +1437,8 @@ is thus no changed content, and one that takes saved content back is. While the 
 entry, there is no saved content to repeat: every file of the draft is compared with an empty directory. So a draft kept
 under the ULID of an entry a save has numbered asks for the right, although the call then ends as `MALFORMED`, since the
 entry is under its number. The files that differ come from `RepositoryReader.changes` of `git-core`
-(`CloneReader.changes`), and only when one lies in the directory is its content compared. The package-private `ContentChange` counts a difference as
-changed content unless it is what the library writes itself:
+(`CloneReader.changes`), and only when one lies in the directory is its content compared. The package-private
+`ContentChange` counts a difference as changed content unless it is what the library writes itself:
 `gdr.kind` and `gdr.state` of `document.yaml`, the `gdr.completion` of the part of a stage, and the generated output
 of a kind with a template. The part of a stage that an operation creates with its completion alone is no content
 either; in a part no stage of the workflow owns, `gdr.completion` is content like every other key. A file added,
@@ -2415,7 +2415,8 @@ The refusals, in this order:
 . A criterion that is malformed or unknown is `MALFORMED`, the detail naming its position and never its value: a
   `kind` the search was not built for, a `state` no searched kind has, a stage of `openStages` no searched kind
   declares, `personalData` when no searched kind marks a field, and a tag criterion (`tags.allOf[0]`) that is no
-  reference, names no tag catalog applying to documents or names no entry of its catalog. A tag criterion of a catalog the resolver cannot read is `UNAVAILABLE`.
+  reference, names no tag catalog applying to documents or names no entry of its catalog. A tag
+  criterion of a catalog the resolver cannot read is `UNAVAILABLE`.
 . A document of a searched kind that cannot be read as one of its kind is `MALFORMED` for the whole search, whether or not
   it would match: `documents: <collection>/<id>: the file cannot be read`. That is a file or a part that cannot be
   decoded, a reserved key `gdr` that is no mapping or holds a state that is no string, and a file that records another
@@ -3280,8 +3281,8 @@ holds the key: a number in `phones` is named `/phones`, and the empty pointer is
    refused as well. The check follows pairs of schemas that apply to the same value, one towards a mark and one towards
    a tag field, so its cost is bounded by the pairs of schemas of the file. Two patterns of
    `patternProperties`, one with the mark and one with the format, are refused unless the literal texts they start with
-   show that no key matches both, as `^t_` and `^p_` do. A pattern is combined with the `additionalProperties` of another schema even when that
-   schema selects every key the pattern matches. So a schema can be refused although mark and tag never meet; declare the
+   show that no key matches both, as `^t_` and `^p_` do. A pattern is combined with the
+   `additionalProperties` of another schema even when that schema selects every key the pattern matches. So a schema can be refused although mark and tag never meet; declare the
    names in `properties` then.
 +
 The `met-by` field of a deadline may be marked: the index holds only whether it has a value.
