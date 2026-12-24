@@ -186,7 +186,7 @@ class InboxRemovalTest {
 
     @Test
     @DisplayName("GDR-INBOX-4: a run over a stale index removes what it knows and is UNAVAILABLE")
-    void reportsAStaleIndex(@Remote LocalRemote remote) throws Exception {
+    void reportsAStaleIndex(@Remote LocalRemote remote) {
         var recipient = pseudonym();
         try (var instance = open(remote, temp)) {
             done(instance.inbox(), delivered(instance.inbox(), recipient));

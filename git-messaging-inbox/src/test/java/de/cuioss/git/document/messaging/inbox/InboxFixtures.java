@@ -79,6 +79,7 @@ import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
@@ -413,6 +414,6 @@ final class InboxFixtures {
 
     /** The names of the references below a prefix. */
     static List<String> references(Repository repository, String prefix) throws IOException {
-        return repository.getRefDatabase().getRefsByPrefix(prefix).stream().map(ref -> ref.getName()).sorted().toList();
+        return repository.getRefDatabase().getRefsByPrefix(prefix).stream().map(Ref::getName).sorted().toList();
     }
 }

@@ -143,7 +143,7 @@ class InboxDoneTest {
 
     @Test
     @DisplayName("GDR-INBOX-3: a message removed or changed since it was read is a CONFLICT and is not written again")
-    void neverWritesARemovedMessageAgain(@Remote LocalRemote remote) throws Exception {
+    void neverWritesARemovedMessageAgain(@Remote LocalRemote remote) {
         var recipient = pseudonym();
         try (var phone = open(remote, temp);var desk = open(remote, temp)) {
             var message = delivered(phone.inbox(), recipient);
@@ -190,7 +190,7 @@ class InboxDoneTest {
 
     @Test
     @DisplayName("GDR-INBOX-3: later writes to an inbox do not carry a mark done that was refused")
-    void laterWritesCarryNoRefusedMark(@Remote LocalRemote remote) throws Exception {
+    void laterWritesCarryNoRefusedMark(@Remote LocalRemote remote) {
         var recipient = pseudonym();
         try (var instance = open(remote, temp)) {
             var refused = delivered(instance.inbox(), recipient);

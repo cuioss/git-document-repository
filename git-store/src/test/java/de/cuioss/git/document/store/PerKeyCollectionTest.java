@@ -342,7 +342,7 @@ class PerKeyCollectionTest {
 
         @Test
         @DisplayName("GDR-STORE-29: two instances creating one branch both save, the second on top of the first")
-        void twoInstancesCreateOneBranch(@Remote LocalRemote remote) throws Exception {
+        void twoInstancesCreateOneBranch(@Remote LocalRemote remote) {
             var collection = perKey();
             var readable = readable();
             var first = key(collection, readable);

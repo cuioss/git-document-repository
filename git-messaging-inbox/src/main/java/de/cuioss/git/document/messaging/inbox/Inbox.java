@@ -37,7 +37,6 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.messaging.ChannelResult;
 import de.cuioss.git.document.messaging.Delivery;
-import de.cuioss.git.document.messaging.MessageBody;
 import de.cuioss.git.document.messaging.MessageChannel;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
@@ -219,21 +218,21 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
     @Override
     public ChannelResult deliver(Delivery delivery) {
         Objects.requireNonNull(delivery, "delivery");
-        if (!(delivery instanceof Delivery.Internal internal)) {
+        if (!(delivery instanceof Delivery.Internal(var caller, var attestation, var sender, var recipient, var body,
+                var link))) {
             return ChannelResult.failed(NOT_INTERNAL);
         }
-        MessageBody body = internal.body();
         if (!MessageFile.isWritable(body)) {
             return ChannelResult.failed(NOT_UNICODE);
         }
-        StoreResult<DocumentKey> named = InboxWrites.newKey(COLLECTION, internal.recipient());
+        StoreResult<DocumentKey> named = InboxWrites.newKey(COLLECTION, recipient);
         if (!named.isOk()) {
             return ChannelResult.passOn(named);
         }
         DocumentKey key = value(named);
-        byte[] content = MessageFile.encode(new InboxMessage(internal.recipient(), messageId(key), "", internal.sender(),
-                body, internal.link(), now(), null));
-        SaveResult saved = writes.save(internal.caller(), internal.attestation(), new InboxWrites.Write(key,
+        byte[] content = MessageFile.encode(new InboxMessage(recipient, messageId(key), "", sender,
+                body, link, now(), null));
+        SaveResult saved = writes.save(caller, attestation, new InboxWrites.Write(key,
                 List.of(new GitTreeEdit.Put(MessageFile.path(key), content)), Map.of(), "Deliver a message", null));
         return saved instanceof SaveResult.Saved ? ChannelResult.delivered() : ChannelResult.passOn(saved.toResult());
     }

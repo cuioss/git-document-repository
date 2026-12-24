@@ -154,7 +154,7 @@ class InboxDeliveryTest {
 
     @Test
     @DisplayName("GDR-INBOX-1: a delivery the inbox cannot take is refused and writes nothing")
-    void refusesWhatItCannotTake(@Remote LocalRemote remote) throws Exception {
+    void refusesWhatItCannotTake(@Remote LocalRemote remote) {
         var body = body();
         var broken = new MessageBody(word(), "a \uD800 surrogate", document());
         try (var instance = open(remote, temp)) {

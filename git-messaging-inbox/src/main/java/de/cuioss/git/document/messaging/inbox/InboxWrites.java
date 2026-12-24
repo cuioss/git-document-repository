@@ -91,10 +91,10 @@ final class InboxWrites {
             if (!drafted.isOk()) {
                 return new SaveResult.NotSaved(drafted.outcome(), Objects.requireNonNull(drafted.detail()));
             }
-            SaveResult saved = write.step() == null
+            SaveStep step = write.step();
+            SaveResult saved = step == null
                     ? writer.save(caller, attestation, write.key(), write.expectedBlobIds(), write.message())
-                    : writer.save(caller, attestation, write.key(), write.expectedBlobIds(), write.message(),
-                    write.step());
+                    : writer.save(caller, attestation, write.key(), write.expectedBlobIds(), write.message(), step);
             draft.saved = saved instanceof SaveResult.Saved;
             return saved;
         }
