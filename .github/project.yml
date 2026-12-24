@@ -12,7 +12,9 @@ release:
   create-github-release: true
 
 maven-build:
-  java-versions: '["25","27"]'
+  # Java 27 belongs in this matrix (GDR-GEN-2). It is out while
+  # api.adoptium.net, from which CI installs JDK 27, is offline.
+  java-versions: '["25"]'
   java-version: '25'
   enable-snapshot-deploy: true
   maven-profiles-snapshot: 'release-snapshot,javadoc'
