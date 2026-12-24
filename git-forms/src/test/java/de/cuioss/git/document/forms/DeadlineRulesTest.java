@@ -445,7 +445,7 @@ class DeadlineRulesTest {
         String declared = "{" + type + " \"properties\": {\"0\": {\"format\": \"date-time\"}},";
 
         assertEquals(accepted, define(PART_SCHEMA.replace("\"calls\": {\"type\": \"array\",", "\"calls\": " + declared),
-                PART_WORKFLOW.replace("field: received-on", "field: /triage/calls/0")).isOk(),
+                        PART_WORKFLOW.replace("field: received-on", "field: /triage/calls/0")).isOk(),
                 "accepted only where the schema rules out a list");
     }
 
