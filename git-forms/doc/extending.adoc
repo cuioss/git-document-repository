@@ -61,7 +61,8 @@ The check is asked:
   from the caller's draft;
 * for both, on `possible`, which reports the decisions and refuses nothing.
 
-A call asks once per distinct right, after the transition or the stage was found and before the `IdentityVerifier`.
+A call asks once per distinct right, after the transition or the stage was found and the paths of the edits were checked
+(xref:design.adoc#GDR-FORMS-22[Design, GDR-FORMS-22]), and before the `IdentityVerifier`.
 The check is called outside every lock of the store, so it may ask a service. It is never called for a transition,
 an operation or a state without a right.
 

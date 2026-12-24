@@ -29,7 +29,7 @@ released together and consumed separately.
 | `git-core` | Hardened repositories, remote policy, commit and reference identity, results, transport, reading (snapshot, history, changes, merge base, blame), cache repository, in-core writing, compare-and-swap, in-core merge, notes; linked working trees, commit from a working tree of every change or of listed paths, working-tree status (package `worktrees`) | - |
 | `git-testing` | Generators and fixtures: local and in-memory repositories, a local remote | - |
 | `git-store` | Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider selection, the search contract (`Finder`, tag criteria, person query, draft query); write path: reference layout, drafts, explicit save with lease and per-attempt step, conflicts and change detection, finalize into a version, draft expiry; read side: in-memory index with contributors, fetch and snapshots, post-commit listeners; signing and its verification; anchoring: checkpoints, proofs as notes, the provider `signed`, anchor verification | `git-core` |
-| `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity verification per transition, typed links, running numbers, tag fields, link fields restricted to named catalogs, fields marked as personal data, the library index entry and the document search | `git-store` |
+| `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity verification per transition, typed links, running numbers, tag fields, link fields restricted to named catalogs, fields marked as personal data, calls restricted to the files of their document, the library index entry and the document search | `git-store` |
 | `git-timestamp` | The RFC 3161 anchor provider `rfc3161`: obtaining timestamp tokens from an external authority and verifying them against `timestamp.trust`, on an own DER/CMS reader and writer (optional) | `git-store` |
 | `git-directory` | Catalogs of roles, teams, communication types and application entries with texts per language, a declared order and display attributes, tag catalogs, tags on catalog entries, the catalog search; the person directory `git` with first login, contacts, profile image, unique initials, tags, periodic confirmation, erasure and prefilled entries, reference resolution and the person search (optional) | `git-forms` |
 | `git-messaging` | Message model, the call `send` with one report per recipient and type, channel SPI, mapping of communication types to channels, fallback along `messaging.fallback`, link from `messaging.link-template` (optional) | `git-store` |
@@ -186,12 +186,14 @@ tag; every save checks it through `CatalogResolver` (`tagCatalog`, `resolve`, `r
 is no tag catalog applying to `documents`, an unknown entry, a further tag of a catalog of the cardinality `one`
 (counted across the tag fields) and a newly assigned retired tag are `INVALID` at the field, never naming the value,
 and a catalog that cannot be read is passed on (GDR-FORMS-10). The keyword `gdr-catalogs` beside `gdr-link` restricts
-a link field to entries of the named catalogs, with the same rule for a retired target (GDR-FORMS-12).
+a link field to entries of the named catalogs, with the same rule for a retired target (GDR-FORMS-12). Each of the
+three formats may stand on an array or on its items; every string item is then a field, an error at its pointer.
 `DocumentEntry` is the one library index entry (state, name, stage status, deadline fields, tags, pointers of the
 fields that hold personal data), built by
 `DocumentIndex.contributor(definition)`; `DocumentIndex` is the `Finder` of the documents of one repository over
 `DocumentQuery` (kind, state, `TagCriteria`, `dueAtOrBefore`, open stages, `withPersonalData()`), in key order, or by earliest due instant
-and then key with each due deadline named. A stale index, an unreadable tag catalog and an unreadable state history
+and then key with each due deadline named. It answers from an index known to be current (`DocumentIndex.current`): a
+stale index, one a refresh replaced while the search asked, an unreadable tag catalog and an unreadable state history
 are `UNAVAILABLE`; a malformed or unknown criterion is `MALFORMED` naming its position, and a document that cannot be
 decoded fails the whole search as `MALFORMED` naming its key; one that no longer matches its schema stays searchable
 (GDR-FORMS-11).
@@ -213,7 +215,11 @@ document (GDR-FORMS-18); `Change.reviewed(commitId)` binds a call to the commit 
 performers may not perform it (`SAME_PERSON`, GDR-FORMS-20), a listed transition on `save` that changes nothing is
 refused (`NOTHING_RECORDED`), and the main class
 `VerifyFourEyes [--since <commit>] <git-dir> <configuration-dir> <alias>` reports the versions that break it, by the
-workflow as configured when it runs. A deadline may be `field` with `offset` and carry `met-by`;
+workflow as configured when it runs. A call writes only files in the directory of the document or entry it names: an edit
+or a changed draft file outside it is `MALFORMED` naming no path, checked before anything is written and on every attempt
+(package-private `OwnFiles`, GDR-FORMS-22). A deadline may be `field` with `offset` and carry `met-by`, each naming a
+top-level property or, with a JSON Pointer, a field at any depth, also in a part (package-private `DataField`); an earlier
+version that cannot be decoded neither ends nor dates the time in a state;
 `Deadlines.statuses` computes `OPEN`, `MET` or `MISSED` over the library index entry (GDR-FORMS-6); the documents
 with a due deadline are a search. A finalize left unfinished is resumed only by
 the transition its entering commit names in the trailer `Transition`. `DocumentTransitions` runs a transition or a
@@ -229,7 +235,7 @@ number also when a callback throws after the push; a callback that throws on the
 commit of that save and no version. The package-private `CloneReader` reads the clone through `RepositoryReader` of `git-core` and
 keeps no conversion of its own. Package-private helpers include `SchemaResources`, `SchemaFields`, `EvaluatedLocations`, `LinkFields`,
 `CatalogReferences`, `HeldFields`, `DocumentEntries`,
-`StateMerge`, `TransitionCall`, `TransitionGuards`, `VersionHistory`, `ContentChange` and `TransitionOutcomes`. Details: [`git-forms/README.adoc`](git-forms/README.adoc).
+`DataField`, `OwnFiles`, `StateMerge`, `TransitionCall`, `TransitionGuards`, `VersionHistory`, `ContentChange` and `TransitionOutcomes`. Details: [`git-forms/README.adoc`](git-forms/README.adoc).
 
 ### `git-timestamp`
 
@@ -314,7 +320,7 @@ the writer of the `persons` repository and passed to `Messaging.open` as an inst
 which starts empty; the collection `inbox` is of the kind `PER_KEY`. Every write goes through the package-private
 `InboxWrites`, which gives it a draft of its own under a new ULID and discards it unless the save succeeded, so no write
 carries what a failed one left. `Inbox` is the `Finder` of messages over `InboxQuery` (recipient, status, received after
-and before), oldest first, from a `StoreIndex` it owns: a stale index is `UNAVAILABLE`, a file that is no message fails
+and before), oldest first, from a `StoreIndex` it owns: a stale index, or one a refresh replaced while the search asked, is `UNAVAILABLE`, a file that is no message fails
 the searches of its recipient as `MALFORMED` naming its id. `markDone` takes the blob id the caller read, serves the
 caller's own inbox only, and is `OK` without a write for a message already done. `expire(caller, attestation, now)`
 (`messaging.inbox.retention`, default `P90D`, counted from done; one save per inbox, open messages and unreadable files

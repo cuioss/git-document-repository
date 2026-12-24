@@ -240,7 +240,7 @@ a diagram editor, a spreadsheet -- gains nothing from this layer and is better l
 
 . Whether the deadline rules of xref:../requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6] grow by a period chosen
   by a referenced catalog entry. None exists. A deadline is due a period after entering the state (`within`),
-  periodically in it (`review-interval`), at a top-level date field (`field`) or a period after it (`offset`),
+  periodically in it (`review-interval`), at a date field (`field`) or a period after it (`offset`),
   optionally under a `when` condition (<<_stages_within_a_document,Stages Within a Document>>), and a field may meet
   it (`met-by`).
 

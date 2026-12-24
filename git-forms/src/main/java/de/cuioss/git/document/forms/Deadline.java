@@ -31,10 +31,10 @@ import org.jspecify.annotations.Nullable;
  * <li>{@link Within} is due at the entering instant plus the amount;</li>
  * <li>{@link ReviewInterval} is due at the latest {@code entered + k * amount}, {@code k} at least 1, that is at or
  * before the instant asked about, so it is due again at every multiple of the interval while the state lasts;</li>
- * <li>{@link DateField} is due at the value of the top-level field it names: an ISO 8601 date ({@code 2026-12-01}),
+ * <li>{@link DateField} is due at the value of the field it names: an ISO 8601 date ({@code 2026-12-01}),
  * due at the start of that day in UTC, or a date-time with an offset ({@code 2026-12-01T09:00:00+01:00}); a missing
  * field, a value that is no string or a string of neither form gives no deadline;</li>
- * <li>{@link FieldOffset} is due at the value of the top-level field it names, read as for {@link DateField}, plus
+ * <li>{@link FieldOffset} is due at the value of the field it names, read as for {@link DateField}, plus
  * its offset. The schema of the kind declares the field with {@code "format": "date-time"}, or with
  * {@code "format": "date"} when the offset is a {@link java.time.Period}, which counts whole days from the start of
  * that day in UTC; {@link DocumentTransitions.Definition#of} refuses every other combination.</li>
@@ -48,7 +48,7 @@ import org.jspecify.annotations.Nullable;
  * deadline whose condition does not hold for a document gives no deadline for it, and one whose condition holds, or
  * that has none, is evaluated by its rule.
  * <p>
- * A deadline may name a top-level field that ends it, the key {@code met-by}: once the document holds a value in that
+ * A deadline may name a field that ends it, the key {@code met-by}: once the document holds a value in that
  * field, other than an empty string, the deadline is {@link Deadlines.Status#MET} and no longer due, whatever the
  * value is and whenever it was entered. A deadline whose rule gives no due instant for a document has no status,
  * with or without a value in that field. Without {@code met-by} a deadline is {@link Deadlines.Status#OPEN} until its
@@ -57,7 +57,7 @@ import org.jspecify.annotations.Nullable;
  * @param state the state the deadline belongs to, a state of its workflow
  * @param rule  the rule of the deadline
  * @param when  the condition under which the deadline applies, or {@code null} for a deadline that always applies
- * @param metBy the top-level field that ends the deadline once it is set, or {@code null} for a deadline nothing ends
+ * @param metBy the field that ends the deadline once it is set, a top-level property or a JSON Pointer, or {@code null} for a deadline nothing ends
  * @since 0.1
  */
 public record Deadline(String state, Rule rule, @Nullable Condition when, @Nullable String metBy) {

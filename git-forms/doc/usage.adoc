@@ -532,7 +532,7 @@ Source: `DocumentSearchTest#tagsDueDeadlineAndOpenStage`.
 
 What a search answers instead of a list:
 
-* `UNAVAILABLE` while the index is stale, while a tag catalog a criterion names cannot be read, and for a due search
+* `UNAVAILABLE` while the index is stale or when a refresh replaced it as the search began, while a tag catalog a criterion names cannot be read, and for a due search
   when the state history of a document cannot be read;
 * `MALFORMED` for a criterion that is malformed or unknown, naming its position and never its value
   (`tags.allOf[0]: no entry of its tag catalog`): an unknown kind, state, stage or tag is never an empty list;
@@ -564,7 +564,7 @@ A deadline is declared per state, by one of four rules:
 
 * `within: P14D`: due that long after the document entered the state;
 * `review-interval: P1Y`: due again every such interval after it entered the state;
-* `field: <name>`: due at the date or date-time the top-level field holds;
+* `field: <name>`: due at the date or date-time the field holds;
 * `field` with `offset`: due that long after it.
 
 [source,yaml]
@@ -576,10 +576,14 @@ deadlines:
 
 Source: `DeadlineRulesTest.WORKFLOW`; the first two rules are in the default workflow above.
 
-* `field` with `offset` is due at the value of the top-level field plus the offset. The schema must declare the field
+* `field` and `met-by` name a top-level property, or with a JSON Pointer a field at any depth, in a split part too:
+  `field: /triage/aware-at` reads `aware-at` of the part `triage`
+  (`DeadlineRulesTest#pointerIntoAPart`). A text that starts with `/` and is no JSON Pointer is `MALFORMED` when the
+  workflow is read.
+* `field` with `offset` is due at the value of the field plus the offset. The schema must declare the field
   with `"format": "date-time"`, or with `"format": "date"` for an offset of whole days (`P3D`), which counts from the
   start of that day in UTC. Any other combination is `MALFORMED` when `Definition.of` builds the definition.
-* `met-by` names the top-level field whose value ends the deadline: once the document holds a value there, the
+* `met-by` names the field whose value ends the deadline: once the document holds a value there, the
   deadline is met.
 * `new Deadlines(definition).statuses(index, clone, at)` returns every deadline of the current states with its
   `Deadlines.Status`: `OPEN` (due after `at`), `MISSED` (due at or before `at`) or `MET`. A deadline whose rule
@@ -759,6 +763,8 @@ A field with `"format": "gdr-link"` holds `<alias>:<kind>/<id>[#<fragment>]` or 
 
 Source: `TypedLinkCheckTest.SCHEMA`. Every save checks through `LinkTargets` that the target exists. A missing target
 refuses the save as `Refused` with a `Violation` at the field and the message `link: no such target`.
+A list of links is an array of strings with the format on the array or on its items; each item is checked, and a
+violation names the item (`/teams/1`). The same holds for `gdr-person` and `gdr-tag` below.
 `TypedLink.parse(text)` of `git-store` reads a link outside a save
 (xref:../../git-store/doc/usage.adoc#_read_a_typed_link[Using `git-store`, Read a typed link]).
 
@@ -1152,7 +1158,9 @@ written again after a save deleted it. Either way, read the draft before perform
   again once the directory is attached or has reread its source.
 * *`FAILED` of the access check or of the verifier*: draft and branches unchanged.
 * *`FAILED` of a catalog resolver*: ends the save; the draft is handled as after any unsuccessful save.
-* *`MALFORMED`*: refused again with the same input.
+* *`MALFORMED`*: refused again with the same input. With the detail `edits: a path outside the directory of the
+  document`, pass only paths of the document or entry the call names. With `draft: a changed file outside the directory
+  of the document`, put that file back through `StoreWriter.draft`, or discard the draft.
 * *Every other*, `REJECTED` included: as
   xref:../../git-store/doc/usage.adoc#_outcomes_and_how_to_handle_them[Using `git-store`, Outcomes and how to handle
   them] states.
@@ -1207,13 +1215,13 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   is `INVALID` at that field (xref:design.adoc#GDR-FORMS-15[Design, GDR-FORMS-15]).
 * The rules of a workflow for every writer (frozen state, reopen on save, reviewed commit, distinct performers) hold
   for `DocumentTransitions` and `Attachments`; a save through `StoreWriter` directly is not checked.
-* A call checks the directory of the document or entry it names. Pass only paths of that directory in its edits and
-  in the draft: a file of another document or entry there is saved without the checks of that other one, its frozen
-  state included (xref:design.adoc#GDR-FORMS-17[Design, GDR-FORMS-17, Limits]).
+* A call writes only files in the directory of the document or entry it names. An edit, or a file the caller's draft
+  changes, outside it refuses the call as `MALFORMED`, with nothing pushed
+  (xref:design.adoc#GDR-FORMS-22[Design, GDR-FORMS-22]).
 * The field of a deadline with `offset` declares its `format` on the property itself or in a schema it reaches
-  through references; a `format` under `anyOf` or `oneOf` is not read.
+  through references; a `format` under `anyOf` or `oneOf` is not read. A JSON Pointer leads there through `properties`
+  only, so the field is no item of a list.
 * `VerifyFourEyes` judges every version by the workflow as configured when it runs; `--since` bounds it.
-* The field of a deadline (`field`, `met-by`) is a top-level property of the document's data.
 * The tests run on the class path only; a run on the module path, with `dev.harrel:json-schema` as an automatic module,
   is not exercised.
 

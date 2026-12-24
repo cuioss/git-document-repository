@@ -245,9 +245,6 @@ Log messages: xref:LogMessages.adoc[Log Messages for git-messaging-inbox].
   number and versions.
 * A due search sees the commits its clone has fetched; end its window before the last fetch, with a margin.
 * An inbox the store holds back (`writer.heldBranches()`) is shown as it was before the offending commit.
-* A version that cannot be read, saved while the document was in its current state, makes the due search `MALFORMED` for a
-  deadline of the rule `within` or `review-interval`, also after the document was repaired. The search names the
-  document. It ends when the document leaves the state. A search restricted to another kind is not affected.
 * A deadline that is met, or left with its state, between two runs is never reported.
 * A review interval is reported once per window, at its latest occurrence.
 

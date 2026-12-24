@@ -38,7 +38,7 @@ import org.jspecify.annotations.Nullable;
  * It decodes the file of the document, joins it with its parts and keeps the state (the initial state when the file
  * has no {@code gdr.state}), the name the file holds in the name field ({@link FormSchema#titleProperty()}) unless the
  * schema marks it as personal data, the
- * status per stage ({@link Stages#status(Stage, Map)}), the string values of the top-level fields the {@code field}
+ * status per stage ({@link Stages#status(Stage, Map)}), the string values of the fields the {@code field}
  * rules of the workflow name, the positions of the deadlines whose {@code when} does not hold and of those whose
  * {@code met-by} field is set, the values of the tag fields, and the JSON Pointers of the fields marked as personal data
  * that hold a value (GDR-FORMS-21), never such a value or other data. A document without its file is left

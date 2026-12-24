@@ -42,7 +42,7 @@ import org.jspecify.annotations.Nullable;
  *                       field or whose name field is marked as personal data (GDR-FORMS-21), a document that holds
  *                       no string there and a document that cannot be read
  * @param stages         the status per stage name, in the order of the workflow (GDR-FORMS-5)
- * @param deadlineFields the string value of every top-level field a {@code field} rule of the workflow names that the
+ * @param deadlineFields the string value of every field a {@code field} rule of the workflow names that the
  *                       document holds as a string (GDR-FORMS-6)
  * @param notHolding     the positions in {@link Workflow#deadlines()}, counted from 0, of the deadlines whose condition
  *                       does not hold for the document, which give it no deadline
