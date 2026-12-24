@@ -48,7 +48,8 @@ import org.jspecify.annotations.Nullable;
  * so the index holds none in memory.
  * <p>
  * The tag fields and the marked fields are found from the structure of the schema and the data ({@link SchemaFields}),
- * not from a validation, so a stored document the schema no longer accepts is found by them as well. An instance holds no state beyond the definition and may serve every thread.
+ * not from a validation, so a stored document the schema no longer accepts is found by them as well. An instance holds no
+ * state beyond the definition and may serve every thread.
  */
 final class DocumentEntries implements IndexContributor<DocumentEntry> {
 

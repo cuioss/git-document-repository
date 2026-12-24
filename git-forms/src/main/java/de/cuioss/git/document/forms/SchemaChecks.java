@@ -208,18 +208,18 @@ final class SchemaChecks {
     }
 
     /**
-     * The location of a schema object as a reason or a result names it: its JSON Pointer within the file, every key of
-     * an enclosing {@value #PATTERN_PROPERTIES} named {@code *}.
+     * The locations of schema objects as a reason or a result names them: the JSON Pointer of each within the file,
+     * every key of an enclosing {@value #PATTERN_PROPERTIES} named {@code *}.
      *
      * @param resources the resources of the file
      * @param root      the root of the schema file
-     * @param schema    a schema object of the file
-     * @return the location, empty for the root
+     * @param schemas   schema objects of the file
+     * @return the location of each, empty for the root
      */
-    static String location(SchemaResources resources, Map<?, ?> root, Map<?, ?> schema) {
+    static List<String> locations(SchemaResources resources, Map<?, ?> root, List<Map<?, ?>> schemas) {
         Set<Object> schemaObjects = FormSchema.identitySet();
         schemaObjects.addAll(resources.schemaObjects());
-        return location(resources, root, schemaObjects, schema);
+        return schemas.stream().map(schema -> location(resources, root, schemaObjects, schema)).toList();
     }
 
     private static String location(SchemaResources resources, Map<?, ?> root, Set<Object> schemaObjects,

@@ -73,7 +73,7 @@ xref:../requirements/git-forms.adoc#GDR-FORMS-21[GDR-FORMS-21]).
 * *It covers the data of the schema only*: no narrative, no attached file or its name, and not the generated output,
   which holds what its template prints until the next save regenerates it.
 * *No mark means "not stated"*, not "holds no personal data". The library cannot tell a schema without personal data
-  from one nobody has marked.
+  from one nobody has marked, and the store has no option for it.
 * *It proves nothing.* The mark supports a control. Whether the processing is lawful, and whether every field with
   personal data is marked, the operator answers.
 

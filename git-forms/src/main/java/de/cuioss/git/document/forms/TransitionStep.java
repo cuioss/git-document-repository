@@ -403,14 +403,14 @@ final class TransitionStep implements SaveStep {
     }
 
     /**
-     * Whether a save that ran the step wrote the commit it returned: a save whose tree equals the tip of its attempt
-     * writes none and returns that tip.
+     * Whether the save of the step wrote the commit it returned: a save whose draft changes nothing never runs the step,
+     * and one whose tree equals the tip of its attempt writes no commit; both return the tip, whoever wrote it.
      *
      * @param commitId the full id of the commit the save returned
-     * @return whether the commit is another one than the tip of the last attempt
+     * @return whether the step ran and the commit is another one than the tip of its last attempt
      */
     boolean wrote(String commitId) {
-        return !commitId.equals(lastTip);
+        return ran && !commitId.equals(lastTip);
     }
 
     /**

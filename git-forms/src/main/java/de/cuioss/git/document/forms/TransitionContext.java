@@ -109,7 +109,9 @@ final class TransitionContext {
      * Whether the draft of a caller holds changed content of a document or entry (GDR-FORMS-5, {@link ContentChange}):
      * its files differ from those of the commit its changes count from ({@link CloneReader#startCommit}), beyond what
      * the library writes itself. That is what a save applies: after a save that kept a newer draft, the changes since
-     * the draft commit it applied. A caller without a draft holds none.
+     * the draft commit it applied. While the branch holds no file of the document or entry, every file of the draft
+     * counts, since the save creates the document from it: also under the ULID of an entry a former save numbered. A
+     * caller without a draft holds none.
      *
      * @param pseudonym the pseudonym of the caller
      * @param key       the document or entry
@@ -129,18 +131,18 @@ final class TransitionContext {
         }
         String directory = Objects.requireNonNull(layout.directory(key.id()).value(),
                 VALID_KEY);
-        var after = clone.savedCommit(draft.get());
-        Optional<String> start = clone.startCommit(reference, branchOf(key));
-        if (start.isEmpty()) {
-            return FormsResult.ok(!after.blobIds(directory).isEmpty());
+        var after = ContentChange.Side.of(clone.savedCommit(draft.get()), directory);
+        @Nullable String tip = tipOf(key);
+        if (tip == null || clone.savedCommit(tip).blobIds(directory).isEmpty()) {
+            return FormsResult.ok(ContentChange.between(ContentChange.Side.EMPTY, after, guards.scope(directory)));
         }
-        if (clone.changes(start.get(), draft.get()).stream()
+        String start = clone.startCommit(reference, branchOf(key)).orElse(tip);
+        if (clone.changes(start, draft.get()).stream()
                 .noneMatch(change -> change.path().startsWith(directory + "/"))) {
             return FormsResult.ok(false);
         }
-        var before = clone.savedCommit(start.get());
-        return FormsResult.ok(ContentChange.between(ContentChange.Side.of(before, directory),
-                ContentChange.Side.of(after, directory), guards.scope(directory)));
+        return FormsResult.ok(ContentChange.between(ContentChange.Side.of(clone.savedCommit(start), directory), after,
+                guards.scope(directory)));
     }
 
     /**

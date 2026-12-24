@@ -142,7 +142,9 @@ import org.jspecify.annotations.Nullable;
  * {@code Actor} of any save since the last version, nor by a call that saves changed content itself. The commits are
  * those that changed the directory of the document or entry and that its highest version does not hold. For a call
  * that saves, the rule is checked on the clone after the rights and before the verifier, and on every attempt of the
- * save; a call it names is {@link FormsOutcome#SAME_PERSON}, nothing saved. A workflow without the key asks nothing.
+ * save; a call it names is {@link FormsOutcome#SAME_PERSON}, nothing saved. The listed transition must leave the commit
+ * the rule reads: on {@code save} it is {@link FormsOutcome#NOTHING_RECORDED} when its save changes nothing. A workflow
+ * without the key asks nothing.
  * <p>
  * A transition on {@code finalize} whose save succeeded and whose finalize did not is resumed by performing it again:
  * its {@code from} is no longer the current state, but when the workflow has a transition of that id on
@@ -402,7 +404,8 @@ public final class DocumentTransitions {
      *         {@link FormsOutcome#DOCUMENT_FROZEN} for a document or entry in a frozen state,
      *         {@link FormsOutcome#CHANGED_SINCE_REVIEW} for a call that names a reviewed commit the branch moved on
      *         from, {@link FormsOutcome#SAME_PERSON} for a performer the rule {@code distinct-from} names,
-     *         {@link FormsOutcome#IDENTITY_NOT_VERIFIED} when the verifier
+     *         {@link FormsOutcome#NOTHING_RECORDED} for a transition on {@code save} that a {@code distinct-from} lists
+     *         and whose save changed nothing, {@link FormsOutcome#IDENTITY_NOT_VERIFIED} when the verifier
      *         returned {@link VerificationResult#NOT_VERIFIED}, {@link FormsOutcome#SAVED_NOT_FINALIZED} for a
      *         finalize that only completed an earlier finalize of another save, the saved state staying on the branch
      *         until the transition is performed again, or the passed-on outcome of the store or of Git, for example

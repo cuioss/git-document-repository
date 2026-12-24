@@ -46,8 +46,10 @@ import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SigningKeySource;
+import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.juli.TestLogLevel;
@@ -430,6 +432,37 @@ class StateRightOnDraftContentTest {
                     () -> assertEquals("Title of another writer", title(remote, key), "the later value stays"),
                     () -> assertEquals("More notes.\n", DocumentTransitionsTest.files(remote.repository(), target)
                             .get(directory(key) + StageOperationsTest.NOTES), "the new content of the draft is saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5, GDR-FORMS-9: the newer draft of an entry a save numbered is content under its former"
+            + " key, also when it repeats the saved content: the right of the state is asked, and nothing is saved")
+    void newerDraftOfANumberedEntry(@Remote LocalRemote remote) {
+        DocumentTransitionsTest.seedMain(remote);
+        var kind = DocumentTransitionsTest.numbered();
+        var key = new DocumentKey(DocumentTransitionsTest.collection(kind), Ulid.next());
+        var check = new Recording(Map.of());
+        var during = new DuringSave();
+        var workflow = IntegrityFixtures.workflow(RIGHTS.substring(0, RIGHTS.indexOf("stages:")));
+        try (var fixture = DocumentTransitionsTest.openChecked(temp, remote,
+                DocumentTransitionsTest.defined(kind, DocumentTransitionsTest.schema(), workflow, null), during,
+                DocumentTransitionsTest.VERIFY_EVERY, check)) {
+            value(fixture.writer().fetch());
+            var entry = new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                    DocumentTransitionsTest.data("An entry", "owner", null));
+            during.action.set(() -> autosave(fixture, AUTHOR, key, entry));
+            var first = performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of(entry)));
+            check.requests.clear();
+
+            var second = perform(fixture, key, "submit");
+
+            assertAll(
+                    () -> assertEquals("R-001", first.key().id(), "the first save numbered the entry"),
+                    () -> assertEquals(List.of("submit", "edit"), check.rights(), "the right of the state is asked"),
+                    () -> assertEquals(refused(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
+                            directory(key) + DocumentLayout.DOCUMENT_FILE + ": missing file"), second,
+                            "the entry is under its number"));
         }
     }
 

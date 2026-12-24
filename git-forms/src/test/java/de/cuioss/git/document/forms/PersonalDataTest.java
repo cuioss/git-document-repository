@@ -18,11 +18,14 @@ package de.cuioss.git.document.forms;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +35,7 @@ import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.testing.GitGenerators;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -98,11 +102,13 @@ class PersonalDataTest {
                   "patternProperties": { "^x_": { "gdr-personal": true } },
                   "$defs": { "person": { "properties": { "mail": { "gdr-personal": true } } } } }""");
         var unmarked = schema("{ \"properties\": { \"owner\": { \"gdr-personal\": false } } }");
+        var unused = schema("{ \"properties\": { \"owner\": {} }, \"$defs\": { \"person\": " + MARK + " } }");
 
         assertAll(
                 () -> assertEquals(List.of("/$defs/person/properties/mail", "/patternProperties/*", "/properties/name"),
                         marked.personalLocations(), "the marked schema objects, a pattern not named"),
                 () -> assertEquals(List.of(), unmarked.personalLocations(), "nothing stated"),
+                () -> assertEquals(List.of(), unused.personalLocations(), "a mark nothing applies marks no field"),
                 () -> assertEquals(List.of(), unmarked.personalFields(Map.of("owner", "x")), "nothing marked"));
     }
 
@@ -163,6 +169,12 @@ class PersonalDataTest {
                         "{ \"allOf\": [ { \"properties\": { \"open\": {} } } ], \"unevaluatedProperties\": " + MARK
                                 + " }",
                         Map.of("open", "x", "Some One", "1"), List.of("")),
+                Arguments.of("an unevaluated property a dynamic reference may select or not",
+                        "{ \"$dynamicRef\": \"#node\", \"unevaluatedProperties\": " + MARK + ", \"$defs\": {"
+                                + " \"a\": { \"$dynamicAnchor\": \"node\", \"properties\": { \"open\": {} } },"
+                                + " \"b\": { \"$id\": \"b\", \"$dynamicAnchor\": \"node\","
+                                + " \"properties\": { \"contact\": {} } } } }",
+                        Map.of("contact", "A Person"), List.of("/contact")),
                 Arguments.of("a name with characters a pointer escapes",
                         "{ \"properties\": { \"a/b~c\": " + MARK + " } }", Map.of("a/b~c", "A"),
                         List.of("/a~1b~0c")),
@@ -193,8 +205,37 @@ class PersonalDataTest {
                 () -> assertEquals(List.of(), schema.personalFields(cleared), "nothing but the block of the library"),
                 () -> assertEquals(List.of(""), schema.personalFields(Map.of("name", "A")),
                         "a mark at the root covers the document"),
-                () -> assertThrows(IllegalArgumentException.class, () -> schema.personalFields(Map.of("name", 'c')),
-                        "a value outside the data model"));
+                () -> assertEquals(List.of(), schema.personalFields(Map.of()), "an empty document"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-21, GDR-NFR-3: an exception for a marked value the data model does not know names no value")
+    void exceptionNamesNoValue() {
+        var schema = schema("{ \"properties\": { \"name\": " + MARK + " } }");
+        var secret = GitGenerators.distinctTexts().next();
+        Map<String, Object> data = Map.of("name", new StringBuilder(secret));
+        var validator = new SchemaValidator();
+        var codec = new YamlDocumentCodec(schema);
+
+        var searched = assertThrows(IllegalArgumentException.class, () -> schema.personalFields(data));
+        var validated = assertThrows(IllegalArgumentException.class, () -> validator.validate(schema, data));
+        var encoded = assertThrows(IllegalArgumentException.class, () -> codec.encode(data));
+
+        assertAll(Stream.of(searched, validated, encoded).map(thrown -> () -> assertFalse(
+                String.valueOf(thrown.getMessage()).contains(secret), "the message carries no value")));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-21: a missing field the schema names in required only is named")
+    void missingFieldOfAMarkedObject() {
+        var schema = schema("{ \"properties\": { \"by\": { \"gdr-personal\": true, \"required\": [\"name\", \"mail\"] }"
+                + " } }");
+
+        var missing = assertInstanceOf(ValidationResult.MandatoryFieldsMissing.class,
+                new SchemaValidator().required(schema, Map.of("by", Map.of())));
+
+        assertEquals(List.of("/by/mail", "/by/name"), missing.pointers().stream().sorted().toList(),
+                "a name of the schema, no key of the data");
     }
 
     @Test
@@ -272,6 +313,14 @@ class PersonalDataTest {
                         entered + ", \"by\": { \"gdr-personal\": true, \"properties\": { \"l\": { \"items\":"
                                 + " { \"format\": \"gdr-tag\" } } } }",
                         PATH + ": /properties/by/properties/l/items" + tag),
+                Arguments.of("the keys of a map another schema tags by a pattern",
+                        entered + ", \"m\": { \"allOf\": [ { \"additionalProperties\": " + MARK
+                                + " }, { \"patternProperties\": { \"^t_\": { \"format\": \"gdr-tag\" } } } ] }",
+                        PATH + ": /properties/m/allOf/1/patternProperties/*" + tag),
+                Arguments.of("an item no schema names, behind a leading one",
+                        entered + ", \"l\": { \"allOf\": [ { \"prefixItems\": [ {} ] } ], \"unevaluatedItems\":"
+                                + " { \"gdr-personal\": true, \"format\": \"gdr-tag\" } }",
+                        PATH + ": /properties/l/unevaluatedItems" + tag),
                 Arguments.of("a tag field below a free-form map, by another branch",
                         entered + ", \"m\": { \"patternProperties\": { \"^a\": { \"allOf\": [ " + MARK
                                 + ", { \"format\": \"gdr-tag\" } ] } } }",
@@ -292,6 +341,43 @@ class PersonalDataTest {
                 + MARK + ", \"next\": { \"$ref\": \"#/properties/list\" } } } }");
 
         assertTrue(accepted.isOk(), () -> "accepted: " + accepted.detail());
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-21: maps whose mark and tag never meet in one key are accepted")
+    void markAndTagApart() {
+        String entered = "\"entered\": { \"format\": \"date\" }, \"m\": ";
+        var patterns = definition(entered + "{ \"patternProperties\": { \"^t_\": { \"format\": \"gdr-tag\" }, \"^p_\": "
+                + MARK + " } }");
+        var others = definition(entered + "{ \"patternProperties\": { \"^t_\": { \"format\": \"gdr-tag\" } },"
+                + " \"additionalProperties\": " + MARK + " }");
+        var evaluated = definition(entered + "{ \"allOf\": [ { \"additionalProperties\": { \"format\": \"gdr-tag\" } } ],"
+                + " \"unevaluatedProperties\": " + MARK + " }");
+
+        assertAll(
+                () -> assertTrue(patterns.isOk(), () -> "two patterns: " + patterns.detail()),
+                () -> assertTrue(others.isOk(), () -> "the keys no pattern selects: " + others.detail()),
+                () -> assertTrue(evaluated.isOk(), () -> "nothing is left unevaluated: " + evaluated.detail()));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-21: the check of the tag fields ends soon for schemas that combine in many ways")
+    void manyCombinations() {
+        int count = 40;
+        var definitions = new StringBuilder("{ \"properties\": { \"tag\": { \"format\": \"gdr-tag\" }, \"name\": " + MARK
+                + ", \"s\": { \"$ref\": \"#/$defs/s0\" } }, \"$defs\": { \"s0\": { \"properties\": { \"a\":"
+                + " { \"anyOf\": [ { \"$ref\": \"#/$defs/s0\" }, { \"$ref\": \"#/$defs/s1\" } ] },"
+                + " \"b\": { \"$ref\": \"#/$defs/s0\" } } }");
+        for (int index = 1; index < count; index++) {
+            String next = "{ \"$ref\": \"#/$defs/s" + (index + 1) + "\" }";
+            definitions.append(", \"s").append(index).append("\": { \"properties\": { \"a\": ").append(next)
+                    .append(", \"b\": ").append(next).append(" } }");
+        }
+        var schema = schema(definitions.append(", \"s").append(count).append("\": {} } }").toString());
+
+        var marked = assertTimeoutPreemptively(Duration.ofSeconds(30), schema::markedTagField);
+
+        assertEquals(Optional.empty(), marked, "the mark and the tag are two fields");
     }
 
     @Test

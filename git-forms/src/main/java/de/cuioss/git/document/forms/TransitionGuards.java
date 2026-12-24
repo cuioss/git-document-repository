@@ -65,7 +65,7 @@ final class TransitionGuards {
 
     /** The detail of a transition a {@code distinct-from} lists whose save wrote no commit. */
     static final String NOT_RECORDED =
-            "distinct-from: the save changed nothing, so no commit records the transition";
+            "distinct-from: the save changed nothing, so it records no performer";
 
     /** The detail of a transition distinct from the editors that would save content of its own. */
     static final String EDITOR_CONTENT = "distinct-from: the call saves content of its own";

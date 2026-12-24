@@ -126,7 +126,7 @@ public final class FormSchema {
     private static final String PROPERTIES = "properties";
     private static final String ITEMS = "items";
     private static final String PREFIX_ITEMS = "prefixItems";
-    private static final String REQUIRED = "required";
+    static final String REQUIRED = "required";
     private static final String ALL_OF = "allOf";
     private static final String REF = "$ref";
 
@@ -173,7 +173,7 @@ public final class FormSchema {
     private final List<String> splitProperties;
     private final @Nullable String titleProperty;
     private final boolean declaresTags;
-    private final SchemaFields fields;
+    private final SchemaFields lookup;
     private final List<String> personalLocations;
     private final boolean titleIsPersonal;
     private final SchemaResources resources;
@@ -191,11 +191,11 @@ public final class FormSchema {
         this.titleProperty = titleProperty(schema);
         this.declaresTags = resources.schemaObjects().stream()
                 .anyMatch(object -> LinkFields.TAG_FORMAT.equals(object.get("format")));
-        this.fields = new SchemaFields(resources);
-        this.personalLocations = resources.schemaObjects().stream().filter(SchemaFields::isMarked)
-                .map(object -> SchemaChecks.location(resources, schema, object)).sorted().toList();
+        this.lookup = new SchemaFields(resources);
+        this.personalLocations = SchemaChecks.locations(resources, schema, lookup.marks(schema)).stream().sorted()
+                .toList();
         this.titleIsPersonal = titleProperty != null && !personalLocations.isEmpty()
-                && fields.marksProperty(schema, titleProperty);
+                && lookup.marksProperty(schema, titleProperty);
     }
 
     /**
@@ -386,8 +386,8 @@ public final class FormSchema {
      * list or a search result.
      *
      * @return the name of the top-level property of type {@code string} with {@value #TITLE} {@code true}, or empty
-     *         for a schema without the keyword, whose kind has no name field; also for a name field marked with
-     *         {@value #PERSONAL}, whose value the library shows nowhere (GDR-FORMS-21)
+     *         for a schema without the keyword, whose kind has no name field. A name field marked with
+     *         {@value #PERSONAL} is returned as well; its value is in no listing and no index entry (GDR-FORMS-21)
      */
     public Optional<String> titleProperty() {
         return Optional.ofNullable(titleProperty);
@@ -404,13 +404,15 @@ public final class FormSchema {
      */
     @Nullable
     String titleOf(Map<String, ?> document) {
-        return titleProperty != null && !titleIsPersonal && document.get(titleProperty) instanceof String title ? title : null;
+        return titleProperty != null && !titleIsPersonal && document.get(titleProperty) instanceof String title
+                ? title : null;
     }
 
     /**
      * Returns where the schema marks personal data (GDR-FORMS-21): the schema objects of the file with
-     * {@value #PERSONAL} {@code true}. An empty list means that the schema states nothing about personal data, not that
-     * a document of the kind holds none.
+     * {@value #PERSONAL} {@code true} that apply to a field of a document. A mark in a schema nothing applies, such as
+     * an entry of {@code $defs} no reference selects, marks no field and is not listed. An empty list
+     * means that the schema states nothing about personal data, not that a document of the kind holds none.
      *
      * @return the JSON Pointers of the schema objects within the schema file, sorted, each key of an enclosing
      *         {@code patternProperties} named {@code *}; unmodifiable
@@ -429,8 +431,8 @@ public final class FormSchema {
      * @param data the data of the document joined with its parts
      * @return the JSON Pointer (RFC 6901) of each field, at the place of the mark and not of the values below it, in
      *         the order of the data, unmodifiable. A pointer holds declared names and positions only: for a field below
-     *         a key that no {@code properties} declares it is the pointer of the object that holds the key, the empty
-     *         pointer for the document itself. Never a value
+     *         a key that neither {@code properties} nor {@code required} names it is the pointer of the object
+     *         that holds the key, the empty pointer for the document itself. Never a value
      * @throws NullPointerException     if {@code data} is {@code null}
      * @throws IllegalArgumentException if the data holds a value outside the JSON data model or is nested deeper than
      *                                  128 levels
@@ -446,7 +448,7 @@ public final class FormSchema {
         if (personalLocations.isEmpty() && !declaresTags) {
             return new SchemaFields.Found(List.of(), List.of());
         }
-        return fields.find(schema, Reserved.without(data, splitProperties));
+        return lookup.find(schema, Reserved.without(data, splitProperties));
     }
 
     /**
@@ -460,12 +462,12 @@ public final class FormSchema {
 
     /** The JSON Pointer a finding names for a location of the data ({@link SchemaFields#named}). */
     String named(String pointer, Map<String, ?> data) {
-        return personalLocations.isEmpty() ? pointer : fields.named(schema, data, pointer);
+        return personalLocations.isEmpty() ? pointer : lookup.named(schema, data, pointer);
     }
 
     /** Whether a top-level property is marked as personal data. */
     boolean marksProperty(String property) {
-        return !personalLocations.isEmpty() && fields.marksProperty(schema, property);
+        return !personalLocations.isEmpty() && lookup.marksProperty(schema, property);
     }
 
     /**
@@ -477,7 +479,8 @@ public final class FormSchema {
         if (personalLocations.isEmpty() || !declaresTags) {
             return Optional.empty();
         }
-        return fields.markedTagField(schema).map(object -> SchemaChecks.location(resources, schema, object));
+        return lookup.markedTagField(schema)
+                .map(object -> SchemaChecks.locations(resources, schema, List.of(object)).getFirst());
     }
 
     /**

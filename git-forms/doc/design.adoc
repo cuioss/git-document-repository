@@ -3117,15 +3117,17 @@ writes no save commit.
 *A listed transition leaves a commit.* The rule reads the performer of a listed transition from its commit. A transition
 on `save` whose save changes nothing writes none, so the rule would never see it: the same person could perform the
 guarded transition, and `VerifyFourEyes` would report nothing. Such a call is refused as `NOTHING_RECORDED` with the
-detail `distinct-from: the save changed nothing, so no commit records the transition` (the owner's decision of
-2026-12-24), whether the store called no step or the step wrote the tree the tip holds already
-(`TransitionGuards.mustBeRecorded`). Nothing is saved, and a passed `SaveReceipt` holds no commit. Only a self-loop can
+detail `distinct-from: the save changed nothing, so it records no performer` (the owner's decision of 2026-12-24),
+whether the store called no step or the step wrote the tree the tip holds already (`TransitionGuards.mustBeRecorded`,
+`TransitionStep.wrote`): the commit such a save returns is the tip, and another person may have written it. Nothing is saved, and a passed `SaveReceipt` holds no commit. Only a self-loop can
 end this way: every other transition changes `gdr.state`. With a change the transition is performed, also when the change
-is a stale output the call regenerates. A listed `finalize` is not refused: it ends in a version, and the rule counts
+is a stale output the call regenerates; when another call regenerates it first, this one is refused. So is a retry of a
+call whose first save was pushed although its answer was lost: that commit stands and names the performer. A listed
+`finalize` is not refused: it ends in a version, and the rule counts
 since the last one.
 
-Tests: `FourEyesTest#listedTransitionWithoutChange`, `listedTransitionWithContentAlreadySaved` and
-`unlistedTransitionWithoutChange`.
+Tests: `FourEyesTest#listedTransitionWithoutChange`, `listedTransitionWithContentAlreadySaved`,
+`listedTransitionOverAStaleOutput` and `unlistedTransitionWithoutChange`.
 
 === The Check for CI
 
@@ -3224,8 +3226,9 @@ None of the four describes a field of the data, so such a mark would change noth
 
 *What `FormSchema` answers.*
 
-* `personalLocations()`: the JSON Pointers of the marked schema objects within the schema file, sorted, a key of
-  `patternProperties` as `*`. An empty list means that the schema states nothing about personal data, not that its
+* `personalLocations()`: the JSON Pointers of the marked schema objects within the schema file that apply to a field,
+  sorted, a key of `patternProperties` as `*`. A mark in an entry of `$defs` no reference selects marks no field and is
+  not listed. An empty list means that the schema states nothing about personal data, not that its
   documents hold none.
 * `personalFields(data)`: the JSON Pointers of the marked fields of a document that hold a value. `null`, an empty text,
   and an object or list that holds nothing else are no value, so a field cleared in any of these ways is not found
@@ -3244,14 +3247,15 @@ value the schemas the structure assigns to it:
 * the value itself: every schema of `allOf`, `anyOf` and `oneOf`, `if`, `then` and `else`, every schema of
   `dependentSchemas`, and the target of every reference;
 * `unevaluatedProperties` and `unevaluatedItems`: a property or an item that neither the schema itself nor a schema it
-  applies through `allOf` or a reference selects.
+  applies for certain selects, through `allOf` or a reference that can select one schema only. Which of several schemas a
+  `$dynamicRef` binds to depends on the evaluation, so none of them counts here.
 
 *The rule where the structure does not tell.* Only a validation tells whether a branch of `anyOf` or `oneOf`, a
 conditional, a dependent schema or `contains` applies. The walk counts each as applied: a value is counted rather than
 left out. A search may thus name a field that holds no personal data under the branch the document satisfies.
 
-*The pointer.* A location is named by declared names and positions only. A key that no `properties` names, one of a
-free-form map for example, is data and may itself name a person. The pointer then ends at the object that holds the key:
+*The pointer.* A location is named by declared names and positions only. A key that neither `properties` nor `required`
+names, one of a free-form map for example, is data and may itself name a person. The pointer then ends at the object that holds the key:
 a number in `phones` is named `/phones`, and the empty pointer is the document itself.
 
 === Where the Mark Takes Effect
@@ -3263,7 +3267,10 @@ a number in `phones` is named `/phones`, and the empty pointer is the document i
 ** the `field` of a deadline: `deadlines[<n>].field: marked with gdr-personal, whose value the index would hold`;
 ** a tag field: `<schema file>: <pointer>: a tag field marked with gdr-personal, whose value the index would hold`, the
    pointer naming the schema that declares the format. A mark on an object that holds a tag field covers the tag and is
-   refused as well.
+   refused as well. The check follows pairs of schemas that apply to the same value, one towards a mark and one towards
+   a tag field, so its cost is bounded by the pairs of schemas of the file. Two different keys of `patternProperties`
+   are not combined, since nothing tells whether a key of the data matches both; a tag of a value both select is still
+   no tag of the index entry.
 +
 The `met-by` field of a deadline may be marked: the index holds only whether it has a value.
 * *The listing.* `ListDocuments` prints `-` for a marked name, also with `--names` (<<GDR-FORMS-16>>).
@@ -3279,13 +3286,15 @@ When no searched kind marks a field, the criterion is `MALFORMED`
 which nobody has stated. Among several kinds, one without a mark has no match; `personalLocations()` tells which.
 
 *What the mark does not cover.* Narratives, attached files with their display names, and the generated output are no
-fields of the schema. The search reads the current state of a document: no draft and no earlier version. The module
+fields of the schema. The store has no option for a schema without a mark (the owner's decision of 2026-12-23). The
+search reads the current state of a document: no draft and no earlier version. The module
 clears nothing: the application does, with an ordinary save.
 
 Tests: `PersonalDataTest` (each refusal at parse; the locations; the marked fields per keyword, below `items`, behind a
 `$ref` and for data the schema refuses; the pointers of findings; the name field; the refusals of `Definition.of`),
 `DocumentSearchTest` (the search, a document that no longer matches its schema, one that cannot be decoded, a field
-cleared by a save), `ListDocumentsTest#markedNameIsNotPrinted` and `TransitionSecretsTest#markedValueLeaksNowhere`.
+cleared by a save), `ListDocumentsTest#markedNameIsNotPrinted`, `TransitionSecretsTest#markedValueLeaksNowhere` and, for
+the messages of exceptions, `PersonalDataTest#exceptionNamesNoValue`.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-forms`

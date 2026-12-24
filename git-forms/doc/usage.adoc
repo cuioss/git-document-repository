@@ -444,7 +444,9 @@ changed content makes its author an editor. The detail names no person (xref:des
 
 The rule reads who performed a listed transition from its commit. A listed transition on `save` that stays in its state
 and changes nothing would leave none, so it is refused as `NOTHING_RECORDED`
-(`FourEyesTest#listedTransitionWithoutChange`); with an edit it is performed. For a sign-off without edits, give the
+(`FourEyesTest#listedTransitionWithoutChange`); with an edit it is performed. A call that is repeated because its answer
+was lost is refused the same way when its first save reached the remote: read the commits of the document to tell the two
+apart, since that commit names the performer in its trailer `Actor`. For a sign-off without edits, give the
 sign-off a state of its own, such as `signed-off` between `review` and `approved`: the change of state is then the
 commit. A transition on `intermediate-save` cannot be listed.
 

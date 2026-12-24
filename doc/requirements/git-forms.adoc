@@ -418,7 +418,7 @@ owner's decisions of 2026-12-23 and 2026-12-24.
   below `items` and behind a reference. The mark must cover everything below it. A mark that is no boolean must be
   refused as malformed when the schema is loaded.
 * The module must expose the locations a schema marks. A schema without a mark must be read as "not stated", never as
-  "holds no personal data".
+  "holds no personal data", and the store must offer no option for it.
 * No listing, index entry, result detail, exception message, log message or commit message may carry the value of a
   marked field (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
 * The name field of a kind may be marked. The name must then be missing from the listing and from the index entry.

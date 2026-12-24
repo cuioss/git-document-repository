@@ -64,6 +64,8 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The rule {@code distinct-from} of a transition (GDR-FORMS-20) against a {@code git-testing} local remote: the
@@ -192,7 +194,7 @@ class FourEyesTest {
 
             assertAll(
                     () -> assertEquals(refused(FormsOutcome.NOTHING_RECORDED,
-                            "distinct-from: the save changed nothing, so no commit records the transition"), signedOff,
+                            "distinct-from: the save changed nothing, so it records no performer"), signedOff,
                             "not reported as performed"),
                     () -> assertEquals(ObjectId.fromString(submitted), unchanged, "nothing written"),
                     () -> assertTrue(receipt.commitId().isEmpty(), "the receipt names no commit"),
@@ -221,6 +223,43 @@ class FourEyesTest {
                     () -> assertEquals(FormsOutcome.NOTHING_RECORDED, signedOff.outcome(), "not performed"),
                     () -> assertEquals(saved, tip(remote.repository(), StoreReferences.target(key)),
                             "nothing written"));
+        }
+    }
+
+    /**
+     * The other call lands before a later lookup of the caller with every value; from some value on it does not run
+     * any more, and this call regenerates the output itself.
+     */
+    @ParameterizedTest(name = "GDR-FORMS-20: a listed transition over a stale output another call regenerates before its"
+            + " lookup {0} is performed only with a commit of its own performer")
+    @ValueSource(ints = {0, 1, 2, 3, 4, 5})
+    void listedTransitionOverAStaleOutput(int lookups, @Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        var signing = TestPersons.caller("p-signing-" + lookups);
+        try (var fixture = IntegrityFixtures.open(temp, remote, SIGN_OFF)) {
+            var submitted = submitted(fixture, key);
+            Map<String, byte[]> files = new LinkedHashMap<>();
+            DocumentTransitionsTest.files(remote.repository(), target)
+                    .forEach((path, content) -> files.put(path, bytes(content)));
+            files.put(directory(key) + DocumentLayout.OUTPUT_FILE, bytes("stale\n"));
+            DocumentTransitionsTest.commit(remote.repository(), target, files, ObjectId.fromString(submitted));
+            DocumentTransitionsTest.value(fixture.writer().fetch());
+            TestPersons.beforeLookup(signing, lookups, () -> performed(perform(fixture, AUTHOR, key, "note")));
+
+            var signedOff = perform(fixture, signing, key, "note");
+
+            if (signedOff instanceof Result.Performed performed) {
+                assertEquals(List.of("p-signing-" + lookups),
+                        new CloneReader(fixture.bareClone()).trailerValues(performed.commitId(), "Actor"),
+                        "the commit of the transition names its performer");
+            } else {
+                assertEquals(FormsOutcome.NOTHING_RECORDED, signedOff.outcome(),
+                        () -> "refused, since the other call wrote the output: " + signedOff.detail());
+            }
+        } finally {
+            TestPersons.forget(signing);
         }
     }
 
