@@ -446,8 +446,8 @@ class StateRightOnDraftContentTest {
         var during = new DuringSave();
         var workflow = IntegrityFixtures.workflow(RIGHTS.substring(0, RIGHTS.indexOf("stages:")));
         try (var fixture = DocumentTransitionsTest.openChecked(temp, remote,
-                DocumentTransitionsTest.defined(kind, DocumentTransitionsTest.schema(), workflow, null), during,
-                DocumentTransitionsTest.VERIFY_EVERY, check)) {
+                     DocumentTransitionsTest.defined(kind, DocumentTransitionsTest.schema(), workflow, null), during,
+                     DocumentTransitionsTest.VERIFY_EVERY, check)) {
             value(fixture.writer().fetch());
             var entry = new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
                     DocumentTransitionsTest.data("An entry", "owner", null));

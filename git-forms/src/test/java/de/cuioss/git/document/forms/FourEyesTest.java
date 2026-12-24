@@ -227,8 +227,8 @@ class FourEyesTest {
     }
 
     /**
-     * The other call lands before a later lookup of the caller with every value; from some value on it does not run
-     * any more, and this call regenerates the output itself.
+     * The other call lands before a later lookup of the caller with every value; the call looks its caller up five times,
+     * so with the last value the other call never runs, and this call regenerates the output itself.
      */
     @ParameterizedTest(name = "GDR-FORMS-20: a listed transition over a stale output another call regenerates before its"
             + " lookup {0} is performed only with a commit of its own performer")
@@ -250,6 +250,8 @@ class FourEyesTest {
 
             var signedOff = perform(fixture, signing, key, "note");
 
+            assertTrue(lookups < 5 || signedOff instanceof Result.Performed,
+                    () -> "without another call it regenerates the output itself: " + signedOff.detail());
             if (signedOff instanceof Result.Performed performed) {
                 assertEquals(List.of("p-signing-" + lookups),
                         new CloneReader(fixture.bareClone()).trailerValues(performed.commitId(), "Actor"),

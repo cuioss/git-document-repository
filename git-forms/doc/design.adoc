@@ -1431,9 +1431,11 @@ whoever wrote it and however: an autosave through `StoreWriter.draft`, an attach
 state or under a right revoked since. `TransitionContext.draftHoldsContent` compares the files of the directory of the
 document or entry in the draft with those of the commit the changes of the draft count from, the commit of BASE in the
 merge rule: after a save that kept a newer draft, the draft that save applied. A draft that only repeats what was saved
-is thus no changed content, and one that takes saved content back is. The files that differ come from
-`RepositoryReader.changes` of `git-core` (`CloneReader.changes`), and only when one lies in the directory is its content
-compared. The package-private `ContentChange` counts a difference as changed content unless it is what the library writes itself:
+is thus no changed content, and one that takes saved content back is. While the branch holds no file of the document or
+entry, there is no saved content to repeat: every file of the draft is compared with an empty directory. So a draft kept
+under the ULID of an entry a save has numbered asks for the right, although the call then ends as `MALFORMED`, since the
+entry is under its number. The files that differ come from `RepositoryReader.changes` of `git-core`
+(`CloneReader.changes`), and only when one lies in the directory is its content compared. The package-private `ContentChange` counts a difference as changed content unless it is what the library writes itself:
 `gdr.kind` and `gdr.state` of `document.yaml`, the `gdr.completion` of the part of a stage, and the generated output
 of a kind with a template. The part of a stage that an operation creates with its completion alone is no content
 either; in a part no stage of the workflow owns, `gdr.completion` is content like every other key. A file added,
@@ -3119,12 +3121,12 @@ on `save` whose save changes nothing writes none, so the rule would never see it
 guarded transition, and `VerifyFourEyes` would report nothing. Such a call is refused as `NOTHING_RECORDED` with the
 detail `distinct-from: the save changed nothing, so it records no performer` (the owner's decision of 2026-12-24),
 whether the store called no step or the step wrote the tree the tip holds already (`TransitionGuards.mustBeRecorded`,
-`TransitionStep.wrote`): the commit such a save returns is the tip, and another person may have written it. Nothing is saved, and a passed `SaveReceipt` holds no commit. Only a self-loop can
-end this way: every other transition changes `gdr.state`. With a change the transition is performed, also when the change
+`TransitionStep.wrote`): the commit such a save returns is the tip, and another person may have written it. Nothing is
+saved, and a passed `SaveReceipt` holds no commit. Only a self-loop can end this way: every other transition changes
+`gdr.state`. With a change the transition is performed, also when the change
 is a stale output the call regenerates; when another call regenerates it first, this one is refused. So is a retry of a
 call whose first save was pushed although its answer was lost: that commit stands and names the performer. A listed
-`finalize` is not refused: it ends in a version, and the rule counts
-since the last one.
+`finalize` is not refused: it ends in a version, and the rule counts since the last one.
 
 Tests: `FourEyesTest#listedTransitionWithoutChange`, `listedTransitionWithContentAlreadySaved`,
 `listedTransitionOverAStaleOutput` and `unlistedTransitionWithoutChange`.
@@ -3255,8 +3257,8 @@ conditional, a dependent schema or `contains` applies. The walk counts each as a
 left out. A search may thus name a field that holds no personal data under the branch the document satisfies.
 
 *The pointer.* A location is named by declared names and positions only. A key that neither `properties` nor `required`
-names, one of a free-form map for example, is data and may itself name a person. The pointer then ends at the object that holds the key:
-a number in `phones` is named `/phones`, and the empty pointer is the document itself.
+names, one of a free-form map for example, is data and may itself name a person. The pointer then ends at the object that
+holds the key: a number in `phones` is named `/phones`, and the empty pointer is the document itself.
 
 === Where the Mark Takes Effect
 
@@ -3270,7 +3272,8 @@ a number in `phones` is named `/phones`, and the empty pointer is the document i
    refused as well. The check follows pairs of schemas that apply to the same value, one towards a mark and one towards
    a tag field, so its cost is bounded by the pairs of schemas of the file. Two different keys of `patternProperties`
    are not combined, since nothing tells whether a key of the data matches both; a tag of a value both select is still
-   no tag of the index entry.
+   no tag of the index entry. A pattern is combined with the `additionalProperties` of another schema even when that
+   schema selects every key the pattern matches, so such a schema is refused although mark and tag never meet.
 +
 The `met-by` field of a deadline may be marked: the index holds only whether it has a value.
 * *The listing.* `ListDocuments` prints `-` for a marked name, also with `--names` (<<GDR-FORMS-16>>).

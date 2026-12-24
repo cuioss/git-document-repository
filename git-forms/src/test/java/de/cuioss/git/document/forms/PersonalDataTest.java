@@ -353,11 +353,17 @@ class PersonalDataTest {
                 + " \"additionalProperties\": " + MARK + " }");
         var evaluated = definition(entered + "{ \"allOf\": [ { \"additionalProperties\": { \"format\": \"gdr-tag\" } } ],"
                 + " \"unevaluatedProperties\": " + MARK + " }");
+        var branch = definition(entered + "{ \"allOf\": [ { \"unevaluatedProperties\": { \"format\": \"gdr-tag\" } } ],"
+                + " \"unevaluatedProperties\": " + MARK + " }");
+        var items = definition(entered + "{ \"allOf\": [ { \"unevaluatedItems\": { \"format\": \"gdr-tag\" } } ],"
+                + " \"unevaluatedItems\": " + MARK + " }");
 
         assertAll(
                 () -> assertTrue(patterns.isOk(), () -> "two patterns: " + patterns.detail()),
                 () -> assertTrue(others.isOk(), () -> "the keys no pattern selects: " + others.detail()),
-                () -> assertTrue(evaluated.isOk(), () -> "nothing is left unevaluated: " + evaluated.detail()));
+                () -> assertTrue(evaluated.isOk(), () -> "nothing is left unevaluated: " + evaluated.detail()),
+                () -> assertTrue(branch.isOk(), () -> "the branch evaluates every key: " + branch.detail()),
+                () -> assertTrue(items.isOk(), () -> "the branch evaluates every item: " + items.detail()));
     }
 
     @Test

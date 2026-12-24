@@ -110,8 +110,8 @@ final class TransitionContext {
      * its files differ from those of the commit its changes count from ({@link CloneReader#startCommit}), beyond what
      * the library writes itself. That is what a save applies: after a save that kept a newer draft, the changes since
      * the draft commit it applied. While the branch holds no file of the document or entry, every file of the draft
-     * counts, since the save creates the document from it: also under the ULID of an entry a former save numbered. A
-     * caller without a draft holds none.
+     * counts, since there is no saved content it could repeat: also under the ULID of an entry a former save numbered,
+     * where the call then saves nothing. A caller without a draft holds none.
      *
      * @param pseudonym the pseudonym of the caller
      * @param key       the document or entry

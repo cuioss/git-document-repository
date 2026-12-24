@@ -213,8 +213,9 @@ final class SchemaFields {
      * The walk follows pairs of schemas that apply to the same value, one towards a mark and one towards a tag field,
      * so its cost is bounded by the pairs of schemas of the file. The keys a free-form map may hold are not known here:
      * a pattern is combined with the same pattern and with {@code additionalProperties} and
-     * {@code unevaluatedProperties} of another schema, and two different patterns are not combined, since nothing tells
-     * whether a key matches both; {@link #find} never reads a tag of a marked value, also there.
+     * {@code unevaluatedProperties} of another schema, also when that schema selects every key the pattern matches; two
+     * different patterns are not combined, since nothing tells whether a key matches both. {@link #find} never reads a
+     * tag of a marked value, also there.
      *
      * @param root the root of the schema file
      * @return the schema object that declares the format, or empty
@@ -313,7 +314,8 @@ final class SchemaFields {
                 FormSchema.addSchema(found, schema.get(ADDITIONAL_PROPERTIES));
             }
             if (schema.get(UNEVALUATED_PROPERTIES) instanceof Map<?, ?> rest && certain(schema).stream()
-                    .noneMatch(own -> own.containsKey(ADDITIONAL_PROPERTIES) || hasPattern(own, pattern))) {
+                    .noneMatch(own -> own.containsKey(ADDITIONAL_PROPERTIES) || hasPattern(own, pattern)
+                            || own != schema && own.containsKey(UNEVALUATED_PROPERTIES))) {
                 found.add(rest);
             }
         }
@@ -476,7 +478,8 @@ final class SchemaFields {
     /** Whether the schema, or one it applies through {@code allOf} or a reference, selects the property for certain. */
     private boolean evaluatesProperty(Map<?, ?> schema, String name) {
         return certain(schema).stream()
-                .anyMatch(own -> own.containsKey(ADDITIONAL_PROPERTIES) || addSelected(own, name, new ArrayList<>()));
+                .anyMatch(own -> own.containsKey(ADDITIONAL_PROPERTIES) || addSelected(own, name, new ArrayList<>())
+                        || own != schema && own.containsKey(UNEVALUATED_PROPERTIES));
     }
 
     /** The schemas the given ones apply to an item of the value. */
@@ -499,7 +502,8 @@ final class SchemaFields {
     /** Whether the schema, or one it applies through {@code allOf} or a reference, selects the item for certain. */
     private boolean evaluatesItem(Map<?, ?> schema, int index) {
         return certain(schema).stream()
-                .anyMatch(own -> own.containsKey(ITEMS) || index < leading(own).size());
+                .anyMatch(own -> own.containsKey(ITEMS) || index < leading(own).size()
+                        || own != schema && own.containsKey(UNEVALUATED_ITEMS));
     }
 
     /**

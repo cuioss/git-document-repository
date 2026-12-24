@@ -490,8 +490,8 @@ final class CloneReader {
      * save applied, the applied-draft reference below {@link StoreReferences#APPLIED}, when the draft descends from it;
      * else the merge base of the draft and the branch ({@code RepositoryReader.mergeBases} of {@code git-core}); else,
      * for a draft that does not exist or shares no commit with the branch, the tip of the branch (the store counts
-     * every file of such a draft). A save keeps a draft its author wrote again meanwhile, and what it applied is no change
-     * of that draft any more, while a value the author took back is one.
+     * every file of such a draft). A save keeps a draft its author wrote again meanwhile, and what it applied is no
+     * change of that draft any more, while a value the author took back is one.
      *
      * @param draft  the full name of the draft reference
      * @param branch the full name of the branch of the key
