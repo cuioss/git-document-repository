@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -35,6 +36,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -47,6 +49,7 @@ import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Ref;
+import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
@@ -131,10 +134,14 @@ class AppliedDraftTest {
         }
 
         /** The lock file another process holds on a reference of the clone. */
-        Path lock(String ref) throws IOException {
+        Path lock(String ref) {
             Path lock = writer.repository().getDirectory().toPath().resolve(ref + ".lock");
-            Files.createDirectories(lock.getParent());
-            return Files.createFile(lock);
+            try {
+                Files.createDirectories(lock.getParent());
+                return Files.createFile(lock);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
         }
 
         Map<String, String> published() throws IOException {
@@ -275,6 +282,50 @@ class AppliedDraftTest {
                     () -> assertEquals(expected, fixture.published(), "its edits are published, the deletion is not"),
                     () -> assertNull(fixture.tip(fixture.draft()), "the draft is settled"),
                     () -> assertEquals(0, fixture.records(), "with its records"));
+        }
+    }
+
+    @ParameterizedTest(name = "the former save settled its record: {0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("GDR-STORE-3: with the target branch deleted a save with a step never publishes the step without the content of the draft")
+    void deletedBranchKeepsTheAppliedDraft(boolean settled, @Remote LocalRemote remote) throws Exception {
+        try (var fixture = open(remote)) {
+            var content = word();
+            fixture.edit(content);
+            if (settled) {
+                var lock = new AtomicReference<@Nullable Path>();
+                fixture.operations().beforeNextPush(() -> lock.set(fixture.lock(fixture.draft())));
+                fixture.saved();
+                Files.delete(Objects.requireNonNull(lock.get()));
+            } else {
+                fixture.operations().loseNextAcknowledgment();
+                fixture.save();
+            }
+            var draft = fixture.tip(fixture.draft());
+            var applied = fixture.tip(fixture.applied());
+            RefUpdate gone = remote.repository().updateRef(fixture.target());
+            gone.setForceUpdate(true);
+            gone.delete();
+            var added = word() + "s";
+
+            var result = fixture.writer().save(fixture.caller(), ATTESTATION, fixture.key(), Map.of(), word(),
+                    _ -> new SaveStep.Edits(List.of(put(added, word()))));
+
+            assertNotNull(draft, "the former save kept the draft");
+            if (settled) {
+                assertAll(
+                        () -> assertEquals(draft, applied, "the draft is recorded as applied"),
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND),
+                                assertInstanceOf(SaveResult.NotSaved.class, result).outcome(), "nothing is saved"),
+                        () -> assertNull(remote.repository().exactRef(fixture.target()), "nothing is published"),
+                        () -> assertEquals(draft, fixture.tip(fixture.draft()), "the draft is kept"));
+            } else {
+                assertInstanceOf(SaveResult.Saved.class, result);
+                assertAll(
+                        () -> assertEquals(content, fixture.published().get(fixture.kept()),
+                                "the content of the draft is applied again"),
+                        () -> assertTrue(fixture.published().containsKey(added), "with the edits of the step"));
+            }
         }
     }
 

@@ -94,16 +94,14 @@ final class HoldStates {
     /**
      * Judges a commit as the fetched tip of a branch, reading only the commits of its history without a state.
      *
-     * @param tip the commit
+     * @param tip the commit, or an annotated tag of it
      * @return the hold of the branch, or empty when no unresolved offending commit is reachable from the commit
      * @throws org.eclipse.jgit.errors.CorruptObjectException if a commit or tree is malformed or too large to load
      * @throws IOException                                    if an object cannot be read
      */
     Optional<Held> judge(ObjectId tip) throws IOException {
-        if (!states.contains(tip)) {
-            judgeHistory(tip);
-        }
-        return Optional.ofNullable(states.get(tip).held);
+        ObjectId commit = states.contains(tip) ? tip : judgeHistory(tip);
+        return Optional.ofNullable(states.get(commit).held);
     }
 
     /**
@@ -116,13 +114,18 @@ final class HoldStates {
         return offenses.containsKey(commit);
     }
 
-    /** Judges a commit and every ancestor without a state, each after its parents. */
-    private void judgeHistory(ObjectId tip) throws IOException {
+    /**
+     * Judges a commit and every ancestor without a state, each after its parents.
+     *
+     * @return the commit, that of an annotated tag peeled
+     */
+    private ObjectId judgeHistory(ObjectId tip) throws IOException {
         try (var headers = new HeaderOnlyReader(repository); RevWalk walk = RepositoryReader.walk(headers);
              RevWalk checks = SignatureVerification.walk(repository)) {
             walk.setRetainBody(false);
             Deque<RevCommit> pending = new ArrayDeque<>();
-            pending.push(RepositoryReader.parseCommit(walk, tip));
+            RevCommit judged = RepositoryReader.parseCommit(walk, tip);
+            pending.push(judged);
             while (!pending.isEmpty()) {
                 RevCommit commit = pending.element();
                 boolean ready = true;
@@ -140,6 +143,7 @@ final class HoldStates {
                     }
                 }
             }
+            return judged.copy();
         }
     }
 

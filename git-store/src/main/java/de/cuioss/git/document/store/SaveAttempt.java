@@ -178,9 +178,7 @@ final class SaveAttempt {
                     return Optional.of(passedOn(changes));
                 }
                 List<PathChange> changed = Objects.requireNonNull(changes.value());
-                // a draft a former save applied as a whole and could not settle: the step of this save has not run yet
-                boolean onlyTheStep = request.step() != null && drafted.draft().equals(applied);
-                if (changed.isEmpty() && !onlyTheStep) {
+                if (changed.isEmpty() && !onlyTheStep(request, drafted, applied, base)) {
                     return Optional.of(unchanged(request, drafted.draft(), base));
                 }
                 List<String> conflicts = SaveTrees.conflicts(repository, changed, request.expected(), baseCommit);
@@ -320,10 +318,21 @@ final class SaveAttempt {
     }
 
     /**
+     * Whether a save without changes of its draft runs its step all the same: a former save applied the draft as a whole
+     * and could not settle it, so this save is the caller's next one and its step has not run yet. The record written
+     * before the push of the former save tells it. Not without the target branch: the commit would create it without the
+     * content of the draft.
+     */
+    private static boolean onlyTheStep(SaveRequest request, Drafted drafted, @Nullable ObjectId applied, Base base) {
+        return request.step() != null && drafted.draft().equals(applied)
+                && drafted.records().applying().containsValue(applied) && !ObjectId.zeroId().equals(base.lease());
+    }
+
+    /**
      * Writes the signed, trailer-carrying save commit, pushes it with the lease and, once accepted, moves the local
      * branch and settles the draft. Before the push the save records the draft commit it applies under the id of the save
-     * commit ({@link #record}); without that record nothing is pushed. A write that failed because the signing key source did not sign ends the save with
-     * the outcome of the source. A local branch that cannot be moved after the remote accepted the commit does not undo
+     * commit ({@link #recordApplying}); without that record nothing is pushed. A write that failed because the signing
+     * key source did not sign ends the save with the outcome of the source. A local branch that cannot be moved after the remote accepted the commit does not undo
      * the save: it is logged by the class of the error only, and the next fetch mirrors the remote branch into the
      * clone. Once the push was accepted, the step's binaries are consumed and their upload references deleted
      * ({@link SaveBinaries.Session#consume}). A push that ended as the passed-on {@link GitOutcome#FAILED} or
@@ -376,7 +385,7 @@ final class SaveAttempt {
             LOGGER.debug("A save in %s is refused: its commit or its history would be held", clone.alias());
             return Optional.of(new SaveResult.NotSaved(StoreOutcome.REFUSED, refusal.get()));
         }
-        if (!record(request.draft(), commit, draft)) {
+        if (!recordApplying(request.draft(), commit, draft)) {
             return Optional.of(notSaved(GitOutcome.FAILED, request.target() + NOT_RECORDED));
         }
         var pushed = operations.push(PushInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
@@ -405,6 +414,14 @@ final class SaveAttempt {
             }
             return Optional.of(passedOn(pushed));
         }
+        return Optional.of(accepted(request, drafted, base, commit, puts));
+    }
+
+    /**
+     * Follows an accepted push: moves the fetched reference and the local target branch, settles the draft and consumes
+     * the step's binaries. The save is {@link SaveResult.Saved} whatever of it fails.
+     */
+    private SaveResult accepted(SaveRequest request, Drafted drafted, Base base, String commit, SaveBinaries.Puts puts) {
         request.updates().add(StoreEvents.Update.pushed(request.target(), base.lease().name(), commit));
         try {
             hold.pushed(request.target(), ObjectId.fromString(commit));
@@ -421,12 +438,12 @@ final class SaveAttempt {
             LOGGER.debug("A local branch in %s was not moved after the accepted save: %s", clone.alias(), type);
             LOGGER.warn(GitStoreLogMessages.WARN.LOCAL_BRANCH_NOT_MOVED, clone.alias(), request.target(), type);
         }
-        if (!settle(request.draft(), draft)) {
+        if (!settle(request.draft(), drafted.draft())) {
             // the record written before the push stays, and the next save brings the applied-draft reference up to date
             LOGGER.debug("The applied-draft reference of a save in %s is out of date", clone.alias());
         }
         request.session().consume(puts);
-        return Optional.of(new SaveResult.Saved(commit));
+        return new SaveResult.Saved(commit);
     }
 
     /**
@@ -508,7 +525,7 @@ final class SaveAttempt {
      * Settles the draft after a save: deletes it by compare-and-delete, expecting the applied draft commit, together
      * with its applied-draft reference. A draft that is kept, because it moved meanwhile or could not be deleted, gets
      * its applied-draft reference set to the applied commit, so its next save applies only what it changed since. The
-     * records written before a push ({@link #record}) are deleted once one of the two succeeded, never before.
+     * records written before a push ({@link #recordApplying}) are deleted once one of the two succeeded, never before.
      *
      * @return whether the draft is deleted or its applied-draft reference names the applied commit; {@code false} for a
      *         reference that is out of date, which the next save learns from the record of this one
@@ -526,9 +543,9 @@ final class SaveAttempt {
             }
         }
         try {
-            for (Ref record : clone.repository().getRefDatabase()
+            for (Ref ref : clone.repository().getRefDatabase()
                     .getRefsByPrefix(StoreReferences.applying(draftRef))) {
-                delete(record.getName());
+                delete(ref.getName());
             }
         } catch (IOException e) {
             // a record left behind names a draft commit at or before the one applied
@@ -544,7 +561,7 @@ final class SaveAttempt {
      * a lost acknowledgment or the end of the process, the next save finds the save commit on the target branch and
      * applies nothing of the recorded draft commit again.
      */
-    private boolean record(String draftRef, String commit, ObjectId draft) {
+    private boolean recordApplying(String draftRef, String commit, ObjectId draft) {
         return write(StoreReferences.applying(draftRef) + commit, draft);
     }
 
@@ -553,7 +570,7 @@ final class SaveAttempt {
      * under the exclusive lock write it, so the update is forced.
      *
      * @return whether the reference names the commit; {@code false} leaves it out of date, which no save takes for the
-     *         state of the draft: the record of the save that applied the commit stays ({@link #record}), and the next
+     *         state of the draft: the record of the save that applied the commit stays ({@link #recordApplying}), and the next
      *         save writes the reference first or ends without applying anything
      */
     private boolean setApplied(String appliedRef, ObjectId commit) {

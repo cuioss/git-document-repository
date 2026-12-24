@@ -80,6 +80,7 @@ import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TagBuilder;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
@@ -1377,6 +1378,59 @@ class BranchHoldTest {
                             "the merged content restores the merge"),
                     () -> assertEquals(List.of(new StoreWriter.HeldBranch(diverging, insideBranch.name(),
                             merge.name())), writer.heldBranches(), "other content restores nothing"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: an offending merge of a file and a directory of its name is restored by the directory")
+    void fileAgainstADirectoryIsRestoredByTheDirectory(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        var base = Map.of(paths.inside(), word());
+        var root = commit(repository, "refs/heads/" + word(), keys.unrestricted(), base);
+        var directory = files(base, paths.other() + "/" + word(), word());
+        var file = commit(repository, "refs/heads/" + word(), keys.unrestricted(), files(base, paths.other(), word()),
+                root);
+        var other = commit(repository, "refs/heads/" + word(), keys.unrestricted(), directory, root);
+        var merge = commit(repository, StoreReferences.MAIN, keys.restricted(), files(base, paths.other(), word()),
+                file, other);
+        var restoring = commit(repository, StoreReferences.MAIN, keys.unrestricted(), directory, merge);
+        var neither = "refs/heads/" + word();
+        commit(repository, neither, keys.unrestricted(), base, merge);
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            assertAll(
+                    () -> assertEquals(restoring, tip(writer.repository(), StoreReferences.MAIN),
+                            "the file is absent, the file of the directory is there"),
+                    () -> assertEquals(List.of(new StoreWriter.HeldBranch(neither, file.name(), merge.name())),
+                            writer.heldBranches(), "without the file of the directory nothing is restored"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a branch at an annotated tag object is judged by the commit of the tag")
+    void branchAtAnAnnotatedTag(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        var base = Map.of(paths.inside(), word());
+        var first = commit(repository, StoreReferences.MAIN, keys.unrestricted(), base);
+        var offending = commit(repository, StoreReferences.MAIN, keys.restricted(),
+                files(base, paths.outside(), word()), first);
+        var tag = new TagBuilder();
+        tag.setTag(word());
+        tag.setObjectId(offending, Constants.OBJ_COMMIT);
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var id = inserter.insert(tag);
+            inserter.flush();
+            // no reference update: JGit refuses a branch at a tag object, a foreign tool need not
+            Files.writeString(repository.getDirectory().toPath().resolve(StoreReferences.MAIN), id.name() + "\n");
+        }
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            assertEquals(List.of(new StoreWriter.HeldBranch(StoreReferences.MAIN, first.name(), offending.name())),
+                    writer.heldBranches(), "held before the offending commit");
         }
     }
 

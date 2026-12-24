@@ -466,8 +466,10 @@ The next save reads the records with the draft tip. After the fetch of an attemp
 commit, of those the draft descends from, that the applied-draft reference names or a record whose save commit the
 base holds. When only a record names it, the save writes the applied-draft reference first; when that fails, it ends as
 the same `FAILED`, nothing applied. So it never applies a change again. A record whose save commit is not on the base
-was not published and counts for nothing. A draft a former save applied as a whole and left has no changes; the step
-of the save still runs, over the tip alone, since the caller's own edits are not on the branch yet. A save without a
+was not published and counts for nothing. A draft a former save applied as a whole and could not settle has no
+changes; the step of the save still runs, over the tip of the target branch alone, since the step's edits are not on
+the branch yet. A record of the draft tip tells such a draft. One written again since with the same content has no
+changes either and calls no step. A save without a
 commit (_Nothing left to change_) publishes nothing and writes no record; when it can neither delete the draft nor
 write the applied-draft reference, it ends as `FAILED` too.
 
@@ -475,7 +477,10 @@ The rule is `AppliedDrafts`, public because `git-forms` counts the changes of a 
 (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]).
 
 Limit: a target branch the remote deleted or rewrote after the save no longer holds the save commit. A record of that
-save then counts as not published, and the draft's changes are applied again.
+save then counts as not published, and the draft's changes are applied again. The applied-draft reference names no save
+commit and still counts: of a newer draft the later changes are saved only, and a save of the applied draft itself
+publishes nothing, `NOT_FOUND` with the draft kept, when the target branch is gone, also with a step
+(`deletedBranchKeepsTheAppliedDraft`).
 
 Not chosen: a mark in memory, which a restart loses; a second reference written only when the first write failed, which
 fails with it.
@@ -2601,7 +2606,8 @@ a file is taken from the side that changed it, and one both parents changed
 differently conflicts, also where their lines would merge cleanly. The hold keeps no copy of it: it hands the two
 parents, the files and its own reader to `InCoreMerger.mergedFiles`, which answers per file the states a merge may give
 it, one for a clean file and that of either parent for a conflicting one. A file one parent holds where the other holds
-a directory, without an entry of the merge base there, conflicts. Whether JGit refuses the merge, for a path or a file mode it
+a directory, without an entry of the merge base there, conflicts, so the hold also accepts it as absent, beside the
+files of the directory (`BranchHoldTest.fileAgainstADirectoryIsRestoredByTheDirectory`). Whether JGit refuses the merge, for a path or a file mode it
 rejects, a tree with two entries of one name or a tree too large, is asked there of JGit's merger on
 the three trees alone, which reads no commit (checked in the sources of JGit 8.0.0.202612020050-r: for two entries of
 one name, two files or a file and a directory, `DirCacheBuilder` throws an `IllegalStateException` out of the merger;
@@ -2609,7 +2615,7 @@ for a mode without a file type, such as `644`, `DirCacheEntry.setFileMode` throw
 question writes no object into the clone, neither the merged tree nor, for parents without a merge base, the empty tree
 (`BranchHoldCostTest`; design of xref:../../git-core/doc/design.adoc#GDR-CORE-6[GDR-CORE-6]). A parent or a merge base
 whose tree line names a commit is an `IncorrectObjectTypeException`, where
-JGit's merger would merge that commit's tree (`BranchHoldTest.treeLineNamingACommitIsNotMerged`). Unlike `merge` of
+JGit's merger would merge that commit's tree (`InCoreMergerTest`, `treeLineNamingACommit` of the class `MergedFiles`). Unlike `merge` of
 `InCoreMerger`, which returns a failed read as a result, the hold ends as `FAILED` when an object cannot be read.
 
 The signer chooses the parents of a merge. Were any parent's content accepted where the merger cannot say what the
@@ -2806,7 +2812,8 @@ failures, `LargeObjectException` and the `DateTimeException` of a committer line
 `ArrayIndexOutOfBoundsException` or `LargeObjectException`: the tree reads of the hold (`RepositoryReader.findEntries`, and
 `InCoreMerger.mergedFiles` with its read of the merge base), the commit reads of `SignatureVerification` (`check`, `treeOf`,
 `headerOnly`) and `ExplicitSave.readBlob` (through `RepositoryReader.readBlob`) run through the reader too
-(`BranchHoldTest.truncatedMergeBaseTreeKeepsTheJGitCause`, `truncatedPathTreeKeepsTheJGitCause`). The one JGit 8.0.0
+(`truncatedMergeBase` of `InCoreMergerTest.MergedFiles` and `truncatedTree` of `RepositoryReaderTest.Entries` in
+`git-core`). The one JGit 8.0.0
 read the reader cannot wrap is the merger's own tree read, `CanonicalTreeParser.reset` inside
 `StrategySimpleTwoWayInCore`, whose `LargeObjectException` `InCoreMerger` of `git-core` maps as a refused
 merge. The malformed shapes the tests write are those of `MalformedObjects` of `git-testing`. A `LargeObjectException`
@@ -3043,8 +3050,8 @@ a| The configured `signing.allowed-signers` cannot be read or is malformed. The 
 `ArrayIndexOutOfBoundsException` of `CanonicalTreeParser`, also out of JGit's tree merger), a commit or tree too
 large to load (the unchecked `LargeObjectException` of `ObjectLoader.getCachedBytes`). Every read of the hold, its
 tree walks and the merger's read of the merge base included, runs through `RepositoryReader`, which converts both into
-`CorruptObjectException` with the JGit exception as its cause (`BranchHoldTest.truncatedMergeBaseTreeKeepsTheJGitCause`,
-`truncatedPathTreeKeepsTheJGitCause`). A reference update of the hold runs through `RepositoryReader.update` or
+`CorruptObjectException` with the JGit exception as its cause (`truncatedMergeBase` of `InCoreMergerTest.MergedFiles`
+and `truncatedTree` of `RepositoryReaderTest.Entries` in `git-core`). A reference update of the hold runs through `RepositoryReader.update` or
 `delete` with the reader of the hold, so a commit JGit 8.0.0 `RefUpdate.safeParseOld` or `safeParseNew` cannot parse is
 a `CorruptObjectException`.
 The compare-and-swap of a branch is lost on every attempt. JGit's merger refuses the trees of an offending merge.

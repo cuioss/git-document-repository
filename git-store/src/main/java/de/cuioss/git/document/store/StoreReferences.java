@@ -454,15 +454,13 @@ public final class StoreReferences {
      * Returns the draft reference a reference written before a push belongs to.
      *
      * @param applyingRef a reference below {@value #APPLYING}
-     * @return the reference of its name without the last segment below {@value #DRAFTS}
-     * @throws IllegalArgumentException if {@code applyingRef} is no such reference
+     * @return the reference of its name without the last segment below {@value #DRAFTS}; for a name of one segment,
+     *         which the store never writes, that name below {@value #DRAFTS}, which is no draft either
      */
     static String draftOfApplying(String applyingRef) {
-        int end = applyingRef.lastIndexOf('/');
-        if (!applyingRef.startsWith(APPLYING) || end < APPLYING.length()) {
-            throw new IllegalArgumentException("not a reference written before a push");
-        }
-        return DRAFTS + applyingRef.substring(APPLYING.length(), end);
+        String name = applyingRef.substring(APPLYING.length());
+        int end = name.lastIndexOf('/');
+        return DRAFTS + (end < 0 ? name : name.substring(0, end));
     }
 
     /**

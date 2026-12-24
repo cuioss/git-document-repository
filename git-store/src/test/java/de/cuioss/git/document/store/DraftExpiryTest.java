@@ -695,6 +695,7 @@ class DraftExpiryTest {
             try (Repository writer = openRepository(gitDir)) {
                 orphanCommit = commit(writer, orphan, content(), now);
                 commit(writer, orphanRecord, content(), now);
+                commit(writer, StoreReferences.APPLYING + word(), content(), now);
                 liveCommit = commit(writer, live, content(), now);
                 commit(writer, liveRecord, content(), now);
                 commit(writer, liveDraft, content(), now, liveCommit);

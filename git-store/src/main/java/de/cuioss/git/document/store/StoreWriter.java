@@ -442,7 +442,8 @@ public final class StoreWriter implements AutoCloseable {
      * attempt, the first and each re-application onto a new tip, after the conflict check; it sees the tip and the tree
      * the draft's changes produce on it through a read-only {@link SaveStep.Attempt}. Its {@link SaveStep.Edits} are
      * written into the same single save commit, whose only parent stays the tip, an edit on a path the draft also
-     * changed replacing the draft's edit. A draft without changes writes no commit and calls no step. The step runs
+     * changed replacing the draft's edit. A draft without changes writes no commit and calls no step, except one
+     * a former save applied as a whole and could not settle, whose step runs over the tip alone. The step runs
      * under the locks of the save, so every other operation of the clone waits for it: it is expected to return within
      * milliseconds, and one that calls {@link #expireDrafts} gets {@link StoreOutcome#REFUSED} instead of a deadlock.
      * <p>

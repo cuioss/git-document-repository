@@ -244,8 +244,7 @@ final class DraftExpiry {
 
     /**
      * Deletes every applied-draft reference and every record of a save written before its push whose draft no longer
-     * exists, by compare-and-delete expecting the tip that
-     * was read, so the draft commits it kept reachable are collected as well; the value of a success is unused.
+     * exists, by compare-and-delete expecting the tip that was read, so the draft commits it kept reachable are collected as well; the value of a success is unused.
      */
     private StoreResult<List<String>> deleteOrphanedApplied() {
         try {

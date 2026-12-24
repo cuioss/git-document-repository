@@ -321,7 +321,7 @@ final class DraftReferences {
      * @param refName the full name of the draft reference
      * @return {@link StoreOutcome#OK} without a value once none of the references exists; the passed-on
      *         {@link GitOutcome#CONFLICT} when a write moved the draft during the call, which is kept, or when the
-     *         applied-draft reference could not be deleted after the draft reference was; or the passed-on
+     *         applied-draft reference or a record of a save could not be deleted after the draft reference was; or the passed-on
      *         {@link GitOutcome#FAILED} for an I/O failure, naming the reference and the class of the error only
      */
     StoreResult<Void> discard(String refName) {
@@ -329,7 +329,7 @@ final class DraftReferences {
         try {
             List<String> names = new ArrayList<>(List.of(refName, StoreReferences.applied(refName)));
             repository.getRefDatabase().getRefsByPrefix(StoreReferences.applying(refName))
-                    .forEach(record -> names.add(record.getName()));
+                    .forEach(ref -> names.add(ref.getName()));
             for (String name : names) {
                 Optional<ObjectId> tip = tip(name);
                 if (tip.isPresent()) {

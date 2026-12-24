@@ -59,8 +59,8 @@ import org.jspecify.annotations.Nullable;
  * on the target branch, writes the applied-draft reference before it reads a change. A reference that cannot be written
  * ends that save as the passed-on {@link GitOutcome#FAILED} with the detail
  * {@code <target>}{@value SaveAttempt#NOT_RECORDED}, nothing applied or pushed and the draft kept. A target branch the
- * remote deleted or rewrote after the earlier save no longer shows its commit, so the draft then counts as not applied
- * by it. The save
+ * remote deleted or rewrote after the earlier save no longer shows its commit, so a record written before the push then
+ * counts for nothing, while the applied-draft reference still does. The save
  * reads the draft tip once, and every attempt applies that draft commit, so a draft written during the save is not
  * applied with the expectations and the message of this save. An attempt fetches through the {@link BranchHold} of the
  * clone, with the reference specifications {@link StoreReferences#FETCH_REF_SPECS}, passed explicitly, and the
@@ -126,7 +126,7 @@ import org.jspecify.annotations.Nullable;
  * draft and the remote target branch stay as they are; the fetch of the attempt may have moved the local mirror of the
  * target. A draft without
  * changes calls no step, except one an earlier save applied as a whole and could not settle: its changes are on the
- * target branch, and the step runs over them alone. The step's edits are written into the one signed, trailer-carrying save commit; there is no
+ * target branch, which must exist, and the step runs over its tip alone. The step's edits are written into the one signed, trailer-carrying save commit; there is no
  * second commit path. The step runs under the locks of the save: one that calls back into the writer gets
  * {@link StoreOutcome#REFUSED} for a draft expiry ({@link RepositoryGuard#exclusive}) instead of a deadlock.
  * <p>

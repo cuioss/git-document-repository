@@ -863,10 +863,11 @@ configuration report the finding again; the stored proof is the operator's to ex
 * *Paths are the store's own option.* Stock `ssh-keygen -Y verify` and `git verify-commit` refuse a line with
   `paths`, so a key listed only on such a line verifies no commit with them
   (xref:design.adoc#GDR-STORE-26[GDR-STORE-26]). CI verifies with `VerifySignatures`.
-* *Long chains of offending commits.* To restore a merge, the hold keeps, for every commit of the history it checks,
+* *Long chains of offending commits.* To restore a merge, the hold keeps, for every commit it judged,
   the offending commits that commit reaches unresolved and those it resolved. Along an unbroken chain of `n` commits
   of a restricted key outside its paths, each commit holds one more than its parent, so the hold retains on the order
-  of `n²/2` entries, and copies as many, on every open and on every fetch that checks the whole history. That grows
+  of `n²/2` entries. It copies them once, when it judges the commits, and retains them as long as the writer is open
+  and `signing.allowed-signers` lists the same lines. That grows
   noticeable only for an unbroken chain of thousands of such commits; the resolved offenses accumulate the same way.
   The operator accepted this on 2026-12-15 as a known limit, with no change to the hold: the resolved history is
   needed to restore merges, and the counts are entries of the sets, not measured memory

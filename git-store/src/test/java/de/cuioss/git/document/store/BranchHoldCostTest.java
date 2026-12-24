@@ -230,15 +230,25 @@ class BranchHoldCostTest {
                 later.add(held.fetch());
             }
 
+            var stillHeld = held.hold().heldBranches();
+            // the branch rewritten below the offending commit: its history is known, its tip is not
+            var rewritten = commit(remote.repository(), StoreReferences.MAIN, keys.unrestricted(),
+                    Map.of(word(), word()), history.before());
+            var afterRewrite = held.fetch();
+
             var newest = tip;
             assertAll(
                     () -> assertTrue(opened.containsAll(history.known()), "the open reads the whole history"),
-                    () -> assertEquals(expected, held.hold().heldBranches(), "the branch stays held"),
+                    () -> assertEquals(expected, stillHeld, "the branch stays held"),
                     () -> assertEquals(Set.of(), unchanged, "a fetch without a new commit reads none"),
                     () -> assertTrue(later.getLast().contains(newest), "the new commit is read"),
                     () -> later.forEach(read -> assertTrue(readAgain(read, history.known()) <= BOUNDARY,
                             () -> "of " + history.known().size() + " known commits a fetch read again "
-                                    + readAgain(read, history.known()))));
+                                    + readAgain(read, history.known()))),
+                    () -> assertEquals(List.of(), held.hold().heldBranches(), "the rewritten branch is released"),
+                    () -> assertTrue(afterRewrite.contains(rewritten), "its new tip is read"),
+                    () -> assertTrue(readAgain(afterRewrite, history.known()) <= BOUNDARY,
+                            () -> "after the rewrite " + readAgain(afterRewrite, history.known()) + " read again"));
         }
     }
 
