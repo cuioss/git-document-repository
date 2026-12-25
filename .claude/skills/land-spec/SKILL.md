@@ -173,6 +173,11 @@ command again.
    parsed; for one it did not parse, the comment is the record. The `unresolved` of `ci pr comments` is no count of
    threads: it counts the review bodies and the comments on the pull request too, and has read 6 with every thread
    resolved. The open threads are `unresolved_review_threads` of `review-gate`.
+   - `review-gate` can keep a thread you answered and resolved as `thread_concern_remains`: it reads the last comment
+     of the reviewer in the thread, and an edit of its first comment ("Addressed in commit …") does not count. Ask the
+     reviewer in the thread (`@coderabbitai`) to verify the commit; its answer clears the gate.
+   - Collect every fix of a review, wording included, into one push. With a limit of one review per hour (CodeRabbit)
+     and a spec that asks for the review of the final head, each further push can cost up to an hour.
    - After a push, trigger a required reviewer again if its last review predates the head, unless `resolve` marks it
      `review_complete_after_handling` and its review is on record. When you merge on such a review, name in the
      landing the commits no reviewer saw. A spec that asks for the reviews of the final head is stricter and wins:
@@ -180,6 +185,9 @@ command again.
    - `ci pr wait-for-comments` (never `sleep`) returns as soon as a reviewer changes anything, its status comment
      included: whether a review arrived is read from the times of the reviewer's own entries in `ci pr reviews`. Your
      replies in a thread are listed there too, as reviews of the account that posted them.
+   - A review of CodeRabbit without a finding leaves no entry in `ci pr reviews`. Its status comment shows it: the line
+     "Last reviewed commit" names the head, and the check `CodeRabbit` reads as passed and not as skipped. Look there
+     before you take the review for missing and trigger it again.
    - Rate limit: wait as long as the reviewer's message says, or 90 minutes when it names no time.
      `wait-for-comments` lists the reviewer under `rate_limited_bots`: the wait is `eta_seconds` from `written_at`,
      the last edit of its status comment and not its creation, and `stale: true` says that it has passed. Trigger
