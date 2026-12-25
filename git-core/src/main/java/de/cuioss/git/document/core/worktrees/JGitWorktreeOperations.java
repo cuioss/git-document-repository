@@ -29,6 +29,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -166,6 +167,12 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     /** The detail of a branch checked out, or being checked out, in another working tree. */
     private static final String CHECKED_OUT = BRANCH + ": checked out in another working tree";
 
+    /**
+     * The detail of an operation on a linked working tree of a repository that keeps its references in the
+     * {@code reftable} format, and of the addition of one.
+     */
+    private static final String REFTABLE_LINKED = "a linked working tree of a reftable repository";
+
     /** The refused capability of a present hook, as {@link RefusingFS} names it. */
     private static final String REPOSITORY_HOOK = "repository_hook";
 
@@ -202,11 +209,15 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     }
 
     /**
-     * Adds the working tree after the guards, in this order: the root must be the main working tree, the branch
+     * Adds the working tree after the guards, in this order: the repository must not keep its references in the
+     * {@code reftable} format (see {@link #refuseLinkedReftable}), the root must be the main working tree, the branch
      * name must be valid, the target must lie inside the root and outside the git directory and every registered
      * linked working tree, and the start point must be supported. Nothing is claimed before every guard passed.
      */
     private GitResult<Worktree> addWorktree(Repository main, WorktreeAddInput input) throws IOException {
+        if (isReftable(main)) {
+            return GitResult.of(GitOutcome.REFUSED_BY_POLICY, REFTABLE_LINKED);
+        }
         Path commonDir = main.getCommonDirectory().toPath().toRealPath();
         if (!Files.isSameFile(main.getDirectory().toPath(), commonDir)) {
             return GitResult.of(GitOutcome.PATH_REFUSED, ROOT + ": not the main working tree");
@@ -804,6 +815,10 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     public GitResult<List<Worktree>> worktreeList(Path root) {
         Objects.requireNonNull(root, "root");
         try (Repository repository = openRepository(root)) {
+            Optional<GitResult<List<Worktree>>> refused = refuseLinkedReftable(repository);
+            if (refused.isPresent()) {
+                return refused.get();
+            }
             Path commonDir = repository.getCommonDirectory().toPath().toRealPath();
             var worktrees = new ArrayList<Worktree>();
             try (Repository main = mainRepository(commonDir)) {
@@ -822,7 +837,10 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
                         .prunable(false)
                         .build());
             }
-            worktrees.addAll(LinkedWorktrees.list(commonDir));
+            List<Worktree> linked = LinkedWorktrees.list(commonDir);
+            // the HEAD file of a linked working tree of a reftable repository is a stub, its HEAD is in a table
+            worktrees.addAll(isReftable(repository) ? linked.stream().map(LinkedWorktrees::withoutHead).toList()
+                    : linked);
             return GitResult.ok(List.copyOf(worktrees));
         } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, root.toString());
@@ -855,12 +873,15 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             if (found.main()) {
                 return GitResult.of(GitOutcome.PATH_REFUSED, "the main working tree cannot be removed");
             }
-            if (found.locked()) {
-                return GitResult.of(GitOutcome.WORKTREE_LOCKED, found.path().toString());
-            }
             Path commonDir;
             try (Repository repository = openRepository(root)) {
+                if (isReftable(repository)) {
+                    return GitResult.of(GitOutcome.REFUSED_BY_POLICY, REFTABLE_LINKED);
+                }
                 commonDir = repository.getCommonDirectory().toPath().toRealPath();
+            }
+            if (found.locked()) {
+                return GitResult.of(GitOutcome.WORKTREE_LOCKED, found.path().toString());
             }
             String name = Objects.requireNonNull(found.name(), "name");
             if (found.prunable()) {
@@ -892,7 +913,9 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * {@inheritDoc}
      * <p>
      * The rules of the listed paths, and the JGit 8.0.0 behaviour each of them answers, are in {@link ListedPaths}.
-     * The index is read before anything is staged; a call that finds nothing to commit writes it back.
+     * The index is read before anything is staged; a call that finds nothing to commit writes it back. A commit of
+     * every change puts the entries outside a sparse checkout back after the staging, which drops them
+     * ({@link SparseEntries}).
      */
     @Override
     public GitResult<GitCommitInfo> commit(GitCommitInput input) {
@@ -903,13 +926,17 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             return refusedText.get();
         }
         try (Repository repository = openRepository(input.root()); Git git = Git.wrap(repository)) {
+            Optional<GitResult<GitCommitInfo>> refusedTree = refuseLinkedReftable(repository);
+            if (refusedTree.isPresent()) {
+                return refusedTree.get();
+            }
             for (String hook : COMMIT_HOOKS) {
                 if (repository.getFS().findHook(repository, hook) != null) {
                     return failure(new CapabilityRefusedException(REPOSITORY_HOOK, hook));
                 }
             }
             Path commonDir = repository.getCommonDirectory().toPath().toRealPath();
-            boolean linked = !Files.isSameFile(repository.getDirectory().toPath(), commonDir);
+            boolean linked = isLinked(repository);
             ObjectId previous = repository.resolve(Constants.HEAD + "^{commit}");
             DirCache before = repository.readDirCache();
             CommitCommand command = git.commit()
@@ -924,6 +951,10 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             if (paths.isEmpty()) {
                 git.add().addFilepattern(".").call();
                 git.add().addFilepattern(".").setUpdate(true).call();
+                if (!SparseEntries.putBack(repository, before)) {
+                    ListedPaths.restore(repository, before);
+                    return GitResult.of(GitOutcome.PATH_REFUSED, SparseEntries.COLLISION);
+                }
                 unstageLinkedRoots(repository, commonDir);
             } else {
                 Optional<GitResult<GitCommitInfo>> refused = ListedPaths.refused(repository, before, previous, paths);
@@ -1105,6 +1136,10 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     public GitResult<WorktreeStatus> worktreeStatus(Path root, boolean ignored) {
         Objects.requireNonNull(root, "root");
         try (Repository repository = openRepository(root); Git git = Git.wrap(repository)) {
+            Optional<GitResult<WorktreeStatus>> refused = refuseLinkedReftable(repository);
+            if (refused.isPresent()) {
+                return refused.get();
+            }
             Status status = git.status().call();
             Set<String> conflicting = status.getConflicting();
             var changed = new TreeSet<String>();
@@ -1164,9 +1199,10 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         Objects.requireNonNull(root, ROOT);
         Objects.requireNonNull(branch, BRANCH);
         try (Repository repository = openRepository(root)) {
-            // a repository without a working tree has no addition to release: JGit 8.0.0 getWorkTree() throws
-            // NoWorkTreeException for it, which ends FAILED
-            repository.getWorkTree();
+            Optional<GitResult<String>> refused = refuseLinkedReftable(repository);
+            if (refused.isPresent()) {
+                return refused.get();
+            }
             String branchRef = Constants.R_HEADS + branch;
             if (!Repository.isValidRefName(branchRef)) {
                 return GitResult.of(GitOutcome.REFUSED_BY_POLICY, INVALID_BRANCH);
@@ -1185,20 +1221,64 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     }
 
     /**
-     * Opens the repository at {@code root}: the working tree containing a {@code .git} entry (a directory, or the file
-     * of a linked working tree), or the repository found by walking up from {@code root}.
+     * Opens the repository of the working tree at {@code root}: the directory that holds a {@code .git} entry, a
+     * directory or the file of a linked working tree. No parent directory is searched, so a root whose working tree is
+     * gone, a directory below a root and a git directory are no repository, although JGit 8.0.0
+     * {@code BaseRepositoryBuilder.findGitDir} would find the repository above them: a linked working tree lies inside
+     * the main one, and an operation with its removed root would run on the main working tree.
+     * <p>
+     * The entry is read with {@link Files#readAttributes}, so only a missing entry is absence: a
+     * {@link NoSuchFileException}, a {@link NotDirectoryException}, and the plain {@link FileSystemException} of a root
+     * that is, or lies below, a file (see {@link #canonical}). Every other failure, a denied access among them,
+     * propagates as the {@link IOException} it is.
+     *
+     * @throws RepositoryNotFoundException if {@code root} holds no {@code .git} entry, or JGit finds no repository
+     *                                     behind it
+     * @throws IOException                 if the entry cannot be inspected or the repository cannot be opened
      */
     private Repository openRepository(Path root) throws IOException {
-        var builder = new FileRepositoryBuilder().setFS(fs).setMustExist(true);
-        if (Files.exists(root.resolve(Constants.DOT_GIT))) {
-            builder.setWorkTree(root.toFile());
-        } else {
-            builder.findGitDir(root.toFile());
-            if (builder.getGitDir() == null) {
-                throw new RepositoryNotFoundException(root.toFile());
+        Path entry = root.resolve(Constants.DOT_GIT);
+        try {
+            Files.readAttributes(entry, BasicFileAttributes.class);
+        } catch (NoSuchFileException | NotDirectoryException _) {
+            throw new RepositoryNotFoundException(root.toFile());
+        } catch (FileSystemException e) {
+            if (e.getClass() != FileSystemException.class || !belowNonDirectory(entry)) {
+                throw e;
             }
+            throw new RepositoryNotFoundException(root.toFile());
         }
-        return builder.build();
+        return new FileRepositoryBuilder().setFS(fs).setMustExist(true).setWorkTree(root.toFile()).build();
+    }
+
+    /** Whether the repository is a linked working tree: its git directory is not the common directory. */
+    private static boolean isLinked(Repository repository) throws IOException {
+        return !Files.isSameFile(repository.getDirectory().toPath(), repository.getCommonDirectory().toPath());
+    }
+
+    /**
+     * Whether the repository keeps its references in the {@code reftable} format, by the rule of JGit 8.0.0
+     * {@code FileRepository}: {@code core.repositoryFormatVersion} of at least 1 and {@code extensions.refStorage}
+     * naming {@code reftable}, case ignored.
+     */
+    private static boolean isReftable(Repository repository) {
+        var config = repository.getConfig();
+        return config.getLong(ConfigConstants.CONFIG_CORE_SECTION, null,
+                ConfigConstants.CONFIG_KEY_REPO_FORMAT_VERSION, 0) >= 1
+                && ConfigConstants.CONFIG_REF_STORAGE_REFTABLE.equalsIgnoreCase(config.getString(
+                        ConfigConstants.CONFIG_EXTENSIONS_SECTION, null, ConfigConstants.CONFIG_KEY_REF_STORAGE));
+    }
+
+    /**
+     * Refuses a linked working tree of a {@code reftable} repository. Git keeps the {@code HEAD} of such a working
+     * tree in a table below its administration directory; JGit 8.0.0 {@code FileReftableDatabase} opens the one table
+     * of the common directory, so in a linked working tree it reads and moves the {@code HEAD} of the main one.
+     */
+    private static <V> Optional<GitResult<V>> refuseLinkedReftable(Repository repository) throws IOException {
+        if (isReftable(repository) && isLinked(repository)) {
+            return Optional.of(GitResult.of(GitOutcome.REFUSED_BY_POLICY, REFTABLE_LINKED));
+        }
+        return Optional.empty();
     }
 
     private Repository mainRepository(Path commonDir) throws IOException {

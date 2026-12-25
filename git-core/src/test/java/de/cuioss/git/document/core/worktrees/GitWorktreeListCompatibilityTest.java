@@ -24,7 +24,6 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -59,11 +58,16 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("git worktree list compatibility")
 class GitWorktreeListCompatibilityTest {
 
-    /** The bound of every git process of this test. */
-    private static final long TIMEOUT_SECONDS = 30;
-
     @TempDir
     Path temp;
+
+    private boolean gitInstalled() throws InterruptedException {
+        return new InstalledGit(temp).installed();
+    }
+
+    private Optional<InstalledGit.GitRun> run(List<String> arguments) throws IOException, InterruptedException {
+        return new InstalledGit(temp).run(arguments);
+    }
 
     @Test
     @DisplayName("GDR-CORE-12: git worktree list --porcelain lists the added working trees with path, branch and HEAD")
@@ -219,15 +223,6 @@ class GitWorktreeListCompatibilityTest {
         return Objects.requireNonNull(result.value(), "the working tree is added: " + result.detail());
     }
 
-    /** Whether {@code git --version} runs and succeeds in time. */
-    private boolean gitInstalled() throws InterruptedException {
-        try {
-            return run(List.of("--version")).filter(result -> result.exitCode() == 0).isPresent();
-        } catch (IOException e) {
-            return false;
-        }
-    }
-
     /**
      * Runs {@code git worktree list --porcelain} in a working tree and parses its records.
      *
@@ -250,41 +245,5 @@ class GitWorktreeListCompatibilityTest {
             records.put(Files.exists(path) ? path.toRealPath() : path.toAbsolutePath().normalize(), attributes);
         }
         return records;
-    }
-
-    /** The exit code and the standard output of a git process that ended in time. */
-    private record GitRun(int exitCode, String output) {
-    }
-
-    /**
-     * Runs git bounded by {@link #TIMEOUT_SECONDS}: its output goes to a file, so the deadline applies to the whole
-     * run and a full pipe cannot block it, and a process that does not end in time or whose wait is interrupted is
-     * terminated.
-     *
-     * @return the run, or empty if git did not end in time
-     */
-    private Optional<GitRun> run(List<String> arguments) throws IOException, InterruptedException {
-        var output = Files.createTempFile(temp, "git", ".out");
-        var process = git(arguments).redirectOutput(output.toFile()).start();
-        try {
-            if (!process.waitFor(Duration.ofSeconds(TIMEOUT_SECONDS))) {
-                return Optional.empty();
-            }
-        } finally {
-            if (process.isAlive()) {
-                process.destroyForcibly();
-            }
-        }
-        return Optional.of(new GitRun(process.exitValue(), Files.readString(output)));
-    }
-
-    /** A git process isolated from the {@code GIT_*} environment of the build, with its errors discarded. */
-    private static ProcessBuilder git(List<String> arguments) {
-        var command = new ArrayList<String>();
-        command.add("git");
-        command.addAll(arguments);
-        var builder = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD);
-        builder.environment().keySet().removeIf(key -> key.startsWith("GIT_"));
-        return builder;
     }
 }

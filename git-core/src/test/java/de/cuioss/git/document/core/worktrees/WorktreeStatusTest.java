@@ -432,7 +432,7 @@ class WorktreeStatusTest {
     }
 
     @Test
-    @DisplayName("GDR-CORE-14: a plain directory is not a repository, a repository without working tree fails")
+    @DisplayName("GDR-CORE-14: neither a plain directory nor a repository without working tree is a repository")
     void notARepositoryAndFailed(@LocalRepository Repository bare) throws Exception {
         var plain = Files.createDirectories(temp.resolve(name()));
 
@@ -441,7 +441,9 @@ class WorktreeStatusTest {
 
         assertAll(
                 () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, plainResult.outcome(), "no repository"),
-                () -> assertEquals(GitOutcome.FAILED, bareResult.outcome(), "a bare repository has no status"),
-                () -> assertEquals("NoWorkTreeException", bareResult.detail(), "the detail is the failure class"));
+                () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, bareResult.outcome(),
+                        "a bare repository holds no .git entry"),
+                () -> assertEquals(bare.getDirectory().toPath().toString(), bareResult.detail(),
+                        "the detail names the root"));
     }
 }
