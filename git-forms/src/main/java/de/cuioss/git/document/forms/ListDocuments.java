@@ -45,6 +45,7 @@ import de.cuioss.git.document.core.RefusingFS;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.core.RepositoryReader.Snapshot;
 import de.cuioss.git.document.core.RepositoryReader.SnapshotFile;
+import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
@@ -68,11 +69,13 @@ import org.jspecify.annotations.Nullable;
  * document of a per-document kind and per entry of a numbered kind, with its key, its creation time, its kind, its
  * state and, on request, its name.
  * <p>
- * It is called as {@code ListDocuments [--names] <git-dir> <configuration-dir> <alias>}. {@code <git-dir>} is the git
+ * It is called as {@code ListDocuments [--path <path>] [--names] <git-dir> <configuration-dir> <alias>}. {@code <git-dir>} is the git
  * directory of the repository, a bare clone included, opened on a {@link RefusingFS}, which runs no hook and no
  * external program. {@code <configuration-dir>} holds the file {@value KindConfiguration#FILE} and the schema and
  * workflow files its kinds reference, and {@code <alias>} is the value of {@code repository} of the kinds the
- * repository holds; the kinds of every other alias are not listed and their files not read. The configuration is read
+ * repository holds; the kinds of every other alias are not listed and their files not read. {@code <path>} is the path
+ * of the alias inside the repository ({@code StoreRepository.path()}); without the option the alias is read at the
+ * root, and a value that is no such path is a usage error. The configuration is read
  * without a repository registry, and each file bounded and never through a symbolic link below the configuration
  * directory.
  * <p>
@@ -87,7 +90,9 @@ import org.jspecify.annotations.Nullable;
  * A line holds five columns, separated by one tabulator, kinds in the order of the configuration, documents and
  * entries in the order of their ids:
  * <ol>
- * <li>the key, {@code <collection>/<id>}, which is the directory of the document or entry;</li>
+ * <li>the key, {@code <collection>/<id>}: the directory of the document or entry below the path of the alias, so
+ * {@code <path>/<collection>/<id>/} in a repository read with {@value PathOption#NAME} and the directory itself at
+ * the root;</li>
  * <li>the creation time in UTC, to the second, as {@code 2026-03-04T05:06:07Z}: of a document the time its ULID
  * encodes, of an entry the commit time of the oldest commit that changed its file; {@code -} for an id that is no
  * ULID;</li>
@@ -128,7 +133,7 @@ public final class ListDocuments {
     public static final String NAMES = "--names";
 
     /** The usage line printed for a usage error. */
-    static final String USAGE = "usage: ListDocuments [--names] <git-dir> <configuration-dir> <alias>";
+    static final String USAGE = "usage: ListDocuments [--path <path>] [--names] <git-dir> <configuration-dir> <alias>";
 
     /** The problem of an alias no kind of the configuration names; it does not carry the alias. */
     static final String NO_KIND = "alias: no kind of this repository";
@@ -146,6 +151,9 @@ public final class ListDocuments {
 
     private static final String SEPARATOR = "\t";
 
+    /** The problem of a kind whose collection is no name of a collection of the store; it does not carry the name. */
+    static final String NO_COLLECTION = "collection: not a name of a collection of the store";
+
     /** The prefix of the branches of the listed repository. */
     private static final String HEADS = "refs/heads/";
 
@@ -155,7 +163,7 @@ public final class ListDocuments {
     /**
      * Runs the listing and exits the virtual machine with its exit code.
      *
-     * @param args {@code [--names] <git-dir> <configuration-dir> <alias>}
+     * @param args {@code [--path <path>] [--names] <git-dir> <configuration-dir> <alias>}
      */
     public static void main(String[] args) {
         int code;
@@ -169,7 +177,7 @@ public final class ListDocuments {
     /**
      * Runs the listing.
      *
-     * @param args {@code [--names] <git-dir> <configuration-dir> <alias>}
+     * @param args {@code [--path <path>] [--names] <git-dir> <configuration-dir> <alias>}
      * @param out  where the lines are printed, one per document or entry
      * @param err  where a usage error, a non-success and every document left out is printed, one line each
      * @return {@value #LISTED} when every document and entry found is listed, {@value #UNREADABLE} when one was left
@@ -177,9 +185,12 @@ public final class ListDocuments {
      * @throws NullPointerException if an argument is {@code null}
      */
     public static int run(String[] args, PrintStream out, PrintStream err) {
-        Objects.requireNonNull(args, "args");
-        Objects.requireNonNull(out, "out");
-        Objects.requireNonNull(err, "err");
+        return PathOption.run(args, out, err, ListDocuments::list);
+    }
+
+    /** Runs the listing on the arguments after the option {@value PathOption#NAME}. */
+    private static int list(PathOption placed, PrintStream out, PrintStream err) {
+        String[] args = placed.arguments();
         boolean names = args.length == ARGUMENTS + 1 && NAMES.equals(args[0]);
         int first = names ? 1 : 0;
         if (args.length != first + ARGUMENTS) {
@@ -195,7 +206,7 @@ public final class ListDocuments {
             err.println(VerifyOutput.INVALID_PATH);
             return FAILED;
         }
-        FormsResult<List<Configured>> kinds = kinds(configuration, args[first + 2]);
+        FormsResult<List<Configured>> kinds = kinds(configuration, args[first + 2], placed.path());
         if (!kinds.isOk()) {
             return VerifyOutput.failed(err, kinds);
         }
@@ -233,8 +244,8 @@ public final class ListDocuments {
      * @return the kinds in the order of the configuration, or the first non-success: of the configuration, an alias
      *         without a kind, a file that cannot be read, a schema or a workflow the library does not accept
      */
-    static FormsResult<List<Configured>> kinds(Path configuration, String alias) {
-        return kinds(configuration, alias, kind -> {
+    static FormsResult<List<Configured>> kinds(Path configuration, String alias, String path) {
+        return kinds(configuration, alias, path, kind -> {
             FormsResult<FormSchema> schema = schema(configuration, kind);
             if (!schema.isOk()) {
                 return passOn(schema);
@@ -256,8 +267,9 @@ public final class ListDocuments {
      *         or the first non-success: of the configuration, an alias without a kind, a file that cannot be read, a
      *         workflow or the schema of a wanted kind the library does not accept
      */
-    static FormsResult<List<Configured>> kindsWith(Path configuration, String alias, Predicate<Workflow> wanted) {
-        return kinds(configuration, alias, kind -> {
+    static FormsResult<List<Configured>> kindsWith(Path configuration, String alias, String path,
+            Predicate<Workflow> wanted) {
+        return kinds(configuration, alias, path, kind -> {
             FormsResult<Workflow> workflow = workflow(configuration, kind);
             if (!workflow.isOk()) {
                 return passOn(workflow);
@@ -272,16 +284,24 @@ public final class ListDocuments {
     }
 
     /** Reads the kinds of an alias, each as the reading gives it: a kind, none for a kind left out, or a non-success. */
-    private static FormsResult<List<Configured>> kinds(Path configuration, String alias,
+    private static FormsResult<List<Configured>> kinds(Path configuration, String alias, String path,
             Function<Kind, FormsResult<Optional<Configured>>> reading) {
         FormsResult<KindConfiguration> loaded = KindConfiguration.fromDirectory(configuration);
         if (!loaded.isOk()) {
             return passOn(loaded);
         }
         List<Kind> ofAlias = Objects.requireNonNull(loaded.value()).kinds().stream()
-                .filter(kind -> kind.repository().equals(alias)).toList();
+                .filter(kind -> kind.repository().equals(alias)).map(kind -> kind.at(path)).toList();
         if (ofAlias.isEmpty()) {
             return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, NO_KIND));
+        }
+        for (Kind kind : ofAlias) {
+            // a name the store reserves is accepted by the configuration and refused by the collection of the kind
+            StoreResult<DocumentCollection> collection = DocumentCollection.of(kind.collection(),
+                    kind.isNumbered() ? DocumentCollection.Kind.NUMBERED : DocumentCollection.Kind.PER_DOCUMENT, path);
+            if (!collection.isOk()) {
+                return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, NO_COLLECTION));
+            }
         }
         List<Configured> kinds = new ArrayList<>();
         for (Kind kind : ofAlias) {
@@ -365,10 +385,11 @@ public final class ListDocuments {
          */
         private FormsResult<Map<String, Source>> sources(Kind kind) throws IOException {
             String collection = kind.collection();
+            String directory = kind.documentCollection().directory();
             Map<String, Source> sources = new TreeMap<>();
-            FormsResult<Boolean> added = add(sources, StoreReferences.MAIN, collection);
+            FormsResult<Boolean> added = add(sources, StoreReferences.MAIN, directory);
             if (added.isOk() && kind.isNumbered()) {
-                added = add(sources, HEADS + collection, collection);
+                added = add(sources, HEADS + collection, directory);
             }
             if (!added.isOk()) {
                 return passOn(added);
@@ -376,7 +397,7 @@ public final class ListDocuments {
             if (!kind.isNumbered()) {
                 String prefix = HEADS + collection + "/";
                 for (Ref branch : repository.getRefDatabase().getRefsByPrefix(prefix)) {
-                    addBranch(sources, branch, collection, branch.getName().substring(prefix.length()));
+                    addBranch(sources, branch, directory, branch.getName().substring(prefix.length()));
                 }
             }
             return FormsResult.ok(sources);
@@ -474,7 +495,7 @@ public final class ListDocuments {
             }
             Map<String, Instant> first = histories.get(source.commit());
             if (first == null) {
-                first = firstCommits(kind.collection(), source.commit());
+                first = firstCommits(kind.documentCollection().directory(), source.commit());
                 histories.put(source.commit(), first);
             }
             return Optional.ofNullable(first.get(id));
@@ -543,9 +564,13 @@ public final class ListDocuments {
 
         /** The id of the document or entry of a collection whose file a path is, empty for any other path. */
         private static Optional<String> entryId(String collection, String path) {
-            String[] segments = path.split("/", -1);
-            return segments.length == 3 && segments[0].equals(collection)
-                    && DocumentLayout.DOCUMENT_FILE.equals(segments[2]) ? Optional.of(segments[1]) : Optional.empty();
+            String prefix = collection + "/";
+            if (!path.startsWith(prefix)) {
+                return Optional.empty();
+            }
+            String[] segments = path.substring(prefix.length()).split("/", -1);
+            return segments.length == 2 && DocumentLayout.DOCUMENT_FILE.equals(segments[1])
+                    ? Optional.of(segments[0]) : Optional.empty();
         }
 
         private static String utc(Instant time) {

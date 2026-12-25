@@ -40,7 +40,7 @@ by `directory.persons.provider` |the application; `StoreProviders` by its `id()`
   catalogs]).
 
 Every entry has an `id` matching `[A-Za-z0-9_-]+` and a `name`; `CatalogEntry.fields()` returns the further fields the
-schema allows. The reference is `<name>:<id>`.
+schema allows. The reference is `catalogs/<name>/<id>`.
 
 Besides `id` and `name`, the module reads seven keys of an entry itself, whatever the schema says: `description`,
 `retired`, the texts per language `names` and `descriptions`, the display attributes `color` and `icon`, and `tags`
@@ -65,7 +65,7 @@ the directory's repository. The schema of the test catalog `system` requires an 
 ----
 
 Source: `CatalogsTest.SYSTEM_SCHEMA`. Its list file holds the entry `id: billing`, `name: Billing`, `owner: payments`
-(`CatalogsTest.SYSTEMS`), resolved as `system:billing`. A schema that allows no further property, with entries that
+(`CatalogsTest.SYSTEMS`), resolved as `catalogs/system/billing`. A schema that allows no further property, with entries that
 carry texts per language, a colour and an icon: `TagFixtures.SCHEMA` and `TagFixtures.COMPANIES`.
 
 *Registration.* The entry of `directory.catalogs` (xref:usage.adoc#_setup[Using `git-directory`, Setup]). A schema or

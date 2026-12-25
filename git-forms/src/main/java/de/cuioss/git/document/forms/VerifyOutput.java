@@ -82,7 +82,7 @@ public final class VerifyOutput {
     public static final String NUMBERED = "numbered";
 
     /** The usage line printed for a usage error. */
-    static final String USAGE = "usage: VerifyOutput <git-dir> <revision> per-document|numbered <collection>"
+    static final String USAGE = "usage: VerifyOutput [--path <path>] <git-dir> <revision> per-document|numbered <collection>"
             + " <schema-file> <template-file>";
 
     /** The diagnostic of an argument that is no valid path; it names neither the argument nor the path. */
@@ -108,7 +108,8 @@ public final class VerifyOutput {
     /**
      * Runs the check and exits the virtual machine with its exit code.
      *
-     * @param args {@code <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file>}
+     * @param args {@code [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file>
+     *             <template-file>}
      */
     public static void main(String[] args) {
         int code;
@@ -122,16 +123,20 @@ public final class VerifyOutput {
     /**
      * Runs the check.
      *
-     * @param args {@code <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file>}
+     * @param args {@code [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file>
+     *             <template-file>}
      * @param out  where the mismatching output paths are printed
      * @param err  where a usage error or a non-success is printed
      * @return {@value #MATCHING}, {@value #MISMATCHING} or {@value #FAILED}
      * @throws NullPointerException if an argument is {@code null}
      */
     public static int run(String[] args, PrintStream out, PrintStream err) {
-        Objects.requireNonNull(args, "args");
-        Objects.requireNonNull(out, "out");
-        Objects.requireNonNull(err, "err");
+        return PathOption.run(args, out, err, VerifyOutput::compare);
+    }
+
+    /** Runs the check on the arguments after the option {@value PathOption#NAME}. */
+    private static int compare(PathOption placed, PrintStream out, PrintStream err) {
+        String[] args = placed.arguments();
         if (args.length != ARGUMENTS || !(PER_DOCUMENT.equals(args[2]) || NUMBERED.equals(args[2]))) {
             err.println(USAGE);
             return FAILED;
@@ -169,7 +174,8 @@ public final class VerifyOutput {
         }
         OutputCheck check;
         try {
-            check = new OutputCheck(kind(args[3], NUMBERED.equals(args[2])), Objects.requireNonNull(schema.value()),
+            check = new OutputCheck(kind(args[3], NUMBERED.equals(args[2])).at(placed.path()),
+                    Objects.requireNonNull(schema.value()),
                     template.value());
         } catch (IllegalArgumentException _) {
             err.println(StoreOutcome.MALFORMED + " collection: not a name segment");

@@ -51,7 +51,7 @@ D2, D3, D7).
 
 |Document link
 |A fully qualified link to the document to work on, filled from the configuration key `messaging.link-template`, for
-example `https://app.example/{alias}/{kind}/{id}`, and the typed link `<alias>:<kind>/<id>` of the document
+example `https://app.example/{alias}/{kind}/{id}`, and the typed link `<alias>/<kind>/<id>` of the document
 (xref:schema-driven-documents.adoc#_links[Schema-Driven Documents, Links]). The typed link is `TypedLink` of
 `git-store` (xref:../requirements/git-store.adoc#GDR-STORE-28[GDR-STORE-28]).
 

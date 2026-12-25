@@ -78,11 +78,7 @@ The application passes the writer of the `persons` repository to `Inbox.open`. T
 subject: Please review
 text: "First line\nSecond line\n"
 sender: p-ben
-document:
-  repository: register
-  kind: note
-  id: 01JD0000000000000000000000
-  fragment: part
+document: register/note/01JD0000000000000000000000/section/2
 link: "https://app.example/register/note/1"
 received: "2026-12-01T08:00:00Z"
 done: "2026-12-02T08:00:00.500Z"
@@ -91,13 +87,13 @@ done: "2026-12-02T08:00:00.500Z"
 Source: `MessageFileTest.isStable`.
 
 * *The recipient and the id* are those of the path, so the file does not repeat them.
-* *`document`* holds the components of the `TypedLink.DocumentLink`, not its text form. `fragment` is absent for a link
-  without one.
+* *`document`* holds the text of the `TypedLink.DocumentLink`, with the pairs after the document when the link has
+  some. A text that is no document link, a catalog link included, makes the file no message.
 * *`link`* is the link `git-messaging` filled when the message was sent. A later change of `messaging.link-template`
   leaves it as it is.
 * *`received` and `done`* are instants with the precision of a millisecond. `done` is absent for an open message.
 * *A text with an unpaired surrogate* has no UTF-8 form. Such a body is refused as `FAILED` before anything is written.
-* *A body, a fragment or a filled link of more than 65,536 characters* is refused the same way, and a file that holds one
+* *A body, a typed link or a filled link of more than 65,536 characters* is refused the same way, and a file that holds one
   is no message. So the codec can always write and read a message, also with the key `done` added.
 
 A file with a missing or malformed key is no message, and neither is one with another suffix or in a directory of the
