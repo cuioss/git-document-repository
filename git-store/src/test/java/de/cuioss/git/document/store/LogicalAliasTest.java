@@ -346,7 +346,7 @@ class LogicalAliasTest {
             assertTrue(read.isOk(), () -> "read: " + read.detail());
             var registry = Objects.requireNonNull(read.value()).repositories();
             assertEquals(List.of(new StoreRepository(alias, first, "isms", "internal", null, null),
-                    new StoreRepository(alias, second, "", "internal", null, LocalDate.parse("2027-01-01"))),
+                            new StoreRepository(alias, second, "", "internal", null, LocalDate.parse("2027-01-01"))),
                     registry.repositories(alias), "the repositories of the alias");
         }
 

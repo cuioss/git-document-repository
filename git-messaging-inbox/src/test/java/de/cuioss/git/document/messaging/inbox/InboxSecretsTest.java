@@ -32,7 +32,6 @@ import de.cuioss.git.document.messaging.MessageBody;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.TypedLink;
 import de.cuioss.git.document.store.TypedLink.DocumentLink;
-import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.DistinctTextGenerator;
 import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.LocalRemote;

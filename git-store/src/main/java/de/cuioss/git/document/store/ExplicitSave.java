@@ -302,7 +302,7 @@ final class ExplicitSave {
      *                   repository; a save or finalize reads it after each pause between two attempts
      */
     record Clone(String alias, String path, Repository repository, Path gitDir, RepositoryGuard guard,
-            AtomicBoolean closed) {
+    AtomicBoolean closed) {
 
         /**
          * Checks the components.

@@ -200,7 +200,7 @@ public final class AliasDocuments {
      * @since 0.1
      */
     public record RepositoryDocuments(StoreRepository repository, @Nullable LocalDate until,
-            List<DocumentKey> documents) {
+    List<DocumentKey> documents) {
 
         /**
          * Checks the components and copies the keys.

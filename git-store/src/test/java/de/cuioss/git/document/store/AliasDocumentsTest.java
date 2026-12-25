@@ -211,7 +211,7 @@ class AliasDocumentsTest {
 
             assertAll(
                     () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED,
-                            "collections: a path other than the path of the repository"),
+                                    "collections: a path other than the path of the repository"),
                             opening(entry, List.of(elsewhere))),
                     () -> assertEquals(StoreOutcome.MALFORMED, opening(entry, List.of(atRoot)).outcome(), "the root"));
         }
@@ -301,8 +301,8 @@ class AliasDocumentsTest {
                                 "an unknown collection"),
                         () -> assertEquals(Optional.empty(), documents.locate(name, "no-ulid"), "an id of another form"),
                         () -> assertEquals(List.of(
-                                new AliasDocuments.RepositoryDocuments(start, ROLLOVER, List.of(before)),
-                                new AliasDocuments.RepositoryDocuments(next, null, List.of(after))), listed,
+                                        new AliasDocuments.RepositoryDocuments(start, ROLLOVER, List.of(before)),
+                                        new AliasDocuments.RepositoryDocuments(next, null, List.of(after))), listed,
                                 "the documents per repository, with the day the next one took over"),
                         () -> assertEquals(Period.ofYears(10), listed.getFirst().repository().retention(),
                                 "the retention period of the earlier repository"),

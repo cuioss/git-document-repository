@@ -48,7 +48,7 @@ import org.jspecify.annotations.Nullable;
  * @since 0.1
  */
 public record StoreRepository(String alias, String remote, String path, String confidentiality,
-        @Nullable Period retention, @Nullable LocalDate from) {
+@Nullable Period retention, @Nullable LocalDate from) {
 
     /** The form of a path: segments of lower-case letters, digits and hyphens, separated by {@code /}. */
     private static final Pattern PATH_FORM = Pattern.compile("[a-z0-9-]+(/[a-z0-9-]+)*");

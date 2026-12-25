@@ -26,8 +26,8 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -170,8 +170,8 @@ class AliasRolloverTest {
                     + (kind.template() == null ? "" : "    template: " + kind.template() + "\n")
                     + "    workflow: " + kind.workflow() + "\n"
                     + (numbered == null ? ""
-                            : "    numbering: { prefix: \"" + numbered.prefix() + "\", digits: " + numbered.digits()
-                                    + " }\n"));
+                    : "    numbering: { prefix: \"" + numbered.prefix() + "\", digits: " + numbered.digits()
+                    + " }\n"));
             var loaded = KindConfiguration.fromDirectory(directory, registry);
             return Objects.requireNonNull(loaded.value(), () -> "the kinds load: " + loaded.detail());
         } catch (IOException e) {
@@ -184,7 +184,7 @@ class AliasRolloverTest {
         var definition = defined(site.kind(), schema(), Workflow.defaultWorkflow(),
                 site.kind().isNumbered() ? null
                         : Objects.requireNonNull(DocumentTemplate
-                                .parse(TEMPLATE_FILE, bytes("= {{title}}\nOwner: {{owner}}\n")).value()));
+                        .parse(TEMPLATE_FILE, bytes("= {{title}}\nOwner: {{owner}}\n")).value()));
         return new DocumentTransitions(site.writer(), site.bare(),
                 earlier == null ? definition : definition.continuing(earlier), links, TestPersons.DIRECTORY,
                 VERIFY_EVERY);
@@ -271,13 +271,13 @@ class AliasRolloverTest {
                             List.of(first.id(), second.id(), third.id(), fourth.id()),
                             "the numbers continue after those of the earlier repository"),
                     () -> assertTrue(files(earlier.repository(), StoreReferences.target(first))
-                            .containsKey("isms/entries/R-001/" + DocumentLayout.DOCUMENT_FILE),
+                                    .containsKey("isms/entries/R-001/" + DocumentLayout.DOCUMENT_FILE),
                             "the earlier entry stays readable in the earlier repository"),
                     () -> assertFalse(files(later.repository(), StoreReferences.target(first))
-                            .containsKey("entries/R-001/" + DocumentLayout.DOCUMENT_FILE),
+                                    .containsKey("entries/R-001/" + DocumentLayout.DOCUMENT_FILE),
                             "and is not copied into the later one"),
                     () -> assertTrue(files(later.repository(), StoreReferences.target(third))
-                            .containsKey("entries/R-003/" + DocumentLayout.DOCUMENT_FILE),
+                                    .containsKey("entries/R-003/" + DocumentLayout.DOCUMENT_FILE),
                             "the new entry lands in the later repository"),
                     () -> assertEquals("4\n", files(later.repository(), StoreReferences.target(third))
                             .get("entries/" + DocumentLayout.COUNTER_FILE), "the counter of the later repository"),
@@ -289,7 +289,7 @@ class AliasRolloverTest {
                             "and so does the same form for an entry of the later one"),
                     () -> assertEquals(new ValidationResult.Invalid(List.of(new Violation("/related",
                             TransitionStep.NO_SUCH_TARGET))), assertInstanceOf(DocumentTransitions.Result.Refused.class,
-                                    dangling).findings(), "an entry of neither repository is refused at its field"));
+                            dangling).findings(), "an entry of neither repository is refused at its field"));
         }
     }
 

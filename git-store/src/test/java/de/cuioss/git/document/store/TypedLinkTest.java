@@ -92,7 +92,7 @@ class TypedLinkTest {
 
         assertAll("the nested link",
                 () -> assertEquals(new TypedLink.DocumentLink("isms", "assessment", id,
-                        List.of(new TypedLink.Part("practice", "sm"), new TypedLink.Part("finding", "F_1"))), link,
+                                List.of(new TypedLink.Part("practice", "sm"), new TypedLink.Part("finding", "F_1"))), link,
                         "the document and its pairs"),
                 () -> assertEquals(text, link.text(), "printed as read"));
     }

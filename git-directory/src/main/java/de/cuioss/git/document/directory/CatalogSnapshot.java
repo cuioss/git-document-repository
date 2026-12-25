@@ -49,8 +49,8 @@ import de.cuioss.git.document.forms.ValidationResult;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.TagCatalog;
-import de.cuioss.git.document.store.TypedLink;
 import de.cuioss.git.document.store.TagCriteria;
+import de.cuioss.git.document.store.TypedLink;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 

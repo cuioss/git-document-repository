@@ -144,7 +144,7 @@ public record DocumentCollection(String name, Kind kind, String path) {
         Objects.requireNonNull(path, "path");
         return refusal(name, path).<StoreResult<DocumentCollection>>map(detail -> StoreResult.of(
                 StoreOutcome.MALFORMED, detail)).orElseGet(() -> StoreResult.ok(new DocumentCollection(name, kind,
-                        path)));
+                path)));
     }
 
     /**

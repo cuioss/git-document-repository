@@ -216,7 +216,7 @@ public final class KindConfiguration {
             List<StoreRepository> entries = repositories.repositories(alias);
             return entries.isEmpty() ? Optional.empty()
                     : Optional.of(new Placement(entries.stream().map(StoreRepository::physical).distinct().toList(),
-                            entries.getFirst().path()));
+                    entries.getFirst().path()));
         };
     }
 
