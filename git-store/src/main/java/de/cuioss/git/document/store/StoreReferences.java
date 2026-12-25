@@ -123,6 +123,23 @@ public final class StoreReferences {
     static final String FETCHED_HEADS = "refs/fetched/heads/";
 
     /**
+     * Returns the clone-only reference a fetch of the store writes a remote branch to (GDR-STORE-26). A branch of a
+     * clone equals it after every fetch and every accepted push, unless the store holds the branch back; a reader
+     * that must not answer from a branch held back compares the two.
+     *
+     * @param branch the full name of a branch, {@code refs/heads/<name>}
+     * @return {@code refs/fetched/heads/<name>}
+     * @throws NullPointerException     if {@code branch} is {@code null}
+     * @throws IllegalArgumentException if the name does not start with {@code refs/heads/}
+     */
+    public static String fetched(String branch) {
+        if (!Objects.requireNonNull(branch, "branch").startsWith(HEADS)) {
+            throw new IllegalArgumentException("branch: not a branch");
+        }
+        return FETCHED_HEADS + branch.substring(HEADS.length());
+    }
+
+    /**
      * The fetch reference specifications of every fetch of the store's branches, Git tags and notes: the branches into
      * {@link #FETCHED_HEADS}, the Git tags and the notes mirrored to the same name, each forced. A pruning fetch with
      * them deletes references below these destinations and, through the configured {@code remote.origin.fetch}

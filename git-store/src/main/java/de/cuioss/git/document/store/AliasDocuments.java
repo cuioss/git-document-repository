@@ -17,6 +17,7 @@ package de.cuioss.git.document.store;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -58,8 +59,8 @@ public final class AliasDocuments {
     /** The detail of a listing while an index is stale. */
     static final String STALE = "documents: an index of the alias is stale";
 
-    /** The detail of a listing while a clone of the alias holds a branch back. */
-    static final String HELD = "documents: the store holds a branch of the alias back";
+    /** The detail of a listing while a branch of a clone of the alias is behind its fetched tip. */
+    static final String HELD = "documents: a branch of the alias is behind its fetched tip";
 
     private static final Comparator<DocumentKey> KEY_ORDER = Comparator
             .comparing((DocumentKey key) -> key.collection().name()).thenComparing(DocumentKey::id);
@@ -170,27 +171,26 @@ public final class AliasDocuments {
      *         of the registry, with its retention period and the day it was written from, the day the next repository
      *         took over, and the keys of the documents and entries its index holds on {@code main} or on a working
      *         branch, by collection and id; {@link StoreOutcome#UNAVAILABLE} while an index of the alias is stale
-     *         ({@link StoreIndex#isStale()}) or is refreshed while the listing reads it; or
-     *         {@link StoreOutcome#REFUSED} while the clone of a repository of the alias holds a branch back
-     *         ({@link StoreWriter#heldBranches()}), whose newest commits the index does not show. A listing that
-     *         leaves a document out would shorten a retention. The listing is as current as the last fetch of each
+     *         ({@link StoreIndex#isStale()}), is refreshed while the listing reads it, or the references of its
+     *         clone cannot be read; or {@link StoreOutcome#REFUSED} while a branch of the clone of a repository of
+     *         the alias is behind its fetched tip, as a branch any writer of the clone holds back is
+     *         ({@link StoreWriter#heldBranches()}, GDR-STORE-26): the index then does not show its newest commits.
+     *         The branches are compared with the very index the keys are read from. A listing that leaves a
+     *         document out would shorten a retention. The listing is as current as the last fetch of each
      *         clone, and two entries of one alias in one repository ({@link StoreRepository#physical()}) are listed
      *         apart although the repository is deleted as a whole
      */
     public StoreResult<List<RepositoryDocuments>> documents() {
-        if (indexed.stream().anyMatch(one -> one.index().holdsBranchBack())) {
-            return StoreResult.of(StoreOutcome.REFUSED, HELD);
-        }
         List<RepositoryDocuments> listed = new ArrayList<>();
         for (int position = 0; position < indexed.size(); position++) {
             Indexed one = indexed.get(position);
-            Optional<List<DocumentKey>> keys = one.keys();
-            if (keys.isEmpty()) {
-                return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+            StoreResult<List<DocumentKey>> keys = one.keys();
+            if (!keys.isOk()) {
+                return new StoreResult<>(keys.outcome(), null, keys.detail());
             }
             @Nullable LocalDate until = position + 1 < indexed.size() ? indexed.get(position + 1).repository().from()
                     : null;
-            listed.add(new RepositoryDocuments(one.repository(), until, keys.get()));
+            listed.add(new RepositoryDocuments(one.repository(), until, Objects.requireNonNull(keys.value())));
         }
         return StoreResult.ok(List.copyOf(listed));
     }
@@ -244,17 +244,33 @@ public final class AliasDocuments {
             return false;
         }
 
-        /** The keys of one published index, or empty for an index that is stale or was refreshed meanwhile. */
-        Optional<List<DocumentKey>> keys() {
+        /**
+         * The keys of one published index; UNAVAILABLE for an index that is stale or was refreshed meanwhile,
+         * REFUSED for one that shows less than its clone has fetched.
+         */
+        StoreResult<List<DocumentKey>> keys() {
             return keys(index);
         }
 
-        private static <E> Optional<List<DocumentKey>> keys(StoreIndex<E> index) {
+        private static <E> StoreResult<List<DocumentKey>> keys(StoreIndex<E> index) {
             StoreIndex.View<E> view = index.view();
+            if (index.isStale()) {
+                return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+            }
+            boolean behind;
+            try {
+                // asked of the captured view, so a hold a later refresh publishes cannot pass as complete
+                behind = index.behindFetched(view);
+            } catch (IOException _) {
+                return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+            }
             // a refresh marks the index stale before it publishes, so an unchanged view between two answers of
             // "not stale" is one a complete refresh published
-            if (index.isStale() || !holdSame(view, index.view(), index.collections()) || index.isStale()) {
-                return Optional.empty();
+            if (!holdSame(view, index.view(), index.collections()) || index.isStale()) {
+                return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+            }
+            if (behind) {
+                return StoreResult.of(StoreOutcome.REFUSED, HELD);
             }
             TreeSet<DocumentKey> keys = new TreeSet<>(KEY_ORDER);
             for (String source : view.sources()) {
@@ -262,7 +278,7 @@ public final class AliasDocuments {
                     view.sourceEntries(source, declared).ifPresent(entries -> keys.addAll(entries.entries().keySet()));
                 }
             }
-            return Optional.of(List.copyOf(keys));
+            return StoreResult.ok(List.copyOf(keys));
         }
 
         /** Whether two views hold the same sources at the same commits with the same entries. */

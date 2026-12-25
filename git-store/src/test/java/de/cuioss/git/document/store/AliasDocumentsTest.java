@@ -344,25 +344,33 @@ class AliasDocumentsTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-31, GDR-STORE-26: the listing is REFUSED while the clone of a repository of the alias "
-                + "holds a branch back")
-        void heldListing(@Remote LocalRemote remote) {
+        @DisplayName("GDR-STORE-31, GDR-STORE-26: the listing is REFUSED while a branch of a clone of the alias is "
+                + "behind its fetched tip, as a branch held back is")
+        void heldListing(@Remote LocalRemote remote) throws Exception {
             var entry = new StoreRepository(word(), remote.uri().toString(), "", word(), null, null);
             var registry = value(RepositoryRegistry.of(List.of(entry), RemotePolicy.localOnly()));
             var collection = value(DocumentCollection.of(word(), Kind.PER_DOCUMENT));
 
-            try (var writer = value(opening(entry, List.of(collection)));
-                 var free = index(writer, collection);
-                 var held = value(StoreIndex.open(entry.alias(), writer.repository(),
-                         writer.binaries().storeClone().events(), Map.of(collection, _ -> Boolean.TRUE)))) {
-                held.holdBack(() -> true);
-                var listed = value(AliasDocuments.of(registry, entry.alias(), Map.of(entry, free))).documents();
-                var refused = value(AliasDocuments.of(registry, entry.alias(), Map.of(entry, held))).documents();
+            try (var writer = value(opening(entry, List.of(collection))); var index = index(writer, collection)) {
+                var documents = value(AliasDocuments.of(registry, entry.alias(), Map.of(entry, index)));
+                var first = saved(writer, collection);
+                var second = saved(writer, collection);
+                var listed = documents.documents();
+                // what a hold leaves: the fetched tip of a branch is another commit than the branch
+                var update = writer.repository().updateRef(StoreReferences.fetched(StoreReferences.target(first)));
+                update.setNewObjectId(Objects.requireNonNull(
+                        writer.repository().exactRef(StoreReferences.target(second))).getObjectId());
+                update.setForceUpdate(true);
+                update.forceUpdate();
+
+                var refused = documents.documents();
 
                 assertAll(
-                        () -> assertTrue(listed.isOk(), "a clone that holds no branch is listed"),
+                        () -> assertTrue(listed.isOk(), () -> "every branch at its fetched tip: " + listed.detail()),
                         () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED,
-                                "documents: the store holds a branch of the alias back"), refused));
+                                "documents: a branch of the alias is behind its fetched tip"), refused),
+                        () -> assertThrows(IllegalArgumentException.class,
+                                () -> StoreReferences.fetched("refs/tags/v1"), "no branch"));
             }
         }
 

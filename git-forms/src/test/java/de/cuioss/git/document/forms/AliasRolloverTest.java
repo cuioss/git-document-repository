@@ -334,6 +334,27 @@ class AliasRolloverTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-24, GDR-STORE-26: an earlier collection branch behind its fetched tip gives no counter")
+    void earlierCounterBehindItsFetchedTip(@Remote LocalRemote remote) {
+        seedMain(remote);
+        commit(remote.repository(), "refs/heads/entries", Map.of("entries/.counter", bytes("3\n")));
+        var entry = new StoreRepository(ALIAS, remote.uri().toString(), "", "internal", null, null);
+        try (var site = site(entry, NUMBERED, "clone")) {
+            var current = RunningNumbers.earlier(site.bare(), NUMBERED).counter();
+            // what a hold leaves: the fetched tip holds a later counter than the branch of the clone
+            commit(site.bare(), StoreReferences.fetched("refs/heads/entries"),
+                    Map.of("entries/.counter", bytes("7\n")));
+
+            var behind = RunningNumbers.earlier(site.bare(), NUMBERED).counter();
+
+            assertAll(
+                    () -> assertEquals(FormsResult.ok(3L), current, "the branch at its fetched tip"),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), behind.outcome()),
+                    () -> assertEquals("counter: the branch is behind its fetched tip", behind.detail()));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-24: a directory at the counter path of the earlier repository is no counter of 0")
     void earlierCounterIsADirectory(@Remote LocalRemote remote) {
         seedMain(remote);

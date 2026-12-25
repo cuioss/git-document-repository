@@ -3460,9 +3460,14 @@ neither):
   which holds the retention period, the day `until` the next entry took over (`null` for the last one) and the keys
   of its documents in key order. It is `UNAVAILABLE`, `documents: an index of the alias is stale`, while an index is
   stale (<<GDR-STORE-7>>) or publishes a refresh between the two reads the listing compares, and `REFUSED`,
-  `documents: the store holds a branch of the alias back`, while the clone of an entry holds a branch
-  (<<GDR-STORE-26>>), whose index shows nothing beyond the held commit: a listing that leaves a document out would let
-  an operator delete a repository that still holds it. The listing deletes nothing. An operator deletes a repository
+  `documents: a branch of the alias is behind its fetched tip`, while a branch of the clone of an entry differs from
+  `refs/fetched/heads/<branch>`: a branch equals its fetched tip after every fetch and every accepted push unless the
+  store holds it back (<<GDR-STORE-26>>), and an index shows nothing beyond a held commit. The comparison reads the
+  references of the clone, so it holds whichever writer of the clone holds the branch, and it compares every indexed
+  branch at the commit of the very view the keys are read from (package-private `StoreIndex.behindFetched`), so a
+  hold a later refresh publishes does not pass. A save or fetch between its two reference updates is refused as well.
+  A listing that leaves a document out would let an operator delete a repository that still holds it.
+  `StoreReferences.fetched(branch)` names the fetched reference for the modules above the store. The listing deletes nothing. An operator deletes a repository
   as a whole, so two entries that share one repository (`StoreRepository.physical()`) are listed apart and deleted
   together, once the retention of each has passed.
 

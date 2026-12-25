@@ -52,6 +52,9 @@ public final class RunningNumbers {
     /** The detail of a counter path of an earlier repository that holds a directory. */
     static final String NO_COUNTER_FILE = "counter: not a file";
 
+    /** The detail of a collection branch of an earlier repository that is behind its fetched tip. */
+    static final String BEHIND = "counter: the branch is behind its fetched tip";
+
     private RunningNumbers() {
     }
 
@@ -129,7 +132,10 @@ public final class RunningNumbers {
      *              ({@link Kind#at(String)})
      * @return the reading of the counter: {@link FormsOutcome#OK} with the counter, 0 for a repository without a
      *         counter file; the passed-on {@link StoreOutcome#MALFORMED} for a counter file that is no counter and
-     *         for a directory at its path; the
+     *         for a directory at its path, and with the detail
+     *         {@code counter: the branch is behind its fetched tip} while the collection branch of the clone differs
+     *         from the tip its last fetch or push recorded, as a branch the store holds back does (GDR-STORE-26):
+     *         its counter may be lower than the one the repository has reached, and a fetch does not resolve a hold; the
      *         result of a read failure for a clone that cannot be read
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if the kind is not numbered
@@ -145,6 +151,12 @@ public final class RunningNumbers {
         String path = kind.documentCollection().directory() + '/' + DocumentLayout.COUNTER_FILE;
         return () -> {
             try {
+                Optional<String> fetched = reader.tip(StoreReferences.fetched(branch));
+                if (fetched.isPresent() && !fetched.equals(reader.tip(branch))) {
+                    // the store holds the branch back, or a fetch or save is between its two reference updates:
+                    // the counter of the tip may be lower than the one the repository has reached
+                    return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, BEHIND));
+                }
                 Optional<byte[]> content = reader.read(branch, path);
                 if (content.isEmpty()) {
                     // a directory at the path reads as empty too, and is no repository without a counter

@@ -3503,15 +3503,27 @@ The earlier repository takes no new entry after the day of the rollover: an entr
 receive a number the later repository also assigns. The library does not close the earlier repository; creating
 through the repository `current` answers is the application's duty. Two cases belong to it:
 
-* A draft of a new entry that was created before the day and has no number yet is saved through the later
-  repository, or discarded.
+* A draft of a new entry that was created before the day and has no number yet lies in the clone of the earlier
+  repository only: a draft is a reference of one clone, and the later repository does not read it. The application
+  discards it, or creates a draft in the later repository with the same files (`StoreWriter.newDraft`, an attached
+  file uploaded again through the `Binaries` of the later writer) and saves that one. A transition of the later
+  repository on a key whose draft it does not hold saves no content of the earlier draft.
 * The counter is read from the clone of the earlier repository as its last fetch left it. Where several instances
   write, the application fetches the earlier repository after the last save into it and before the first entry of
-  the later one.
+  the later one. A fetch does not resolve a collection branch the store holds back (GDR-STORE-26): the branch stays
+  behind its fetched tip, and its counter may be lower than the one the repository has reached. The reading is
+  then refused (below) until the hold is resolved.
+* Before an earlier repository is deleted after its retention, the later repository must hold a counter of its own:
+  it has saved an entry of the kind, or the application keeps the last counter and answers it through its own
+  `Earlier`. A later repository that never allocated and no longer has the earlier reading would start at 1, and a
+  link to a deleted number would name a new entry. The registry also refuses an alias whose first entry is removed
+  while a dated one stays, so the surviving entry becomes the entry without a day.
 
 *A counter that cannot be read.* `RunningNumbers.earlier` answers 0 for a repository without a counter file and the
-passed-on `MALFORMED` for a counter file that is no counter and for a directory at its path
-(`counter: not a file`). When `Earlier.counter()` answers no success, or a negative number, the save is
+passed-on `MALFORMED` for a counter file that is no counter, for a directory at its path
+(`counter: not a file`) and while the collection branch of the clone differs from `refs/fetched/heads/<branch>`
+(`counter: the branch is behind its fetched tip`), as a held branch does and, for a moment, a save or fetch between
+its two reference updates. When `Earlier.counter()` answers no success, or a negative number, the save is
 refused with the outcome of that answer (the passed-on `MALFORMED` for a success without a valid counter) and the
 detail `<counter path>: the counter of the earlier repository of the alias cannot be read`; nothing is written.
 

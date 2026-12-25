@@ -142,7 +142,7 @@ invalid path as `MALFORMED` naming the position of the entry, never a value. A `
 writer refuses collections of another path than its entry's. An alias rolls over with a further entry and the day
 `from` (GDR-STORE-31): `repositories(alias)` and `current(alias, now)` (UTC day) answer its entries, and
 `AliasDocuments` over one index per entry answers where a document lies (`locate`) and lists the documents per
-repository for the retention (`documents()`, `UNAVAILABLE` while an index is stale, `REFUSED` while a branch is held); nothing is moved or deleted. A
+repository for the retention (`documents()`, `UNAVAILABLE` while an index is stale, `REFUSED` while a branch of a clone is behind its fetched tip, as a held one is; `StoreReferences.fetched`); nothing is moved or deleted. A
 `DocumentCollection` of the kind `PER_KEY` keeps one branch per readable key, `refs/heads/<collection>/<key>`, which
 starts empty and not at `main` (GDR-STORE-29). A `SaveStep` returns edits, binaries and
 moves (`SaveStep.Edits`); a move puts a file at another path by its blob id. An `IndexContributor` may leave a file
