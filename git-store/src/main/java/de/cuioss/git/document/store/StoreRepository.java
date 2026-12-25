@@ -51,7 +51,7 @@ public record StoreRepository(String alias, String remote, String path, String c
         @Nullable Period retention, @Nullable LocalDate from) {
 
     /** The form of a path: segments of lower-case letters, digits and hyphens, separated by {@code /}. */
-    private static final Pattern PATH = Pattern.compile("[a-z0-9-]+(/[a-z0-9-]+)*");
+    private static final Pattern PATH_FORM = Pattern.compile("[a-z0-9-]+(/[a-z0-9-]+)*");
 
     /**
      * Checks that the alias, the remote, the path and the confidentiality class are present.
@@ -93,7 +93,7 @@ public record StoreRepository(String alias, String remote, String path, String c
      * @throws NullPointerException if {@code path} is {@code null}
      */
     public static boolean isPath(String path) {
-        return path.isEmpty() || PATH.matcher(path).matches();
+        return path.isEmpty() || PATH_FORM.matcher(path).matches();
     }
 
     /**

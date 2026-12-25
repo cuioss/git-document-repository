@@ -729,7 +729,7 @@ class TypedLinkCheckTest {
         try (var fixture = open(remote)) {
             var target = existing(fixture);
             linkTexts.add("register/item/" + target.id());
-            linkTexts.add("register/item/" + missing + "#narrative/summary");
+            linkTexts.add("register/item/" + missing + "/narrative/summary");
             linkTexts.add("catalogs/team/unknown");
             linkTexts.add("register/other/" + Ulid.next());
 

@@ -176,7 +176,7 @@ class LogicalAliasTest {
     class Rollover {
 
         @Test
-        @DisplayName("GDR-STORE-30: an alias names a further repository from a day on, in the order of the days")
+        @DisplayName("GDR-STORE-31: an alias names a further repository from a day on, in the order of the days")
         void rollsOver() {
             var alias = word();
             var start = entry(alias, remote(), "isms");
@@ -203,7 +203,7 @@ class LogicalAliasTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-30: an alias may roll over inside one repository to another path")
+        @DisplayName("GDR-STORE-31: an alias may roll over inside one repository to another path")
         void rollsOverInsideOneRepository() {
             var alias = word();
             var remote = remote();
@@ -214,7 +214,7 @@ class LogicalAliasTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-30: a second entry of an alias without a day, or with a day twice, is a duplicate alias")
+        @DisplayName("GDR-STORE-31: a second entry of an alias without a day, or with a day twice, is a duplicate alias")
         void duplicateAlias() {
             var alias = word();
 
@@ -227,7 +227,7 @@ class LogicalAliasTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-30: a rollover without the repository the alias starts with is MALFORMED")
+        @DisplayName("GDR-STORE-31: a rollover without the repository the alias starts with is MALFORMED")
         void rolloverWithoutStart() {
             var alias = word();
 
@@ -236,7 +236,7 @@ class LogicalAliasTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-30: a rollover into the path the alias already has in that repository overlaps")
+        @DisplayName("GDR-STORE-31: a rollover into the path the alias already has in that repository overlaps")
         void rolloverOntoItself() {
             var alias = word();
             var remote = remote();

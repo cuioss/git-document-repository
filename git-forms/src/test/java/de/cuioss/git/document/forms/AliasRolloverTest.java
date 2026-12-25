@@ -97,8 +97,10 @@ class AliasRolloverTest {
     private static final Kind NUMBERED = new Kind("entry", ALIAS, "entries", "schemas/item.schema.json", null,
             "workflows/approval.yaml", new Numbering("R-", 3));
 
-    private static final Kind PER_DOCUMENT = new Kind("item", ALIAS, "items", "schemas/item.schema.json", null,
-            "workflows/approval.yaml", null);
+    private static final String TEMPLATE_FILE = "templates/item.adoc.tpl";
+
+    private static final Kind PER_DOCUMENT = new Kind("item", ALIAS, "items", "schemas/item.schema.json",
+            TEMPLATE_FILE, "workflows/approval.yaml", null);
 
     @TempDir
     Path temp;
@@ -146,6 +148,18 @@ class AliasRolloverTest {
 
     /** The link targets of the alias over the indexes of its repositories, the kind read from a {@code kinds.yaml}. */
     private LinkTargets links(RepositoryRegistry registry, Kind kind, Site... sites) {
+        var kinds = kinds(registry, kind);
+        Map<StoreRepository, StoreIndex<Boolean>> indexes = new LinkedHashMap<>();
+        for (Site site : sites) {
+            indexes.put(site.entry(), site.index());
+        }
+        var documents = value(AliasDocuments.of(registry, ALIAS, indexes));
+        return new LinkTargets(kinds, Map.of(ALIAS, documents),
+                (catalog, id) -> StoreResult.of(StoreOutcome.NOT_FOUND, "no catalogs"));
+    }
+
+    /** The kinds of a {@code kinds.yaml} that holds the one kind, placed by the registry. */
+    private KindConfiguration kinds(RepositoryRegistry registry, Kind kind) {
         try {
             Path directory = Files.createDirectories(temp.resolve("configuration"));
             @Nullable Numbering numbered = kind.numbering();
@@ -154,18 +168,13 @@ class AliasRolloverTest {
                     + "    repository: " + kind.repository() + "\n"
                     + "    collection: " + kind.collection() + "\n"
                     + "    schema: " + kind.schema() + "\n"
+                    + (kind.template() == null ? "" : "    template: " + kind.template() + "\n")
                     + "    workflow: " + kind.workflow() + "\n"
                     + (numbered == null ? ""
                             : "    numbering: { prefix: \"" + numbered.prefix() + "\", digits: " + numbered.digits()
                                     + " }\n"));
-            var kinds = Objects.requireNonNull(KindConfiguration.fromDirectory(directory, registry).value());
-            Map<StoreRepository, StoreIndex<Boolean>> indexes = new LinkedHashMap<>();
-            for (Site site : sites) {
-                indexes.put(site.entry(), site.index());
-            }
-            var documents = value(AliasDocuments.of(registry, ALIAS, indexes));
-            return new LinkTargets(kinds, Map.of(ALIAS, documents),
-                    (catalog, id) -> StoreResult.of(StoreOutcome.NOT_FOUND, "no catalogs"));
+            var loaded = KindConfiguration.fromDirectory(directory, registry);
+            return Objects.requireNonNull(loaded.value(), () -> "the kinds load: " + loaded.detail());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -173,7 +182,10 @@ class AliasRolloverTest {
 
     private static DocumentTransitions transitions(Site site, LinkTargets links,
             RunningNumbers.@Nullable Earlier earlier) {
-        var definition = defined(site.kind(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = defined(site.kind(), schema(), Workflow.defaultWorkflow(),
+                site.kind().isNumbered() ? null
+                        : Objects.requireNonNull(DocumentTemplate
+                                .parse(TEMPLATE_FILE, bytes("= {{title}}\nOwner: {{owner}}\n")).value()));
         return new DocumentTransitions(site.writer(), site.clone(),
                 earlier == null ? definition : definition.continuing(earlier), links, TestPersons.DIRECTORY,
                 VERIFY_EVERY);
@@ -319,6 +331,40 @@ class AliasRolloverTest {
                     () -> assertEquals(FormsResult.ok(0L), RunningNumbers.earlier(clone, NUMBERED).counter()),
                     () -> assertThrows(IllegalArgumentException.class,
                             () -> RunningNumbers.earlier(clone, PER_DOCUMENT)));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-24: after several rollovers the highest earlier counter continues, and a reading that "
+            + "is no counter is answered as it is")
+    void highestEarlierCounter() {
+        FormsResult<Long> unreadable = FormsResult.of(FormsOutcome.MALFORMED, "counter");
+        RunningNumbers.Earlier first = () -> FormsResult.ok(7L);
+        RunningNumbers.Earlier without = () -> FormsResult.ok(0L);
+        RunningNumbers.Earlier negative = () -> FormsResult.ok(-1L);
+
+        assertAll(
+                () -> assertEquals(FormsResult.ok(7L), RunningNumbers.highest(List.of(first, without)).counter(),
+                        "a later repository without an entry does not restart the numbers"),
+                () -> assertEquals(FormsResult.ok(0L), RunningNumbers.highest(List.of()).counter(), "no reading"),
+                () -> assertEquals(unreadable, RunningNumbers.highest(List.of(first, () -> unreadable)).counter(),
+                        "a reading that failed"),
+                () -> assertEquals(FormsResult.ok(-1L), RunningNumbers.highest(List.of(negative, first)).counter(),
+                        "a negative counter, which the save then refuses"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-8: link targets refuse the documents of an alias passed under another alias")
+    void documentsUnderAnotherAlias(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var entry = new StoreRepository(ALIAS, remote.uri().toString(), "", "internal", null, null);
+        var registry = value(RepositoryRegistry.of(List.of(entry), RemotePolicy.localOnly()));
+        try (var site = site(entry, NUMBERED, "clone")) {
+            var documents = Map.of("other", value(AliasDocuments.of(registry, ALIAS, Map.of(entry, site.index()))));
+            var kinds = kinds(registry, NUMBERED);
+            CatalogResolver catalogs = (_, _) -> StoreResult.ok(Boolean.FALSE);
+
+            assertThrows(IllegalArgumentException.class, () -> new LinkTargets(kinds, documents, catalogs));
         }
     }
 }

@@ -3456,7 +3456,7 @@ neither):
   resolves a document of each repository
   (xref:../../git-forms/doc/design.adoc#GDR-FORMS-24[`git-forms` Design, GDR-FORMS-24]).
 * `documents()` is the listing for the retention: one `RepositoryDocuments` per entry, oldest first, with the entry,
-  which holds the retention period, the day `until` the next entry took over (`null` for the current one) and the keys
+  which holds the retention period, the day `until` the next entry took over (`null` for the last one) and the keys
   of its documents in key order. It is `UNAVAILABLE`, `documents: an index of the alias is stale`, while an index is
   stale (<<GDR-STORE-7>>), because a listing that leaves a document out would let an operator delete a repository that
   still holds it. The listing deletes nothing: an operator deletes a repository as a whole.

@@ -854,6 +854,8 @@ configuration report the finding again; the stored proof is the operator's to ex
 * *A rollover moves nothing.* The store opens one writer and one index per entry of an alias and creates, copies and
   deletes nothing for a rollover. The application creates a document through the writer of the entry
   `RepositoryRegistry.current` answers; a document saved through an earlier entry after the day stays there.
+* *The catalogs, the persons and the inbox take the root.* `git-directory` and `git-messaging-inbox` refuse an alias
+  with a path, and an alias at the root shares its repository with no other alias.
 * *A collection name is unique in a repository*, across its aliases: a reference name carries no path
   (xref:design.adoc#GDR-STORE-30[Design, GDR-STORE-30]).
 * *Callbacks run under locks.* A `SaveStep` runs under the locks of its save, a contributor under the lock of the

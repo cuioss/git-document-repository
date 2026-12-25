@@ -326,14 +326,14 @@ final class TransitionStep implements SaveStep {
                         Objects.requireNonNull(decoded.detail()), null);
             }
             counter = Objects.requireNonNull(decoded.value());
-        } else if (numbering.earlier() != null) {
-            FormsResult<Long> reached = numbering.earlier().counter();
-            @Nullable Long earlier = reached.value();
-            if (!reached.isOk() || earlier == null || earlier < 0) {
-                return refuse(reached.isOk() ? new FormsResult.PassedOn(StoreOutcome.MALFORMED) : reached.outcome(),
+        } else {
+            RunningNumbers.@Nullable Earlier source = numbering.earlier();
+            FormsResult<Long> reached = source == null ? FormsResult.ok(0L) : source.counter();
+            counter = earlierCounter(reached);
+            if (counter < 0) {
+                return refuse(earlierRefusal(reached),
                         counterPath + ": the counter of the earlier repository of the alias cannot be read", null);
             }
-            counter = earlier;
         }
         if (counter == Long.MAX_VALUE) {
             return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED), counterPath + ": exhausted", null);
@@ -368,6 +368,17 @@ final class TransitionStep implements SaveStep {
             }
         }
         return outcome;
+    }
+
+    /** The counter a reading of an earlier repository answers, or a negative number when it answers none. */
+    private static long earlierCounter(FormsResult<Long> reached) {
+        @Nullable Long earlier = reached.value();
+        return reached.isOk() && earlier != null && earlier >= 0 ? earlier : -1;
+    }
+
+    /** The outcome of a save whose earlier counter cannot be read: that of the reading, or malformed for a success. */
+    private static FormsResult.Outcome earlierRefusal(FormsResult<Long> reached) {
+        return reached.isOk() ? new FormsResult.PassedOn(StoreOutcome.MALFORMED) : reached.outcome();
     }
 
     /**

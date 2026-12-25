@@ -155,10 +155,10 @@ final class CatalogSnapshot {
     /** The form of an entry id. */
     static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]+");
 
-    /** The form of a reference to an entry. */
     /** The start of a reference to a team, {@code catalogs/team/}. */
     static final String TEAM_REFERENCE = TypedLink.CATALOGS + "/" + DirectoryConfiguration.TEAM + "/";
 
+    /** The form of a reference to an entry. */
     private static final Pattern REFERENCE = Pattern.compile("catalogs/([a-z0-9-]+)/([A-Za-z0-9_-]+)");
 
     /** The suffix of an entry file. */

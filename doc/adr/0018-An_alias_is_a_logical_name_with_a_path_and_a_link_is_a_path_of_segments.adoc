@@ -95,7 +95,9 @@ libraries.
   document through the writer of the repository the registry answers for the instant, and it passes the counter of the
   earlier repository to the definition of a numbered kind. Search, deadlines and transitions answer per repository.
 * The catalogs, the person directory and the inbox lie at the root of their repository: each refuses an alias with a
-  path when it is attached or opened.
+  path when it is attached or opened. An alias at the root shares its repository with no other alias, so the
+  repository of the catalogs and the one of the persons hold nothing else. Placing them below a path is not part of
+  this decision.
 * The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` load the kinds without a registry and read an
   alias at the root of its repository only.
 * A stored value of the earlier form is refused where it is read as a link, and a tag of that form is found by no

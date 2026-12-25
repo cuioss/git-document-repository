@@ -929,7 +929,8 @@ Definition later = definition.continuing(RunningNumbers.earlier(earlierClone, ki
 
 Source: `AliasRolloverTest#numbersContinueAcrossARollover`: the earlier repository holds `R-001` and `R-002`, the first
 entry of the later one is `R-003`, and `register/entry/R-002` and `register/entry/R-003` both resolve. Create entries
-only through the repository `RepositoryRegistry.current` answers. While the earlier counter cannot be read, the first
+only through the repository `RepositoryRegistry.current` answers. After a second rollover, pass
+`RunningNumbers.highest(List.of(...))` over the readings of every earlier repository. While the earlier counter cannot be read, the first
 entry of the later repository is refused (xref:design.adoc#GDR-FORMS-24[Design, GDR-FORMS-24]).
 
 [[_read_the_allocated_key_after_a_throwing_call]]

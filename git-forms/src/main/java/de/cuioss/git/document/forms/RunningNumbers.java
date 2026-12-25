@@ -15,9 +15,9 @@
  */
 package de.cuioss.git.document.forms;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-
 
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
@@ -25,6 +25,7 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.Ulid;
 import org.eclipse.jgit.lib.Repository;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The keys and running numbers of new documents and entries (GDR-FORMS-9).
@@ -148,6 +149,31 @@ public final class RunningNumbers {
             } catch (CloneReader.ReadFailure e) {
                 return TransitionGuards.readFailed(e).result();
             }
+        };
+    }
+
+    /**
+     * The highest of the counters several earlier repositories of an alias reached (GDR-FORMS-24): the reading for an
+     * alias that rolled over more than once, whose latest earlier repository may hold no entry of the kind.
+     *
+     * @param counters the readings of the earlier repositories, in any order
+     * @return a reading that answers the highest counter, 0 for no reading, and the first result that is no valid
+     *         counter as it is
+     * @throws NullPointerException if the list or an element is {@code null}
+     */
+    public static Earlier highest(List<Earlier> counters) {
+        List<Earlier> readings = List.copyOf(counters);
+        return () -> {
+            long highest = 0;
+            for (Earlier reading : readings) {
+                FormsResult<Long> reached = reading.counter();
+                @Nullable Long counter = reached.value();
+                if (!reached.isOk() || counter == null || counter < 0) {
+                    return reached;
+                }
+                highest = Math.max(highest, counter);
+            }
+            return FormsResult.ok(highest);
         };
     }
 

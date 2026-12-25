@@ -64,11 +64,15 @@ public final class LinkTargets {
      * @param aliases  the documents of every logical alias a document link may name, by the alias: the index of
      *                 every repository the alias names ({@link AliasDocuments})
      * @param catalogs the resolver of the catalog links
-     * @throws NullPointerException if an argument, an alias or its documents is {@code null}
+     * @throws NullPointerException     if an argument, an alias or its documents is {@code null}
+     * @throws IllegalArgumentException if documents are passed under another alias than their own
      */
     public LinkTargets(KindConfiguration kinds, Map<String, AliasDocuments> aliases, CatalogResolver catalogs) {
         this.kinds = Objects.requireNonNull(kinds, "kinds");
         this.aliases = Map.copyOf(Objects.requireNonNull(aliases, "aliases"));
+        if (!this.aliases.entrySet().stream().allMatch(entry -> entry.getKey().equals(entry.getValue().alias()))) {
+            throw new IllegalArgumentException("aliases: documents of another alias");
+        }
         this.catalogs = Objects.requireNonNull(catalogs, "catalogs");
     }
 

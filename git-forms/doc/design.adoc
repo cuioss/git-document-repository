@@ -2128,7 +2128,8 @@ detail of the parse, which names the broken rule (`link: kind: not of the form [
 `LinkTargets` resolves the targets. The application builds it from the `KindConfiguration`, the `AliasDocuments` of
 every alias a document link may name (by alias; one index per repository of the alias,
 xref:../../git-store/doc/design.adoc#GDR-STORE-31[design of GDR-STORE-31]) and a `CatalogResolver`, and passes it to the
-constructor of `DocumentTransitions`. The pairs after the document are not checked: what they name is the
+constructor of `DocumentTransitions`. Documents passed under another alias than their own are an `IllegalArgumentException`
+(`AliasRolloverTest.documentsUnderAnotherAlias`). The pairs after the document are not checked: what they name is the
 application's. A document link exists when:
 
 * the configuration has a kind of its `kind`, and the link's alias is that kind's alias;
@@ -3461,7 +3462,7 @@ The refusal is `kinds.yaml: kinds[<n>].collection: a collection another kind of 
 
 *A call of another path.* `DocumentTransitions` and `Attachments` refuse a key whose collection has another name, kind
 or path than the kind's with an `IllegalArgumentException`, `key: not of the collection of the kind`: such a key is a
-programming error, as before for the name.
+programming error.
 
 The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` load the kinds without a registry and so read an
 alias at the root of its repository only.
@@ -3491,12 +3492,20 @@ lies in the earlier or in the later repository (<<GDR-FORMS-8>>).
 repository's clone, 0 when it has none. The step of a save asks it only while the collection branch of its own
 repository has no counter file, so only until the first entry of the later repository is saved; that save writes the
 counter, advanced by one, in the same commit as the entry. `Earlier` is a functional interface, so an application may
-answer the counter from another source. It is called inside the per-attempt step of a save and must not call the
+answer the counter from another source. For an alias that rolled over more than once,
+`RunningNumbers.highest(readings)` answers the highest counter of the earlier repositories: the latest of them may
+hold no entry of the kind and so no counter. It is called inside the per-attempt step of a save and must not call the
 writer of that save.
 
 The earlier repository takes no new entry after the day of the rollover: an entry saved there afterwards would
 receive a number the later repository also assigns. The library does not close the earlier repository; creating
-through the repository `current` answers is the application's duty.
+through the repository `current` answers is the application's duty. Two cases belong to it:
+
+* A draft of a new entry that was created before the day and has no number yet is saved through the later
+  repository, or discarded.
+* The counter is read from the clone of the earlier repository as its last fetch left it. Where several instances
+  write, the application fetches the earlier repository after the last save into it and before the first entry of
+  the later one.
 
 *A counter that cannot be read.* When `Earlier.counter()` answers no success, or a negative number, the save is
 refused with the outcome of that answer (the passed-on `MALFORMED` for a success without a valid counter) and the
@@ -3505,7 +3514,8 @@ detail `<counter path>: the counter of the earlier repository of the alias canno
 *What stays per repository.* The document search, the deadlines and the transitions answer for one repository
 (<<GDR-FORMS-11>>, <<GDR-FORMS-6>>). An application that rolled an alias over asks each repository of the alias.
 
-Tests: `AliasRolloverTest` (`numbersContinueAcrossARollover`, `unreadableEarlierCounter`, `earlierCounterDefaults`).
+Tests: `AliasRolloverTest` (`numbersContinueAcrossARollover`, `unreadableEarlierCounter`, `earlierCounterDefaults`,
+`highestEarlierCounter`).
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-forms`

@@ -93,6 +93,10 @@ public sealed interface TypedLink permits TypedLink.DocumentLink, TypedLink.Cata
         if (segments.length % 2 == 0) {
             return StoreResult.of(StoreOutcome.MALFORMED, NEITHER_FORM);
         }
+        Optional<String> broken = documentRefusal(segments[0], segments[1], segments[2]);
+        if (broken.isPresent()) {
+            return StoreResult.of(StoreOutcome.MALFORMED, broken.get());
+        }
         List<Part> parts = new ArrayList<>();
         for (int index = 3; index < segments.length; index += 2) {
             Optional<String> refused = partRefusal(segments[index], segments[index + 1]);
@@ -101,9 +105,7 @@ public sealed interface TypedLink permits TypedLink.DocumentLink, TypedLink.Cata
             }
             parts.add(new Part(segments[index], segments[index + 1]));
         }
-        Optional<String> refused = documentRefusal(segments[0], segments[1], segments[2]);
-        return refused.<StoreResult<TypedLink>>map(detail -> StoreResult.of(StoreOutcome.MALFORMED, detail))
-                .orElseGet(() -> StoreResult.ok(new DocumentLink(segments[0], segments[1], segments[2], parts)));
+        return StoreResult.ok(new DocumentLink(segments[0], segments[1], segments[2], parts));
     }
 
     /**

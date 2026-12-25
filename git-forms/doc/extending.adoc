@@ -213,7 +213,7 @@ writer of that save.
 
 *How to implement.* `RunningNumbers.earlier(clone, kind)` is the implementation over the bare clone of the earlier
 repository and the kind at the path of its entry. An application whose earlier numbers lie elsewhere answers them
-itself:
+itself, and `RunningNumbers.highest(readings)` joins the readings of several earlier repositories:
 
 [source,java]
 ----
