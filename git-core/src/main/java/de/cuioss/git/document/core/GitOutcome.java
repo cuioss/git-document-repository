@@ -176,8 +176,8 @@ public enum GitOutcome {
 
     /**
      * Path refused: a derived path lies outside the permitted root or is the main working tree, or a listed path of a
-     * commit from a working tree is no repository-relative path of one file inside it. Raised by the {@code worktrees}
-     * package.
+     * commit from a working tree is no repository-relative path of one file inside it, or a commit of every change
+     * cannot keep the entries outside a sparse checkout. Raised by the {@code worktrees} package.
      */
     PATH_REFUSED
 }

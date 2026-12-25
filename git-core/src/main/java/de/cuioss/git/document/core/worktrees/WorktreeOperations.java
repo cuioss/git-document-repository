@@ -54,8 +54,8 @@ import org.jspecify.annotations.Nullable;
  * {@link GitOutcome#FAILED} with the exception class.
  * <p>
  * <strong>Repository forms.</strong> In a repository that keeps its references in the {@code reftable} format only
- * the main working tree is served: every operation with the root of a linked working tree, every addition and every
- * removal is {@link GitOutcome#REFUSED_BY_POLICY} with the detail
+ * the main working tree is served: every operation with the root of a linked working tree, every addition and the
+ * removal of a linked working tree is {@link GitOutcome#REFUSED_BY_POLICY} with the detail
  * {@code a linked working tree of a reftable repository}, nothing written, and {@link #worktreeList(Path)} with the
  * main root lists the linked working trees without branch and {@code HEAD}. In a sparse checkout a commit keeps the
  * files the working tree deliberately does not hold; an index written as a sparse index cannot be read and ends

@@ -516,8 +516,8 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
 * *Sparse index.* JGit 8.0.0 cannot read an index written with `git sparse-checkout set --sparse-index`: `commit` and
   `worktreeStatus` end `FAILED`, and nothing is written (`RepositoryStatesTest`, `sparseIndexFails`).
 * *`reftable`.* In a repository that keeps its references in the `reftable` format, only the main working tree is
-  served. Every operation with the root of a linked working tree, `worktreeAdd` and `worktreeRemove` are
-  `REFUSED_BY_POLICY` with the detail `a linked working tree of a reftable repository`. `worktreeList` with the main
+  served. Every operation with the root of a linked working tree, `worktreeAdd` and `worktreeRemove` of a linked
+  working tree are `REFUSED_BY_POLICY` with the detail `a linked working tree of a reftable repository`. `worktreeList` with the main
   root lists the linked working trees git made without their branch and `HEAD`
   (xref:design.adoc#GDR-CORE-12[Design, GDR-CORE-12]).
 

@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -42,6 +43,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -56,6 +58,7 @@ import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.dircache.DirCache;
+import org.eclipse.jgit.internal.storage.file.FileRepository;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
@@ -229,7 +232,7 @@ class RepositoryStatesTest {
             var indexAfter = index(sparse.root());
             assertAll(
                     () -> assertEquals(List.of(GitOutcome.PATH_REFUSED + " paths[0]: outside the sparse checkout",
-                            GitOutcome.PATH_REFUSED + " paths[1]: outside the sparse checkout"),
+                                    GitOutcome.PATH_REFUSED + " paths[1]: outside the sparse checkout"),
                             answers(List.of(alone, second)), "the path is refused by its place in the list"),
                     () -> assertEquals(headBefore, headAfter, "no commit is written"),
                     () -> assertEquals(indexBefore, indexAfter, "nothing is staged"));
@@ -294,10 +297,42 @@ class RepositoryStatesTest {
             var indexAfter = index(main.root());
             assertAll(
                     () -> assertEquals(List.of(GitOutcome.PATH_REFUSED
-                            + " sparse checkout: a path of the working tree collides with an entry outside it"),
+                                    + " sparse checkout: a path of the working tree collides with an entry outside it"),
                             answers(List.of(result)), "the commit is refused with the rule"),
                     () -> assertEquals(headBefore, headAfter, "no commit is written"),
                     () -> assertEquals(indexBefore, indexAfter, "the index is as it was"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-13: an index the put-back cannot lock is written back as it was")
+        void indexRestoredWhenThePutBackFails(@LocalRepository Repository source) throws Exception {
+            var sparse = sparse(source);
+            var indexBefore = index(sparse.root());
+            var locks = new AtomicInteger();
+            var gitDir = sparse.root().resolve(Constants.DOT_GIT).toFile();
+            try (var repository = new FileRepository(gitDir) {
+                @Override
+                public DirCache lockDirCache() throws IOException {
+                    // the first lock is the staging's, the second the put-back's
+                    if (locks.getAndIncrement() == 1) {
+                        throw new IOException("the index is locked");
+                    }
+                    return super.lockDirCache();
+                }
+            }; Git opened = Git.wrap(repository)) {
+                DirCache before = repository.readDirCache();
+                opened.add().addFilepattern(".").setUpdate(true).call();
+                var staged = index(sparse.root());
+
+                var failure = assertThrows(IOException.class,
+                        () -> SparseEntries.putBackOrRestore(repository, before));
+
+                var indexAfter = index(sparse.root());
+                assertAll(
+                        () -> assertNotEquals(indexBefore, staged, "the staging dropped the entry outside the cone"),
+                        () -> assertEquals(indexBefore, indexAfter, "the index is as it was before the staging"),
+                        () -> assertEquals(0, failure.getSuppressed().length, "the index was written back"));
+            }
         }
 
         @Test
@@ -314,8 +349,9 @@ class RepositoryStatesTest {
 
             var headAfter = head(sparse.root());
             assertAll(
-                    () -> assertEquals(GitOutcome.FAILED, committed.outcome(), "the commit fails"),
-                    () -> assertEquals(GitOutcome.FAILED, status.outcome(), "the status fails"),
+                    () -> assertEquals(List.of(GitOutcome.FAILED + " CorruptObjectException",
+                            GitOutcome.FAILED + " JGitInternalException"), answers(List.of(committed, status)),
+                            "the commit and the status fail at the index JGit cannot read"),
                     () -> assertEquals(headBefore, headAfter, "no commit is written"),
                     () -> assertArrayEquals(indexBefore, Files.readAllBytes(indexFile), "the index is not written"));
         }

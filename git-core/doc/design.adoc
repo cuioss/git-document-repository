@@ -1495,7 +1495,12 @@ no longer holds thus stays staged (`nothingToCommitRestoresTheWholeIndex`, `noth
   index. The commit is then `PATH_REFUSED` with the detail
   `sparse checkout: a path of the working tree collides with an entry outside it`, which names no path, and the index
   is written back as it was (`fileInThePlaceOfADirectoryOutsideTheConeRefused`,
-  `directoryInThePlaceOfAFileOutsideRefused`). A marked entry whose file is present is staged like every other entry.
+  `directoryInThePlaceOfAFileOutsideRefused`). The staging and the put-back are two writes of the index, since
+  `AddCommand` releases the lock with its own write. When the put-back cannot lock or write the index, as while
+  another process holds `index.lock`, the commit ends `FAILED` and `SparseEntries.putBackOrRestore` writes the index
+  back as it was before the call (`indexRestoredWhenThePutBackFails`). One residue stays: when that write fails too,
+  the index holds the marked entries staged as deletions, and the next commit of every change would commit them; the
+  failure of the write is suppressed in the exception, which names the state to no caller of `commit`. A marked entry whose file is present is staged like every other entry.
   JGit 8.0.0 cannot read a sparse index: the commit and the status end `FAILED`, nothing written (`sparseIndexFails`).
   The tests are in `RepositoryStatesTest`, on a sparse checkout an installed git makes, since JGit 8.0.0
   `DirCacheEntry` has no setter for the mark.

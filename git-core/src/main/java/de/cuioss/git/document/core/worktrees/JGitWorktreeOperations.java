@@ -945,13 +945,9 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             return refusedText.get();
         }
         try (Repository repository = openRepository(input.root()); Git git = Git.wrap(repository)) {
-            Optional<GitResult<GitCommitInfo>> refusedTree = refuseLinkedReftable(repository);
+            Optional<GitResult<GitCommitInfo>> refusedTree = refuseTreeOrHook(repository);
             if (refusedTree.isPresent()) {
                 return refusedTree.get();
-            }
-            Optional<GitResult<GitCommitInfo>> refusedHook = refuseHook(repository);
-            if (refusedHook.isPresent()) {
-                return refusedHook.get();
             }
             Path commonDir = repository.getCommonDirectory().toPath().toRealPath();
             boolean linked = isLinked(repository);
@@ -1001,8 +997,17 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         }
     }
 
-    /** Refuses the commit for a present hook {@code CommitCommand} would run; none is run. */
-    private static Optional<GitResult<GitCommitInfo>> refuseHook(Repository repository) {
+    /**
+     * Refuses the commit for a linked working tree of a {@code reftable} repository and for a present hook
+     * {@code CommitCommand} would run; none is run.
+     *
+     * @throws IOException if the git directory or the common directory cannot be resolved
+     */
+    private static Optional<GitResult<GitCommitInfo>> refuseTreeOrHook(Repository repository) throws IOException {
+        Optional<GitResult<GitCommitInfo>> refusedTree = refuseLinkedReftable(repository);
+        if (refusedTree.isPresent()) {
+            return refusedTree;
+        }
         for (String hook : COMMIT_HOOKS) {
             if (repository.getFS().findHook(repository, hook) != null) {
                 return Optional.of(failure(new CapabilityRefusedException(REPOSITORY_HOOK, hook)));
@@ -1020,15 +1025,16 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * @return the refusal of a sparse checkout whose entries cannot be put back, the index written back as it was, or
      *         empty
      * @throws GitAPIException as {@code AddCommand.call}
-     * @throws IOException     if the index cannot be read, locked or written, or a linked root cannot be resolved
+     * @throws IOException     if the index cannot be read, locked or written, or a linked root cannot be resolved. An
+     *                         index the put-back could not lock or write was written back as it was before the call,
+     *                         unless that write failed too
      */
     private static Optional<GitResult<GitCommitInfo>> stageEveryChange(Git git, DirCache before, Path commonDir)
             throws GitAPIException, IOException {
         Repository repository = git.getRepository();
         git.add().addFilepattern(".").call();
         git.add().addFilepattern(".").setUpdate(true).call();
-        if (!SparseEntries.putBack(repository, before)) {
-            ListedPaths.restore(repository, before);
+        if (!SparseEntries.putBackOrRestore(repository, before)) {
             return Optional.of(GitResult.of(GitOutcome.PATH_REFUSED, SparseEntries.COLLISION));
         }
         unstageLinkedRoots(repository, commonDir);
@@ -1315,7 +1321,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         return config.getLong(ConfigConstants.CONFIG_CORE_SECTION, null,
                 ConfigConstants.CONFIG_KEY_REPO_FORMAT_VERSION, 0) >= 1
                 && ConfigConstants.CONFIG_REF_STORAGE_REFTABLE.equalsIgnoreCase(config.getString(
-                        ConfigConstants.CONFIG_EXTENSIONS_SECTION, null, ConfigConstants.CONFIG_KEY_REF_STORAGE));
+                ConfigConstants.CONFIG_EXTENSIONS_SECTION, null, ConfigConstants.CONFIG_KEY_REF_STORAGE));
     }
 
     /**
