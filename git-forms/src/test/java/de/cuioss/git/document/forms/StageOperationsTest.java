@@ -945,6 +945,134 @@ class StageOperationsTest {
         }
     }
 
+    /** What a complete whose push is published without an acknowledgment, and the save after it, left behind. */
+    private record Unacknowledged(Result unseen, Map<String, String> afterComplete, Map<String, String> published) {
+    }
+
+    /**
+     * Completes triage for a caller of its own over a remote that publishes the push and loses its answer, runs an
+     * action before one lookup of that caller, and then saves a later edit.
+     *
+     * @param lookups the lookups of the caller answered before the action runs: 2 are the call and its draft write, so
+     *                the action runs before the save reads the draft; 3 add the save, so it runs before the restore
+     *                writes
+     * @param action  the action, given the fixture, the caller and the key
+     */
+    private Unacknowledged unacknowledged(LocalRemote remote, int lookups, RestoreAction action) {
+        var key = document();
+        var target = StoreReferences.target(key);
+        seed(remote, key, Map.of("relevant", true), null, null);
+        var caller = TestPersons.caller("p-restoring");
+        var operations = new ScriptedOperations().loseAcknowledgment(target);
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
+                     new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+            value(fixture.writer().fetch());
+            TestPersons.beforeLookup(caller, lookups, () -> action.run(fixture, caller, key));
+
+            var unseen = fixture.transitions().complete(caller, ATTESTATION, key, "triage", change(List.of()));
+            var afterComplete = files(remote.repository(), target);
+            unlockRecords(fixture.bareClone());
+            var later = fixture.perform(caller, ATTESTATION, key, "store",
+                    List.of(new GitTreeEdit.Put(directory(key) + NOTES, bytes("Later.\n"))));
+            assertInstanceOf(Result.Performed.class, later, () -> "the later save is performed: " + later);
+
+            return new Unacknowledged(unseen, afterComplete, files(remote.repository(), target));
+        } finally {
+            TestPersons.forget(caller);
+        }
+    }
+
+    /** What a test lets happen between two steps of a stage operation. */
+    private interface RestoreAction {
+
+        void run(Fixture fixture, Caller caller, DocumentKey key);
+    }
+
+    private static void autosave(Fixture fixture, Caller caller, DocumentKey key) {
+        value(fixture.writer().draft(caller, key,
+                List.of(new GitTreeEdit.Put(directory(key) + "autosaved.txt", bytes("autosave\n"))), "Autosave"));
+    }
+
+    /** Takes the lock file of every record a save wrote before its push, so that none of them can be written. */
+    private static void lockRecords(Fixture fixture, Caller caller, DocumentKey key) {
+        try {
+            for (var ref : fixture.bareClone().getRefDatabase().getRefsByPrefix("refs/applying/")) {
+                lock(fixture.bareClone(), ref.getName());
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Releases the lock files of {@link #lockRecords}. */
+    private static void unlockRecords(Repository clone) {
+        Path records = clone.getDirectory().toPath().resolve("refs/applying");
+        if (!Files.isDirectory(records)) {
+            return;
+        }
+        try (var files = Files.walk(records)) {
+            for (Path lock : files.filter(file -> file.toString().endsWith(".lock")).toList()) {
+                Files.delete(lock);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static boolean triageCompleted(Map<String, String> files) {
+        String part = files.entrySet().stream().filter(file -> file.getKey().endsWith("parts/triage.yaml"))
+                .map(Map.Entry::getValue).findFirst().orElse("");
+        return hasCompletion(value(new YamlDocumentCodec(schema()).part("triage").decode(bytes(part))));
+    }
+
+    private static @Nullable String file(Map<String, String> files, String name) {
+        return files.entrySet().stream().filter(file -> file.getKey().endsWith(name)).map(Map.Entry::getValue)
+                .findFirst().orElse(null);
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5, GDR-STORE-3: an autosave before the save read the draft does not let the next save take"
+            + " back a complete published without an acknowledgment")
+    void autosaveBeforeTheSaveReadKeepsThePublishedComplete(@Remote LocalRemote remote) {
+        var ran = unacknowledged(remote, 2, StageOperationsTest::autosave);
+
+        assertAll(
+                () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.UNREACHABLE)),
+                        ran.unseen().outcome(), "the operation does not know whether it was published"),
+                () -> assertEquals("autosave\n", file(ran.afterComplete(), "autosaved.txt"),
+                        "the save applied the autosave with the completion"),
+                () -> assertTrue(triageCompleted(ran.afterComplete()), "the completion is published"),
+                () -> assertTrue(triageCompleted(ran.published()), "the next save keeps the completion"),
+                () -> assertEquals("Later.\n", file(ran.published(), NOTES), "with the later edit"),
+                () -> assertEquals("autosave\n", file(ran.published(), "autosaved.txt"), "and the autosave"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5, GDR-STORE-3: an autosave that lands before the restoring write is published by the next"
+            + " save")
+    void autosaveBeforeTheRestoringWriteIsPublishedLater(@Remote LocalRemote remote) {
+        var ran = unacknowledged(remote, 3, StageOperationsTest::autosave);
+
+        assertAll(
+                () -> assertNull(file(ran.afterComplete(), "autosaved.txt"), "the save did not apply the autosave"),
+                () -> assertTrue(triageCompleted(ran.afterComplete()), "the completion is published"),
+                () -> assertTrue(triageCompleted(ran.published()), "the next save keeps the completion"),
+                () -> assertEquals("Later.\n", file(ran.published(), NOTES), "with the later edit"),
+                () -> assertEquals("autosave\n", file(ran.published(), "autosaved.txt"),
+                        "and the autosave, which no restore counted as applied"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5, GDR-STORE-3: a restore whose record cannot be written reverts nothing that was published")
+    void restoreWithoutItsRecordRevertsNothing(@Remote LocalRemote remote) {
+        var ran = unacknowledged(remote, 3, StageOperationsTest::lockRecords);
+
+        assertAll(
+                () -> assertTrue(triageCompleted(ran.afterComplete()), "the completion is published"),
+                () -> assertTrue(triageCompleted(ran.published()), "the next save keeps the completion"),
+                () -> assertEquals("Later.\n", file(ran.published(), NOTES), "with the later edit"));
+    }
+
     @ParameterizedTest(name = "the applied-draft reference can be written: {0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("GDR-FORMS-5: a complete whose listener throws after the push leaves the staged completion in the kept draft")
