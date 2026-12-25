@@ -505,7 +505,11 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
 * *Exclusive use of a working tree.* The caller of `worktreeRemove` and `releaseBranchReservation` guarantees that no
   other writer uses the working tree or the branch until the call returns. The caller of `commit` guarantees the same
   for the index: a call that finds nothing to commit, and a commit of every change whose staging fails, writes the
-  index back as it read it, and an entry another process staged during the call is lost. A change of the working tree during a commit of listed paths changes no entry of the
+  index back as it read it, and an entry another process staged during the call is lost. The caller of a commit of
+  every change also keeps additions and removals of linked working trees inside the working tree away until the call
+  returns: the roots are read before and after the staging, so a linked working tree that is added and removed again
+  between the two reads is committed as a gitlink, and the files a removal in progress leaves below a root are left
+  out of the commit. A change of the working tree during a commit of listed paths changes no entry of the
   index outside them (xref:design.adoc#GDR-CORE-20[Design, GDR-CORE-20]).
 * *Sparse checkout.* A commit of every change keeps the files outside the sparse checkout, and one without a change is
   `NOTHING_TO_COMMIT`. A listed path outside it is `PATH_REFUSED`, with the file present or not. A commit of every

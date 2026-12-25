@@ -1490,7 +1490,9 @@ no longer holds thus stays staged (`nothingToCommitRestoresTheWholeIndex`, `noth
   `nestedRootsEndInAResult`). The roots are read before the staging and again after it, and a root of either read
   is kept apart: the staging and the unstaging are separate writes of the index, so a linked working tree whose
   directory goes between them was staged as a gitlink and is still unstaged
-  (`rootRemovedDuringTheStagingIsLeftOut`), and one added between them is unstaged as well. The roots are
+  (`rootRemovedDuringTheStagingIsLeftOut`), and one added between them is unstaged as well. Two reads are no lock: a linked working tree added and removed
+  again between them is in neither, and its gitlink stays staged, so the caller keeps additions and removals away
+  during the call (xref:usage.adoc#limits[Usage, Limits]). The roots are
   resolved as real paths by the rule of <<GDR-CORE-12>>; an unresolvable segment (access denied, symbolic-link loop)
   ends the commit `FAILED` with the exception class. No commit is created, the branch does not move, and the index
   is as it was before the call: the first read fails before anything is staged
