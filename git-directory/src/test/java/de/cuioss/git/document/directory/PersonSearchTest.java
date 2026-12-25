@@ -473,7 +473,7 @@ class PersonSearchTest {
             var notForPersons = directory.find(PersonQuery.tags(TagCriteria.anyOf("catalogs/topic/privacy")));
             var noTagCatalog = directory.find(PersonQuery.tags(TagCriteria.allOf(GIP).andNoneOf(JAVA,
                     "catalogs/site/berlin")));
-            var noCatalog = directory.find(PersonQuery.tags(TagCriteria.anyOf(secret + ":gip")));
+            var noCatalog = directory.find(PersonQuery.tags(TagCriteria.anyOf("catalogs/" + secret + "/gip")));
             var builtIn = directory.find(PersonQuery.tags(TagCriteria.anyOf("catalogs/team/payments")));
             var noReference = directory.find(PersonQuery.tags(TagCriteria.allOf(JAVA).andAnyOf(GIP, ACME,
                     "Company " + secret)));

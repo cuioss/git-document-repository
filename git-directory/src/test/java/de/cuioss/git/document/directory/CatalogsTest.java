@@ -287,7 +287,7 @@ class CatalogsTest {
             value(catalogs.attach(opened.writer(), opened.repository()));
 
             var unknownEntry = catalogs.entry("catalogs/role/" + planted);
-            var unknownCatalog = catalogs.entry(planted + ":billing");
+            var unknownCatalog = catalogs.entry("catalogs/" + planted + "/billing");
             var malformed = catalogs.entry(planted);
 
             assertAll(
@@ -1085,7 +1085,7 @@ class CatalogsTest {
     void shouldLeaveOutLongChainBelowLeftOutRoot(@Remote LocalRemote remote) {
         var teams = new StringBuilder("entries:\n- id: payments\n  name: Payments\n");
         for (int index = LONG_CHAIN - 1; index >= 1; index--) {
-            teams.append("- id: t").append(index).append("\n  name: Team\n  parent: team:")
+            teams.append("- id: t").append(index).append("\n  name: Team\n  parent: catalogs/team/")
                     .append(index == 1 ? "7" : "t" + (index - 1)).append('\n');
         }
         teams.append("- id: 7\n  name: Numbered\n");

@@ -345,7 +345,7 @@ class CatalogEntryTagsTest {
                         "tags[0]: no tag catalog that applies to entries", "catalogs/site/berlin"),
                 Arguments.of("not applying to entries: a built-in catalog", "tags: [catalogs/region/apac, catalogs/team/payments]",
                         "tags[1]: no tag catalog that applies to entries", "catalogs/team/payments"),
-                Arguments.of("not applying to entries: a name that is no catalog", "tags: [" + planted + ":gip]",
+                Arguments.of("not applying to entries: a name that is no catalog", "tags: [catalogs/" + planted + "/gip]",
                         "tags[0]: no tag catalog that applies to entries", planted),
                 Arguments.of("above the cardinality: a second tag of a catalog of the cardinality one",
                         "tags: [catalogs/company/gip, catalogs/region/emea, catalogs/company/acme]",
@@ -503,7 +503,7 @@ class CatalogEntryTagsTest {
             var notForEntries = catalogs.find(CatalogQuery.of(TEAM).withTags(TagCriteria.anyOf("catalogs/skill/java")));
             var noTagCatalog = catalogs.find(CatalogQuery.of(TEAM).withTags(TagCriteria.allOf(GIP)
                     .andNoneOf(EMEA, "catalogs/site/berlin")));
-            var noCatalog = catalogs.find(CatalogQuery.of(TEAM).withTags(TagCriteria.anyOf(secret + ":gip")));
+            var noCatalog = catalogs.find(CatalogQuery.of(TEAM).withTags(TagCriteria.anyOf("catalogs/" + secret + "/gip")));
             var unknown = catalogs.find(CatalogQuery.of(TEAM).withTags(TagCriteria.noneOf(EMEA, "catalogs/region/"
                     + secret)));
             var beforeTheText = catalogs.find(CatalogQuery.of(TEAM).withText(" ")

@@ -48,7 +48,6 @@ import java.util.Set;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
-import de.cuioss.git.document.forms.Kind.Numbering;
 import de.cuioss.git.document.store.AliasDocuments;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.RepositoryRegistry;
@@ -110,13 +109,13 @@ class AliasRolloverTest {
     }
 
     /** One repository of the alias: its entry of the registry, its writer, its bare clone and its index. */
-    private record Site(StoreRepository entry, StoreWriter writer, Repository clone, StoreIndex<Boolean> index, Kind kind)
+    private record Site(StoreRepository entry, StoreWriter writer, Repository bare, StoreIndex<Boolean> index, Kind kind)
             implements AutoCloseable {
 
         @Override
         public void close() {
             index.close();
-            clone.close();
+            bare.close();
             writer.close();
         }
     }
@@ -155,7 +154,7 @@ class AliasRolloverTest {
         }
         var documents = value(AliasDocuments.of(registry, ALIAS, indexes));
         return new LinkTargets(kinds, Map.of(ALIAS, documents),
-                (catalog, id) -> StoreResult.of(StoreOutcome.NOT_FOUND, "no catalogs"));
+                (_, _) -> StoreResult.ok(Boolean.FALSE));
     }
 
     /** The kinds of a {@code kinds.yaml} that holds the one kind, placed by the registry. */
@@ -186,7 +185,7 @@ class AliasRolloverTest {
                 site.kind().isNumbered() ? null
                         : Objects.requireNonNull(DocumentTemplate
                                 .parse(TEMPLATE_FILE, bytes("= {{title}}\nOwner: {{owner}}\n")).value()));
-        return new DocumentTransitions(site.writer(), site.clone(),
+        return new DocumentTransitions(site.writer(), site.bare(),
                 earlier == null ? definition : definition.continuing(earlier), links, TestPersons.DIRECTORY,
                 VERIFY_EVERY);
     }
@@ -259,7 +258,7 @@ class AliasRolloverTest {
             var first = performed(submit(old, oldTransitions, null));
             var second = performed(submit(old, oldTransitions, null));
             var currentTransitions = transitions(current, links,
-                    RunningNumbers.earlier(old.clone(), old.kind()));
+                    RunningNumbers.earlier(old.bare(), old.kind()));
 
             var third = performed(submit(current, currentTransitions, ALIAS + "/entry/" + first.id()));
             var fourth = performed(submit(current, currentTransitions, ALIAS + "/entry/" + third.id()));
@@ -306,7 +305,7 @@ class AliasRolloverTest {
         var registry = value(RepositoryRegistry.of(List.of(start, next), RemotePolicy.localOnly()));
         try (var old = site(start, NUMBERED, "earlier"); var current = site(next, NUMBERED, "later")) {
             var links = links(registry, NUMBERED, old, current);
-            var reading = RunningNumbers.earlier(old.clone(), old.kind());
+            var reading = RunningNumbers.earlier(old.bare(), old.kind());
 
             var refused = submit(current, transitions(current, links, reading), null);
             var passed = submit(current, transitions(current, links, () -> FormsResult.ok(41L)), null);
@@ -325,7 +324,7 @@ class AliasRolloverTest {
         seedMain(remote);
         var entry = new StoreRepository(ALIAS, remote.uri().toString(), "", "internal", null, null);
         try (var site = site(entry, NUMBERED, "clone")) {
-            var clone = site.clone();
+            var clone = site.bare();
 
             assertAll(
                     () -> assertEquals(FormsResult.ok(0L), RunningNumbers.earlier(clone, NUMBERED).counter()),
@@ -338,7 +337,7 @@ class AliasRolloverTest {
     @DisplayName("GDR-FORMS-24: after several rollovers the highest earlier counter continues, and a reading that "
             + "is no counter is answered as it is")
     void highestEarlierCounter() {
-        FormsResult<Long> unreadable = FormsResult.of(FormsOutcome.MALFORMED, "counter");
+        FormsResult<Long> unreadable = FormsResult.of(FormsOutcome.INVALID, "counter");
         RunningNumbers.Earlier first = () -> FormsResult.ok(7L);
         RunningNumbers.Earlier without = () -> FormsResult.ok(0L);
         RunningNumbers.Earlier negative = () -> FormsResult.ok(-1L);
