@@ -54,7 +54,9 @@ command again.
   `--plan-id NO_PLAN --slot <body_slot>`, write the file it returns, then the consuming verb with the same flags. The
   consuming verb removes the file. An update of the body starts from the body `ci pr view` returns right before you
   prepare it, not from a copy you kept: a reviewer may have appended a section of its own (CodeRabbit's summary), which
-  an older copy deletes.
+  an older copy deletes. `ci pr view` gives the body as a block of indented lines below `body: |`, not on one line.
+  Read the answer of the consuming verb before the next step: an update that failed, with the enqueue issued after it
+  unchecked, has merged a pull request with a stale body.
 - The one read `ci` cannot do is a workflow run that is not a pull-request check (the Release run): read it with
   `gh run list` and `gh run view`, read-only. `gh run watch <id>` waits for one, and `ci checks rerun --run-id <id>`
   starts such a run again too.
@@ -72,7 +74,8 @@ command again.
 1. Read `<spec>` fully. Ignore its Hand-Off Command; translate "verify-at-outline" to "before you build on it". Count
    the files its surface and citations touch: a reviewer refuses a pull request above 100 files, so when the estimate
    passes it, plan the split now (code, tests and every document with new text first; the files whose only change is a
-   version or a citation second). A split runs like this:
+   version or a citation second). Leave the first part room: the fixes of a review add files, and a first part at 100
+   files has reached 108 after one review and needed a second split. A split runs like this:
    - Do the whole work on the first branch. Then one commit returns the files of the second part to the state of
      `main`; keep their list and their diff in the progress directory.
    - Before the first push, search the first part for what only the second one brings: links to its new files and its
@@ -146,7 +149,8 @@ command again.
   their tests pass without a match. `-Dtest` applies to every module of the reactor: name the classes of this module by
   its package (`<package as path>/**/*Test`), not by a bare class name a module below may match too. The flag also lets
   the module itself pass without a match: read the test count at the end of the log, and a run that ran no test of the
-  module tested nothing. The command is not measured, so the default bound of 300 s ends it as `timeout`. In-process,
+  module tested nothing. Several patterns are separated by commas; a list separated otherwise ran no test. The
+  command is not measured, so the default bound of 300 s ends it as `timeout`. In-process,
   the Bash timeout of 600000 ends it first: give it `--timeout 540` there. Before a commit, name the module's whole base
   package, not only the package you work on: tests that check the whole module, as of assertion messages, builders or
   test doubles, can lie in another package, and tests green in their own package have failed there, which cost three
@@ -321,6 +325,8 @@ command again.
      open finding of the type bug fails `new_reliability_rating`, also at a coverage of 100 %. Meet a failing
      condition with tests that assert a result of the branch they cover; list the branches you could not reach with
      an input in the pull request body. Do not dismiss, narrow or lower anything.
+     Duplicated lines are a condition as well (`new_duplicated_lines_density`, above 3 % of the new lines): the same
+     opening lines added to several classes fail it in a small pull request. Give them one method.
    - Sonar can report a rule on a line the pull request did not change, in any file it touches, and it counts a
      renamed line as new code. So look before you push, not after:
      - An unused `catch` parameter, try-with-resources variable, pattern variable or lambda parameter is `java:S7467`
@@ -344,8 +350,12 @@ command again.
        - `java:S2583`, of the type bug, a null check on a value whose type says it is never null: read a value that
          comes from outside the module through a function typed `@Nullable`, as `StoreProviders` and
          `Messaging.readId` do.
-       - `java:S8491`, a Javadoc comment with no declaration below it, which a method inserted between a comment and
-         its method leaves.
+       - `java:S8491`, a Javadoc comment with no declaration below it, which a method or a constant inserted between
+         a comment and its declaration leaves.
+       - `java:S6218`, of the type bug, a record with an array component: give it a list, or `equals`, `hashCode` and
+         `toString` of its own.
+       - `java:S3077`, of the type bug, a `volatile` field of a type that is no primitive: an atomic reference, or no
+         such field.
        - `java:S1192`, a string literal repeated in one file: give it a constant.
        - `java:S4144`, two methods with the same body, also two parameterized tests that differ in their values only:
          make them one test, or give each the shape its case needs.
