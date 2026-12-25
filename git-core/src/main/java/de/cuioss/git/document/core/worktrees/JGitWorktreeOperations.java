@@ -932,7 +932,8 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * {@inheritDoc}
      * <p>
      * The rules of the listed paths, and the JGit 8.0.0 behaviour each of them answers, are in {@link ListedPaths}.
-     * The index is read before anything is staged; a call that finds nothing to commit writes it back. A commit of
+     * The index is read before anything is staged; a call that finds nothing to commit writes it back, and so does a
+     * commit of every change whose staging fails. A commit of
      * every change puts the entries outside a sparse checkout back after the staging, which drops them
      * ({@link SparseEntries}).
      */
@@ -1031,32 +1032,54 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * Stages every change of the working tree: additions, modifications and deletions. The entries outside a sparse
      * checkout, which the staging drops, are put back ({@link SparseEntries}), and the roots of the linked working
      * trees are unstaged.
+     * <p>
+     * JGit 8.0.0 {@code AddCommand.call} sets {@code all} for a pattern given without {@code update}, so the first
+     * call already stages the deletions and drops the entries outside a sparse checkout, and it writes the index
+     * before the second call starts. A failure of any step, the first call included, therefore writes the index back
+     * as it was before the call: without that, the next commit of every change would commit the deletion of every
+     * file outside the sparse checkout. The failures are the ones {@link #commit} answers as a result.
      *
      * @param before the index as it was before the call
      * @return the refusal of a sparse checkout whose entries cannot be put back, the index written back as it was, or
      *         empty
      * @throws GitAPIException as {@code AddCommand.call}
-     * @throws IOException     if the index cannot be read, locked or written, or a linked root cannot be resolved. An
-     *                         index the put-back could not lock or write was written back as it was before the call,
-     *                         unless that write failed too
+     * @throws IOException     if the index cannot be read, locked or written, or a linked root cannot be resolved
      */
     private static Optional<GitResult<GitCommitInfo>> stageEveryChange(Git git, DirCache before, Path commonDir)
             throws GitAPIException, IOException {
         Repository repository = git.getRepository();
-        git.add().addFilepattern(".").call();
-        git.add().addFilepattern(".").setUpdate(true).call();
         try {
+            git.add().addFilepattern(".").call();
+            git.add().addFilepattern(".").setUpdate(true).call();
             // before the put-back: what lies below the root of a linked working tree is no file of this working
             // tree, so it cannot collide with an entry outside the sparse checkout
             unstageLinkedRoots(repository, commonDir, before);
-        } catch (IOException e) {
-            SparseEntries.putBackAfter(repository, before, e);
+            if (!SparseEntries.putBack(repository, before)) {
+                ListedPaths.restore(repository, before);
+                return Optional.of(GitResult.of(GitOutcome.PATH_REFUSED, SparseEntries.COLLISION));
+            }
+            return Optional.empty();
+        } catch (GitAPIException | IOException | JGitInternalException | NoWorkTreeException
+                | IllegalArgumentException e) {
+            restoreAfter(repository, before, e);
             throw e;
         }
-        if (!SparseEntries.putBackOrRestore(repository, before)) {
-            return Optional.of(GitResult.of(GitOutcome.PATH_REFUSED, SparseEntries.COLLISION));
+    }
+
+    /**
+     * Writes the index back as it was after a failure of the staging. The write takes the lock of the index as the
+     * staging does: while another process holds it, or the index cannot be written, the write fails too. Its failure
+     * is added to the given one as suppressed, and the index then holds what the staging wrote.
+     *
+     * @param before  the index as it was before the staging
+     * @param failure the failure of the staging
+     */
+    private static void restoreAfter(Repository repository, DirCache before, Exception failure) {
+        try {
+            ListedPaths.restore(repository, before);
+        } catch (IOException e) {
+            failure.addSuppressed(e);
         }
-        return Optional.empty();
     }
 
     /**
@@ -1098,26 +1121,20 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     }
 
     /**
-     * Removes from the index of a working tree the root of every registered linked working tree inside it: JGit 8.0.0
+     * Removes from the index of a working tree the root of every linked working tree inside it: JGit 8.0.0
      * {@code FileTreeIterator} reports a directory holding a {@code .git} entry as a gitlink, which {@code AddCommand}
      * stages, so without this the main working tree would commit its linked working trees. Where the index holds
      * entries below such a root, as for a root at a directory a sparse checkout leaves out, JGit stages the files of
      * the linked working tree as files of this one: every entry below a root is therefore the one the index held
-     * before the staging. The registered roots are compared as real paths, so a root registered through a symbolic
-     * link is found as well.
+     * before the staging.
      *
      * @param before the index as it was before the staging
+     * @throws IOException if the registrations cannot be read, a root cannot be resolved or the index cannot be
+     *                     read, locked or written
      */
     private static void unstageLinkedRoots(Repository repository, Path commonDir, DirCache before)
             throws IOException {
-        Path workTree = repository.getWorkTree().toPath().toRealPath();
-        var roots = new ArrayList<String>();
-        for (Worktree linked : LinkedWorktrees.list(commonDir)) {
-            Path path = canonical(linked.path());
-            if (path.startsWith(workTree) && !path.equals(workTree)) {
-                roots.add(workTree.relativize(path).toString().replace(File.separatorChar, '/'));
-            }
-        }
+        List<String> roots = linkedRoots(repository, commonDir);
         if (roots.isEmpty()) {
             return;
         }
@@ -1139,6 +1156,34 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         } finally {
             index.unlock();
         }
+    }
+
+    /**
+     * The roots of the linked working trees inside a working tree, as paths of its index. A root is one only while
+     * its {@code .git} entry is there ({@link #holdsGitEntry}): a registration whose directory is gone names a path of
+     * this working tree, whose files are staged like every other one. Of two roots, one inside the other, only the outer one is returned, since
+     * the entries below it include those below the inner one, and JGit 8.0.0 {@code DirCacheBuilder} throws an
+     * {@link IllegalStateException} for an entry added twice. The registered roots are compared as real paths, so a
+     * root registered through a symbolic link is found as well.
+     *
+     * @throws IOException if the registrations cannot be read, or a root cannot be resolved or inspected
+     */
+    private static List<String> linkedRoots(Repository repository, Path commonDir) throws IOException {
+        Path workTree = repository.getWorkTree().toPath().toRealPath();
+        var inside = new ArrayList<Path>();
+        for (Worktree linked : LinkedWorktrees.list(commonDir)) {
+            Path path = canonical(linked.path());
+            if (path.startsWith(workTree) && !path.equals(workTree) && holdsGitEntry(path)) {
+                inside.add(path);
+            }
+        }
+        var roots = new ArrayList<String>();
+        for (Path path : inside) {
+            if (inside.stream().noneMatch(other -> !other.equals(path) && path.startsWith(other))) {
+                roots.add(workTree.relativize(path).toString().replace(File.separatorChar, '/'));
+            }
+        }
+        return roots;
     }
 
     /**
@@ -1321,18 +1366,31 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * @throws IOException                 if the entry cannot be inspected or the repository cannot be opened
      */
     private Repository openRepository(Path root) throws IOException {
+        if (!holdsGitEntry(root)) {
+            throw new RepositoryNotFoundException(root.toFile());
+        }
+        return new FileRepositoryBuilder().setFS(fs).setMustExist(true).setWorkTree(root.toFile()).build();
+    }
+
+    /**
+     * Whether a directory holds a {@code .git} entry, by the rule of {@link #openRepository}: only a missing entry is
+     * absence.
+     *
+     * @throws IOException if the entry cannot be inspected
+     */
+    private static boolean holdsGitEntry(Path root) throws IOException {
         Path entry = root.resolve(Constants.DOT_GIT);
         try {
             Files.readAttributes(entry, BasicFileAttributes.class);
+            return true;
         } catch (NoSuchFileException | NotDirectoryException _) {
-            throw new RepositoryNotFoundException(root.toFile());
+            return false;
         } catch (FileSystemException e) {
             if (e.getClass() != FileSystemException.class || !belowNonDirectory(entry)) {
                 throw e;
             }
-            throw new RepositoryNotFoundException(root.toFile());
+            return false;
         }
-        return new FileRepositoryBuilder().setFS(fs).setMustExist(true).setWorkTree(root.toFile()).build();
     }
 
     /** Whether the repository is a linked working tree: its git directory is not the common directory. */

@@ -1478,14 +1478,29 @@ no longer holds thus stays staged (`nothingToCommitRestoresTheWholeIndex`, `noth
   before anything is staged. `RefusingFS` stays the guard against running one.
 * *Linked roots.* JGit 8.0.0 `FileTreeIterator` reports a directory holding a `.git` entry as a gitlink, which
   `AddCommand` stages (link:{jgit-src}/treewalk/FileTreeIterator.java[`FileTreeIterator`]). So `commit` removes the root
-  of every registered linked working tree inside the committing one from its index before committing. Where the index
+  of every linked working tree inside the committing one from its index before committing. Where the index
   holds entries below such a root, as for a root at a directory a sparse checkout leaves out, JGit stages the files of
   the linked working tree as files of the committing one instead; every entry below a root is therefore written as the
-  index held it before the staging. The roots are
+  index held it before the staging. A root is one only while its `.git` entry is there: a registration whose
+  directory is gone names a path of the committing working tree, and the files there are staged like every other one
+  (`staleRegistrationHidesNoChange`). Of two roots, one inside the other, only the outer one is kept apart: the
+  entries below it include those below the inner one, and JGit 8.0.0 `DirCacheBuilder` throws an
+  `IllegalStateException` for an entry added twice (link:{jgit-src}/dircache/DirCacheBuilder.java[`DirCacheBuilder`];
+  `nestedRootsEndInAResult`). The roots are
   resolved as real paths by the rule of <<GDR-CORE-12>>; an unresolvable segment (access denied, symbolic-link loop)
-  ends the commit `FAILED` with the exception class. No commit is created and the branch does not move, but the
-  changes staged before the roots are resolved stay in the index: the staging is not rolled back, so a later `git
-  status` shows them staged (`commitWithLinkedRootThroughLoopFails`).
+  ends the commit `FAILED` with the exception class. No commit is created, the branch does not move, and the index
+  is written back as it was before the call (`commitWithLinkedRootThroughLoopFails`).
+* *A failed staging.* The staging of every change is several writes of the index. JGit 8.0.0 `AddCommand.call` sets
+  `all` for a pattern given without `update` (link:{jgit-src}/api/AddCommand.java[`AddCommand`]), so the first of the
+  two staging calls already stages the deletions, and it releases the lock of the index with its own write; the
+  second call, the unstaging of the linked roots and the put-back of a sparse checkout follow. When one of these
+  steps fails with a failure `commit` answers as a result, the first call included, the commit ends `FAILED` and the
+  index is written back as it was before the call, every entry of every stage (`firstStagingFailureRestoresTheIndex`,
+  `secondStagingFailureRestoresTheIndex`, `putBackFailureRestoresTheIndex` of `RepositoryStatesTest`). That write
+  takes the lock of the index as every step does, so it fails too while another process holds `index.lock`
+  (`lockedIndexIsNotWrittenBack`); its failure is suppressed in the failure of the staging, and the index then holds
+  what the staging wrote. An exception `commit` does not answer as a result propagates, and the index is not written
+  back.
 * *Sparse checkout.* Git marks an index entry whose file a sparse checkout leaves out of the working tree (the flag
   `skip-worktree`, link:https://git-scm.com/docs/git-sparse-checkout[git-sparse-checkout(1)]). JGit 8.0.0
   `AddCommand.call` does not read the mark: where the working tree holds no file and deletions are staged, it leaves
@@ -1501,12 +1516,12 @@ no longer holds thus stays staged (`nothingToCommitRestoresTheWholeIndex`, `noth
   commit of the main one (`linkedTreeOutsideTheConeDoesNotRefuse`). The commit is then `PATH_REFUSED` with the detail
   `sparse checkout: a path of the working tree collides with an entry outside it`, which names no path, and the index
   is written back as it was (`fileInThePlaceOfADirectoryOutsideTheConeRefused`,
-  `directoryInThePlaceOfAFileOutsideRefused`). The staging and the put-back are two writes of the index, since
-  `AddCommand` releases the lock with its own write. When the put-back cannot lock or write the index, as while
-  another process holds `index.lock`, the commit ends `FAILED` and `SparseEntries.putBackOrRestore` writes the index
-  back as it was before the call (`indexRestoredWhenThePutBackFails`). One residue stays: when that write fails too,
-  or the process ends between the two writes, the index holds the staging without the marked entries, and the next
-  commit of every change commits their deletion. The result of `commit` does not tell the two failures apart. A marked entry whose file is present is staged like every other entry.
+  `directoryInThePlaceOfAFileOutsideRefused`). The first staging call already drops the marked entries, so a
+  staging that fails after it would leave them dropped: the index is written back as a failed staging writes it
+  back (above). One residue stays: when that write fails too, the process ends between the writes, or an exception
+  `commit` does not answer as a result leaves the call, the index holds the staging without the marked entries, and
+  the next commit of every change commits their deletion. The result of `commit` does not tell an index that was
+  written back from one that was not. A marked entry whose file is present is staged like every other entry.
   JGit 8.0.0 cannot read a sparse index: the commit and the status end `FAILED`, nothing written (`sparseIndexFails`).
   The tests are in `RepositoryStatesTest`, on a sparse checkout an installed git makes, since JGit 8.0.0
   `DirCacheEntry` has no setter for the mark.

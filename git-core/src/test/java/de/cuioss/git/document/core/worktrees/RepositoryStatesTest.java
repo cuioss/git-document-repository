@@ -28,12 +28,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -52,6 +52,7 @@ import java.util.stream.Stream;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
+import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.GitCommitInput;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.Worktree;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeAddInput;
@@ -60,8 +61,8 @@ import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.api.errors.JGitInternalException;
 import org.eclipse.jgit.dircache.DirCache;
-import org.eclipse.jgit.internal.storage.file.FileRepository;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
@@ -163,6 +164,48 @@ class RepositoryStatesTest {
             return addition(root);
         }
         throw new IllegalStateException("no argument for the type " + type.getName());
+    }
+
+    /** What a test does when the commit under test has written the index for the n-th time. */
+    @FunctionalInterface
+    private interface IndexWrite {
+
+        void written(int write) throws IOException;
+    }
+
+    /**
+     * Commits every change of the working tree while the test is told each write of its index: JGit 8.0.0
+     * {@code DirCache.commit} tells the listeners of {@code Repository.getGlobalListenerList()} after it replaced the
+     * index file with content that differs from the one it read. The commit opens its own repository, so this is the
+     * one place a test reaches the steps between its writes; an exception the test throws there leaves the write that
+     * was told.
+     */
+    private GitResult<GitCommitInfo> commitObserving(Path root, IndexWrite onWrite) {
+        var writes = new AtomicInteger();
+        var handle = Repository.getGlobalListenerList().addIndexChangedListener(event -> {
+            if (!root.equals(event.getRepository().getWorkTree().toPath())) {
+                return;
+            }
+            try {
+                onWrite.written(writes.incrementAndGet());
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+        try {
+            return operations.commit(input(root));
+        } finally {
+            handle.remove();
+        }
+    }
+
+    /** Deletes a directory with everything below it. */
+    private static void deleteDirectory(Path directory) throws IOException {
+        try (Stream<Path> paths = Files.walk(directory)) {
+            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                Files.delete(path);
+            }
+        }
     }
 
     @Nested
@@ -359,35 +402,122 @@ class RepositoryStatesTest {
         }
 
         @Test
-        @DisplayName("GDR-CORE-13: an index the put-back cannot lock is written back as it was")
-        void indexRestoredWhenThePutBackFails(@LocalRepository Repository source) throws Exception {
+        @DisplayName("GDR-CORE-13: a second staging call that fails leaves the index as it was and deletes nothing")
+        void secondStagingFailureRestoresTheIndex(@LocalRepository Repository source) throws Exception {
+            assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"), "POSIX permissions");
+            var sparse = sparse(source);
+            var inside = sparse.root().resolve(sparse.inside());
+            var committed = Files.readAllBytes(inside);
+            var treeBefore = tree(sparse.root(), Constants.HEAD);
+            var indexBefore = index(sparse.root());
+            var staged = new ArrayList<List<String>>();
+            GitResult<GitCommitInfo> failed;
+            try {
+                // the first staging call wrote the index: the file it staged is now changed and cannot be read, so
+                // the second call fails at it
+                failed = commitObserving(sparse.root(), write -> {
+                    if (write == 1) {
+                        staged.add(index(sparse.root()));
+                        Files.writeString(inside, content() + "\n");
+                        Files.setPosixFilePermissions(inside, PosixFilePermissions.fromString("---------"));
+                        assumeFalse(Files.isReadable(inside), "the permissions deny the access to this user");
+                    }
+                });
+            } finally {
+                Files.setPosixFilePermissions(inside, PosixFilePermissions.fromString("rw-------"));
+                Files.write(inside, committed);
+            }
+            var indexAfter = index(sparse.root());
+
+            var following = operations.commit(input(sparse.root()));
+
+            var treeAfter = tree(sparse.root(), Constants.HEAD);
+            assertAll(
+                    () -> assertEquals(List.of(GitOutcome.FAILED + " JGitInternalException",
+                                    GitOutcome.NOTHING_TO_COMMIT + " no changes"), answers(List.of(failed, following)),
+                            "the call fails, and the commit of every change after it finds nothing"),
+                    () -> assertEquals(1, staged.size(), "the first staging call wrote the index once"),
+                    () -> assertNotEquals(indexBefore, staged.getFirst(),
+                            "the first staging call dropped the entry outside the cone"),
+                    () -> assertEquals(indexBefore, indexAfter, "the index is as it was before the call"),
+                    () -> assertEquals(treeBefore, treeAfter, "every file outside the cone is still in HEAD"),
+                    () -> assertTrue(treeAfter.containsKey(sparse.outside()),
+                            "the arrangement committed a file outside the cone"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-13: a first staging call that fails after its write leaves the index as it was")
+        void firstStagingFailureRestoresTheIndex(@LocalRepository Repository source) throws Exception {
+            var sparse = sparse(source);
+            edit(sparse.root().resolve(sparse.inside()));
+            var indexBefore = index(sparse.root());
+            var message = name();
+
+            var failed = commitObserving(sparse.root(), write -> {
+                if (write == 1) {
+                    throw new JGitInternalException(message);
+                }
+            });
+
+            var indexAfter = index(sparse.root());
+            assertAll(
+                    () -> assertEquals(List.of(GitOutcome.FAILED + " JGitInternalException"), answers(List.of(failed)),
+                            "the call fails with the exception class"),
+                    () -> assertEquals(indexBefore, indexAfter, "the index is as it was before the call"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-13: a put-back that fails leaves the index as it was, the edit unstaged")
+        void putBackFailureRestoresTheIndex(@LocalRepository Repository source) throws Exception {
+            var sparse = sparse(source);
+            var treeBefore = tree(sparse.root(), Constants.HEAD);
+            edit(sparse.root().resolve(sparse.inside()));
+            var indexBefore = index(sparse.root());
+            var message = name();
+
+            // the first write is the staging's, the second the put-back's
+            var failed = commitObserving(sparse.root(), write -> {
+                if (write == 2) {
+                    throw new JGitInternalException(message);
+                }
+            });
+
+            var indexAfter = index(sparse.root());
+            var following = operations.commit(input(sparse.root()));
+            var treeAfter = tree(sparse.root(), Constants.HEAD);
+            assertAll(
+                    () -> assertEquals(List.of(GitOutcome.FAILED + " JGitInternalException", GitOutcome.OK + " null"),
+                            answers(List.of(failed, following)), "the call fails, and the commit after it succeeds"),
+                    () -> assertEquals(indexBefore, indexAfter, "the index is as it was before the call"),
+                    () -> assertEquals(treeBefore.keySet(), treeAfter.keySet(), "no file left the commit"),
+                    () -> assertNotEquals(treeBefore.get(sparse.inside()), treeAfter.get(sparse.inside()),
+                            "the edit is in the commit"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-13: an index another process keeps locked is not written back")
+        void lockedIndexIsNotWrittenBack(@LocalRepository Repository source) throws Exception {
             var sparse = sparse(source);
             var indexBefore = index(sparse.root());
-            var locks = new AtomicInteger();
-            var gitDir = sparse.root().resolve(Constants.DOT_GIT).toFile();
-            try (var repository = new FileRepository(gitDir) {
-                     @Override
-                     public DirCache lockDirCache() throws IOException {
-                         // the first lock is the staging's, the second the put-back's
-                         if (locks.getAndIncrement() == 1) {
-                             throw new IOException("the index is locked");
-                         }
-                         return super.lockDirCache();
-                     }
-                 }; Git opened = Git.wrap(repository)) {
-                DirCache before = repository.readDirCache();
-                opened.add().addFilepattern(".").setUpdate(true).call();
-                var staged = index(sparse.root());
-
-                var failure = assertThrows(IOException.class,
-                        () -> SparseEntries.putBackOrRestore(repository, before));
-
-                var indexAfter = index(sparse.root());
-                assertAll(
-                        () -> assertNotEquals(indexBefore, staged, "the staging dropped the entry outside the cone"),
-                        () -> assertEquals(indexBefore, indexAfter, "the index is as it was before the staging"),
-                        () -> assertEquals(0, failure.getSuppressed().length, "the index was written back"));
+            var lock = sparse.root().resolve(Constants.DOT_GIT).resolve("index.lock");
+            GitResult<GitCommitInfo> failed;
+            try {
+                // the lock is taken after the first staging call wrote the index, and kept
+                failed = commitObserving(sparse.root(), write -> {
+                    if (write == 1) {
+                        Files.createFile(lock);
+                    }
+                });
+            } finally {
+                Files.deleteIfExists(lock);
             }
+
+            var indexAfter = index(sparse.root());
+            assertAll(
+                    () -> assertEquals(List.of(GitOutcome.FAILED + " JGitInternalException"), answers(List.of(failed)),
+                            "the call fails with the exception class"),
+                    () -> assertEquals(indexBefore.stream().filter(entry -> !entry.endsWith(" outside")).toList(),
+                            indexAfter, "the index holds what the first staging call wrote"));
         }
 
         @Test
@@ -409,6 +539,76 @@ class RepositoryStatesTest {
                             "the commit and the status fail at the index JGit cannot read"),
                     () -> assertEquals(headBefore, headAfter, "no commit is written"),
                     () -> assertArrayEquals(indexBefore, Files.readAllBytes(indexFile), "the index is not written"));
+        }
+    }
+
+    @Nested
+    @DisplayName("registered linked working trees")
+    class RegisteredRoots {
+
+        @Test
+        @DisplayName("GDR-CORE-13: a registration whose directory is gone hides no change of the main working tree")
+        void staleRegistrationHidesNoChange(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var added = operations.worktreeAdd(addition(main.root()));
+            var linked = Objects.requireNonNull(added.value(), "the working tree is added: " + added.detail()).path();
+            deleteDirectory(linked);
+            var created = main.root().relativize(linked) + "/" + name();
+            Files.createDirectories(linked);
+            Files.writeString(main.root().resolve(created), content() + "\n");
+
+            var creation = operations.commit(input(main.root()));
+            var afterCreation = tree(main.root(), Constants.HEAD);
+            edit(main.root().resolve(created));
+            var change = operations.commit(input(main.root()));
+            var afterChange = tree(main.root(), Constants.HEAD);
+            Files.delete(main.root().resolve(created));
+            var deletion = operations.commit(input(main.root()));
+            var afterDeletion = tree(main.root(), Constants.HEAD);
+
+            var listed = Objects.requireNonNull(operations.worktreeList(main.root()).value(), "the list");
+            assertAll(
+                    () -> assertEquals(Collections.nCopies(3, GitOutcome.OK + " null"),
+                            answers(List.of(creation, change, deletion)), "each change is committed"),
+                    () -> assertTrue(afterCreation.containsKey(created), "the commit holds the created file"),
+                    () -> assertNotEquals(afterCreation.get(created), afterChange.get(created),
+                            "the commit holds the changed file"),
+                    () -> assertFalse(afterDeletion.containsKey(created), "the commit holds the deletion"),
+                    () -> assertEquals(List.of(false, true), listed.stream().map(Worktree::prunable).toList(),
+                            "the registration is still there, its directory gone"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-13: one registered root inside another ends in a result and keeps the entries below")
+        void nestedRootsEndInAResult(@LocalRepository Repository source) throws Exception {
+            assumeTrue(git.installed(), "a git binary is installed");
+            var main = mainTree(source, temp);
+            var outer = name();
+            var inner = outer + "/" + name();
+            var below = inner + "/" + name();
+            Files.createDirectories(main.root().resolve(inner));
+            Files.writeString(main.root().resolve(below), content() + "\n");
+            commitAll(main.root());
+            deleteDirectory(main.root().resolve(outer));
+            for (String root : List.of(outer, inner)) {
+                assertTrue(git.succeeds(List.of("-C", main.root().toString(), "worktree", "add", "-b", name(),
+                        main.root().resolve(root).toString())), "git adds the linked working tree");
+            }
+            var treeBefore = tree(main.root(), Constants.HEAD);
+            var edited = main.files().getFirst();
+            edit(main.root().resolve(edited));
+
+            var result = operations.commit(input(main.root()));
+
+            var treeAfter = tree(main.root(), Constants.HEAD);
+            assertAll(
+                    () -> assertEquals(List.of(GitOutcome.OK + " null"), answers(List.of(result)),
+                            "the edit is committed"),
+                    () -> assertEquals(treeBefore.keySet(), treeAfter.keySet(),
+                            "no linked root is in the commit and no file below one left it"),
+                    () -> assertEquals(treeBefore.get(below), treeAfter.get(below),
+                            "the file below both roots is the one it was"),
+                    () -> assertNotEquals(treeBefore.get(edited), treeAfter.get(edited), "the edit is in the commit"));
         }
     }
 

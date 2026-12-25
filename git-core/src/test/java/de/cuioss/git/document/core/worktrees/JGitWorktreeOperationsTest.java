@@ -1299,7 +1299,7 @@ class JGitWorktreeOperationsTest {
 
         @Test
         @DisplayName("GDR-CORE-13: a commit whose registered linked root lies behind a symbolic-link loop fails, the "
-                + "index staged")
+                + "index as it was")
         void commitWithLinkedRootThroughLoopFails(@LocalRepository Repository source) throws Exception {
             assumeTrue(posix(), "symbolic links on a POSIX file system");
             var main = mainTree(source, temp);
@@ -1325,8 +1325,7 @@ class JGitWorktreeOperationsTest {
                                         + result.detail()),
                         () -> assertEquals(main.head(), refId(main.root(), Constants.R_HEADS + main.branch()),
                                 "no commit is created"),
-                        () -> assertNotNull(staged,
-                                "the staging is not rolled back, the change stays in the index"));
+                        () -> assertNull(staged, "the index is written back as it was, the change not staged"));
             }
         }
 

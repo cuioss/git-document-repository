@@ -144,7 +144,8 @@ public interface WorktreeOperations {
     /**
      * Stages the changes of a working tree (additions, modifications, deletions) and commits them without signing:
      * every change when the input lists no path, else the changes of the listed paths and no other (GDR-CORE-20).
-     * The root of a registered linked working tree inside it is not staged. In a sparse checkout every file the
+     * The root of a linked working tree inside it is not staged; a registration of a linked working tree whose
+     * directory is gone keeps nothing out of the commit. In a sparse checkout every file the
      * working tree deliberately does not hold stays in the commit, and a sparse checkout without a change has nothing
      * to commit; while the working tree holds a file to stage where an entry outside the sparse checkout needs a
      * directory, or a file to stage below the path at which such an entry is a file, a commit of every change ends {@link GitOutcome#PATH_REFUSED} with the detail
@@ -198,6 +199,12 @@ public interface WorktreeOperations {
      * The index is read before the staging and written back as a whole, without a lock held in between: an entry
      * another process stages during the call is lost with it. The caller keeps other writers of the index away for
      * the duration of the call.
+     * <p>
+     * <strong>A failed staging.</strong> A commit of every change whose staging fails ends
+     * {@link GitOutcome#FAILED} with the index written back as it was before the call, so a failed call leaves no
+     * staged deletion of a file outside a sparse checkout. That write takes the lock of the index: when it fails too,
+     * as while another process holds the lock, the index holds what the staging wrote, and the result does not tell
+     * the two apart.
      * <p>
      * A
      * commit in a linked working tree writes its {@code HEAD} reflog entry to that working tree's own log, as git

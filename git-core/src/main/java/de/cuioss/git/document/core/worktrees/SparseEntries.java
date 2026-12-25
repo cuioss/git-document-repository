@@ -83,52 +83,6 @@ final class SparseEntries {
         }
     }
 
-    /**
-     * Puts the marked entries back as {@link #putBack(Repository, DirCache)} does, and writes the index back as it
-     * was before the staging when they cannot be put back: for a collision, and for an index that cannot be locked
-     * or written, so that the staged deletions of the marked entries are not left for a later commit.
-     *
-     * @param before the index as it was before the staging
-     * @return {@code false} for a collision, the index then as it was before the staging
-     * @throws IOException if the index cannot be read, locked or written. The index was then written back as it was
-     *                     before the staging, unless that failed too: the failure of that write is suppressed in the
-     *                     exception, and the index holds what the staging wrote
-     */
-    static boolean putBackOrRestore(Repository repository, DirCache before) throws IOException {
-        try {
-            if (putBack(repository, before)) {
-                return true;
-            }
-            ListedPaths.restore(repository, before);
-            return false;
-        } catch (IOException e) {
-            restoreAfter(repository, before, e);
-            throw e;
-        }
-    }
-
-    /**
-     * Puts the marked entries back after a failure that follows the staging, as
-     * {@link #putBackOrRestore(Repository, DirCache)} does; a failure of that is added to the given one as
-     * suppressed. An index without a marked entry stays as the staging wrote it.
-     */
-    static void putBackAfter(Repository repository, DirCache before, IOException failure) {
-        try {
-            putBackOrRestore(repository, before);
-        } catch (IOException e) {
-            failure.addSuppressed(e);
-        }
-    }
-
-    /** Writes the index back as it was, adding a failure of that write to the given one as suppressed. */
-    private static void restoreAfter(Repository repository, DirCache before, IOException failure) {
-        try {
-            ListedPaths.restore(repository, before);
-        } catch (IOException e) {
-            failure.addSuppressed(e);
-        }
-    }
-
     /** The marked entries of the index before the staging that the staged index holds at no stage. */
     private static List<DirCacheEntry> dropped(DirCache before, DirCache staged) {
         var dropped = new ArrayList<DirCacheEntry>();
