@@ -173,7 +173,7 @@ In both cases `extending.adoc` should say that the provider is also asked to tru
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #247, a commit is answered from the cache only with its pin `refs/pinned/<id>`, which is written after a complete fetch; without it the commit is fetched again, so a call that is `OK` holds a commit `readFile` can read.
+*Fixed:* #247, a commit is answered from the cache only with its pin `refs/pinned/<id>`, which is written after a complete fetch; without it the commit is fetched again, so a call that is `OK` holds a commit `readFile` can read, in a cache only `fetchCommit` writes.
 
 *Where:* `core/JGitRepositoryOperations.java:977-981`, `:1135-1140`.
 
@@ -229,7 +229,7 @@ detail=remoteRef: no update reported] ==> expected: <AnyObjectId[9948f9f1...]> b
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced; the last paragraph of _What happens_ by reading.
 
-*Fixed:* #247, `init`, `cloneIfMissing`, `initCache` and `fetchCommit` end `FAILED` for a configuration value JGit refuses and for a `config` file it cannot read, and the emptiness check of a clone directory returns a failed listing as `FAILED`.
+*Fixed:* #247, `init`, `cloneIfMissing`, `initCache` and `fetchCommit` end `FAILED` for a configuration value JGit refuses and for a `config` file it cannot parse, and the emptiness check of a clone directory returns a failed listing as `FAILED`. Left: no test reaches the failed listing.
 
 *Where:* `core/JGitRepositoryOperations.java:354-358` (`init`), `:380-382` (`cloneIfMissing`), `:941-947` (`initCache`), `:991-1001` (`fetchCommit`).
 

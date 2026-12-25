@@ -36,6 +36,7 @@ import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.eclipse.jgit.util.SystemReader;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -90,7 +91,7 @@ class UrlUserInformationEndToEndTest {
     private final String urlUser = DISTINCT.next();
     private final String urlPassword = DISTINCT.next();
 
-    private TrustedServerCertificate trusted;
+    private @Nullable TrustedServerCertificate trusted;
 
     @BeforeEach
     void trustServer(SSLContext context) {
@@ -99,7 +100,9 @@ class UrlUserInformationEndToEndTest {
 
     @AfterEach
     void restoreTrust() {
-        trusted.close();
+        if (trusted != null) {
+            trusted.close();
+        }
     }
 
     /**

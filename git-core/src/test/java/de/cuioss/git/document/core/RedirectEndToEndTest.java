@@ -49,6 +49,7 @@ import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.HttpConfig;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -94,7 +95,7 @@ class RedirectEndToEndTest {
     @TempDir
     Path temp;
 
-    private TrustedServerCertificate trusted;
+    private @Nullable TrustedServerCertificate trusted;
 
     @BeforeEach
     void trustServer(SSLContext context) {
@@ -103,7 +104,9 @@ class RedirectEndToEndTest {
 
     @AfterEach
     void restoreTrust() {
-        trusted.close();
+        if (trusted != null) {
+            trusted.close();
+        }
     }
 
     /**

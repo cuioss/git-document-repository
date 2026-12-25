@@ -18,6 +18,7 @@ package de.cuioss.git.document.core;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -588,6 +589,26 @@ class JGitCacheRepositoryTest {
 
             assertAll(
                     () -> assertEquals(GitOutcome.FAILED, fetched.outcome(), "the malformed commit is a failure"),
+                    () -> assertTrue(Objects.requireNonNull(fetched.detail()).endsWith("CorruptObjectException"),
+                            "the detail names the exception class of the one reader"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-8: a cached commit without its pin whose parent JGit cannot parse is FAILED, not an exception")
+        void malformedParentOfCachedCommit() throws Exception {
+            String child;
+            try (Repository repository = new FileRepositoryBuilder().setGitDir(cache.toFile()).setBare().build()) {
+                ObjectId tree = MalformedObjects.emptyTree(repository);
+                ObjectId parent = MalformedObjects.endsAfterTreeLineCommit(repository, tree);
+                child = MalformedObjects.commit(repository, tree, TestCommits.name(), parent).name();
+            }
+
+            // without a pin the commit is fetched, and JGit walks what the cache holds of it
+            var fetched = assertDoesNotThrow(() -> fetch(url(), child, RemotePolicy.localOnly()),
+                    "fetchCommit returns a result");
+
+            assertAll(
+                    () -> assertEquals(GitOutcome.FAILED, fetched.outcome(), "the malformed parent is a failure"),
                     () -> assertTrue(Objects.requireNonNull(fetched.detail()).endsWith("CorruptObjectException"),
                             "the detail names the exception class of the one reader"));
         }

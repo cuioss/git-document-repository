@@ -15,8 +15,8 @@ xref:../concepts/storage-engine.adoc[Storage Engine]. Design: xref:../../git-cor
 * Every repository the library opens or creates must refuse Git hooks and external processes.
 * All operations must run in process and need no `git` installation.
 * A refused capability must be reported as an outcome, not executed.
-* A repository the library creates or opens must be the one at the directory the call names: no Git variable of the
-  environment that names a directory may place it, or a part of it, elsewhere.
+* No Git variable of the environment that names a directory may place a repository the library creates, or a part of
+  it, elsewhere than at the directory the call names.
 
 NOTE: Met with one limit: JGit's process-wide `SystemReader` runs `git` once per JVM to locate the system
 configuration, unless the application installs `RefusingFS.systemReader(SystemReader)` at its start.
@@ -85,7 +85,7 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-6[GDR-CORE-6].
 * The caller must supply credentials per fetch or push; the library must not store them.
 * A push must support a lease: it must be refused when the remote reference differs from the expected value.
 * A push must name its remote reference by a valid full name below `refs/`; another name must be refused before the
-  transport, since the lease would not hold for it.
+  transport.
 * Rejected push, refused lease, unreachable remote and expired or invalid credentials must each be a distinct
   outcome.
 

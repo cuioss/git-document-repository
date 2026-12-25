@@ -79,7 +79,7 @@ class LostRaceOverHttpsTest {
     /** What another client does to the served repository after the advertisement; {@code null} for nothing. */
     private @Nullable ServedChange betweenRequests;
 
-    private TrustedServerCertificate trusted;
+    private @Nullable TrustedServerCertificate trusted;
 
     /** A change of the served repository. */
     @FunctionalInterface
@@ -99,7 +99,9 @@ class LostRaceOverHttpsTest {
     @AfterEach
     void close() {
         served.close();
-        trusted.close();
+        if (trusted != null) {
+            trusted.close();
+        }
     }
 
     /**
@@ -241,6 +243,24 @@ class LostRaceOverHttpsTest {
                 () -> assertEquals(GitResult.of(GitOutcome.LEASE_REFUSED, ref), raced,
                         "the deleted reference is a lost race"),
                 () -> assertNull(served.exactRef(ref), "the served reference stays deleted"));
+    }
+
+    @Test
+    @DisplayName("CORE-A-8: a leased push of a new reference another client created after the advertisement is LEASE_REFUSED")
+    void referenceCreated(MockWebServer server, @LocalRepository Repository client) throws Exception {
+        TestCommits.addRemote(client, ORIGIN, url(server));
+        String ref = Constants.R_HEADS + TestCommits.name();
+        TestCommits.commitOn(client, ref);
+        ObjectId other = TestCommits.commit(served, null);
+        betweenRequests = repository -> TestCommits.setRef(repository, ref, other);
+
+        var raced = push(server, client, ref, ObjectId.zeroId().name());
+
+        assertAll(
+                () -> assertEquals(GitResult.of(GitOutcome.LEASE_REFUSED, ref), raced,
+                        "the created reference is a lost race"),
+                () -> assertEquals(other, served.exactRef(ref).getObjectId(),
+                        "the served reference stays where the other client put it"));
     }
 
     @Test

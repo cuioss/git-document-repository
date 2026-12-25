@@ -116,11 +116,13 @@ class CredentialEndToEndTest {
     private Path cache;
     private String commit;
 
-    private TrustedServerCertificate trusted;
+    private @Nullable TrustedServerCertificate trusted;
 
     @AfterEach
     void restoreTrust() {
-        trusted.close();
+        if (trusted != null) {
+            trusted.close();
+        }
     }
 
     @BeforeEach

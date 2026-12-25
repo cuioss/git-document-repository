@@ -1040,14 +1040,18 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             }
             // read first, also without a pin: a cached commit JGit cannot parse is a failure and is not fetched over
             if (holdsReadableCommit(repository, commit) && isPinned(repository, commit)) {
-                // the pin is the sign of a complete fetch; writing it again parses the commit and changes nothing
-                pin(repository, commit);
+                // the pin is the sign of a complete fetch
                 return GitResult.ok(commit.name());
             }
             // without the pin the commit is fetched, also when its object is there: a transfer that ended early
             // leaves the commit without all of its trees and blobs. JGit 8.0.0 FetchProcess walks the graph of a
-            // wanted object it holds (askForIsComplete) and downloads only when something is missing
-            fetchOverTransport(repository, uri, commit, input);
+            // wanted object it holds (askForIsComplete) and downloads only when something is missing. That walk
+            // parses the objects of the cache outside the one reader, so it runs as a read of it: an ancestor or a
+            // tree JGit cannot parse is the CorruptObjectException that ends the call as FAILED
+            RepositoryReader.read(commit, OBJECT, () -> {
+                fetchOverTransport(repository, uri, commit, input);
+                return commit;
+            });
             if (!isCommit(repository, commit)) {
                 return GitResult.of(GitOutcome.UNSERVED, display(uri) + " did not serve " + commit.name());
             }

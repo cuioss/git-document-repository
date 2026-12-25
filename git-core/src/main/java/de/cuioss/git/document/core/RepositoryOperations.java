@@ -223,7 +223,7 @@ public interface RepositoryOperations {
      * {@code refs/pinned/<id>}, within a transport timeout per read (GDR-CORE-8). The pin is the sign of a complete
      * fetch: a commit with its pin is not fetched again, and no remote is contacted for it; a commit without it is
      * fetched, also when the cache holds its object, so a call that is {@link GitOutcome#OK} holds a commit
-     * {@link #readFile(ReadFileInput)} can read. The fetch is not shallow: the remote sends the history of the commit
+     * {@link #readFile(ReadFileInput)} can read, in a cache only this operation writes. The fetch is not shallow: the remote sends the history of the commit
      * along, and neither the number nor the size of the fetched objects is bounded. Only the fetched commit is pinned.
      * <p>
      * The fetch is anonymous unless the input carries credentials (GDR-CORE-21): user information in the URL is

@@ -738,10 +738,11 @@ for the request that carries the push, which reads the references again, and `Re
 each command with them before any lock is taken
 (link:{jgit-src}/transport/ReceivePack.java[`ReceivePack.validateCommands`]). A reference that moved or was deleted
 and created again after the advertisement is answered `invalid old id sent` (`JGitText.invalidOldIdSent`), one
-created after it `already exists` (`refAlreadyExists`), and one deleted after it `no such ref` (`noSuchRef`)
+created after it `already exists` (`refAlreadyExists`) unless the remote denies non-fast-forward updates, which it
+then answers as one (`REJECTED`), and one deleted after it `no such ref` (`noSuchRef`)
 (link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/resources/org/eclipse/jgit/internal/JGitText.properties[`JGitText.properties`]).
 `LostRaceOverHttpsTest` drives JGit's `ReceivePack` behind an HTTPS server as the servlet does and changes the
-reference between the two requests of a leased push: a moved and a deleted reference are `LEASE_REFUSED`, and the
+reference between the two requests of a leased push: a moved, a deleted and a created reference are `LEASE_REFUSED`, and the
 same push without a lease stays `REJECTED`.
 
 A native Git remote answers that race, a reference no longer at the old id the push sent, with `ng <ref> incorrect old
@@ -914,7 +915,8 @@ The operations are `initCache` (create or open a bare cache repository), `fetchC
   and keeps it reachable under `refs/pinned/<id>`. The pin is the sign of a complete fetch (<<complete-fetch>>): a
   commit with its pin is not fetched again, a commit without it is. A cached commit is parsed through
   `RepositoryReader` (<<one-reader>>) before any transport, so one JGit cannot parse is `FAILED` with the detail
-  `CorruptObjectException`, with and without its pin (`JGitCacheRepositoryTest.malformedCachedCommit`). User
+  `CorruptObjectException`, with and without its pin (`JGitCacheRepositoryTest.malformedCachedCommit`), and so is an
+  ancestor or a tree of an unpinned cached commit that the fetch walks (`malformedParentOfCachedCommit`). User
   information is removed from the URL before the transport sees it, and a transport URL that carries some after the
   rewrites of the configuration is refused (<<url-user-information>>). Without credentials in the input no credentials provider is set and the fetch is anonymous; with
   them the rules of <<GDR-CORE-21>> hold. A commit the remote does not serve is `UNSERVED`, a URL outside the policy or
@@ -938,7 +940,12 @@ its files, and a call answered from such a cache would be `OK` for a commit `rea
 `FetchProcess` walks the graph of a wanted object the repository holds (`askForIsComplete`, an `ObjectWalk` with
 `checkConnectivity`) and downloads only when an object is missing, so a complete commit whose pin alone was lost is
 pinned again after the remote was contacted but without a download
-(link:{jgit-src}/transport/FetchProcess.java[`FetchProcess`]). A symbolic reference at the name of the pin is no pin.
+(link:{jgit-src}/transport/FetchProcess.java[`FetchProcess`]). That walk runs as a read of `RepositoryReader`
+(<<one-reader>>). A symbolic reference at the name of the pin is no pin.
+
+The pin says this for a cache only `fetchCommit` writes. JGit's walk stops at every commit a reference of the cache
+points at, so a reference something else wrote onto an incomplete commit, or a pin written onto one, is taken as
+complete.
 
 The fetch is not shallow. The remote sends the commit with its history, every ancestor with its trees and blobs that
 the cache does not hold, and the library bounds neither the number of objects nor their size; the transport timeout
@@ -960,12 +967,13 @@ again.
 class, when the configuration of the repository at their directory cannot be used. JGit 8.0.0 `Config` throws
 `IllegalArgumentException` for a value outside its type or range (`core.bare = maybe`,
 `core.repositoryformatversion = none`, an `http.postBuffer` beyond an `int`), and `BaseRepositoryBuilder.loadConfig`
-for a `config` file it cannot parse or read
+for a `config` file it cannot parse
 (link:{jgit-src}/lib/BaseRepositoryBuilder.java[`BaseRepositoryBuilder`]). The emptiness check of the directory of a
-clone turns the `UncheckedIOException` of a listing that fails back into its `IOException`.
+clone turns the `UncheckedIOException` of a listing that fails back into its `IOException`; no test reaches that
+branch, since a directory of a real file system that cannot be listed fails when it is opened, with an `IOException`.
 `GitConfigurationFailuresTest` runs each of the four operations on a repository with an invalid boolean, an invalid
-number, a number out of range where the operation reads it, and a `config` that is a directory, and `readFile` on a
-cache with such a configuration.
+number, a number out of range where the operation reads it, and a `config` whose section header never ends, and
+`readFile` on a cache with such a configuration.
 
 `readFile` reads a blob of at most 16 MiB (`JGitRepositoryOperations.READ_FILE_LIMIT_BYTES`, 16 × 1024 × 1024 bytes),
 that size included. It reads the commit, the path and the blob through `RepositoryReader` (<<one-reader>>):

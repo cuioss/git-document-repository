@@ -516,7 +516,7 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   (xref:design.adoc#environment[Design, Git Variables of the Environment]).
 * *Volume of `fetchCommit`.* The fetch is not shallow: the history of the commit comes along, and neither the number
   nor the size of the fetched objects is bounded. A commit without its pin `refs/pinned/<id>` is fetched again, so a
-  call that is `OK` holds a commit `readFile` can read (xref:design.adoc#complete-fetch[Design, A Complete Fetch]).
+  call that is `OK` holds a commit `readFile` can read, in a cache only `fetchCommit` writes (xref:design.adoc#complete-fetch[Design, A Complete Fetch]).
 * *Lost race of a leased push.* A remote reference that differs from the lease in the advertisement is always
   `LEASE_REFUSED`. A race the remote reports with a message is `LEASE_REFUSED` only for a wording
   `JGitRepositoryOperations` recognises, otherwise `REJECTED` (xref:design.adoc#GDR-CORE-7[Design, GDR-CORE-7]).
