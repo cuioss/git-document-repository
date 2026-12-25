@@ -221,6 +221,8 @@ the offending commit as in xref:../../git-store/doc/usage.adoc#_restrict_a_signi
 Restrict a signing key to paths], then call again
 |`REFUSED`, `inbox: the branch refs/heads/inbox is taken` |`Inbox.open`: a numbered collection of the repository is named
 `inbox` |keep the inbox in another repository
+|`MALFORMED`, `inbox: an alias with a path` |`Inbox.open`: the writer was opened for an alias with a path; the inbox
+lies at the root of its repository |open the inbox over an alias without a path
 |passed-on `NOT_FOUND`, `CONFLICT` |`markDone`: the message is not in the inbox, or changed since it was read |read the
 inbox again
 |passed-on `UNREACHABLE`, `CREDENTIALS_INVALID` |a fetch or push failed |nothing was reported as written; see

@@ -32,7 +32,7 @@ Commits and documents name no person; they hold pseudonyms, roles and ids. A kin
 personal data marks it (<<_personal_data_in_a_document>>).
 
 * *Commits*: the author is a random pseudonym (`p-<random>`), mapped to the person by the person directory.
-* *Roles* in documents (`owner: role:it-security-lead`), resolved by the directory (see
+* *Roles* in documents (`owner: catalogs/role/it-security-lead`), resolved by the directory (see
   xref:directory-and-catalogs.adoc[Directory and Catalogs]).
 * *Pseudonyms and ids* instead of personal details: a field naming a person holds a pseudonym; details of affected
   or involved persons, such as an incident's, stay in the case system, referenced by id (`incident: TICKET-4711`).
@@ -251,7 +251,7 @@ with a retention period. The concrete cut beyond the default is the application'
 
 * The application enforces rights per repository; the Git server sees only the technical user (see
   xref:identity-and-signing.adoc[Identity and Signing]).
-* *References across repositories* name the target by alias, for example `register:risk/R-042` (see
+* *References across repositories* name the target by alias, for example `register/risk/R-042` (see
   xref:schema-driven-documents.adoc#_links[Schema-Driven Documents, Links]).
 * The store reports each repository's retention period (`StoreRepository.retention`) and deletes nothing; after it
   the operator deletes the repository as a whole.
