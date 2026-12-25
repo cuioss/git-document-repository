@@ -2,9 +2,9 @@
   "id": "PLAN-34",
   "slug": "versions-and-four-eyes",
   "workstream": "WS-08",
-  "status": "staged",
+  "status": "running",
   "lane": "plan-marshall",
-  "plan_marshall_plan_id": "",
+  "plan_marshall_plan_id": "rb-34-versions-and-four-eyes",
   "pr": "",
   "landing": "",
   "seq": 34
