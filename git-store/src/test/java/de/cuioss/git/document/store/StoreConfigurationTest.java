@@ -692,7 +692,7 @@ class StoreConfigurationTest {
             var alias = alias();
             put(tree, "repositories", List.of(repositorySection(alias), repositorySection(alias)));
 
-            assertMalformed("repository " + alias + ": duplicate alias", StoreConfiguration.from(tree, HTTPS));
+            assertMalformed("repositories[1]: duplicate alias", StoreConfiguration.from(tree, HTTPS));
         }
 
         @Test

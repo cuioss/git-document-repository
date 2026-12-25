@@ -393,6 +393,38 @@ public final class StoreIndex<E> implements AutoCloseable {
     }
 
     /**
+     * Tells whether a view of this index shows less than the clone has fetched: whether a branch of the clone is
+     * behind its fetched tip ({@link StoreReferences#FETCHED_HEADS}). A branch equals its fetched tip after every
+     * fetch and every accepted push, unless the store holds it back before a commit outside the paths of its key
+     * (GDR-STORE-26), whichever writer of the clone holds it. A source of the view is compared at the commit the
+     * view indexes it at, every other branch at its tip, so the answer belongs to the view and not to a later one.
+     * While a save or a fetch is between its two reference updates the answer is {@code true} as well.
+     *
+     * @param view a view of this index
+     * @return whether a fetched branch differs from the commit the view, or the clone, holds for it
+     * @throws IOException if the references of the clone cannot be read
+     */
+    boolean behindFetched(View<E> view) throws IOException {
+        for (Ref fetched : repository.getRefDatabase().getRefsByPrefix(StoreReferences.FETCHED_HEADS)) {
+            String branch = StoreReferences.HEADS
+                    + fetched.getName().substring(StoreReferences.FETCHED_HEADS.length());
+            @Nullable Source<E> source = view.published.get(branch);
+            @Nullable ObjectId shown;
+            if (source != null) {
+                shown = source.commit();
+            } else {
+                @Nullable Ref local = repository.exactRef(branch);
+                shown = local == null ? null : local.getObjectId();
+            }
+            @Nullable ObjectId tip = fetched.getObjectId();
+            if (tip != null && !tip.equals(shown)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Opens the index of a repository refreshed by the given events and builds it from the branches of the
      * repository; {@link #open(StoreWriter, Map)} passes those of a writer.
      *
@@ -437,6 +469,15 @@ public final class StoreIndex<E> implements AutoCloseable {
             }
         }
         return StoreResult.ok(index);
+    }
+
+    /**
+     * Returns the collections the index was opened for.
+     *
+     * @return the collections of the contributors, unmodifiable
+     */
+    public List<DocumentCollection> collections() {
+        return List.copyOf(collections.values());
     }
 
     /**
@@ -1157,7 +1198,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             return files;
         }
         List<String> directories = new ArrayList<>(scope.size());
-        scope.forEach(collection -> directories.add(collection.name()));
+        scope.forEach(collection -> directories.add(collection.directory()));
         return RepositoryReader.read(tree, "tree", () -> {
             try (TreeWalk walk = new TreeWalk(repository)) {
                 walk.addTree(tree);

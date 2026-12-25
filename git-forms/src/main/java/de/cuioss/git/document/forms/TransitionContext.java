@@ -221,7 +221,8 @@ final class TransitionContext {
         DocumentCollection collection = key.collection();
         DocumentCollection.Kind expected = kind.isNumbered() ? DocumentCollection.Kind.NUMBERED
                 : DocumentCollection.Kind.PER_DOCUMENT;
-        if (!collection.name().equals(kind.collection()) || collection.kind() != expected) {
+        if (!collection.name().equals(kind.collection()) || collection.kind() != expected
+                || !collection.path().equals(kind.path())) {
             throw new IllegalArgumentException("key: not of the collection of the kind");
         }
     }
@@ -604,6 +605,6 @@ final class TransitionContext {
         if (numbering == null || !Ulid.isValid(key.id()) || RunningNumbers.isAssigned(kind, key)) {
             return null;
         }
-        return new TransitionStep.Allocation(layout, numbering);
+        return new TransitionStep.Allocation(layout, numbering, definition.earlier());
     }
 }

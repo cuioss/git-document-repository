@@ -50,6 +50,7 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.TagCatalog;
 import de.cuioss.git.document.store.TagCriteria;
+import de.cuioss.git.document.store.TypedLink;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
@@ -75,9 +76,9 @@ import org.jspecify.annotations.Nullable;
  * {@code descriptions} (optional, a text per language as above) and the display attributes {@code color} (optional,
  * {@code #} and six hexadecimal digits) and {@code icon} (optional, 1 to 64 characters of {@code [a-z0-9-]}), whose
  * syntax alone is checked (GDR-DIR-10), and {@code tags} (optional, GDR-DIR-15), a sequence of references
- * {@code <catalog>:<id>} to entries of tag catalogs that apply to {@code entries}, none twice and at most one of a tag
+ * {@code catalogs/<catalog>/<id>} to entries of tag catalogs that apply to {@code entries}, none twice and at most one of a tag
  * catalog of the cardinality {@code one}; an entry of a tag catalog holds no key {@code tags}; a team may carry
- * {@code parent}, the reference {@code team:<id>} of another team of the catalog, and no chain of parents may return to
+ * {@code parent}, the reference {@code catalogs/team/<id>} of another team of the catalog, and no chain of parents may return to
  * the team it started from. A communication type requires {@value #PATTERN_KEY}, a Java regular expression
  * ({@link Pattern}) that must compile and that a contact value must match whole; the library ships no communication
  * type, and {@code internal} is an id like any other. Roles, teams and communication types hold no other key; an
@@ -146,16 +147,19 @@ final class CatalogSnapshot {
     /** The detail of a reference that names no entry. */
     static final String NO_ENTRY = "reference: no entry";
 
-    /** The detail of a reference outside {@code <catalog>:<id>}. */
-    static final String NOT_A_REFERENCE = "reference: not of the form <catalog>:<id>";
+    /** The detail of a reference outside {@code catalogs/<catalog>/<id>}. */
+    static final String NOT_A_REFERENCE = "reference: not of the form catalogs/<catalog>/<id>";
 
     private static final CuiLogger LOGGER = new CuiLogger(CatalogSnapshot.class);
 
     /** The form of an entry id. */
     static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]+");
 
+    /** The start of a reference to a team, {@code catalogs/team/}. */
+    static final String TEAM_REFERENCE = TypedLink.CATALOGS + "/" + DirectoryConfiguration.TEAM + "/";
+
     /** The form of a reference to an entry. */
-    private static final Pattern REFERENCE = Pattern.compile("([a-z0-9-]+):([A-Za-z0-9_-]+)");
+    private static final Pattern REFERENCE = Pattern.compile("catalogs/([a-z0-9-]+)/([A-Za-z0-9_-]+)");
 
     /** The suffix of an entry file. */
     private static final String YAML = ".yaml";
@@ -508,7 +512,7 @@ final class CatalogSnapshot {
     }
 
     /**
-     * Resolves a reference {@code <catalog>:<id>} to its entry, a retired one included.
+     * Resolves a reference {@code catalogs/<catalog>/<id>} to its entry, a retired one included.
      *
      * @param reference the reference
      * @return {@link DirectoryOutcome#OK} with the entry; the passed-on {@link StoreOutcome#MALFORMED} for a reference
@@ -1314,7 +1318,7 @@ final class CatalogSnapshot {
         /** Returns the id of the parent team of a team, or {@code null} for a team without a parent. */
         private static @Nullable String parentId(CatalogEntry team) {
             String parent = team.parent();
-            return parent == null ? null : parent.substring(DirectoryConfiguration.TEAM.length() + 1);
+            return parent == null ? null : parent.substring(TEAM_REFERENCE.length());
         }
 
         /** Returns the key path of the parent of a team, with the position of its item. */
@@ -1417,7 +1421,7 @@ final class CatalogSnapshot {
             @Nullable Object value = keys.get(ID_KEY);
             if (!(value instanceof String id)) {
                 String rule = at + "." + ID_KEY + ": not a string";
-                // the scalar as YAML reads it (007 is 7, 0x7B is 123), which a reference team:<id> to the entry names
+                // the scalar as YAML reads it (007 is 7, 0x7B is 123), which a reference catalogs/team/<id> to the entry names
                 throw isOtherScalar(value) ? new Skipped(rule, String.valueOf(value)) : new Refused(rule);
             }
             if (!ID.matcher(id).matches()) {
@@ -1464,15 +1468,15 @@ final class CatalogSnapshot {
             return Boolean.TRUE.equals(retired);
         }
 
-        /** Checks the optional parent reference {@code team:<id>} of a team. */
+        /** Checks the optional parent reference {@code catalogs/team/<id>} of a team. */
         private static @Nullable String checkParent(Map<String, @Nullable Object> keys, String at) {
             if (!keys.containsKey(PARENT)) {
                 return null;
             }
             if (!(keys.get(PARENT) instanceof String reference)
-                    || !reference.startsWith(DirectoryConfiguration.TEAM + ":")
-                    || !ID.matcher(reference.substring(DirectoryConfiguration.TEAM.length() + 1)).matches()) {
-                throw new Refused(at + "." + PARENT + ": not a reference team:<id>");
+                    || !reference.startsWith(TEAM_REFERENCE)
+                    || !ID.matcher(reference.substring(TEAM_REFERENCE.length())).matches()) {
+                throw new Refused(at + "." + PARENT + ": not a reference catalogs/team/<id>");
             }
             return reference;
         }

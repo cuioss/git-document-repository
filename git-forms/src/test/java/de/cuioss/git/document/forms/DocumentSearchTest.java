@@ -72,7 +72,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 /**
  * The document search of GDR-FORMS-11 over a real {@link StoreIndex} of a {@code git-testing} local remote and the
  * catalogs of {@link TestCatalogs}: one {@code find} answers every document of a kind in a state tagged
- * {@code company:gip}, and one combines tags with a due deadline and an open stage; the matches come in key order,
+ * {@code catalogs/company/gip}, and one combines tags with a due deadline and an open stage; the matches come in key order,
  * and by earliest due instant then key for a due search, each with its library index entry; a malformed or unknown
  * criterion is {@code MALFORMED} naming its position and never its value; a stale index, a tag catalog that cannot be
  * read and a state history that cannot be read are {@code UNAVAILABLE}; one document that cannot be decoded fails the
@@ -122,9 +122,9 @@ class DocumentSearchTest {
               - { id: finish, from: open, to: done, mechanism: save }
             """;
 
-    private static final String GIP = "company:gip";
+    private static final String GIP = "catalogs/company/gip";
 
-    private static final String ACME = "company:acme";
+    private static final String ACME = "catalogs/company/acme";
 
     private static final String REVIEW = "review";
 
@@ -244,11 +244,11 @@ class DocumentSearchTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-11: one find answers every document of a kind in a state tagged company:gip, in key order")
+    @DisplayName("GDR-FORMS-11: one find answers every document of a kind in a state tagged catalogs/company/gip, in key order")
     void kindStateAndTag(@Remote LocalRemote remote) {
         var main = DocumentTransitionsTest.seedMain(remote);
         var first = seeded(remote, main, REVIEW, GIP);
-        var second = seeded(remote, main, REVIEW, GIP, "priority:high");
+        var second = seeded(remote, main, REVIEW, GIP, "catalogs/priority/high");
         seeded(remote, main, REVIEW, ACME);
         seeded(remote, main, "draft", GIP);
         seeded(remote, main, REVIEW);
@@ -260,7 +260,7 @@ class DocumentSearchTest {
             var expected = sorted(first, second);
             assertAll(
                     () -> assertEquals(expected, hits.stream().map(DocumentIndex.Hit::key).toList(),
-                            "the two documents in review tagged company:gip, by key"),
+                            "the two documents in review tagged catalogs/company/gip, by key"),
                     () -> assertEquals(List.of(REVIEW, REVIEW), hits.stream().map(hit -> hit.entry().state()).toList(),
                             "each match carries its entry: the state"),
                     () -> assertEquals(expected.stream().map(key -> "Item " + key.id()).toList(),
@@ -346,13 +346,13 @@ class DocumentSearchTest {
                 Arguments.of("a tag that is no reference", tagged(GIP, "urgent!"),
                         "tags.allOf[1]: " + DocumentIndex.NOT_A_REFERENCE, "urgent!"),
                 Arguments.of("a tag of a catalog that does not apply to documents",
-                        DocumentQuery.all().withTags(TagCriteria.anyOf("skill:java")),
-                        "tags.anyOf[0]: " + DocumentIndex.NOT_FOR_DOCUMENTS, "skill:java"),
+                        DocumentQuery.all().withTags(TagCriteria.anyOf("catalogs/skill/java")),
+                        "tags.anyOf[0]: " + DocumentIndex.NOT_FOR_DOCUMENTS, "catalogs/skill/java"),
                 Arguments.of("an entry of a catalog that is no tag catalog",
-                        DocumentQuery.all().withTags(TagCriteria.noneOf("team:payments")),
-                        "tags.noneOf[0]: " + DocumentIndex.NOT_FOR_DOCUMENTS, "team:payments"),
+                        DocumentQuery.all().withTags(TagCriteria.noneOf("catalogs/team/payments")),
+                        "tags.noneOf[0]: " + DocumentIndex.NOT_FOR_DOCUMENTS, "catalogs/team/payments"),
                 Arguments.of("an unknown tag", DocumentQuery.all().withTags(TagCriteria.allOf(GIP).andAnyOf(ACME,
-                        "company:nobody")), "tags.anyOf[1]: " + DocumentIndex.UNKNOWN_TAG, "company:nobody"));
+                        "catalogs/company/nobody")), "tags.anyOf[1]: " + DocumentIndex.UNKNOWN_TAG, "catalogs/company/nobody"));
     }
 
     @ParameterizedTest(name = "GDR-FORMS-11: {0} is MALFORMED naming its position, never an empty list")
@@ -538,8 +538,8 @@ class DocumentSearchTest {
     @MethodSource("noLongerMatching")
     void documentThatNoLongerMatchesItsSchema(String what, String line, @Remote LocalRemote remote) {
         var main = DocumentTransitionsTest.seedMain(remote);
-        var valid = written(remote, main, "labels: [company:gip]\nstatus: new\n");
-        var mismatched = written(remote, main, line + "labels: [company:acme]\npeople:\n  - name: Someone\n");
+        var valid = written(remote, main, "labels: [catalogs/company/gip]\nstatus: new\n");
+        var mismatched = written(remote, main, line + "labels: [catalogs/company/acme]\npeople:\n  - name: Someone\n");
         try (var search = open(remote, new TestCatalogs(), List.of(markedItems()), Function.identity())) {
 
             var byItsTag = search.keys(tagged(ACME));
@@ -561,10 +561,10 @@ class DocumentSearchTest {
             + " pointers of those fields, and combines with the other criteria")
     void personalData(@Remote LocalRemote remote) {
         var main = DocumentTransitionsTest.seedMain(remote);
-        var named = written(remote, main, "title: A person\nlabels: [company:gip]\n");
+        var named = written(remote, main, "title: A person\nlabels: [catalogs/company/gip]\n");
         var listed = written(remote, main,
                 "people:\n  - team: audit\n  - name: Someone\n  - name: ''\nphones:\n  Someone Else: '1'\n");
-        written(remote, main, "labels: [company:gip]\npeople:\n  - team: audit\n");
+        written(remote, main, "labels: [catalogs/company/gip]\npeople:\n  - team: audit\n");
         written(remote, main, "title: ''\npeople: []\nphones: {}\n");
         try (var search = open(remote, new TestCatalogs(), List.of(markedItems()), Function.identity())) {
 

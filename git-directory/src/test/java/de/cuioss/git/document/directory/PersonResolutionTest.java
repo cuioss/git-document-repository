@@ -57,10 +57,10 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("Person resolution: GDR-DIR-4")
 class PersonResolutionTest {
 
-    private static final String PAYMENTS = "team:payments";
-    private static final String BILLING = "team:billing";
-    private static final String CHAMPION = "role:security-champion";
-    private static final String LEAD = "role:lead";
+    private static final String PAYMENTS = "catalogs/team/payments";
+    private static final String BILLING = "catalogs/team/billing";
+    private static final String CHAMPION = "catalogs/role/security-champion";
+    private static final String LEAD = "catalogs/role/lead";
 
     /** Ascending pseudonyms, so the expected order of the holders is known. */
     private static final String BOUND = "p-00000000000000000000000001";

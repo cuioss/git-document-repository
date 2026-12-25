@@ -73,6 +73,7 @@ Configuration].
 |`drafts.expiry` |yes |-, an ISO 8601 period
 |`fetch.interval` |yes |-, an ISO 8601 duration
 |`repositories` |no |an empty registry
+|`repositories[].path`, `repositories[].from` |no |the root of the repository; no day: the entry the alias starts with
 |`commit.email`, `commit.required-trailers` |no |`false`, none
 |`signing.key-source`, `signing.key`, `signing.allowed-signers` |`signing.key` for `StoreWriter.open` |`file`, -, -
 |`anchor.provider` |no |none: nothing is anchored
@@ -125,14 +126,15 @@ that no candidate carries, or more than one, ends the selection as `MALFORMED`.
 +
 [source,java]
 ----
-var storeRepository = configuration.repositories().find(alias).orElseThrow();
+var storeRepository = configuration.repositories().current(alias, clock.instant()).orElseThrow();
 var user = new TechnicalUser(committerName, null, credentialsProvider);
 var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration, collections, providers,
         new JGitRepositoryOperations(policy), Clock.systemUTC()));
 ----
 +
 Source: `SaveStepTest.open`, which passes a transport double, a fixed clock and
-`new StoreProviders(signing, persons, null)`. This is the only `open`: the writer always holds the person directory,
+`new StoreProviders(signing, persons, null)`. `current` answers the entry of the alias that takes new content at that
+instant (<<_place_an_alias_and_roll_it_over>>). This is the only `open`: the writer always holds the person directory,
 which resolves the author of every draft, save and finalize, and an active anchor provider enables the anchoring.
 `collections` are the repository's declared collections.
 . Obtain the bare clone the writer opened when a component attached to the writer reads it, such as the person
@@ -668,17 +670,61 @@ fetch handed the due check over, it ends only that due check and logs no end.
 
 [source,java]
 ----
-StoreResult<TypedLink> result = TypedLink.parse("register:note/" + id);
+StoreResult<TypedLink> result = TypedLink.parse("register/assessment/" + id);
 if (result.value() instanceof TypedLink.DocumentLink link) {
-    // link.alias(), link.kind(), link.id(), link.fragment()
+    // link.alias(), link.kind(), link.id(), link.parts(), link.text()
 }
 ----
 
-Source: `TypedLinkTest.documentLink`. `<alias>:<kind>/<id>[#<fragment>]` gives a `DocumentLink`, `<catalog>:<id>` a
-`CatalogLink`. A text of neither form is `MALFORMED`, the detail naming the rule and never the text. The store
+Source: `TypedLinkTest.documentLink`. `<alias>/<kind>/<id>` gives a `DocumentLink`, further pairs `/<name>/<id>` its
+`parts` (`TypedLinkTest.nestedLink`), and `catalogs/<catalog>/<id>` a `CatalogLink`. `text()` prints the link as it was
+read. A text of neither form, one with a colon included, is `MALFORMED`, the detail naming the rule and never the text. The store
 resolves no target: `git-forms` checks the target of a link field
 (xref:../../git-forms/doc/usage.adoc#_link_documents_and_catalog_entries[Using `git-forms`, Link documents and catalog
 entries]).
+
+[#_place_an_alias_and_roll_it_over]
+=== Place an alias and roll it over
+
+An entry of `repositories` places an alias below a path of its repository, and several aliases share one repository
+when their paths do not overlap:
+
+[source,java]
+----
+var first = new StoreRepository(firstAlias, remote, "isms/assessments", confidentiality, null, null);
+var second = new StoreRepository(secondAlias, remote, "isms/register", confidentiality, null, null);
+var registry = value(RepositoryRegistry.of(List.of(first, second), policy));
+var collection = value(DocumentCollection.of(name, Kind.PER_DOCUMENT, first.path()));
+----
+
+Source: `LogicalAliasTest.Shared#disjointPaths` and `AliasDocumentsTest.BelowPath#liesBelowThePath`. A collection
+carries the path of its alias, and a writer refuses collections of another path. A path that overlaps one of the same
+repository is `MALFORMED`, the detail naming the position of the entry: `repositories[1]: a path that overlaps the path
+of an earlier entry of the same repository`.
+
+A further entry of the alias with a day rolls it over. Open one writer and one index per entry, and join the indexes:
+
+[source,java]
+----
+var start = new StoreRepository(alias, earlierRemote, "isms", confidentiality, Period.ofYears(10), null);
+var next = new StoreRepository(alias, laterRemote, "", confidentiality, Period.ofYears(5), LocalDate.parse("2027-01-01"));
+var registry = value(RepositoryRegistry.of(List.of(start, next), policy));
+var documents = value(AliasDocuments.of(registry, alias, Map.of(start, startIndex, next, nextIndex)));
+
+StoreRepository current = documents.current(clock.instant());        // takes the new documents
+Optional<StoreRepository> holder = documents.locate(collectionName, id);
+List<AliasDocuments.RepositoryDocuments> perRepository = value(documents.documents());
+----
+
+Source: `AliasDocumentsTest.Rollover#rollsOver` and `#listsPerRepository`. Create a document through the writer of `current`; `locate` answers
+where an existing one lies. `documents()` lists the documents per repository with the entry, whose `retention()` the
+operator reads, and the day `until` the next repository took over. It deletes nothing. It is `UNAVAILABLE` while an
+index of the alias is stale or is refreshed during the listing, and `REFUSED` while a branch of the clone of a
+repository of the alias is behind its fetched tip, as a branch the store holds back is
+(`StoreWriter.heldBranches()`): the index shows nothing beyond a held commit, so the listing would leave documents
+out. Resolve the hold, fetch, and list again. The listing is as current as the last fetch of each clone. Two entries of one alias that
+name the same repository with different paths are listed apart; the repository can be deleted only when the retention
+of every entry in it has passed, for every alias (`StoreRepository.physical()` tells which entries share it).
 
 [#_search_persons]
 === Search persons
@@ -688,7 +734,7 @@ record combines its criteria; a member matches when it satisfies each of them:
 
 [source,java]
 ----
-var criteria = TagCriteria.anyOf("company:gip");
+var criteria = TagCriteria.anyOf("catalogs/company/gip");
 var query = PersonQuery.tags(criteria).withAnyMembership(memberships).withSubTeams().withText(text)
         .withBinding(PersonQuery.Binding.BOUND).withConfirmedBefore(date);
 
@@ -810,6 +856,13 @@ configuration report the finding again; the stored proof is the operator's to ex
 
 == Limits
 
+* *A rollover moves nothing.* The store opens one writer and one index per entry of an alias and creates, copies and
+  deletes nothing for a rollover. The application creates a document through the writer of the entry
+  `RepositoryRegistry.current` answers; a document saved through an earlier entry after the day stays there.
+* *The catalogs, the persons and the inbox take the root.* `git-directory` and `git-messaging-inbox` refuse an alias
+  with a path, and an alias at the root shares its repository with no other alias.
+* *A collection name is unique in a repository*, across its aliases: a reference name carries no path
+  (xref:design.adoc#GDR-STORE-30[Design, GDR-STORE-30]).
 * *Callbacks run under locks.* A `SaveStep` runs under the locks of its save, a contributor under the lock of the
   index; both return within milliseconds and call no remote service. A call back into the writer that would wait for
   a lock its own thread holds is refused: `expireDrafts`, `anchor()`, `StoreIndex.snapshot` and `StoreIndex.open`

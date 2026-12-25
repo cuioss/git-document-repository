@@ -87,11 +87,11 @@ import org.junit.jupiter.api.io.TempDir;
 class PrefilledEntryTest {
 
     private static final String AUTHORITY = "https://idp.example";
-    private static final String TEAM = "team:payments";
-    private static final String ROLE = "role:security-champion";
+    private static final String TEAM = "catalogs/team/payments";
+    private static final String ROLE = "catalogs/role/security-champion";
     private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership(TEAM, ROLE));
-    private static final Set<Membership> CHANGED = Set.of(new Membership(TEAM, "role:reviewer"),
-            new Membership("team:platform", ROLE));
+    private static final Set<Membership> CHANGED = Set.of(new Membership(TEAM, "catalogs/role/reviewer"),
+            new Membership("catalogs/team/platform", ROLE));
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 1);
     /** The identifier of {@code PERSON_SAVED}, the start of its log message. */
     private static final String PERSON_SAVED = GitDirectoryLogMessages.PREFIX + "-3:";
@@ -663,8 +663,8 @@ class PrefilledEntryTest {
                     () -> assertEquals(initialled(pseudonym, changed, CHANGED, initials), value(change),
                             "the change is saved"),
                     () -> assertEquals("# kept by the operator\nname: \"" + changed + "\"\nmemberships:\n"
-                            + "  - team: \"team:payments\"\n    role: \"role:reviewer\"\n"
-                            + "  - team: \"team:platform\"\n    role: \"" + ROLE + "\"\ninitials: \"" + initials
+                            + "  - team: \"catalogs/team/payments\"\n    role: \"catalogs/role/reviewer\"\n"
+                            + "  - team: \"catalogs/team/platform\"\n    role: \"" + ROLE + "\"\ninitials: \"" + initials
                             + "\"\n" + keptTail, file,
                             "name, memberships and the assigned initials are written, every other line is kept"),
                     () -> assertEquals(initialled(pseudonym, changed, CHANGED, initials),

@@ -90,8 +90,8 @@ import org.junit.jupiter.api.io.TempDir;
 class GitPersonDirectoryTest {
 
     private static final String AUTHORITY = "https://idp.example";
-    private static final String TEAM = "team:payments";
-    private static final String ROLE = "role:security-champion";
+    private static final String TEAM = "catalogs/team/payments";
+    private static final String ROLE = "catalogs/role/security-champion";
     /** A file name that is no pseudonym and, like a person's name, must reach no log (GDR-NFR-3). */
     private static final String NOT_A_PSEUDONYM_FILE = "jane.doe@example.org";
     /** How long a concurrent read may take before the test fails. */

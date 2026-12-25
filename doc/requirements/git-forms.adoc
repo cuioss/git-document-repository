@@ -183,12 +183,14 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-7[GDR-FORMS-7].
 [#GDR-FORMS-8]
 == GDR-FORMS-8: Typed Links
 
-* A link field must hold a typed link of xref:git-store.adoc#GDR-STORE-28[GDR-STORE-28]: `<alias>:<kind>/<id>`, such
-  as `register:risk/R-042`, or `<catalog>:<id>`, such as `team:payments`. A document link may end in `#<fragment>`, a
-  part of the target the library does not interpret.
-* A text of neither form must prevent the save with the outcome invalid.
-* On save the library must check that every link target exists, ignoring a fragment. A missing target must prevent
-  the save with the outcome invalid.
+* A link field must hold a typed link of xref:git-store.adoc#GDR-STORE-28[GDR-STORE-28]: `<alias>/<kind>/<id>`, such
+  as `register/risk/R-042`, or `catalogs/<catalog>/<id>`, such as `catalogs/team/payments`. A document link may continue
+  with pairs `/<name>/<id>`, which name a thing inside the document and which the library does not interpret.
+* A text of neither form must prevent the save with the outcome invalid, at the pointer of its field and never naming
+  the text.
+* On save the library must check that every link target exists: the document a document link names, whatever pairs
+  follow it, in whichever repository of its alias it lies (<<GDR-FORMS-24>>). A missing target must prevent the save
+  with the outcome invalid.
 * A retired target (a catalog entry with `retired: true`) must still resolve.
 * A schema must be able to declare a list of typed links. Every item must then be checked as a link field, and an error
   must name the item.
@@ -214,7 +216,7 @@ Source:
 xref:../adr/0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013],
 owner's decision D1 of 2026-12-08 and the owner's decisions of 2026-12-09.
 
-* A schema must be able to declare a field of the format `gdr-tag`. Its value must be a reference `<catalog>:<id>` into
+* A schema must be able to declare a field of the format `gdr-tag`. Its value must be a reference `catalogs/<catalog>/<id>` into
   a tag catalog that applies to documents.
 * Every save and every finalizing transition must check such a field like a link (<<GDR-FORMS-8>>). It must refuse a
   reference into a catalog that does not apply to documents.
@@ -459,3 +461,31 @@ Source: owner's decision of 2026-12-24.
   the directory of its running number (<<GDR-FORMS-9>>).
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-22[GDR-FORMS-22].
+
+[#GDR-FORMS-23]
+== GDR-FORMS-23: Kinds of a Logical Alias
+
+Source: xref:../adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_path_of_segments.adoc[ADR-0018].
+
+* A kind must name a logical alias of the registry (xref:git-store.adoc#GDR-STORE-30[GDR-STORE-30]), never a remote.
+* The layout of the kind (<<GDR-FORMS-3>>) must lie below the path of its alias: a document under
+  `<path>/<collection>/<id>/`, the counter of a numbered kind under `<path>/<collection>/`.
+* A collection must be used by one kind of a repository only, also when the kinds belong to different aliases of that
+  repository.
+* A call must be refused when its key names another path than the kind's.
+
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-23[GDR-FORMS-23].
+
+[#GDR-FORMS-24]
+== GDR-FORMS-24: Kinds across a Rollover
+
+Source: xref:../adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_path_of_segments.adoc[ADR-0018] and the owner's decisions of 2026-12-25.
+
+* After a rollover of its alias (xref:git-store.adoc#GDR-STORE-31[GDR-STORE-31]) a kind must keep its documents in each
+  repository of the alias where they were created, and a link must resolve a document in any of them.
+* The running numbers of a numbered kind (<<GDR-FORMS-9>>) must continue in the later repository after the last number
+  of the earlier one, so that no two entries of an alias receive one number.
+* While the counter of the earlier repository cannot be read, the first entry of the later repository must be refused
+  and nothing written.
+
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-24[GDR-FORMS-24].

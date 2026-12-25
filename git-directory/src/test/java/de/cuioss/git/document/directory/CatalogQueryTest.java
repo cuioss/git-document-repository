@@ -41,7 +41,7 @@ class CatalogQueryTest {
     @DisplayName("of lists the current entries of a catalog, withRetired, withText and withTags add their criterion")
     void shouldHoldTheCriteria() {
         var text = GitGenerators.distinctTexts().next();
-        var tags = TagCriteria.allOf("company:gip").andNoneOf("company:acme");
+        var tags = TagCriteria.allOf("catalogs/company/gip").andNoneOf("catalogs/company/acme");
         var query = CatalogQuery.of("team");
         var widened = query.withRetired().withText(text);
 
@@ -60,8 +60,8 @@ class CatalogQueryTest {
                         "the tag criteria alone"),
                 () -> assertEquals(new CatalogQuery("team", true, text, tags), query.withTags(tags).withRetired()
                         .withText(text), "the tag criteria stay with the criteria added after them"),
-                () -> assertEquals(TagCriteria.anyOf("company:beta"), query.withTags(tags)
-                        .withTags(TagCriteria.anyOf("company:beta")).tags(), "new tag criteria replace the held ones"));
+                () -> assertEquals(TagCriteria.anyOf("catalogs/company/beta"), query.withTags(tags)
+                        .withTags(TagCriteria.anyOf("catalogs/company/beta")).tags(), "new tag criteria replace the held ones"));
     }
 
     @Test
@@ -75,7 +75,7 @@ class CatalogQueryTest {
                 () -> assertEquals("CatalogQuery[catalog=company, includeRetired=true, text=set, tags="
                         + TagCriteria.none() + "]",
                         CatalogQuery.of("company").withRetired().withText(text).toString(), "with a text"),
-                () -> assertFalse(CatalogQuery.of("company").withText(text).withTags(TagCriteria.allOf("company:gip"))
+                () -> assertFalse(CatalogQuery.of("company").withText(text).withTags(TagCriteria.allOf("catalogs/company/gip"))
                         .toString().contains(text), "nor beside tag criteria"));
     }
 

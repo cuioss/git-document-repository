@@ -88,10 +88,10 @@ import org.junit.jupiter.api.io.TempDir;
 class InitialsAssignmentTest {
 
     private static final String AUTHORITY = "https://idp.example";
-    private static final String TEAM = "team:payments";
-    private static final String ROLE = "role:security-champion";
+    private static final String TEAM = "catalogs/team/payments";
+    private static final String ROLE = "catalogs/role/security-champion";
     private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership(TEAM, ROLE));
-    private static final Set<Membership> CHANGED = Set.of(new Membership(TEAM, "role:reviewer"));
+    private static final Set<Membership> CHANGED = Set.of(new Membership(TEAM, "catalogs/role/reviewer"));
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 1);
 
     /** A colliding name: rule 1 gives AL, rule 2 AVE (A D A L O V E L A C E, the middle at index 5). */

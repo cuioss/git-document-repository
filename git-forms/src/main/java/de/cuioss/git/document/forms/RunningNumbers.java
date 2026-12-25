@@ -15,14 +15,19 @@
  */
 package de.cuioss.git.document.forms;
 
+import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.Ulid;
+import org.eclipse.jgit.lib.Repository;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The keys and running numbers of new documents and entries (GDR-FORMS-9).
@@ -41,6 +46,14 @@ import de.cuioss.git.document.store.Ulid;
  * @since 0.1
  */
 public final class RunningNumbers {
+
+    private static final CounterCodec COUNTER = new CounterCodec();
+
+    /** The detail of a counter path of an earlier repository that holds a directory. */
+    static final String NO_COUNTER_FILE = "counter: not a file";
+
+    /** The detail of a collection branch of an earlier repository that is behind its fetched tip. */
+    static final String BEHIND = "counter: the branch is behind its fetched tip";
 
     private RunningNumbers() {
     }
@@ -108,9 +121,106 @@ public final class RunningNumbers {
         return id.substring(numbering.prefix().length()).chars().allMatch(c -> c >= '0' && c <= '9');
     }
 
+    /**
+     * Reads the counter of a numbered kind in an earlier repository of its alias (GDR-FORMS-24): the counter file at
+     * the tip of the collection branch of that repository. The first number a later repository allocates continues
+     * after it ({@link DocumentTransitions.Definition#continuing(Earlier)}), so no two entries of the alias receive
+     * one number and no link names two entries.
+     *
+     * @param clone the bare clone of the earlier repository, as its writer returns it
+     * @param kind  the numbered kind as that repository holds it, below the path of its entry of the registry
+     *              ({@link Kind#at(String)})
+     * @return the reading of the counter: {@link FormsOutcome#OK} with the counter, 0 for a repository without a
+     *         counter file; the passed-on {@link StoreOutcome#MALFORMED} for a counter file that is no counter and
+     *         for a directory at its path, and with the detail
+     *         {@code counter: the branch is behind its fetched tip} while the collection branch of the clone differs
+     *         from the tip its last fetch or push recorded, as a branch the store holds back does (GDR-STORE-26):
+     *         its counter may be lower than the one the repository has reached, and a fetch does not resolve a hold; the
+     *         result of a read failure for a clone that cannot be read
+     * @throws NullPointerException     if an argument is {@code null}
+     * @throws IllegalArgumentException if the kind is not numbered
+     */
+    public static Earlier earlier(Repository clone, Kind kind) {
+        Objects.requireNonNull(clone, "clone");
+        if (!Objects.requireNonNull(kind, "kind").isNumbered()) {
+            throw new IllegalArgumentException("kind: a per-document kind has no running numbers");
+        }
+        var reader = new CloneReader(clone);
+        // the branch of a numbered collection is the same for every key
+        String branch = StoreReferences.target(newKey(kind));
+        String path = kind.documentCollection().directory() + '/' + DocumentLayout.COUNTER_FILE;
+        return () -> {
+            try {
+                Optional<String> fetched = reader.tip(StoreReferences.fetched(branch));
+                if (fetched.isPresent() && !fetched.equals(reader.tip(branch))) {
+                    // the store holds the branch back, or a fetch or save is between its two reference updates:
+                    // the counter of the tip may be lower than the one the repository has reached
+                    return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, BEHIND));
+                }
+                Optional<byte[]> content = reader.read(branch, path);
+                if (content.isEmpty()) {
+                    // a directory at the path reads as empty too, and is no repository without a counter
+                    return reader.isDirectory(branch, path)
+                            ? FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, NO_COUNTER_FILE))
+                            : FormsResult.ok(0L);
+                }
+                StoreResult<Long> decoded = COUNTER.decode(content.get());
+                return decoded.isOk() ? FormsResult.ok(Objects.requireNonNull(decoded.value()))
+                        : FormsResult.passOn(decoded);
+            } catch (CloneReader.ReadFailure e) {
+                return TransitionGuards.readFailed(e).result();
+            }
+        };
+    }
+
+    /**
+     * The highest of the counters several earlier repositories of an alias reached (GDR-FORMS-24): the reading for an
+     * alias that rolled over more than once, whose latest earlier repository may hold no entry of the kind.
+     *
+     * @param counters the readings of the earlier repositories, in any order
+     * @return a reading that answers the highest counter, 0 for no reading, and the first result that is no valid
+     *         counter as it is
+     * @throws NullPointerException if the list or an element is {@code null}
+     */
+    public static Earlier highest(List<Earlier> counters) {
+        List<Earlier> readings = List.copyOf(counters);
+        return () -> {
+            long highest = 0;
+            for (Earlier reading : readings) {
+                FormsResult<Long> reached = reading.counter();
+                @Nullable Long counter = reached.value();
+                if (!reached.isOk() || counter == null || counter < 0) {
+                    return reached;
+                }
+                highest = Math.max(highest, counter);
+            }
+            return FormsResult.ok(highest);
+        };
+    }
+
+    /**
+     * The counter an earlier repository of an alias reached, read when a later repository allocates its first number
+     * (GDR-FORMS-24). {@link #earlier(Repository, Kind)} reads it from a clone; an application may supply another
+     * source.
+     *
+     * @since 0.1
+     */
+    @FunctionalInterface
+    public interface Earlier {
+
+        /**
+         * Reads the counter.
+         *
+         * @return {@link FormsOutcome#OK} with the counter, not negative, 0 when the earlier repository allocated no
+         *         number; any other result refuses the save that asked, with its outcome and detail. An
+         *         implementation is called inside the per-attempt step of a save, so it must not call the writer of
+         *         that save; an exception it throws leaves the save
+         */
+        FormsResult<Long> counter();
+    }
+
     /** The collection of a kind, as the store names it. */
     private static DocumentCollection collection(Kind kind) {
-        return new DocumentCollection(kind.collection(),
-                kind.isNumbered() ? DocumentCollection.Kind.NUMBERED : DocumentCollection.Kind.PER_DOCUMENT);
+        return kind.documentCollection();
     }
 }

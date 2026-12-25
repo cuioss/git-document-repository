@@ -52,8 +52,8 @@ import org.junit.jupiter.api.io.TempDir;
 class ServiceLookupTest {
 
     private static final String AUTHORITY = "https://idp.example";
-    private static final String TEAM = "team:payments";
-    private static final String ROLE = "role:security-champion";
+    private static final String TEAM = "catalogs/team/payments";
+    private static final String ROLE = "catalogs/role/security-champion";
 
     @TempDir
     Path temp;

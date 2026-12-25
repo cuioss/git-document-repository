@@ -21,11 +21,13 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 
 import de.cuioss.git.document.messaging.MessageBody;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.TypedLink;
 import de.cuioss.git.document.store.TypedLink.DocumentLink;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
@@ -46,11 +48,7 @@ class MessageFileTest {
             subject: Please review
             text: "First line\\nSecond line\\n"
             sender: p-ben
-            document:
-              repository: register
-              kind: note
-              id: 01JD0000000000000000000000
-              fragment: part
+            document: register/note/01JD0000000000000000000000/section/2
             link: "https://app.example/register/note/1"
             received: "2026-12-01T08:00:00Z"
             done: "2026-12-02T08:00:00.500Z"
@@ -61,7 +59,8 @@ class MessageFileTest {
     void isStable() {
         var message = new InboxMessage("p-ada", ID, MessageFile.blobId(bytes(FILE)), "p-ben",
                 new MessageBody("Please review", "First line\nSecond line\n",
-                        new DocumentLink("register", "note", "01JD0000000000000000000000", "part")),
+                        new DocumentLink("register", "note", "01JD0000000000000000000000",
+                                List.of(new TypedLink.Part("section", "2")))),
                 URI.create("https://app.example/register/note/1"), START, Instant.parse("2026-12-02T08:00:00.500Z"));
 
         assertAll(
@@ -80,8 +79,10 @@ class MessageFileTest {
             https://app.example/        | a b
             2026-12-01T08:00:00Z        | yesterday
             2026-12-02T08:00:00.500Z    | tomorrow
-            repository: register        | repository: ""
-            fragment: part              | fragment: 7
+            document: register/note     | document: register:note
+            /section/2                  | /section
+            document: register/note/01JD0000000000000000000000/section/2 | document: 7
+            document: register/note/01JD0000000000000000000000/section/2 | document: catalogs/team/payments
             document:                   | documents:
             text: "First                | text: ["First
             """, quoteCharacter = '`')
@@ -100,7 +101,10 @@ class MessageFileTest {
         // the codec writes a byte order mark as an escape sequence
         var text = "\uFEFF".repeat(MessageFile.MAX_LENGTH - 1);
         var link = URI.create("a".repeat(MessageFile.MAX_LENGTH));
-        var fragment = new DocumentLink("register", "note", "1", text);
+        var fragment = new DocumentLink("register", "note", "1",
+                List.of(new TypedLink.Part("p", "x".repeat(MessageFile.MAX_LENGTH - "register/note/1/p/".length()))));
+        var longer = new DocumentLink("register", "note", "1",
+                List.of(new TypedLink.Part("p", "x".repeat(MessageFile.MAX_LENGTH))));
         var bound = new InboxMessage("p-ada", ID, "", "p-ben", new MessageBody("a", text, fragment), link, START, START);
         var above = new InboxMessage("p-ada", ID, "", "p-ben", new MessageBody("ab", text, fragment), link, START,
                 START);
@@ -109,19 +113,19 @@ class MessageFileTest {
                 () -> assertEquals(bound.body(), MessageFile.decode(KEY, MessageFile.encode(bound)).orElseThrow().body()),
                 () -> assertTrue(MessageFile.isWithinBound(bound.body(), link)),
                 () -> assertFalse(MessageFile.isWithinBound(above.body(), link)),
+                () -> assertFalse(MessageFile.isWithinBound(new MessageBody("a", "", longer), link),
+                        "a link text above the bound"),
                 () -> assertFalse(MessageFile.isWithinBound(body(), URI.create("a" + link))),
                 () -> assertEquals(Optional.empty(), MessageFile.decode(KEY, MessageFile.encode(above))));
     }
 
     @Test
-    @DisplayName("GDR-INBOX-1: a text or a fragment with an unpaired surrogate cannot be written")
+    @DisplayName("GDR-INBOX-1: a subject or a text with an unpaired surrogate cannot be written")
     void knowsWhatItCannotWrite() {
         var link = document();
         assertAll(
                 () -> assertTrue(MessageFile.isWritable(new MessageBody("\uD83D\uDE00", "", link)), "a pair"),
                 () -> assertFalse(MessageFile.isWritable(new MessageBody("\uD83D", "", link))),
-                () -> assertFalse(MessageFile.isWritable(new MessageBody("a", "\uDE00", link))),
-                () -> assertFalse(MessageFile.isWritable(new MessageBody("a", "",
-                        new DocumentLink("register", "note", "1", "\uD800")))));
+                () -> assertFalse(MessageFile.isWritable(new MessageBody("a", "\uDE00", link))));
     }
 }

@@ -47,7 +47,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class TagCriteriaTest {
 
     private static String tag() {
-        return Generators.letterStrings(3, 8).next().toLowerCase() + ":" + Generators.letterStrings(3, 8).next();
+        return "catalogs/" + Generators.letterStrings(3, 8).next().toLowerCase() + "/" + Generators.letterStrings(3, 8).next();
     }
 
     @Test
@@ -172,16 +172,17 @@ class TagCriteriaTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"company:gip", "tag-1:A_b-9", "c:1"})
-    @DisplayName("GDR-STORE-23: a reference is <catalog>:<id>")
+    @ValueSource(strings = {"catalogs/company/gip", "catalogs/tag-1/A_b-9", "catalogs/c/1"})
+    @DisplayName("GDR-STORE-23: a reference is catalogs/<catalog>/<id>")
     void acceptsAReference(String reference) {
-        assertTrue(TagCriteria.isReference(reference), "the form <catalog>:<id>");
+        assertTrue(TagCriteria.isReference(reference), "the form catalogs/<catalog>/<id>");
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "company", ":gip", "company:", "Company:gip", "company:g ip", "company:gip:x",
-            "company/gip", "a:b/c", "company:gip#x"})
-    @DisplayName("GDR-STORE-23: a text outside <catalog>:<id> is no reference")
+    @ValueSource(strings = {"", "company", "company:gip", "catalogs/company/", "catalogs/Company/gip",
+            "catalogs/company/g ip", "catalogs/company/gip:x", "company/gip", "catalogs/company/gip/x",
+            "register/company/gip", "catalogs/company/gip#x"})
+    @DisplayName("GDR-STORE-23: a text outside catalogs/<catalog>/<id> is no reference")
     void refusesAnotherForm(String text) {
         assertFalse(TagCriteria.isReference(text), "outside the form");
     }

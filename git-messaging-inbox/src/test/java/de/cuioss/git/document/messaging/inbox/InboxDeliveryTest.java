@@ -36,6 +36,7 @@ import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.TypedLink;
 import de.cuioss.git.document.store.TypedLink.DocumentLink;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -88,12 +89,13 @@ class InboxDeliveryTest {
     }
 
     @Test
-    @DisplayName("GDR-INBOX-1: the message holds what was sent, line breaks and a fragment included")
+    @DisplayName("GDR-INBOX-1: the message holds what was sent, line breaks and the pairs of a nested link included")
     void keepsTheMessage(@Remote LocalRemote remote) {
         var sender = pseudonym();
         var recipient = pseudonym();
         var body = new MessageBody("Prüfung: \"ja\" # 1", "Zeile 1\r\n\tZeile 2\n\n- x: [y]\n",
-                new DocumentLink("register", "note", Ulid.next(), "part/1"));
+                new DocumentLink("register", "note", Ulid.next(),
+                        List.of(new TypedLink.Part("part", "1"), new TypedLink.Part("finding", "F_2"))));
         try (var instance = open(remote, temp)) {
             assertTrue(instance.inbox().deliver(delivery(sender, recipient, body)).isDelivered());
 
@@ -159,7 +161,8 @@ class InboxDeliveryTest {
         var broken = new MessageBody(word(), "a \uD800 surrogate", document());
         var target = document();
         var tooLong = new MessageBody(word(), "",
-                new DocumentLink(target.alias(), target.kind(), target.id(), "x".repeat(4_000_000)));
+                new DocumentLink(target.alias(), target.kind(), target.id(),
+                        List.of(new TypedLink.Part("part", "x".repeat(4_000_000)))));
         try (var instance = open(remote, temp)) {
             var inbox = instance.inbox();
 

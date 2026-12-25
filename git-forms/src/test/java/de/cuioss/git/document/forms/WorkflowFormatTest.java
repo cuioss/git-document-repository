@@ -111,6 +111,25 @@ class WorkflowFormatTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-5: the team and the role of notify are each a name or a catalog reference, read one way")
+    void notifyWithReferences() {
+        var references = WorkflowTest.workflow(
+                "states: [{ name: a, notify: catalogs/team/quality/catalogs/role/reviewer }]\ntransitions: []");
+        var mixed = WorkflowTest.workflow(
+                "states: [{ name: a, notify: quality/catalogs/role/reviewer }]\ntransitions: []");
+        var named = WorkflowTest.workflow(
+                "states: [{ name: a, notify: catalogs/catalogs/roles/reviewer }]\ntransitions: []");
+
+        assertAll(
+                () -> assertEquals(Optional.of(new Membership("catalogs/team/quality", "catalogs/role/reviewer")),
+                        references.notify("a"), "two references"),
+                () -> assertEquals(Optional.of(new Membership("quality", "catalogs/role/reviewer")),
+                        mixed.notify("a"), "a name and a reference"),
+                () -> assertEquals(Optional.of(new Membership("catalogs/catalogs/roles", "reviewer")),
+                        named.notify("a"), "catalogs starts a reference, so the text has one reading"));
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: the transitions of a state are those that leave it, in file order")
     void transitionsOfAState() {
         var workflow = WorkflowTest.workflow(FORMAT);
@@ -176,6 +195,12 @@ class WorkflowFormatTest {
                 Arguments.of("states: [{ name: a, notify: quality }]\ntransitions: []",
                         "states[0].notify: not <team>/<role>"),
                 Arguments.of("states: [{ name: a, notify: quality/ }]\ntransitions: []",
+                        "states[0].notify: not <team>/<role>"),
+                Arguments.of("states: [{ name: a, notify: catalogs/reviewer }]\ntransitions: []",
+                        "states[0].notify: not <team>/<role>"),
+                Arguments.of("states: [{ name: a, notify: quality/catalogs }]\ntransitions: []",
+                        "states[0].notify: not <team>/<role>"),
+                Arguments.of("states: [{ name: a, notify: catalogs/team/quality }]\ntransitions: []",
                         "states[0].notify: not <team>/<role>"),
                 Arguments.of("states: [{ name: a, notify: /reviewer }]\ntransitions: []",
                         "states[0].notify: not <team>/<role>"),

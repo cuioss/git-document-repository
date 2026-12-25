@@ -77,8 +77,8 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("Directory secrets: GDR-NFR-3")
 class DirectorySecretsTest {
 
-    private static final String TEAM = "team:payments";
-    private static final String ROLE = "role:security-champion";
+    private static final String TEAM = "catalogs/team/payments";
+    private static final String ROLE = "catalogs/role/security-champion";
 
     @TempDir
     Path temp;
@@ -433,9 +433,9 @@ class DirectorySecretsTest {
             var unreadable = catalogs.resolve("role", secrets.next());
             assertEquals(StoreOutcome.MALFORMED, unreadable.outcome(), "the role catalog with an unknown key");
             detail(unreadable.detail());
-            var unknown = catalogs.entry("team:" + secrets.next());
+            var unknown = catalogs.entry("catalogs/team/" + secrets.next());
             detail(unknown.detail());
-            detail(catalogs.entry(secrets.next() + ":" + secrets.next()).detail());
+            detail(catalogs.entry("catalogs/" + secrets.next() + "/" + secrets.next() + "/" + secrets.next()).detail());
             detail(catalogs.entry(secrets.next()).detail());
             var types = catalogs.resolve(DirectoryConfiguration.COMMUNICATION_TYPE, "email");
             assertEquals(StoreOutcome.MALFORMED, types.outcome(), "a pattern that does not compile");

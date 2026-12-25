@@ -93,7 +93,8 @@ final class DocumentEntries implements IndexContributor<DocumentEntry> {
      */
     static DocumentCollection collection(Kind kind) {
         StoreResult<DocumentCollection> named = DocumentCollection.of(kind.collection(),
-                kind.isNumbered() ? DocumentCollection.Kind.NUMBERED : DocumentCollection.Kind.PER_DOCUMENT);
+                kind.isNumbered() ? DocumentCollection.Kind.NUMBERED : DocumentCollection.Kind.PER_DOCUMENT,
+                kind.path());
         if (!named.isOk()) {
             throw new IllegalArgumentException("collection: " + named.detail());
         }

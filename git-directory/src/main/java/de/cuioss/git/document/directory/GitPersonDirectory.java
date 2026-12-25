@@ -562,7 +562,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         is not the writer's own; the passed-on
      *         {@link StoreOutcome#REFUSED} with the detail {@value #NOT_CONFIGURED} for the unconfigured instance; the
      *         passed-on {@link StoreOutcome#MALFORMED} with the detail
-     *         {@code directory.persons.repository: another repository} for a writer of another alias; the passed-on
+     *         {@code directory.persons.repository: another repository} for a writer of another alias, or
+     *         {@code directory.persons.repository: an alias with a path} for one whose alias has a path; the passed-on
      *         {@link StoreOutcome#REFUSED} with the detail {@code directory: already attached} for a second call; or the
      *         passed-on outcome of the first read, for example {@link GitOutcome#FAILED} naming the exception class of a
      *         blob that cannot be read; nothing is subscribed then, no index stays published and a later attach is
@@ -609,6 +610,10 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (!section.personsRepository().equals(writer.alias())) {
             return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
                     DirectoryConfiguration.KEY_PERSONS_REPOSITORY + ": another repository"));
+        }
+        if (!writer.path().isEmpty()) {
+            return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                    DirectoryConfiguration.KEY_PERSONS_REPOSITORY + Catalogs.WITH_PATH));
         }
         synchronized (this) {
             if (this.clone != null) {
@@ -1065,7 +1070,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * <ul>
      * <li>{@code anyMembership}: the entry holds at least one of the memberships, each as the entries record it. With
      * {@code includeSubTeams} a membership also matches every team of the catalog {@code team} whose chain of
-     * {@code parent} reaches its team; the membership names its team by its reference {@code team:<id>} or by its
+     * {@code parent} reaches its team; the membership names its team by its reference {@code catalogs/team/<id>} or by its
      * bare id, and the teams below are matched in the same form. A team the catalog does not hold has no teams
      * below it. A query without a membership has no team to widen: {@code includeSubTeams} then changes nothing and
      * reads no catalog; the tag criteria of such a query read the catalogs as in any other.</li>
@@ -1189,7 +1194,7 @@ public final class GitPersonDirectory implements PersonDirectory {
     /**
      * Widens memberships to the teams below their teams: for every membership also one per team of the catalog
      * {@code team} whose chain of parents reaches its team, with the same role, named as the membership names its
-     * team, by its reference {@code team:<id>} or by its bare id.
+     * team, by its reference {@code catalogs/team/<id>} or by its bare id.
      */
     private static StoreResult<Set<Membership>> withSubTeams(Set<Membership> memberships,
             StoreResult<CatalogSnapshot> snapshot) {
@@ -1204,7 +1209,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (teams == null) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, SUB_TEAMS_UNREADABLE);
         }
-        String prefix = DirectoryConfiguration.TEAM + ":";
+        String prefix = CatalogSnapshot.TEAM_REFERENCE;
         Map<String, List<String>> below = new HashMap<>();
         for (CatalogEntry team : teams.values()) {
             String parent = team.parent();

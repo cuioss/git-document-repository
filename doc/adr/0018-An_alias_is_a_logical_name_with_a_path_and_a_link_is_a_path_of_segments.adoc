@@ -1,0 +1,103 @@
+= ADR-0018: An alias is a logical name with a path, and a link is a path of segments
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+// adr-metadata
+// summary: An entry of the repository registry maps an alias to a repository and a path inside it, so several aliases share one repository with paths that do not overlap. A link is a path of segments: <alias>/<kind>/<id> with further pairs /<name>/<id> for a thing inside a document, and catalogs/<catalog>/<id> for a catalog entry, tags included. The form with a colon and a fragment is no link. An alias may name a further repository from a day on: the earlier repository stays as it is, a link resolves through the indexes of the repositories of the alias, a numbered kind continues its numbers, and a listing names the documents per repository for retention.
+// tags: registry, alias, links, rollover, retention, catalogs, tags
+// affects: git-store, git-forms, git-directory, git-messaging, git-messaging-inbox
+// supersedes:
+// end-adr-metadata
+
+== Status
+
+Accepted
+
+== Decision
+
+A document names its repository by an alias, in its kind and in every link to it. Where the content lies was the same
+question as what the alias is: one alias, one repository. An administrator who wants two small registers in one
+repository, or a new repository for every year, then has to change the names documents and links carry. Which part of a
+name is the application's, and which part is the administrator's to place?
+
+*The decision (owner, 2026-12-25):*
+
+* *An alias is a logical name.* An entry of the registry maps it to a repository and a path inside it. Several aliases
+  may share one repository; their paths must not overlap, and whether two remotes name one repository is decided on
+  their normalised form. The content of an alias lies below its path. A kind names an alias and nothing else, so
+  moving a kind to another repository or path is a change of the registry
+  (xref:../requirements/git-store.adoc#GDR-STORE-30[GDR-STORE-30],
+  xref:../requirements/git-forms.adoc#GDR-FORMS-23[GDR-FORMS-23]).
+* *A link is a path of segments.* A document link is `<alias>/<kind>/<id>`, a catalog link `catalogs/<catalog>/<id>`.
+  The alias `catalogs` is reserved, which tells the two apart
+  (xref:../requirements/git-store.adoc#GDR-STORE-28[GDR-STORE-28]).
+* *A link reaches into a document by further pairs* `/<name>/<id>`, such as `isms/assessment/2026/practice/sm`. The
+  libraries keep the pairs and check the document only; what a pair names is the application's. There is no fragment.
+* *The form with a colon is dropped without a migration.* `register:risk/R-042` and `team:payments` are no links, and a
+  tag is the text of a catalog link, `catalogs/company/gip`. No release holds data of the earlier form.
+* *An alias rolls over by date.* A further entry of the alias with the key `from` names the repository, or the path,
+  that takes new content from that day on, in UTC. The earlier repository stays as it is
+  (xref:../requirements/git-store.adoc#GDR-STORE-31[GDR-STORE-31]).
+* *A link resolves through the indexes.* The store answers in which repository of an alias a document lies from the
+  indexes of those repositories; a link carries no date and no repository. The running numbers of a numbered kind
+  continue in the later repository, so a number names one entry of the alias
+  (xref:../requirements/git-forms.adoc#GDR-FORMS-24[GDR-FORMS-24]).
+* *Retention is a listing.* For an alias the store lists the documents per repository, with the retention period of the
+  entry and the day the next repository took over. It deletes nothing: a repository is deleted as a whole by its
+  operator, as
+  xref:0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]
+  describes for the retention classes.
+
+== Alternatives rejected
+
+=== Accepting both link forms
+
+*Rejected because* every reader of a stored link would have to accept two spellings for one target, and a search for a
+tag would have to match both. Nothing is released, so no stored value needs the earlier form.
+
+=== A fragment for the inside of a document
+
+*Rejected because* a fragment is free text: it can hold any character, so it is a value the libraries must keep out of
+every detail and log line and cannot print back in one form. Pairs of a name and an id have the alphabet of the other
+segments and say what kind of thing they name.
+
+=== The path in the reference names
+
+*Rejected because* a branch `refs/heads/<path>/<collection>` cannot exist beside `refs/heads/<path>` in the `files`
+reference format, and the draft, applied and version references would all have to change with a path. The reference
+layout stays as it is; the cost is that a collection name is unique in a repository, across its aliases.
+
+=== Resolving a rolled-over link by the date in an id
+
+*Rejected because* only a ULID carries a time, a running number does not, and the time of a ULID is the time of the
+draft, not of the first save. The indexes know where a document lies, whatever its id.
+
+=== A counter per repository
+
+*Rejected because* `R-001` would then name one entry in each repository of the alias, and a link could not tell them
+apart without naming the repository.
+
+=== A retention operation that deletes
+
+*Rejected because* a document cannot be removed from a Git history without rewriting it, which the content repositories
+never do (ADR-0012). The unit of deletion is the repository, and deleting one is an operator's act outside the
+libraries.
+
+== Consequences
+
+* An administrator places an alias by an entry of the registry and rolls it over by adding one; no kind, link or
+  document changes.
+* A collection name is unique in a repository, across its aliases, because a reference name does not carry the path.
+* An application holds one writer and one index for every repository of an alias that rolled over. It creates a
+  document through the writer of the repository the registry answers for the instant, and it passes the counter of the
+  earlier repository to the definition of a numbered kind. Search, deadlines and transitions answer per repository.
+* The catalogs, the person directory and the inbox lie at the root of their repository: each refuses an alias with a
+  path when it is attached or opened. An alias at the root shares its repository with no other alias. Placing them
+  below a path is not part of this decision.
+* The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` load the kinds without a registry and read an
+  alias at the root of its repository only.
+* A stored value of the earlier form is refused where it is read as a link, and a tag of that form is found by no
+  search.

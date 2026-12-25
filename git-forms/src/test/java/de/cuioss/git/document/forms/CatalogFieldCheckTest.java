@@ -186,22 +186,22 @@ class CatalogFieldCheckTest {
     static Stream<Arguments> refusedTags() {
         return Stream.of(
                 Arguments.of("a tag of a catalog that does not apply to documents",
-                        Map.of("labels", List.of("company:gip", "skill:java")), "/labels/1",
-                        CatalogReferences.NOT_FOR_DOCUMENTS, "skill:java"),
+                        Map.of("labels", List.of("catalogs/company/gip", "catalogs/skill/java")), "/labels/1",
+                        CatalogReferences.NOT_FOR_DOCUMENTS, "catalogs/skill/java"),
                 Arguments.of("an entry of a catalog that is no tag catalog",
-                        Map.of("priority", "team:payments"), "/priority", CatalogReferences.NOT_FOR_DOCUMENTS,
-                        "team:payments"),
+                        Map.of("priority", "catalogs/team/payments"), "/priority", CatalogReferences.NOT_FOR_DOCUMENTS,
+                        "catalogs/team/payments"),
                 Arguments.of("a second tag of a catalog of the cardinality one, in one field",
-                        Map.of("labels", List.of("priority:high", "priority:low")), "/labels/1",
-                        CatalogReferences.SECOND_TAG, "priority:low"),
+                        Map.of("labels", List.of("catalogs/priority/high", "catalogs/priority/low")), "/labels/1",
+                        CatalogReferences.SECOND_TAG, "catalogs/priority/low"),
                 Arguments.of("a second tag of a catalog of the cardinality one, across two fields",
-                        Map.of("labels", List.of("priority:low"), "priority", "priority:high"), "/priority",
-                        CatalogReferences.SECOND_TAG, "priority:high"),
-                Arguments.of("an unknown tag", Map.of("labels", List.of("company:nobody")), "/labels/0",
-                        CatalogReferences.NO_SUCH_TAG, "company:nobody"),
+                        Map.of("labels", List.of("catalogs/priority/low"), "priority", "catalogs/priority/high"), "/priority",
+                        CatalogReferences.SECOND_TAG, "catalogs/priority/high"),
+                Arguments.of("an unknown tag", Map.of("labels", List.of("catalogs/company/nobody")), "/labels/0",
+                        CatalogReferences.NO_SUCH_TAG, "catalogs/company/nobody"),
                 Arguments.of("an unknown tag where the array carries the format",
-                        Map.of("marks", List.of("company:gip", "company:nobody")), "/marks/1",
-                        CatalogReferences.NO_SUCH_TAG, "company:nobody"),
+                        Map.of("marks", List.of("catalogs/company/gip", "catalogs/company/nobody")), "/marks/1",
+                        CatalogReferences.NO_SUCH_TAG, "catalogs/company/nobody"),
                 Arguments.of("a text that is no reference", Map.of("priority", "urgent!"), "/priority",
                         CatalogReferences.NOT_A_TAG, "urgent!"));
     }
@@ -229,8 +229,8 @@ class CatalogFieldCheckTest {
         var key = document();
         try (var saving = open(remote, new TestCatalogs())) {
 
-            var result = saving.submit(key, Map.of("labels", List.of("company:gip", "company:acme"), "marks",
-                    List.of("company:gip"), "priority", "priority:high"));
+            var result = saving.submit(key, Map.of("labels", List.of("catalogs/company/gip", "catalogs/company/acme"), "marks",
+                    List.of("catalogs/company/gip"), "priority", "catalogs/priority/high"));
 
             assertAll(
                     () -> performed(result),
@@ -250,17 +250,17 @@ class CatalogFieldCheckTest {
              StoreIndex<DocumentEntry> index = DocumentTransitionsTest.value(StoreIndex.open(
                      saving.fixture().writer(), DocumentIndex.contributors(definitions)))) {
             var documents = new DocumentIndex(definitions, index, saving.fixture().bareClone(), catalogs);
-            performed(saving.submit(tagged, Map.of("labels", List.of("company:gip"), "priority", "priority:high")));
-            performed(saving.submit(other, Map.of("labels", List.of("company:acme"))));
+            performed(saving.submit(tagged, Map.of("labels", List.of("catalogs/company/gip"), "priority", "catalogs/priority/high")));
+            performed(saving.submit(other, Map.of("labels", List.of("catalogs/company/acme"))));
 
             var found = documents.find(DocumentQuery.kind("item").withState("review")
-                    .withTags(TagCriteria.allOf("company:gip")));
+                    .withTags(TagCriteria.allOf("catalogs/company/gip")));
 
             var hits = DocumentTransitionsTest.value(found);
             assertAll(
                     () -> assertEquals(List.of(tagged), hits.stream().map(DocumentIndex.Hit::key).toList(),
-                            "the document tagged company:gip, indexed by its save"),
-                    () -> assertEquals(List.of("company:gip", "priority:high"), hits.getFirst().entry().tags(),
+                            "the document tagged catalogs/company/gip, indexed by its save"),
+                    () -> assertEquals(List.of("catalogs/company/gip", "catalogs/priority/high"), hits.getFirst().entry().tags(),
                             "its entry holds the tags of every tag field"));
         }
     }
@@ -272,20 +272,20 @@ class CatalogFieldCheckTest {
         var assigning = document();
         var catalogs = new TestCatalogs();
         try (var saving = open(remote, catalogs)) {
-            performed(saving.submit(holding, Map.of("labels", List.of("company:former", "company:gip"))));
-            catalogs.retire("company:former");
+            performed(saving.submit(holding, Map.of("labels", List.of("catalogs/company/former", "catalogs/company/gip"))));
+            catalogs.retire("catalogs/company/former");
 
-            var kept = saving.save(holding, "rework", Map.of("labels", List.of("company:gip", "company:former")));
-            var added = refused(saving.save(holding, "submit", Map.of("labels", List.of("company:former"), "marks",
-                    List.of("company:former"))));
-            var assigned = saving.submit(assigning, Map.of("labels", List.of("company:gip", "company:former")));
+            var kept = saving.save(holding, "rework", Map.of("labels", List.of("catalogs/company/gip", "catalogs/company/former")));
+            var added = refused(saving.save(holding, "submit", Map.of("labels", List.of("catalogs/company/former"), "marks",
+                    List.of("catalogs/company/former"))));
+            var assigned = saving.submit(assigning, Map.of("labels", List.of("catalogs/company/gip", "catalogs/company/former")));
 
             assertAll(
                     () -> performed(kept),
                     () -> assertEquals(invalid("/marks/0", CatalogReferences.RETIRED_TAG), added.findings(),
                             "the field that newly holds the retired tag, not the one that held it"),
                     () -> assertRefusedAt("a newly assigned retired tag", remote, assigning, assigned,
-                            new Expected("/labels/1", CatalogReferences.RETIRED_TAG, "company:former")));
+                            new Expected("/labels/1", CatalogReferences.RETIRED_TAG, "catalogs/company/former")));
         }
     }
 
@@ -297,38 +297,38 @@ class CatalogFieldCheckTest {
         catalogs.fail(StoreOutcome.UNAVAILABLE);
         try (var saving = open(remote, catalogs)) {
 
-            var result = saving.submit(key, Map.of("priority", "priority:high"));
+            var result = saving.submit(key, Map.of("priority", "catalogs/priority/high"));
 
             assertAll(
                     () -> assertInstanceOf(DocumentTransitions.Result.NotPerformed.class, result,
                             "a result, no exception and no invalid field"),
                     () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.UNAVAILABLE), result.outcome(),
                             "the outcome of the catalog passed on"),
-                    () -> assertFalse(String.valueOf(result.detail()).contains("priority:high"), "no value"),
+                    () -> assertFalse(String.valueOf(result.detail()).contains("catalogs/priority/high"), "no value"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"));
         }
     }
 
     static Stream<Arguments> refusedLinks() {
         return Stream.of(
-                Arguments.of("an entry of a catalog the schema does not name", Map.of("team", "role:reviewer"),
-                        "/team", CatalogReferences.OTHER_CATALOG, "role:reviewer"),
-                Arguments.of("an entry of a third catalog, with two named", Map.of("contact", "company:gip"),
-                        "/contact", CatalogReferences.OTHER_CATALOG, "company:gip"),
-                Arguments.of("a link to a document", Map.of("team", "register:item/01JD8X0000000000000000000A"),
+                Arguments.of("an entry of a catalog the schema does not name", Map.of("team", "catalogs/role/reviewer"),
+                        "/team", CatalogReferences.OTHER_CATALOG, "catalogs/role/reviewer"),
+                Arguments.of("an entry of a third catalog, with two named", Map.of("contact", "catalogs/company/gip"),
+                        "/contact", CatalogReferences.OTHER_CATALOG, "catalogs/company/gip"),
+                Arguments.of("a link to a document", Map.of("team", "register/item/01JD8X0000000000000000000A"),
                         "/team", CatalogReferences.OTHER_CATALOG, "01JD8X0000000000000000000A"),
-                Arguments.of("no entry of the named catalog", Map.of("team", "team:nobody"), "/team",
-                        CatalogReferences.NO_SUCH_TARGET, "team:nobody"),
+                Arguments.of("no entry of the named catalog", Map.of("team", "catalogs/team/nobody"), "/team",
+                        CatalogReferences.NO_SUCH_TARGET, "catalogs/team/nobody"),
                 Arguments.of("an item of another catalog, the format on the array",
-                        Map.of("teams", List.of("team:payments", "role:reviewer")), "/teams/1",
-                        CatalogReferences.OTHER_CATALOG, "role:reviewer"),
+                        Map.of("teams", List.of("catalogs/team/payments", "catalogs/role/reviewer")), "/teams/1",
+                        CatalogReferences.OTHER_CATALOG, "catalogs/role/reviewer"),
                 Arguments.of("an item of another catalog, the format on the items",
-                        Map.of("contacts", List.of("role:reviewer", "company:gip")), "/contacts/1",
-                        CatalogReferences.OTHER_CATALOG, "company:gip"),
+                        Map.of("contacts", List.of("catalogs/role/reviewer", "catalogs/company/gip")), "/contacts/1",
+                        CatalogReferences.OTHER_CATALOG, "catalogs/company/gip"),
                 Arguments.of("an item that is no link", Map.of("teams", List.of("someone else")), "/teams/0",
                         TypedLink.NEITHER_FORM, "someone else"),
-                Arguments.of("an item that names no entry", Map.of("teams", List.of("team:payments", "team:nobody")),
-                        "/teams/1", CatalogReferences.NO_SUCH_TARGET, "team:nobody"));
+                Arguments.of("an item that names no entry", Map.of("teams", List.of("catalogs/team/payments", "catalogs/team/nobody")),
+                        "/teams/1", CatalogReferences.NO_SUCH_TARGET, "catalogs/team/nobody"));
     }
 
     @Test
@@ -338,9 +338,9 @@ class CatalogFieldCheckTest {
         var second = document();
         try (var saving = open(remote, new TestCatalogs())) {
 
-            var ofTheOne = saving.submit(first, Map.of("team", "team:payments", "contact", "team:legacy", "related",
-                    "role:reviewer"));
-            var ofTheOther = saving.submit(second, Map.of("contact", "role:reviewer"));
+            var ofTheOne = saving.submit(first, Map.of("team", "catalogs/team/payments", "contact", "catalogs/team/legacy", "related",
+                    "catalogs/role/reviewer"));
+            var ofTheOther = saving.submit(second, Map.of("contact", "catalogs/role/reviewer"));
 
             assertAll(
                     () -> performed(ofTheOne),
@@ -356,20 +356,20 @@ class CatalogFieldCheckTest {
         var unrestricted = document();
         var catalogs = new TestCatalogs();
         try (var saving = open(remote, catalogs)) {
-            performed(saving.submit(holding, Map.of("team", "team:legacy")));
-            catalogs.retire("team:legacy");
+            performed(saving.submit(holding, Map.of("team", "catalogs/team/legacy")));
+            catalogs.retire("catalogs/team/legacy");
 
-            var kept = saving.save(holding, "rework", Map.of("team", "team:legacy"));
-            var moved = refused(saving.save(holding, "submit", Map.of("contact", "team:legacy")));
-            var assigned = saving.submit(assigning, Map.of("team", "team:legacy"));
-            var free = saving.submit(unrestricted, Map.of("related", "team:legacy"));
+            var kept = saving.save(holding, "rework", Map.of("team", "catalogs/team/legacy"));
+            var moved = refused(saving.save(holding, "submit", Map.of("contact", "catalogs/team/legacy")));
+            var assigned = saving.submit(assigning, Map.of("team", "catalogs/team/legacy"));
+            var free = saving.submit(unrestricted, Map.of("related", "catalogs/team/legacy"));
 
             assertAll(
                     () -> performed(kept),
                     () -> assertEquals(invalid("/contact", CatalogReferences.RETIRED_TARGET), moved.findings(),
                             "another field newly holds the retired entry"),
                     () -> assertRefusedAt("a newly assigned retired target", remote, assigning, assigned,
-                            new Expected("/team", CatalogReferences.RETIRED_TARGET, "team:legacy")),
+                            new Expected("/team", CatalogReferences.RETIRED_TARGET, "catalogs/team/legacy")),
                     () -> performed(free));
         }
     }
@@ -381,16 +381,16 @@ class CatalogFieldCheckTest {
         var assigning = document();
         var catalogs = new TestCatalogs();
         try (var saving = open(remote, catalogs)) {
-            performed(saving.submit(holding, Map.of("teams", List.of("team:legacy"))));
-            catalogs.retire("team:legacy");
+            performed(saving.submit(holding, Map.of("teams", List.of("catalogs/team/legacy"))));
+            catalogs.retire("catalogs/team/legacy");
 
-            var kept = saving.save(holding, "rework", Map.of("teams", List.of("team:payments", "team:legacy")));
-            var assigned = saving.submit(assigning, Map.of("teams", List.of("team:payments", "team:legacy")));
+            var kept = saving.save(holding, "rework", Map.of("teams", List.of("catalogs/team/payments", "catalogs/team/legacy")));
+            var assigned = saving.submit(assigning, Map.of("teams", List.of("catalogs/team/payments", "catalogs/team/legacy")));
 
             assertAll(
                     () -> performed(kept),
                     () -> assertRefusedAt("a newly entered retired item", remote, assigning, assigned,
-                            new Expected("/teams/1", CatalogReferences.RETIRED_TARGET, "team:legacy")));
+                            new Expected("/teams/1", CatalogReferences.RETIRED_TARGET, "catalogs/team/legacy")));
         }
     }
 

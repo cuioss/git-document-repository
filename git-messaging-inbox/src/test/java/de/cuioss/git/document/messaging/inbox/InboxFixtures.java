@@ -131,7 +131,7 @@ final class InboxFixtures {
     }
 
     static DocumentLink document() {
-        return new DocumentLink("register", "note", Ulid.next(), null);
+        return new DocumentLink("register", "note", Ulid.next());
     }
 
     static MessageBody body() {

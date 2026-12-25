@@ -120,6 +120,9 @@ public final class StoreWriter implements AutoCloseable {
     /** The detail of declared collections that hold one name twice; it names the argument, never the name. */
     static final String COLLECTIONS_DECLARED_TWICE = "collections: a name is declared twice";
 
+    /** The detail of a declared collection that lies below another path than that of the registry entry. */
+    static final String COLLECTIONS_OTHER_PATH = "collections: a path other than the path of the repository";
+
     /** The name of the step argument in its null check. */
     private static final String STEP = "step";
 
@@ -166,7 +169,10 @@ public final class StoreWriter implements AutoCloseable {
      * @param clock           the clock of every commit time and of the due checks of the anchoring
      * @return {@link StoreOutcome#OK} with the writer; {@link StoreOutcome#MALFORMED} with the detail
      *         {@code collections: a name is declared twice} for collections that declare one name twice, checked with
-     *         {@link StoreReferences#collections(List)}, or with the detail {@code signing.key is missing} for a
+     *         {@link StoreReferences#collections(List)}, with the detail
+     *         {@code collections: a path other than the path of the repository} for a collection whose
+     *         {@link DocumentCollection#path()} is not the {@link StoreRepository#path()} of the entry, or with the
+     *         detail {@code signing.key is missing} for a
      *         configuration without the key reference, both checked before anything is cloned; or the passed-on Git
      *         outcome of the clone or of opening it, for example
      *         {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE}, {@link de.cuioss.git.document.core.GitOutcome#CREDENTIALS_INVALID},
@@ -185,6 +191,16 @@ public final class StoreWriter implements AutoCloseable {
             RepositoryOperations operations, Clock clock) {
         return CloneOpening.Arguments.withBackoff(storeRepository, gitDir, user, configuration, collections,
                 operations, clock).writer(providers);
+    }
+
+    /**
+     * Returns the path of the alias inside the repository this writer writes to (GDR-STORE-30): every declared
+     * collection lies below it.
+     *
+     * @return the path, the empty text for the root
+     */
+    public String path() {
+        return binaries.storeClone().path();
     }
 
     /**
