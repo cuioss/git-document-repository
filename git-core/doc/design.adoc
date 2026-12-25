@@ -1545,7 +1545,8 @@ such as a process start (<<GDR-CORE-1>>) and for a linked working tree of a `ref
 `NOT_A_REPOSITORY` and `FAILED`, the latter also for an invalid configuration value the status reads, such as
 `core.autocrlf` (<<GDR-CORE-12>>). JGit 8.0.0 `IndexDiff` filters the entries marked as outside a sparse checkout
 (`SkipWorkTreeFilter`, link:{jgit-src}/lib/IndexDiff.java[`IndexDiff`]), so the status reports no entry with that mark. A file
-without an index entry is reported as untracked wherever it lies, also outside the sparse checkout.
+without an index entry is reported as every such file is, untracked or ignored, also where it lies outside the sparse
+checkout.
 
 The sets map the categories of JGit 8.0.0 `Status` by its definitions
 (link:{jgit-src}/api/Status.java[`org.eclipse.jgit.api.Status`]):

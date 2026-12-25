@@ -249,6 +249,8 @@ class RepositoryStatesTest {
                     () -> assertEquals(GitOutcome.OK, result.outcome(), "the edit is committed: " + result.detail()),
                     () -> assertEquals(before.keySet(), after.keySet(),
                             "no file left the commit and the linked root is not in it"),
+                    () -> assertEquals(before.get(sparse.outside()), after.get(sparse.outside()),
+                            "the file outside the cone is the one it was"),
                     () -> assertNotEquals(before.get(sparse.inside()), after.get(sparse.inside()),
                             "the edit is in the commit"));
         }

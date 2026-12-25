@@ -513,8 +513,8 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   working tree holds a file to stage where an entry outside the sparse checkout needs a directory, or a file to stage
   below the path at which such an entry is a file; the index is then as it was. A process that ends during a commit of
   every change can leave the index without the entries outside the sparse checkout, and the next such commit then
-  deletes their files. `worktreeStatus` reports no index entry outside the sparse checkout; an untracked file there
-  is reported
+  deletes their files. `worktreeStatus` reports no index entry git marked as outside the sparse checkout
+  (`skip-worktree`); a file without an index entry is reported there as anywhere else
   (xref:design.adoc#GDR-CORE-13[Design, GDR-CORE-13]).
 * *Sparse index.* JGit 8.0.0 cannot read an index written with `git sparse-checkout set --sparse-index`: `commit` and
   `worktreeStatus` end `FAILED`, and nothing is written (`RepositoryStatesTest`, `sparseIndexFails`).
