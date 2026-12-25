@@ -135,11 +135,6 @@ xref:../requirements/git-core.adoc[`git-core`]:
   aliases. The documented default installation has two, `content` and `persons`. Further ones per confidentiality and
   retention class are the escape hatch
   (xref:../adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]).
-* *Placement*: an alias is a logical name. An entry of the registry maps it to a repository and a path inside it, so
-  several aliases share one repository with paths that do not overlap, and an alias names a further repository from a
-  day on while the earlier one stays readable. Kinds and links name the alias only, so placing content is an
-  administrator's choice
-  (xref:../adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_path_of_segments.adoc[ADR-0018]).
 * *Writing*: in-core commits without working trees, compare-and-swap with retry, in-core merge, deterministic content
   through codecs.
 * *Drafts and saving*: draft references per user and document; intermediate save; save as one in-core commit, fetch,

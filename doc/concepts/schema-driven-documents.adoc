@@ -173,27 +173,16 @@ The operator decided three questions of the request that introduced stages on 20
 
 == Links
 
-Documents refer to each other by *typed references* across kinds and repositories. A reference is a path of segments
-(xref:../adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_path_of_segments.adoc[ADR-0018]):
+Documents refer to each other by *typed references* across kinds and repositories:
 
-* `<alias>/<kind>/<id>` names a document by alias, kind and id, for example `register/risk/R-042`;
-* further pairs `/<name>/<id>` name a thing inside it, for example `isms/assessment/2026/practice/sm`. The library
-  keeps the pairs and checks the document only: what a pair names is the application's;
-* `catalogs/<catalog>/<id>` names a catalog entry, for example `catalogs/team/payments` or `catalogs/role/ciso`
-  (xref:directory-and-catalogs.adoc[Directory and Catalogs]). No repository has the alias `catalogs`.
+* `<alias>:<kind>/<id>` names a document by repository alias, kind and id, for example `register:risk/R-042`;
+* `<catalog>:<id>` names a catalog entry, for example `team:payments` or `role:ciso`
+  (xref:directory-and-catalogs.adoc[Directory and Catalogs]).
 
 On every `save` and `finalize`, not an intermediate save, `git-forms` checks through `LinkTargets` that the target
-exists: a document in the index of a repository of its alias, a catalog entry through the catalog provider of
+exists: a document in the index of its alias's repository, a catalog entry through the catalog provider of
 `git-directory` (xref:../requirements/git-forms.adoc#GDR-FORMS-8[GDR-FORMS-8]). The store checks no link. A retired
 target stays resolvable, so old documents keep their meaning.
-
-*The alias in a link is a logical name.* The registry says in which repository and below which path the documents of an
-alias lie, and it may name a further repository from a day on
-(xref:../requirements/git-store.adoc#GDR-STORE-30[GDR-STORE-30],
-xref:../requirements/git-store.adoc#GDR-STORE-31[GDR-STORE-31]). A link carries neither: the documents created before
-the day stay in the earlier repository, and `LinkTargets` finds a target in whichever repository of the alias holds it
-(xref:../requirements/git-forms.adoc#GDR-FORMS-24[GDR-FORMS-24]). The honest limit: a search, a deadline and a
-transition answer for one repository, so an application that rolled an alias over asks each of them.
 
 *A link field restricted to named catalogs* carries the schema keyword `gdr-catalogs`
 (xref:../requirements/git-forms.adoc#GDR-FORMS-12[GDR-FORMS-12],
@@ -208,7 +197,7 @@ valid; a newly assigned retired one is refused. The window of a retired tag appl
 `git-forms` implements both (xref:../requirements/git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10],
 xref:../requirements/git-forms.adoc#GDR-FORMS-11[GDR-FORMS-11]):
 
-* *A tag field* has the schema format `gdr-tag`. Its value is a reference `catalogs/<catalog>/<id>` into a tag catalog that
+* *A tag field* has the schema format `gdr-tag`. Its value is a reference `<catalog>:<id>` into a tag catalog that
   applies to documents
   (xref:directory-and-catalogs.adoc#_tags_on_documents[Directory and Catalogs, Tags on Documents]).
   A save refuses a retired tag that the document does not already hold, apart from the accepted window.
@@ -240,10 +229,6 @@ A collection is one of two kinds, since Git cannot nest a reference below anothe
 A readable number such as `R-042` (`prefix` and counter) is assigned on the first save from a counter file on the
 collection branch, changed in the same commit. Compare-and-swap makes it unique under concurrent creation: the loser
 re-reads the counter and takes the next number (xref:../requirements/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]).
-
-After a rollover of the alias the counter of the later repository starts after the last number of the earlier one, so a
-number names one entry of the alias and a link needs no repository
-(xref:../requirements/git-forms.adoc#GDR-FORMS-24[GDR-FORMS-24]).
 
 [CAUTION]
 ====
