@@ -221,9 +221,9 @@ document (GDR-FORMS-18); `Change.reviewed(commitId)` binds a call to the commit 
 performers may not perform it (`SAME_PERSON`, GDR-FORMS-20), a listed transition on `save` that changes nothing is
 refused (`NOTHING_RECORDED`), and the main class
 `VerifyFourEyes [--since <commit>] <git-dir> <configuration-dir> <alias>` reports the versions that break it, by the
-workflow as configured when it runs. A call writes only files in the directory of the document or entry it names: an edit
-or a changed draft file outside it is `MALFORMED` naming no path, checked before anything is written and on every attempt
-(package-private `OwnFiles`, GDR-FORMS-22). A deadline may be `field` with `offset` and carry `met-by`, each naming a
+workflow as configured when it runs. A call accepts changes only to files in the directory of the document or entry it
+names: an edit or a changed draft file outside it is `MALFORMED` naming no path, checked before anything is written and on
+every attempt of a save (package-private `OwnFiles`, GDR-FORMS-22). A deadline may be `field` with `offset` and carry `met-by`, each naming a
 top-level property or, with a JSON Pointer, a field at any depth, also in a part (package-private `DataField`); an earlier
 version that cannot be decoded neither ends nor dates the time in a state;
 `Deadlines.statuses` computes `OPEN`, `MET` or `MISSED` over the library index entry (GDR-FORMS-6); the documents

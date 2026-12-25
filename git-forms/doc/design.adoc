@@ -3395,9 +3395,9 @@ the state, before the content is read
 
 No detail names a path.
 
-*The files a draft changes* are those that differ between the draft and the commit a save counts its changes from, where
-the draft and the branch last met (`CloneReader.startCommit`). A file whose content is put back is no change. Every file
-of a draft that shares no commit with the branch is one.
+*The files a draft changes* are those that differ between the draft and the commit a save counts its changes from
+(`CloneReader.startCommit`): the newest draft commit a former save applied, else the merge base of the draft and the
+branch. A file whose content is put back is no change. Every file of a draft that has neither commit is one.
 
 *The attempt.* `SaveStep.Attempt` shows the step the files of the tip and the files of the attempt. `OwnFiles.attempt`
 compares the blob id and the mode of every file outside the directory. The view names no changed paths, so each attempt

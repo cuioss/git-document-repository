@@ -1212,14 +1212,18 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 * The id of a kind: keep the `id` of a kind as it is once a document is saved under it; the library keeps no former
   id. A kind whose `id` changes in `kinds.yaml` no longer matches the documents saved under the earlier id, which are
   `MALFORMED`. Rewriting `gdr.kind` in the current files does not repair them in full: the deadlines of a state then
-  count from the oldest revision with the new id, and a finalize left unfinished under the earlier id cannot be resumed.
+  pass over the revisions with the earlier id and count from the oldest revision of the state that can still be read, one
+  with the new id or without `gdr.kind`. A finalize left unfinished under the earlier id cannot be resumed.
   Every stored link to a document of the kind,
   `<alias>:<kind>/<id>`, names the earlier id and has no target any more: the next save of a document that holds one
   is `INVALID` at that field (xref:design.adoc#GDR-FORMS-15[Design, GDR-FORMS-15]).
 * The rules of a workflow for every writer (frozen state, reopen on save, reviewed commit, distinct performers) hold
   for `DocumentTransitions` and `Attachments`; a save through `StoreWriter` directly is not checked.
-* A call writes only files in the directory of the document or entry it names. An edit, or a file the caller's draft
-  changes, outside it refuses the call as `MALFORMED`, with nothing pushed
+* A call accepts changes only to files in the directory of the document or entry it names. An edit, or a file the
+  caller's draft changes, outside it refuses the call as `MALFORMED`, with nothing pushed. The library itself writes the
+  counter of a numbered kind and moves a new entry to the directory of its running number. A save checks the draft again
+  on every attempt; `attach`, `detach` and an `intermediate-save` check it once, before they write. A file written
+  into the draft right after that check does not refuse them, only the next save
   (xref:design.adoc#GDR-FORMS-22[Design, GDR-FORMS-22]).
 * The field of a deadline with `offset` declares its `format` on the property itself or in a schema it reaches
   through references; a `format` under `anyOf` or `oneOf` is not read. A JSON Pointer leads there through `properties`

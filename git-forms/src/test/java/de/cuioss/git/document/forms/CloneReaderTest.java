@@ -289,11 +289,15 @@ class CloneReaderTest {
         var movedOn = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))),
                 started);
         point(repository, branch, movedOn);
-
+        point(repository, draft, written);
         var reader = new CloneReader(repository);
+        String tip = reader.tip(draft).orElseThrow();
+        RefUpdate removal = repository.updateRef(draft);
+        removal.setForceUpdate(true);
+        assertEquals(RefUpdate.Result.FORCED, removal.delete(), "the save deletes the draft");
 
         assertAll(
-                () -> assertEquals(Optional.of(started.name()), reader.startCommit(draft, written.name(), branch),
+                () -> assertEquals(Optional.of(started.name()), reader.startCommit(draft, tip, branch),
                         "by the tip read before: the merge base, not the branch that moved on"),
                 () -> assertEquals(Optional.of(movedOn.name()), reader.startCommit(draft, branch),
                         "by the reference: a draft that does not exist has changed nothing"));
