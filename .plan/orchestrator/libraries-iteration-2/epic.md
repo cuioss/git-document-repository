@@ -41,10 +41,15 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637-2653`.
 
-- **PLAN-24 and PLAN-33 emitted 2026-12-25** (operator, question tool). They share only `AGENTS.md`: PLAN-33 stays in the package
-  `worktrees` of `git-core`. PLAN-24's deliverable 1 asks the owner four questions.
-- **PLAN-34, then PLAN-35,** follow PLAN-24 one at a time, since all three change `git-store` and `git-forms`. Re-read each at `main` before its
-  emit. PLAN-35 asks the owner how large a tree may be.
+- **PLAN-24 shipped 2026-12-25** (#236 `a865e7b9` and #242 `3bba92e3`, landings/PLAN-24.md): logical aliases, the path form of a
+  link, the rollover; the owner answered the four questions. No blocker, three majors (M1, M2, M3) under Open Defects, four minors
+  that stay in the record.
+- **PLAN-34, then PLAN-35,** one at a time, since both change `git-store` and `git-forms`; both were re-read at `3bba92e3` (cleanup,
+  2026-12-25). PLAN-35 asks the owner how large a tree may be.
+- **PLAN-37** (M1 and M2 of landings/PLAN-24.md, 3 deliverables) follows PLAN-34; never beside PLAN-34 or PLAN-35. PLAN-34 holds seven
+  deliverables, one above the cap, since M3 lies in the class its deliverable 1 rewrites (operator, 2026-12-25).
+- **PLAN-36 shipped 2026-12-25** (#243 `e939632e`, landings/PLAN-36.md): M1 and M2 of landings/PLAN-33.md are fixed; no blocker, no
+  major, five minors that stay in the record. The leaf rates one of them (a usage sentence on a half-removed linked tree) major.
 - **Then the medium findings** of the quality report, grouped by cause, with the leftovers in landings/PLAN-30.md § Routing.
 - **PLAN-30 shipped 2026-12-25** (#227 `a6a79fed`, landings/PLAN-30.md): no blocker, no major, one minor that stays in the record.
 - **PLAN-31 shipped 2026-12-25** (#229 `dd55ab74`, landings/PLAN-31.md): no blocker, one major (a restore can revert a published stage
@@ -519,10 +524,12 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 
 Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115-3142`.
 
-- **A failed or stale state can still lose files in a commit of a working tree** (landings/PLAN-33.md M1, M2): a failure of the
-  second `git.add()` in a sparse checkout restores nothing, and a stale registration of a linked tree leaves the changes below its
-  path out of the commit with `OK`. Two majors, no plan yet; the operator decides the fix plan.
-  [keep: open_item — retire when a plan carries M1 and M2]
+> ↪ Archived to history.md § "PLAN-36 closed the two majors of PLAN-33 (#243)" — PLAN-36 shipped 2026-12-25 (#243 `e939632e`, landings/PLAN-36.md), five minors in the record
+- **After a rollover the library does not hold three guarantees itself** (landings/PLAN-24.md M1, M2, M3): two entries of one alias
+  can receive one number, a listing for the retention can be `OK` and empty for a repository that holds documents, and
+  `VerifyFourEyes` exits 0 for versions it did not check when `--path` is missing or wrong (its one test of the option cannot fail).
+  Three majors (operator, 2026-12-25): M3 is deliverable 7 of PLAN-34, M1 and M2 are PLAN-37.
+  [keep: open_item — retire when PLAN-34 and PLAN-37 ship]
 - **The same report: a pushed tag or a repeated finalize gets past the four-eyes rule**, an unsigned source hides behind a version, a foreign
   number is accepted.
   [keep: open_item — retire when PLAN-34 ships]
@@ -533,7 +540,8 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
 - **95 medium findings of the report have no plan yet** (operator, 2026-12-25: after the high ones).
   [keep: open_item — retire when they are planned]
 - **Landing records are incomplete:** the `/land-spec` runs send `total_tokens` unknown by design, and `review-gate` counts 0 review-body
-  findings where the runs handled some (#227: 7, #229: 3, #234: 4). plan-marshall's to fix; reconcile by re-reading `review-gate` and the PR.
+  findings where the runs handled some (#227: 7, #229: 3, #234: 4, #236 and #242: 13, #243: 3). For #236 and #242 the Sonar count was
+  not re-verified either: the read is `undecidable` after a merge. plan-marshall's to fix; reconcile by re-reading `review-gate` and the PR.
   [keep: open_item — recurs for every landing until the lane and the gate record them]
 - Closed by #227: foreign files and deadline pointers, formats on arrays, the unreadable earlier version. Closed by #229: the held branch, the
   ignored listed path, the repeated deletion in `git-store` (history.md:3115-3142).
@@ -555,8 +563,6 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
 - **JGit lock-directory race on a shared `refs/drafts/<pseudonym>/` directory:** in principle an `IOException` instead of
   `LOCK_FAILURE`; not reproduced. (history.md:2017-2019)
   [keep: open_item — unreproduced; retire on a reproduction or a JGit fix]
-- Closed: the work from PLAN-18, finished with GDR-STORE-25 in #224 (history.md:2011-2013); PLAN-07 beyond its spec
-  (history.md:2029-2032); D7 is PLAN-29, D3, D4 and D6 are in `owner-register.md` (history.md:2020-2024); older closures
-  (history.md:2033-2038).
+> ↪ Archived to history.md § "Watches closed by generation 6 (PLAN-18, PLAN-07, PLAN-29)" — closed watches, digested since generation 4
 
 <!-- condensed: history.md -->

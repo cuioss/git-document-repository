@@ -94,15 +94,15 @@ After this plan the damage stays with the object that causes it.
 ## Claim Labels
 
 - OBSERVED: the committer time is read before the key is looked up (`SignatureVerification.java:535-537`), at `c0b2d9b7`.
-  - verdict: corroborated | checked_at: c0b2d9b7 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at c0b2d9b7: SignatureVerification.java:535-537.
+  - verdict: corroborated | checked_at: 72bf8038 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: SignatureVerification.java:535 (unchanged from 3bba92e3 to 72bf8038: #243 and #244 touch git-core worktrees, AGENTS.md and the land-spec skill only)
 - OBSERVED: `YamlReader` catches only the exceptions of the YAML library and its own (`YamlReader.java:172-177`), and `DirectoryYaml` the same
   (:139-143), at `c0b2d9b7`.
-  - verdict: corroborated | checked_at: c0b2d9b7 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at c0b2d9b7: YamlReader.java:172-177; DirectoryYaml.java:139-143.
+  - verdict: corroborated | checked_at: 72bf8038 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: YamlReader.java:172-177; DirectoryYaml.java:139-143 (unchanged from 3bba92e3 to 72bf8038: #243 and #244 touch git-core worktrees, AGENTS.md and the land-spec skill only)
 - OBSERVED: `PersonIndex` answers an entry it cannot read as empty (`PersonIndex.java:301`), at `c0b2d9b7`.
-  - verdict: corroborated | checked_at: c0b2d9b7 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at c0b2d9b7: PersonIndex.java:301.
+  - verdict: corroborated | checked_at: 72bf8038 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: PersonIndex.java:297-301 (unchanged from 3bba92e3 to 72bf8038: #243 and #244 touch git-core worktrees, AGENTS.md and the land-spec skill only)
 - HYPOTHESIS: the JSON Schema validator takes an own evaluator of `pattern` through `ValidatorFactory.withEvaluatorFactory`; confirm in the
   version the module uses.
-  - verdict: unverifiable | checked_at: c0b2d9b7 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at c0b2d9b7: a question about the validator library the run settles.
+  - verdict: unverifiable | checked_at: 72bf8038 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: a question about the validator library the run settles (unchanged from 3bba92e3 to 72bf8038: #243 and #244 touch git-core worktrees, AGENTS.md and the land-spec skill only)
 
 ## Expected Surface
 
@@ -119,7 +119,14 @@ After this plan the damage stays with the object that causes it.
 - OBSERVED: `git-forms/doc/`
 - OBSERVED: `git-directory/doc/`
 - OBSERVED: `doc/requirements/`
-- OBSERVED: `doc/quality-report/`
+- OBSERVED: `doc/quality-report/README.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
+- OBSERVED: `doc/quality-report/git-directory-persons.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
+- OBSERVED: `doc/quality-report/git-forms-schema.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
+- OBSERVED: `doc/quality-report/git-store-signatures.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
+- OBSERVED: `doc/quality-report/security-boundary.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
+- OBSERVED: `doc/quality-report/security-input.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
+- OBSERVED: `doc/quality-report/security.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
+- OBSERVED: `doc/quality-report/tests.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
 - OBSERVED: `AGENTS.md`
 
 ## Dependencies and Sequencing
@@ -127,6 +134,17 @@ After this plan the damage stays with the object that causes it.
 - Depends on: PLAN-34
 - Overlaps with: PLAN-24 and PLAN-34; never beside them.
 - At the cap of six deliverables: each is small and closes one cause; split off deliverable 1 if the owner's answer makes it large.
+
+## Re-grounding at `3bba92e3` (cleanup, 2026-12-25)
+
+After #236 and #242 (PLAN-24). None of the files this spec cites changed, so its lines hold. Where the text above differs from a
+point below, the point below applies.
+
+1. An alias has a path now (GDR-STORE-30): the index, `CloneReader` and `ListDocuments` read below it. The bounded walk of
+   deliverable 1 counts the whole tree it is given, whatever the path.
+2. `AliasDocuments` (GDR-STORE-31) lists from the indexes and walks no tree itself; `CloneReader.isDirectory` and
+   `RunningNumbers.earlier` look up one path. None of them is a user of the walk.
+3. The surface names the files of `doc/quality-report/` that hold the findings, not the directory.
 
 ## Hand-Off Command
 

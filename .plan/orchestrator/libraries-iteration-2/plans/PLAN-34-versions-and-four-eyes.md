@@ -54,6 +54,9 @@ checks for CI follow a version to its source.
    starts empty) say what holds.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
+7. **`VerifyFourEyes` reports every version it did not check** (landings/PLAN-24.md M3; operator, 2026-12-25). It finds the version tags by collection (`VerifyFourEyes.java:252-262`) and reads the commits of the directory its layout names, so with a missing or wrong `--path` on an alias that has a path no commit matches, no performer is named, and the run prints nothing and exits `DISTINCT`. A version whose directory its version commit does not hold is reported and the run exits `1`; after a rollover to a further path in one repository the versions of the other path are told apart from the ones checked. The one test of the option (`VerifyFourEyesTest.java:327-328`) expects `DISTINCT` on a repository without versions and cannot fail: replace it. `git-forms/doc/design.adoc:3480` follows.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
 
 ## Standing Constraints
 
@@ -101,19 +104,20 @@ checks for CI follow a version to its source.
   still published later. A third one lets the record fail: nothing published is reverted. The first two fail at `c0b2d9b7`.
 - `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+- A test runs `VerifyFourEyes` on an alias with a path that holds a version breaking the rule, once without `--path` and once with a wrong one: each run reports the versions it could not check and exits `1`; with the right path it reports `SAME_PERSON`. The test fails at `3bba92e3`.
 
 ## Claim Labels
 
 - OBSERVED: `VersionHistory` takes the commits since `CloneReader.latestVersionTarget` (`VersionHistory.java:92`), at `c0b2d9b7`.
-  - verdict: corroborated | checked_at: c0b2d9b7 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at c0b2d9b7: VersionHistory.java:92.
+  - verdict: corroborated | checked_at: 72bf8038 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: VersionHistory.java:92 (unchanged from 3bba92e3 to 72bf8038: #243 and #244 touch git-core worktrees, AGENTS.md and the land-spec skill only)
 - OBSERVED: a finalize counts as complete when a version holds the present tip (`TransitionContext.java:383-384`), at `c0b2d9b7`.
-  - verdict: corroborated | checked_at: c0b2d9b7 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at c0b2d9b7: TransitionContext.java:383-384.
+  - verdict: corroborated | checked_at: 72bf8038 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: TransitionContext.java:384-385 (unchanged from 3bba92e3 to 72bf8038: #243 and #244 touch git-core worktrees, AGENTS.md and the land-spec skill only)
 - OBSERVED: only a ULID allocates a number, and any other key is saved as it is (`TransitionContext.java:604`), at `c0b2d9b7`.
-  - verdict: corroborated | checked_at: c0b2d9b7 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at c0b2d9b7: TransitionContext.java:604.
+  - verdict: corroborated | checked_at: 72bf8038 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: TransitionContext.java:605 (unchanged from 3bba92e3 to 72bf8038: #243 and #244 touch git-core worktrees, AGENTS.md and the land-spec skill only)
 - HYPOTHESIS: `DocumentFinalization.versionShaped` (:867) is enough to recognise a version commit from its tag alone; confirm there.
-  - verdict: unverifiable | checked_at: c0b2d9b7 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at c0b2d9b7: versionShaped is at DocumentFinalization.java:867 and takes a source id; the run decides.
+  - verdict: unverifiable | checked_at: 72bf8038 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: versionShaped at DocumentFinalization.java:867; the run decides (unchanged from 3bba92e3 to 72bf8038: #243 and #244 touch git-core worktrees, AGENTS.md and the land-spec skill only)
 - OBSERVED: `DraftStaging.restore` asks `AppliedDrafts.isUnsettled` for the call's commit only (`DraftStaging.java:234`), at `c0b2d9b7`.
-  - verdict: corroborated | checked_at: c0b2d9b7 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at c0b2d9b7: DraftStaging.java restore; AppliedDrafts.isUnsettled compares one id.
+  - verdict: corroborated | checked_at: 72bf8038 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: DraftStaging.java restore; AppliedDrafts.java:77 (unchanged from 3bba92e3 to 72bf8038: #243 and #244 touch git-core worktrees, AGENTS.md and the land-spec skill only)
 
 ## Expected Surface
 
@@ -126,14 +130,38 @@ checks for CI follow a version to its source.
 - OBSERVED: `doc/requirements/git-forms.adoc`
 - OBSERVED: `doc/requirements/git-store.adoc`
 - OBSERVED: `doc/concepts/`
-- OBSERVED: `doc/quality-report/`
+- OBSERVED: `doc/quality-report/README.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
+- OBSERVED: `doc/quality-report/documentation.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
+- OBSERVED: `doc/quality-report/git-forms-workflow.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
+- OBSERVED: `doc/quality-report/git-store-anchoring.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
+- OBSERVED: `doc/quality-report/git-store-signatures.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
+- OBSERVED: `doc/quality-report/security-input.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
+- OBSERVED: `doc/quality-report/security-integrity.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
+- OBSERVED: `doc/quality-report/security.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
 - OBSERVED: `AGENTS.md`
 
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-24, PLAN-30, PLAN-31
+- Seven deliverables, one above the cap of six (operator, 2026-12-25): deliverable 7 rewrites `VerifyFourEyes`, which deliverable 1
+  rewrites anyway. PLAN-37 follows this plan.
 - Overlaps with: PLAN-24 and PLAN-35 (`git-store`, `git-forms`); never beside them. PLAN-24 may move the version tags and the lines above:
   re-read this spec at `main` before the emit.
+
+## Re-grounding at `3bba92e3` (cleanup, 2026-12-25)
+
+After #236 and #242 (PLAN-24). Of the files this spec cites, only `TransitionContext.java` and `CloneReader.java` changed. Where the
+text above differs from a point below, the point below applies.
+
+1. Lines: `TransitionContext.java:383-384` is now `:384-385`, and `:604` is now `:605`.
+2. An alias has a path now, and a kind lies below it (`Kind.at`, GDR-STORE-30). The directory of deliverable 4 ("a file of its
+   directory") is the directory below that path.
+3. An alias may roll over to a further repository (GDR-STORE-31, GDR-FORMS-24). Each repository holds its own versions and tags, so
+   the rule of deliverable 1 holds per repository. A numbered key that names an entry of the earlier repository names none in the
+   later one: deliverable 4 refuses it there.
+4. `VerifyFourEyes` and `VerifyOutput` take the option `--path <path>` (`PathOption.java`). `VerifyFourEyes.java:252-262` finds the
+   version tags by collection, not by path. The tests of deliverable 1 run the main classes on an alias with a path too.
+5. The surface names the files of `doc/quality-report/` that hold the findings, not the directory.
 
 ## Hand-Off Command
 

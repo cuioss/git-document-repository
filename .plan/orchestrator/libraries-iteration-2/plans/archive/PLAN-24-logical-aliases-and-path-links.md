@@ -118,13 +118,13 @@ merge-restore copy and the merge-base walk, `BranchHold.java:875`, are still its
 ## Claim Labels
 
 - OBSERVED: a link is `<alias>:<kind>/<id>` or `<catalog>:<id>` (`TypedLink.java` 48, 51, 54; `doc/requirements/git-forms.adoc` 112; `doc/concepts/schema-driven-documents.adoc` 151 at `d48de1c`).
-  - verdict: corroborated | checked_at: c0b2d9b7 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at c0b2d9b7: TypedLink.java unchanged since 7169aa74; git-forms.adoc:186.
+  - verdict: corroborated | checked_at: 3bba92e3 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: TypedLink.java at 28d2f8f2 held the colon form; the landing replaced it (landings/PLAN-24.md)
 - OBSERVED: the registry addresses a repository by one alias and answers `find(alias)` (`RepositoryRegistry.java` 33, 80, 130 at `d48de1c`).
-  - verdict: corroborated | checked_at: c0b2d9b7 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at c0b2d9b7: RepositoryRegistry.java:130 find(String alias).
+  - verdict: corroborated | checked_at: 3bba92e3 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: RepositoryRegistry.java at 28d2f8f2 answered find(alias); the landing replaced it by repositories(alias) and current
 - OBSERVED: a kind names a repository alias of the registry (`KindConfiguration.java` 73 at `d48de1c`).
-  - verdict: corroborated | checked_at: c0b2d9b7 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at c0b2d9b7: KindConfiguration.java:342-343 unchanged.
+  - verdict: corroborated | checked_at: 3bba92e3 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: KindConfiguration.java at 28d2f8f2: a kind names an alias
 - HYPOTHESIS: the registry entry has no path inside the repository — confirm or refute at the entry record of `RepositoryRegistry` and `StoreConfiguration` (verify before building on it).
-  - verdict: corroborated | checked_at: c0b2d9b7 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at c0b2d9b7: StoreRepository.java:41 has no path.
+  - verdict: corroborated | checked_at: 3bba92e3 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: StoreRepository.java at 28d2f8f2 had no path; the landing added path and from
 - HYPOTHESIS: the in-memory index can answer which repository holds a document key across several sources — confirm or refute at `StoreIndex` and `DocumentKey` (verify before building on it).
   - verdict: contradicted | checked_at: c0b2d9b7 | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: re-grounded at c0b2d9b7: one alias per index, DocumentKey carries none (rescoped in the inbound of PR 163).
 - Verify-first clause: the line numbers Audit Notary cites in its message were read at `0f7c7f8` and have moved since PLAN-01's documents; Audit Notary's statements about its own repository are leads, not facts.
