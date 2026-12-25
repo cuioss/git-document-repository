@@ -12,7 +12,7 @@
     "WS-07-labels-and-search"
   ],
   "metadata": {
-    "parallelization_scope": "2",
+    "parallelization_scope": "3",
     "plan_profile": "consolidating"
   },
   "created": "2026-12-07T18:45:31Z"

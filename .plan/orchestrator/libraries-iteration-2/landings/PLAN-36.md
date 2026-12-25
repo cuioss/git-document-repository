@@ -97,7 +97,8 @@ five minors.** The orchestrator re-read the leaf's major (m3 below) and the requ
   registration), the root no longer counts and its leftover files are committed on the main branch with `OK`. The code
   follows deliverable 2 as the spec wrote it, and a plain `git add` of the main tree stages such files too; the sentence
   is wrong for that case. **The leaf rates this major; the orchestrator records it as minor**, since the behaviour is the
-  specified one and only the sentence is false. Re-read.
+  specified one and only the sentence is false. Re-read. **Decided 2026-12-25 (operator, handle-open (12)): minor; the sentence is corrected in the plan for the medium
+  findings of `git-core-worktrees.adoc`.**
 - m4 `J:1184`: any `.git` entry counts, with no check that it points back to the registration (`J:920` does check). A
   clone, a `git init` or a submodule at a stale registered path is kept apart like a linked tree, and changes to entries
   the main index holds below it are not committed, with `OK` or `NOTHING_TO_COMMIT`. The lane disclosed it (F3).
