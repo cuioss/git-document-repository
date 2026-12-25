@@ -15,6 +15,8 @@ xref:../concepts/storage-engine.adoc[Storage Engine]. Design: xref:../../git-cor
 * Every repository the library opens or creates must refuse Git hooks and external processes.
 * All operations must run in process and need no `git` installation.
 * A refused capability must be reported as an outcome, not executed.
+* A repository the library creates or opens must be the one at the directory the call names: no Git variable of the
+  environment that names a directory may place it, or a part of it, elsewhere.
 
 NOTE: Met with one limit: JGit's process-wide `SystemReader` runs `git` once per JVM to locate the system
 configuration, unless the application installs `RefusingFS.systemReader(SystemReader)` at its start.
@@ -28,6 +30,10 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-1[GDR-CORE-1].
 ** an HTTPS origin: only `https` URLs of its host and port;
 ** local only: only host-less remotes (a local path or a `file:` URL), no network remote.
 * It must be checked before every fetch and push; a violating remote must be refused without network contact.
+* A transport whose URL carries user information, written in the configuration or added by a rewrite of it, must be
+  refused without network contact: only the credentials of the call authenticate a transport.
+* Every HTTPS connection must verify the certificate of its server. No Git configuration and no answer of the
+  caller's credentials provider may switch that check off.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-2[GDR-CORE-2].
 
@@ -78,6 +84,8 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-6[GDR-CORE-6].
 
 * The caller must supply credentials per fetch or push; the library must not store them.
 * A push must support a lease: it must be refused when the remote reference differs from the expected value.
+* A push must name its remote reference by a valid full name below `refs/`; another name must be refused before the
+  transport, since the lease would not hold for it.
 * Rejected push, refused lease, unreachable remote and expired or invalid credentials must each be a distinct
   outcome.
 
@@ -88,7 +96,10 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-7[GDR-CORE-7].
 
 The library must:
 
-* fetch exactly one commit into a bare cache repository under the remote policy;
+* fetch one commit by its id into a bare cache repository under the remote policy, complete: with its files and
+  with the history the remote sends along, whose volume the library does not bound;
+* answer a commit from the cache without contacting the remote only when a fetch of it completed, and fetch it again
+  otherwise;
 * read the content of one file at a given commit of the cache;
 * report a commit the remote does not serve as an outcome.
 

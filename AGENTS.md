@@ -47,9 +47,18 @@ Package `de.cuioss.git.document.core`, copied from `pm-provider-git`: `RefusingF
 `RemotePolicy`, `GitIdentity`, `GitResult` with `GitOutcome`, and `RepositoryOperations` with
 `JGitRepositoryOperations` (open, init, clone, log, fetch, leased push, cache repository, `readFile` of any git
 directory bounded at 16 MiB). `fetchCommit` takes optional credentials per call, sent over `https` and to the host of
-the URL only: another scheme with credentials and a redirect to another host are `REFUSED_BY_POLICY`.
+the URL only: another scheme with credentials and a redirect to another host are `REFUSED_BY_POLICY`. A commit is
+answered from the cache only with its pin `refs/pinned/<id>`, the sign of a complete fetch, and is fetched again
+without it; the fetch brings the history along and bounds no volume. A transport whose URL carries user information,
+also added through `insteadOf`, is `REFUSED_BY_POLICY` before it connects in `fetch`, `push`, a clone and
+`fetchCommit`. Every HTTPS connection verifies the certificate of its server: `http.sslVerify` is ignored and the
+credentials provider is never asked to trust one (`CallCredentials`). `init`, a clone and a cache read no Git variable
+of the environment that names a directory, and a configuration JGit cannot use ends `init`, `cloneIfMissing`,
+`initCache`, `fetchCommit` and `readFile` as `FAILED`; `readFile` checks its path with `isRepositoryPath` before it
+opens the repository.
 A leased push is `LEASE_REFUSED` when the advertised reference differs from the lease or the refusal is worded as in
-`LOST_RACE_MESSAGES`; any other refusal is `REJECTED`. A fetch with an explicit destination outside `refs/` or of no
+`LOST_RACE_MESSAGES`; any other refusal is `REJECTED`. A push whose `remoteRef` is no valid reference name below
+`refs/` is `REFUSED_BY_POLICY` before the transport. A fetch with an explicit destination outside `refs/` or of no
 valid reference name is `REFUSED_BY_POLICY` before the transport, and every repository the operations create has the
 `files` reference format whatever the host sets. In core: `InCoreWriter`, `ReferenceUpdater` (compare-and-swap),
 `InCoreMerger`, `RepositoryReader`, `GitNotes`. `RepositoryReader` is the one reader of the commits, objects, blobs and

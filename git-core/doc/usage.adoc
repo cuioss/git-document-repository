@@ -148,6 +148,9 @@ Source: `JGitRepositoryOperationsTest.refusedTransport`; its remote lies outside
 
 * For a push with a lease, set `expectedRemoteHead` on `PushInput`. A remote reference that moved away from it is
   `LEASE_REFUSED`.
+* `remoteRef` is the full name of the remote reference, such as `refs/heads/main`. A short name such as `main`, and
+  every other value that is no valid reference name below `refs/`, is `REFUSED_BY_POLICY` before the transport.
+* A remote URL with user information is `REFUSED_BY_POLICY`; pass the credentials with the call.
 * The credentials are a JGit `CredentialsProvider` the application supplies; no detail or log message renders them.
 
 === Read a file of a pinned commit from the cache
@@ -161,7 +164,8 @@ var read = operations.readFile(new ReadFileInput(cache, id, path));
 Source: `JGitCacheRepositoryTest`, helpers `fetch` and `read`.
 
 . Create the bare cache with `initCache`.
-. `fetchCommit` fetches exactly the commit named by its full id.
+. `fetchCommit` fetches the commit named by its full id, with its files and the history the remote sends along, and
+  pins that commit alone.
 . `readFile` returns the bytes of the regular or executable file at `path` in that commit.
 
 The last component of `GitFetchCommitInput` is the credentials of this one call, a JGit `CredentialsProvider`, or
@@ -494,6 +498,25 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   `sun.net.www.protocol.http.HttpURLConnection` writes the headers of every request, the `Authorization` header
   included, once it is enabled at the level `FINE` or below. That covers every fetch, push and clone with credentials.
   Keep that logger above `FINE` (xref:design.adoc#GDR-NFR-3[Design, GDR-NFR-3]).
+* *An authenticator of the JVM.* JGit connects through the JDK's `HttpURLConnection`, which answers a `401` of a
+  server with the authenticator set by `java.net.Authenticator.setDefault` before JGit sees it. The remote then
+  receives the user of the JVM instead of the credentials of the call, also for a call without credentials. The
+  library sets and removes no authenticator. An application that sets one, as for the user of a proxy, makes it
+  answer for `Authenticator.RequestorType.PROXY` only and return `null` for `SERVER`.
+* *Certificate check.* Every HTTPS connection verifies the certificate of its server against the trust store of the
+  JVM. `http.sslVerify=false` in a Git configuration is ignored, and the credentials provider is never asked to trust a
+  certificate. A server with a certificate of an authority of the operator's own needs that authority in the trust
+  store of the JVM (xref:design.adoc#certificate-check[Design, Certificate Check]).
+* *User information in a URL.* A fetch, a push or a clone whose transport URL carries a user or a password, written in
+  the configuration or added through `url.<base>.insteadOf`, is `REFUSED_BY_POLICY` before any request
+  (xref:design.adoc#url-user-information[Design, User Information in the URL of a Transport]).
+* *Git variables of the environment.* `GIT_DIR`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`,
+  `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and `GIT_CEILING_DIRECTORIES` have no effect on
+  `init`, a clone or a cache repository: the directory of the call decides
+  (xref:design.adoc#environment[Design, Git Variables of the Environment]).
+* *Volume of `fetchCommit`.* The fetch is not shallow: the history of the commit comes along, and neither the number
+  nor the size of the fetched objects is bounded. A commit without its pin `refs/pinned/<id>` is fetched again, so a
+  call that is `OK` holds a commit `readFile` can read (xref:design.adoc#complete-fetch[Design, A Complete Fetch]).
 * *Lost race of a leased push.* A remote reference that differs from the lease in the advertisement is always
   `LEASE_REFUSED`. A race the remote reports with a message is `LEASE_REFUSED` only for a wording
   `JGitRepositoryOperations` recognises, otherwise `REJECTED` (xref:design.adoc#GDR-CORE-7[Design, GDR-CORE-7]).

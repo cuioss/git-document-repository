@@ -60,12 +60,15 @@ public interface RepositoryOperations {
     GitResult<RepositoryInfo> open(Path root);
 
     /**
-     * Initialises an empty repository with a working tree, or opens the one at {@code root}.
+     * Initialises an empty repository with a working tree, or opens the one at {@code root}. The repository lies at
+     * {@code root} with its git directory {@code .git} below it: no Git variable of the environment that names a
+     * directory ({@code GIT_DIR}, {@code GIT_COMMON_DIR}, {@code GIT_OBJECT_DIRECTORY} and the others of JGit 8.0.0
+     * {@code BaseRepositoryBuilder.readEnvironment}) is read, here, for a clone or for a cache repository.
      *
      * @param root          the working-tree root to create
      * @param initialBranch the name of the initial branch, e.g. {@code main}
      * @return {@link GitOutcome#OK} with the repository facts, {@link GitOutcome#REFUSED_BY_POLICY} or
-     *         {@link GitOutcome#FAILED}
+     *         {@link GitOutcome#FAILED}, also for a repository at {@code root} whose configuration JGit cannot use
      */
     GitResult<RepositoryInfo> init(Path root, String initialBranch);
 
@@ -87,9 +90,11 @@ public interface RepositoryOperations {
      * @param input the input
      * @return {@link GitOutcome#OK} with the repository facts, {@link GitOutcome#NOT_A_REPOSITORY} if the directory
      *         holds anything but a bare repository, {@link GitOutcome#REFUSED_BY_POLICY} if the URL is no URL that can
-     *         be stored without its user information, the policy does not admit the URL (nothing was sent) or a
+     *         be stored without its user information, the policy does not admit the URL, the URL of the transport
+     *         carries user information after the rewrites of the configuration (nothing was sent) or a
      *         capability was refused, {@link GitOutcome#UNREACHABLE},
-     *         {@link GitOutcome#CREDENTIALS_INVALID} or {@link GitOutcome#FAILED}
+     *         {@link GitOutcome#CREDENTIALS_INVALID} or {@link GitOutcome#FAILED}, also for a repository at the git
+     *         directory whose configuration JGit cannot use
      */
     GitResult<RepositoryInfo> cloneIfMissing(CloneInput input);
 
@@ -134,6 +139,13 @@ public interface RepositoryOperations {
      * {@code configured} when the destination is one of the remote's configured specifications. Those are checked
      * when the fetch uses them: all of them for an input without specifications, otherwise the ones whose source is a
      * requested source.
+     * <p>
+     * Only the credentials of the call authenticate the transport. A remote whose URL carries user information,
+     * written in the configuration or added by a rewrite ({@code url.<base>.insteadOf}), is
+     * {@link GitOutcome#REFUSED_BY_POLICY} before it connects, as for {@link #push(PushInput)} and the fetch of
+     * {@link #cloneIfMissing(CloneInput)}; the detail names the URL without it. Every HTTPS connection verifies the
+     * certificate of its server: {@code http.sslVerify} is ignored, and the credentials provider is never asked to
+     * trust a certificate.
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the updated references, {@link GitOutcome#REJECTED} for a reference update
@@ -159,7 +171,8 @@ public interface RepositoryOperations {
      * advertisement already showed another head or the remote could not lock the reference for the update because it
      * moved, was created or deleted, or another writer held it, after the advertisement; a caller may fetch and try
      * again. The remote's message is recognised whole, as one of the set
-     * {@code JGitRepositoryOperations.LOST_RACE_MESSAGES}: {@code failed to lock} (a JGit remote),
+     * {@code JGitRepositoryOperations.LOST_RACE_MESSAGES}: {@code failed to lock}, {@code invalid old id sent},
+     * {@code already exists} and {@code no such ref} (a JGit 8.0.0 remote),
      * {@code incorrect old value provided}, {@code failed to update refs}, {@code reference already exists} and
      * {@code reference does not exist} (native Git 2.56.1) and {@code failed to update ref} (native Git 2.49.0). Every
      * other refusal of the remote, for example a protected branch, a refusing hook or a push that is no fast-forward,
@@ -173,14 +186,18 @@ public interface RepositoryOperations {
      * is {@link GitOutcome#LEASE_REFUSED} as well, because native Git answers a failed reference update with that text
      * whatever its cause. A caller that retries on {@link GitOutcome#LEASE_REFUSED} bounds its attempts.
      * <p>
-     * A refusal by the policy or by more than one push destination happens before any contact, so nothing is sent. A
+     * A refusal by the policy, of a URL with user information, of a remote reference that is no valid reference name
+     * below {@code refs/} or by more than one push destination happens before any contact, so nothing is sent. JGit
+     * 8.0.0 {@code Transport.findRemoteRefUpdatesFor} completes a remote reference outside {@code refs/} to a branch
+     * and then finds no lease for it, so such a push would run without its lease. A
      * refused pre-push hook is different: JGit 8.0.0 {@code PushProcess} runs the hook after it read the remote's
      * reference advertisement, so the remote was contacted, but before any reference update or object is sent.
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the reference update, {@link GitOutcome#REJECTED} for a permanent refusal,
      *         {@link GitOutcome#LEASE_REFUSED} for a leased push that lost a race on the remote reference,
-     *         {@link GitOutcome#REFUSED_BY_POLICY} (a URL outside the policy or more
+     *         {@link GitOutcome#REFUSED_BY_POLICY} (a URL outside the policy or with user information, a remote
+     *         reference that is no valid reference name below {@code refs/} or more
      *         than one push destination, nothing was sent; or a refused pre-push hook, after the advertisement was read
      *         and before any update was sent), {@link GitOutcome#AMBIGUOUS} for
      *         an ambiguous local reference, {@link GitOutcome#NOT_FOUND}
@@ -196,13 +213,18 @@ public interface RepositoryOperations {
      *
      * @param cache the git directory of the cache repository
      * @return {@link GitOutcome#OK} with the canonical git directory, {@link GitOutcome#NOT_A_REPOSITORY} if the path
-     *         holds anything but a bare repository, or {@link GitOutcome#FAILED}
+     *         holds anything but a bare repository, or {@link GitOutcome#FAILED}, also for a repository there whose
+     *         configuration JGit cannot use
      */
     GitResult<Path> initCache(Path cache);
 
     /**
-     * Fetches exactly one pinned commit, by its full id, from a URL into a cache repository, within a transport
-     * timeout (GDR-CORE-8). A commit already in the cache is not fetched again, and no remote is contacted for it.
+     * Fetches one commit, by its full id, from a URL into a cache repository and pins it under
+     * {@code refs/pinned/<id>}, within a transport timeout per read (GDR-CORE-8). The pin is the sign of a complete
+     * fetch: a commit with its pin is not fetched again, and no remote is contacted for it; a commit without it is
+     * fetched, also when the cache holds its object, so a call that is {@link GitOutcome#OK} holds a commit
+     * {@link #readFile(ReadFileInput)} can read. The fetch is not shallow: the remote sends the history of the commit
+     * along, and neither the number nor the size of the fetched objects is bounded. Only the fetched commit is pinned.
      * <p>
      * The fetch is anonymous unless the input carries credentials (GDR-CORE-21): user information in the URL is
      * removed before the transport sees it, and the process-wide credentials provider of JGit is never used. The
@@ -214,7 +236,8 @@ public interface RepositoryOperations {
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the commit id, {@link GitOutcome#REFUSED_BY_POLICY} if the policy does not
-     *         admit the URL, the input carries credentials for a URL that is not {@code https}, or the transport would
+     *         admit the URL, the input carries credentials for a URL that is not {@code https}, the URL of the
+     *         transport carries user information after the rewrites of the configuration, or the transport would
      *         start a process (nothing was sent), or if the remote redirects to a host outside the policy (nothing was
      *         sent to that host), {@link GitOutcome#NOT_FOUND} if
      *         the commit is no full commit id, {@link GitOutcome#UNSERVED} if the remote does not serve the commit,
@@ -240,11 +263,12 @@ public interface RepositoryOperations {
      * @param input the input
      * @return {@link GitOutcome#OK} with the bytes, {@link GitOutcome#REFUSED_BY_POLICY} if the blob is larger than
      *         16 MiB, {@link GitOutcome#NOT_FOUND} if the commit is no full commit id, is not in the repository, or
-     *         the path is no valid path, {@link GitOutcome#PATH_NOT_FOUND} if the commit holds no regular or
+     *         the path is no repository path ({@link RepositoryReader#isRepositoryPath(String)}, checked before the
+     *         repository is opened), {@link GitOutcome#PATH_NOT_FOUND} if the commit holds no regular or
      *         executable file at the path: nothing, a directory, a symbolic link or a gitlink,
      *         {@link GitOutcome#NOT_A_REPOSITORY} if the directory is no git directory, or
      *         {@link GitOutcome#FAILED}, with the detail {@code CorruptObjectException} for a commit or tree JGit cannot
-     *         parse ({@link RepositoryReader})
+     *         parse ({@link RepositoryReader}) and for a repository whose configuration JGit cannot use
      */
     GitResult<byte[]> readFile(ReadFileInput input);
 
@@ -538,7 +562,8 @@ public interface RepositoryOperations {
      * @param remote             the configured remote name, e.g. {@code origin}
      * @param localRef           the local reference to push: a short or full reference name, {@code HEAD}, or a full
      *                           commit id; a revision expression such as {@code HEAD~1} is not resolved
-     * @param remoteRef          the full remote reference, e.g. {@code refs/heads/feature}
+     * @param remoteRef          the full remote reference, e.g. {@code refs/heads/feature}: a valid reference name
+     *                           below {@code refs/}; another value is {@link GitOutcome#REFUSED_BY_POLICY}
      * @param expectedRemoteHead the full id the remote reference is expected at (lease); {@code null} for a plain push
      * @param credentials        the credentials of this call; {@code null} when none
      * @since 0.1

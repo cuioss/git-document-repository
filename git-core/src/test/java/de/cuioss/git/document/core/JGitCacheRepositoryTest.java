@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -466,7 +467,10 @@ class JGitCacheRepositoryTest {
                 var detail = Objects.requireNonNull(fetched.detail(), "the failed fetch carries a detail");
                 assertAll(
                         () -> assertTrue(recording.connected(), "the transport was reached"),
-                        () -> assertSame(credentials, recording.credentials().orElseThrow(),
+                        () -> assertSame(credentials,
+                                assertInstanceOf(JGitRepositoryOperations.CallCredentials.class,
+                                        recording.credentials().orElseThrow(),
+                                        "the transport holds the credentials of the call").delegate(),
                                 "the transport has the credentials of the input"),
                         () -> assertNull(recording.uri().orElseThrow().getUser(), "the transport sees no user"),
                         () -> assertNull(recording.uri().orElseThrow().getPass(), "the transport sees no password"),
@@ -526,7 +530,7 @@ class JGitCacheRepositoryTest {
                 var detail = Objects.requireNonNull(fetched.detail(), "the refusal carries a detail");
                 assertAll(
                         () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, fetched.outcome(), "the transport is refused"),
-                        () -> assertTrue(detail.endsWith(": user information in an anonymous fetch"),
+                        () -> assertTrue(detail.endsWith(": user information in the URL of the transport"),
                                 "the detail of the anonymous fetch names the reason"),
                         () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, withCredentials.outcome(),
                                 "refused with credentials too"),
@@ -540,7 +544,7 @@ class JGitCacheRepositoryTest {
         }
 
         @Test
-        @DisplayName("GDR-CORE-8: a cached commit whose pin is missing is pinned again without contacting the remote")
+        @DisplayName("GDR-CORE-8: a cached commit whose pin is missing is fetched again: a gone remote is not OK, the remote that serves it pins it again")
         void repairsPin() throws Exception {
             assertTrue(fetch(url(), commit, RemotePolicy.localOnly()).isOk(), "the first fetch fills the cache");
             var pinned = JGitRepositoryOperations.PINNED_REFS + commit;
@@ -551,13 +555,15 @@ class JGitCacheRepositoryTest {
                 assertNull(repository.exactRef(pinned), "the pin is gone, the object stays");
             }
 
-            // a gone remote: contacting it would be unreachable, so OK proves no contact
-            var again = fetch(goneUrl(), commit, RemotePolicy.localOnly());
+            // without its pin nothing says the commit is complete, so the remote is contacted
+            var gone = fetch(goneUrl(), commit, RemotePolicy.localOnly());
+            var again = fetch(url(), commit, RemotePolicy.localOnly());
 
             try (Repository repository = new FileRepositoryBuilder().setGitDir(cache.toFile()).setBare().build()) {
                 var ref = repository.exactRef(pinned);
                 assertAll(
-                        () -> assertEquals(GitOutcome.OK, again.outcome(), "the cached commit is served"),
+                        () -> assertEquals(GitOutcome.UNREACHABLE, gone.outcome(), "a gone remote cannot confirm it"),
+                        () -> assertEquals(GitOutcome.OK, again.outcome(), "the remote that serves the commit does"),
                         () -> assertEquals(commit, Objects.requireNonNull(ref, "the pin is written again")
                                 .getObjectId().name(), "the pin points at the commit"));
             }
@@ -577,7 +583,7 @@ class JGitCacheRepositoryTest {
                 }
             }
 
-            // a gone remote: the commit is in the cache, so the remote is not contacted
+            // a gone remote: the cached commit is read before any transport, so the remote is not contacted
             var fetched = fetch(goneUrl(), malformed, RemotePolicy.localOnly());
 
             assertAll(

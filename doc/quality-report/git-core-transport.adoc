@@ -93,6 +93,8 @@ Statements about JGit were checked against version 8.0.0. "Reproduced" means tha
 
 *Severity:* medium. *Category:* security claim. *Verified:* reproduced.
 
+*Fixed:* #247, a transport whose URL carries user information, written in the configuration or added through `insteadOf`, is `REFUSED_BY_POLICY` before it connects in `fetch`, `push`, the fetch of a clone and `fetchCommit`, so only the credentials of the call authenticate.
+
 *Where:* `core/JGitRepositoryOperations.java:1603-1628` (`guardedTransport`), used by `fetch`, `push` and the fetch of a clone.
 
 *Claimed:* "A call uses exactly the caller's `CredentialsProvider`, and none for `null`." (`git-core/doc/design.adoc:765`).
@@ -118,6 +120,8 @@ the credentials of the caller are sent [...] ==> expected: <[Basic (caller)]> bu
 === NEW-CORE-A-1: An authenticator of the JVM answers before the credentials of the call, also for an anonymous fetch
 
 *Severity:* medium. *Category:* security claim. *Verified:* reproduced.
+
+*Fixed:* #247, answered by a document: the limits of `git-core/doc/usage.adoc` name the authenticator of the JVM and that it must answer for `RequestorType.PROXY` only. Left: the code is unchanged, an authenticator that answers for a server still answers before the credentials of the call.
 
 *Where:* `core/JGitRepositoryOperations.java:1669-1712` (connection factory); missing in the limits of `git-core/doc/usage.adoc:472-500`.
 
@@ -145,6 +149,8 @@ JGit's `JDKHttpConnection` offers no way to set another authenticator, so a fix 
 
 *Severity:* medium. *Category:* security claim. *Verified:* reproduced.
 
+*Fixed:* #247, every HTTPS connection verifies the certificate of its server whatever `http.sslVerify` says, and the credentials provider is never asked to trust a certificate, so no answer is written to a configuration (owner's decision of 2026-12-25).
+
 *Where:* `core/JGitRepositoryOperations.java:1669-1712`; missing in `git-core/doc/usage.adoc:168-182` and `:472-500`; `git-core/doc/extending.adoc:73`.
 
 *Claimed:* Nothing false word for word. "A credential must reach the host of the URL only" (`doc/requirements/git-core.adoc:253`) depends on the certificate check, and no document names that condition.
@@ -166,6 +172,8 @@ In both cases `extending.adoc` should say that the provider is also asked to tru
 === CORE-A-2: After an incomplete transfer, a repeated `fetchCommit` is `OK` for a commit without its files
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Fixed:* #247, a commit is answered from the cache only with its pin `refs/pinned/<id>`, which is written after a complete fetch; without it the commit is fetched again, so a call that is `OK` holds a commit `readFile` can read.
 
 *Where:* `core/JGitRepositoryOperations.java:977-981`, `:1135-1140`.
 
@@ -193,6 +201,8 @@ after OK of a complete remote the file is readable: FAILED MissingObjectExceptio
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
+*Fixed:* #247, a `remoteRef` that is no valid reference name below `refs/` is `REFUSED_BY_POLICY` with the detail `remoteRef: not a valid reference name below refs/` before the transport, so no push runs without its lease.
+
 *Where:* `core/JGitRepositoryOperations.java:905-919`; `core/RepositoryOperations.java:541`.
 
 *Claimed:* "A push must support a lease: it must be refused when the remote reference differs from the expected value." (`doc/requirements/git-core.adoc:79`).
@@ -218,6 +228,8 @@ detail=remoteRef: no update reported] ==> expected: <AnyObjectId[9948f9f1...]> b
 === CORE-A-3: An invalid Git configuration leaves four operations as an exception
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced; the last paragraph of _What happens_ by reading.
+
+*Fixed:* #247, `init`, `cloneIfMissing`, `initCache` and `fetchCommit` end `FAILED` for a configuration value JGit refuses and for a `config` file it cannot read, and the emptiness check of a clone directory returns a failed listing as `FAILED`.
 
 *Where:* `core/JGitRepositoryOperations.java:354-358` (`init`), `:380-382` (`cloneIfMissing`), `:941-947` (`initCache`), `:991-1001` (`fetchCommit`).
 
@@ -245,6 +257,8 @@ init:        Unexpected exception thrown: IllegalArgumentException: Invalid inte
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
+*Fixed:* #247, `readFile` checks the path with `RepositoryReader.isRepositoryPath` before it opens the repository, and a repository whose configuration JGit cannot use is `FAILED`.
+
 *Where:* `core/JGitRepositoryOperations.java:1053`, `:1070-1071`.
 
 *Claimed:* "``NOT_FOUND`` if the commit is no full commit id, is not in the repository, or the path is no valid path" (`core/RepositoryOperations.java:242-243`).
@@ -266,6 +280,8 @@ a damaged repository is a failure: GitResult[outcome=NOT_FOUND, value=null, deta
 === CORE-A-8: A lost race on a JGit server over HTTPS is `REJECTED`, not `LEASE_REFUSED`
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Fixed:* #247, `invalid old id sent`, `already exists` and `no such ref`, the wordings of a JGit 8.0.0 remote over HTTP, are in `LOST_RACE_MESSAGES`, so a leased push that loses such a race is `LEASE_REFUSED` (owner's decision of 2026-12-25).
 
 *Where:* `core/JGitRepositoryOperations.java:214-218`, `:285-287`; `core/RepositoryOperations.java:158-165`; `git-core/doc/design.adoc:649-652`; `doc/requirements/general.adoc:79-82`.
 
@@ -297,6 +313,8 @@ The existing tests push over a local pipe, where JGit keeps the first reading.
 
 *Severity:* medium. *Category:* documentation. *Verified:* reproduced.
 
+*Fixed:* #247, answered by the documents: the requirement, the design and the guide say that the history of the commit comes along, that only the fetched commit is pinned and that the volume is not bounded. Left: the fetch is not shallow and bounds no volume.
+
 *Where:* `core/JGitRepositoryOperations.java:1013-1031`; `doc/requirements/git-core.adoc:90`; `git-core/doc/usage.adoc:164`; `git-core/doc/design.adoc:807`.
 
 *Claimed:* "fetch exactly one commit into a bare cache repository" (`doc/requirements/git-core.adoc:90`). "A bare cache repository holds single commits fetched by id" (`design.adoc:807`).
@@ -322,6 +340,8 @@ A fetch of depth 1 is the alternative; its effect on the completeness check and 
 === CORE-A-9: Git variables in the environment break a clone or a cache, and can overwrite another repository
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Fixed:* #247, `init`, the clone and the cache repository read no Git variable of the environment that names a directory, so each lies whole in the directory the call names and no other repository is changed.
 
 *Where:* `core/JGitRepositoryOperations.java:467`, reached from `:641` (clone) and `:939` (cache) and from `init`.
 
