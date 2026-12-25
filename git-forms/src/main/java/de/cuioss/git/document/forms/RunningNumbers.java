@@ -23,6 +23,7 @@ import java.util.Optional;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.Ulid;
 import org.eclipse.jgit.lib.Repository;
@@ -135,9 +136,9 @@ public final class RunningNumbers {
             throw new IllegalArgumentException("kind: a per-document kind has no running numbers");
         }
         var reader = new CloneReader(clone);
-        String branch = "refs/heads/" + kind.collection();
-        String path = (kind.path().isEmpty() ? "" : kind.path() + "/") + kind.collection() + "/"
-                + DocumentLayout.COUNTER_FILE;
+        // the branch of a numbered collection is the same for every key
+        String branch = StoreReferences.target(newKey(kind));
+        String path = kind.documentCollection().directory() + "/" + DocumentLayout.COUNTER_FILE;
         return () -> {
             try {
                 Optional<byte[]> content = reader.read(branch, path);

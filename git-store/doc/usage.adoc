@@ -716,7 +716,7 @@ Optional<StoreRepository> holder = documents.locate(collectionName, id);
 List<AliasDocuments.RepositoryDocuments> perRepository = value(documents.documents());
 ----
 
-Source: `AliasDocumentsTest.Rollover#rollsOver`. Create a document through the writer of `current`; `locate` answers
+Source: `AliasDocumentsTest.Rollover#rollsOver` and `#listsPerRepository`. Create a document through the writer of `current`; `locate` answers
 where an existing one lies. `documents()` lists the documents per repository with the entry, whose `retention()` the
 operator reads, and the day `until` the next repository took over. It deletes nothing and is `UNAVAILABLE` while an
 index of the alias is stale.
