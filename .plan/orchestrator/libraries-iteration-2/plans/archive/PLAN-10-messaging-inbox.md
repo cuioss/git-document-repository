@@ -120,6 +120,9 @@ is not staged). `TypedLink` is `de.cuioss.git.document.store.TypedLink` (D26). N
 - OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/StoreIndexTest.java`
 - OBSERVED: `git-store/doc/design.adoc`
 - OBSERVED: `git-store/doc/usage.adoc`
+- OBSERVED: `README.adoc` (re-grounding 2026-12-24)
+- OBSERVED: `git-store/README.adoc` (re-grounding 2026-12-24)
+- HYPOTHESIS: `git-messaging/` (re-grounding 2026-12-24; only if a task answers a filled link)
 
 ## Dependencies and Sequencing
 
@@ -141,6 +144,34 @@ differs from a point below, the point below applies.
 4. Deliverable 4: `doc/resources/diagrams/messaging-inbox-life-cycle.svg` already exists; the README embeds it, updated where the build differs.
 5. Deliverable 1: PLAN-09 is shipped and archived; the model for the module is `git-messaging/` at HEAD (pom with its `module-layering` includes, `module-info`).
 6. `doc/requirements/git-messaging-inbox.adoc` exists with GDR-INBOX-1 to -8 (observed, no longer a hypothesis).
+
+## Re-grounding at `79ad6a6e` (cleanup, 2026-12-24)
+
+The orchestrator re-read this spec against `main` at `79ad6a6e` (after #211, #212, #218, #220, #224). Where the text above
+differs from a point below, the point below applies.
+
+1. Deliverable 5 (a) stands and weighs more: once a refresh dropped the record and a later one published the older entry,
+   no failure record is left, so `StoreIndex.isStale()` (:519) is `false` and a finder serves the older entry as current.
+   `dropChanged` is called at `StoreIndex.java:816` (body :841-853), the visited set is :883-885, `known` :320-326. The test
+   of this deliverable also asserts `isStale()`.
+2. Deliverable 5 (b), (c), lines now: `git-store/doc/design.adoc` :2704-2705 (no source commit, no retry), :2707-2708 (still
+   "in a `finally`"), :1153-1156, :1122-1123; `usage.adoc` :824-828.
+3. `InboxQuery` is a finder over `StoreIndex`: it asks `isStale()` and reads one `StoreIndex.view()` (both new with #224).
+4. Deliverable 3, tasks: `DocumentIndex` takes the definitions, one index, the clone and the catalogs and serves the kinds of
+   one repository; `DocumentQuery` holds one `state` and no `notify` criterion. Read the states that notify from
+   `Workflow.notify(state)` (`Workflow.java:918`) per kind and search each.
+5. Deliverable 3, due notifications: `Deadlines.due` is gone. `DocumentQuery.withDueAtOrBefore` answers the unmet deadlines of
+   the current state only, a review interval at its latest occurrence only. A window filtered from it merges several
+   occurrences and leaves out a met deadline and a left state: the open point of PLAN-08's inbound list stays the owner's.
+6. `StoreWriter.drafts` is replaced by `StoreWriter.draftFinder()` over `DraftQuery`; `discardDraft` is `StoreWriter.java:287`.
+   A task carries the `TypedLink.DocumentLink`; a filled URI would need `LinkTemplate` of `git-messaging`, which is
+   package-private.
+7. The collection kinds are still per document, numbered and `main` (`DocumentCollection.java:50-66`), and the scope of
+   `StoreIndex` handles only these (:781-800): the new kind touches both. The next free requirement is GDR-STORE-29.
+8. Do not build on the link text form: PLAN-24 changes it. Pass `TypedLink` values.
+9. With deliverable 5: the Javadoc of `StoreIndex.isStale` also says that it answers `true` from the report of a move until the
+   refresh that follows has published (`invalidate`, :228-238), so a search beside a save can be `UNAVAILABLE` for a moment
+   (landings/PLAN-20.md m2).
 
 ## Hand-Off Command
 

@@ -49,11 +49,14 @@ into this epic on 2026-12-23. The mark supports a control; it does not prove law
    paragraph.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
-6. The four-eyes rule sees every performed transition it names, and the documents of the rules for every writer are true (landings/PLAN-16.md M1 to M5; lines at `9a7e031a`). (a) A transition that a `distinct-from` names and whose save changes nothing answers `Performed` without a commit (`UnchangedSave.verifySaved`), so no `Actor` is recorded, the same person may perform the guarded transition, and `VerifyFourEyes` reports nothing. Proposed, unless the owner has decided otherwise in `epic.md` by the start of the run: such a call is refused as a result that says nothing was recorded, and the usage guide advises a state of its own for a sign-off without edits. The same transition with edits stays allowed. (b) `TransitionContext.draftHoldsContent` (:119-139) compares the draft with what the save applies: the changes since the applied draft when the draft descends from it (`SaveTrees.changes` of `git-store`), else since the merge base; `design.adoc`:1457 is then true. (c) The reviewed commit is passed per call (`Change.reviewed`) and declared nowhere: `usage.adoc`:370, `extending.adoc`:315, ADR 0016 (:9, :188), `git-forms/README.adoc`:30; ADR 0016:189 says what `Attachments` checks and when. (d) `usage.adoc`:928 names the retry after a finalize that failed after its save: the commit first reviewed, not the current tip. (e) `design.adoc`:2697, the Javadoc of `Workflow.REOPEN_ID` and ADR 0016:210 do not say that only the library can write `Transition: gdr-reopen`: a caller of `StoreWriter` can, through `Attestation.operation`
+6. The four-eyes rule sees every performed transition it names, and the documents of the rules for every writer are true (landings/PLAN-16.md M1 to M5; lines at `9a7e031a`). (a) A transition that a `distinct-from` names and whose save changes nothing answers `Performed` without a commit (`UnchangedSave.verifySaved`), so no `Actor` is recorded, the same person may perform the guarded transition, and `VerifyFourEyes` reports nothing. Decided (owner, 2026-12-24): such a call is refused as a result that says nothing was recorded, and the usage guide advises a state of its own for a sign-off without edits. The same transition with edits stays allowed. (b) `TransitionContext.draftHoldsContent` (:119-139) compares the draft with what the save applies: the changes since the applied draft when the draft descends from it (`SaveTrees.changes` of `git-store`), else since the merge base; `design.adoc`:1457 is then true. (c) The reviewed commit is passed per call (`Change.reviewed`) and declared nowhere: `usage.adoc`:370, `extending.adoc`:315, ADR 0016 (:9, :188), `git-forms/README.adoc`:30; ADR 0016:189 says what `Attachments` checks and when. (d) `usage.adoc`:928 names the retry after a finalize that failed after its save: the commit first reviewed, not the current tip. (e) `design.adoc`:2697, the Javadoc of `Workflow.REOPEN_ID` and ADR 0016:210 do not say that only the library can write `Transition: gdr-reopen`: a caller of `StoreWriter` can, through `Attestation.operation`
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-documents:ref-asciidoc
+   - Persona: implementer
+7. The fields a schema marks are found from the structure of the schema, so a document that no longer matches its schema stays searchable (landings/PLAN-20.md M2; owner decision 5; lines at `79ad6a6e`). `DocumentEntries.tags` (:196-205) tells no tags for data the schema refuses, and `DocumentIndex.matches` (:333) then fails every search with tag criteria as `MALFORMED`. The tag fields are read from the schema's structure and the data, through `properties`, `items` and references, by the lookup deliverable 2 builds for `gdr-personal`; the criterion of deliverable 4 uses it too. A search fails as `MALFORMED` for a document that cannot be decoded only. Where the structure alone does not tell whether a field applies (`oneOf`, `anyOf`, `if`), the run states the rule it takes: a value is counted rather than left out. What a save checks stays as it is
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-documents:ref-asciidoc
    - Persona: implementer
 
-## Owner decisions (2026-12-23, binding, do not ask again)
+## Owner decisions (2026-12-23 and 2026-12-24, binding, do not ask again)
 
 1. **An erasure request:** the library only finds the marked fields. The application clears them with an ordinary save, and
    the history keeps the earlier values. The library offers no write that clears marked fields.
@@ -64,6 +67,11 @@ into this epic on 2026-12-23. The mark supports a control; it does not prove law
    criterion over `gdr-person` fields is not part of this plan.
 4. **A schema without any mark means "not stated",** not "holds no personal data". The guide says so; there is no store
    option for it.
+5. **A document that no longer matches its schema stays searchable** (2026-12-24): marked and tag fields are found from the
+   structure of the schema, not from a successful validation. A search fails only for a document that cannot be decoded.
+6. **A mark on a field that is also a deadline field or a tag field is refused** (2026-12-24): `MALFORMED` when the
+   definition is loaded, naming the position, because the index holds the values of both. The name field stays allowed
+   (decision 2).
 
 ## Standing Constraints
 
@@ -91,7 +99,7 @@ into this epic on 2026-12-23. The mark supports a control; it does not prove law
 ## Done when
 
 - `verify` passes at the plan's head on the CI matrix (Java 25, 27).
-- The four owner decisions are in the requirement and the concept.
+- The six owner decisions are in the requirements and the concept.
 - A test per deliverable 2 to 4 fails without the change: a mark that is no boolean is refused; a marked property below
   `items` and one behind a `$ref` are answered as marked; `ListDocuments --names` leaves out a marked name; the search
   answers a document with a marked value and its pointer, and leaves out one whose marked field is absent.
@@ -100,21 +108,27 @@ into this epic on 2026-12-23. The mark supports a control; it does not prove law
 - `extending.adoc` names every keyword and format of `git-forms`.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
 - Tests that fail at `9a7e031a`: a person performs a self-loop transition named by a `distinct-from` without edits and cannot then perform the guarded transition with the first call reported as performed; after a save that kept a newer draft, a call without edits whose draft adds no content is not asked for the right of the state, and one whose draft takes the saved content back is asked for it and does not end as `CONFLICT` for a holder of the right; the statements named in (c), (d) and (e) are corrected
+- Tests that fail at `79ad6a6e`: a stored document whose data the current schema refuses (a removed enum value, a property that is no longer allowed) is found by a tag it holds and does not end a search it does not match; the same document is found by the criterion of deliverable 4; a document that cannot be decoded still fails the search naming its key. A test shows that `Definition.of` refuses a schema that marks a deadline field or a tag field with `gdr-personal`, naming the position
 
 ## Claim Labels
 
 - OBSERVED: `gdr-split` and `gdr-title` are the only annotation keywords; `FormSchema.java:91`, `:94`, checked in
   `SchemaChecks.checkOwn` (:280, :283), at `9ec6ac77`.
+  - verdict: contradicted | checked_at: 79ad6a6e | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: re-grounded at 79ad6a6e: a third keyword gdr-catalogs exists, FormSchema.java:104, :110 (#224); see re-grounding point 1.
 - OBSERVED: a name is printed by `ListDocuments` only with `--names` and kept by `Stages.Entry.name()`
   (`ListDocuments.java:94`, `Stages.java:174`), at `9ec6ac77`.
+  - verdict: contradicted | checked_at: 79ad6a6e | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: re-grounded at 79ad6a6e: Stages.Entry is gone; the name is DocumentEntry.name(), DocumentEntries.java:132; ListDocuments.java:127, :455 hold the --names half; see re-grounding point 3.
 - OBSERVED: the concept says documents name no person, have no encrypted field type, and no rotation applies to a content
   repository (`doc/concepts/data-protection.adoc`), at `9ec6ac77`.
+  - verdict: corroborated | checked_at: 79ad6a6e | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 79ad6a6e: data-protection.adoc:31, :38, :154.
 - HYPOTHESIS: PLAN-16 deliverable 7 (the prefix `gdr-` reserved) has landed; confirm at `SchemaChecks.java`.
-  - verdict: corroborated | checked_at: 9a7e031a | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: landed with #220: SchemaChecks.java:320 and :325 refuse an unknown gdr- keyword or format, the known ones are FormSchema.KEYWORDS (:100) and LinkFields.FORMATS (:60)
+  - verdict: corroborated | checked_at: 79ad6a6e | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 79ad6a6e: FormSchema.java:110, LinkFields.java:67, SchemaChecks.java:350-358.
 - HYPOTHESIS: PLAN-20 (the library index entry, `DocumentQuery`, its `Finder`) has landed; confirm in
   `git-forms/src/main/java/de/cuioss/git/document/forms/`.
+  - verdict: corroborated | checked_at: 79ad6a6e | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 79ad6a6e: landed with #224: DocumentEntry.java:56, DocumentQuery.java:52, DocumentIndex.java.
 - HYPOTHESIS: a message of the JSON Schema validator can quote a value of the data; confirm or refute at
   `SchemaValidator.java` before scoping deliverable 3.
+  - verdict: contradicted | checked_at: 79ad6a6e | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: re-grounded at 79ad6a6e: SchemaValidator.java:52-54: the messages of the library are never used; see re-grounding point 2.
 
 ## Expected Surface
 
@@ -133,13 +147,45 @@ into this epic on 2026-12-23. The mark supports a control; it does not prove law
 - OBSERVED: `git-forms/src/test/java/de/cuioss/git/document/forms/FourEyesTest.java`
 - OBSERVED: `git-forms/src/test/java/de/cuioss/git/document/forms/StateRightOnDraftContentTest.java`
 - OBSERVED: `doc/adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc`
+- HYPOTHESIS: `doc/requirements/general.adoc` (re-grounding 2026-12-24; if an outcome constant is added)
+- OBSERVED: `git-forms/src/main/java/de/cuioss/git/document/forms/DocumentEntries.java`
+- OBSERVED: `git-forms/src/main/java/de/cuioss/git/document/forms/DocumentIndex.java`
+- OBSERVED: `git-forms/src/test/java/de/cuioss/git/document/forms/DocumentSearchTest.java`
 
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-16, PLAN-20
 - Overlaps with: PLAN-24 (`git-forms` main sources, tests and documents, `doc/adr/`); never beside it. Either order works.
+- Overlaps with: PLAN-30 (`git-forms` main sources, tests and documents); never beside it. Either order works.
 - Adjacent to: `git-directory` (person entries, contacts and tags have their own rules, GDR-NFR-3) and `git-store` (the
   attestation trailers); both stay untouched.
+
+## Re-grounding at `79ad6a6e` (cleanup, 2026-12-24)
+
+The orchestrator re-read this spec against `main` at `79ad6a6e` (after #211, #212, #218, #220, #224). Where the text above
+differs from a point below, the point below applies.
+
+1. Deliverable 2: the annotation keywords are `gdr-split`, `gdr-title` and `gdr-catalogs` (`FormSchema.java:94`, :97, :104; the
+   list `KEYWORDS` :110; checked in `SchemaChecks.java:298-319`). `SchemaChecks.checkMark` (:570) admits a mark on a typed
+   top-level property only, so it does not serve a mark at any depth.
+2. Deliverable 3, validator: it already uses none of the library's own messages; a violation names a JSON Pointer, a number or a
+   type name (`SchemaValidator.java:52-54`). A test for a marked field is enough. A pointer can still hold a key of the data
+   below a free-form map: decide and state what a violation and a hit name there.
+3. Deliverable 3, index: `Stages.Entry` and `Deadlines.Entry` are gone. `DocumentEntry` holds the name, the values of the
+   deadline fields (`deadlineFields`) and the tags (`tags`), and a hit's `Due.due` follows from a deadline field: owner decision 6 refuses a mark on either.
+4. Deliverable 4: `DocumentQuery` has kind, state, tags, due and open stages; `DocumentIndex.Hit` has key, entry and due. The
+   search reads the index only, so `DocumentEntries` computes the pointers and the entry holds them. A document whose stored
+   data do not match the schema is searched all the same (owner decision 5, deliverable 7). The search covers
+   the current state of a document, no draft and no earlier version; a narrative and `report.adoc` are outside what a schema
+   mark covers. The guide says both.
+5. Deliverable 6 (b): `SaveTrees` is package-private in `git-store`. Use `RepositoryReader.changes` of `git-core` with
+   `StoreReferences.APPLIED`, so `git-store` stays untouched. `draftHoldsContent` is `TransitionContext.java:119-141`, the
+   design sentence :1454-1459. Keep the read reusable: PLAN-30 also needs the files a draft changes.
+6. Deliverable 6 (c) to (e), lines now: `usage.adoc` :371, `extending.adoc` :327-329, `README.adoc` :32-34, ADR 0016 :9, :188-189
+   and :210-211, `usage.adoc` :1018-1019, `design.adoc` :2913-2914, `Workflow.java` :119-122. `Attachments` checks the frozen state
+   and the right before it writes the draft, never on an attempt of a save (`Attachments.java:281-305`).
+7. `extending.adoc` :314-316 names every keyword and format already; `gdr-personal` is what is left to add.
+8. A new constant of `FormsOutcome` (deliverable 6 (a)) also goes into the list of `doc/requirements/general.adoc` :193-229.
 
 ## Hand-Off Command
 
