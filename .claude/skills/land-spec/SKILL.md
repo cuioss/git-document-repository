@@ -46,8 +46,9 @@ command again.
 - CI and pull requests: `plan-marshall:tools-integration-ci:ci`, not the `gh` commands `AGENTS.md` shows (same merge
   queue). Bodies: `ci pr prepare-body` (`--for create|edit`) / `prepare-comment` (`--for reply|thread-reply`) with
   `--plan-id NO_PLAN --slot <body_slot>`, write the file it returns, then the consuming verb with the same flags. The
-  consuming verb removes the file. An update of the body starts from the body `ci pr view` returns, not from a copy
-  you kept: a reviewer may have appended a section of its own (CodeRabbit's summary), which an older copy deletes.
+  consuming verb removes the file. An update of the body starts from the body `ci pr view` returns right before you
+  prepare it, not from a copy you kept: a reviewer may have appended a section of its own (CodeRabbit's summary), which
+  an older copy deletes.
 - The one read `ci` cannot do is a workflow run that is not a pull-request check (the Release run): read it with
   `gh run list` and `gh run view`, read-only.
 - Builds: only as under _Builds_, never `./mvnw`. Never `install`: a compile check uses `compile`, so `~/.m2` receives
@@ -101,11 +102,12 @@ command again.
 - `running` or `queued` with a `job_id` is the normal answer for a build longer than 300 s, not a failure: the call is
   a bounded wait. Re-attach with `plan-marshall:build-server-client:build_server wait --job-id <id> --bound 540`, again
   until the status is terminal. Never background a routed build and never start it a second time.
-- A terminal `timeout` means the build ran past its bound. That happens for a command the project has not measured
-  (the default is 300 s), for a measured one the plan has made longer, as a new module does, and for any command
-  while other builds load the machine, as a second session does: the bound comes from a measured duration, which a
-  loaded machine exceeds. Run it once more with an explicit higher `--timeout`; the end of the log says whether a
-  test had failed by then. Never blindly retry a `killed` one.
+- A terminal `timeout` means the build ran past its bound. That happens for a command the project has not measured (the
+  default is 300 s), for a measured one the plan has made longer, as a new module does, and for any command while other
+  builds load the machine, as a second session does: the bound comes from a measured duration, which a loaded machine
+  exceeds. Run it once more with an explicit higher `--timeout`; the end of the log says whether a test had failed by
+  then: a failed test is a failure to fix before the retry, never one a green retry passes over. Never blindly retry a
+  `killed` one.
 - `"verify -Ppre-commit"` takes `--timeout 2400` from the start. Its learned bound was 838 s; the same build has taken
   510 s and 1310 s, depending on the load of the machine.
 - Run one heavy build at a time on the machine: parallel ones have exhausted its memory, and the kernel then kills a
@@ -114,9 +116,12 @@ command again.
   for its answer, and write to it when you are done. Never stop a build you did not start.
 - A run of the tests of one module takes a `--timeout` from the start too:
   `"test -pl <module> -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=<pattern>" --timeout 900`. Without `-am` the
-  modules below come from `~/.m2`, stale or missing, and the build does not compile; with it, `-Dtest` keeps their
-  tests out and the surefire flag lets them pass without a match. The command is not measured, so the default bound
-  of 300 s ends it as `timeout`.
+  modules below come from `~/.m2`, stale or missing, and the build does not compile; with it, the surefire flag lets
+  their tests pass without a match. `-Dtest` applies to every module of the reactor: name the classes of this module by
+  its package (`<package as path>/**/*Test`), not by a bare class name a module below may match too. The flag also lets
+  the module itself pass without a match: read the test count at the end of the log, and a run that ran no test of the
+  module tested nothing. The command is not measured, so the default bound of 300 s ends it as `timeout`. In-process,
+  the Bash timeout of 600000 ends it first: give it `--timeout 540` there.
 - Read `status`, `errors` and `log_file` of every result. The answer of `build_server wait` holds no test count: it
   is at the end of the log `log_file` names.
 
@@ -125,10 +130,11 @@ command again.
 - Meet every "Done when" as written. Do not merge, narrow or reword one.
 - Confirm or refute every HYPOTHESIS by reading code, and record `file:line`. A premise of the spec that is false is
   corrected in your work and named in the landing; it is not a reason to stop.
-- Evidence is something you ran and read. Where a fix needs a test, see the test fail without it first: write the
-  test and run it before the fix. When the fix is there already and you disable it for that run, note in the progress
-  file which files are in that state before the build starts, and remove the note when they are restored: after a
-  compaction nothing else says that the sources are not the ones to commit.
+- Evidence is something you ran and read. Where a fix needs a test, see the test fail without it first: write the test
+  and run it before the fix. When the fix is there already and you disable it for that run, note in the progress file
+  which files you are about to put in that state before you change them, and remove the note when they are restored:
+  after a compaction or a restart nothing else says that the sources are not the ones to commit. A restart that finds
+  the note restores those files before anything is committed.
 - Evidence holds for the pull request body and for every reply too: check a commit id against `git log` and a
   statement about behaviour against the code before you post it, one about a tool outside the repository against a
   run of that tool, and bring the body up to date after every push.
@@ -140,14 +146,14 @@ command again.
 
 ## Gates
 
-1. Build with `"verify -Ppre-commit"` (the canonical `quality-gate` of `resolve` is the same command). A green run
-   that rewrote nothing is the gate: the profile adds the license headers, OpenRewrite and a Javadoc check to `verify` and
+1. Build with `"verify -Ppre-commit"` (the canonical `quality-gate` of `resolve` is the same command). A green run that
+   rewrote nothing is the gate: the profile adds the license headers, OpenRewrite and a Javadoc check to `verify` and
    skips no test, so it compiled and tested the head. When it rewrote a file, commit that and build with `"verify"`: the
-   rewritten sources were not compiled or tested. Whether it rewrote one is read from `git status` in the worktree,
-   after every run of this gate and before the push: a green run has reindented a single wrapped line of a test, and a
-   head pushed without that rewrite costs one more push and one more run of the checks. Before every run of this gate,
-   `git fetch origin main` and merge it when it moved as gate 6 says, so that one run of the builds covers your change
-   and the merge.
+   rewritten sources were not compiled or tested. Commit your change before each run, so that `git status` shows only
+   what the gate rewrote. Whether it rewrote one is read from `git status` in the worktree, after every run of this gate
+   and before the push: a green run has reindented a single wrapped line of a test, and a head pushed without that
+   rewrite costs one more push and one more run of the checks. Before every run of this gate, `git fetch origin main`
+   and merge it when it moved as gate 6 says, so that one run of the builds covers your change and the merge.
 2. Have one fresh agent, with `plan-marshall:persona-code-reviewer` loaded, check the diff against every "Done when"
    and against the Sonar rules gate 5 lists as shown by no local build. When the change adds state that is kept from
    one call to the next, ask it also for every place that state is dropped or rebuilt, and for what each leaves behind
@@ -155,14 +161,13 @@ command again.
 3. Open the pull request (`ci pr create`). The body lists each "Done when" with its evidence. Wait for the checks
    (`ci checks wait --timeout 540`; an answer of `deadline_exceeded` with `last_status: pending` is no failure, the
    checks take longer than one wait: call it again). A check that failed for a reason outside the change, as
-   `build / quarkus-alignment` did on an HTTP 429 of Maven Central, is run again once
-   (`ci checks rerun --run-id <id>`) and named in the landing; a second failure has a cause to find.
-   A required reviewer may start on its own when the pull request opens: post its trigger comment (`ci pr reply`)
-   only when neither `ci pr reviews` nor its status comment shows a review by the time the checks are done. A trigger
-   on top of a review that had already started was answered with the rate limit.
-   Make the first Sonar read of gate 5 as soon as the checks are done and fix what it lists, without waiting for the
-   review: the first analysis has listed findings on a head whose local builds were clean, and a review of a head
-   that then changes is spent.
+   `build / quarkus-alignment` did on an HTTP 429 of Maven Central, is run again once (`ci checks rerun --run-id <id>`)
+   and named in the landing; a second failure has a cause to find. A required reviewer may start on its own when the
+   pull request opens: post its trigger comment (`ci pr reply`) only when neither `ci pr reviews` nor its status comment
+   shows a review by the time the checks are done and the fixes of the first Sonar read (below) are pushed. A trigger on
+   top of a review that had already started was answered with the rate limit. Make the first Sonar read of gate 5 as
+   soon as the checks are done and fix what it lists before you trigger a reviewer: the first analysis has listed
+   findings on a head whose local builds were clean, and a review of a head that then changes is spent.
 4. Reviews: read `ci pr comments` and `ci pr reviews` after every push. Fix or answer, then resolve, every comment
    (`ci pr thread-reply` before `ci pr resolve-thread`). **Read every review body yourself**: `review-gate` counts
    inline threads and some findings, not every kind; it has reported 0 for review bodies that held findings. A body
