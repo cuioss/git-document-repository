@@ -204,7 +204,8 @@ public interface WorktreeOperations {
      * {@link GitOutcome#FAILED} with the index written back as it was before the call, so a failed call leaves no
      * staged deletion of a file outside a sparse checkout. That write takes the lock of the index: when it fails too,
      * as while another process holds the lock, the index holds what the staging wrote, and the result does not tell
-     * the two apart.
+     * the two apart. An exception that propagates from the staging instead of ending in a result leaves the index as
+     * the staging wrote it.
      * <p>
      * A
      * commit in a linked working tree writes its {@code HEAD} reflog entry to that working tree's own log, as git

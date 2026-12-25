@@ -512,8 +512,8 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   change is `PATH_REFUSED` (`sparse checkout: a path of the working tree collides with an entry outside it`) while the
   working tree holds a file to stage where an entry outside the sparse checkout needs a directory, or a file to stage
   below the path at which such an entry is a file; the index is then as it was. A commit of every change whose staging fails ends `FAILED` and writes the index
-  back as it was. When that write fails too, as while another process holds `index.lock`, or the process ends during
-  the commit, the index can be left without the entries outside the sparse checkout, and the next such commit then
+  back as it was. When that write fails too, as while another process holds `index.lock`, the process ends
+  during the commit, or an exception propagates from the staging, the index can be left without the entries outside the sparse checkout, and the next such commit then
   deletes their files; the result does not tell whether the index was written back. `worktreeStatus` reports no index entry git marked as outside the sparse checkout
   (`skip-worktree`); a file without an index entry is reported there as anywhere else
   (xref:design.adoc#GDR-CORE-13[Design, GDR-CORE-13]).

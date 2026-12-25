@@ -32,6 +32,7 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -1035,7 +1036,8 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * <p>
      * JGit 8.0.0 {@code AddCommand.call} sets {@code all} for a pattern given without {@code update}, so the first
      * call already stages the deletions and drops the entries outside a sparse checkout, and it writes the index
-     * before the second call starts. A failure of any step, the first call included, therefore writes the index back
+     * before the second call starts. The second call, with {@code update}, walks the paths the index holds and stages
+     * what the working tree changed since the first one. A failure of any step, the first call included, therefore writes the index back
      * as it was before the call: without that, the next commit of every change would commit the deletion of every
      * file outside the sparse checkout. The failures are the ones {@link #commit} answers as a result.
      *
@@ -1163,14 +1165,15 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * its {@code .git} entry is there ({@link #holdsGitEntry}): a registration whose directory is gone names a path of
      * this working tree, whose files are staged like every other one. Of two roots, one inside the other, only the outer one is returned, since
      * the entries below it include those below the inner one, and JGit 8.0.0 {@code DirCacheBuilder} throws an
-     * {@link IllegalStateException} for an entry added twice. The registered roots are compared as real paths, so a
-     * root registered through a symbolic link is found as well.
+     * {@link IllegalStateException} for an entry added twice; a root registered twice is returned once for the same
+     * reason. The registered roots are compared as real paths, so a root registered through a symbolic link is found
+     * as well.
      *
      * @throws IOException if the registrations cannot be read, or a root cannot be resolved or inspected
      */
     private static List<String> linkedRoots(Repository repository, Path commonDir) throws IOException {
         Path workTree = repository.getWorkTree().toPath().toRealPath();
-        var inside = new ArrayList<Path>();
+        var inside = new LinkedHashSet<Path>();
         for (Worktree linked : LinkedWorktrees.list(commonDir)) {
             Path path = canonical(linked.path());
             if (path.startsWith(workTree) && !path.equals(workTree) && holdsGitEntry(path)) {

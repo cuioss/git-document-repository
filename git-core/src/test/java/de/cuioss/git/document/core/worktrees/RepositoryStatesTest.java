@@ -413,8 +413,8 @@ class RepositoryStatesTest {
             var staged = new ArrayList<List<String>>();
             GitResult<GitCommitInfo> failed;
             try {
-                // the first staging call wrote the index: the file it staged is now changed and cannot be read, so
-                // the second call fails at it
+                // the first staging call wrote the index: a file inside the cone is now changed and cannot be read,
+                // so the second call fails at it
                 failed = commitObserving(sparse.root(), write -> {
                     if (write == 1) {
                         staged.add(index(sparse.root()));
