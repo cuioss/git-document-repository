@@ -100,7 +100,7 @@ import org.jspecify.annotations.Nullable;
  * cannot be read, is exhausted, needs more digits than the numbering has, or names an entry the tip already holds
  * refuses the attempt as the passed-on {@link StoreOutcome#MALFORMED}.
  * <p>
- * The step records whether the store ran it: a save whose draft changes nothing calls no step, and
+ * The step records whether the store ran it: a save whose draft changes nothing usually calls no step, and
  * {@link DocumentTransitions} then applies the same checks through {@link #check(Attempt)} to the saved commit before
  * it finalizes anything; a resumed finalize, which saves nothing, applies the finalize-time checks to its saved tip
  * through {@link #checkSaved(Attempt)}. A step serves one save and is called on the saving thread only.

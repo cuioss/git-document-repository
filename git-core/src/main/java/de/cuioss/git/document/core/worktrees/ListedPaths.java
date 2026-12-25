@@ -21,9 +21,11 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -36,12 +38,18 @@ import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.dircache.DirCacheIterator;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevTree;
 import org.eclipse.jgit.revwalk.RevWalk;
+import org.eclipse.jgit.treewalk.FileTreeIterator;
+import org.eclipse.jgit.treewalk.NameConflictTreeWalk;
+import org.eclipse.jgit.treewalk.TreeWalk.OperationType;
+import org.eclipse.jgit.treewalk.WorkingTreeIterator;
+import org.eclipse.jgit.treewalk.filter.PathFilterGroup;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -61,6 +69,10 @@ import org.jspecify.annotations.Nullable;
  * directory is staged as the link. It is also why a listed path below such a directory is refused: the walk reaches
  * the directory as a prefix of the path, adds the file or the link in its place and drops every entry below it, which
  * stages paths that are not listed.</li>
+ * <li>{@code AddCommand.call} skips an entry of the working tree that an ignore rule excludes and the index does not
+ * hold, without an error, a pattern that names it exactly included. A listed path would so be left out of a commit
+ * that succeeds, or be answered as nothing to commit; it is refused, as {@code git add} refuses it without
+ * {@code --force}. An ignore rule does not apply to a path the index holds.</li>
  * <li>{@code CommitCommand.createTemporaryIndex} builds the tree of a commit with {@code setOnly} from {@code HEAD}
  * and takes the listed paths from the working tree, so an entry of the index outside the listed paths is not
  * committed. It takes the entry of {@code HEAD} at every other path as it is, so a listed path below a file of
@@ -100,6 +112,9 @@ final class ListedPaths {
     /** The detail of a path below a directory of the index or of {@code HEAD} that the working tree holds as a file. */
     static final String PARENT_NO_DIRECTORY = "a parent directory of the index or of HEAD is no directory";
 
+    /** The detail of a path the working tree holds, an ignore rule excludes and the index does not hold. */
+    static final String IGNORED = "excluded by an ignore rule and not in the index";
+
     /** The detail of a path the index holds an unresolved conflict entry at or below. */
     static final String UNRESOLVED_CONFLICT = "unresolved conflict";
 
@@ -127,7 +142,8 @@ final class ListedPaths {
 
     /**
      * The rules that need the repository, in the order of the list: the file system, the index and {@code HEAD}, then
-     * the conflicts, and last the heads of a merge, cherry-pick or revert. Nothing is staged or written.
+     * the ignore rules, then the conflicts, and last the heads of a merge, cherry-pick or revert. Nothing is staged or
+     * written.
      *
      * @param index the index as it is before the call
      * @param head  the commit {@code HEAD} names, {@code null} before the first commit
@@ -147,6 +163,12 @@ final class ListedPaths {
                 if (reason != null) {
                     return Optional.of(refused(GitOutcome.PATH_REFUSED, i, reason));
                 }
+            }
+        }
+        Set<String> ignored = ignored(repository, index, workTree, paths);
+        for (int i = 0; i < paths.size(); i++) {
+            if (ignored.contains(paths.get(i))) {
+                return Optional.of(refused(GitOutcome.PATH_REFUSED, i, IGNORED));
             }
         }
         for (int i = 0; i < paths.size(); i++) {
@@ -239,6 +261,40 @@ final class ListedPaths {
 
     private static boolean isDirectory(Optional<PathEntry> entry) {
         return entry.filter(found -> FileMode.TREE.equals(found.rawMode())).isPresent();
+    }
+
+    /**
+     * The listed paths the staging would leave out because an ignore rule excludes them: those the working tree holds
+     * and the index does not, found by the walk and the test of JGit 8.0.0 {@code AddCommand.call}, so that what is
+     * refused is what that command skips. It skips an ignored directory as a whole, with every path below it.
+     */
+    private static Set<String> ignored(Repository repository, DirCache index, Path workTree, List<String> paths)
+            throws IOException {
+        List<String> untracked = paths.stream().filter(path -> index.getEntry(path) == null
+                && Files.exists(workTree.resolve(path), LinkOption.NOFOLLOW_LINKS)).distinct().toList();
+        if (untracked.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> ignored = new HashSet<>();
+        try (NameConflictTreeWalk walk = new NameConflictTreeWalk(repository)) {
+            walk.setOperationType(OperationType.CHECKIN_OP);
+            walk.addTree(new DirCacheIterator(index));
+            var files = new FileTreeIterator(repository);
+            files.setDirCacheIterator(walk, 0);
+            walk.addTree(files);
+            walk.setFilter(PathFilterGroup.createFromStrings(untracked));
+            while (walk.next()) {
+                WorkingTreeIterator file = walk.getTree(1, WorkingTreeIterator.class);
+                if (walk.getTree(0, DirCacheIterator.class) == null && file != null && file.isEntryIgnored()) {
+                    String excluded = walk.getPathString();
+                    untracked.stream().filter(path -> path.equals(excluded) || path.startsWith(excluded + "/"))
+                            .forEach(ignored::add);
+                } else if (walk.isSubtree() && !walk.isDirectoryFileConflict()) {
+                    walk.enterSubtree();
+                }
+            }
+        }
+        return ignored;
     }
 
     /** Whether the index holds an entry of a stage above 0 at the path or below it. */

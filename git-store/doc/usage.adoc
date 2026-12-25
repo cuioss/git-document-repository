@@ -204,9 +204,9 @@ the user holds none, and answers the passed-on `CONFLICT` with that draft kept o
 key)` deletes the user's draft of a document, `OK` also where there is none; discard first and then call `newDraft`
 when a save must carry only its own edits, not those of an earlier save that failed. Its `CONFLICT` keeps the draft
 when a draft write moved it during the call; it can also come after the draft is deleted, when a process outside the
-store moves or locks the applied-draft reference `refs/applied/...`. That is safe: the next draft starts anew on the
-target tip and its save applies nothing of the discarded one, and the next discard or `expireDrafts` deletes the
-reference left (`DraftReferences.discard`).
+store moves or locks a reference the saves of the draft left, below `refs/applied/` or `refs/applying/`. That is safe:
+the next draft starts anew on the target tip and its save applies nothing of the discarded one, and the next discard or
+`expireDrafts` deletes the references left (`DraftReferences.discard`).
 
 An application that answers a change as saved without calling `save` checks the attestation with
 `writer.checkAttestation(attestation)`, which answers `MALFORMED` where `save` would.
@@ -863,10 +863,11 @@ configuration report the finding again; the stored proof is the operator's to ex
 * *Paths are the store's own option.* Stock `ssh-keygen -Y verify` and `git verify-commit` refuse a line with
   `paths`, so a key listed only on such a line verifies no commit with them
   (xref:design.adoc#GDR-STORE-26[GDR-STORE-26]). CI verifies with `VerifySignatures`.
-* *Long chains of offending commits.* To restore a merge, the hold keeps, for every commit of the history it checks,
+* *Long chains of offending commits.* To restore a merge, the hold keeps, for every commit it judged,
   the offending commits that commit reaches unresolved and those it resolved. Along an unbroken chain of `n` commits
   of a restricted key outside its paths, each commit holds one more than its parent, so the hold retains on the order
-  of `n²/2` entries, and copies as many, on every open and on every fetch that checks the whole history. That grows
+  of `n²/2` entries. It copies them once, when it judges the commits, and retains them as long as the writer is open
+  and `signing.allowed-signers` lists the same lines. That grows
   noticeable only for an unbroken chain of thousands of such commits; the resolved offenses accumulate the same way.
   The operator accepted this on 2026-12-15 as a known limit, with no change to the hold: the resolved history is
   needed to restore merges, and the counts are entries of the sets, not measured memory

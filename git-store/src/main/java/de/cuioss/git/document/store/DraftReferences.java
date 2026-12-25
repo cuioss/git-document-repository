@@ -304,29 +304,33 @@ final class DraftReferences {
 
     /**
      * Discards a draft of the author: deletes the draft reference by compare-and-delete, expecting the tip read here,
-     * and then its applied-draft reference ({@link StoreReferences#applied(String)}) the same way, so a later draft of
+     * and then its applied-draft reference ({@link StoreReferences#applied(String)}) and the records its saves wrote
+     * before their push ({@link StoreReferences#applyingPrefix(String)}) the same way, so a later draft of
      * the key starts anew on its target branch or {@code main} and its save applies nothing of the discarded one. A
      * draft that does not exist is no failure. The caller holds the lock of the draft ({@link RepositoryGuard#draft}),
      * so no save of the draft runs meanwhile; a draft write takes no such lock, so one that moves the draft between the
      * read and the delete makes the delete a conflict and keeps the draft.
      * <p>
-     * A conflict can also come from the second deletion, after the draft reference is deleted: a process outside the
-     * store, such as an external {@code git}, that moves the applied-draft reference or holds a lock on it. The draft is
-     * gone then, and only the applied-draft reference is left. That is safe: the next draft of the key starts anew on
+     * A conflict can also come from a later deletion, after the draft reference is deleted: a process outside the
+     * store, such as an external {@code git}, that moves one of the other references or holds a lock on it. The draft is
+     * gone then, and only such references are left. That is safe: the next draft of the key starts anew on
      * the tip of its target branch, which does not descend from the applied commit, so its save takes its changes from
-     * the merge base and applies nothing of the discarded draft; the next discard deletes the reference left, and
-     * {@link DraftExpiry} deletes every applied-draft reference whose draft no longer exists.
+     * the merge base and applies nothing of the discarded draft; the next discard deletes the references left, and
+     * {@link DraftExpiry} deletes every one whose draft no longer exists.
      *
      * @param refName the full name of the draft reference
-     * @return {@link StoreOutcome#OK} without a value once neither reference exists; the passed-on
+     * @return {@link StoreOutcome#OK} without a value once none of the references exists; the passed-on
      *         {@link GitOutcome#CONFLICT} when a write moved the draft during the call, which is kept, or when the
-     *         applied-draft reference could not be deleted after the draft reference was; or the passed-on
+     *         applied-draft reference or a record of a save could not be deleted after the draft reference was; or the passed-on
      *         {@link GitOutcome#FAILED} for an I/O failure, naming the reference and the class of the error only
      */
     StoreResult<Void> discard(String refName) {
         Objects.requireNonNull(refName, "refName");
         try {
-            for (String name : List.of(refName, StoreReferences.applied(refName))) {
+            List<String> names = new ArrayList<>(List.of(refName, StoreReferences.applied(refName)));
+            repository.getRefDatabase().getRefsByPrefix(StoreReferences.applyingPrefix(refName))
+                    .forEach(ref -> names.add(ref.getName()));
+            for (String name : names) {
                 Optional<ObjectId> tip = tip(name);
                 if (tip.isPresent()) {
                     GitResult<?> deleted = updater.compareAndDelete(repository, name, tip.get().name(), attempts);

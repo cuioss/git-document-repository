@@ -40,6 +40,7 @@ import java.time.Period;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -677,7 +678,7 @@ class DraftExpiryTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-7: an applied-draft reference is deleted with its draft and kept beside a live one")
+        @DisplayName("GDR-STORE-7: an applied-draft reference and a record of a save are deleted with their draft and kept beside a live one")
         void deletesOrphanedAppliedReferences() throws Exception {
             var gitDir = bareRepository();
             var expiry = expiry();
@@ -686,11 +687,17 @@ class DraftExpiryTest {
             var liveDraft = value(StoreReferences.draft(pseudonym(), key(Kind.NUMBERED)));
             var orphan = StoreReferences.applied(orphanDraft);
             var live = StoreReferences.applied(liveDraft);
+            var save = ObjectId.fromRaw(Arrays.copyOf(word().getBytes(StandardCharsets.UTF_8), 20)).name();
+            var orphanRecord = StoreReferences.applyingPrefix(orphanDraft) + save;
+            var liveRecord = StoreReferences.applyingPrefix(liveDraft) + save;
             ObjectId orphanCommit;
             ObjectId liveCommit;
             try (Repository writer = openRepository(gitDir)) {
                 orphanCommit = commit(writer, orphan, content(), now);
+                commit(writer, orphanRecord, content(), now);
+                commit(writer, StoreReferences.APPLYING + word(), content(), now);
                 liveCommit = commit(writer, live, content(), now);
+                commit(writer, liveRecord, content(), now);
                 commit(writer, liveDraft, content(), now, liveCommit);
             }
 
@@ -703,7 +710,9 @@ class DraftExpiryTest {
                         () -> assertNull(repository.exactRef(orphan), "the reference without draft is deleted"),
                         () -> assertFalse(has(repository, orphanCommit), "its commit is collected"),
                         () -> assertEquals(liveCommit, Objects.requireNonNull(repository.exactRef(live)).getObjectId(),
-                                "the reference of a live draft is kept"));
+                                "the reference of a live draft is kept"),
+                        () -> assertNull(repository.exactRef(orphanRecord), "the record without draft is deleted"),
+                        () -> assertNotNull(repository.exactRef(liveRecord), "that of a live draft is kept"));
             }
         }
 

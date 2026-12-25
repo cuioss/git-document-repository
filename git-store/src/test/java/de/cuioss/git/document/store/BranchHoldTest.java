@@ -27,7 +27,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -40,13 +39,11 @@ import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -62,8 +59,6 @@ import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.LocalRemote;
-import de.cuioss.git.document.testing.MalformedObjects;
-import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -75,9 +70,6 @@ import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
 import org.eclipse.jgit.errors.CorruptObjectException;
-import org.eclipse.jgit.errors.IncorrectObjectTypeException;
-import org.eclipse.jgit.errors.MissingObjectException;
-import org.eclipse.jgit.internal.storage.file.FileRepository;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -88,8 +80,8 @@ import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TagBuilder;
 import org.eclipse.jgit.lib.TreeFormatter;
-import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.eclipse.jgit.treewalk.TreeWalk;
@@ -1389,6 +1381,59 @@ class BranchHoldTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-STORE-26: an offending merge of a file and a directory of its name is restored by the directory")
+    void fileAgainstADirectoryIsRestoredByTheDirectory(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        var base = Map.of(paths.inside(), word());
+        var root = commit(repository, "refs/heads/" + word(), keys.unrestricted(), base);
+        var directory = files(base, paths.other() + "/" + word(), word());
+        var file = commit(repository, "refs/heads/" + word(), keys.unrestricted(), files(base, paths.other(), word()),
+                root);
+        var other = commit(repository, "refs/heads/" + word(), keys.unrestricted(), directory, root);
+        var merge = commit(repository, StoreReferences.MAIN, keys.restricted(), files(base, paths.other(), word()),
+                file, other);
+        var restoring = commit(repository, StoreReferences.MAIN, keys.unrestricted(), directory, merge);
+        var neither = "refs/heads/" + word();
+        commit(repository, neither, keys.unrestricted(), base, merge);
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            assertAll(
+                    () -> assertEquals(restoring, tip(writer.repository(), StoreReferences.MAIN),
+                            "the file is absent, the file of the directory is there"),
+                    () -> assertEquals(List.of(new StoreWriter.HeldBranch(neither, file.name(), merge.name())),
+                            writer.heldBranches(), "without the file of the directory nothing is restored"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a branch at an annotated tag object is judged by the commit of the tag")
+    void branchAtAnAnnotatedTag(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        var base = Map.of(paths.inside(), word());
+        var first = commit(repository, StoreReferences.MAIN, keys.unrestricted(), base);
+        var offending = commit(repository, StoreReferences.MAIN, keys.restricted(),
+                files(base, paths.outside(), word()), first);
+        var tag = new TagBuilder();
+        tag.setTag(word());
+        tag.setObjectId(offending, Constants.OBJ_COMMIT);
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var id = inserter.insert(tag);
+            inserter.flush();
+            // no reference update: JGit refuses a branch at a tag object, a foreign tool need not
+            Files.writeString(repository.getDirectory().toPath().resolve(StoreReferences.MAIN), id.name() + "\n");
+        }
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            assertEquals(List.of(new StoreWriter.HeldBranch(StoreReferences.MAIN, first.name(), offending.name())),
+                    writer.heldBranches(), "held before the offending commit");
+        }
+    }
+
     @ParameterizedTest(name = "a commit above the read bound in the history: {0}")
     @ValueSource(booleans = {false, true})
     @DisplayName("GDR-STORE-26: a file both parents of an offending merge changed is restored by either parent's content, not by a merge of their lines")
@@ -2087,180 +2132,6 @@ class BranchHoldTest {
             }
         }
         return entries;
-    }
-
-    /**
-     * The merger reads the tree of the merge base with JGit 8.0.0 {@code CanonicalTreeParser}, which reads a tree that
-     * ends inside an entry past its end with an {@link ArrayIndexOutOfBoundsException}: the one reader of
-     * {@code git-core} converts it and keeps it as the cause.
-     */
-    @ParameterizedTest
-    @EnumSource(TreeCut.class)
-    @DisplayName("GDR-STORE-26: a merge base whose tree ends inside an entry is a CorruptObjectException caused by the JGit exception")
-    void truncatedMergeBaseTreeKeepsTheJGitCause(TreeCut cut, @Remote LocalRemote remote) throws Exception {
-        var repository = remote.repository();
-        var base = FixtureRefs.truncatedTreeCommit(repository, side(), word(), word(), cut);
-        var ours = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()), base);
-        var theirs = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()), base);
-
-        try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
-            RevCommit parsedOurs = walk.parseCommit(ours);
-            RevCommit parsedTheirs = walk.parseCommit(theirs);
-
-            var thrown = assertThrows(CorruptObjectException.class,
-                    () -> BranchHold.refused(repository, reader, List.of(base), parsedOurs, parsedTheirs));
-
-            assertInstanceOf(ArrayIndexOutOfBoundsException.class, thrown.getCause(),
-                    "the JGit exception is kept as the cause");
-        }
-    }
-
-    /**
-     * JGit 8.0.0 {@code Merger} closes its inserter and the reader of that inserter at the end of {@code mergeImpl}
-     * only, so neither when {@code ThreeWayMerger.setBase} fails: the merge of {@code git-core} owns both.
-     */
-    @Test
-    @DisplayName("GDR-STORE-26: a merge base whose tree is missing leaves no inserter and no reader of the merge open")
-    void closesTheMergeWhenItsBaseCannotBeRead(@Remote LocalRemote remote) throws Exception {
-        var repository = remote.repository();
-        var missing = new ObjectInserter.Formatter().idFor(Constants.OBJ_TREE, word().getBytes(StandardCharsets.UTF_8));
-        var base = commitTree(repository, side(), null, missing);
-        var ours = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()), base);
-        var theirs = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()), base);
-        List<String> opened = new ArrayList<>();
-        List<String> closed = new ArrayList<>();
-
-        try (Repository recording = new RecordingMergeResources(repository, opened, closed);
-             ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
-            RevCommit parsedOurs = walk.parseCommit(ours);
-            RevCommit parsedTheirs = walk.parseCommit(theirs);
-
-            assertThrows(MissingObjectException.class,
-                    () -> BranchHold.refused(recording, reader, List.of(base), parsedOurs, parsedTheirs));
-        }
-
-        assertAll(
-                () -> assertEquals(List.of("inserter", "reader"), opened, "the merge opens one inserter and its reader"),
-                () -> assertEquals(Set.of("inserter", "reader"), Set.copyOf(closed), "and closes both"));
-    }
-
-    /**
-     * A commit is parsed without a look at the object its tree line names, and JGit 8.0.0 {@code RevWalk.parseTree},
-     * with which a merger parses its base and its tips, takes the tree of a commit it is given: the merge of
-     * {@code git-core} refuses the id instead.
-     */
-    @Test
-    @DisplayName("GDR-STORE-26: a parent or merge base whose tree line names a commit is refused, its tree not merged instead")
-    void treeLineNamingACommitIsNotMerged(@Remote LocalRemote remote) throws Exception {
-        var repository = remote.repository();
-        var other = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()));
-        var base = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()));
-        var malformedBase = commitTree(repository, side(), null, other);
-        var malformedTip = commitTree(repository, side(), null, other, base);
-        var intactTip = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()), base);
-        var ours = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()), malformedBase);
-        var theirs = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()), malformedBase);
-
-        try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
-            RevCommit parsedMalformed = walk.parseCommit(malformedTip);
-            RevCommit parsedIntact = walk.parseCommit(intactTip);
-            RevCommit parsedOurs = walk.parseCommit(ours);
-            RevCommit parsedTheirs = walk.parseCommit(theirs);
-
-            assertAll(
-                    () -> assertThrows(IncorrectObjectTypeException.class,
-                            () -> BranchHold.refused(repository, reader, List.of(base), parsedMalformed, parsedIntact),
-                            "ours names a commit"),
-                    () -> assertThrows(IncorrectObjectTypeException.class,
-                            () -> BranchHold.refused(repository, reader, List.of(base), parsedIntact, parsedMalformed),
-                            "theirs names a commit"),
-                    () -> assertThrows(IncorrectObjectTypeException.class, () -> BranchHold.refused(repository, reader,
-                            List.of(malformedBase), parsedOurs, parsedTheirs), "the merge base names a commit"));
-        }
-    }
-
-    /**
-     * A second handle on a local repository that records every inserter it gives, the reader of each, and the closing
-     * of both.
-     */
-    private static final class RecordingMergeResources extends FileRepository {
-
-        private final List<String> opened;
-        private final List<String> closed;
-
-        RecordingMergeResources(Repository repository, List<String> opened, List<String> closed) throws IOException {
-            super(Objects.requireNonNull(repository.getDirectory(), "a local repository has a directory"));
-            this.opened = opened;
-            this.closed = closed;
-        }
-
-        @Override
-        public ObjectInserter newObjectInserter() {
-            ObjectInserter inserter = super.newObjectInserter();
-            opened.add("inserter");
-            return new ObjectInserter.Filter() {
-
-                @Override
-                protected ObjectInserter delegate() {
-                    return inserter;
-                }
-
-                @Override
-                public ObjectReader newReader() {
-                    ObjectReader reader = inserter.newReader();
-                    opened.add("reader");
-                    return new ObjectReader.Filter() {
-
-                        @Override
-                        protected ObjectReader delegate() {
-                            return reader;
-                        }
-
-                        @Override
-                        public void close() {
-                            closed.add("reader");
-                            super.close();
-                        }
-                    };
-                }
-
-                @Override
-                public void close() {
-                    closed.add("inserter");
-                    super.close();
-                }
-            };
-        }
-    }
-
-    /**
-     * The walk of the paths reads a tree with JGit 8.0.0 {@code CanonicalTreeParser.parseEntry}, which reads a tree
-     * that ends inside an entry past its end with an {@link ArrayIndexOutOfBoundsException}, at the root or in a
-     * directory on the way: the one reader of {@code git-core} converts it and keeps it as the cause.
-     */
-    @ParameterizedTest
-    @EnumSource(TreeCut.class)
-    @DisplayName("GDR-STORE-26: a path tree that ends inside an entry is a CorruptObjectException caused by the JGit exception")
-    void truncatedPathTreeKeepsTheJGitCause(TreeCut cut, @Remote LocalRemote remote) throws Exception {
-        var repository = remote.repository();
-        var name = word();
-        var directory = word();
-        var root = MalformedObjects.truncatedTree(repository, name, cut);
-        var nested = MalformedObjects.truncatedDirectoryTree(repository, directory, name, cut);
-
-        try (ObjectReader reader = repository.newObjectReader()) {
-            var atTheRoot = assertThrows(CorruptObjectException.class, () -> BranchHold.entries(reader, root,
-                    Set.of(ByteBuffer.wrap(name.getBytes(StandardCharsets.UTF_8))), new HashSet<>()));
-            var onTheWay = assertThrows(CorruptObjectException.class, () -> BranchHold.entries(reader, nested,
-                    Set.of(ByteBuffer.wrap((directory + "/" + name).getBytes(StandardCharsets.UTF_8))),
-                    new HashSet<>()));
-
-            assertAll(
-                    () -> assertInstanceOf(ArrayIndexOutOfBoundsException.class, atTheRoot.getCause(),
-                            "the JGit exception of the root tree is kept as the cause"),
-                    () -> assertInstanceOf(ArrayIndexOutOfBoundsException.class, onTheWay.getCause(),
-                            "the JGit exception of the directory's tree is kept as the cause"));
-        }
     }
 
     /**

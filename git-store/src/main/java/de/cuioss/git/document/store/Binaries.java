@@ -91,7 +91,8 @@ public final class Binaries {
      * Writes an intermediate save with binaries only onto the files the caller read:
      * {@link #draft(Caller, DocumentKey, List, Map, String)}, refused when a path of {@code expectedBlobIds} holds
      * another blob in the commit the write would follow, which is the tip of the draft or, for the first write of a
-     * draft, the tip of the local target branch, else of {@code main}. The comparison and the write are one
+     * draft, the tip of the local target branch, else of {@code main}, or no commit for a per-key collection without
+     * its branch, which starts empty. The comparison and the write are one
      * compare-and-swap of the draft reference, so a draft write that lands between the caller's read and this write
      * is never replaced unread: this write ends as a conflict, with nothing written and every upload kept for the
      * next call. A caller that rewrites a whole file from what it read, as a change of one key of a document's data
@@ -125,7 +126,8 @@ public final class Binaries {
      *
      * @param caller   the caller, whose pseudonym names the draft reference and the commit's author
      * @param key      the document or entry
-     * @param edits    the edits, applied onto the tip of the local target branch, else of {@code main}
+     * @param edits    the edits, applied onto the tip of the local target branch, else of {@code main}, or onto nothing
+     *                 for a per-key collection without its branch
      * @param binaries the upload per path, possibly none
      * @param message  the commit message
      * @return the results of {@link #draft(Caller, DocumentKey, List, Map, String)}, or the passed-on

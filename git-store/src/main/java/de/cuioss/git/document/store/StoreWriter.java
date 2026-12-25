@@ -219,8 +219,9 @@ public final class StoreWriter implements AutoCloseable {
 
     /**
      * Writes an intermediate save: the next commit of {@code refs/drafts/<pseudonym>/<collection>/<id>}, created at
-     * the tip of the local target branch (else {@code main}) when the user has no draft of the document yet
-     * (GDR-STORE-2). The draft stays in the clone and is never pushed; its commit is unsigned and carries no trailers.
+     * the tip of the local target branch when the user has no draft of the document yet (GDR-STORE-2). Without that
+     * branch it is created at {@code main}, or without a parent for a per-key collection, whose branch starts empty
+     * (GDR-STORE-29). The draft stays in the clone and is never pushed; its commit is unsigned and carries no trailers.
      * <p>
      * The pseudonym is resolved first through the active {@link PersonDirectory} ({@link #pseudonym(Caller)}); a
      * non-success of the directory is returned passed on, with nothing read or written.
@@ -248,7 +249,8 @@ public final class StoreWriter implements AutoCloseable {
      *
      * @param caller  the caller, whose pseudonym names the draft reference and the commit's author
      * @param key     the document or entry
-     * @param edits   the edits, applied onto the tip of the local target branch, else of {@code main}
+     * @param edits   the edits, applied onto the tip of the local target branch, else of {@code main}, or onto nothing
+     *                for a per-key collection without its branch
      * @param message the commit message
      * @return the results of {@link #draft}, or the passed-on {@link de.cuioss.git.document.core.GitOutcome#CONFLICT}
      *         when the caller holds a draft of the document
@@ -260,16 +262,16 @@ public final class StoreWriter implements AutoCloseable {
 
     /**
      * Discards the caller's draft of a document (GDR-STORE-2): deletes {@code refs/drafts/<pseudonym>/<collection>/<id>}
-     * and its applied-draft reference, so the next draft of the document starts anew on the tip of the local target
-     * branch, else of {@code main}, and its save carries none of the discarded edits. A caller that must save only what
+     * and what its saves recorded about it, so the next draft of the document starts anew on the tip of the local target
+     * branch, else of {@code main}, or empty for a per-key collection, and its save carries none of the discarded edits. A caller that must save only what
      * its own call writes, whatever draft an earlier save that failed or was refused left behind, discards first and
      * then writes with {@link #newDraft}. A caller that holds no draft of the document discards nothing, which is no
      * failure. The call waits for a save of the draft that runs and settles first; a draft write that moves the draft
      * during the call keeps it, and the call ends as a conflict. A conflict can also come after the draft reference is
-     * deleted, when a process outside the store, such as an external {@code git}, moves or locks the applied-draft
-     * reference: the draft is gone then and only that reference is left, which is safe, since the next draft starts
-     * anew on the tip of the target branch and its save applies nothing of the discarded one, and the next discard or
-     * {@link #expireDrafts} deletes the reference left. The discarded commits stay in the clone, unreferenced,
+     * deleted, when a process outside the store, such as an external {@code git}, moves or locks a reference with
+     * such a record: the draft is gone then and only records are left, which is safe, since the next draft starts
+     * anew and its save applies nothing of the discarded one, and the next discard or
+     * {@link #expireDrafts} deletes them. The discarded commits stay in the clone, unreferenced,
      * until the garbage collection of {@link #expireDrafts}; nothing is pushed.
      * <p>
      * The pseudonym is resolved first through the active {@link PersonDirectory} ({@link #pseudonym(Caller)}); a
@@ -280,7 +282,7 @@ public final class StoreWriter implements AutoCloseable {
      * @return {@link StoreOutcome#OK} without a value once the caller holds no draft of the document; the non-success of
      *         the directory; {@link StoreOutcome#MALFORMED} for a pseudonym outside {@code [A-Za-z0-9-]+}; the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} when a draft write moved the draft during the
-     *         call, the draft kept, or when the applied-draft reference could not be deleted after the draft was; or the
+     *         call, the draft kept, or when a record of its saves could not be deleted after the draft was; or the
      *         passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} for an I/O
      *         failure, the detail naming the reference and the class of the error only
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
@@ -440,7 +442,8 @@ public final class StoreWriter implements AutoCloseable {
      * attempt, the first and each re-application onto a new tip, after the conflict check; it sees the tip and the tree
      * the draft's changes produce on it through a read-only {@link SaveStep.Attempt}. Its {@link SaveStep.Edits} are
      * written into the same single save commit, whose only parent stays the tip, an edit on a path the draft also
-     * changed replacing the draft's edit. A draft without changes writes no commit and calls no step. The step runs
+     * changed replacing the draft's edit. A draft without changes writes no commit and calls no step, except one
+     * a former save applied as a whole and could not settle, whose step runs over the tip alone. The step runs
      * under the locks of the save, so every other operation of the clone waits for it: it is expected to return within
      * milliseconds, and one that calls {@link #expireDrafts} gets {@link StoreOutcome#REFUSED} instead of a deadlock.
      * <p>

@@ -544,7 +544,8 @@ the remote policy and the refusing file system, hold for the JGit implementation
 * `StoreOutcome` is a closed list. A module above defines its own and passes a store outcome on, as `git-forms` and
   `git-directory` do.
 * The reference layout of `StoreReferences` is fixed: working, collection and per-key branches, drafts, versions and checkpoint
-  tags, notes, uploads. The push reference specifications never carry `refs/drafts/*` or `refs/uploads/*`.
+  tags, notes, uploads. The push reference specifications never carry `refs/drafts/*`, `refs/applied/*`, `refs/applying/*` or
+  `refs/uploads/*`.
 * A draft of `Binaries` or a save step names a binary by a `BinaryRef` of its own writer only. A `GitTreeEdit.PutBlob` of the caller,
   which would name any object of the clone, is refused as `MALFORMED`.
 * `store.binaries.max-size` is the one configurable bound of binaries. The transform bound of 1 MiB, the delta bound

@@ -1330,8 +1330,8 @@ another writer's change on the tip. Its inputs:
   changes between the read and the merge, and a value it applied is no change of this one
   (`StateRightOnDraftContentTest#overlappingSaveOfTheSameDraft`). The store counts the changes a save applies the same way
   (xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]):
-** the draft commit a former save applied, the applied-draft reference below `refs/applied/`, when the draft descends
-   from it. A save keeps a draft its author wrote again meanwhile; what that save applied is no change any more, and a
+** the newest draft commit a former save applied, of those the draft descends from, as `AppliedDrafts` of `git-store`
+   reads it from what the saves recorded. A save keeps a draft its author wrote again meanwhile; what that save applied is no change any more, and a
    value the author took back since is one;
 ** else the merge base of the draft reference and the target branch, else `main` (`RevFilter.MERGE_BASE` of JGit
    8.0.0);
@@ -1776,8 +1776,16 @@ operation that ends before its draft is written writes nothing, for example when
 refuse the author's next save or stage operation. The exceptions: the restore failed, or a later write of the author
 changed the part, which then holds what that write left.
 
+A save that ends as `UNREACHABLE` or `FAILED` may have published what the operation staged. A restore on top of it
+would then be a change of the author, and the next save would revert the published completion. So the restoring commit
+counts as applied in place of the operation's (`AppliedDrafts.takeBack`,
+xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]): a published completion stays, and of an
+unpublished one nothing is left. When the author wrote the draft again meanwhile, the restoring commit cannot count so,
+because it follows a write nobody published. The draft is then left with what the operation staged, reported as `FAILED`
+(`StageOperationsTest.unacknowledgedCompleteIsNotReverted`).
+
 `TransitionSave.notSaved` logs what the restore did when it is incomplete: a restore that put nothing back because the
-clone could not be read or the draft write failed (`FAILED`), or that put back only the paths no later write changed
+clone could not be read, the draft write failed or the draft of an unacknowledged save was written again (`FAILED`), or that put back only the paths no later write changed
 (`PARTLY_RESTORED`), is logged as WARN `GIT_FORMS-100` with the mechanism, `save` or, for a `finalize` transition
 that overtook an autosave, `finalize`, and the name of the restoration only, never a path, a pseudonym or a value
 (link:LogMessages.adoc[Log Messages]). The result of the operation is the same either way.
@@ -1797,13 +1805,13 @@ what the operation staged; the Git state decides (`DraftStaging.restoreUnapplied
 * A draft the save deleted is not written again.
 * A draft the author wrote again after the save deleted it, while a listener or contributor ran, started from the
   pushed commit, not the operation's. It is left as that write left it and keeps the pushed commit's completion.
-* A draft the save kept, because the author wrote it again while the save ran, has its applied-draft reference
-  (xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]) at the operation's commit or at a later
-  draft commit with it in its history (`RevWalk.isMergedInto` of JGit 8.0.0). It is left as it is and keeps the pushed
+* Of a draft the save kept, because the author wrote it again while the save ran, the clone records the draft commit
+  the save applied (`AppliedDrafts`, xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]): the
+  operation's commit or a later draft commit with it in its history (`RevWalk.isMergedInto` of JGit 8.0.0), also when
+  the applied-draft reference could not be written. It is left as it is and keeps the pushed
   commit's completion, or its removal after a `reopen`. The author's next save is not refused for a completion
   an ordinary save wrote.
-* Only a draft no save applied, its applied-draft reference absent or at an earlier commit, is restored. The store
-  writes that reference best effort, so a save whose write of it failed is not recognised and its draft is restored.
+* Only a draft no save applied, with no applied commit recorded or only an earlier one, is restored.
 
 Tests: `throwingSaveRestoresDraft`, `throwingReopenLeavesNoDraftChange`, `listenerThrowingAfterPushKeepsAppliedDraft`
 and `listenerThrowingAfterRecreatingDraftKeepsIt` of `StageOperationsTest`.

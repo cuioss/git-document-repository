@@ -16,17 +16,20 @@
 package de.cuioss.git.document.core;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -95,7 +98,8 @@ import org.jspecify.annotations.Nullable;
  * {@link #mergeBases} (the one merge-base walk),
  * {@link #author}, {@link #committer}, {@link #readBlob}, {@link #openBlob} (a blob as a stream),
  * {@link #findBlobSize} (a blob's size, its content unread), {@link #findMode}, {@link #findRawMode},
- * {@link #findObjectId}, {@link #findEntry} (raw mode and object id in one walk) and, for any other
+ * {@link #findObjectId}, {@link #findEntry} (raw mode and object id in one walk), {@link #findEntries} (the entries at
+ * a set of paths, byte for byte) and, for any other
  * walk, {@link #read}. Each takes the caller's {@link RevWalk} or {@link ObjectReader}, or the parsed
  * {@link RevCommit} whose identity it reads, so a walk over a reader of the caller's own keeps reading through it.
  * {@code JGitRepositoryOperations} reads its log, the two identities of every commit the log lists included, and
@@ -137,8 +141,8 @@ import org.jspecify.annotations.Nullable;
  * {@link #next} refuse another walk with {@link IllegalArgumentException} when its reader has a commit-graph file in
  * use; without such a file they read on any walk. The reader is asked at the time of the call
  * ({@code ObjectReader.getCommitGraph}); what another walk read from such a file before, JGit does not expose.
- * {@link #update(Repository, RefUpdate)} and {@link #delete(Repository, RefUpdate)} run a reference update on a walk of
- * this class, since {@code RefUpdate.update()} and {@code delete()} open one of JGit's own, and convert the unchecked
+ * {@link #update(Repository, RefUpdate)} and {@link #delete(Repository, RefUpdate)}, and the same two over a reader of
+ * the caller's own, run a reference update on a walk of this class, since {@code RefUpdate.update()} and {@code delete()} open one of JGit's own, and convert the unchecked
  * parse failures of the objects the update parses. Walks JGit opens inside a command or an operation that takes no
  * walk, such as those of a transport, {@code Repository.resolve} or the {@code BlameGenerator} of
  * {@link #blame(Repository, String, String, LineRange)}, stay outside it; {@code InCoreMerger} hands JGit's
@@ -479,7 +483,25 @@ public final class RepositoryReader {
      */
     public static RefUpdate.Result update(Repository repository, RefUpdate update) throws IOException {
         Objects.requireNonNull(update, UPDATE);
-        try (RevWalk walk = new UpdateWalk(Objects.requireNonNull(repository, REPOSITORY))) {
+        try (ObjectReader reader = Objects.requireNonNull(repository, REPOSITORY).newObjectReader()) {
+            return update(reader, update);
+        }
+    }
+
+    /**
+     * Runs a reference update as {@link #update(Repository, RefUpdate)} does, with the objects of the update read
+     * through the caller's reader, for a caller whose reader does not read every commit as the repository holds it.
+     *
+     * @param reader the caller's reader, left open
+     * @param update the prepared update
+     * @return the result of {@code RefUpdate.update(RevWalk)}
+     * @throws CorruptObjectException if JGit cannot parse an object of the update, with the JGit exception as its cause
+     * @throws IOException            as {@code RefUpdate.update(RevWalk)}
+     * @throws NullPointerException   if an argument is {@code null}
+     */
+    public static RefUpdate.Result update(ObjectReader reader, RefUpdate update) throws IOException {
+        Objects.requireNonNull(update, UPDATE);
+        try (RevWalk walk = new UpdateWalk(Objects.requireNonNull(reader, READER))) {
             walk.setRetainBody(false);
             return update.update(walk);
         }
@@ -501,7 +523,26 @@ public final class RepositoryReader {
      */
     public static RefUpdate.Result delete(Repository repository, RefUpdate update) throws IOException {
         Objects.requireNonNull(update, UPDATE);
-        try (RevWalk walk = new UpdateWalk(Objects.requireNonNull(repository, REPOSITORY))) {
+        try (ObjectReader reader = Objects.requireNonNull(repository, REPOSITORY).newObjectReader()) {
+            return delete(reader, update);
+        }
+    }
+
+    /**
+     * Deletes a reference as {@link #delete(Repository, RefUpdate)} does, with the object the reference stands on read
+     * through the caller's reader.
+     *
+     * @param reader the caller's reader, left open
+     * @param update the prepared deletion
+     * @return the result of {@code RefUpdate.delete(RevWalk)}
+     * @throws CorruptObjectException if JGit cannot parse the object the reference stands on, with the JGit exception
+     *                                as its cause
+     * @throws IOException            as {@code RefUpdate.delete(RevWalk)}
+     * @throws NullPointerException   if an argument is {@code null}
+     */
+    public static RefUpdate.Result delete(ObjectReader reader, RefUpdate update) throws IOException {
+        Objects.requireNonNull(update, UPDATE);
+        try (RevWalk walk = new UpdateWalk(Objects.requireNonNull(reader, READER))) {
             walk.setRetainBody(false);
             return update.delete(walk);
         }
@@ -533,15 +574,15 @@ public final class RepositoryReader {
     }
 
     /**
-     * The walk {@link #update(Repository, RefUpdate)} and {@link #delete(Repository, RefUpdate)} hand to JGit's
+     * The walk {@link #update(ObjectReader, RefUpdate)} and {@link #delete(ObjectReader, RefUpdate)} hand to JGit's
      * {@code RefUpdate}. JGit 8.0.0 {@code RefUpdate.updateImpl} reaches the walk through {@code RevWalk.parseAny}
      * ({@code safeParseNew}, {@code safeParseOld}) and {@code RevWalk.isMergedInto} only, so these two run through
      * {@link #read} here, where no caller can wrap them.
      */
     private static final class UpdateWalk extends CommitObjectWalk {
 
-        UpdateWalk(Repository repository) {
-            super(repository);
+        UpdateWalk(ObjectReader reader) {
+            super(reader);
         }
 
         @Override
@@ -989,7 +1030,8 @@ public final class RepositoryReader {
     }
 
     /**
-     * The entry at a path of a tree, read in one walk by {@link #findEntry(ObjectReader, String, AnyObjectId)}.
+     * The entry at a path of a tree, read in one walk by {@link #findEntry(ObjectReader, String, AnyObjectId)} or
+     * {@link #findEntries(ObjectReader, AnyObjectId, Set)}.
      *
      * @param rawMode  the raw mode of the entry, as {@code TreeWalk.getRawMode(0)} of JGit 8.0.0 gives it (compare it
      *                 with the constants of {@link FileMode})
@@ -998,6 +1040,12 @@ public final class RepositoryReader {
      * @since 0.1
      */
     public record PathEntry(int rawMode, ObjectId objectId) {
+
+        /**
+         * The value that stands for no entry where the absence of a path is compared like an entry: the raw mode 0 and
+         * the zero id, as {@code TreeWalk} of JGit 8.0.0 answers for a tree that does not hold the path it stands on.
+         */
+        public static final PathEntry ABSENT = new PathEntry(0, ObjectId.zeroId());
 
         /**
          * Checks the components.
@@ -1032,6 +1080,105 @@ public final class RepositoryReader {
     public static Optional<PathEntry> findEntry(ObjectReader reader, String path, AnyObjectId tree)
             throws IOException {
         return findAt(reader, path, tree, walk -> new PathEntry(walk.getRawMode(0), walk.getObjectId(0)));
+    }
+
+    /**
+     * The entries a tree holds at a set of paths, read by {@link #findEntries(ObjectReader, AnyObjectId, Set)}. A path is
+     * a buffer of the bytes the tree holds, so a name that is not UTF-8 is found and never confused with another one.
+     *
+     * @param files       the first entry that is no directory, by path; without the paths that have none
+     * @param directories the first directory entry, by path; without the paths that have none
+     * @param repeated    the paths the tree holds more than one entry that is no directory at, which no writer of Git
+     *                    produces: a reader of the path gets the first (JGit 8.0.0 {@code TreeWalk.forPath})
+     * @since 0.1
+     */
+    public record TreeEntries(Map<ByteBuffer, PathEntry> files, Map<ByteBuffer, PathEntry> directories,
+    Set<ByteBuffer> repeated) {
+
+        /**
+         * Copies the components.
+         *
+         * @param files       the files
+         * @param directories the directories
+         * @param repeated    the repeated paths
+         * @throws NullPointerException if a component is {@code null}
+         */
+        public TreeEntries {
+            files = Map.copyOf(files);
+            directories = Map.copyOf(directories);
+            repeated = Set.copyOf(repeated);
+        }
+
+        /**
+         * The file at a path, a symbolic link and a gitlink included.
+         *
+         * @param path the path
+         * @return the first entry that is no directory, or {@link PathEntry#ABSENT}
+         */
+        public PathEntry file(ByteBuffer path) {
+            return files.getOrDefault(path, PathEntry.ABSENT);
+        }
+
+        /**
+         * What the tree holds at a path: the file, else the directory.
+         *
+         * @param path the path
+         * @return the entry, or {@link PathEntry#ABSENT}
+         */
+        PathEntry any(ByteBuffer path) {
+            return files.getOrDefault(path, directories.getOrDefault(path, PathEntry.ABSENT));
+        }
+    }
+
+    /**
+     * Finds the entries at a set of paths of a tree in one walk that enters only the directories leading to one of
+     * them. The paths are compared byte for byte, so an empty name, which JGit 8.0.0 {@code PathFilter.create} refuses,
+     * and one that is not UTF-8 are found. A tree that holds a file and a directory of one name, or a name twice, is
+     * read as it is.
+     *
+     * @param reader the caller's reader
+     * @param tree   the tree
+     * @param paths  the paths, each a buffer of the bytes a tree holds
+     * @return the entries at the paths
+     * @throws CorruptObjectException if JGit cannot parse a tree on the way, with the JGit exception as its cause
+     * @throws IOException            if a tree is missing or cannot be read
+     * @throws NullPointerException   if an argument is {@code null}
+     */
+    public static TreeEntries findEntries(ObjectReader reader, AnyObjectId tree, Set<ByteBuffer> paths)
+            throws IOException {
+        Objects.requireNonNull(reader, READER);
+        Objects.requireNonNull(tree, TREE);
+        Objects.requireNonNull(paths, "paths");
+        return read(tree, TREE, () -> {
+            Map<ByteBuffer, PathEntry> files = new HashMap<>();
+            Map<ByteBuffer, PathEntry> directories = new HashMap<>();
+            Set<ByteBuffer> repeated = new HashSet<>();
+            try (TreeWalk walk = new TreeWalk(reader)) {
+                walk.addTree(tree);
+                while (walk.next()) {
+                    ByteBuffer path = ByteBuffer.wrap(walk.getRawPath());
+                    if (paths.contains(path)) {
+                        var entry = new PathEntry(walk.getRawMode(0), walk.getObjectId(0));
+                        if (walk.isSubtree()) {
+                            directories.putIfAbsent(path, entry);
+                        } else if (files.putIfAbsent(path, entry) != null) {
+                            repeated.add(path);
+                        }
+                    }
+                    if (walk.isSubtree() && leadsTo(path, paths)) {
+                        walk.enterSubtree();
+                    }
+                }
+            }
+            return new TreeEntries(files, directories, repeated);
+        });
+    }
+
+    /** Whether one of the paths lies below a directory. */
+    private static boolean leadsTo(ByteBuffer directory, Set<ByteBuffer> paths) {
+        int length = directory.remaining();
+        return paths.stream().anyMatch(path -> path.remaining() > length && path.get(path.position() + length) == '/'
+                && path.slice(path.position(), length).equals(directory));
     }
 
     /**

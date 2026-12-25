@@ -106,9 +106,11 @@ Draft references are never pushed
 `refs/drafts/<pseudonym>/`.
 
 When a newer draft commit arrived during a save, the clone-only reference `refs/applied/<pseudonym>/<collection>/<id>`
-records the draft commit that save applied, so the next save applies only later changes. If writing it fails, only a
-debug line records it and the save still counts as saved. The next save then re-applies the changes since the merge
-base, and a path without an expected blob id can overwrite a later change to it.
+records the draft commit that save applied, so the next save applies only later changes. Every save also records that
+commit before its push, in `refs/applying/<pseudonym>/<collection>/<id>/<save commit id>`. So when the first reference
+cannot be written, or the push was published without an acknowledgment, the next save finds the save commit on the
+branch and still applies only later changes
+(xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]).
 
 Drafts need:
 

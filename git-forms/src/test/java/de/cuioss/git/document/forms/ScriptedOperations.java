@@ -20,8 +20,10 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -61,6 +63,7 @@ final class ScriptedOperations implements RepositoryOperations {
     private final Map<Call, Integer> failed = new EnumMap<>(Call.class);
     private final Map<String, Runnable> beforePush = new HashMap<>();
     private final Map<String, Integer> pushes = new HashMap<>();
+    private final Set<String> lostAcknowledgments = new HashSet<>();
     private int fetches;
 
     /**
@@ -72,6 +75,18 @@ final class ScriptedOperations implements RepositoryOperations {
      */
     ScriptedOperations beforePush(String remoteRef, Runnable action) {
         beforePush.put(remoteRef, action);
+        return this;
+    }
+
+    /**
+     * Passes the next push of a reference to the remote and answers it as {@link GitOutcome#UNREACHABLE}, as when the
+     * connection ends before the acknowledgment arrives.
+     *
+     * @param remoteRef the reference on the remote
+     * @return this double
+     */
+    ScriptedOperations loseAcknowledgment(String remoteRef) {
+        lostAcknowledgments.add(remoteRef);
         return this;
     }
 
@@ -173,7 +188,12 @@ final class ScriptedOperations implements RepositoryOperations {
         } else if (input.remoteRef().startsWith(StoreReferences.GIT_TAGS)) {
             outcome = next(Call.PUSH_VERSION);
         }
-        return outcome == null ? delegate.push(input) : GitResult.of(outcome, "scripted push of " + input.remoteRef());
+        if (outcome != null) {
+            return GitResult.of(outcome, "scripted push of " + input.remoteRef());
+        }
+        GitResult<RefUpdate> pushed = delegate.push(input);
+        return lostAcknowledgments.remove(input.remoteRef())
+                ? GitResult.of(GitOutcome.UNREACHABLE, "scripted lost acknowledgment of " + input.remoteRef()) : pushed;
     }
 
     @Override
