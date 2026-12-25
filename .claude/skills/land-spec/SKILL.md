@@ -137,8 +137,9 @@ command again.
   510 s and 1310 s, depending on the load of the machine.
 - Run one heavy build at a time on the machine: parallel ones have exhausted its memory, and the kernel then kills a
   build. Before a full build, look for Maven and native-image builds of other sessions and at the free memory
-  (`free -m`). When another session is building, agree the order with it by message (`ListAgents`, `SendMessage`), wait
-  for its answer, and write to it when you are done. Never stop a build you did not start.
+  (`free -m`, on macOS `vm_stat`). Say by message that you start one, so that a session that looks at the same moment
+  does not start a second. When another session is building, agree the order with it by message (`ListAgents`,
+  `SendMessage`), wait for its answer, and write to it when you are done. Never stop a build you did not start.
 - A run of the tests of one module takes a `--timeout` from the start too:
   `"test -pl <module> -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=<pattern>" --timeout 900`. Without `-am` the
   modules below come from `~/.m2`, stale or missing, and the build does not compile; with it, the surefire flag lets
@@ -207,16 +208,18 @@ command again.
    rewrote nothing is the gate: the profile adds the license headers, OpenRewrite and a Javadoc check to `verify` and
    skips no test, so it compiled and tested the head. When it rewrote a file, commit that and build with `"verify"`: the
    rewritten sources were not compiled or tested. A rewrite of whitespace alone needs no second build: when
-   `git diff -w` is empty, commit it and go on, since the compiled code is the same. Most rewrites are of that kind,
-   the indentation of a wrapped line. Commit your change before each run, so that `git status` shows only
-   what the gate rewrote. Whether it rewrote one is read from `git status` in the worktree, after every run of this gate
-   and before the push: a green run has reindented a single wrapped line of a test, and a head pushed without that
-   rewrite costs one more push and one more run of the checks. Before every run of this gate, `git fetch origin main`
-   and merge it when it moved as gate 6 says, so that one run of the builds covers your change and the merge.
+   `git diff -w` is empty and no changed line lies in a string literal, a text block or a resource file, commit it and
+   go on, since the compiled code is the same. Most rewrites are of that kind, the indentation of a wrapped line. Commit
+   your change before each run, so that `git status` shows only what the gate rewrote. Whether it rewrote one is read
+   from `git status` in the worktree, after every run of this gate and before the push: a green run has reindented a
+   single wrapped line of a test, and a head pushed without that rewrite costs one more push and one more run of the
+   checks. Before every run of this gate, `git fetch origin main` and merge it when it moved as gate 6 says, so that one
+   run of the builds covers your change and the merge.
    - Look at rewritten comparisons of floating-point numbers: `!(x > 0.0)` became `x <= 0.0`, which lets NaN through, in
-     two classes. Write `!Double.isFinite(x) || x <= 0.0`, with a test for NaN.
-   - Fetch and read `git log --oneline HEAD..origin/main` in a call of its own, and submit the build in the next one: a
-     call that fetched, counted and built in one chain started a build of 11 minutes on a head already behind.
+     two classes. Write `Double.isNaN(x) || x <= 0.0`, which keeps the meaning of the original, with a test for NaN.
+   - Fetch and read `git log --oneline HEAD..origin/main` in a call of its own, merge it when it moved, and submit the
+     build in a later call: a call that fetched, counted and built in one chain started a build of 11 minutes on a head
+     already behind.
 2. Have one fresh agent, with `plan-marshall:persona-code-reviewer` loaded, check the diff against every "Done when"
    and against the Sonar rules gate 5 lists as shown by no local build. When the change adds state that is kept from
    one call to the next, ask it also for every place that state is dropped or rebuilt, and for what each leaves behind
@@ -267,9 +270,10 @@ command again.
    - Collect every fix of a review, wording included, into one push. With a limit of one review per hour (CodeRabbit)
      and a spec that asks for the review of the final head, each further push can cost up to an hour.
    - After a push, trigger a required reviewer again if its last review predates the head, unless `resolve` marks it
-     `review_complete_after_handling` and its review is on record. When you merge on such a review, name in the
-     landing the commits no reviewer saw. A spec that asks for the reviews of the final head is stricter and wins:
-     then trigger the review again after the last push and wait for it, whatever `resolve` says.
+     `review_complete_after_handling` and its review is on record. When you merge on such a review, name in the landing
+     the commits no reviewer saw. A spec that asks for the reviews of the final head is stricter and wins: then, unless
+     its review of that head is on record, trigger the review again after the last push and wait for it, whatever
+     `resolve` says.
    - `ci pr wait-for-comments` (never `sleep`) returns as soon as a reviewer changes anything, its status comment
      included: whether a review arrived is read from the times of the reviewer's own entries in `ci pr reviews`. Your
      replies in a thread are listed there too, as reviews of the account that posted them.
@@ -398,7 +402,9 @@ command again.
      names. This lists them:
      `git ls-files | grep -E 'doc/adr/[0-9]{3,4}-[^/]*$' | sed -E 's#^doc/adr/([0-9]{3,4})-.*#\1#' | sort | uniq -d`.
      Give your own ADR the next free number and correct its heading and every citation of it, the text of the links
-     included; the citations of the other ADR of that number stay.
+     included; the citations of the other ADR of that number stay. Look once more after your own merge: two pull
+     requests in the queue at the same time can still take one number, and the later one is then renumbered in a pull
+     request of its own.
    - When the queue drops it for a reason outside the change, as a run cancelled at the time limit of its job while
      Maven still downloaded, before any test ran, nothing is fixed: enqueue again, and pass the gates first only if
      `main` moved.
@@ -415,10 +421,12 @@ command again.
    `switch-and-pull` and name that in the landing.
    - Read the workflow runs of the merge commit on `main` until they are done
      (`gh run list --branch main --commit <merge commit>`, `gh run watch <id>`): a green merge queue does not make them
-     green, and a failed build on `main` has skipped the deploy after it. Read the log of a failed run. A failure your
-     change caused is yours to fix, in a pull request of its own that passes the gates. One from outside the change is
-     run again once (`ci checks rerun --run-id <id>`); an unstable test is named under Residue with its cause as far as
-     you read it. A run still red stands first under Residue and in what you tell the user.
+     green, and a failed build on `main` has skipped the deploy after it. A run that is missing right after the merge
+     may not exist yet: list them again after a minute, and once more after five, before you take the list as complete.
+     Read the log of a failed run. A failure your change caused is yours to fix, in a pull request of its own that
+     passes the gates. One from outside the change is run again once (`ci checks rerun --run-id <id>`); an unstable test
+     is named under Residue with its cause as far as you read it. A run still red stands first under Residue and in what
+     you tell the user.
 2. Run `resolve` again for the current stamp. Write the landing file and send it with the inbox write command. It
    starts with this block, then short sections: Deliverables (with every pull request of the plan), Hypotheses,
    Findings, Decisions taken without asking (the commits no reviewer saw among them), Questions asked, Residue (what
