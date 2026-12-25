@@ -2710,9 +2710,11 @@ The library keeps no former id of a kind. A kind whose `id` is changed there:
 * no longer matches the files saved under the earlier id, and each is `MALFORMED`: no transition, stage operation or
   attached file, an unreadable entry in the indexes of the stages and the deadlines, a line left out of
   `ListDocuments`;
-* is not repaired by rewriting `gdr.kind` at the tip: the reads of the history check the kind too, so the earlier
-  revisions of the file still refuse the deadlines of a state run (`Deadlines.holdsState`) and a resumed finalize
-  (`TransitionContext`), which read how a state was entered;
+* is not repaired by rewriting `gdr.kind` at the tip: the reads of the history check the kind too. The deadlines of a
+  state pass over a revision of another kind and count from the oldest revision of the state run that can be read
+  (`Deadlines.run`, <<GDR-FORMS-6>>), which can be later than the state was entered. A resumed finalize reads back to
+  the revision before that run and refuses one of another kind on the way as `MALFORMED`
+  (`TransitionContext.enteredThrough`);
 * breaks every stored document link to it: a link names the kind by its id, `<alias>:<kind>/<id>` (<<GDR-FORMS-8>>),
   so a link written under the earlier id names no target, and the next save of the document that holds it is `INVALID`
   at that field.

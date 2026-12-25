@@ -1211,8 +1211,9 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   for an entry only `main` holds.
 * The id of a kind: keep the `id` of a kind as it is once a document is saved under it; the library keeps no former
   id. A kind whose `id` changes in `kinds.yaml` no longer matches the documents saved under the earlier id, which are
-  `MALFORMED`. Rewriting `gdr.kind` in the current files does not repair them, because the deadlines of a state run
-  and a resumed finalize also read earlier revisions. Every stored link to a document of the kind,
+  `MALFORMED`. Rewriting `gdr.kind` in the current files does not repair them in full: the deadlines of a state then
+  count from the oldest revision with the new id, and a finalize left unfinished under the earlier id cannot be resumed.
+  Every stored link to a document of the kind,
   `<alias>:<kind>/<id>`, names the earlier id and has no target any more: the next save of a document that holds one
   is `INVALID` at that field (xref:design.adoc#GDR-FORMS-15[Design, GDR-FORMS-15]).
 * The rules of a workflow for every writer (frozen state, reopen on save, reviewed commit, distinct performers) hold
@@ -1222,8 +1223,8 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   (xref:design.adoc#GDR-FORMS-22[Design, GDR-FORMS-22]).
 * The field of a deadline with `offset` declares its `format` on the property itself or in a schema it reaches
   through references; a `format` under `anyOf` or `oneOf` is not read. A JSON Pointer leads there through `properties`
-  only, so the field is no item of a list. A property whose name is a number, below the root, needs a parent that
-  declares `"type": "object"`.
+  only, so the field is no item of a list. A property whose name is a number, below the root, needs a parent whose
+  `type` permits an object and rules out a list, such as `"object"` or `["object", "null"]`.
 * `VerifyFourEyes` judges every version by the workflow as configured when it runs; `--since` bounds it.
 * The tests run on the class path only; a run on the module path, with `dev.harrel:json-schema` as an automatic module,
   is not exercised.
