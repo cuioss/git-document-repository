@@ -17,7 +17,8 @@ package de.cuioss.git.document.messaging.inbox;
 
 import static de.cuioss.git.document.messaging.inbox.DocumentFixtures.*;
 import static de.cuioss.git.document.messaging.inbox.InboxFixtures.*;
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -226,17 +227,29 @@ class DueNotificationsTest {
     }
 
     @Test
-    @DisplayName("GDR-INBOX-7: a broken version within the state of a deadline counted from entering it is MALFORMED")
-    void namesABrokenVersionOfTheState(@Remote LocalRemote remote) throws Exception {
-        var note = new Versions(remote, notes()).save(START, content(REVIEW)).save(day(1), BROKEN)
-                .save(day(2), content(REVIEW));
+    @DisplayName("GDR-INBOX-7: a broken version within a state neither ends nor dates a deadline counted from entering it")
+    void passesOverABrokenVersionOfTheState(@Remote LocalRemote remote) throws Exception {
+        new Versions(remote, notes()).save(START, content(REVIEW)).save(day(1), BROKEN).save(day(2), content(REVIEW));
         try (var searches = Searches.open(remote, temp, notes())) {
 
-            var refused = searches.due().find(DueQuery.window(Instant.EPOCH, END));
+            assertEquals(List.of(day(14)), became(searches), "14 days after the document entered the state");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-7: a deadline on a field inside a part is reported, and ends with a field inside the part")
+    void reportsAFieldInsideAPart(@Remote LocalRemote remote) throws Exception {
+        var asked = "check: { asked-on: \"2026-12-20\" }";
+        var note = new Versions(remote, parted()).save(START, content(DRAFT, asked));
+        try (var searches = Searches.open(remote, temp, parted())) {
+            var found = found(searches, Instant.EPOCH, END);
+            note.save(day(1), content(DRAFT, "check: { asked-on: \"2026-12-20\", answered-on: \"2026-12-21\" }"));
+            value(searches.writer().fetch());
 
             assertAll(
-                    () -> assertEquals(StoreOutcome.MALFORMED, refused.outcome()),
-                    () -> assertTrue(refused.detail().contains(note.key().id()), refused::detail));
+                    () -> assertEquals(List.of(Instant.parse("2026-12-27T00:00:00Z")),
+                            found.stream().map(DueNotification::becameDue).toList(), "seven days after the field"),
+                    () -> assertEquals(List.of(), became(searches), "met by the field of the part"));
         }
     }
 

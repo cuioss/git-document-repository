@@ -195,7 +195,7 @@ public final class FormSchema {
         this.personalLocations = SchemaChecks.locations(resources, schema, lookup.marks(schema)).stream().sorted()
                 .toList();
         this.titleIsPersonal = titleProperty != null && !personalLocations.isEmpty()
-                && lookup.marksProperty(schema, titleProperty);
+                && lookup.marksField(schema, List.of(titleProperty));
     }
 
     /**
@@ -465,9 +465,9 @@ public final class FormSchema {
         return personalLocations.isEmpty() ? pointer : lookup.named(schema, data, pointer);
     }
 
-    /** Whether a top-level property is marked as personal data. */
-    boolean marksProperty(String property) {
-        return !personalLocations.isEmpty() && lookup.marksProperty(schema, property);
+    /** Whether the field a deadline names ({@link DataField}) is marked as personal data. */
+    boolean marksField(String field) {
+        return !personalLocations.isEmpty() && lookup.marksField(schema, DataField.path(field));
     }
 
     /**

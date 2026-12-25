@@ -96,7 +96,7 @@ final class CatalogReferences {
      */
     Checked links(Map<String, @Nullable Object> values, List<SchemaValidator.FormatAnnotation> formats,
             HeldFields held) {
-        Map<String, List<Set<String>>> restrictions = LinkFields.restrictions(formats);
+        Map<String, List<Set<String>>> restrictions = LinkFields.restrictions(values, formats);
         List<LinkFields.Field> fields = LinkFields.collect(values, formats, LinkFields.LINK_FORMAT);
         List<Violation> violations = new ArrayList<>();
         List<Reference> restricted = new ArrayList<>();
@@ -163,7 +163,7 @@ final class CatalogReferences {
      */
     Checked tags(Map<String, @Nullable Object> values, List<SchemaValidator.FormatAnnotation> formats,
             HeldFields held) {
-        List<LinkFields.Field> fields = LinkFields.collectTags(values, formats);
+        List<LinkFields.Field> fields = LinkFields.collect(values, formats, LinkFields.TAG_FORMAT);
         List<Violation> violations = new ArrayList<>();
         List<Reference> tags = new ArrayList<>();
         Map<String, Integer> perCatalog = new HashMap<>();

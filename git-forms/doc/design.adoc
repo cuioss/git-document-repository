@@ -23,7 +23,8 @@ its only module dependency. It holds:
 * person fields, checked on save against the person directory (<<GDR-FORMS-13>>);
 * the name field of a kind (<<GDR-FORMS-14>>) and the kind every save records in the document (<<GDR-FORMS-15>>);
 * the main class that lists the documents of a repository (<<GDR-FORMS-16>>);
-* fields marked as personal data, kept out of what the library shows and found by the search (<<GDR-FORMS-21>>).
+* fields marked as personal data, kept out of what the library shows and found by the search (<<GDR-FORMS-21>>);
+* the restriction of a call to the files of the document or entry it names (<<GDR-FORMS-22>>).
 
 Its closed outcome list is `FormsOutcome`, its result `FormsResult`, and it has its own log messages
 (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3],
@@ -31,7 +32,7 @@ xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). The code returns
 `OK`, `INVALID`, `MANDATORY_FIELDS_MISSING`, `MISMATCH`, `TRANSITION_REFUSED`, `ACCESS_DENIED`, `DOCUMENT_FROZEN`,
 `CHANGED_SINCE_REVIEW`, `SAME_PERSON`, `NOTHING_RECORDED`, `IDENTITY_NOT_VERIFIED`, `SAVED_NOT_FINALIZED` and
 `STAGES_OPEN`. It passes on the outcomes of the store, `MALFORMED` among them. Every
-requirement <<GDR-FORMS-1>> to <<GDR-FORMS-21>> is implemented.
+requirement <<GDR-FORMS-1>> to <<GDR-FORMS-22>> is implemented.
 
 Rationale: xref:../../doc/concepts/schema-driven-documents.adoc[Schema-Driven Documents]. Requirements:
 xref:../../doc/requirements/git-forms.adoc[`git-forms` Requirements]. Usage: xref:usage.adoc[Using `git-forms`].
@@ -250,8 +251,7 @@ array, an anchor no schema declares, a non-canonical array index.
 | A keyword of a schema object that starts with `gdr-` and is none of `gdr-split`, `gdr-title`, `gdr-catalogs` and
 `gdr-personal`, such as `"gdr-titel": true`.
 
-| `gdr-personal: not a boolean`, or `gdr-personal: only below not, propertyNames, contentSchema or additionalItems,
-where it marks no field`
+| `gdr-personal: not a boolean`, or `gdr-personal: on a schema that marks no field`
 | A `gdr-personal` of another type, or a mark no field of the data can have (<<GDR-FORMS-21>>).
 
 | `gdr-catalogs: not a non-empty array of unique catalog names`, or `gdr-catalogs: only beside the format gdr-link`
@@ -1175,14 +1175,15 @@ verifier: `StoreWriter` exposes no `StoreConfiguration`, so `git-forms` cannot c
 The current state is `gdr.state` of `document.yaml` on the local target branch, else on `main`; a missing file or
 key is the initial state. A call runs in this order, each step ending it with nothing written:
 
+. the paths of the edits (<<GDR-FORMS-22>>);
 . the lookup of the transition in the current state, where a frozen state refuses the call (<<GDR-FORMS-17>>);
 . the access check for the rights the workflow declares (<<rights>>);
-. on the clone, the reviewed commit (<<GDR-FORMS-19>>) and the persons the performer must differ from
-  (<<GDR-FORMS-20>>);
+. on the clone, the files the caller's draft changes (<<GDR-FORMS-22>>), the reviewed commit (<<GDR-FORMS-19>>) and
+  the persons the performer must differ from (<<GDR-FORMS-20>>);
 . where required, the identity verification (<<GDR-FORMS-7>>);
 . the mechanism.
 
-The rules of the first and third step, and the right of the state for changed content, are applied again to every
+The rules of the second and fourth step, and the right of the state for changed content, are applied again to every
 attempt of the save, against the tip that attempt commits on, by the package-private `TransitionGuards`: what was true
 of the clone before the call need not be true of the commit the call writes. Every save and
 version commit it writes carries the attestation, marked as verified when the transition was verified, and the trailer
@@ -1194,6 +1195,7 @@ that names the transition (<<operation-trailer>>).
   `gdr.state`. So the save always has a change, also for a user without a draft of the document. It then saves the
   draft through `StoreWriter.save` with the `TransitionStep`
   (xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]). On every attempt the step:
+** refuses an attempt that changes a file outside the directory of the document or entry (<<GDR-FORMS-22>>);
 ** reads the state on the remote tip the attempt commits on, refusing the attempt as `DOCUMENT_FROZEN` when that state
    is frozen (<<GDR-FORMS-17>>) and as `TRANSITION_REFUSED` when it is not the transition's `from`;
 ** writes `document.yaml` by the merge rule below;
@@ -1246,8 +1248,10 @@ is the current state (`Workflow.transition(id)` finds it by id alone):
 
 . The access check is asked for the right of the transition, when it declares one (<<rights>>). The right of the
   state is not asked: a resumed finalize saves nothing.
+. A draft of the caller that changes a file outside the directory of the document refuses the call
+  (<<GDR-FORMS-22>>), although a resumed finalize saves no draft.
 . Its identity verification runs once, when required (<<GDR-FORMS-7>>), before the fetch and before anything is
-  written. A refusal of either ends the call as on every perform.
+  written. A refusal of one of the three ends the call as on every perform.
 . The writer fetches (`StoreWriter.fetch`, a failed fetch passed on). The clone then mirrors the remote's branches and
   versions and holds no local version reference of a failed finalize attempt the remote never accepted.
 . The transition is resumed when the clone shows its finalize not complete and its saved state entered through that
@@ -1692,11 +1696,13 @@ pseudonym (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 `DocumentTransitions.reopen(caller, attestation, key, stage, change)` return the `DocumentTransitions.Result` of
 <<GDR-FORMS-5>>. Each is an operation over the mechanism `save` that keeps the state and never finalizes. It:
 
+. refuses an edit outside the directory of the document or entry (<<GDR-FORMS-22>>);
 . reads the current state as `perform` does;
 . refuses a stage the workflow does not have with `TRANSITION_REFUSED` and the detail `stage: not in the workflow`;
 . refuses a document in a frozen state with `DOCUMENT_FROZEN` (<<GDR-FORMS-17>>);
 . asks the access check for the right the stage declares for the operation and, for a call that changes the content,
   the right of the state (<<rights>>);
+. refuses a draft that changes a file outside that directory (<<GDR-FORMS-22>>);
 . calls the verifier once, before anything is written, when the stage declares `step-up` for the operation
   (<<GDR-FORMS-7>>);
 . writes the caller's edits together with the stage's part as a draft, so the save always has a change;
@@ -1897,20 +1903,36 @@ refuses as the workflow's passed-on `MALFORMED`, the detail naming the key path 
 * nesting deeper than the bound (`... : nested deeper than 16 levels of any and all`);
 * more nodes than the bound (`stages[1].when: more than 256 nodes`).
 
+[#deadline-fields]
+=== The Field of a Deadline
+
+`field` and `met-by` name a field of the document in one of two forms (`DataField`):
+
+* a plain name, `aware-at`: the top-level property of that name;
+* a text that starts with `/`, `/triage/aware-at`: a JSON Pointer
+  (link:https://www.rfc-editor.org/rfc/rfc6901[RFC 6901]) from the root of the document's data joined with its parts, in
+  the form of the `field` of a condition (<<conditions>>). A top-level property whose own name starts with `/` is
+  written as a pointer, `/~1name`.
+
+A text that starts with `/` and is no JSON Pointer is the `MALFORMED` of the workflow file, with the detail
+`deadlines[0].field: not a JSON Pointer` or `deadlines[0].met-by: not a JSON Pointer`. A pointer that selects no value
+gives no deadline, or leaves it unmet, as an absent top-level property does.
+
 === Deadlines
 
 `Deadlines` evaluates the deadlines of one kind, built from its `DocumentTransitions.Definition`, over the library
 index entry of every document (`DocumentEntry`, <<GDR-FORMS-11>>). Of the deadlines the entry holds:
 
 * the state, the initial state when the file has no `gdr.state`;
-* the string value of each top-level field a `field` rule names (`deadlineFields`);
+* the string value of each field a `field` rule names, under the name the workflow uses (`deadlineFields`);
 * the workflow positions of the deadlines whose `when` does not hold for the data (`notHolding`);
-* the workflow positions of the deadlines whose `met-by` field is set (`met`). Like `when`, it is read from the
-  document with its parts joined when it names a split property, so the layout of a property does not change whether
-  a deadline is met.
+* the workflow positions of the deadlines whose `met-by` field is set (`met`).
+
+A `when`, a `field` or a `met-by` that names a split property or a field in one is read from the document with its parts
+joined, so the layout of a property does not change a deadline.
 
 The record `Deadline` (`state`, `rule`, `when`, `metBy`) carries a deadline's condition, `null` without `when`, and
-the top-level field that ends it, `null` without `met-by`. Both are
+the field that ends it, `null` without `met-by`. Both are
 evaluated when the index reads the document, so the entry holds two sets of positions and no value of either. A file or part that cannot be
 decoded, that records another kind (<<GDR-FORMS-15>>) or whose `gdr.state` is no string is kept as
 `DocumentEntry.unreadable()`.
@@ -1945,7 +1967,9 @@ state. It is read with `RepositoryReader.history` of `git-core` from the commit 
 entered again starts a new one, so `within` restarts.
 
 The walk ends at the first commit whose file holds another state
-or no file. It reads the history in pages of 16 commits that double while the run goes on, and runs only for a state
+or no file. A version of the file that cannot be decoded, that records another kind or whose `gdr.state` is no string
+says nothing about the state, so it neither ends the run nor dates it: a document broken and repaired within a state
+counts from the oldest version of the run that can be read. The walk reads the history in pages of 16 commits that double while the run goes on, and runs only for a state
 with a `within` or `review-interval` rule. By the operator's decision against a stored instant, the entering instant
 is computed on every call and never stored: one walk per due document per call.
 
@@ -1954,15 +1978,19 @@ The rules, inclusive at the bound (a deadline due at `at` is due):
 * `within`: due at the entering instant plus the duration.
 * `review-interval`: due at the latest `entered + k * interval`, `k` at least 1, at or before `at`; while the state
   lasts, it is due again at every multiple of the interval.
-* `field`: due at the value of the named top-level field, an ISO 8601 date (`2026-12-01`, the start of that day in
+* `field`: due at the value of the named field (<<deadline-fields>>), an ISO 8601 date (`2026-12-01`, the start of that day in
   UTC) or a date-time with an offset (`2026-12-01T09:00:00+01:00`). A missing field, a value that is no string or a
   string of neither form gives no deadline.
 * `field` with `offset` (`Deadline.FieldOffset`): due at that value plus the offset, `PT72H` after the instant of
   `aware-at` in the example. The same values give no deadline.
 
 *The field of an offset.* `Definition.of` checks every deadline with an `offset` against the schema of the kind,
-since the workflow alone does not know how a field is declared. The top-level property must declare, in its own schema
-or in one it references:
+since the workflow alone does not know how a field is declared. A pointer is followed name by name through the
+`properties` of the schemas reached so far, each with the schemas it references; the field of an offset is therefore no
+item of a list and no property only another keyword describes. A schema whose `type` permits no object has no
+properties to follow, and a name that can be an index, such as `0`, is followed below the root only where a `type` rules
+out a list. The property must declare, in its own schema or in one
+it references:
 
 * `"format": "date-time"`, for any offset; or
 * `"format": "date"`, for an offset without a time part, a `java.time.Period` such as `P3D`. It counts whole days from
@@ -1988,9 +2016,9 @@ search thus ends on the latest occurrence that exists, and a due `review-interva
 
 `due` and `statuses` read the index and the clone only; they write no file, reference or object and keep nothing
 between calls. A
-document whose file cannot be read ends the call with the passed-on `MALFORMED`
-(`deadlines: <id>: the file cannot be read`); an unreadable history ends it with its Git outcome passed on; never an
-exception. By the lane design decision of PLAN-29 the first such failure ends the whole listing, so a caller never
+document whose current file cannot be read ends the call with the passed-on `MALFORMED`
+(`deadlines: <id>: the file cannot be read`); a history or an earlier version Git cannot read ends it with its Git
+outcome passed on; never an exception. By the lane design decision of PLAN-29 the first such failure ends the whole listing, so a caller never
 takes an incomplete listing for a complete one. A detail names the key and the problem, never a data value or a pseudonym
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
@@ -2133,8 +2161,13 @@ that ran no step. The link fields are found by the annotations of the one evalua
 
 So a link field is found exactly where the validator applies the schema that declares it: under `properties`, `items`
 and the other descending keywords, through `$ref` and `$dynamicRef`, in every member of `allOf`, and in a branch of
-`anyOf` or `oneOf` only when the value satisfies it. `format` applies to strings: a non-string value there is no link
-and is left out, its type being the schema's business. A location two applied schemas annotate is one field.
+`anyOf` or `oneOf` only when the value satisfies it. A location two applied schemas annotate is one field.
+
+[#list-fields]
+*A list of fields.* The formats `gdr-link`, `gdr-person` (<<GDR-FORMS-13>>) and `gdr-tag` (<<GDR-FORMS-10>>) may stand on
+a string or on an array of strings, there on the array or on its `items`. `LinkFields.collect` gives one field per
+string item, at the pointer of the item (`/teams/1`), so both forms are checked alike. A value or an item that is no
+string is no field and is left out, its type being the schema's business.
 
 Every link field whose text is of neither form, or whose target does not exist, is a `Violation` at the field's JSON
 Pointer, with the text's rule or the message `link: no such target`. Together they refuse the attempt as `Refused`
@@ -2276,10 +2309,8 @@ several is an array of strings, with the format on the array or on its items:
 
 Source: the schema of `CatalogFieldCheckTest`.
 
-`LinkFields.collectTags` finds the tag fields by the annotations of the one evaluation of the schema, as the link
-fields are found (<<GDR-FORMS-8>>). A location annotated with the format whose value is a list gives one field per
-string item, at the pointer of the item. An item or value that is no string is left out; its type is the schema's
-business.
+`LinkFields.collect` finds the tag fields by the annotations of the one evaluation of the schema, as the link fields are
+found, one field per string item of a list (<<list-fields>>).
 
 `CatalogResolver` answers what the check needs, each from the provider's memory:
 
@@ -2422,9 +2453,14 @@ The refusals, in this order:
 
 . A stale index is `UNAVAILABLE` (`documents: the index is stale`). `StoreIndex.isStale()` says so
   (xref:../../git-store/doc/design.adoc#GDR-STORE-22[design of GDR-STORE-22]), for a closed index too
-  (`DocumentSearchTest#closedIndex`). The finder asks once and then reads every kind from one published index
-  (`StoreIndex.view()`), so a refresh that publishes meanwhile changes nothing of the search: its list is the one of
-  the index it began with.
+  (`DocumentSearchTest#closedIndex`). The finder takes the published index (`StoreIndex.view()`), asks whether the index
+  is stale and takes the published index again (`DocumentIndex.current`). An index is stale from the report of a moved
+  reference until a refresh has published every source, so an index published both before and after the answer "not
+  stale" was current when it was given. The search reads every kind and every history from that one. When a refresh
+  published another content in between, or the index is stale once it is taken again, the first may have been out of
+  date, and the search is `UNAVAILABLE` as for a stale index (`DocumentSearchTest#refreshWhileAsking`). The two are
+  compared by what they hold, since `StoreIndex.View` names no refresh. A refresh that publishes later changes nothing of the search
+  (`DocumentSearchTest#refreshDuringTheSearch`).
 . A criterion that is malformed or unknown is `MALFORMED`, the detail naming its position and never its value: a
   `kind` the search was not built for, a `state` no searched kind has, a stage of `openStages` no searched kind
   declares, `personalData` when no searched kind marks a field, and a tag criterion (`tags.allOf[0]`) that is no
@@ -2436,7 +2472,8 @@ The refusals, in this order:
   key `gdr` that is no mapping or holds a state that is no string, and a file that records another kind. No partial list
   is returned. Data that can be decoded and do not match the schema end no search.
 . For a search with `dueAtOrBefore`, a state history that cannot be read from the clone is `UNAVAILABLE`, never the
-  Git outcome. An earlier version of the file that cannot be decoded is the `MALFORMED` of the third case.
+  Git outcome. An earlier version of the file that cannot be decoded refuses nothing: it neither ends nor dates the time
+  in the state (<<GDR-FORMS-6>>, `DocumentSearchTest#undecodableEarlierVersion`).
 
 The search only reads: the published values of the index, the resolver and, for a due search, the history of the
 clone through `RepositoryReader` (<<GDR-FORMS-6>>). It answers for one repository; an application with several merges
@@ -2464,10 +2501,12 @@ The keyword `gdr-catalogs` beside `"format": "gdr-link"` restricts a link field 
 [source,json]
 ----
 "team":    { "type": "string", "format": "gdr-link", "gdr-catalogs": ["team"] },
-"contact": { "type": "string", "format": "gdr-link", "gdr-catalogs": ["team", "role"] }
+"contact": { "type": "string", "format": "gdr-link", "gdr-catalogs": ["team", "role"] },
+"teams":   { "type": "array", "format": "gdr-link", "gdr-catalogs": ["team"],
+             "items": { "type": "string" } }
 ----
 
-Source: the schema of `CatalogFieldCheckTest`.
+Source: the schema of `CatalogFieldCheckTest`. A restriction on a list holds for each of its items (<<list-fields>>).
 
 The keyword carries the reserved prefix `gdr-` (<<GDR-FORMS-2>>) and is a member of `FormSchema.KEYWORDS`
 (owner's decision of 2026-12-24: a library keyword, not a key of the application). `FormSchema.parse` refuses it as
@@ -2489,7 +2528,8 @@ valid, by the comparison of <<GDR-FORMS-10>>; an unrestricted link field accepts
 message names the value, and the check is not atomic with the push (GDR-DIR-11).
 
 Tests: `CatalogFieldCheckTest` (a link into one of two named catalogs, a link outside them, a document link, a held
-and a newly assigned retired target, the keyword refused when the schema is read).
+and a newly assigned retired target, each of these also for the items of a list, the keyword refused when the schema is
+read).
 
 [#GDR-FORMS-13]
 == GDR-FORMS-13: Person Fields
@@ -2507,7 +2547,7 @@ application passes it explicitly.
 
 `LinkFields.collect(data, formats, format)` collects the fields of one format from the annotations of the one
 evaluation of the schema without `required`, as for the link fields (<<GDR-FORMS-8>>): the same applied schemas, the
-same rule that a non-string value is no field, and one field for a location annotated twice. `PERSON_FORMAT` is
+same rule that every string item of a list is a field (<<list-fields>>), and one field for a location annotated twice. `PERSON_FORMAT` is
 `gdr-person`.
 
 The check runs in the per-attempt step of a `save` or `finalize` (<<GDR-FORMS-5>>), after the link check and before
@@ -2573,6 +2613,7 @@ application's own must answer the same way: from memory, without a remote call.
 * a text the tip holds in a field that was no person field is checked when the field becomes one;
 * a held former member in a list stays saveable after an entry before it is removed, and after the list is reordered;
 * a former member added to a further entry of a list is `INVALID` at the added entry;
+* with the format on a list, an item that is no current member is `INVALID` at the pointer of the item;
 * a stale directory ends the save with the passed-on `UNAVAILABLE`;
 * a finalize checks a newly entered value too.
 
@@ -2677,9 +2718,11 @@ The library keeps no former id of a kind. A kind whose `id` is changed there:
 * no longer matches the files saved under the earlier id, and each is `MALFORMED`: no transition, stage operation or
   attached file, an unreadable entry in the indexes of the stages and the deadlines, a line left out of
   `ListDocuments`;
-* is not repaired by rewriting `gdr.kind` at the tip: the reads of the history check the kind too, so the earlier
-  revisions of the file still refuse the deadlines of a state run (`Deadlines.holdsState`) and a resumed finalize
-  (`TransitionContext`), which read how a state was entered;
+* is not repaired by rewriting `gdr.kind` at the tip: the reads of the history check the kind too. The deadlines of a
+  state pass over a revision of another kind and count from the oldest revision of the state run that can be read
+  (`Deadlines.run`, <<GDR-FORMS-6>>), which can be later than the state was entered. A resumed finalize reads back to
+  the revision before that run and refuses one of another kind on the way as `MALFORMED`
+  (`TransitionContext.enteredThrough`);
 * breaks every stored document link to it: a link names the kind by its id, `<alias>:<kind>/<id>` (<<GDR-FORMS-8>>),
   so a link written under the earlier id names no target, and the next save of the document that holds it is `INVALID`
   at that field.
@@ -2921,12 +2964,8 @@ before it, and its call reports the write. The rule holds for a write
 through `DocumentTransitions` and `Attachments`: a save an application makes through `StoreWriter` directly runs no
 step of `git-forms` and is not checked.
 
-The rule, like every check of a save (<<GDR-FORMS-5>>), reads the directory of the document or entry the call names.
-Neither `git-forms` nor the store restricts the paths of the edits of a call, or of a draft, to that directory. A file
-of another document or entry in them is therefore saved without the checks of that other one, its frozen state
-included: on the collection branch of a numbered kind, which every entry shares, with the save; for a per-document
-kind on the working branch of the document the call names, and in `main` with its finalize, which merges that branch.
-An application passes only paths of the document or entry a call names.
+The rule, like every check of a save (<<GDR-FORMS-5>>), reads the directory of the document or entry the call names, and
+the call writes no file outside it (<<GDR-FORMS-22>>).
 
 Tests: `FrozenStateTest`: every transition, both stage operations, `attach` and `detach` on a frozen document, with
 the branch, `main` and the drafts unchanged; `possible`; a save and a stage operation that race the finalize into the
@@ -3289,7 +3328,9 @@ holds the key: a number in `phones` is named `/phones`, and the empty pointer is
   and a value that is both marked and a tag is no tag of the entry.
 * *A field whose value the index needs.* `Definition.of` refuses a mark on it as the passed-on `MALFORMED` (the owner's
   decision of 2026-12-24):
-** the `field` of a deadline: `deadlines[<n>].field: marked with gdr-personal, whose value the index would hold`;
+** the `field` of a deadline: `deadlines[<n>].field: marked with gdr-personal, whose value the index would hold`. A
+   mark on a value that holds the field of a pointer covers the field. No data tell at this point whether a number in a
+   pointer is a position or a name, so it is followed as both;
 ** a tag field: `<schema file>: <pointer>: a tag field marked with gdr-personal, whose value the index would hold`, the
    pointer naming the schema that declares the format. A mark on an object that holds a tag field covers the tag and is
    refused as well. The check follows pairs of schemas that apply to the same value, one towards a mark and one towards
@@ -3322,6 +3363,72 @@ Tests: `PersonalDataTest` (each refusal at parse; the locations; the marked fiel
 `DocumentSearchTest` (the search, a document that no longer matches its schema, one that cannot be decoded, a field
 cleared by a save), `ListDocumentsTest#markedNameIsNotPrinted`, `TransitionSecretsTest#markedValueLeaksNowhere` and, for
 the messages of exceptions, `PersonalDataTest#exceptionNamesNoValue`.
+
+[#GDR-FORMS-22]
+== GDR-FORMS-22: Files of a Call
+
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-22[GDR-FORMS-22].
+
+The checks of a call read the directory `<collection>/<id>/` of the document or entry it names. A file outside it would
+be saved without the frozen state (<<GDR-FORMS-17>>), the rights (<<rights>>), the reviewed commit (<<GDR-FORMS-19>>)
+and the four-eyes rule (<<GDR-FORMS-20>>) of the document it belongs to. The package-private `OwnFiles` refuses it, as
+the passed-on `MALFORMED`, at three points:
+
+[cols="1,2,2"]
+|===
+|Checked |When |Detail
+
+|the edits of the call, deletions included
+|by `perform`, `complete` and `reopen` right after the attestation, as a malformed argument of the call: before the
+state is read, so also for a document in a frozen state
+|`edits: a path outside the directory of the document`
+
+|the files the caller's draft changes
+|by the same calls after the rights and before the verifier, the retry of an unfinished finalize included, and by `Attachments.attach` and `detach` after the right of
+the state, before the content is read
+|`draft: a changed file outside the directory of the document`
+
+|the files an attempt of a save changes
+|by the `TransitionStep`, first on every attempt
+|`draft: a changed file outside the directory of the document`
+|===
+
+No detail names a path.
+
+*The files a draft changes* are those that differ between the draft and the commit a save counts its changes from
+(`CloneReader.startCommit`): the newest draft commit a former save applied, else the merge base of the draft and the
+branch. A file whose content is put back is no change. Every file of a draft that has neither commit is one.
+
+*The attempt.* `SaveStep.Attempt` shows the step the files of the tip and the files of the attempt. `OwnFiles.attempt`
+compares the blob id and the mode of every file outside the directory. The view names no changed paths, so each attempt
+lists the files of the whole tree, twice of the tip and twice of the attempt, without reading one: the cost of a save
+grows with the number of files on its branch. A file written into the draft after the second
+check, through `StoreWriter.draft` or `Binaries`, is thus refused with nothing pushed.
+
+*The files of the library.* The step returns its own edits after the check: the counter `<collection>/.counter` and the
+move of a new entry from the directory of its ULID to that of its number (<<GDR-FORMS-9>>). An edit of the counter by a
+caller is refused like every other path outside the directory.
+
+*After a refusal.* A refused draft stays as it is, and every later call onto it is refused the same way. Its author puts
+the file back through `StoreWriter.draft`, or discards the draft.
+
+*Limits.*
+
+* A save an application makes through `StoreWriter` directly runs no step of `git-forms` and is not checked. A file it
+  puts on the working branch of a document reaches `main` with the finalize of that document.
+* The check of a draft before a write and the write itself are two steps. A file written into the same draft in between
+  is refused by the attempt of a save. `Attachments.attach` and `detach` and an `intermediate-save` write the draft of
+  the clone only: they can succeed onto such a draft, and the next save refuses it.
+* The view of an attempt lists files. A submodule entry (gitlink) that a draft adds or removes is not in it.
+* A new document whose draft starts from a commit of `main` can meet a working branch another writer created from an
+  older one meanwhile. The files `main` changed in between then count as changes of the draft, and the save is refused.
+  Discard the draft and enter the change again.
+
+Tests: `OwnFilesTest`: an edit and a draft with a file of a frozen entry or document, for a save and a finalize, with
+the branch and `main` unchanged; the counter; a new entry that receives its number; a draft put back; a file written
+between the check and the save; the retry of a finalize
+(`DocumentTransitionsFinalizeRetryTest#retryWithForeignDraft`); `intermediate-save`, `attach`, `detach`, `complete` and `reopen`; a transition that a
+`distinct-from` lists, with an edit outside the directory only; the order of the checks.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-forms`

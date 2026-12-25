@@ -133,9 +133,12 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[GDR-FORMS-5].
 ** `review-interval`: due periodically while in the state;
 ** `field`: due at a data field's date;
 ** `field` with `offset`: due at a data field's date plus a duration.
+* A deadline must be able to name a data field by the name of a top-level property or by a JSON Pointer
+  (link:https://www.rfc-editor.org/rfc/rfc6901[RFC 6901]) into the data of the document joined with its parts. A
+  malformed pointer must be refused as malformed when the workflow is loaded, naming its position.
 * The field of an offset must be declared by the schema as a date-time, or as a date when the offset is of whole
-  days, which are counted from the start of that day in UTC. Every other combination must be refused as malformed
-  when the kind is loaded.
+  days, which are counted from the start of that day in UTC. It must be a property, at any depth, and no item of a
+  list. Every other combination must be refused as malformed when the kind is loaded.
 * A deadline may name a data field that ends it (`met-by`): once the document holds a value there, the deadline is
   met.
 * The library must list documents with a deadline due at or before an instant, computed from the index and each
@@ -143,6 +146,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[GDR-FORMS-5].
 * The library must answer the status of every deadline of a document that has a due instant, at an instant: open,
   met or missed. A deadline whose rule gives no due instant for the document has no status, also when the field that
   ends it holds a value.
+* An earlier version of a document that cannot be decoded must neither end nor date the time the document has been in
+  its state. A document whose current version cannot be decoded, and a history Git cannot read, must fail the call.
 * Deadlines and their status must not be stored as separate data.
 * A deadline may carry a data condition (`when`); for a document where it does not hold, it gives none.
 * One condition language must serve the `when` of deadlines and stages (<<GDR-FORMS-5>>). A condition must be bounded
@@ -152,7 +157,7 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[GDR-FORMS-5].
 Source: the offset, the field that ends a deadline and the status are deadline rules of the application's user
 interface, placed by
 xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016]; the formats
-an offset accepts are the owner's decision of 2026-12-08.
+an offset accepts are the owner's decision of 2026-12-08, the JSON Pointer the owner's decision of 2026-12-24.
 
 NOTE: The list of the documents with a due deadline is the document search (<<GDR-FORMS-11>>).
 
@@ -185,6 +190,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-7[GDR-FORMS-7].
 * On save the library must check that every link target exists, ignoring a fragment. A missing target must prevent
   the save with the outcome invalid.
 * A retired target (a catalog entry with `retired: true`) must still resolve.
+* A schema must be able to declare a list of typed links. Every item must then be checked as a link field, and an error
+  must name the item.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-8[GDR-FORMS-8].
 
@@ -236,6 +243,7 @@ owner's decisions D6 and D7 of 2026-12-08, the owner's answer of 2026-12-08 on t
   xref:git-store.adoc#GDR-STORE-23[GDR-STORE-23].
 * The search must find the documents with a deadline due at or before an instant, and replace `Deadlines.due`.
 * Each match must carry the document's key with its library index entry.
+* A search must answer from an index known to be current, and otherwise answer unavailable.
 * A match of a search for due deadlines must also name each due deadline and its due instant. Such matches must be
   ordered by their earliest due instant, then key.
 * A search that meets a document it cannot decode must fail as a whole with `MALFORMED`, never return a partial list.
@@ -270,7 +278,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-12[GDR-FORMS-12].
 
 Source: owner's decision Q3 of 2026-12-08 (third grilling).
 
-* A schema must be able to declare a field of the format `gdr-person`, whose value is a pseudonym.
+* A schema must be able to declare a field of the format `gdr-person`, whose value is a pseudonym, or a list of
+  pseudonyms, whose items are each checked as such a field.
 * Every save and every finalizing transition must refuse, as invalid at the field's pointer, a newly entered value that
   is not a current member of the person directory.
 * A value the document already holds there must stay valid.
@@ -433,3 +442,20 @@ owner's decisions of 2026-12-23 and 2026-12-24.
   the history keeps the earlier value.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-21[GDR-FORMS-21].
+
+[#GDR-FORMS-22]
+== GDR-FORMS-22: Files of a Call
+
+Source: owner's decision of 2026-12-24.
+
+* A transition, a stage operation, an intermediate save and the attaching and detaching of a file must write only files
+  in the directory of the document or entry the call names.
+* A call whose edits name a path outside that directory, or whose caller's draft changes a file outside it, must be
+  refused as malformed before any write. The refusal must name no path (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]). For the
+  edits it may come before the state of the document is read, so before the outcome of <<GDR-FORMS-17>>.
+* The refusal must hold for the commit a save writes: every attempt of a save must check the files the draft changes, so
+  a file written into the draft while the call runs is refused too.
+* The files the library writes itself must stay possible: the counter of a numbered kind and the move of a new entry to
+  the directory of its running number (<<GDR-FORMS-9>>).
+
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-22[GDR-FORMS-22].

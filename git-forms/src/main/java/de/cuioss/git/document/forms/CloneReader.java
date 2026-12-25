@@ -528,12 +528,11 @@ final class CloneReader {
 
     /**
      * The commit the changes of a draft count from, as the save of the store counts them: the draft commit a former
-     * save applied ({@link #applied});
-     * else the merge base of the draft and the branch ({@code RepositoryReader.mergeBases} of {@code git-core}). For a
-     * draft that does not exist it is the tip of the branch. A draft that shares no commit with the branch has no such
-     * commit: nothing tells what it started from, so every file of it is a change, as for the store. A save keeps a
-     * draft its author wrote again meanwhile, and what it applied is no change of that draft any more, while a value
-     * the author took back is one.
+     * save applied ({@link #applied}); else the merge base of the draft and the branch
+     * ({@code RepositoryReader.mergeBases} of {@code git-core}). For a draft that does not exist it is the tip of the
+     * branch. A draft that shares no commit with the branch has no such commit: nothing tells what it started from, so
+     * every file of it is a change, as for the store. A save keeps a draft its author wrote again meanwhile, and what it
+     * applied is no change of that draft any more, while a value the author took back is one.
      *
      * @param draft  the full name of the draft reference
      * @param branch the full name of the branch of the key
@@ -542,16 +541,27 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure while reading the clone
      */
     Optional<String> startCommit(String draft, String branch) {
-        Optional<String> written = tip(draft);
-        if (written.isEmpty()) {
-            return tip(branch);
-        }
-        Optional<String> applied = applied(draft, branch);
+        return tip(draft).map(written -> startCommit(draft, written, branch)).orElseGet(() -> tip(branch));
+    }
+
+    /**
+     * The commit the changes of a draft count from, as {@link #startCommit(String, String)}, for a draft whose tip the
+     * caller has read. A commit a save applied meanwhile counts only when that tip descends from it, so the answer is
+     * always that tip or a commit before it, also when the draft was deleted or written again.
+     *
+     * @param draft   the full name of the draft reference
+     * @param written the full id of the draft commit
+     * @param branch  the full name of the branch of the key
+     * @return the full id of the commit, or empty when the draft commit and the branch have no common commit
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    Optional<String> startCommit(String draft, String written, String branch) {
+        // the read of the applied commit reads the draft again, which may have moved past the given tip
+        Optional<String> applied = applied(draft, branch).filter(commit -> contains(written, commit));
         if (applied.isPresent()) {
             return applied;
         }
-        @Nullable ObjectId mergeBase = mergeBase(draft, branch);
-        return Optional.ofNullable(mergeBase).map(ObjectId::name);
+        return Optional.ofNullable(mergeBase(ObjectId.fromString(written), branch)).map(ObjectId::name);
     }
 
     /**
@@ -586,21 +596,20 @@ final class CloneReader {
     }
 
     /**
-     * The merge base of two references, or {@code null} when one is absent or they have no common commit.
+     * The merge base of a commit and a reference, or {@code null} when the reference is absent or they have no common
+     * commit.
      *
      * @throws ReadFailure for an I/O failure while reading the clone
      */
-    private @Nullable ObjectId mergeBase(String first, String second) {
+    private @Nullable ObjectId mergeBase(ObjectId commit, String branch) {
         try (ObjectReader reader = repository.newObjectReader()) {
-            Ref one = repository.exactRef(first);
-            Ref other = repository.exactRef(second);
-            @Nullable ObjectId oneId = one == null ? null : one.getObjectId();
-            @Nullable ObjectId otherId = other == null ? null : other.getObjectId();
-            if (oneId == null || otherId == null) {
+            Ref ref = repository.exactRef(branch);
+            @Nullable ObjectId tip = ref == null ? null : ref.getObjectId();
+            if (tip == null) {
                 return null;
             }
             // a CorruptObjectException for a commit on the way JGit cannot parse is an IOException
-            List<ObjectId> bases = RepositoryReader.mergeBases(reader, oneId, otherId);
+            List<ObjectId> bases = RepositoryReader.mergeBases(reader, commit, tip);
             return bases.isEmpty() ? null : bases.getFirst();
         } catch (IOException e) {
             throw new ReadFailure(e);

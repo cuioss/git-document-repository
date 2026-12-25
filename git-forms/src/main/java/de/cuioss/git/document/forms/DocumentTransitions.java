@@ -120,6 +120,12 @@ import org.jspecify.annotations.Nullable;
  * {@link FormsOutcome#DOCUMENT_FROZEN} when the version exists already. A write through
  * {@link StoreWriter} that does not pass these calls is not checked.
  * <p>
+ * A call writes only files in the directory of the document or entry it names (GDR-FORMS-22). An edit outside it ends
+ * {@link #perform}, {@link #complete} and {@link #reopen} right after the attestation is checked, before the state of
+ * the document is read, and a draft of the caller that changes a file outside it ends them after the rights and before
+ * the verifier, each with the passed-on {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED}, nothing written
+ * and no path named. Every attempt of a save checks the files the draft changes again.
+ * <p>
  * A workflow with {@code reopen-on-save} has, in every finalized state that is not frozen, the transition
  * {@value Workflow#REOPEN_ID} on {@code save} (GDR-FORMS-18), which the application performs for the first save of a
  * finalized document: its one commit holds the edits and the state the option names and carries the trailer
@@ -413,7 +419,8 @@ public final class DocumentTransitions {
      *         {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} when the access check or the verifier
      *         could not decide, {@link GitOutcome#FAILED} when one of them returned no result,
      *         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a file of the document
-     *         that cannot be read or an attestation the store refuses, the outcome of a failed resolution of a link
+     *         that cannot be read, an attestation the store refuses, or an edit or a changed file of the draft outside
+     *         the directory of the document or entry (GDR-FORMS-22), the outcome of a failed resolution of a link
      *         target, the non-success of the person directory for a newly entered person field, among them
      *         {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} for a directory that is not attached or is
      *         stale, or {@link GitOutcome#REJECTED} after the last attempt of the save; a finalize whose save
@@ -734,8 +741,8 @@ public final class DocumentTransitions {
 
         /**
          * The first deadline with an offset whose field the schema does not declare as a date (GDR-FORMS-6): the
-         * top-level property must carry {@code "format": "date-time"}, in its own schema or one it reaches through
-         * references, or {@code "format": "date"} for an offset of whole days, a {@link Period}.
+         * property the name or the pointer leads to must carry {@code "format": "date-time"}, in its own schema or one
+         * it reaches through references, or {@code "format": "date"} for an offset of whole days, a {@link Period}.
          */
         private static Optional<String> offsetMismatch(FormSchema schema, Workflow workflow) {
             List<Deadline> deadlines = workflow.deadlines();
@@ -764,7 +771,7 @@ public final class DocumentTransitions {
                     case Deadline.FieldOffset(String name, var _) -> name;
                     case Deadline.Within _, Deadline.ReviewInterval _ -> null;
                 };
-                if (field != null && schema.marksProperty(field)) {
+                if (field != null && schema.marksField(field)) {
                     return Optional.of("deadlines[" + index + "].field: " + MARKED);
                 }
             }
@@ -773,26 +780,65 @@ public final class DocumentTransitions {
         }
 
         /**
-         * The values of {@code format} a top-level property declares: in its own schema and in every schema it
-         * reaches through references, also a reference of a referenced schema. Each schema is read once, so
-         * references that lead back end.
+         * The values of {@code format} the field of a deadline declares: in its own schema and in every schema it
+         * reaches through references. Each step of a pointer is followed through {@code properties} of the schemas so
+         * reached; an item of a list and a property another keyword describes declare no format here. A segment
+         * that may name an item of a list ends the walk ({@link #namesProperty}).
          */
         private static Set<@Nullable Object> formats(FormSchema schema, String field) {
+            List<String> path = DataField.path(field);
+            List<Map<?, ?>> reached = withReferenced(schema, List.of(schema.schema()));
+            for (int depth = 0; depth < path.size(); depth++) {
+                String name = path.get(depth);
+                // the data are a mapping, so the first segment is always a property
+                if (depth > 0 && !namesProperty(reached, name)) {
+                    return Set.of();
+                }
+                List<Map<?, ?>> below = new ArrayList<>();
+                for (Map<?, ?> holding : reached) {
+                    if (holding.get("properties") instanceof Map<?, ?> properties
+                            && properties.get(name) instanceof Map<?, ?> property) {
+                        below.add(property);
+                    }
+                }
+                reached = withReferenced(schema, below);
+            }
             Set<@Nullable Object> formats = new HashSet<>();
-            if (schema.schema().get("properties") instanceof Map<?, ?> properties
-                    && properties.get(field) instanceof Map<?, ?> property) {
-                List<Map<?, ?>> read = new ArrayList<>();
-                read.add(property);
-                for (int index = 0; index < read.size(); index++) {
-                    formats.add(read.get(index).get(FORMAT));
-                    for (Map<?, ?> referenced : schema.referencedSchemas(read.get(index))) {
-                        if (read.stream().noneMatch(seen -> seen == referenced)) {
-                            read.add(referenced);
-                        }
+            reached.forEach(declaring -> formats.add(declaring.get(FORMAT)));
+            return formats;
+        }
+
+        /**
+         * Whether a segment of a pointer into a value names a property of an object and no item of a list, by the
+         * {@code type} of the schemas applied to the value. The data say nothing here, so a segment that can be an
+         * index names a property only where a type rules out a list.
+         */
+        private static boolean namesProperty(List<Map<?, ?>> applied, String segment) {
+            return applied.stream().allMatch(schema -> permits(schema, "object"))
+                    && (SchemaResources.itemIndex(segment) < 0
+                    || applied.stream().anyMatch(schema -> !permits(schema, "array")));
+        }
+
+        /** Whether the {@code type} of a schema permits a type of value; a schema that declares none permits each. */
+        private static boolean permits(Map<?, ?> schema, String name) {
+            @Nullable Object type = schema.get("type");
+            return type == null || name.equals(type) || type instanceof List<?> types && types.contains(name);
+        }
+
+        /**
+         * The schemas with every schema they reach through references, also a reference of a referenced schema. Each is
+         * read once, so references that lead back end.
+         */
+        private static List<Map<?, ?>> withReferenced(FormSchema schema, List<Map<?, ?>> schemas) {
+            List<Map<?, ?>> read = new ArrayList<>(schemas);
+            for (int index = 0; index < read.size(); index++) {
+                for (Map<?, ?> referenced : schema.referencedSchemas(read.get(index))) {
+                    if (read.stream().noneMatch(seen -> seen == referenced)) {
+                        read.add(referenced);
                     }
                 }
             }
-            return formats;
+            return read;
         }
 
         /**
@@ -835,7 +881,8 @@ public final class DocumentTransitions {
     /**
      * The input of a transition besides its name: the caller's edits, the blob ids the caller loaded and the message.
      *
-     * @param edits           the edits of the document; for {@code intermediate-save} the draft's edits, for
+     * @param edits           the edits, each of a path in the directory of the document or entry the call names
+     *                        (GDR-FORMS-22); for {@code intermediate-save} the draft's edits, for
      *                        {@code save} and {@code finalize} written as a draft before the save, together with the
      *                        state; an edit of the file of the document or entry is whole-file intent, merged onto
      *                        the tip key by key against the file the draft started from, so a concurrent change of that

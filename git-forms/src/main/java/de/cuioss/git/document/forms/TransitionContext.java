@@ -24,6 +24,7 @@ import java.util.function.Supplier;
 
 
 import de.cuioss.git.document.core.GitResult;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.forms.DocumentTransitions.Definition;
@@ -131,14 +132,13 @@ final class TransitionContext {
         if (draft.isEmpty()) {
             return FormsResult.ok(false);
         }
-        String directory = Objects.requireNonNull(layout.directory(key.id()).value(),
-                VALID_KEY);
+        String directory = directory(key);
         var after = ContentChange.Side.of(clone.savedCommit(draft.get()), directory);
         @Nullable String tip = tipOf(key);
         if (tip == null || clone.savedCommit(tip).blobIds(directory).isEmpty()) {
             return FormsResult.ok(ContentChange.between(ContentChange.Side.EMPTY, after, guards.scope(directory)));
         }
-        Optional<String> started = clone.startCommit(reference, branchOf(key));
+        Optional<String> started = clone.startCommit(reference, draft.get(), branchOf(key));
         if (started.isEmpty()) {
             return FormsResult.ok(ContentChange.between(ContentChange.Side.EMPTY, after, guards.scope(directory)));
         }
@@ -149,6 +149,35 @@ final class TransitionContext {
         }
         return FormsResult.ok(ContentChange.between(ContentChange.Side.of(clone.savedCommit(start), directory), after,
                 guards.scope(directory)));
+    }
+
+    /**
+     * Checks that the edits of a call stay in the directory of the document or entry it names (GDR-FORMS-22).
+     *
+     * @param edits the edits of the call
+     * @param key   the document or entry
+     * @return the refusal of an edit outside the directory, or empty
+     */
+    Optional<TransitionGuards.Refused> foreignEdits(List<GitTreeEdit> edits, DocumentKey key) {
+        return OwnFiles.edits(edits, directory(key));
+    }
+
+    /**
+     * Checks that the draft of a caller changes no file outside the directory of a document or entry (GDR-FORMS-22),
+     * whoever wrote it there.
+     *
+     * @param pseudonym the pseudonym of the caller
+     * @param key       the document or entry
+     * @return the refusal of a draft that does, the passed-on outcome of a draft reference that cannot be named, or
+     *         empty
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
+     */
+    Optional<TransitionGuards.Refused> foreignDraft(String pseudonym, DocumentKey key) {
+        return OwnFiles.draft(clone, StoreReferences.draft(pseudonym, key), branchOf(key), directory(key));
+    }
+
+    private String directory(DocumentKey key) {
+        return Objects.requireNonNull(layout.directory(key.id()).value(), VALID_KEY);
     }
 
     /**
@@ -499,8 +528,7 @@ final class TransitionContext {
             return FormsResult.ok(finalized.isPresent() && saved.isPresent()
                     && Arrays.equals(finalized.get(), saved.get()));
         }
-        String directory = Objects.requireNonNull(layout.directory(key.id()).value(),
-                VALID_KEY);
+        String directory = directory(key);
         GitResult<List<GitCommitInfo>> history = reader.history(repository, savedCommitId, directory, 1);
         if (!history.isOk()) {
             return FormsResult.passOn(StoreResult.passOn(history));

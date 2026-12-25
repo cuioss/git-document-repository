@@ -16,16 +16,17 @@
 package de.cuioss.git.document.messaging.inbox;
 
 import static de.cuioss.git.document.messaging.inbox.InboxFixtures.*;
-import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 
 import de.cuioss.git.document.messaging.inbox.InboxQuery.Status;
+import de.cuioss.git.document.store.StoreIndex;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.Ulid;
@@ -111,6 +112,32 @@ class InboxQueryTest {
         }
         assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, "inbox: the index is stale"),
                 instance.inbox().find(InboxQuery.of(pseudonym())), "a closed inbox");
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-2: an index a refresh replaced while the search asked is not known to be current")
+    void answersFromACurrentIndexOnly(@Remote LocalRemote remote) {
+        try (var instance = open(remote, temp);var other = open(remote, temp);
+             var index = value(StoreIndex.open(instance.writer(), Map.of(Inbox.COLLECTION, _ -> word())))) {
+            delivered(instance.inbox(), pseudonym());
+
+            var known = Inbox.current(index::view, index::isStale);
+            var replaced = Inbox.current(index::view, () -> {
+                delivered(other.inbox(), pseudonym());
+                value(instance.writer().fetch());
+                return index.isStale();
+            });
+            var stale = Inbox.current(index::view, () -> true);
+            var answers = List.of(false, true).iterator();
+            var staleAfterwards = Inbox.current(index::view, answers::next);
+
+            assertAll(
+                    () -> assertEquals(1, known.orElseThrow().sources().size(), "current: the index as published"),
+                    () -> assertFalse(index.isStale(), "the refresh published every branch"),
+                    () -> assertEquals(Optional.empty(), replaced, "read before the refresh the answer speaks for"),
+                    () -> assertEquals(Optional.empty(), stale, "a stale index"),
+                    () -> assertEquals(Optional.empty(), staleAfterwards, "stale once the index is read again"));
+        }
     }
 
     @ParameterizedTest

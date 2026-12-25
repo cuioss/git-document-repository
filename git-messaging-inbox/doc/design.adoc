@@ -141,7 +141,8 @@ follows every save and fetch of the writer. One search reads one published index
 |Case |Answer
 
 |the recipient has no branch |`OK`, empty
-|the index is stale (`StoreIndex.isStale()`) |`UNAVAILABLE`, `inbox: the index is stale`
+|the index is stale (`StoreIndex.isStale()`), or a refresh changed what it holds while the search asked (`Inbox.current`)
+|`UNAVAILABLE`, `inbox: the index is stale`
 |the recipient is no pseudonym a branch can be named by |`MALFORMED`, `recipient: invalid`
 |a file of the recipient is no message |`MALFORMED`, `inbox: <ulid>: the file cannot be read as a message`
 |===
@@ -292,11 +293,9 @@ end before the last fetch, with a margin (xref:usage.adoc#_notify_about_due_dead
 
 A document that cannot be decoded is `MALFORMED`, naming it. An earlier version that cannot be decoded is passed over by
 `DocumentHistory`: it neither ends the run of versions nor dates it, since a search made while it was the current one had
-no answer. A history that cannot be read is `UNAVAILABLE`.
-
-*Limit.* For the rules `within` and `review-interval` the document search itself reads the history of the state to find
-the due instant (xref:../../git-forms/doc/design.adoc#GDR-FORMS-6[`git-forms`, GDR-FORMS-6]). It answers `MALFORMED` for a
-version of that state it cannot read, before `DocumentHistory` is asked, and the due search passes that on.
+no answer. The document search follows the same rule where it reads the history of a state for the rules `within` and
+`review-interval` (xref:../../git-forms/doc/design.adoc#GDR-FORMS-6[`git-forms`, GDR-FORMS-6]). A history that cannot be
+read is `UNAVAILABLE`.
 
 The matches and the commits their histories start at come from one published index. A match that was saved while the
 search ran is `UNAVAILABLE`, `documents: a match changed during the search`, and the application searches the window again.
@@ -304,7 +303,7 @@ search ran is `UNAVAILABLE`, `documents: a match changed during the search`, and
 Nothing is stored about a notification, and the module sends none.
 
 Tests: `DueNotificationsTest` (each rule, windows, a condition that starts to hold, `met-by`, a state left and entered
-again, more versions than a page, a broken version, also within a state with a `within` deadline) and `DocumentHistoryTest` (a version saved after the search, a removed document).
+again, more versions than a page, a broken version, also within a state with a `within` deadline, a field inside a part) and `DocumentHistoryTest` (a version saved after the search, a removed document).
 
 [#GDR-INBOX-8]
 == GDR-INBOX-8: Rotation of `persons`

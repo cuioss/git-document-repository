@@ -31,10 +31,10 @@ import org.jspecify.annotations.Nullable;
  * <li>{@link Within} is due at the entering instant plus the amount;</li>
  * <li>{@link ReviewInterval} is due at the latest {@code entered + k * amount}, {@code k} at least 1, that is at or
  * before the instant asked about, so it is due again at every multiple of the interval while the state lasts;</li>
- * <li>{@link DateField} is due at the value of the top-level field it names: an ISO 8601 date ({@code 2026-12-01}),
+ * <li>{@link DateField} is due at the value of the field it names: an ISO 8601 date ({@code 2026-12-01}),
  * due at the start of that day in UTC, or a date-time with an offset ({@code 2026-12-01T09:00:00+01:00}); a missing
  * field, a value that is no string or a string of neither form gives no deadline;</li>
- * <li>{@link FieldOffset} is due at the value of the top-level field it names, read as for {@link DateField}, plus
+ * <li>{@link FieldOffset} is due at the value of the field it names, read as for {@link DateField}, plus
  * its offset. The schema of the kind declares the field with {@code "format": "date-time"}, or with
  * {@code "format": "date"} when the offset is a {@link java.time.Period}, which counts whole days from the start of
  * that day in UTC; {@link DocumentTransitions.Definition#of} refuses every other combination.</li>
@@ -48,7 +48,7 @@ import org.jspecify.annotations.Nullable;
  * deadline whose condition does not hold for a document gives no deadline for it, and one whose condition holds, or
  * that has none, is evaluated by its rule.
  * <p>
- * A deadline may name a top-level field that ends it, the key {@code met-by}: once the document holds a value in that
+ * A deadline may name a field that ends it, the key {@code met-by}: once the document holds a value in that
  * field, other than an empty string, the deadline is {@link Deadlines.Status#MET} and no longer due, whatever the
  * value is and whenever it was entered. A deadline whose rule gives no due instant for a document has no status,
  * with or without a value in that field. Without {@code met-by} a deadline is {@link Deadlines.Status#OPEN} until its
@@ -57,10 +57,13 @@ import org.jspecify.annotations.Nullable;
  * @param state the state the deadline belongs to, a state of its workflow
  * @param rule  the rule of the deadline
  * @param when  the condition under which the deadline applies, or {@code null} for a deadline that always applies
- * @param metBy the top-level field that ends the deadline once it is set, or {@code null} for a deadline nothing ends
+ * @param metBy the field that ends the deadline once it is set, a top-level property or a JSON Pointer,
+ *              or {@code null} for a deadline nothing ends
  * @since 0.1
  */
 public record Deadline(String state, Rule rule, @Nullable Condition when, @Nullable String metBy) {
+
+    private static final String FIELD = "field";
 
     /**
      * Checks the components.
@@ -70,13 +73,16 @@ public record Deadline(String state, Rule rule, @Nullable Condition when, @Nulla
      * @param when  the condition, or {@code null}
      * @param metBy the field that ends the deadline, or {@code null}
      * @throws NullPointerException     if {@code state} or {@code rule} is {@code null}
-     * @throws IllegalArgumentException if {@code metBy} is blank
+     * @throws IllegalArgumentException if {@code metBy} is blank, or starts with {@code /} and is no JSON Pointer
      */
     public Deadline {
         Objects.requireNonNull(state, "state");
         Objects.requireNonNull(rule, "rule");
         if (metBy != null && metBy.isBlank()) {
             throw new IllegalArgumentException("metBy: blank");
+        }
+        if (metBy != null) {
+            DataField.require("metBy", metBy);
         }
     }
 
@@ -142,7 +148,8 @@ public record Deadline(String state, Rule rule, @Nullable Condition when, @Nulla
     /**
      * Due at the date of a data field: the key {@code field}.
      *
-     * @param field the name of the field
+     * @param field the name of a top-level property, or a JSON Pointer (RFC 6901) into the document joined with its
+     *              parts
      * @since 0.1
      */
     public record DateField(String field) implements Rule {
@@ -151,17 +158,19 @@ public record Deadline(String state, Rule rule, @Nullable Condition when, @Nulla
          * Checks the field.
          *
          * @param field the field
-         * @throws NullPointerException if {@code field} is {@code null}
+         * @throws NullPointerException     if {@code field} is {@code null}
+         * @throws IllegalArgumentException if {@code field} starts with {@code /} and is no JSON Pointer
          */
         public DateField {
-            Objects.requireNonNull(field, "field");
+            DataField.require(FIELD, Objects.requireNonNull(field, FIELD));
         }
     }
 
     /**
      * Due an offset after the date of a data field: the keys {@code field} and {@code offset}.
      *
-     * @param field  the name of the field
+     * @param field  the name of a top-level property, or a JSON Pointer (RFC 6901) into the document joined with its
+     *               parts
      * @param offset the positive duration added to the value of the field
      * @since 0.1
      */
@@ -172,10 +181,11 @@ public record Deadline(String state, Rule rule, @Nullable Condition when, @Nulla
          *
          * @param field  the field
          * @param offset the offset
-         * @throws NullPointerException if a component is {@code null}
+         * @throws NullPointerException     if a component is {@code null}
+         * @throws IllegalArgumentException if {@code field} starts with {@code /} and is no JSON Pointer
          */
         public FieldOffset {
-            Objects.requireNonNull(field, "field");
+            DataField.require(FIELD, Objects.requireNonNull(field, FIELD));
             Objects.requireNonNull(offset, "offset");
         }
     }

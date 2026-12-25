@@ -93,6 +93,8 @@ public final class Attachments {
     /** The argument of an attached file, named in a refusal. */
     private static final String ATTACHMENT = "attachment";
 
+    private static final String VALID_KEY = "a key holds a valid name segment";
+
     private final StoreWriter writer;
     private final Kind kind;
     private final DocumentLayout layout;
@@ -154,7 +156,8 @@ public final class Attachments {
      *         {@link GitOutcome#FAILED} when it returned no result, nothing read or written; the
      *         passed-on {@link GitOutcome#REFUSED_BY_POLICY} of the upload for a size above the limit or a content
      *         shorter or longer than declared; the passed-on {@link StoreOutcome#MALFORMED} for a
-     *         {@value DocumentLayout#DOCUMENT_FILE} of the draft that cannot be decoded; the passed-on
+     *         {@value DocumentLayout#DOCUMENT_FILE} of the draft that cannot be decoded, and for a draft that changes a
+     *         file outside the directory of the document or entry (GDR-FORMS-22), nothing read or written; the passed-on
      *         {@link GitOutcome#CONFLICT} when the draft was written again on every rewrite; the passed-on
      *         {@link GitOutcome#FAILED} for an I/O failure while reading the clone; or the non-success of the
      *         pseudonym, the upload or the draft write passed on
@@ -179,7 +182,8 @@ public final class Attachments {
         if (!pseudonym.isOk()) {
             return FormsResult.passOn(pseudonym);
         }
-        Optional<FormsResult<Boolean>> denied = denied(Objects.requireNonNull(pseudonym.value()), key);
+        String author = Objects.requireNonNull(pseudonym.value());
+        Optional<FormsResult<Boolean>> denied = denied(author, key).or(() -> foreignDraft(author, key));
         if (denied.isPresent()) {
             return new FormsResult<>(denied.get().outcome(), null, denied.get().detail());
         }
@@ -190,7 +194,7 @@ public final class Attachments {
             return FormsResult.passOn(uploaded);
         }
         String path = path(key, attachment);
-        FormsResult<String> written = rewrite(new Author(caller, Objects.requireNonNull(pseudonym.value())), key,
+        FormsResult<String> written = rewrite(new Author(caller, author), key,
                 document -> putEntry(document, attachment),
                 new Change(List.of(), Map.of(path, Objects.requireNonNull(uploaded.value())), message));
         return written.isOk() ? FormsResult.ok(attachment) : new FormsResult<>(written.outcome(), null,
@@ -219,12 +223,13 @@ public final class Attachments {
         if (!pseudonym.isOk()) {
             return FormsResult.passOn(pseudonym);
         }
-        Optional<FormsResult<Boolean>> denied = denied(Objects.requireNonNull(pseudonym.value()), key);
+        String author = Objects.requireNonNull(pseudonym.value());
+        Optional<FormsResult<Boolean>> denied = denied(author, key).or(() -> foreignDraft(author, key));
         if (denied.isPresent()) {
             return new FormsResult<>(denied.get().outcome(), null, denied.get().detail());
         }
         GitTreeEdit delete = new GitTreeEdit.Delete(path(key, attachment));
-        return rewrite(new Author(caller, Objects.requireNonNull(pseudonym.value())), key,
+        return rewrite(new Author(caller, author), key,
                 document -> removeEntry(document, attachment.id()), new Change(List.of(delete), Map.of(), message));
     }
 
@@ -282,15 +287,13 @@ public final class Attachments {
         if (!readsState) {
             return Optional.empty();
         }
-        String documentPath = Objects.requireNonNull(layout.document(key.id()).value(),
-                "a key holds a valid name segment");
+        String documentPath = Objects.requireNonNull(layout.document(key.id()).value(), VALID_KEY);
         FormsResult<String> state;
         try {
             state = TransitionStep.readState(codec, clone.read(branchOf(key), documentPath), documentPath, kind.id(),
                     workflow.initialState());
         } catch (ReadFailure e) {
-            return Optional.of(FormsResult.passOn(StoreResult.passOn(GitResult.of(GitOutcome.FAILED,
-                    "read: " + e.getCause().getClass().getSimpleName()))));
+            return Optional.of(readFailed(e));
         }
         if (!state.isOk()) {
             return Optional.of(new FormsResult<>(state.outcome(), null, state.detail()));
@@ -317,8 +320,7 @@ public final class Attachments {
     private FormsResult<String> rewrite(Author author, DocumentKey key, Consumer<Map<String, @Nullable Object>> entry,
             Change change) {
         Caller caller = author.caller().expecting(author.pseudonym());
-        String documentPath = Objects.requireNonNull(layout.document(key.id()).value(),
-                "a key holds a valid name segment");
+        String documentPath = Objects.requireNonNull(layout.document(key.id()).value(), VALID_KEY);
         StoreResult<String> draftRef = StoreReferences.draft(author.pseudonym(), key);
         if (!draftRef.isOk()) {
             return FormsResult.passOn(draftRef);
@@ -346,8 +348,31 @@ public final class Attachments {
             return FormsResult.passOn(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT,
                     documentPath + ": changed before every write of the draft")));
         } catch (ReadFailure e) {
-            return FormsResult.passOn(StoreResult.passOn(GitResult.of(GitOutcome.FAILED,
-                    "read: " + e.getCause().getClass().getSimpleName())));
+            return readFailed(e);
+        }
+    }
+
+    /** The result of an I/O failure while reading the clone. */
+    private static <T> FormsResult<T> readFailed(ReadFailure failure) {
+        return TransitionGuards.readFailed(failure).result();
+    }
+
+    /**
+     * Refuses a change onto a draft that changes a file outside the directory of the document or entry (GDR-FORMS-22),
+     * with nothing read from the upload and nothing written.
+     *
+     * @param pseudonym the pseudonym of the caller
+     * @param key       the document or entry
+     * @return the refusal ({@link OwnFiles#draft}), the passed-on {@link GitOutcome#FAILED} for an I/O failure while
+     *         reading the clone, or empty
+     */
+    private Optional<FormsResult<Boolean>> foreignDraft(String pseudonym, DocumentKey key) {
+        String directory = Objects.requireNonNull(layout.directory(key.id()).value(), VALID_KEY);
+        try {
+            return OwnFiles.draft(clone, StoreReferences.draft(pseudonym, key), branchOf(key), directory)
+                    .map(TransitionGuards.Refused::result);
+        } catch (ReadFailure e) {
+            return Optional.of(readFailed(e));
         }
     }
 

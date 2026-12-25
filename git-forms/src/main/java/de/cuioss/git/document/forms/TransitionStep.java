@@ -42,7 +42,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The step reads the current state from the file of the document or entry on the tip the attempt commits on (a missing
  * file or a file without {@code gdr.state} is in the initial state of the workflow) and refuses the attempt when it is
- * not the {@code from} of the transition. It writes that file as the merge of {@link StateMerge}: the file on the tip,
+ * not the {@code from} of the transition. Before that it refuses an attempt that changes a file outside the directory
+ * of the document or entry ({@link OwnFiles}, GDR-FORMS-22). It writes the file of the document as the merge of {@link StateMerge}: the file on the tip,
  * with the value of the draft for every top-level key the draft changed against the file it started from, the base read
  * on every attempt, and {@code gdr.state} set to the {@code to} of the transition; so a transition that changes only
  * the state writes the tip's content with the new state and never restores an untouched field from the draft's copy.
@@ -196,7 +197,25 @@ final class TransitionStep implements SaveStep {
     public Outcome apply(Attempt attempt) {
         ran = true;
         lastTip = attempt.tip();
+        // the edits of the attempt are the draft's alone here: the edits of this step are its result
+        Optional<TransitionGuards.Refused> foreign = OwnFiles.attempt(attempt, directory());
+        if (foreign.isPresent()) {
+            startAttempt();
+            return refuse(foreign.get().outcome(), foreign.get().detail(), null);
+        }
         return check(attempt);
+    }
+
+    /** Forgets what the last attempt captured, allocated and recorded. */
+    private void startAttempt() {
+        captured = null;
+        allocated = null;
+        recordKey(receiptKey);
+    }
+
+    /** The directory of the document or entry, for a new entry that of its ULID. */
+    private String directory() {
+        return Objects.requireNonNull(output.layout().directory(unit).value(), NAME_SEGMENT);
     }
 
     /**
@@ -207,9 +226,7 @@ final class TransitionStep implements SaveStep {
      * @return the edits the step makes, or a refusal whose outcome and findings {@link #captured()} returns
      */
     Outcome check(Attempt attempt) {
-        captured = null;
-        allocated = null;
-        recordKey(receiptKey);
+        startAttempt();
         Optional<byte[]> tipContent = attempt.tipContent(documentPath);
         FormsResult<String> current = readState(codec, tipContent, documentPath, kind, initialState);
         if (!current.isOk()) {
@@ -227,8 +244,7 @@ final class TransitionStep implements SaveStep {
             return refuse(written.outcome(), Objects.requireNonNull(written.detail()), null);
         }
         byte[] content = Objects.requireNonNull(written.value());
-        String directory = Objects.requireNonNull(output.layout().directory(unit).value(), NAME_SEGMENT);
-        Optional<TransitionGuards.Refused> guard = guarded.attempt(attempt, directory, content);
+        Optional<TransitionGuards.Refused> guard = guarded.attempt(attempt, directory(), content);
         if (guard.isPresent()) {
             return refuse(guard.get().outcome(), guard.get().detail(), null);
         }
@@ -326,7 +342,7 @@ final class TransitionStep implements SaveStep {
             return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
                     counterPath + ": behind the entries of the collection", null);
         }
-        String draftDirectory = Objects.requireNonNull(layout.directory(unit).value(), NAME_SEGMENT);
+        String draftDirectory = directory();
         List<GitTreeEdit> further = new ArrayList<>();
         further.add(new GitTreeEdit.Delete(documentPath));
         further.add(new GitTreeEdit.Put(counterPath, COUNTER.encode(next)));

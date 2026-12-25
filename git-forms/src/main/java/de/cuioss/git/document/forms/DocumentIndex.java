@@ -27,6 +27,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 
 import de.cuioss.git.document.forms.DocumentTransitions.Definition;
@@ -60,8 +63,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * What the search answers instead of a list:
  * <ul>
- * <li>{@link StoreOutcome#UNAVAILABLE} when the index is stale ({@link StoreIndex#isStale()}, detail
- * {@value #STALE}), when a tag criterion names a tag of a catalog the {@link CatalogResolver} cannot read, and, for a
+ * <li>{@link StoreOutcome#UNAVAILABLE} when the index is stale ({@link StoreIndex#isStale()}) or a refresh changed it while the
+ * search asked, both with the detail {@value #STALE}, when a tag criterion names a tag of a catalog the {@link CatalogResolver} cannot read, and, for a
  * search with {@code dueAtOrBefore}, when the state history of a document cannot be read from the clone. A Git outcome
  * is never passed on.</li>
  * <li>{@link StoreOutcome#MALFORMED} for a criterion that is malformed or unknown, the detail naming its position and
@@ -115,9 +118,6 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
 
     /** The problem of a document whose file or part cannot be decoded. */
     static final String UNDECODABLE = "the file cannot be read";
-
-    /** The problem of a document with an earlier version of its file that cannot be decoded. */
-    static final String UNDECODABLE_VERSION = "a version of the file cannot be read";
 
     /** The problem of a document whose state history cannot be read. */
     static final String HISTORY_UNREADABLE = "the state history cannot be read";
@@ -219,7 +219,7 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
      * @param query the query record; its values are never logged or named in a detail
      * @return {@link StoreOutcome#OK} with the matches, possibly none, in key order, or for a query with
      *         {@code dueAtOrBefore} by earliest due instant and then key; {@link StoreOutcome#UNAVAILABLE} for a stale
-     *         index, a tag catalog that cannot be read or a state history that cannot be read;
+     *         index, one a refresh changed while the search asked, a tag catalog that cannot be read or a state history that cannot be read;
      *         {@link StoreOutcome#MALFORMED} for a malformed or unknown criterion, naming its position, and for a
      *         document of a searched kind that cannot be decoded, naming its key and the problem
      * @throws NullPointerException if {@code query} is {@code null}
@@ -228,7 +228,8 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
     public StoreResult<List<Hit>> find(DocumentQuery query) {
         Objects.requireNonNull(query, "query");
         // one refusal order: an unavailable index, then a malformed query, then the documents
-        if (index.isStale()) {
+        Optional<StoreIndex.View<DocumentEntry>> published = current(index::view, index::isStale, collections());
+        if (published.isEmpty()) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
         }
         @Nullable String kind = query.kind();
@@ -242,8 +243,8 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
             return refused.get();
         }
         List<Hit> hits = new ArrayList<>();
-        // one published index for every kind: a refresh that publishes meanwhile changes nothing of this search
-        Reading reading = new Reading(index.view(), new CloneReader(clone));
+        // one index for every kind, the one found current above: a refresh meanwhile changes nothing of this search
+        Reading reading = new Reading(published.get(), new CloneReader(clone));
         for (Searched one : searched) {
             Optional<StoreResult<List<Hit>>> failed = matches(one, query, reading, hits);
             if (failed.isPresent()) {
@@ -254,6 +255,38 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
         hits.sort(query.dueAtOrBefore() == null ? byKey
                 : Comparator.comparing((Hit hit) -> hit.due().getFirst().due()).thenComparing(byKey));
         return StoreResult.ok(List.copyOf(hits));
+    }
+
+    /**
+     * The published index, when it is known to be current: the index is not stale while it is published. An index is
+     * stale from the report of a move until a refresh has published every source, so a view read before and after
+     * {@link StoreIndex#isStale()} answers {@code false} was the current one in between. One that a refresh replaced
+     * meanwhile by another content may have been published stale and is not answered from, nor is one that is stale once
+     * the second view is read. Two views are compared by what they hold, since a view names no refresh.
+     *
+     * @param view        reads the published index
+     * @param stale       tells whether the index is stale
+     * @param collections the collections that are read from the view
+     * @return the view, or empty for an index that is stale or was refreshed meanwhile
+     */
+    static Optional<StoreIndex.View<DocumentEntry>> current(Supplier<StoreIndex.View<DocumentEntry>> view,
+            BooleanSupplier stale, Collection<DocumentCollection> collections) {
+        StoreIndex.View<DocumentEntry> published = view.get();
+        return !stale.getAsBoolean() && holdSame(published, view.get(), collections) && !stale.getAsBoolean()
+                ? Optional.of(published) : Optional.empty();
+    }
+
+    /** Whether two views hold the same sources at the same commits with the same entries. */
+    private static boolean holdSame(StoreIndex.View<DocumentEntry> one, StoreIndex.View<DocumentEntry> other,
+            Collection<DocumentCollection> collections) {
+        Set<String> sources = one.sources();
+        return sources.equals(other.sources()) && sources.stream().allMatch(source -> collections.stream()
+                .allMatch(collection -> one.sourceEntries(source, collection)
+                        .equals(other.sourceEntries(source, collection))));
+    }
+
+    private Set<DocumentCollection> collections() {
+        return kinds.values().stream().map(Searched::collection).collect(Collectors.toUnmodifiableSet());
     }
 
     /** The refusal of a state, a stage, a mark or a tag criterion the searched kinds do not know, or empty. */
@@ -360,7 +393,8 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
         FormsResult<List<Deadlines.Tracked>> tracked = searched.deadlines().tracked(clone, files, key,
                 current.getValue(), at);
         if (!tracked.isOk()) {
-            return Optional.of(historyFailure(key, tracked));
+            // the entry is readable here, so a failure is a read of the clone: the source cannot be read
+            return Optional.of(StoreResult.of(StoreOutcome.UNAVAILABLE, detail(key, HISTORY_UNREADABLE)));
         }
         List<Due> due = Objects.requireNonNull(tracked.value()).stream()
                 .filter(found -> found.status() == Deadlines.Status.MISSED)
@@ -388,18 +422,6 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
         }
         @Nullable List<String> tags = entry.tags();
         return query.tags().matches(tags == null ? List.of() : tags);
-    }
-
-    /**
-     * The result of a due search whose deadlines of a document cannot be computed: a version of the file that cannot
-     * be decoded is the document the search cannot decode ({@link StoreOutcome#MALFORMED}); every other failure is a
-     * read of the clone that failed, which makes the source unreadable ({@link StoreOutcome#UNAVAILABLE}).
-     */
-    private static StoreResult<List<Hit>> historyFailure(DocumentKey key, FormsResult<?> failure) {
-        if (failure.outcome().equals(new FormsResult.PassedOn(StoreOutcome.MALFORMED))) {
-            return malformed(key, UNDECODABLE_VERSION);
-        }
-        return StoreResult.of(StoreOutcome.UNAVAILABLE, detail(key, HISTORY_UNREADABLE));
     }
 
     private static StoreResult<List<Hit>> malformed(DocumentKey key, String problem) {

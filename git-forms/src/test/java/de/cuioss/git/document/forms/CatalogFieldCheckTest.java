@@ -41,6 +41,7 @@ import de.cuioss.git.document.store.StoreIndex;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.TagCriteria;
+import de.cuioss.git.document.store.TypedLink;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import org.jspecify.annotations.Nullable;
@@ -69,7 +70,8 @@ class CatalogFieldCheckTest {
     /**
      * The schema of the item: the tag fields {@code labels} (an array of tags), {@code marks} (the format on the
      * array) and {@code priority}, the link field {@code team} restricted to one catalog, {@code contact} restricted
-     * to two, and the unrestricted link field {@code related}.
+     * to two, the lists of links {@code teams} (the format on the array) and {@code contacts} (on its items), each
+     * restricted, and the unrestricted link field {@code related}.
      */
     static final String SCHEMA = """
             {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
@@ -79,6 +81,10 @@ class CatalogFieldCheckTest {
                             "priority": {"type": "string", "format": "gdr-tag"},
                             "team": {"type": "string", "format": "gdr-link", "gdr-catalogs": ["team"]},
                             "contact": {"type": "string", "format": "gdr-link", "gdr-catalogs": ["team", "role"]},
+                            "teams": {"type": "array", "format": "gdr-link", "gdr-catalogs": ["team"],
+                                      "items": {"type": "string"}},
+                            "contacts": {"type": "array", "items": {"type": "string", "format": "gdr-link",
+                                                                    "gdr-catalogs": ["team", "role"]}},
                             "related": {"type": "string", "format": "gdr-link"}},
              "required": ["title", "owner"]}
             """;
@@ -312,7 +318,17 @@ class CatalogFieldCheckTest {
                 Arguments.of("a link to a document", Map.of("team", "register:item/01JD8X0000000000000000000A"),
                         "/team", CatalogReferences.OTHER_CATALOG, "01JD8X0000000000000000000A"),
                 Arguments.of("no entry of the named catalog", Map.of("team", "team:nobody"), "/team",
-                        CatalogReferences.NO_SUCH_TARGET, "team:nobody"));
+                        CatalogReferences.NO_SUCH_TARGET, "team:nobody"),
+                Arguments.of("an item of another catalog, the format on the array",
+                        Map.of("teams", List.of("team:payments", "role:reviewer")), "/teams/1",
+                        CatalogReferences.OTHER_CATALOG, "role:reviewer"),
+                Arguments.of("an item of another catalog, the format on the items",
+                        Map.of("contacts", List.of("role:reviewer", "company:gip")), "/contacts/1",
+                        CatalogReferences.OTHER_CATALOG, "company:gip"),
+                Arguments.of("an item that is no link", Map.of("teams", List.of("someone else")), "/teams/0",
+                        TypedLink.NEITHER_FORM, "someone else"),
+                Arguments.of("an item that names no entry", Map.of("teams", List.of("team:payments", "team:nobody")),
+                        "/teams/1", CatalogReferences.NO_SUCH_TARGET, "team:nobody"));
     }
 
     @Test
@@ -355,6 +371,26 @@ class CatalogFieldCheckTest {
                     () -> assertRefusedAt("a newly assigned retired target", remote, assigning, assigned,
                             new Expected("/team", CatalogReferences.RETIRED_TARGET, "team:legacy")),
                     () -> performed(free));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-12: a list of links keeps a retired target it holds, one newly entered is refused at its item")
+    void retiredLinkInAList(@Remote LocalRemote remote) {
+        var holding = document();
+        var assigning = document();
+        var catalogs = new TestCatalogs();
+        try (var saving = open(remote, catalogs)) {
+            performed(saving.submit(holding, Map.of("teams", List.of("team:legacy"))));
+            catalogs.retire("team:legacy");
+
+            var kept = saving.save(holding, "rework", Map.of("teams", List.of("team:payments", "team:legacy")));
+            var assigned = saving.submit(assigning, Map.of("teams", List.of("team:payments", "team:legacy")));
+
+            assertAll(
+                    () -> performed(kept),
+                    () -> assertRefusedAt("a newly entered retired item", remote, assigning, assigned,
+                            new Expected("/teams/1", CatalogReferences.RETIRED_TARGET, "team:legacy")));
         }
     }
 

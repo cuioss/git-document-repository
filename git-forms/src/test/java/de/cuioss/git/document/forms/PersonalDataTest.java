@@ -203,6 +203,18 @@ class PersonalDataTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-21: the data are a mapping, so a mark on the items of the root covers no property named by"
+            + " a number, one on the items of a field does")
+    void markOnTheItemsOfTheRoot() {
+        var root = schema("{ \"properties\": { \"0\": {} }, \"items\": " + MARK + " }");
+        var field = schema("{ \"properties\": { \"calls\": { \"items\": " + MARK + " } } }");
+
+        assertAll(
+                () -> assertFalse(root.marksField("0"), "a property of the document"),
+                () -> assertTrue(field.marksField("/calls/0"), "an item of a list"));
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-21: a field cleared with null holds no value, and the reserved block is never a field")
     void clearedAndReserved() {
         var schema = schema("{ \"gdr-personal\": true, \"properties\": { \"name\": {} } }");

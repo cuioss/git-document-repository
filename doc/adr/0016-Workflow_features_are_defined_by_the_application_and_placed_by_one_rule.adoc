@@ -225,7 +225,13 @@ transitions:
 
 A deadline rule is a mechanism and no such rule: an `offset` on the date of a field, a field that ends the deadline
 (`met-by`) and the status open, met or missed are computed on request and never stored. The field of an offset is
-declared as a date-time, or as a date for an offset of whole days (owner, 2026-12-08).
+declared as a date-time, or as a date for an offset of whole days (owner, 2026-12-08). A deadline names a field by the
+name of a top-level property or by a JSON Pointer, as a condition does, so an application keeps a field in the part it
+belongs to (owner, 2026-12-24).
+
+A call writes only files of the document or entry it names (owner, 2026-12-24). The rules above are read from that one
+directory, so a file of another document in the call or in the draft of its caller would escape the rules of the other
+one. Requirement: xref:../requirements/git-forms.adoc#GDR-FORMS-22[GDR-FORMS-22].
 
 == Alternatives rejected
 
@@ -297,7 +303,8 @@ inside the library.
 * xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5], xref:../requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6],
   xref:../requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7],
   xref:../requirements/git-forms.adoc#GDR-FORMS-17[GDR-FORMS-17] to
-  xref:../requirements/git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20] and
+  xref:../requirements/git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20],
+  xref:../requirements/git-forms.adoc#GDR-FORMS-22[GDR-FORMS-22] and
   xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]
 * xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[`git-forms` Design, GDR-FORMS-5] and
   xref:../../git-forms/doc/extending.adoc[`git-forms`, Extending]

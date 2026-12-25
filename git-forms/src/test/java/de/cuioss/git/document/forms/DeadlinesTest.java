@@ -26,7 +26,6 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -435,7 +434,7 @@ class DeadlinesTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-6: an earlier version whose state is no string ends the call as MALFORMED, not a later instant")
+        @DisplayName("GDR-FORMS-6: an earlier version whose state is no string dates nothing: the state counts from the next version")
         void unreadableEarlierState(@Remote LocalRemote remote) {
             var main = DocumentTransitionsTest.seedMain(remote);
             var key = new DocumentKey(value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.PER_DOCUMENT)),
@@ -457,14 +456,10 @@ class DeadlinesTest {
                 try (StoreIndex<DocumentEntry> index = value(StoreIndex.open(fixture.writer(),
                              Map.of(key.collection(), DocumentIndex.contributor(definition))))) {
 
-                    // far after 14 days from either commit: an entering instant read from the newer commit is due
                     var result = DueSearch.due(definition, index, fixture.bareClone(), Instant.now().plus(Duration.ofDays(365)));
 
-                    assertAll(
-                            () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(),
-                                    "the unreadable earlier state passed on, no due instant"),
-                            () -> assertNull(result.value(), "no deadline computed from the newer commits"),
-                            () -> assertNotNull(result.detail(), "the non-success carries a detail"));
+                    assertEquals(List.of(key), value(result).stream().map(DueSearch.Due::key).toList(),
+                            "due from the commit that entered the state, over the version that cannot be read");
                 }
             }
         }
