@@ -135,9 +135,16 @@ command again.
   which files you are about to put in that state before you change them, and remove the note when they are restored:
   after a compaction or a restart nothing else says that the sources are not the ones to commit. A restart that finds
   the note restores those files before anything is committed.
+- A value a test expects from a library or a tool, such as the class of an exception or the number of calls it makes,
+  is read from a run before it is asserted: write the assertion, run the test, and take the value the run shows when
+  it is the right behaviour. Two guessed values have cost a run of the tests each.
 - Evidence holds for the pull request body and for every reply too: check a commit id against `git log` and a
   statement about behaviour against the code before you post it, one about a tool outside the repository against a
   run of that tool, and bring the body up to date after every push.
+- A document that must name the pull request before it exists, as the `*Fixed:*` line of a quality report does, takes
+  the next free number: the highest number among issues and pull requests plus one
+  (`gh api "repos/<owner>/<repo>/issues?state=all&per_page=1&sort=created&direction=desc" --jq '.[0].number'`). Compare
+  it with the number `ci pr create` returns, and correct it in the next push when another pull request took it.
 - A defect you fix, your own find or a reviewer's, is searched for in the rest of the spec's modules. Fix every place
   with the same pattern in the same pull request; leave one as residue only when it would break the file limit.
 - Keep the progress file current: decisions, evidence, what is done. After a restart or a compaction, read it.
@@ -149,7 +156,9 @@ command again.
 1. Build with `"verify -Ppre-commit"` (the canonical `quality-gate` of `resolve` is the same command). A green run that
    rewrote nothing is the gate: the profile adds the license headers, OpenRewrite and a Javadoc check to `verify` and
    skips no test, so it compiled and tested the head. When it rewrote a file, commit that and build with `"verify"`: the
-   rewritten sources were not compiled or tested. Commit your change before each run, so that `git status` shows only
+   rewritten sources were not compiled or tested. A rewrite of whitespace alone needs no second build: when
+   `git diff -w` is empty, commit it and go on, since the compiled code is the same. Most rewrites are of that kind,
+   the indentation of a wrapped line. Commit your change before each run, so that `git status` shows only
    what the gate rewrote. Whether it rewrote one is read from `git status` in the worktree, after every run of this gate
    and before the push: a green run has reindented a single wrapped line of a test, and a head pushed without that
    rewrite costs one more push and one more run of the checks. Before every run of this gate, `git fetch origin main`
