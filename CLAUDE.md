@@ -39,6 +39,7 @@ Use `.plan/temp/` for ALL temporary and generated files (covered by `Edit(.plan/
   rewrites and record the run.
   OpenRewrite runs at `process-test-classes` (the default phase of its `run` goal, after compilation), so a run that
   rewrote sources did not compile or test them: run `verify` again before committing the rewrites. A rewrite of
-  whitespace alone (`git diff -w` is empty) is committed without a second build.
+  whitespace alone (`git diff -w` is empty, and no changed line lies in a string literal, a text block or a resource
+  file) is committed without a second build.
 - Use a Bash timeout of 600000ms for builds.
 - Analyze each build's TOON result: `status`, `errors[N]{file,line,message,category}`, `log_file`.
