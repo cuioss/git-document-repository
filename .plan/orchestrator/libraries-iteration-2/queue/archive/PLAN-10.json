@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-10",
+  "slug": "messaging-inbox",
+  "workstream": "WS-04",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "10-messaging-inbox",
+  "pr": "226",
+  "landing": "landings/PLAN-10.md",
+  "seq": 10
+}

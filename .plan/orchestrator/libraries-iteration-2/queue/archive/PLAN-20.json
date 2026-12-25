@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-20",
+  "slug": "document-search-and-labels",
+  "workstream": "WS-07",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "20-document-search-and-labels",
+  "pr": "224",
+  "landing": "landings/PLAN-20.md",
+  "seq": 20
+}
