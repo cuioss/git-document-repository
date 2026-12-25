@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -168,7 +169,8 @@ final class Dispatch {
             return Optional.empty();
         }
         used.put(channel, type);
-        ChannelResult result = deliver(channel, delivery.get());
+        ChannelResult result = deliver(channel, delivery.get(),
+                () -> new DeliveryReport(recipient, type, MessagingOutcome.DELIVERED, type, null));
         return Optional.of(new DeliveryReport(recipient, type, result.outcome(), type, result.detail()));
     }
 
@@ -199,7 +201,8 @@ final class Dispatch {
             return new DeliveryReport(recipient, requested, MessagingOutcome.DROPPED, earlier, DROPPED_FALLBACK);
         }
         used.put(channel, step);
-        ChannelResult result = deliver(channel, delivery);
+        ChannelResult result = deliver(channel, delivery, () -> new DeliveryReport(recipient, requested,
+                MessagingOutcome.DELIVERED_BY_FALLBACK, step, null));
         return new DeliveryReport(recipient, requested,
                 result.isDelivered() ? MessagingOutcome.DELIVERED_BY_FALLBACK : result.outcome(), step,
                 result.detail());
@@ -236,14 +239,31 @@ final class Dispatch {
         return Optional.ofNullable(first);
     }
 
-    /** Calls a channel once; an exception it throws propagates. */
-    private static ChannelResult deliver(MessageChannel channel, Delivery delivery) {
-        ChannelResult result = Objects.requireNonNull(channel.deliver(delivery), "channel result");
-        if (!result.isDelivered()) {
-            LOGGER.warn(GitMessagingLogMessages.WARN.DELIVERY_NOT_MADE, delivery.type().id(),
-                    MessagingResult.name(result.outcome()));
+    /**
+     * Calls a channel once; an exception it throws propagates. A delivery the channel recorded as made before its call
+     * ended with an exception is recorded in the receipt of the send, since no result reports it.
+     *
+     * @param channel  the channel
+     * @param delivery the delivery
+     * @param made     the report of the delivery as made
+     * @return the result of the channel
+     */
+    private ChannelResult deliver(MessageChannel channel, Delivery delivery, Supplier<DeliveryReport> made) {
+        var delivered = new DeliveryReceipt();
+        boolean returned = false;
+        try {
+            ChannelResult result = Objects.requireNonNull(channel.deliver(delivery, delivered), "channel result");
+            returned = true;
+            if (!result.isDelivered()) {
+                LOGGER.warn(GitMessagingLogMessages.WARN.DELIVERY_NOT_MADE, delivery.type().id(),
+                        MessagingResult.name(result.outcome()));
+            }
+            return result;
+        } finally {
+            if (!returned && delivered.isMade()) {
+                receipt.add(made.get());
+            }
         }
-        return result;
     }
 
     private DeliveryReport recorded(DeliveryReport report) {

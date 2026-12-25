@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.messaging;
 
+import static org.easymock.EasyMock.anyObject;
 import static org.easymock.EasyMock.anyString;
 import static org.easymock.EasyMock.capture;
 import static org.easymock.EasyMock.expect;
@@ -210,7 +211,7 @@ final class MessagingFixtures {
         MessageChannel channel = mock(MessageChannel.class);
         Capture<Delivery> captured = Capture.newInstance(CaptureType.ALL);
         expect(channel.id()).andStubReturn(id);
-        expect(channel.deliver(capture(captured))).andStubReturn(result);
+        expect(channel.deliver(capture(captured), anyObject(DeliveryReceipt.class))).andStubReturn(result);
         replay(channel);
         return new TestChannel(channel, captured);
     }
