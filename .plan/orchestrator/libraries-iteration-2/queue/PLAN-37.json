@@ -1,11 +1,11 @@
 {
-  "id": "PLAN-36",
-  "slug": "working-tree-commit-failure-paths",
+  "id": "PLAN-37",
+  "slug": "rollover-guarantees",
   "workstream": "WS-08",
   "status": "staged",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "",
   "pr": "",
   "landing": "",
-  "seq": 36
+  "seq": 37
 }

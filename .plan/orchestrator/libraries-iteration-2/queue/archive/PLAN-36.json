@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-36",
+  "slug": "working-tree-commit-failure-paths",
+  "workstream": "WS-08",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "rb-36-working-tree-commit-failure-paths",
+  "pr": "#243",
+  "landing": "landings/PLAN-36.md",
+  "seq": 36
+}

@@ -3163,3 +3163,16 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
 
 <!-- condensed: history.md -->
 <!-- end-condense-generation: 6 -->
+
+## Watches closed by generation 6 (PLAN-18, PLAN-07, PLAN-29)
+
+- Closed: the work from PLAN-18, finished with GDR-STORE-25 in #224 (history.md:2011-2013); PLAN-07 beyond its spec
+  (history.md:2029-2032); D7 is PLAN-29, D3, D4 and D6 are in `owner-register.md` (history.md:2020-2024); older closures
+  (history.md:2033-2038).
+
+## PLAN-36 closed the two majors of PLAN-33 (#243)
+
+- **A failed or stale state can still lose files in a commit of a working tree** (landings/PLAN-33.md M1, M2): a failure of the
+  second `git.add()` in a sparse checkout restores nothing, and a stale registration of a linked tree leaves the changes below its
+  path out of the commit with `OK`. Two majors; PLAN-36 carries both (running since 2026-12-25).
+  [keep: open_item — retire when a plan carries M1 and M2]
