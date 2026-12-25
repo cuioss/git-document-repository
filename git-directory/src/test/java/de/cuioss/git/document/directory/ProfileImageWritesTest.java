@@ -101,8 +101,8 @@ import org.junit.jupiter.api.io.TempDir;
 class ProfileImageWritesTest {
 
     private static final String AUTHORITY = "https://idp.example";
-    private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership("team:payments",
-            "role:security-champion"));
+    private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership("catalogs/team/payments",
+            "catalogs/role/security-champion"));
 
     @TempDir
     Path temp;

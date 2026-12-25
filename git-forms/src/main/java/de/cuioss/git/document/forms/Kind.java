@@ -18,6 +18,8 @@ package de.cuioss.git.document.forms;
 import java.util.Objects;
 
 
+import de.cuioss.git.document.store.DocumentCollection;
+import de.cuioss.git.document.store.StoreRepository;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -27,9 +29,9 @@ import org.jspecify.annotations.Nullable;
  * (GDR-STORE-2). The schema, the template and the workflow are repository-relative references to files of the
  * configuration; the kind does not read them.
  *
- * @param id         the id of the kind, used in links ({@code <alias>:<id>/<document>}); lower-case letters, digits and
+ * @param id         the id of the kind, used in links ({@code <alias>/<id>/<document>}); lower-case letters, digits and
  *                   hyphens
- * @param repository the alias of the repository in the repository registry that holds the documents of the kind
+ * @param repository the logical alias of the repository registry that holds the documents of the kind
  * @param collection the collection of the kind, which names its branches; lower-case letters, digits and hyphens
  * @param schema     the reference to the JSON Schema of the kind
  * @param template   the reference to the template, present for every per-document kind, optional for a numbered kind
@@ -38,10 +40,14 @@ import org.jspecify.annotations.Nullable;
  * @param attachmentsMaxSize the largest attached file of the kind in bytes ({@code attachments.max-size}), which
  *                   lowers the limit of the store, {@code store.binaries.max-size}, and never raises it; {@code null}
  *                   for a kind that keeps the limit of the store
+ * @param path       the path of the alias inside its repository, below which the directory of the collection lies
+ *                   (GDR-FORMS-23): segments of the form {@code [a-z0-9-]+} separated by {@code /}, or the empty text
+ *                   for the root. The kind configuration takes it from the repository the alias starts with; for a
+ *                   further repository of the alias, {@link #at(String)} gives the kind below that path
  * @since 0.1
  */
 public record Kind(String id, String repository, String collection, String schema, @Nullable String template,
-String workflow, @Nullable Numbering numbering, @Nullable Long attachmentsMaxSize) {
+String workflow, @Nullable Numbering numbering, @Nullable Long attachmentsMaxSize, String path) {
 
     /**
      * Checks the components.
@@ -54,10 +60,11 @@ String workflow, @Nullable Numbering numbering, @Nullable Long attachmentsMaxSiz
      * @param workflow   the workflow reference
      * @param numbering  the numbering, or {@code null}
      * @param attachmentsMaxSize the largest attached file in bytes, or {@code null}
+     * @param path       the path of the alias
      * @throws NullPointerException     if a component other than {@code template}, {@code numbering} and
      *                                  {@code attachmentsMaxSize} is {@code null}
-     * @throws IllegalArgumentException if a per-document kind has no template, or {@code attachmentsMaxSize} is less
-     *                                  than 1
+     * @throws IllegalArgumentException if a per-document kind has no template, {@code attachmentsMaxSize} is less
+     *                                  than 1, or the path is no path of a registry entry
      */
     public Kind {
         Objects.requireNonNull(id, "id");
@@ -70,6 +77,10 @@ String workflow, @Nullable Numbering numbering, @Nullable Long attachmentsMaxSiz
         }
         if (attachmentsMaxSize != null && attachmentsMaxSize < 1) {
             throw new IllegalArgumentException("attachmentsMaxSize must be positive");
+        }
+        Objects.requireNonNull(path, "path");
+        if (!StoreRepository.isPath(path)) {
+            throw new IllegalArgumentException("path: not a path of a registry entry");
         }
     }
 
@@ -89,7 +100,31 @@ String workflow, @Nullable Numbering numbering, @Nullable Long attachmentsMaxSiz
      */
     public Kind(String id, String repository, String collection, String schema, @Nullable String template,
             String workflow, @Nullable Numbering numbering) {
-        this(id, repository, collection, schema, template, workflow, numbering, null);
+        this(id, repository, collection, schema, template, workflow, numbering, null, "");
+    }
+
+    /**
+     * Returns this kind below another path: the kind as a further repository of its alias holds it.
+     *
+     * @param path the path of the alias inside that repository ({@code StoreRepository.path()})
+     * @return the kind with that path and every other component unchanged
+     * @throws NullPointerException     if {@code path} is {@code null}
+     * @throws IllegalArgumentException if the path is no path of a registry entry
+     */
+    public Kind at(String path) {
+        return new Kind(id, repository, collection, schema, template, workflow, numbering, attachmentsMaxSize, path);
+    }
+
+    /**
+     * Returns the collection of the kind as the store names it: numbered for a kind with running numbers, per
+     * document otherwise, below the path of the kind.
+     *
+     * @return the collection
+     * @throws IllegalArgumentException if the collection of the kind is no name of a collection of the store
+     */
+    public DocumentCollection documentCollection() {
+        return new DocumentCollection(collection,
+                isNumbered() ? DocumentCollection.Kind.NUMBERED : DocumentCollection.Kind.PER_DOCUMENT, path);
     }
 
     /**

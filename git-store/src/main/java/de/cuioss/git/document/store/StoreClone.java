@@ -89,6 +89,15 @@ final class StoreClone {
     }
 
     /**
+     * Returns the path of the alias inside the repository of the clone.
+     *
+     * @return the path, the empty text for the root
+     */
+    String path() {
+        return clone.path();
+    }
+
+    /**
      * Returns the alias of the repository of the clone.
      *
      * @return the alias

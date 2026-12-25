@@ -28,8 +28,8 @@ released together and consumed separately.
 |---|---|---|
 | `git-core` | Hardened repositories, remote policy, commit and reference identity, results, transport, reading (snapshot, history, changes, merge base, blame), cache repository, in-core writing, compare-and-swap, in-core merge, notes; linked working trees, commit from a working tree of every change or of listed paths, working-tree status (package `worktrees`) | - |
 | `git-testing` | Generators and fixtures: local and in-memory repositories, a local remote | - |
-| `git-store` | Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider selection, the search contract (`Finder`, tag criteria, person query, draft query); write path: reference layout, drafts, explicit save with lease and per-attempt step, conflicts and change detection, finalize into a version, draft expiry; read side: in-memory index with contributors, fetch and snapshots, post-commit listeners; signing and its verification; anchoring: checkpoints, proofs as notes, the provider `signed`, anchor verification | `git-core` |
-| `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity verification per transition, typed links, running numbers, tag fields, link fields restricted to named catalogs, fields marked as personal data, calls restricted to the files of their document, the library index entry and the document search | `git-store` |
+| `git-store` | Repository registry with logical aliases (a path per alias, rollover by date), typed configuration, codec interface, outcome list and result, service interfaces with provider selection, the search contract (`Finder`, tag criteria, person query, draft query); write path: reference layout, drafts, explicit save with lease and per-attempt step, conflicts and change detection, finalize into a version, draft expiry; read side: in-memory index with contributors, fetch and snapshots, post-commit listeners; signing and its verification; anchoring: checkpoints, proofs as notes, the provider `signed`, anchor verification | `git-core` |
+| `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity verification per transition, typed links in a path form, running numbers, kinds below the path of their alias and across its rollover, tag fields, link fields restricted to named catalogs, fields marked as personal data, calls restricted to the files of their document, the library index entry and the document search | `git-store` |
 | `git-timestamp` | The RFC 3161 anchor provider `rfc3161`: obtaining timestamp tokens from an external authority and verifying them against `timestamp.trust`, on an own DER/CMS reader and writer (optional) | `git-store` |
 | `git-directory` | Catalogs of roles, teams, communication types and application entries with texts per language, a declared order and display attributes, tag catalogs, tags on catalog entries, the catalog search; the person directory `git` with first login, contacts, profile image, unique initials, tags, periodic confirmation, erasure and prefilled entries, reference resolution and the person search (optional) | `git-forms` |
 | `git-messaging` | Message model, the call `send` with one report per recipient and type, channel SPI, mapping of communication types to channels, fallback along `messaging.fallback`, link from `messaging.link-template` (optional) | `git-store` |
@@ -130,8 +130,19 @@ given expected blob ids writes only onto the files its caller read (`CONFLICT` o
 `BinaryContent` stream; `upload` and `open` are bounded by
 `store.binaries.max-size` (default 16 MiB), a use may lower it and add a `BinaryCheck`; save and finalize copy every
 file by blob id. Anchoring:
-`anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. `TypedLink` (`DocumentLink`, `CatalogLink`, `parse`) is the link
-value of the modules above the store; `git-forms`, `git-messaging` and `git-messaging-inbox` use it. A
+`anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. `TypedLink` (`DocumentLink`, `CatalogLink`, `parse`, `text`) is the link
+value of the modules above the store, a path of segments (ADR 0018): `<alias>/<kind>/<id>` with further pairs
+`/<name>/<id>` (`TypedLink.Part`) for a thing inside a document, and `catalogs/<catalog>/<id>`, which is also the form
+of a tag (`TagCriteria.reference`); a text with a colon is `MALFORMED`, and the alias `catalogs` is reserved;
+`git-forms`, `git-directory`, `git-messaging` and `git-messaging-inbox` use it. An alias is a logical name
+(GDR-STORE-30): a `StoreRepository` maps it to a remote and a `path`, several aliases share one repository
+(`physical()`) with paths that do not overlap, and `RepositoryRegistry.of` refuses an overlap, a second entry and an
+invalid path as `MALFORMED` naming the position of the entry, never a value. A `DocumentCollection` carries the path
+(`directory()` is `<path>/<name>`); reference names carry none, so a collection name is unique in a repository, and a
+writer refuses collections of another path than its entry's. An alias rolls over with a further entry and the day
+`from` (GDR-STORE-31): `repositories(alias)` and `current(alias, now)` (UTC day) answer its entries, and
+`AliasDocuments` over one index per entry answers where a document lies (`locate`) and lists the documents per
+repository for the retention (`documents()`, `UNAVAILABLE` while an index is stale, `REFUSED` while a branch of a clone is behind its fetched tip, as a held one is; `StoreReferences.fetched`); nothing is moved or deleted. A
 `DocumentCollection` of the kind `PER_KEY` keeps one branch per readable key, `refs/heads/<collection>/<key>`, which
 starts empty and not at `main` (GDR-STORE-29). A `SaveStep` returns edits, binaries and
 moves (`SaveStep.Edits`); a move puts a file at another path by its blob id. An `IndexContributor` may leave a file
@@ -209,10 +220,16 @@ decoded fails the whole search as `MALFORMED` naming its key; one that no longer
 (GDR-FORMS-11).
 Workflow: `Workflow`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `AccessCheck`, `LinkTargets` and
 `CatalogResolver` for the link fields (each a `TypedLink` of `git-store`; a text of neither form is `INVALID` at its
-field), and `RunningNumbers`. One workflow file serves the library and the application (ADR 0016): a transition has an
+field; `LinkTargets` takes the `AliasDocuments` of every alias a link may name and checks the document of a link,
+never the pairs after it), and `RunningNumbers`. A kind carries the path of its alias (`Kind.path()`, `at`,
+`documentCollection()`), and its layout lies below `<path>/<collection>/` (GDR-FORMS-23); after a rollover the numbers
+of a numbered kind continue in the later repository when its definition is given the earlier counter
+(`Definition.continuing(RunningNumbers.earlier(clone, kind))`, GDR-FORMS-24), and search, deadlines and transitions
+answer per repository. The main classes read an alias at the root of its repository only. One workflow file serves the library and the application (ADR 0016): a transition has an
 `id` (one starting with `gdr-` is `MALFORMED`), `initial` names the initial state, `step-up` requires identity
 verification, a transition without `mechanism` is a `finalize` into a state marked `finalized: true` and a `save`
-otherwise, a state may carry `notify: <team>/<role>` (`Workflow.notify`, never interpreted), a key starting with `x-`
+otherwise, a state may carry `notify: <team>/<role>` (`Workflow.notify`, never interpreted; team and role each a name or a
+catalog reference), a key starting with `x-`
 is the application's and every other unknown key is `MALFORMED`. A `right` on a transition, a stage operation or a
 state is a name the application's `AccessCheck` decides, asked before the verifier and before anything is written
 (`ACCESS_DENIED`; `UNAVAILABLE` passed on; a workflow with a right is refused without a check); the right of a state

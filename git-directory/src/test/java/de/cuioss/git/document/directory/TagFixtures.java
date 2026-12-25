@@ -137,10 +137,10 @@ final class TagFixtures {
               name: Engineering
             - id: payments
               name: Payments
-              parent: team:engineering
+              parent: catalogs/team/engineering
             - id: payments-api
               name: Payments API
-              parent: team:payments
+              parent: catalogs/team/payments
             - id: billing
               name: Billing
             """;

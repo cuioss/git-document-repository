@@ -113,7 +113,7 @@ class CatalogTextsTest {
     @DisplayName("the texts of an entry fall back to its plain name and description, and an entry built without them carries no translation, no display attribute and no tag")
     void shouldFallBackToThePlainTextOfTheEntry() {
         var display = new CatalogEntry.Display("#0969da", "building");
-        List<String> tags = new ArrayList<>(List.of("company:gip"));
+        List<String> tags = new ArrayList<>(List.of("catalogs/company/gip"));
         var entry = new CatalogEntry("team", "payments", "Payments", "Of GIP", false, null, Map.of(), TRANSLATIONS,
                 display, tags);
         var plain = new CatalogEntry("company", "acme", "Acme", null, false, null, Map.of());
@@ -121,7 +121,7 @@ class CatalogTextsTest {
         List<String> noTags = List.of();
         List<String> nullTag = new ArrayList<>();
         nullTag.add(null);
-        tags.add("company:acme");
+        tags.add("catalogs/company/acme");
         List<String> held = entry.tags();
 
         assertAll(
@@ -131,8 +131,8 @@ class CatalogTextsTest {
                         "the description of the language"),
                 () -> assertEquals(Optional.of("Of GIP"), entry.description("it"), "the plain description"),
                 () -> assertEquals(display, entry.display(), "the display attributes"),
-                () -> assertEquals(List.of("company:gip"), held, "the tags, copied when the entry was built"),
-                () -> assertThrows(UnsupportedOperationException.class, () -> held.add("company:acme"),
+                () -> assertEquals(List.of("catalogs/company/gip"), held, "the tags, copied when the entry was built"),
+                () -> assertThrows(UnsupportedOperationException.class, () -> held.add("catalogs/company/acme"),
                         "and not to be changed"),
                 () -> assertEquals(List.of(), plain.tags(), "an entry built without tags holds none"),
                 () -> assertEquals("Acme", plain.name("de"), "an entry without translations"),

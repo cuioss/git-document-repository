@@ -181,6 +181,9 @@ final class CloneOpening {
             // the detail of StoreReferences names the collection; the writer names the argument only
             return StoreResult.of(StoreOutcome.MALFORMED, StoreWriter.COLLECTIONS_DECLARED_TWICE);
         }
+        if (collections.stream().anyMatch(collection -> !collection.path().equals(storeRepository.path()))) {
+            return StoreResult.of(StoreOutcome.MALFORMED, StoreWriter.COLLECTIONS_OTHER_PATH);
+        }
         SigningKeySource signing = providers.signing();
         @Nullable AnchorProvider anchor = providers.anchor();
         String keyReference = configuration.signing().key();
@@ -230,7 +233,8 @@ final class CloneOpening {
         var guard = RepositoryGuard.of(gitDirectory);
         // one closed flag per clone: the close sets it, the schedules, a save and a finalize read it
         var closed = new AtomicBoolean();
-        var bareClone = new ExplicitSave.Clone(storeRepository.alias(), repository, gitDirectory, guard, closed);
+        var bareClone = new ExplicitSave.Clone(storeRepository.alias(), storeRepository.path(), repository,
+                gitDirectory, guard, closed);
         var hold = new BranchHold(bareClone, operations, user, configuration);
         var listeners = new ListenerDispatch(storeRepository.alias(), repository,
                 branch -> hold.held(branch).isPresent());

@@ -109,8 +109,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 class FirstLoginTest {
 
     private static final String AUTHORITY = "https://idp.example";
-    private static final String TEAM = "team:payments";
-    private static final String ROLE = "role:security-champion";
+    private static final String TEAM = "catalogs/team/payments";
+    private static final String ROLE = "catalogs/role/security-champion";
     private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership(TEAM, ROLE));
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 1);
     private static final String SINCE = "2026-11-17";
@@ -1166,7 +1166,7 @@ class FirstLoginTest {
         String otherTeam = pseudonyms.next();
         String otherSubject = word();
         ObjectId tip = commitOnMain(remote.repository(), Map.of(path(boundEntry), bound(hash(otherSubject), word()),
-                path(otherTeam), "name: " + word() + "\nmemberships:\n  - team: team:other\n    role: " + ROLE
+                path(otherTeam), "name: " + word() + "\nmemberships:\n  - team: catalogs/team/other\n    role: " + ROLE
                 + "\nsince: " + SINCE + "\n"));
         var alias = word();
         var persons = directoryOf(alias);

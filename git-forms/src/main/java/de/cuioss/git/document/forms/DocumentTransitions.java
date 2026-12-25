@@ -671,12 +671,44 @@ public final class DocumentTransitions {
         private final FormSchema schema;
         private final Workflow workflow;
         private final @Nullable DocumentTemplate template;
+        private final RunningNumbers.@Nullable Earlier earlier;
 
-        private Definition(Kind kind, FormSchema schema, Workflow workflow, @Nullable DocumentTemplate template) {
+        private Definition(Kind kind, FormSchema schema, Workflow workflow, @Nullable DocumentTemplate template,
+                RunningNumbers.@Nullable Earlier earlier) {
             this.kind = kind;
             this.schema = schema;
             this.workflow = workflow;
             this.template = template;
+            this.earlier = earlier;
+        }
+
+        /**
+         * Returns this definition for a repository its alias rolled over to (GDR-FORMS-24): the first running number
+         * allocated there continues after the counter the earlier repository reached. The counter is read once per
+         * attempt of a save that finds no counter file in its own repository; from the first allocation on, the
+         * counter file of the later repository decides.
+         *
+         * @param earlier the counter of the earlier repository of the alias, such as
+         *                {@link RunningNumbers#earlier(Repository, Kind)}
+         * @return the definition with that counter and everything else unchanged
+         * @throws NullPointerException     if {@code earlier} is {@code null}
+         * @throws IllegalArgumentException if the kind is not numbered
+         */
+        public Definition continuing(RunningNumbers.Earlier earlier) {
+            Objects.requireNonNull(earlier, "earlier");
+            if (!kind.isNumbered()) {
+                throw new IllegalArgumentException("kind: a per-document kind has no running numbers");
+            }
+            return new Definition(kind, schema, workflow, template, earlier);
+        }
+
+        /**
+         * The counter of an earlier repository of the alias.
+         *
+         * @return the counter, or {@code null} for a kind whose alias has no earlier repository
+         */
+        RunningNumbers.@Nullable Earlier earlier() {
+            return earlier;
         }
 
         /**
@@ -713,7 +745,7 @@ public final class DocumentTransitions {
                     .or(() -> markedField(schema, workflow))
                     .<FormsResult<Definition>>map(detail -> FormsResult.passOn(
                             StoreResult.of(StoreOutcome.MALFORMED, detail)))
-                    .orElseGet(() -> FormsResult.ok(new Definition(kind, schema, workflow, template)));
+                    .orElseGet(() -> FormsResult.ok(new Definition(kind, schema, workflow, template, null)));
         }
 
         private static Optional<String> stageMismatch(Kind kind, FormSchema schema, Workflow workflow,

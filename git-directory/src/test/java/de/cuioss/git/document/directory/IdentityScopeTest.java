@@ -78,7 +78,7 @@ import org.junit.jupiter.api.io.TempDir;
 class IdentityScopeTest {
 
     private static final String AUTHORITY = "https://idp.example";
-    private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership("team:payments", "role:security-champion"));
+    private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership("catalogs/team/payments", "catalogs/role/security-champion"));
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 1);
 
     /** The id of the person directory of the scripted answers. */
@@ -196,8 +196,8 @@ class IdentityScopeTest {
         String holder = new Pseudonyms().next();
         String subject = word();
         commitOnMain(remote.repository(), Map.of(path(holder), "subject-hash: " + hash(subject)
-                + "\nconfirmed: 2026-11-18\nname: " + word() + "\nmemberships:\n  - team: team:payments\n"
-                + "    role: role:security-champion\nsince: 2026-11-17\n"));
+                + "\nconfirmed: 2026-11-18\nname: " + word() + "\nmemberships:\n  - team: catalogs/team/payments\n"
+                + "    role: catalogs/role/security-champion\nsince: 2026-11-17\n"));
         var alias = word();
         var persons = directoryOf(alias);
         var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
@@ -226,8 +226,8 @@ class IdentityScopeTest {
         String holder = new Pseudonyms().next();
         String subject = word();
         commitOnMain(remote.repository(), Map.of(path(holder), "subject-hash: " + hash(subject)
-                + "\nconfirmed: 2026-11-18\nname: " + word() + "\nmemberships:\n  - team: team:payments\n"
-                + "    role: role:security-champion\nsince: 2026-11-17\n"));
+                + "\nconfirmed: 2026-11-18\nname: " + word() + "\nmemberships:\n  - team: catalogs/team/payments\n"
+                + "    role: catalogs/role/security-champion\nsince: 2026-11-17\n"));
         var alias = word();
         var persons = directoryOf(alias);
         var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
@@ -258,7 +258,7 @@ class IdentityScopeTest {
     void administrativeWritesStayUnderTheCheckedPseudonym(@Remote LocalRemote remote) throws Exception {
         String bound = new Pseudonyms().next();
         String unbound = new Pseudonyms().next();
-        String memberships = "\nmemberships:\n  - team: team:payments\n    role: role:security-champion\n";
+        String memberships = "\nmemberships:\n  - team: catalogs/team/payments\n    role: catalogs/role/security-champion\n";
         var tip = commitOnMain(remote.repository(), Map.of(
                 path(bound), "subject-hash: " + hash(word()) + "\nconfirmed: 2026-11-18\nname: " + word()
                 + memberships + "since: 2026-11-17\n",

@@ -90,8 +90,8 @@ import org.junit.jupiter.api.io.TempDir;
 class ErasureTest {
 
     private static final String AUTHORITY = "https://idp.example";
-    private static final String TEAM = "team:payments";
-    private static final String ROLE = "role:security-champion";
+    private static final String TEAM = "catalogs/team/payments";
+    private static final String ROLE = "catalogs/role/security-champion";
     private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership(TEAM, ROLE));
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 1);
     /** An earlier item of {@code erasures.yaml}, with a comment and without a final line feed. */

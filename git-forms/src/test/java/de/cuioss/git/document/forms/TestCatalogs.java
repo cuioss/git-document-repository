@@ -26,6 +26,7 @@ import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.TagCatalog;
 import de.cuioss.git.document.store.TagCatalog.Cardinality;
 import de.cuioss.git.document.store.TagCatalog.Carrier;
+import de.cuioss.git.document.store.TypedLink;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -53,7 +54,7 @@ class TestCatalogs implements CatalogResolver {
     private final Set<String> retired = ConcurrentHashMap.newKeySet();
     private volatile @Nullable StoreOutcome failing;
 
-    /** Retires an entry, named as {@code <catalog>:<id>}: it still resolves and is answered as retired. */
+    /** Retires an entry, named as {@code catalogs/<catalog>/<id>}: it still resolves and is answered as retired. */
     void retire(String reference) {
         retired.add(reference);
     }
@@ -78,7 +79,7 @@ class TestCatalogs implements CatalogResolver {
         if (outcome != null) {
             return StoreResult.of(outcome, "catalogs: unreadable");
         }
-        return StoreResult.ok(retired.contains(catalog + ":" + id));
+        return StoreResult.ok(retired.contains(TypedLink.CATALOGS + "/" + catalog + "/" + id));
     }
 
     @Override

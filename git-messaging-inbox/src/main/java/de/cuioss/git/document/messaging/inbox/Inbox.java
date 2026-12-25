@@ -112,6 +112,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
     /** The detail of a repository whose branch of another collection leaves no room for the branches of the inbox. */
     static final String TAKEN = "inbox: the branch refs/heads/" + CHANNEL + " is taken";
 
+    /** The detail of a writer whose alias has a path: the inbox lies at the root of the repository of the persons. */
+    static final String WITH_PATH = "inbox: an alias with a path";
+
     /** The detail of a recipient that names no branch. */
     static final String INVALID_RECIPIENT = "recipient: invalid";
 
@@ -169,6 +172,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         StoreResult<InboxConfiguration> read = InboxConfiguration.from(configuration);
         if (!read.isOk()) {
             return refusedToOpen(read);
+        }
+        if (!persons.path().isEmpty()) {
+            return refusedToOpen(StoreResult.of(StoreOutcome.MALFORMED, WITH_PATH));
         }
         StoreResult<Boolean> taken = OpenMessages.hasBranch(persons, "refs/heads/" + CHANNEL);
         if (!taken.isOk()) {

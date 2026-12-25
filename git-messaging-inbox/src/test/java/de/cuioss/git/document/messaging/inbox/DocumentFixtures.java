@@ -157,7 +157,7 @@ final class DocumentFixtures {
     }
 
     static DocumentLink link(Definition definition, DocumentKey key) {
-        return new DocumentLink("register", definition.kind().id(), key.id(), null);
+        return new DocumentLink("register", definition.kind().id(), key.id());
     }
 
     /** The content of a document in a state, with further lines of YAML. */

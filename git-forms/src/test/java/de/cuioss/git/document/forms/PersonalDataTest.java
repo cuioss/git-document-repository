@@ -437,10 +437,10 @@ class PersonalDataTest {
     void markedValueIsNoTag() {
         var schema = schema("{ \"patternProperties\": { \"^a\": { \"format\": \"gdr-tag\" }, \"b$\": " + MARK + " } }");
 
-        var found = schema.fields(Map.of("ab", "company:gip", "ac", "company:acme"));
+        var found = schema.fields(Map.of("ab", "catalogs/company/gip", "ac", "catalogs/company/acme"));
 
         assertAll(
-                () -> assertEquals(List.of("company:acme"), found.tags(), "the unmarked one"),
+                () -> assertEquals(List.of("catalogs/company/acme"), found.tags(), "the unmarked one"),
                 () -> assertEquals(List.of(""), found.personal(), "the marked one, its key not named"));
     }
 }

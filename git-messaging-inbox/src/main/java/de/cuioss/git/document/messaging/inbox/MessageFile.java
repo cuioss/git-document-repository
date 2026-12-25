@@ -31,6 +31,7 @@ import de.cuioss.git.document.forms.YamlDocumentCodec;
 import de.cuioss.git.document.messaging.MessageBody;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.TypedLink;
 import de.cuioss.git.document.store.TypedLink.DocumentLink;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectInserter;
@@ -58,10 +59,6 @@ final class MessageFile {
     private static final String TEXT = "text";
     private static final String SENDER = "sender";
     private static final String DOCUMENT = "document";
-    private static final String REPOSITORY = "repository";
-    private static final String KIND = "kind";
-    private static final String ID = "id";
-    private static final String FRAGMENT = "fragment";
     private static final String LINK = "link";
     private static final String RECEIVED = "received";
     private static final String DONE = "done";
@@ -73,13 +70,7 @@ final class MessageFile {
               subject: { type: string }
               text: { type: string }
               sender: { type: string }
-              document:
-                type: object
-                properties:
-                  repository: { type: string }
-                  kind: { type: string }
-                  id: { type: string }
-                  fragment: { type: string }
+              document: { type: string }
               link: { type: string }
               received: { type: string }
               done: { type: string }
@@ -95,7 +86,7 @@ final class MessageFile {
 
     /** The repository-relative path of the message file of a key. */
     static String path(DocumentKey key) {
-        return key.collection().name() + "/" + key.id() + SUFFIX;
+        return key.collection().directory() + "/" + key.id() + SUFFIX;
     }
 
     /**
@@ -103,16 +94,14 @@ final class MessageFile {
      * it.
      */
     static boolean isWritable(MessageBody body) {
-        DocumentLink document = body.link();
-        String fragment = document == null || document.fragment() == null ? "" : document.fragment();
-        return StandardCharsets.UTF_8.newEncoder().canEncode(body.subject() + '\n' + body.text() + '\n' + fragment);
+        return StandardCharsets.UTF_8.newEncoder().canEncode(body.subject() + '\n' + body.text());
     }
 
     /** Tells whether the texts of a message are within {@link #MAX_LENGTH}. */
     static boolean isWithinBound(MessageBody body, URI link) {
         DocumentLink document = body.link();
-        String fragment = document == null || document.fragment() == null ? "" : document.fragment();
-        return body.subject().length() + body.text().length() <= MAX_LENGTH && fragment.length() <= MAX_LENGTH
+        return body.subject().length() + body.text().length() <= MAX_LENGTH
+                && (document == null || document.text().length() <= MAX_LENGTH)
                 && link.toString().length() <= MAX_LENGTH;
     }
 
@@ -127,18 +116,11 @@ final class MessageFile {
      */
     static byte[] encode(InboxMessage message) {
         DocumentLink document = Objects.requireNonNull(message.body().link(), "body: link");
-        Map<String, @Nullable Object> target = new LinkedHashMap<>();
-        target.put(REPOSITORY, document.alias());
-        target.put(KIND, document.kind());
-        target.put(ID, document.id());
-        if (document.fragment() != null) {
-            target.put(FRAGMENT, document.fragment());
-        }
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put(SUBJECT, message.body().subject());
         data.put(TEXT, message.body().text());
         data.put(SENDER, message.sender());
-        data.put(DOCUMENT, target);
+        data.put(DOCUMENT, document.text());
         data.put(LINK, message.link().toString());
         data.put(RECEIVED, message.received().toString());
         if (message.done() != null) {
@@ -160,12 +142,11 @@ final class MessageFile {
             return Optional.empty();
         }
         Map<String, @Nullable Object> data = Objects.requireNonNull(decoded.value(), "a success carries its value");
-        if (!(data.get(DOCUMENT) instanceof Map<?, ?> target)) {
+        if (!(data.get(DOCUMENT) instanceof String target)
+                || !(TypedLink.parse(target).value() instanceof DocumentLink document)) {
             return Optional.empty();
         }
         try {
-            DocumentLink document = new DocumentLink(text(target, REPOSITORY), text(target, KIND), text(target, ID),
-                    target.containsKey(FRAGMENT) ? text(target, FRAGMENT) : null);
             MessageBody body = new MessageBody(text(data, SUBJECT), text(data, TEXT), document);
             URI link = new URI(text(data, LINK));
             if (!isWithinBound(body, link)) {

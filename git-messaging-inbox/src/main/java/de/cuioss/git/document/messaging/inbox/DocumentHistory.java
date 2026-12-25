@@ -155,7 +155,7 @@ final class DocumentHistory {
     }
 
     private String directory() {
-        return key.collection().name() + "/" + key.id();
+        return key.collection().directory() + "/" + key.id();
     }
 
     /** The entry the contributor of the kind builds from the files of a commit. */

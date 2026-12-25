@@ -100,7 +100,7 @@ class CatalogsTest {
               name: Payments
             - id: payments-api
               name: Payments API
-              parent: team:payments
+              parent: catalogs/team/payments
             """;
 
     /** The communication types of the documented example: e-mail, phone and the retired mobile. */
@@ -257,19 +257,19 @@ class CatalogsTest {
         try (var opened = opened(remote, alias)) {
             value(catalogs.attach(opened.writer(), opened.repository()));
 
-            var champion = value(catalogs.entry("role:security-champion"));
-            var auditor = value(catalogs.entry("role:auditor"));
-            var api = value(catalogs.entry("team:payments-api"));
-            var billing = value(catalogs.entry("system:billing"));
-            var iso = value(catalogs.entry("standard:iso-27001"));
+            var champion = value(catalogs.entry("catalogs/role/security-champion"));
+            var auditor = value(catalogs.entry("catalogs/role/auditor"));
+            var api = value(catalogs.entry("catalogs/team/payments-api"));
+            var billing = value(catalogs.entry("catalogs/system/billing"));
+            var iso = value(catalogs.entry("catalogs/standard/iso-27001"));
 
             assertAll(
                     () -> assertEquals(new CatalogEntry("role", "security-champion", "Security champion",
                             "Champions security in a team", false, null, Map.of()), champion, "a role"),
                     () -> assertTrue(auditor.retired(), "a retired role is returned as retired"),
-                    () -> assertEquals("team:payments", api.parent(), "the parent of a team"),
+                    () -> assertEquals("catalogs/team/payments", api.parent(), "the parent of a team"),
                     () -> assertEquals(Map.of("owner", "payments"), billing.fields(), "the further fields"),
-                    () -> assertEquals("system:billing", billing.reference(), "the reference"),
+                    () -> assertEquals("catalogs/system/billing", billing.reference(), "the reference"),
                     () -> assertEquals(Map.of("version", "2022"), iso.fields(), "the fields of an entry file"),
                     () -> assertNull(iso.description(), "no description"));
         }
@@ -286,8 +286,8 @@ class CatalogsTest {
         try (var opened = opened(remote, alias)) {
             value(catalogs.attach(opened.writer(), opened.repository()));
 
-            var unknownEntry = catalogs.entry("role:" + planted);
-            var unknownCatalog = catalogs.entry(planted + ":billing");
+            var unknownEntry = catalogs.entry("catalogs/role/" + planted);
+            var unknownCatalog = catalogs.entry("catalogs/" + planted + "/billing");
             var malformed = catalogs.entry(planted);
 
             assertAll(
@@ -330,7 +330,7 @@ class CatalogsTest {
     @DisplayName("GDR-DIR-1: a team naming itself as its parent makes the team catalog MALFORMED")
     void shouldRefuseTeamNamingItselfAsParent(@Remote LocalRemote remote) throws Exception {
         var files = files();
-        files.put(CatalogSnapshot.TEAMS, TEAMS + "- id: platform\n  name: Platform\n  parent: team:platform\n");
+        files.put(CatalogSnapshot.TEAMS, TEAMS + "- id: platform\n  name: Platform\n  parent: catalogs/team/platform\n");
         commitOnMain(remote.repository(), files);
         var alias = word();
         var catalogs = catalogs(alias);
@@ -353,7 +353,7 @@ class CatalogsTest {
     @DisplayName("GDR-DIR-1: a team whose parent is no team of the catalog makes the team catalog MALFORMED")
     void shouldRefuseTeamWithParentOutsideCatalog(@Remote LocalRemote remote) throws Exception {
         var files = files();
-        files.put(CatalogSnapshot.TEAMS, TEAMS + "- id: platform\n  name: Platform\n  parent: team:unknown\n");
+        files.put(CatalogSnapshot.TEAMS, TEAMS + "- id: platform\n  name: Platform\n  parent: catalogs/team/unknown\n");
         commitOnMain(remote.repository(), files);
         var alias = word();
         var catalogs = catalogs(alias);
@@ -376,10 +376,10 @@ class CatalogsTest {
         var files = files();
         files.put(CatalogSnapshot.TEAMS, TEAMS
                 + "- id: 123\n  name: Numbered\n"
-                + "- id: child\n  name: Child\n  parent: team:123\n"
-                + "- id: grandchild\n  name: Grandchild\n  parent: team:child\n"
+                + "- id: child\n  name: Child\n  parent: catalogs/team/123\n"
+                + "- id: grandchild\n  name: Grandchild\n  parent: catalogs/team/child\n"
                 + "- id: named\n  name: true\n"
-                + "- id: under-named\n  name: Under named\n  parent: team:named\n");
+                + "- id: under-named\n  name: Under named\n  parent: catalogs/team/named\n");
         commitOnMain(remote.repository(), files);
         var alias = word();
         var catalogs = catalogs(alias);
@@ -389,7 +389,7 @@ class CatalogsTest {
 
             assertAll(
                     () -> assertTrue(resolves(catalogs, "team", "payments"), "the team catalog stays readable"),
-                    () -> assertEquals("team:payments", value(catalogs.entry("team:payments-api")).parent(),
+                    () -> assertEquals("catalogs/team/payments", value(catalogs.entry("catalogs/team/payments-api")).parent(),
                             "a team whose parent was kept is served"),
                     () -> assertFalse(resolves(catalogs, "team", "child"), "a team whose parent was left out"),
                     () -> assertFalse(resolves(catalogs, "team", "grandchild"), "and its own child"),
@@ -486,7 +486,7 @@ class CatalogsTest {
         var files = files();
         files.put(CatalogSnapshot.TEAMS, TEAMS
                 + "- id: platform\n  name: Platform\n  description: Runs the platform\n  retired: true\n"
-                + "  parent: team:payments\n");
+                + "  parent: catalogs/team/payments\n");
         commitOnMain(remote.repository(), files);
         var alias = word();
         var catalogs = catalogs(alias);
@@ -494,9 +494,9 @@ class CatalogsTest {
         try (var opened = opened(remote, alias)) {
             value(catalogs.attach(opened.writer(), opened.repository()));
 
-            var platform = value(catalogs.entry("team:platform"));
+            var platform = value(catalogs.entry("catalogs/team/platform"));
 
-            assertEquals(new CatalogEntry("team", "platform", "Platform", "Runs the platform", true, "team:payments",
+            assertEquals(new CatalogEntry("team", "platform", "Platform", "Runs the platform", true, "catalogs/team/payments",
                     Map.of()), platform, "a team with every common key and a parent");
         }
     }
@@ -533,8 +533,8 @@ class CatalogsTest {
         try (var opened = opened(remote, alias)) {
             value(catalogs.attach(opened.writer(), opened.repository()));
 
-            var email = value(catalogs.entry("communication-type:email"));
-            var mobile = value(catalogs.entry("communication-type:mobile"));
+            var email = value(catalogs.entry("catalogs/communication-type/email"));
+            var mobile = value(catalogs.entry("catalogs/communication-type/mobile"));
 
             assertAll(
                     () -> assertEquals(new CatalogEntry(DirectoryConfiguration.COMMUNICATION_TYPE, "email", "E-mail",
@@ -619,7 +619,7 @@ class CatalogsTest {
         var catalogs = catalogs(word());
 
         var resolved = catalogs.resolve("role", "auditor");
-        var entry = catalogs.entry("role:auditor");
+        var entry = catalogs.entry("catalogs/role/auditor");
 
         assertAll(
                 () -> assertEquals(StoreOutcome.UNAVAILABLE, resolved.outcome(), "resolve"),
@@ -672,7 +672,7 @@ class CatalogsTest {
         try (var opened = opened(remote, alias)) {
             value(catalogs.attach(opened.writer(), opened.repository()));
 
-            var billing = value(catalogs.entry("system:billing"));
+            var billing = value(catalogs.entry("catalogs/system/billing"));
             Map<?, ?> mapping = assertInstanceOf(Map.class, billing.fields().get("details"));
             List<?> sequence = assertInstanceOf(List.class, mapping.get("tags"));
             Map<?, ?> inSequence = assertInstanceOf(Map.class, sequence.get(2));
@@ -705,9 +705,9 @@ class CatalogsTest {
                     () -> assertTrue(innermost.containsKey("empty") && innermost.get("empty") == null,
                             "a null value of the innermost mapping stays"),
                     () -> assertEquals(expected, billing.fields(), "the fields, in order"),
-                    () -> assertEquals(expected, value(catalogs.entry("system:billing")).fields(),
+                    () -> assertEquals(expected, value(catalogs.entry("catalogs/system/billing")).fields(),
                             "a second read returns the unchanged values"),
-                    () -> assertEquals(billing, value(catalogs.entry("system:billing")), "an equal entry"));
+                    () -> assertEquals(billing, value(catalogs.entry("catalogs/system/billing")), "an equal entry"));
         }
     }
 
@@ -829,7 +829,7 @@ class CatalogsTest {
             var thrown = assertThrows(IllegalStateException.class,
                     () -> catalogs.attach(writer, repository), "the unchecked exception propagates");
             var resolved = catalogs.resolve("role", "auditor");
-            var entry = catalogs.entry("role:auditor");
+            var entry = catalogs.entry("catalogs/role/auditor");
             var again = catalogs.attach(opened.writer(), opened.repository());
 
             assertAll(
@@ -875,7 +875,7 @@ class CatalogsTest {
 
             var failed = catalogs.attach(opened.writer(), opened.repository());
             var resolved = catalogs.resolve("role", "architect");
-            var entry = catalogs.entry("role:architect");
+            var entry = catalogs.entry("catalogs/role/architect");
 
             commitOnMain(opened.repository(), files());
             var again = catalogs.attach(opened.writer(), opened.repository());
@@ -987,10 +987,10 @@ class CatalogsTest {
         var team = teamWith(remote, """
                 - id: alpha
                   name: Alpha
-                  parent: team:beta
+                  parent: catalogs/team/beta
                 - id: beta
                   name: Beta
-                  parent: team:alpha
+                  parent: catalogs/team/alpha
                 """);
 
         assertAll(
@@ -1008,25 +1008,25 @@ class CatalogsTest {
         var team = teamWith(remote, """
                 - id: alpha
                   name: Alpha
-                  parent: team:payments-api
+                  parent: catalogs/team/payments-api
                 - id: beta
                   name: Beta
-                  parent: team:alpha
+                  parent: catalogs/team/alpha
                 - id: gamma
                   name: Gamma
-                  parent: team:beta
+                  parent: catalogs/team/beta
                 - id: delta
                   name: Delta
-                  parent: team:gamma
+                  parent: catalogs/team/gamma
                 - id: omega
                   name: Omega
-                  parent: team:omicron
+                  parent: catalogs/team/omicron
                 - id: omicron
                   name: Omicron
-                  parent: team:pi
+                  parent: catalogs/team/pi
                 - id: pi
                   name: Pi
-                  parent: team:omega
+                  parent: catalogs/team/omega
                 """);
 
         assertAll(
@@ -1041,10 +1041,10 @@ class CatalogsTest {
         var team = teamWith(remote, """
                 - id: alpha
                   name: Alpha
-                  parent: team:payments-api
+                  parent: catalogs/team/payments-api
                 - id: beta
                   name: Beta
-                  parent: team:alpha
+                  parent: catalogs/team/alpha
                 """);
 
         assertTrue(value(team), "the team catalog is readable");
@@ -1067,7 +1067,7 @@ class CatalogsTest {
     void shouldAcceptLongChainOfParents(@Remote LocalRemote remote) {
         var teams = new StringBuilder("entries:\n- id: t0\n  name: Root\n");
         for (int index = 1; index < LONG_CHAIN; index++) {
-            teams.append("- id: t").append(index).append("\n  name: Team\n  parent: team:t").append(index - 1)
+            teams.append("- id: t").append(index).append("\n  name: Team\n  parent: catalogs/team/t").append(index - 1)
                     .append('\n');
         }
 
@@ -1085,7 +1085,7 @@ class CatalogsTest {
     void shouldLeaveOutLongChainBelowLeftOutRoot(@Remote LocalRemote remote) {
         var teams = new StringBuilder("entries:\n- id: payments\n  name: Payments\n");
         for (int index = LONG_CHAIN - 1; index >= 1; index--) {
-            teams.append("- id: t").append(index).append("\n  name: Team\n  parent: team:")
+            teams.append("- id: t").append(index).append("\n  name: Team\n  parent: catalogs/team/")
                     .append(index == 1 ? "7" : "t" + (index - 1)).append('\n');
         }
         teams.append("- id: 7\n  name: Numbered\n");
@@ -1115,7 +1115,7 @@ class CatalogsTest {
                   name: Seven
                 - id: kid
                   name: Kid
-                  parent: team:7
+                  parent: catalogs/team/7
                 """);
 
         assertAll(
@@ -1190,7 +1190,7 @@ class CatalogsTest {
 
             catalogs.refresh();
             var resolved = catalogs.resolve("role", "auditor");
-            var entry = catalogs.entry("role:auditor");
+            var entry = catalogs.entry("catalogs/role/auditor");
             var team = catalogs.resolve("team", "payments");
             commitOnMain(opened.repository(), files());
             catalogs.refresh();
@@ -1280,7 +1280,7 @@ class CatalogsTest {
                     "the unchecked exception propagates");
             clone.heal();
             var resolved = catalogs.resolve("role", "auditor");
-            var entry = catalogs.entry("role:auditor");
+            var entry = catalogs.entry("catalogs/role/auditor");
             commitOnMain(opened.repository(), files());
             catalogs.refresh();
 

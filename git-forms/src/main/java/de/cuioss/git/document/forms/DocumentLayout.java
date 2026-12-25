@@ -30,6 +30,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * The data layout of a kind of document (GDR-FORMS-3): the paths of its files and the split of its data into parts.
  * <p>
+ * In the following {@code <collection>} is the directory of the collection of the kind: its name below the path of the
+ * logical alias of the kind ({@link Kind#path()}, GDR-FORMS-23), or its name alone for an alias at the root.
  * A document of a per-document kind and an entry of a numbered kind are stored alike, in the directory
  * {@code <collection>/<id>/} of its branch: the structured fields in {@value #DOCUMENT_FILE}, every part the schema marks
  * with {@value FormSchema#SPLIT} as {@value #PARTS_DIRECTORY}{@code /<property>.yaml}, every free-text fragment as
@@ -125,7 +127,7 @@ public final class DocumentLayout {
         if (!isSegment(id)) {
             return invalid(ID);
         }
-        return FormsResult.ok(kind.collection() + "/" + id);
+        return FormsResult.ok(collectionDirectory() + "/" + id);
     }
 
     /**
@@ -235,7 +237,7 @@ public final class DocumentLayout {
         if (!kind.isNumbered()) {
             throw new IllegalStateException("a per-document kind has no counter");
         }
-        return kind.collection() + "/" + COUNTER_FILE;
+        return collectionDirectory() + "/" + COUNTER_FILE;
     }
 
     /**
@@ -336,12 +338,21 @@ public final class DocumentLayout {
      *         collection of the kind
      */
     boolean isRead(String path) {
-        String prefix = kind.collection() + "/";
+        String prefix = collectionDirectory() + "/";
         if (!path.startsWith(prefix)) {
             return true;
         }
         int slash = path.indexOf('/', prefix.length());
         return slash < 0 || !path.startsWith(FILES_DIRECTORY + "/", slash + 1);
+    }
+
+    /**
+     * The directory of the collection of the kind: its name below the path of the kind.
+     *
+     * @return {@code <path>/<collection>}, or {@code <collection>} for a kind at the root; without a trailing {@code /}
+     */
+    String collectionDirectory() {
+        return kind.path().isEmpty() ? kind.collection() : kind.path() + "/" + kind.collection();
     }
 
     private FormsResult<String> inDirectory(String id, String file) {

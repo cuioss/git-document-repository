@@ -20,9 +20,11 @@ import static de.cuioss.git.document.store.ConfigurationTree.retype;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.Period;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -60,6 +62,7 @@ Signing signing, Anchor anchor, Directory directory, Commit commit, Binaries bin
     private static final CuiLogger LOGGER = new CuiLogger(StoreConfiguration.class);
 
     private static final String REPOSITORIES_KEY = "repositories";
+    private static final String FROM_KEY = "from";
     private static final String SAVE_MAX_ATTEMPTS = "save.max-attempts";
     private static final String COMMIT_EMAIL = "commit.email";
     private static final String COMMIT_REQUIRED_TRAILERS = "commit.required-trailers";
@@ -456,9 +459,26 @@ Signing signing, Anchor anchor, Directory directory, Commit commit, Binaries bin
         if (!retention.isOk()) {
             return retype(retention);
         }
+        var path = section.text("path");
+        if (!path.isOk()) {
+            return retype(path);
+        }
+        var from = section.string(FROM_KEY);
+        if (!from.isOk()) {
+            return retype(from);
+        }
+        @Nullable LocalDate day = null;
+        @Nullable String written = from.value();
+        if (written != null) {
+            try {
+                day = LocalDate.parse(written);
+            } catch (DateTimeParseException _) {
+                return section.malformed(FROM_KEY);
+            }
+        }
         return StoreResult.ok(new StoreRepository(Objects.requireNonNull(alias.value()),
-                Objects.requireNonNull(remote.value()), Objects.requireNonNull(confidentiality.value()),
-                retention.value()));
+                Objects.requireNonNull(remote.value()), orDefault(path.value(), ""),
+                Objects.requireNonNull(confidentiality.value()), retention.value(), day));
     }
 
     private static StoreResult<String> required(ConfigurationTree tree, String key) {

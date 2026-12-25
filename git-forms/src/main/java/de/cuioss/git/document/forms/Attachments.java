@@ -420,7 +420,8 @@ public final class Attachments {
 
     private void requireCollection(DocumentKey key) {
         if (!Objects.requireNonNull(key, "key").collection().name().equals(kind.collection())
-                || (key.collection().kind() == DocumentCollection.Kind.NUMBERED) != kind.isNumbered()) {
+                || (key.collection().kind() == DocumentCollection.Kind.NUMBERED) != kind.isNumbered()
+                || !key.collection().path().equals(kind.path())) {
             throw new IllegalArgumentException("key: not of the collection of the kind");
         }
     }

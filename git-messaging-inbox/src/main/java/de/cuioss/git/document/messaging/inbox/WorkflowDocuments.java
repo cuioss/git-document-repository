@@ -112,6 +112,6 @@ final class WorkflowDocuments {
     /** The typed link of a match of the search. */
     DocumentLink link(DocumentKey key) {
         Kind kind = entries(key).definition().kind();
-        return new DocumentLink(kind.repository(), kind.id(), key.id(), null);
+        return new DocumentLink(kind.repository(), kind.id(), key.id());
     }
 }

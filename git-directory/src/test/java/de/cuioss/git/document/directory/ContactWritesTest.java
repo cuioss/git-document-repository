@@ -96,8 +96,8 @@ import org.junit.jupiter.api.io.TempDir;
 class ContactWritesTest {
 
     private static final String AUTHORITY = "https://idp.example";
-    private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership("team:payments",
-            "role:security-champion"));
+    private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership("catalogs/team/payments",
+            "catalogs/role/security-champion"));
 
     @TempDir
     Path temp;
@@ -403,7 +403,7 @@ class ContactWritesTest {
             var renamed = recorded(persons.save(administrator, attestation(), new PersonEntry.Member(pseudonym,
                     word(), before.memberships(), before.contacts(), null, null)));
             var regrouped = recorded(persons.save(administrator, attestation(), new PersonEntry.Member(pseudonym,
-                    before.name(), Set.of(new Membership("team:platform", "role:reviewer")), before.contacts(), null,
+                    before.name(), Set.of(new Membership("catalogs/team/platform", "catalogs/role/reviewer")), before.contacts(), null,
                     null)));
             var byPair = recorded(persons.save(pair, attestation(), new PersonEntry.Member(pseudonym, word(),
                     before.memberships(), before.contacts(), null, null)));

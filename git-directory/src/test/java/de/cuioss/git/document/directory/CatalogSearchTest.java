@@ -197,8 +197,8 @@ class CatalogSearchTest {
     @DisplayName("GDR-DIR-10: a tag entry carries description, color and icon, an entry without them carries none")
     void shouldReadDisplayAttributes(@Remote LocalRemote remote) throws Exception {
         try (var attached = attached(remote, TagFixtures.files())) {
-            var gip = value(attached.catalogs().entry("company:gip"));
-            var acme = value(attached.catalogs().entry("company:acme"));
+            var gip = value(attached.catalogs().entry("catalogs/company/gip"));
+            var acme = value(attached.catalogs().entry("catalogs/company/acme"));
 
             assertAll(
                     () -> assertEquals("Employees and contractors of GIP", gip.description(), "the description"),
@@ -220,8 +220,8 @@ class CatalogSearchTest {
         files.put(CatalogSnapshot.TEAMS, TagFixtures.TEAMS + "- id: platform\n  name: Platform\n  icon: server-2\n");
 
         try (var attached = attached(remote, files)) {
-            var role = value(attached.catalogs().entry("role:auditor"));
-            var team = value(attached.catalogs().entry("team:platform"));
+            var role = value(attached.catalogs().entry("catalogs/role/auditor"));
+            var team = value(attached.catalogs().entry("catalogs/team/platform"));
 
             assertAll(
                     () -> assertEquals(new CatalogEntry.Display("#AA00ff", null), role.display(), "the role's color"),
@@ -258,7 +258,7 @@ class CatalogSearchTest {
         String valid = "color".equals(attribute) ? "color: '#0969da'" : "icon: building";
 
         try (var attached = attached(remote, withCompanies(COMPANIES.replace(valid, line)))) {
-            var resolved = attached.catalogs().entry("company:gip");
+            var resolved = attached.catalogs().entry("catalogs/company/gip");
             var listed = attached.catalogs().find(CatalogQuery.of(COMPANY));
 
             assertAll(description,
@@ -285,7 +285,7 @@ class CatalogSearchTest {
                 "icon: " + icon);
 
         try (var attached = attached(remote, withCompanies(companies))) {
-            var gip = value(attached.catalogs().entry("company:gip"));
+            var gip = value(attached.catalogs().entry("catalogs/company/gip"));
 
             assertEquals(new CatalogEntry.Display("#0969DA", icon), gip.display(), "the attributes as written");
         }
@@ -295,8 +295,8 @@ class CatalogSearchTest {
     @DisplayName("GDR-DIR-9: an entry and a catalog carry name and description in two languages, the plain texts being the fallback")
     void shouldReadTextsPerLanguage(@Remote LocalRemote remote) throws Exception {
         try (var attached = attached(remote, TagFixtures.files())) {
-            var gip = value(attached.catalogs().entry("company:gip"));
-            var acme = value(attached.catalogs().entry("company:acme"));
+            var gip = value(attached.catalogs().entry("catalogs/company/gip"));
+            var acme = value(attached.catalogs().entry("catalogs/company/acme"));
             var company = value(attached.catalogs().texts(COMPANY));
             var skill = value(attached.catalogs().texts(SKILL));
 
