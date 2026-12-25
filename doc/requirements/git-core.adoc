@@ -148,6 +148,9 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-12[GDR-CORE-12].
   operation, with caller-supplied author, committer and message.
 * In a sparse checkout the commit must keep every file the working tree deliberately does not hold. A sparse
   checkout without a change must have nothing to commit.
+* A commit of every change whose staging fails must leave the index as it was before the call.
+* The commit must leave out the linked working trees inside the working tree and no file of the working tree itself:
+  a registration of a linked working tree whose directory is gone must hide no change.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-13[GDR-CORE-13].
 

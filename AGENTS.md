@@ -78,7 +78,9 @@ with another set). Every operation takes the root of a working tree and requires
 directory is searched, so a root without it, a bare repository and the root of a removed working tree included, is
 `NOT_A_REPOSITORY`, and one that cannot be inspected is `FAILED`. A linked working tree of a `reftable` repository is
 `REFUSED_BY_POLICY` for every operation, its addition included. A commit of every change keeps the entries outside a
-sparse checkout (package-private `SparseEntries`), and a listed path outside it is refused. `commit` takes listed paths in `GitCommitInput.paths` (empty: every change); the package-private
+sparse checkout (package-private `SparseEntries`), and a listed path outside it is refused; a commit of every change whose
+staging fails writes the index back as it was, and a registration of a linked working tree whose directory is gone
+keeps nothing out of the commit. `commit` takes listed paths in `GitCommitInput.paths` (empty: every change); the package-private
 `ListedPaths` refuses a listed path, an untracked one an ignore rule excludes included, before anything is staged, with
 a detail naming its place in the list, and a call
 that finds nothing to commit writes the index back as it was. The only `LogRecord` holder is `GitCoreLogMessages`. Details:
