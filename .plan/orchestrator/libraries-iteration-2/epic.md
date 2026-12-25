@@ -544,6 +544,10 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   (12) *The usage sentence on a half-removed linked tree is a minor* (operator, 2026-12-25: "1"; landings/PLAN-36.md m3): the
   behaviour stays, the sentence `git-core/doc/usage.adoc:510-512` is corrected. Follow-up named: one line in the plan for the
   eight medium findings of `git-core-worktrees.adoc`, when it is staged; not staged here.
+  (13) *The two leftover worktrees are removed* (operator, 2026-12-25: "2"): `claude-md-quality-gate` (#213 merged, clean)
+  and `callback-failure-policy` (#162 closed unmerged, superseded by #163), the latter with its uncommitted changes to
+  `git-forms/doc/usage.adoc` and `extending.adoc` (11 lines added, 8 removed), which are gone. Both local branches stay, and
+  `origin/feature/callback-failure-policy` holds the 34 commits. No follow-up.
   Put to the operator, one per turn: the rating of the usage sentence on a half-removed linked tree (landings/PLAN-36.md
   m3), the two leftover worktrees, confirmation note 7, the carry note for Audit Notary.
 
