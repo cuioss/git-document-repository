@@ -131,7 +131,7 @@ After this plan the damage stays with the object that causes it.
 ## Hand-Off Command
 
 ```text
-/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-35-one-bad-input-stops-nobody.md effort=high
+/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-35-one-bad-input-stops-nobody.md
 ```
 
 ## Write-Boundary

@@ -2,9 +2,9 @@
   "id": "PLAN-33",
   "slug": "working-tree-commits",
   "workstream": "WS-08",
-  "status": "staged",
+  "status": "running",
   "lane": "plan-marshall",
-  "plan_marshall_plan_id": "",
+  "plan_marshall_plan_id": "rb-33-working-tree-commits",
   "pr": "",
   "landing": "",
   "seq": 33
