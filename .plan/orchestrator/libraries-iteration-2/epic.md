@@ -541,6 +541,9 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   (10) *The JGit lock-directory race stays a watch* (85): not reproduced, no plan touches the draft references.
   (11) *The rows of CORE-A-7 and CORE-A-8 in `doc/quality-report/README.adoc` (:254, :275) are marked after PLAN-34 and
   PLAN-38 have landed* (85). Follow-up named: one line in the next quality-report plan staged after both; not staged here.
+  (12) *The usage sentence on a half-removed linked tree is a minor* (operator, 2026-12-25: "1"; landings/PLAN-36.md m3): the
+  behaviour stays, the sentence `git-core/doc/usage.adoc:510-512` is corrected. Follow-up named: one line in the plan for the
+  eight medium findings of `git-core-worktrees.adoc`, when it is staged; not staged here.
   Put to the operator, one per turn: the rating of the usage sentence on a half-removed linked tree (landings/PLAN-36.md
   m3), the two leftover worktrees, confirmation note 7, the carry note for Audit Notary.
 
