@@ -1478,7 +1478,10 @@ no longer holds thus stays staged (`nothingToCommitRestoresTheWholeIndex`, `noth
   before anything is staged. `RefusingFS` stays the guard against running one.
 * *Linked roots.* JGit 8.0.0 `FileTreeIterator` reports a directory holding a `.git` entry as a gitlink, which
   `AddCommand` stages (link:{jgit-src}/treewalk/FileTreeIterator.java[`FileTreeIterator`]). So `commit` removes the root
-  of every registered linked working tree inside the committing one from its index before committing. The roots are
+  of every registered linked working tree inside the committing one from its index before committing. Where the index
+  holds entries below such a root, as for a root at a directory a sparse checkout leaves out, JGit stages the files of
+  the linked working tree as files of the committing one instead; every entry below a root is therefore written as the
+  index held it before the staging. The roots are
   resolved as real paths by the rule of <<GDR-CORE-12>>; an unresolvable segment (access denied, symbolic-link loop)
   ends the commit `FAILED` with the exception class. No commit is created and the branch does not move, but the
   changes staged before the roots are resolved stay in the index: the staging is not rolled back, so a later `git
@@ -1490,17 +1493,20 @@ no longer holds thus stays staged (`nothingToCommitRestoresTheWholeIndex`, `noth
   commit would delete every file outside the sparse checkout, also on an unchanged tree. After the staging
   `SparseEntries.putBack` therefore writes every marked entry the staging dropped back into the index, as it was read
   before the staging, mark included (`commitKeepsFilesOutsideTheCone`). An unchanged sparse checkout then equals `HEAD`
-  and is `NOTHING_TO_COMMIT` (`unchangedIsNothingToCommit`). One state cannot be kept: the working tree holds a file
-  where a marked entry needs a directory, or a directory where a marked entry is a file, so both cannot be in one
-  index. The commit is then `PATH_REFUSED` with the detail
+  and is `NOTHING_TO_COMMIT` (`unchangedIsNothingToCommit`). One state cannot be kept: the staging wrote an entry for a file
+  where a marked entry needs a directory, or an entry below the path at which a marked entry is a file, so both cannot
+  be in one index. A directory that holds nothing to stage, an empty one or one with ignored files only, gives no such
+  entry: the marked entry is put back and the commit goes on. The root of a registered linked working tree is
+  unstaged before the comparison, so a linked working tree at a path outside the sparse checkout does not refuse the
+  commit of the main one (`linkedTreeOutsideTheConeDoesNotRefuse`). The commit is then `PATH_REFUSED` with the detail
   `sparse checkout: a path of the working tree collides with an entry outside it`, which names no path, and the index
   is written back as it was (`fileInThePlaceOfADirectoryOutsideTheConeRefused`,
   `directoryInThePlaceOfAFileOutsideRefused`). The staging and the put-back are two writes of the index, since
   `AddCommand` releases the lock with its own write. When the put-back cannot lock or write the index, as while
   another process holds `index.lock`, the commit ends `FAILED` and `SparseEntries.putBackOrRestore` writes the index
   back as it was before the call (`indexRestoredWhenThePutBackFails`). One residue stays: when that write fails too,
-  the index holds the marked entries staged as deletions, and the next commit of every change would commit them; the
-  failure of the write is suppressed in the exception, which names the state to no caller of `commit`. A marked entry whose file is present is staged like every other entry.
+  or the process ends between the two writes, the index holds the staging without the marked entries, and the next
+  commit of every change commits their deletion. The result of `commit` does not tell the two failures apart. A marked entry whose file is present is staged like every other entry.
   JGit 8.0.0 cannot read a sparse index: the commit and the status end `FAILED`, nothing written (`sparseIndexFails`).
   The tests are in `RepositoryStatesTest`, on a sparse checkout an installed git makes, since JGit 8.0.0
   `DirCacheEntry` has no setter for the mark.
@@ -1538,8 +1544,8 @@ with `/` separators, sorted by path; `all()` is their union. `worktreeStatus(Pat
 such as a process start (<<GDR-CORE-1>>) and for a linked working tree of a `reftable` repository,
 `NOT_A_REPOSITORY` and `FAILED`, the latter also for an invalid configuration value the status reads, such as
 `core.autocrlf` (<<GDR-CORE-12>>). JGit 8.0.0 `IndexDiff` filters the entries marked as outside a sparse checkout
-(`SkipWorkTreeFilter`, link:{jgit-src}/lib/IndexDiff.java[`IndexDiff`]), so the status reports no path the sparse
-checkout leaves out.
+(`SkipWorkTreeFilter`, link:{jgit-src}/lib/IndexDiff.java[`IndexDiff`]), so the status reports no entry with that mark. A file
+without an index entry is reported as untracked wherever it lies, also outside the sparse checkout.
 
 The sets map the categories of JGit 8.0.0 `Status` by its definitions
 (link:{jgit-src}/api/Status.java[`org.eclipse.jgit.api.Status`]):

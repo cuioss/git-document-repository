@@ -146,8 +146,8 @@ public interface WorktreeOperations {
      * every change when the input lists no path, else the changes of the listed paths and no other (GDR-CORE-20).
      * The root of a registered linked working tree inside it is not staged. In a sparse checkout every file the
      * working tree deliberately does not hold stays in the commit, and a sparse checkout without a change has nothing
-     * to commit; while the working tree holds a file where an entry outside the sparse checkout needs a directory, or
-     * a directory where it is a file, a commit of every change ends {@link GitOutcome#PATH_REFUSED} with the detail
+     * to commit; while the working tree holds a file to stage where an entry outside the sparse checkout needs a
+     * directory, or a file to stage below the path at which such an entry is a file, a commit of every change ends {@link GitOutcome#PATH_REFUSED} with the detail
      * {@code sparse checkout: a path of the working tree collides with an entry outside it}, the index as it was. A
      * present {@code pre-commit},
      * {@code commit-msg} or {@code post-commit} hook ends the operation before anything is staged or committed.

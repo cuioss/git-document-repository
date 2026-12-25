@@ -34,12 +34,14 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -50,6 +52,7 @@ import java.util.stream.Stream;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
+import de.cuioss.git.document.core.worktrees.WorktreeOperations.GitCommitInput;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.Worktree;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeAddInput;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeStatus;
@@ -127,11 +130,39 @@ class RepositoryStatesTest {
                 .startPoint(Constants.HEAD).build();
     }
 
-    /** Every operation of the package that takes a root, called with the given one. */
-    private List<GitResult<?>> everyOperation(Path root) {
-        return List.of(operations.commit(input(root)), operations.worktreeStatus(root),
-                operations.worktreeList(root), operations.releaseBranchReservation(root, name()),
-                operations.worktreeAdd(addition(root)), operations.worktreeRemove(root, root.resolve(name())));
+    /**
+     * Every operation {@link WorktreeOperations} declares, called with the given root. The operations are read from
+     * the interface, so a new one is called as well.
+     */
+    private List<GitResult<?>> everyOperation(Path root) throws ReflectiveOperationException {
+        var results = new ArrayList<GitResult<?>>();
+        var declared = Stream.of(WorktreeOperations.class.getMethods())
+                .sorted(Comparator.comparing(Method::toGenericString)).toList();
+        for (Method operation : declared) {
+            var arguments = Stream.of(operation.getParameterTypes()).map(type -> argument(type, root)).toArray();
+            results.add((GitResult<?>) operation.invoke(operations, arguments));
+        }
+        return results;
+    }
+
+    /** The argument of an operation by its type: every path is the root, every input names it. */
+    private static Object argument(Class<?> type, Path root) {
+        if (type == Path.class) {
+            return root;
+        }
+        if (type == String.class) {
+            return name();
+        }
+        if (type == boolean.class) {
+            return false;
+        }
+        if (type == GitCommitInput.class) {
+            return input(root);
+        }
+        if (type == WorktreeAddInput.class) {
+            return addition(root);
+        }
+        throw new IllegalStateException("no argument for the type " + type.getName());
     }
 
     @Nested
@@ -198,6 +229,28 @@ class RepositoryStatesTest {
                             "the working tree still does not hold the file outside the cone"),
                     () -> assertEquals(new WorktreeStatus(Set.of(), Set.of(), Set.of(), Set.of(), Set.of()),
                             status.value(), "the working tree is clean after the commit"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-13: a linked working tree at a path outside the cone does not refuse the commit")
+        void linkedTreeOutsideTheConeDoesNotRefuse(@LocalRepository Repository source) throws Exception {
+            var sparse = sparse(source);
+            var before = tree(sparse.root(), Constants.HEAD);
+            var added = operations.worktreeAdd(WorktreeAddInput.builder().root(sparse.root())
+                    .path(sparse.root().resolve(sparse.outsideDirectory())).branch(name()).createBranch(true)
+                    .startPoint(Constants.HEAD).build());
+            edit(sparse.root().resolve(sparse.inside()));
+
+            var result = operations.commit(input(sparse.root()));
+
+            var after = tree(sparse.root(), Constants.HEAD);
+            assertAll(
+                    () -> assertEquals(GitOutcome.OK, added.outcome(), "the linked tree is added: " + added.detail()),
+                    () -> assertEquals(GitOutcome.OK, result.outcome(), "the edit is committed: " + result.detail()),
+                    () -> assertEquals(before.keySet(), after.keySet(),
+                            "no file left the commit and the linked root is not in it"),
+                    () -> assertNotEquals(before.get(sparse.inside()), after.get(sparse.inside()),
+                            "the edit is in the commit"));
         }
 
         @Test
@@ -365,7 +418,7 @@ class RepositoryStatesTest {
                 + " a linked working tree of a reftable repository";
 
         /** A {@code reftable} repository of git with one commit, made through the library in its main working tree. */
-        private Path reftable() throws Exception {
+        private Path reftable() throws IOException, InterruptedException {
             assumeTrue(git.installed(), "a git binary is installed");
             var created = temp.resolve(name());
             assumeTrue(git.succeeds(List.of("init", "--ref-format=reftable", created.toString())),
@@ -378,7 +431,7 @@ class RepositoryStatesTest {
         }
 
         /** A linked working tree git adds on a new branch, inside the main one. */
-        private Path linkedByGit(Path root, String branch) throws Exception {
+        private Path linkedByGit(Path root, String branch) throws IOException, InterruptedException {
             var linked = root.resolve(name());
             assertTrue(git.succeeds(List.of("-C", root.toString(), "worktree", "add", "-b", branch,
                     linked.toString())), "git adds the linked working tree");
@@ -386,7 +439,7 @@ class RepositoryStatesTest {
         }
 
         /** What git prints for the arguments in a working tree; the run must succeed. */
-        private String read(Path root, String... arguments) throws Exception {
+        private String read(Path root, String... arguments) throws IOException, InterruptedException {
             var command = new ArrayList<>(List.of("-C", root.toString()));
             command.addAll(List.of(arguments));
             var run = git.run(command).orElseThrow();
@@ -395,7 +448,7 @@ class RepositoryStatesTest {
         }
 
         /** Every reference of the repository with its commit, and the branch of the main working tree. */
-        private String references(Path root) throws Exception {
+        private String references(Path root) throws IOException, InterruptedException {
             return read(root, "for-each-ref") + read(root, "symbolic-ref", Constants.HEAD);
         }
 
@@ -415,7 +468,7 @@ class RepositoryStatesTest {
             var referencesAfter = references(root);
             var linkedAfter = read(linked, "status", "--porcelain", "--branch");
             assertAll(
-                    () -> assertEquals(Collections.nCopies(6, REFUSED), answers(onLinkedRoot),
+                    () -> assertEquals(Collections.nCopies(onLinkedRoot.size(), REFUSED), answers(onLinkedRoot),
                             "commit, status, list, release, addition and removal with the linked root are refused"),
                     () -> assertEquals(List.of(REFUSED), answers(List.of(removedFromMain)),
                             "the removal of the linked working tree from the main one is refused"),
@@ -507,9 +560,9 @@ class RepositoryStatesTest {
             var indexAfter = index(main.root());
             var status = operations.worktreeStatus(main.root());
             assertAll(
-                    () -> assertEquals(Collections.nCopies(6, GitOutcome.NOT_A_REPOSITORY + " " + linked),
+                    () -> assertEquals(Collections.nCopies(removed.size(), GitOutcome.NOT_A_REPOSITORY + " " + linked),
                             answers(removed), "the root of the removed working tree holds no repository"),
-                    () -> assertEquals(Collections.nCopies(6, GitOutcome.NOT_A_REPOSITORY + " " + linked),
+                    () -> assertEquals(Collections.nCopies(removed.size(), GitOutcome.NOT_A_REPOSITORY + " " + linked),
                             answers(emptyDirectory), "a directory below the main root holds no repository"),
                     () -> assertEquals(Set.of(GitOutcome.NOT_A_REPOSITORY),
                             file.stream().map(GitResult::outcome).collect(Collectors.toSet()),

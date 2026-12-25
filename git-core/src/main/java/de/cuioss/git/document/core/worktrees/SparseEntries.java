@@ -107,6 +107,19 @@ final class SparseEntries {
         }
     }
 
+    /**
+     * Puts the marked entries back after a failure that follows the staging, as
+     * {@link #putBackOrRestore(Repository, DirCache)} does; a failure of that is added to the given one as
+     * suppressed. An index without a marked entry stays as the staging wrote it.
+     */
+    static void putBackAfter(Repository repository, DirCache before, IOException failure) {
+        try {
+            putBackOrRestore(repository, before);
+        } catch (IOException e) {
+            failure.addSuppressed(e);
+        }
+    }
+
     /** Writes the index back as it was, adding a failure of that write to the given one as suppressed. */
     private static void restoreAfter(Repository repository, DirCache before, IOException failure) {
         try {

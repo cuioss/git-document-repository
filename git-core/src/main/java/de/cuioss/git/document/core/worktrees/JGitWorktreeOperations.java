@@ -56,7 +56,7 @@ import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.api.errors.JGitInternalException;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheCheckout;
-import org.eclipse.jgit.dircache.DirCacheEditor;
+import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.errors.MissingObjectException;
@@ -1016,6 +1016,17 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         return Optional.empty();
     }
 
+    /** Whether the staged entry is the gitlink of one of the roots or lies below one of them. */
+    private static boolean ofLinkedRoot(DirCacheEntry entry, List<String> roots) {
+        String path = entry.getPathString();
+        for (String root : roots) {
+            if (path.startsWith(root + "/") || path.equals(root) && entry.getFileMode() == FileMode.GITLINK) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Stages every change of the working tree: additions, modifications and deletions. The entries outside a sparse
      * checkout, which the staging drops, are put back ({@link SparseEntries}), and the roots of the linked working
@@ -1034,10 +1045,17 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         Repository repository = git.getRepository();
         git.add().addFilepattern(".").call();
         git.add().addFilepattern(".").setUpdate(true).call();
+        try {
+            // before the put-back: what lies below the root of a linked working tree is no file of this working
+            // tree, so it cannot collide with an entry outside the sparse checkout
+            unstageLinkedRoots(repository, commonDir, before);
+        } catch (IOException e) {
+            SparseEntries.putBackAfter(repository, before, e);
+            throw e;
+        }
         if (!SparseEntries.putBackOrRestore(repository, before)) {
             return Optional.of(GitResult.of(GitOutcome.PATH_REFUSED, SparseEntries.COLLISION));
         }
-        unstageLinkedRoots(repository, commonDir);
         return Optional.empty();
     }
 
@@ -1082,10 +1100,16 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     /**
      * Removes from the index of a working tree the root of every registered linked working tree inside it: JGit 8.0.0
      * {@code FileTreeIterator} reports a directory holding a {@code .git} entry as a gitlink, which {@code AddCommand}
-     * stages, so without this the main working tree would commit its linked working trees. The registered roots are
-     * compared as real paths, so a root registered through a symbolic link is found as well.
+     * stages, so without this the main working tree would commit its linked working trees. Where the index holds
+     * entries below such a root, as for a root at a directory a sparse checkout leaves out, JGit stages the files of
+     * the linked working tree as files of this one: every entry below a root is therefore the one the index held
+     * before the staging. The registered roots are compared as real paths, so a root registered through a symbolic
+     * link is found as well.
+     *
+     * @param before the index as it was before the staging
      */
-    private static void unstageLinkedRoots(Repository repository, Path commonDir) throws IOException {
+    private static void unstageLinkedRoots(Repository repository, Path commonDir, DirCache before)
+            throws IOException {
         Path workTree = repository.getWorkTree().toPath().toRealPath();
         var roots = new ArrayList<String>();
         for (Worktree linked : LinkedWorktrees.list(commonDir)) {
@@ -1099,14 +1123,19 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         }
         DirCache index = repository.lockDirCache();
         try {
-            DirCacheEditor editor = index.editor();
-            for (String root : roots) {
-                DirCacheEntry entry = index.getEntry(root);
-                if (entry != null && entry.getFileMode() == FileMode.GITLINK) {
-                    editor.add(new DirCacheEditor.DeletePath(root));
+            DirCacheBuilder builder = index.builder();
+            for (int i = 0; i < index.getEntryCount(); i++) {
+                DirCacheEntry entry = index.getEntry(i);
+                if (!ofLinkedRoot(entry, roots)) {
+                    builder.add(entry);
                 }
             }
-            editor.commit();
+            for (String root : roots) {
+                for (DirCacheEntry kept : before.getEntriesWithin(root)) {
+                    builder.add(kept);
+                }
+            }
+            ListedPaths.write(builder);
         } finally {
             index.unlock();
         }
