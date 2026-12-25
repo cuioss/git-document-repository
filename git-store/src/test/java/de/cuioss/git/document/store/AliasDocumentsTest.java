@@ -38,8 +38,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Consumer;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -260,7 +260,7 @@ class AliasDocumentsTest {
 
         /** What a rollover leaves: the alias, its two entries, the name of the collection and a document of each. */
         private record Rolled(AliasDocuments documents, StoreRepository start, StoreRepository next, String name,
-                DocumentKey before, DocumentKey after) {
+        DocumentKey before, DocumentKey after) {
         }
 
         /** Rolls an alias over, saves a document before and one after the day, and hands both to the check. */
@@ -274,9 +274,9 @@ class AliasDocumentsTest {
             var nextCollection = value(DocumentCollection.of(name, Kind.PER_DOCUMENT, next.path()));
 
             try (var startWriter = value(opening(start, List.of(startCollection)));
-                    var nextWriter = value(opening(next, List.of(nextCollection)));
-                    var startIndex = index(startWriter, startCollection);
-                    var nextIndex = index(nextWriter, nextCollection)) {
+                 var nextWriter = value(opening(next, List.of(nextCollection)));
+                 var startIndex = index(startWriter, startCollection);
+                 var nextIndex = index(nextWriter, nextCollection)) {
                 var documents = value(AliasDocuments.of(registry, alias, Map.of(start, startIndex, next, nextIndex)));
                 var before = saved(startWriter, startCollection);
                 var current = documents.current(at("2027-03-01"));
@@ -331,9 +331,9 @@ class AliasDocumentsTest {
                         () -> assertEquals(List.of(rolled.start(), rolled.next()), documents.repositories(),
                                 "oldest first"),
                         () -> assertEquals(List.of(
-                                new AliasDocuments.RepositoryDocuments(rolled.start(), ROLLOVER,
-                                        List.of(rolled.before())),
-                                new AliasDocuments.RepositoryDocuments(rolled.next(), null, List.of(rolled.after()))),
+                                        new AliasDocuments.RepositoryDocuments(rolled.start(), ROLLOVER,
+                                                List.of(rolled.before())),
+                                        new AliasDocuments.RepositoryDocuments(rolled.next(), null, List.of(rolled.after()))),
                                 listed, "the documents per repository, with the day the next one took over"),
                         () -> assertEquals(Period.ofYears(10), listed.getFirst().repository().retention(),
                                 "the retention period of the earlier repository"),
@@ -352,9 +352,9 @@ class AliasDocumentsTest {
             var collection = value(DocumentCollection.of(word(), Kind.PER_DOCUMENT));
 
             try (var writer = value(opening(entry, List.of(collection)));
-                    var free = index(writer, collection);
-                    var held = value(StoreIndex.open(entry.alias(), writer.repository(),
-                            writer.binaries().storeClone().events(), Map.of(collection, _ -> Boolean.TRUE)))) {
+                 var free = index(writer, collection);
+                 var held = value(StoreIndex.open(entry.alias(), writer.repository(),
+                         writer.binaries().storeClone().events(), Map.of(collection, _ -> Boolean.TRUE)))) {
                 held.holdBack(() -> true);
                 var listed = value(AliasDocuments.of(registry, entry.alias(), Map.of(entry, free))).documents();
                 var refused = value(AliasDocuments.of(registry, entry.alias(), Map.of(entry, held))).documents();
