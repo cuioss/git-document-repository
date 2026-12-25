@@ -239,9 +239,6 @@ clients
 
 |xref:adr/0017-A_schema_marks_personal_data_and_the_library_finds_the_marked_fields_and_clears_none.adoc[0017]
 |A schema marks personal data, and the library finds the marked fields and clears none
-
-|xref:adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_path_of_segments.adoc[0018]
-|An alias is a logical name with a path, and a link is a path of segments
 |===
 
 [[_requirements]]

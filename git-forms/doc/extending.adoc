@@ -31,8 +31,6 @@ per tag, and once more per retired check
 |`PersonDirectory` (`git-store`) |the constructor of `DocumentTransitions` |the per-attempt step of every save, once per
 newly entered person field
 |`CatalogResolver` |the constructor of `DocumentIndex` |every search with tag criteria, once or twice per criterion
-|`RunningNumbers.Earlier` |`Definition.continuing` |the per-attempt step of a save that creates an entry of a
-numbered kind, while the repository holds no counter file
 |`IndexContributor` of a kind |`StoreIndex.open`, by the application |every refresh and snapshot of
 the index, once per document read
 |`Codec` of `YamlDocumentCodec` and `CounterCodec` |the module's own implementations |the application's code and the
@@ -189,7 +187,7 @@ Source: `TypedLinkCheckTest.TEAMS` and `TypedLinkCheckTest.CATALOGS`. A resolver
 entries is the class `TestCatalogs` of the tests. The catalogs of `git-directory` are a `CatalogResolver` as well,
 with all three methods.
 
-*Registration.* The third argument of `new LinkTargets(kinds, aliases, catalogs)`, which goes to
+*Registration.* The third argument of `new LinkTargets(kinds, indexes, catalogs)`, which goes to
 `DocumentTransitions`, and the last argument of `new DocumentIndex(definitions, index, clone, catalogs)`.
 
 *Failure behaviour.* A resolver reports a catalog it cannot read as a non-`OK` result, never by an exception.
@@ -201,34 +199,6 @@ with all three methods.
   step; they catch it the same way, with the same result.
 * Every other exception propagates to the caller of the `DocumentTransitions` operation, with nothing pushed
   (xref:design.adoc#failure-analysis[`git-forms` Design, Failure analysis]).
-
-=== `RunningNumbers.Earlier`
-
-*Contract.* `FormsResult<Long> counter()` answers the counter an earlier repository of the alias of a numbered kind
-reached, so that the numbers of the later repository continue after it
-(xref:design.adoc#GDR-FORMS-24[Design, GDR-FORMS-24]): `OK` with a number that is not negative, 0 when the earlier
-repository allocated none. It is asked only while the collection branch of the later repository has no counter file,
-on every attempt of such a save, inside the per-attempt step and under the store's save locks. It must not call the
-writer of that save.
-
-*How to implement.* `RunningNumbers.earlier(clone, kind)` is the implementation over the bare clone of the earlier
-repository and the kind at the path of its entry. An application whose earlier numbers lie elsewhere answers them
-itself, and `RunningNumbers.highest(readings)` joins the readings of several earlier repositories:
-
-[source,java]
-----
-Definition later = definition.continuing(() -> FormsResult.ok(41L));
-----
-
-Source: `AliasRolloverTest#unreadableEarlierCounter`, whose first entry is then `R-042`.
-
-*Registration.* `Definition.continuing(earlier)` returns the definition to build the `DocumentTransitions` of the later
-repository on.
-
-*Failure behaviour.* Any result but a success with a number that is not negative refuses the save with the outcome of
-that result, the passed-on `MALFORMED` for a success without such a number, and the detail
-`<counter path>: the counter of the earlier repository of the alias cannot be read`; nothing is written. An exception
-propagates to the caller of the `DocumentTransitions` operation, with nothing pushed.
 
 === `PersonDirectory`
 

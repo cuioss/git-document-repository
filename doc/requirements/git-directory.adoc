@@ -12,9 +12,9 @@ xref:../../git-directory/doc/design.adoc[`git-directory` Design].
 [#GDR-DIR-1]
 == GDR-DIR-1: Catalogs
 
-* The module must keep role (`catalogs/role/<id>`), team (`catalogs/team/<id>`) and communication-type
-  (`catalogs/communication-type/<id>`, <<GDR-DIR-16>>) catalogs with stable ids. Applications must be able to add
-  catalogs by configuration (file, name, schema).
+* The module must keep role (`role:`), team (`team:`) and communication-type (`communication-type:`,
+  <<GDR-DIR-16>>) catalogs with stable ids. Applications must be able to add catalogs by configuration (file, id
+  prefix, schema).
 * An entry must be retired (`retired: true`), never deleted.
 * Whoever assigns a catalog id must not choose a person's name or e-mail address.
 
@@ -81,7 +81,7 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-3[GDR-DIR-3].
 [#GDR-DIR-4]
 == GDR-DIR-4: Reference Resolution
 
-* The module must resolve every configured catalog's `catalogs/<catalog>/<id>` references to their entries, retired ones
+* The module must resolve every configured catalog's `<catalog>:<id>` references to their entries, retired ones
   included, and a role in a team to its holders through the person search (<<GDR-DIR-13>>).
 * A pseudonym must resolve to its entry from the active person directory or, if erased, to a former-member marker
   with the memberships recorded at erasure (<<GDR-DIR-6>>).
@@ -183,7 +183,7 @@ Source: ADR-0013, owner's decision D1 of 2026-12-08, the owner's decisions of 20
 * An application catalog with a `tag` block must be a tag catalog; no other configuration section may declare tags.
 * The block must state `applies-to`, one or more of `persons`, `documents` and `entries`, and `cardinality`, `one` or
   `many`.
-* A tag must be referenced as `catalogs/<catalog>/<id>`. Retiring and reference resolution must apply unchanged, as
+* A tag must be referenced as `<catalog>:<id>`. Retiring and reference resolution must apply unchanged, as
   <<GDR-DIR-1>> and <<GDR-DIR-4>> state.
 * A retired tag must not be newly set on a person, a catalog entry or a document; existing references must still
   resolve.

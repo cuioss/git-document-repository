@@ -22,7 +22,7 @@ import java.util.Set;
 
 /**
  * The declaration of a tag catalog: a catalog whose entries are tags, with what may carry them and how many of them
- * one carrier holds. A tag is referenced as {@code catalogs/<name>/<id>}. The modules above the store share the record: the
+ * one carrier holds. A tag is referenced as {@code <name>:<id>}. The modules above the store share the record: the
  * module that keeps the catalogs reads the declarations from its configuration, and every module that checks or
  * searches tags reads them from there.
  *

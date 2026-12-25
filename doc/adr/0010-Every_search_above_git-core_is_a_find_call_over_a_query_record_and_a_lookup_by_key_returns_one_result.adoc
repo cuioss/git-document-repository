@@ -18,7 +18,7 @@ Accepted
 
 == Decision
 
-The libraries offer no search contract. How does an application ask "every person of `catalogs/company/gip`", and how is
+The libraries offer no search contract. How does an application ask "every person of `company:gip`", and how is
 every later search shaped? The reads at the time of this decision fall into three kinds:
 
 * *Lookups by key:* `PersonDirectory.entry(pseudonym)`, `Catalogs.entry(reference)` and

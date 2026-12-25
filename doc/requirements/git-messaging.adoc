@@ -61,12 +61,10 @@ Design: xref:../../git-messaging/doc/design.adoc#GDR-MSG-3[GDR-MSG-3].
 == GDR-MSG-4: Document Link
 
 * Every message must carry a link to the document it concerns.
-* A body must name the document by its typed link `<alias>/<kind>/<id>`
+* A body must name the document by its typed link `<alias>:<kind>/<id>`
   (xref:git-store.adoc#GDR-STORE-28[GDR-STORE-28]).
 * The link must be filled from the configuration key `messaging.link-template`, whose placeholders `{alias}`,
-  `{kind}` and `{id}` take the parts of the typed link. The template must hold `{id}`. The optional placeholder
-  `{parts}` must take the pairs a link holds after its document, each as `/<name>/<id>`; a template without it must
-  give the link to the document.
+  `{kind}` and `{id}` take the parts of the typed link. The template must hold `{id}`.
 * The filled link must be fully qualified, an absolute link with a scheme.
 * A send without a document link must be refused as `MALFORMED`.
 * A configuration without the template, or with a template that gives no absolute link, must be refused at open as

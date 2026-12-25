@@ -33,8 +33,7 @@ import org.jspecify.annotations.Nullable;
  * <li>the subject is one line: not blank, without a control character and without a line or paragraph
  * separator;</li>
  * <li>the subject and the text together are at most {@value #MAX_BYTES} octets in UTF-8; the link does not count;</li>
- * <li>the link is present (GDR-MSG-4). The pairs after its document are part of the link a channel receives only
- * where the link template holds the placeholder {@code {parts}}.</li>
+ * <li>the link is present (GDR-MSG-4). Its fragment is not part of the link a channel receives.</li>
  * </ul>
  * The text is plain text. The module hands it on unchanged and never interprets it; a channel delivers it as plain text
  * and never as markup.

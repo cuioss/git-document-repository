@@ -29,7 +29,7 @@ it?
   catalog; there is no separate configuration section.
 ** The block states `applies-to`, one or more of `persons`, `documents` and `entries`, and `cardinality`, `one` or
    `many`. The value `entries` is of 2026-12-09.
-** A tag is referenced as `catalogs/<catalog>/<id>`, and retiring instead of deleting applies unchanged.
+** A tag is referenced as `<catalog>:<id>`, and retiring instead of deleting applies unchanged.
 ** The catalog check of PLAN-06, `Catalogs.saveStep()`, refuses before its commit a catalog save that deletes an
    entry, a tag included, or that the read of the catalogs would refuse or leave out, when the application passes it
    to the save. A commit made outside the libraries is not checked.
@@ -152,7 +152,7 @@ with the application and its login.
 === Properties of the design
 
 * Tags reuse the catalog machinery: stable ids, retiring, schema validation and references.
-* "Every person of `catalogs/company/gip`" is one `find(PersonQuery)` call.
+* "Every person of `company:gip`" is one `find(PersonQuery)` call.
 * Teams tagged with a company are one `find(CatalogQuery)` call.
 * An application displays roles, teams and tags with its own colors and icons, from the same fields.
 

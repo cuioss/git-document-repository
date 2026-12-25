@@ -177,7 +177,7 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]
 |declared by the application |as configured, a list file or one file per entry
 |===
 
-Common fields: `id` (required, immutable, without the prefix: `payments` is referenced as `catalogs/team/payments`), `name`
+Common fields: `id` (required, immutable, without the prefix: `payments` is referenced as `team:payments`), `name`
 (required), `description`, `retired` (default `false`). A catalog change is saved on `main` through the store's
 generic write path, with the check of <<catalog-check>> as its step, and passes no finalize
 (xref:../../doc/concepts/directory-and-catalogs.adoc#_catalogs[Directory and Catalogs, Catalogs]).
@@ -194,7 +194,7 @@ The file layout is the module's own:
   `color` and `icon` (<<GDR-DIR-10>>).
 * Every entry of a catalog other than a tag catalog may hold `tags` (<<GDR-DIR-15>>).
 * A communication type holds the required `pattern` and no further key (<<GDR-DIR-16>>).
-* A role holds no further key. A team holds at most `parent`, the reference `catalogs/team/<id>` of another team. A team naming
+* A role holds no further key. A team holds at most `parent`, the reference `team:<id>` of another team. A team naming
   itself, a parent naming no entry of the file and a cycle of teams make the team catalog unreadable, the rule naming
   the team's position (`entries[2].parent: a cycle of teams`).
 * An entry of an application catalog may hold further fields and is validated against its catalog's schema,
@@ -205,10 +205,10 @@ The file layout is the module's own:
 *Ids that YAML reads as no string.* An entry whose `id` or `name` YAML reads as a number, a boolean or `null` (an
 unquoted `123`, `true` or `null`) is left out alone and logged with the path and its position
 (`GIT_DIRECTORY-100`); the rest of the catalog stays served. A team whose `parent` names such an entry by the id YAML
-reads (`parent: catalogs/team/123` below an unquoted `id: 123`) is left out the same way
+reads (`parent: team:123` below an unquoted `id: 123`) is left out the same way
 (`entries[3].parent: a team left out of the catalog`), and so is every team below it.
 
-YAML reads an unquoted `id: 007` as `7` and `id: 0x7B` as `123`, so a parent `catalogs/team/007` names no entry and makes the
+YAML reads an unquoted `id: 007` as `7` and `id: 0x7B` as `123`, so a parent `team:007` names no entry and makes the
 team catalog unreadable. Such an id or name is written quoted (`id: '123'`). Any other violation of `id` or `name`, a
 string outside the id form included, refuses the file.
 
@@ -253,7 +253,7 @@ entries:
     name: Payments
   - id: payments-api
     name: Payments API
-    parent: catalogs/team/payments
+    parent: team:payments
 ----
 
 [#catalog-check]
@@ -696,7 +696,7 @@ between the two runs is kept as it is, and the save ends as the passed-on `CONFL
 
 Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-4[GDR-DIR-4].
 
-`Catalogs.entry` resolves `catalogs/<catalog>/<id>` to its `CatalogEntry`; an unknown catalog or entry is `NOT_FOUND`, a text
+`Catalogs.entry` resolves `<catalog>:<id>` to its `CatalogEntry`; an unknown catalog or entry is `NOT_FOUND`, a text
 outside the form `MALFORMED`. The provider `git` resolves a pseudonym to its member, bound or unbound, or to the former
 member `erasures.yaml` records; a pseudonym with both resolves to its entry. The holders of a role in a team are the
 matches of the person search for that membership, `find(PersonQuery.anyMembership(Set.of(membership)))`
@@ -766,8 +766,8 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]
 - pseudonym: p-3ZQ4M1V9K2D8R3T6X0B5N7HJCA
   date: 2026-11-17
   memberships:
-    - team: catalogs/team/payments
-      role: catalogs/role/security-champion
+    - team: team:payments
+      role: role:security-champion
 ----
 
 The erasure commit is a save of the administrator who erases, with that administrator's pseudonym in `Actor` and the
@@ -847,8 +847,8 @@ with those the user entered (<<GDR-DIR-3>>).
 # persons/<pseudonym>.yaml, prefilled: no subject-hash, no confirmed
 name: Payments Lead
 memberships:
-  - team: catalogs/team/payments
-    role: catalogs/role/security-champion
+  - team: team:payments
+    role: role:security-champion
 since: 2026-11-17
 ----
 
@@ -1011,7 +1011,7 @@ documents and entries`
 |a `cardinality` other than `one` and `many` |`directory.catalogs[1].tag.cardinality: neither one nor many`
 |===
 
-A tag is an entry of a tag catalog, referenced as `catalogs/<catalog>/<id>`. It is read, retired and resolved as every catalog
+A tag is an entry of a tag catalog, referenced as `<catalog>:<id>`. It is read, retired and resolved as every catalog
 entry is (<<GDR-DIR-1>>, <<GDR-DIR-4>>): a retired tag still resolves, and a write of a person refuses to set it anew
 (<<GDR-DIR-12>>). That check reads the published catalogs and is not atomic with the push, so a tag retired between
 the read and the push may be set once. The catalog check (<<catalog-check>>) reads a tag catalog as any other
@@ -1039,11 +1039,11 @@ A person entry, bound or unbound, may hold the field `tags`, a block sequence of
 # persons/<pseudonym>.yaml, prefilled
 name: Payments Lead
 memberships:
-  - team: catalogs/team/payments
-    role: catalogs/role/security-champion
+  - team: team:payments
+    role: role:security-champion
 tags:
-  - "catalogs/company/gip"
-  - "catalogs/skill/java"
+  - "company:gip"
+  - "skill:java"
 since: 2026-11-17
 ----
 
@@ -1055,7 +1055,7 @@ returned nor matched, and the entry stays visible and usable.
 |===
 |Stored tag |Read as
 
-|a text outside the form `catalogs/<catalog>/<id>` |ignored
+|a text outside the form `<catalog>:<id>` |ignored
 |of a catalog that is no tag catalog, or one that does not apply to `persons` |ignored
 |an id its tag catalog does not hold |ignored
 |a second tag of a catalog of the cardinality `one` |every tag of that catalog in the entry is ignored
@@ -1113,7 +1113,7 @@ edits its tags and writes them back therefore removes the ignored stored tags fr
 |===
 |Tag of the list |Detail |Outcome
 
-|a text outside the form |`tags[1]: not of the form catalogs/<catalog>/<id>` |`MALFORMED`
+|a text outside the form |`tags[1]: not of the form <catalog>:<id>` |`MALFORMED`
 |of no tag catalog that applies to `persons` |`tags[1]: no tag catalog that applies to persons` |`MALFORMED`
 |an id its tag catalog does not hold |`tags[1]: no entry of its tag catalog` |`MALFORMED`
 |a retired tag the entry does not store already |`tags[1]: a retired tag` |`MALFORMED`
@@ -1174,7 +1174,7 @@ candidates are read from them, those holding one of the memberships and storing 
 `anyOf`; without such a criterion every entry is a candidate. The other criteria and the tags a person holds of those
 stored are then decided per candidate.
 
-*Sub-teams.* A membership of an entry names its team as the entry records it, by the reference `catalogs/team/<id>` or by a bare
+*Sub-teams.* A membership of an entry names its team as the entry records it, by the reference `team:<id>` or by a bare
 id. `includeSubTeams` adds, for every membership of the query, one membership per team below its team with the same
 role, named in the form the query uses. A team the catalog does not hold has no team below it. The catalog holds no
 cycle of teams (<<GDR-DIR-1>>), so the walk ends. A query without a membership names no team to widen: it answers as
@@ -1204,7 +1204,7 @@ main failed` |`UNAVAILABLE`
 |a text holding an unpaired surrogate |`text: no well-formed text` |`MALFORMED`
 |a membership whose team or role holds an unpaired surrogate |`anyMembership: a team or role that is no well-formed
 text` |`MALFORMED`
-|a criterion that is no reference |`tags.allOf[0]: not of the form catalogs/<catalog>/<id>` |`MALFORMED`
+|a criterion that is no reference |`tags.allOf[0]: not of the form <catalog>:<id>` |`MALFORMED`
 |a criterion of no tag catalog that applies to `persons` |`tags.anyOf[1]: no tag catalog that applies to persons`
 |`MALFORMED`
 |a tag criterion while the catalogs are stale |the detail of the catalogs |`UNAVAILABLE`
@@ -1226,7 +1226,7 @@ Three questions have no operation of their own and are answered by the search: t
 (<<GDR-DIR-4>>), the binding candidates of a first login, `find(PersonQuery.anyMembership(memberships).withBinding(PersonQuery.Binding.UNBOUND))` (<<GDR-DIR-3>>), and
 the entries due for confirmation (<<GDR-DIR-5>>).
 
-Tests: `PersonSearchTest` (every person of `catalogs/company/gip` in one call, prefilled entries included, combined with a
+Tests: `PersonSearchTest` (every person of `company:gip` in one call, prefilled entries included, combined with a
 membership; the tag criteria; three levels of teams; the text on name and initials with a tag criterion; the refusals
 with no value in a detail or log record; the binding and the confirmation date; the unreadable and the stale catalogs),
 `SearchTextTest`, and for those three questions `PersonResolutionTest`, `FirstLoginTest`, `PrefilledEntryTest` and
@@ -1249,7 +1249,7 @@ the retired ones unless the query includes them, with a text only those whose pl
 per language contains it, bounded and folded as in the person search (<<GDR-DIR-13>>), and with tag criteria only
 those whose own tags (<<GDR-DIR-15>>) satisfy them. A catalog without a file is an empty list.
 
-*Tag criteria.* A criterion names a tag: a reference `catalogs/<catalog>/<id>` to an entry, a retired one included, of a tag
+*Tag criteria.* A criterion names a tag: a reference `<catalog>:<id>` to an entry, a retired one included, of a tag
 catalog that applies to `entries`. The criteria are matched against the tags the entry itself holds, in one
 snapshot: `allOf` asks for every tag, `anyOf` for at least one, `noneOf` for none, and an empty list restricts
 nothing. An entry without tags therefore satisfies no `allOf` and no `anyOf` that names a tag, so the entries of a tag
@@ -1267,7 +1267,7 @@ main failed` |`UNAVAILABLE`
 |a blank text |`text: blank` |`MALFORMED`
 |a text of more than 128 characters |`text: longer than 128 characters` |`MALFORMED`
 |a text holding an unpaired surrogate |`text: no well-formed text` |`MALFORMED`
-|a criterion that is no reference |`tags.allOf[0]: not of the form catalogs/<catalog>/<id>` |`MALFORMED`
+|a criterion that is no reference |`tags.allOf[0]: not of the form <catalog>:<id>` |`MALFORMED`
 |a criterion of no tag catalog that applies to `entries` |`tags.anyOf[1]: no tag catalog that applies to entries`
 |`MALFORMED`
 |a criterion whose tag catalog cannot be read |`tags.noneOf[0]: catalog: unreadable` |`UNAVAILABLE`
@@ -1292,7 +1292,7 @@ unreadable tag catalog), `CatalogQueryTest`.
 Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15].
 
 An entry of a role, a team, a communication type and an application catalog that is no tag catalog may hold the key
-`tags`: a sequence of references `catalogs/<catalog>/<id>` to entries of tag catalogs whose `applies-to` holds `entries`
+`tags`: a sequence of references `<catalog>:<id>` to entries of tag catalogs whose `applies-to` holds `entries`
 (<<GDR-DIR-11>>). `CatalogEntry.tags()` returns them in their order; an entry without the key holds none. `tags` is a
 typed key the module checks itself, as `color` and `icon` are (<<GDR-DIR-10>>): it is not among the `fields` of the
 entry, and the schema of an application catalog is not shown it, so an application catalog cannot declare a field of
@@ -1304,13 +1304,13 @@ that name with another meaning. An entry of a tag catalog holds no key `tags`.
 entries:
   - id: engineering
     name: Engineering
-    tags: [catalogs/company/gip, catalogs/region/emea, catalogs/region/apac]
+    tags: [company:gip, region:emea, region:apac]
   - id: payments
     name: Payments
-    parent: catalogs/team/engineering
+    parent: team:engineering
     tags:
-      - catalogs/region/emea
-      - catalogs/company/acme
+      - region:emea
+      - company:acme
 ----
 
 Source: shortened from `CatalogEntryTagsTest.TAGGED_TEAMS`, where `company` has the cardinality `one` and `region`
@@ -1326,7 +1326,7 @@ for every other unreadable catalog (<<GDR-DIR-9>>):
 
 |`tags` in an entry of a tag catalog, whatever its value |`<position>.tags: an entry of a tag catalog holds no tags`
 |`tags` no sequence, a missing value included |`<position>.tags: not a sequence`
-|an item that is no text of the form `catalogs/<catalog>/<id>` |`<position>.tags[1]: not of the form catalogs/<catalog>/<id>`
+|an item that is no text of the form `<catalog>:<id>` |`<position>.tags[1]: not of the form <catalog>:<id>`
 |a tag of a catalog that is no tag catalog, or of a tag catalog that does not apply to `entries`
 |`<position>.tags[1]: no tag catalog that applies to entries`
 |a tag the sequence holds twice |`<position>.tags[1]: a duplicate`

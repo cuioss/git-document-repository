@@ -59,7 +59,7 @@ public sealed interface PersonEntry permits PersonEntry.Member, PersonEntry.Form
      * @param initials    the initials, {@code null} for an entry without them (written by hand, or a provider without
      *                    initials)
      * @param image       the reference to the profile image, {@code null} for an entry without an image
-     * @param tags        the tags of the person, references {@code catalogs/<catalog>/<id>} to entries of tag catalogs
+     * @param tags        the tags of the person, references {@code <catalog>:<id>} to entries of tag catalogs
      *                    ({@link TagCatalog}), in their given order and possibly empty (GDR-STORE-24)
      * @since 0.1
      */

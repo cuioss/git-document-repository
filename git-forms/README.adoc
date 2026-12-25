@@ -100,8 +100,7 @@ person fields; nests `Definition`, built by `Definition.of`, `Change` and `Resul
 |`IdentityVerifier` |The application's identity check per transition
 |`VerificationRequest` |What the verifier decides on
 |`VerificationResult` |`VERIFIED`, `NOT_VERIFIED` or `UNAVAILABLE`
-|`LinkTargets` |Resolves the targets of the link fields, each a `TypedLink` of `git-store`, in every repository of
-the alias a link names
+|`LinkTargets` |Resolves the targets of the link fields, each a `TypedLink` of `git-store`
 |`CatalogResolver` |The application's catalog lookup: entries, retired entries and tag catalogs
 |`RunningNumbers` |New keys and padded running numbers
 |`FormsResult`, `FormsOutcome` |The result; the closed outcome list
