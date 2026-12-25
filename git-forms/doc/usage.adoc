@@ -116,13 +116,13 @@ per-document kind `assessment` and a numbered kind `risk`:
 [source,yaml]
 ----
 kinds:
-  - id: assessment                   # kind id, used in links: <alias>:assessment/<id>
-    repository: register             # alias from the repository registry
+  - id: assessment                   # kind id, used in links: <alias>/assessment/<id>
+    repository: register             # logical alias of the repository registry
     collection: assessments          # per-document: working branches refs/heads/assessments/<id>
     schema: schemas/assessment.schema.json
     template: templates/assessment.adoc.tpl
     workflow: workflows/approval.yaml
-  - id: risk                         # links: register:risk/R-042
+  - id: risk                         # links: register/risk/R-042
     repository: register
     collection: risks                # numbered: one collection branch refs/heads/risks
     schema: schemas/risk.schema.json
@@ -161,25 +161,27 @@ kind with one: that is a wiring error, not a configuration the application read.
 [source,java]
 ----
 Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
-DocumentCollection collection = Objects.requireNonNull(
-        DocumentCollection.of(kind.collection(), DocumentCollection.Kind.PER_DOCUMENT).value());
+DocumentCollection collection = kind.documentCollection();
 IndexContributor<Boolean> contributor = document -> Boolean.TRUE;
 StoreIndex<Boolean> index = Objects.requireNonNull(StoreIndex.open(writer, Map.of(collection, contributor)).value());
 ----
 +
-Source: `DocumentTransitionsTest.open` and `DocumentTransitionsTest.collection`. `writer.repository()` returns the
-clone the writer itself opened, for a reader that needs no handle of its own. To search the documents or evaluate
+Source: `AliasRolloverTest.site`. `kind.documentCollection()` is the collection of the kind below the path of its
+alias. `writer.repository()` returns the clone the writer itself opened, for a reader that needs no handle of its own. To search the documents or evaluate
 their deadlines, open an index with `DocumentIndex.contributors(definitions)` as well (see
 <<_search_the_documents_of_a_repository>>).
-. Build the link targets from the kinds, the index of every repository a link may name, by its alias, and a
-  `CatalogResolver`:
+. Build the link targets from the kinds, the `AliasDocuments` of every alias a link may name and a
+  `CatalogResolver`. `AliasDocuments` joins the indexes of the repositories of one alias, one index per entry of the
+  registry:
 +
 [source,java]
 ----
-LinkTargets links = new LinkTargets(kinds, Map.of(kind.repository(), index), catalogs);
+AliasDocuments documents = Objects.requireNonNull(
+        AliasDocuments.of(registry, kind.repository(), Map.of(entry, index)).value());
+LinkTargets links = new LinkTargets(kinds, Map.of(kind.repository(), documents), catalogs);
 ----
 +
-Source: `DocumentTransitionsTest.links`.
+Source: `DocumentTransitionsTest.links`; `entry` is the `StoreRepository` the writer was opened for.
 . Build the transitions of the kind with the person directory, the application's `IdentityVerifier` and its
   `AccessCheck`:
 +
@@ -502,7 +504,7 @@ try (StoreIndex<DocumentEntry> documentIndex = Objects.requireNonNull(
         StoreIndex.open(writer, DocumentIndex.contributors(definitions)).value())) {
     var documents = new DocumentIndex(definitions, documentIndex, clone, catalogs);
     StoreResult<List<DocumentIndex.Hit>> found = documents.find(DocumentQuery.kind("item").withState("review")
-            .withTags(TagCriteria.allOf("company:gip")));
+            .withTags(TagCriteria.allOf("catalogs/company/gip")));
 }
 ----
 
@@ -510,7 +512,7 @@ Source: `CatalogFieldCheckTest#taggedDocumentIsFound`; `definition` is the `Defi
 test, and `catalogs` is the `CatalogResolver` of the link targets. A query for a kind that is not among
 `definitions` is `MALFORMED`. The index stays open as long as the search is used: a closed index is stale, and the
 examples below run inside this `try` block. The
-query answers every document of the kind `item` in the state `review` that is tagged `company:gip`. A `Hit` holds the
+query answers every document of the kind `item` in the state `review` that is tagged `catalogs/company/gip`. A `Hit` holds the
 key and the `DocumentEntry` of the document: its state, its name, the status per stage and its tags, so no lookup per
 key follows. The matches are in key order.
 
@@ -652,8 +654,9 @@ Any other `format` is an annotation only and asserts nothing.
 
 === Lay out the files of a document
 
-A document and an entry of a numbered kind are one directory each, `<collection>/<id>/`. `DocumentLayout` gives its
-paths:
+A document and an entry of a numbered kind are one directory each, `<collection>/<id>/`, below the path of the alias
+of its kind when that alias has one (`<path>/<collection>/<id>/`,
+xref:design.adoc#GDR-FORMS-23[Design, GDR-FORMS-23]). `DocumentLayout` gives its paths:
 
 [cols="1,2,2"]
 |===
@@ -754,15 +757,29 @@ Source: `DocumentTransitionsTest.TEMPLATE`.
 
 === Link documents and catalog entries
 
-A field with `"format": "gdr-link"` holds `<alias>:<kind>/<id>[#<fragment>]` or `<catalog>:<id>`:
+A field with `"format": "gdr-link"` holds a link in the path form: `<alias>/<kind>/<id>` for a document, with further
+pairs `/<name>/<id>` for a thing inside it, or `catalogs/<catalog>/<id>` for a catalog entry:
 
 [source,json]
 ----
 "related": {"type": "string", "format": "gdr-link"},
 ----
 
-Source: `TypedLinkCheckTest.SCHEMA`. Every save checks through `LinkTargets` that the target exists. A missing target
-refuses the save as `Refused` with a `Violation` at the field and the message `link: no such target`.
+Source: `TypedLinkCheckTest.SCHEMA`. A document then holds, for example:
+
+[source,yaml]
+----
+related: register/item/01JD0000000000000000000000
+parent: register/item/01JD0000000000000000000000/practice/sm/finding/F_1
+reviewer: catalogs/team/payments
+----
+
+Source: `TypedLinkCheckTest#pathFormRoundTrip`, which reads the three stored texts back into the links they were
+written from. Every save checks through `LinkTargets` that the target exists: the document, whatever pairs follow it,
+in whichever repository of its alias it lies. A missing target refuses the save as `Refused` with a `Violation` at the
+field and the message `link: no such target`. A text that is no link, one with a colon such as `register:item/…`
+included, is refused the same way with the rule it breaks as the message
+(`TypedLinkCheckTest#colonFormIsInvalid`); no message names the text.
 A list of links is an array of strings with the format on the array or on its items; each item is checked, and a
 violation names the item (`/teams/1`). The same holds for `gdr-person` and `gdr-tag` below.
 `TypedLink.parse(text)` of `git-store` reads a link outside a save
@@ -785,7 +802,7 @@ the value. `gdr-catalogs` is a non-empty array of unique catalog names beside `"
 
 === Tag a document
 
-A field with `"format": "gdr-tag"` holds a tag, a reference `<catalog>:<id>` to an entry of a tag catalog that
+A field with `"format": "gdr-tag"` holds a tag, a reference `catalogs/<catalog>/<id>` to an entry of a tag catalog that
 applies to documents. A field of several tags is an array:
 
 [source,json]
@@ -794,7 +811,7 @@ applies to documents. A field of several tags is an array:
 "priority": {"type": "string", "format": "gdr-tag"},
 ----
 
-Source: `CatalogFieldCheckTest.SCHEMA`. A document that holds `labels: [company:gip]` is tagged `company:gip`, and
+Source: `CatalogFieldCheckTest.SCHEMA`. A document that holds `labels: [catalogs/company/gip]` is tagged `catalogs/company/gip`, and
 the search above finds it (`CatalogFieldCheckTest#taggedDocumentIsFound`). The tag catalogs are declared by the
 `CatalogResolver`; with `git-directory` they are the application catalogs with a `tag` block whose `applies-to` lists
 `documents` (xref:../../git-directory/doc/usage.adoc[Using `git-directory`]).
@@ -802,7 +819,7 @@ the search above finds it (`CatalogFieldCheckTest#taggedDocumentIsFound`). The t
 Every save and every finalize checks each tag. Each of these refuses the save as `Refused` with a `Violation` at the
 field, which never names the value:
 
-* `tag: not of the form <catalog>:<id>`;
+* `tag: not of the form catalogs/<catalog>/<id>`;
 * `tag: no tag catalog that applies to documents`;
 * `tag: no such entry`;
 * `tag: more than one tag of a catalog of the cardinality one`, counted across the tag fields of the document;
@@ -901,6 +918,19 @@ Source: `RunningNumbersTest#numberPadded`. A new entry of a numbered kind is dra
 `RunningNumbers.newKey(kind)`, a ULID. It receives its number on its first `save` or `finalize`;
 `Result.Performed.key()` then holds the key of the number, which the caller uses from then on. That save moves every
 file of the draft's directory `<collection>/<ulid>/` to `<collection>/<number>/`.
+
+After a rollover of the alias, the numbers continue in the later repository when its definition is given the counter
+of the earlier one:
+
+[source,java]
+----
+Definition later = definition.continuing(RunningNumbers.earlier(earlierClone, kind.at(earlierEntry.path())));
+----
+
+Source: `AliasRolloverTest#numbersContinueAcrossARollover`: the earlier repository holds `R-001` and `R-002`, the first
+entry of the later one is `R-003`, and `register/entry/R-002` and `register/entry/R-003` both resolve. Create entries
+only through the repository `RepositoryRegistry.current` answers. While the earlier counter cannot be read, the first
+entry of the later repository is refused (xref:design.adoc#GDR-FORMS-24[Design, GDR-FORMS-24]).
 
 [[_read_the_allocated_key_after_a_throwing_call]]
 === Read the allocated key and the commit after a throwing call
@@ -1215,8 +1245,13 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   pass over the revisions with the earlier id and count from the oldest revision of the state that can still be read, one
   with the new id or without `gdr.kind`. A finalize left unfinished under the earlier id cannot be resumed.
   Every stored link to a document of the kind,
-  `<alias>:<kind>/<id>`, names the earlier id and has no target any more: the next save of a document that holds one
+  `<alias>/<kind>/<id>`, names the earlier id and has no target any more: the next save of a document that holds one
   is `INVALID` at that field (xref:design.adoc#GDR-FORMS-15[Design, GDR-FORMS-15]).
+* An alias that rolled over: the search, the deadlines and the transitions answer for one repository. Open a writer,
+  an index and the transitions for each repository of the alias, and ask each
+  (xref:design.adoc#GDR-FORMS-24[Design, GDR-FORMS-24]).
+* The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` read an alias at the root of its repository
+  only: they load the kinds without the registry, and so without the path of an alias.
 * The rules of a workflow for every writer (frozen state, reopen on save, reviewed commit, distinct performers) hold
   for `DocumentTransitions` and `Attachments`; a save through `StoreWriter` directly is not checked.
 * A call accepts changes only to files in the directory of the document or entry it names. An edit, or a file the

@@ -15,6 +15,7 @@ xref:../../git-store/doc/design.adoc[`git-store` Design].
 * The store must manage several repositories, each with a stable alias, remote, confidentiality class and optional
   retention period.
 * Every operation must address a repository by alias.
+* An alias is a logical name: where its content lies is the registry's to say (<<GDR-STORE-30>>, <<GDR-STORE-31>>).
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-1[GDR-STORE-1].
 
@@ -358,7 +359,7 @@ Source:
 xref:../adr/0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013]
 and ADR-0010, owner's decision D5 of 2026-12-08 and the owner's decision of 2026-12-10.
 
-* The store must define the query component `TagCriteria` with three lists of tag references `<catalog>:<id>`:
+* The store must define the query component `TagCriteria` with three lists of tag references `catalogs/<catalog>/<id>`:
 ** `allOf`, matching a subject that holds every tag listed;
 ** `anyOf`, matching a subject that holds at least one;
 ** `noneOf`, matching a subject that holds none.
@@ -496,13 +497,17 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-27[GDR-STORE-27].
 == GDR-STORE-28: Typed Link
 
 * The store must provide the typed link as a value, for the modules above it.
-* A link must have the form `<alias>:<kind>/<id>`, such as `register:risk/R-042`, or `<catalog>:<id>`, such as
-  `team:payments`. The `/` after the first `:` must tell the two forms apart.
-* An alias, a kind and a catalog must match `[a-z0-9-]+`; an id must match `[A-Za-z0-9_-]+`.
-* A document link may end in `#<fragment>`. A fragment must not be empty or hold a control character, and the store
-  must keep it as written and never interpret it.
+* A link must be a path of segments separated by `/`. A document link must have the form `<alias>/<kind>/<id>`, such
+  as `register/risk/R-042`; a catalog link the form `catalogs/<catalog>/<id>`, such as `catalogs/team/payments`. The
+  first segment `catalogs` must tell the two forms apart, so no repository may have that alias (<<GDR-STORE-30>>).
+* A document link may continue with pairs `/<name>/<id>`, each naming a thing inside the thing before it, such as
+  `isms/assessment/2026/practice/sm`. The store must keep the pairs in their order and never interpret them.
+* An alias, a kind, a catalog and the name of a pair must match `[a-z0-9-]+`; an id must match `[A-Za-z0-9_-]+`.
+* The store must print a link as the text it reads: a link read and printed again must be the same text.
 * A text of neither form must be refused as `MALFORMED`. The detail must name the rule the text breaks, never the
   text.
+
+Source: xref:../adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_path_of_segments.adoc[ADR-0018] and the owner's decisions of 2026-12-25.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-28[GDR-STORE-28].
 
@@ -520,3 +525,41 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-28[GDR-STORE-28].
   therefore choose a key that holds nothing xref:general.adoc#GDR-NFR-3[GDR-NFR-3] forbids there.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-29[GDR-STORE-29].
+
+[#GDR-STORE-30]
+== GDR-STORE-30: Logical Aliases
+
+Source: xref:../adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_path_of_segments.adoc[ADR-0018].
+
+* An entry of the registry must map an alias to a repository and a path inside it. A path must be empty, for the root of
+  the repository, or consist of segments `[a-z0-9-]+` separated by `/`.
+* Several aliases must be able to share one repository. Their paths must not overlap: none may equal another or lie
+  inside it, so the root can be shared with no other alias. Whether two remotes name one repository must be decided on
+  their normalised form, not on their spelling.
+* A second entry of an alias, a path that overlaps and a path of another form must each be refused as `MALFORMED` when
+  the registry is built. The detail must name the position of the entry in the list and the rule, and never an alias, a
+  remote or a path.
+* The content of an alias must lie below its path: the files of a collection under `<path>/<collection>/`. A reference
+  name must not carry the path, so a collection name must be unique in a repository, across its aliases.
+* A writer must be refused collections of another path than that of the repository it is opened for.
+
+Design: xref:../../git-store/doc/design.adoc#GDR-STORE-30[GDR-STORE-30].
+
+[#GDR-STORE-31]
+== GDR-STORE-31: Rollover of an Alias
+
+Source: xref:../adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_path_of_segments.adoc[ADR-0018] and the owner's decisions of 2026-12-25.
+
+* An alias must be able to name a further repository, or a further path, from a day on. The registry must answer the
+  repositories of an alias in the order of their days and the one that takes new content at a given instant. A day
+  begins in UTC.
+* The earlier repository must stay as it is: the store must move, copy and delete nothing for a rollover.
+* The store must answer for an alias in which of its repositories a document lies, from the indexes of those
+  repositories, so that one link resolves a document of each of them.
+* For the retention of an alias the store must list its documents per repository, with the entry of the registry, which
+  holds the retention period, and the day the next repository took over. The listing must delete nothing, and it must be
+  `UNAVAILABLE` while an index of the alias is stale.
+* A further entry of an alias without the entry the alias starts with, and two entries of an alias for one day, must be
+  refused as `MALFORMED`, by position as in <<GDR-STORE-30>>.
+
+Design: xref:../../git-store/doc/design.adoc#GDR-STORE-31[GDR-STORE-31].

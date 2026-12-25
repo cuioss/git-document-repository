@@ -70,14 +70,14 @@ Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-1[GDR-FORMS-1]
 [source,yaml]
 ----
 kinds:
-  - id: assessment                   # kind id, used in links: <alias>:assessment/<id>
-    repository: register             # alias from the repository registry
+  - id: assessment                   # kind id, used in links: <alias>/assessment/<id>
+    repository: register             # logical alias of the repository registry (GDR-FORMS-23)
     collection: assessments          # per-document: working branches refs/heads/assessments/<id>
     schema: schemas/assessment.schema.json
     template: templates/assessment.adoc.tpl
     workflow: workflows/approval.yaml
     attachments: { max-size: 4194304 }     # optional: the largest attached file of this kind, in bytes
-  - id: risk                         # links: register:risk/R-042
+  - id: risk                         # links: register/risk/R-042
     repository: register
     collection: risks                # numbered: one collection branch refs/heads/risks
     schema: schemas/risk.schema.json
@@ -104,7 +104,8 @@ misspelt key of the library stays an error. The keys of the library:
 * `id`, `repository`, `collection`, `schema` and `workflow` are required, each a non-blank string. `id` and
   `collection` must match `[a-z0-9-]+`, `id` must be unique, and `repository` must be an alias of the repository
   registry of `git-store`.
-* No two kinds may share the pair of `repository` and `collection`, whatever their numbering. The collection names the
+* No two kinds may share the pair of repository and `collection`, whatever their numbering and whatever their
+  aliases (<<GDR-FORMS-23>>). The collection names the
   branches of its kind (xref:../../git-store/doc/design.adoc#GDR-STORE-2[design of GDR-STORE-2]), so two kinds with one
   pair would share one branch namespace. A numbered collection's branch `refs/heads/x` would also conflict with the
   document branches `refs/heads/x/<ulid>` of a per-document collection of the same name: a reference cannot have a
@@ -117,7 +118,7 @@ misspelt key of the library stays an error. The keys of the library:
   number of at least 1. It lowers `store.binaries.max-size` of the store for the kind and never raises it
   (<<attached-files>>). Another value is refused: `kinds[0].attachments.max-size: not a number of bytes of at least 1`.
 * `numbering` holds `prefix` and `digits`. `prefix` must match `[A-Za-z0-9_-]{0,16}` and may be empty. The number,
-  prefix and counter, appears in reference names and in links (`<alias>:<id>/<number>`). No character of this set is
+  prefix and counter, appears in reference names and in links (`<alias>/<kind>/<number>`). No character of this set is
   excluded from a reference name (link:https://git-scm.com/docs/git-check-ref-format[Git, `git-check-ref-format`]), and
   all are unreserved in a URI (link:https://www.rfc-editor.org/rfc/rfc3986#section-2.3[RFC 3986, section 2.3]), so
   neither has to escape or refuse one. `digits` is an integer from 1 to 19: the counter is a Java `long`, whose largest
@@ -126,8 +127,10 @@ misspelt key of the library stays an error. The keys of the library:
   relative path: no leading `/`, no empty, `.` or `..` segment, no backslash, no NUL or other control character. So a
   reference cannot leave the configuration or name a file differently on another platform.
 
-Repositories are compared as physical repositories: the remote the registry holds for the alias
-(`StoreRepository.remote()`), normalised. The normal form derives from JGit's `URIish`, the parser the registry and
+Repositories are compared as physical repositories: the remote the registry holds for the alias, normalised
+(`StoreRepository.physical()` of `git-store`, which decides the overlap of two paths by the same key,
+xref:../../git-store/doc/design.adoc#GDR-STORE-30[design of GDR-STORE-30]). An alias that rolled over names every
+repository of its entries (<<GDR-FORMS-24>>). The normal form derives from JGit's `URIish`, the parser the registry and
 `RemotePolicy.permits` use, never from `java.net.URI`. A remote `java.net.URI` rejects, such as one with a space in its
 path, is therefore normalised like any other
 (link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/URIish.java[JGit
@@ -2111,28 +2114,32 @@ Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-8[GDR-FORMS-8]
 
 The schema marks link fields with `"format": "gdr-link"`; targets are resolved through the index or the directory.
 
-`TypedLink.parse(text)` of `git-store` reads a link field's text into a `DocumentLink` or a `CatalogLink`. The forms,
-the rules of each segment and the fragment are those of
-xref:../../git-store/doc/design.adoc#GDR-STORE-28[`git-store`, GDR-STORE-28]. The id of a link holds every prefix a
+`TypedLink.parse(text)` of `git-store` reads a link field's text into a `DocumentLink` (`<alias>/<kind>/<id>`, with
+further pairs `/<name>/<id>` for a thing inside the document) or a `CatalogLink` (`catalogs/<catalog>/<id>`). The forms
+and the rules of each segment are those of
+xref:../../git-store/doc/design.adoc#GDR-STORE-28[`git-store`, GDR-STORE-28]. The library stores a link field as the
+text it was given, which is the text `TypedLink.text()` prints. The id of a link holds every prefix a
 numbering allows (<<GDR-FORMS-9>>), and a kind id follows the name rule of an alias (<<GDR-FORMS-1>>).
 
 A field whose text has neither form refuses the save as `INVALID`, with a `Violation` at the field. Its message is the
 detail of the parse, which names the broken rule (`link: kind: not of the form [a-z0-9-]+`) and never the text
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
-`LinkTargets` resolves the targets. The application builds it from the `KindConfiguration`, the `StoreIndex` of every
-repository a document link may name (by alias) and a `CatalogResolver`, and passes it to the constructor of
-`DocumentTransitions`. With the fragment stripped first, a document link exists when:
+`LinkTargets` resolves the targets. The application builds it from the `KindConfiguration`, the `AliasDocuments` of
+every alias a document link may name (by alias; one index per repository of the alias,
+xref:../../git-store/doc/design.adoc#GDR-STORE-31[design of GDR-STORE-31]) and a `CatalogResolver`, and passes it to the
+constructor of `DocumentTransitions`. The pairs after the document are not checked: what they name is the
+application's. A document link exists when:
 
-* the configuration has a kind of its `kind`, and the link's alias is that kind's repository;
-* the index of that alias holds the key in the kind's collection, on a document's working branch, an entry's
-  collection branch or `main`.
+* the configuration has a kind of its `kind`, and the link's alias is that kind's alias;
+* an index of that alias holds the key in the kind's collection, on a document's working branch, an entry's
+  collection branch or `main` (`AliasDocuments.locate`), in whichever repository of the alias the document lies.
 
 The index holds a document only when a contributor is registered for its collection and returns a value for it
 (xref:../../git-store/doc/design.adoc#GDR-STORE-9[design of GDR-STORE-9]). The application therefore registers one for
 every collection a link may name. An index reflects its clone at its last refresh, so a document another writer
-created becomes a target once a fetch refreshed the index. A document link to a kind whose repository has no index is
-the passed-on `MALFORMED` with the detail `link: no index for the repository of the kind`. `LinkTargets` reads only
+created becomes a target once a fetch refreshed the index. A document link to a kind whose alias has no
+`AliasDocuments` is the passed-on `MALFORMED` with the detail `link: no index for the alias of the kind`. `LinkTargets` reads only
 the indexes' published values (`StoreIndex.entries`), no `snapshot` and no `open`. So it runs inside a save's step
 without the `REFUSED` of a callback that holds a lock of the clone, and waits for no lock.
 
@@ -2296,7 +2303,7 @@ receipt empty).
 
 Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10].
 
-The schema marks a tag field with `"format": "gdr-tag"`. Its value is a reference `<catalog>:<id>` to an entry of a
+The schema marks a tag field with `"format": "gdr-tag"`. Its value is a reference `catalogs/<catalog>/<id>`, the text of a catalog link, to an entry of a
 tag catalog that applies to documents
 (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-11[GDR-DIR-11]). A field of one tag is a string; a field of
 several is an array of strings, with the format on the array or on its items:
@@ -2330,7 +2337,7 @@ they refuse the attempt as `INVALID` with nothing committed:
 |===
 |Message |The value
 
-|`tag: not of the form <catalog>:<id>`
+|`tag: not of the form catalogs/<catalog>/<id>`
 |is no reference (`TagCriteria.isReference`)
 
 |`tag: no tag catalog that applies to documents`
@@ -2723,7 +2730,7 @@ The library keeps no former id of a kind. A kind whose `id` is changed there:
   (`Deadlines.run`, <<GDR-FORMS-6>>), which can be later than the state was entered. A resumed finalize reads back to
   the revision before that run and refuses one of another kind on the way as `MALFORMED`
   (`TransitionContext.enteredThrough`);
-* breaks every stored document link to it: a link names the kind by its id, `<alias>:<kind>/<id>` (<<GDR-FORMS-8>>),
+* breaks every stored document link to it: a link names the kind by its id, `<alias>/<kind>/<id>` (<<GDR-FORMS-8>>),
   so a link written under the earlier id names no target, and the next save of the document that holds it is `INVALID`
   at that field.
 
@@ -3429,6 +3436,76 @@ the branch and `main` unchanged; the counter; a new entry that receives its numb
 between the check and the save; the retry of a finalize
 (`DocumentTransitionsFinalizeRetryTest#retryWithForeignDraft`); `intermediate-save`, `attach`, `detach`, `complete` and `reopen`; a transition that a
 `distinct-from` lists, with an edit outside the directory only; the order of the checks.
+
+[#GDR-FORMS-23]
+== GDR-FORMS-23: Kinds of a Logical Alias
+
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-23[GDR-FORMS-23]. Decision:
+xref:../../doc/adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_path_of_segments.adoc[ADR-0018].
+
+The key `repository` of a kind names a logical alias of the registry
+(xref:../../git-store/doc/design.adoc#GDR-STORE-30[design of GDR-STORE-30]). `KindConfiguration.fromDirectory` and
+`fromRepository` with a registry give every kind the path of its alias: `Kind.path()`, the ninth component of the
+record, empty for an alias at the root. A load without a registry places every kind at the root. `Kind.at(path)`
+returns the kind at another path, and `Kind.documentCollection()` the `DocumentCollection` of the store with that path.
+
+The layout follows the collection: `DocumentLayout` builds every path below `<path>/<collection>/`, the directory of a
+document, its parts, narrative files, attached files and output, and the counter of a numbered kind
+(<<GDR-FORMS-3>>). `OutputCheck`, the index entries, the attached files and the running numbers read the same
+directory. The working branch, the collection branch and the version are named after the collection alone, as the
+store names them.
+
+*One collection per repository.* The check of <<GDR-FORMS-1>> compares physical repositories, so two kinds of two
+aliases that share one repository may not use one collection, whatever their paths: their branches would be the same.
+The refusal is `kinds.yaml: kinds[<n>].collection: a collection another kind of the same repository uses`.
+
+*A call of another path.* `DocumentTransitions` and `Attachments` refuse a key whose collection has another name, kind
+or path than the kind's with an `IllegalArgumentException`, `key: not of the collection of the kind`: such a key is a
+programming error, as before for the name.
+
+The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` load the kinds without a registry and so read an
+alias at the root of its repository only.
+
+Tests: `AliasRolloverTest.layoutBelowThePath`, `KindConfigurationTest` (`twoAliasesTwoCollectionsLoad`,
+`twoAliasesOneCollectionRefused`).
+
+[#GDR-FORMS-24]
+== GDR-FORMS-24: Kinds across a Rollover
+
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-24[GDR-FORMS-24]. Decision:
+xref:../../doc/adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_path_of_segments.adoc[ADR-0018].
+
+After a rollover an alias has an entry per repository
+(xref:../../git-store/doc/design.adoc#GDR-STORE-31[design of GDR-STORE-31]). The application opens a writer, an index
+and a `DocumentTransitions` for each, the definition of a kind built on `Kind.at(path)` of that entry. A document is
+created through the transitions of the repository `RepositoryRegistry.current` answers and stays there; a transition
+of an earlier document goes through the transitions of the repository that holds it, which
+`AliasDocuments.locate` answers.
+
+*Links.* `LinkTargets` asks the `AliasDocuments` of the alias, so `register/entry/R-002` resolves whether the entry
+lies in the earlier or in the later repository (<<GDR-FORMS-8>>).
+
+*Running numbers.* A repository without a counter file starts at 1, which would give `R-001` a second time.
+`Definition.continuing(earlier)` gives the definition of the later repository the counter the earlier one reached:
+`RunningNumbers.earlier(clone, kind)` reads the counter file at the tip of the collection branch of the earlier
+repository's clone, 0 when it has none. The step of a save asks it only while the collection branch of its own
+repository has no counter file, so only until the first entry of the later repository is saved; that save writes the
+counter, advanced by one, in the same commit as the entry. `Earlier` is a functional interface, so an application may
+answer the counter from another source. It is called inside the per-attempt step of a save and must not call the
+writer of that save.
+
+The earlier repository takes no new entry after the day of the rollover: an entry saved there afterwards would
+receive a number the later repository also assigns. The library does not close the earlier repository; creating
+through the repository `current` answers is the application's duty.
+
+*A counter that cannot be read.* When `Earlier.counter()` answers no success, or a negative number, the save is
+refused with the outcome of that answer (the passed-on `MALFORMED` for a success without a valid counter) and the
+detail `<counter path>: the counter of the earlier repository of the alias cannot be read`; nothing is written.
+
+*What stays per repository.* The document search, the deadlines and the transitions answer for one repository
+(<<GDR-FORMS-11>>, <<GDR-FORMS-6>>). An application that rolled an alias over asks each repository of the alias.
+
+Tests: `AliasRolloverTest` (`numbersContinueAcrossARollover`, `unreadableEarlierCounter`, `earlierCounterDefaults`).
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-forms`

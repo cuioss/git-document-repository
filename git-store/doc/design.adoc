@@ -165,14 +165,20 @@ Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-1[GDR-STORE-1]
 [source,yaml]
 ----
 repositories:
-  - alias: register              # stable id, [a-z0-9-]+, used in links (register:risk/R-042)
+  - alias: register              # stable id, [a-z0-9-]+, used in links (register/risk/R-042)
     remote: https://git.example/sec/register.git   # or the path of a local bare repository
+    path: isms/register          # optional; the content of the alias lies below it (GDR-STORE-30)
     confidentiality: restricted  # application-defined class name, mapped to access rules by the application
     retention: P10Y              # optional; after it the operator deletes the repository; the store only reports it
+  - alias: register              # a further entry of the alias: it takes the new content from this day on
+    remote: https://git.example/sec/register-2027.git
+    from: 2027-01-01             # an ISO 8601 day, in UTC (GDR-STORE-31)
+    confidentiality: restricted
 ----
 
-The registry lists the repositories a store may open. Each is a `StoreRepository` record: alias, remote,
-confidentiality, and an optional retention as a `java.time.Period`, which the store only reports and never acts on.
+The registry lists the repositories a store may open. Each is a `StoreRepository` record: alias, remote, path,
+confidentiality, an optional retention as a `java.time.Period`, which the store only reports and never acts on, and an
+optional day `from`. The path and the day are described with <<GDR-STORE-30>> and <<GDR-STORE-31>>.
 
 `toString()` renders the remote as scheme, host, port and path only, never user, password, query or fragment, so a
 token such as `?token=…` reaches no log (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
@@ -205,19 +211,28 @@ It returns the first refusal:
 
 |alias outside `[a-z0-9-]+` |`MALFORMED` |`repositories[<n>]: invalid alias`, by zero-based position, since the alias
 itself is invalid
-|alias registered twice |`MALFORMED` |`repository <alias>: duplicate alias`
+|the alias `catalogs`, which starts a catalog link (<<GDR-STORE-28>>) |`MALFORMED` |`repositories[<n>]: reserved alias`
+|path that is neither empty nor of segments `[a-z0-9-]+` separated by `/` |`MALFORMED` |`repositories[<n>]: invalid path`
+|second entry of an alias without `from`, or with the `from` of another entry of the alias |`MALFORMED`
+|`repositories[<n>]: duplicate alias`
 |blank confidentiality class |`MALFORMED` |`repository <alias>: blank confidentiality`
 |remote that `URIish` cannot parse, a port beyond the range of `int` included (see below) |`MALFORMED`
 |`repository <alias>: malformed remote`
 |remote with a user or a password |`MALFORMED` |`repository <alias>: remote carries user information`
 |remote the policy does not permit (`RemotePolicy.permits`) |`PassedOn(REFUSED_BY_POLICY)` |`repository <alias>: remote
 not permitted by the remote policy`
+|path that overlaps the path of an earlier entry of the same repository |`MALFORMED` |`repositories[<n>]: a path that
+overlaps the path of an earlier entry of the same repository`
+|entry with `from` of an alias that has no entry without it, checked after every entry |`MALFORMED`
+|`repositories[<n>]: a rollover of an alias without the repository it starts with`
 |===
 
-No detail carries the remote. JGit 8.0.0 `URIish(String)` parses the port with `Integer.parseInt` and lets its
+No detail carries the remote, and a detail by position carries neither an alias nor a path. JGit 8.0.0 `URIish(String)` parses the port with `Integer.parseInt` and lets its
 `NumberFormatException` escape instead of a `URISyntaxException` (link:{jgit-src}/transport/URIish.java[JGit 8.0.0
 `URIish`], checked in the sources jar of `org.eclipse.jgit` 8.0.0.202612020050-r); `RepositoryRegistryTest` shows the
-refusal. `repositories()` returns the repositories in registration order, `find(alias)` an `Optional`.
+refusal. `repositories()` returns the entries in registration order, `repositories(alias)` those of one alias, the
+entry it starts with first and then by their day, empty for an unknown alias, and `current(alias, now)` the one that
+takes new content at an instant (<<GDR-STORE-31>>).
 
 [#GDR-STORE-2]
 == GDR-STORE-2: Drafts per User and Document
@@ -2356,8 +2371,8 @@ restricts nothing at all. `matches(held)` evaluates the criteria against the tag
 `allOf`, `anyOf` and `noneOf` build criteria of one list, `andAllOf`, `andAnyOf` and `andNoneOf` add to a list and
 return new criteria; the lists are copied immutably.
 
-A reference is `<catalog>:<id>`, the catalog of the form `TypedLink.NAME` and the id of the form `TypedLink.ID`
-(<<GDR-STORE-28>>); `TagCriteria.isReference(text)` tells. The record holds its references as given and checks none of
+A reference is the text of a catalog link, `catalogs/<catalog>/<id>` (<<GDR-STORE-28>>):
+`TagCriteria.isReference(text)` tells, and `TagCriteria.reference(text)` returns the `CatalogLink` of a reference. The record holds its references as given and checks none of
 them, so that a finder refuses a malformed one as a result and names its position: `firstPosition(refused)` returns the
 position of the first reference a predicate refuses, as `allOf[0]`, the lists in the order `allOf`, `anyOf`, `noneOf`.
 
@@ -3297,21 +3312,27 @@ ADR-0015 records the index and the restore as open questions to the owner.
 
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-28[GDR-STORE-28].
 
-`TypedLink` is a sealed interface with two records. `TypedLink.parse(text)` reads a text into one of them, told apart
-by the `/` after the first `:`:
+`TypedLink` is a sealed interface with two records. A link is a path of segments separated by `/`, and
+`TypedLink.parse(text)` reads a text into one of the records, told apart by the first segment:
 
-* `DocumentLink(alias, kind, id, fragment)` for `<alias>:<kind>/<id>[#<fragment>]`;
-* `CatalogLink(catalog, id)` for `<catalog>:<id>`, without fragment.
+* `CatalogLink(catalog, id)` for `catalogs/<catalog>/<id>`: the first segment is `TypedLink.CATALOGS`, and the text
+  has exactly three segments;
+* `DocumentLink(alias, kind, id, parts)` for `<alias>/<kind>/<id>` followed by any number of pairs `/<name>/<id>`, each
+  a `TypedLink.Part(name, id)`. A pair names a thing inside the thing before it, such as a practice of an assessment
+  in `isms/assessment/2026/practice/sm`. The record keeps the pairs in their order, in an unmodifiable list, and the
+  store interprets none.
 
-An alias, a kind and a catalog match `TypedLink.NAME`, `[a-z0-9-]+`, as a repository alias and a collection do
-(<<GDR-STORE-1>>, <<GDR-STORE-2>>). An id matches `TypedLink.ID`, `[A-Za-z0-9_-]+`, which holds every ULID and every
-id of a numbered collection. So an id has no `/`, no empty segment and no control character.
+`text()` prints a link as `parse` reads it, so a link that is read and printed is the same text.
 
-The fragment is everything after a document link's first `#`. It must not be empty or hold a control character. It is
-kept as written and never interpreted.
+An alias, a kind, a catalog and the name of a pair match `TypedLink.NAME`, `[a-z0-9-]+`, as a repository alias and a
+collection do (<<GDR-STORE-1>>, <<GDR-STORE-2>>). An id matches `TypedLink.ID`, `[A-Za-z0-9_-]+`, which holds every
+ULID and every id of a numbered collection. So a segment is never empty and holds no `:`, no `#` and no control
+character. The id of a per-key collection holds a `/` (<<GDR-STORE-29>>) and is therefore no id of a link.
 
-A text of neither form is `MALFORMED`. The detail names the broken rule, such as `link: kind: not of the form
-[a-z0-9-]+`, never the text (<<GDR-NFR-3>>). A record built directly checks its components by the same rules and
+A text of neither form is `MALFORMED`: one with fewer than three segments, a catalog link with more than three, a
+document link with an odd number of further segments (`TypedLink.NEITHER_FORM`), and one with a segment outside its
+form. A text with a colon, such as `register:risk/R-042` or `team:payments`, is no link. The detail names the broken
+rule, such as `link: kind: not of the form [a-z0-9-]+`, never the text (<<GDR-NFR-3>>). A record built directly checks its components by the same rules and
 throws an `IllegalArgumentException` that names the rule only.
 
 The store itself parses no link. The type lies here because two modules above it use it and neither depends on the
@@ -3321,7 +3342,11 @@ xref:../../doc/adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_loca
 * `git-forms` reads every field of the format `gdr-link` with it and checks the target
   (xref:../../git-forms/doc/design.adoc#GDR-FORMS-8[`git-forms` Design, GDR-FORMS-8]);
 * `git-messaging` takes a `DocumentLink` as the document a message concerns
-  (xref:../../git-messaging/doc/design.adoc#GDR-MSG-4[`git-messaging` Design, GDR-MSG-4]).
+  (xref:../../git-messaging/doc/design.adoc#GDR-MSG-4[`git-messaging` Design, GDR-MSG-4]);
+* `git-directory` reads a tag and the parent of a team as the text of a `CatalogLink`.
+
+Decision:
+xref:../../doc/adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_path_of_segments.adoc[ADR-0018].
 
 Test: `TypedLinkTest`.
 
@@ -3365,6 +3390,79 @@ one key share no draft, so a save carries the changes of its own file only.
   xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] keeps out of them; a pseudonym qualifies.
 
 Tests: `PerKeyCollectionTest`.
+
+[#GDR-STORE-30]
+== GDR-STORE-30: Logical Aliases
+
+Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-30[GDR-STORE-30]. Decision:
+xref:../../doc/adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_path_of_segments.adoc[ADR-0018].
+
+An alias is a logical name. The entry `StoreRepository` maps it to a remote and a `path` inside that repository; the
+configuration key `path` is optional and the empty text, the root, when absent. `StoreRepository.isPath(text)` is the
+rule: empty, or segments `[a-z0-9-]+` separated by `/`, so a path has no leading, trailing or doubled `/` and no `.`.
+
+*Several aliases of one repository.* `StoreRepository.physical()` is the repository a remote names, decided on a
+normalised form of the remote (the package-private `RemoteKey`): the scheme and the host in lower case, a default port
+and a trailing `/` or `.git` dropped, the scp-like `host:path` read as `ssh`, a local path and its `file` URL as one.
+`overlaps(other)` is true for two entries of one physical repository whose paths are equal or of which one lies inside
+the other, compared by whole segments: `isms` overlaps `isms/register` and not `isms-register`. The root overlaps every
+path, so an alias at the root shares its repository with no other. `RepositoryRegistry.of` refuses an entry that
+overlaps an earlier one by its position (<<GDR-STORE-1>>).
+
+*The content lies below the path.* A `DocumentCollection` carries the path of its alias as its third component;
+`DocumentCollection.of(name, kind, path)` checks it (`collection: invalid path`), and `directory()` is
+`<path>/<name>`, the name alone at the root. `DocumentPaths` and the tree walk of `StoreIndex` group the files below
+that directory into documents, so an index holds only what lies below the paths of its collections.
+
+*A reference name carries no path.* Working branches, drafts and versions are named after the collection as in
+<<GDR-STORE-2>>. A branch `refs/heads/<path>/<collection>` could not exist beside `refs/heads/<path>` in the `files`
+reference format, and every reference rule would depend on the placement. So a collection name is unique in a
+repository, across its aliases; `git-forms` checks that for its kinds
+(xref:../../git-forms/doc/design.adoc#GDR-FORMS-23[`git-forms` Design, GDR-FORMS-23]).
+
+*The writer.* `StoreWriter.open` takes the entry and refuses collections of another path than the entry's as
+`MALFORMED`, `collections: a path other than the path of the repository`, before it clones. `StoreWriter.path()`
+returns the path. Two aliases of one repository are two writers with a bare clone each.
+
+Tests: `LogicalAliasTest` (the registry, the entry and the configuration keys), `AliasDocumentsTest.BelowPath` (a
+document below the path, two aliases of one repository, the refusal of a writer).
+
+[#GDR-STORE-31]
+== GDR-STORE-31: Rollover of an Alias
+
+Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-31[GDR-STORE-31]. Decision:
+xref:../../doc/adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_path_of_segments.adoc[ADR-0018].
+
+A further entry of an alias with the key `from`, an ISO 8601 day, names the repository, or the path, that takes the new
+content of the alias from that day on. The entries stay one flat list, so the position in a refusal is the position in
+the configuration. A `from` that is no day is `MALFORMED`, `repositories[<n>].from is malformed`.
+
+* `RepositoryRegistry.repositories(alias)` returns the entries of the alias: the one without `from` first, then by
+  their day.
+* `RepositoryRegistry.current(alias, now)` returns the entry with the latest day that is not after the day of `now` in
+  UTC, and the first entry before every day.
+
+The store moves, copies and deletes nothing. Each entry is opened by a `StoreWriter` of its own, with a `StoreIndex` of
+its own; the application creates a new document through the writer of `current`, and every document stays in the
+repository it was created in.
+
+`AliasDocuments.of(registry, alias, indexes)` joins the indexes of the repositories of one alias, one index per entry
+(`MALFORMED` for an alias without an entry and for a map that does not hold exactly the entries of the alias, naming
+neither):
+
+* `locate(collection, id)` answers the entry whose index holds the document, on its working branch or on `main`, the
+  oldest first, and empty for a document none holds, for an unknown collection and for an id of another form. It reads
+  the published values of the indexes and so answers without a lock and without a file read. One link therefore
+  resolves a document of each repository
+  (xref:../../git-forms/doc/design.adoc#GDR-FORMS-24[`git-forms` Design, GDR-FORMS-24]).
+* `documents()` is the listing for the retention: one `RepositoryDocuments` per entry, oldest first, with the entry,
+  which holds the retention period, the day `until` the next entry took over (`null` for the current one) and the keys
+  of its documents in key order. It is `UNAVAILABLE`, `documents: an index of the alias is stale`, while an index is
+  stale (<<GDR-STORE-7>>), because a listing that leaves a document out would let an operator delete a repository that
+  still holds it. The listing deletes nothing: an operator deletes a repository as a whole.
+
+Tests: `LogicalAliasTest.Rollover`, `AliasDocumentsTest.Rollover` (a new document lands in the later repository, the
+earlier one stays readable, both are located, the listing names the documents per repository).
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-store`

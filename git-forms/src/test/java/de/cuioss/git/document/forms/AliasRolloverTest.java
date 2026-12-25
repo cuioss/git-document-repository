@@ -300,7 +300,7 @@ class AliasRolloverTest {
             var passed = submit(current, transitions(current, links, () -> FormsResult.ok(41L)), null);
 
             assertAll(
-                    () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(StoreOutcome.MALFORMED)),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
                             reading.counter().outcome(), "a counter file that is no counter"),
                     () -> assertEquals(reading.counter().outcome(), refused.outcome(), "the save is refused with it"),
                     () -> assertEquals("R-042", performed(passed).id(), "a counter of the application continues too"));
