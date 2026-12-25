@@ -145,14 +145,11 @@ public final class VerifyFourEyes {
      * @throws NullPointerException if an argument is {@code null}
      */
     public static int run(String[] args, PrintStream out, PrintStream err) {
-        Objects.requireNonNull(args, "args");
-        Objects.requireNonNull(out, "out");
-        Objects.requireNonNull(err, "err");
-        return PathOption.of(args, err).map(placed -> run(placed, out, err)).orElse(FAILED);
+        return PathOption.run(args, out, err, VerifyFourEyes::check);
     }
 
     /** Runs the check on the arguments after the option {@value PathOption#NAME}. */
-    private static int run(PathOption placed, PrintStream out, PrintStream err) {
+    private static int check(PathOption placed, PrintStream out, PrintStream err) {
         String[] args = placed.arguments();
         boolean bounded = args.length == ARGUMENTS + 2 && SINCE.equals(args[0]);
         int first = bounded ? 2 : 0;

@@ -17,6 +17,7 @@ package de.cuioss.git.document.forms;
 
 import java.io.PrintStream;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 
@@ -34,6 +35,9 @@ record PathOption(String path, List<String> rest) {
 
     /** The option, the first argument of a call that gives it. */
     static final String NAME = "--path";
+
+    /** The exit code of a usage error, the one of every main class. */
+    static final int USAGE_ERROR = 2;
 
     /** The line of an option whose value is no path of a registry entry; it does not carry the value. */
     static final String NOT_A_PATH = "MALFORMED path: not a path of a registry entry";
@@ -55,6 +59,39 @@ record PathOption(String path, List<String> rest) {
             return Optional.empty();
         }
         return Optional.of(new PathOption(args[1], List.of(args).subList(2, args.length)));
+    }
+
+    /**
+     * Runs a main class on its arguments: reads the option and hands the rest to the class.
+     *
+     * @param args the arguments of the main class
+     * @param out  the standard output of the run
+     * @param err  the standard error of the run
+     * @param run  the run of the main class on the arguments after the option
+     * @return the exit code of the run, or {@value #USAGE_ERROR} for an option without a value or with one that is
+     *         no path
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    static int run(String[] args, PrintStream out, PrintStream err, Run run) {
+        Objects.requireNonNull(args, "args");
+        Objects.requireNonNull(out, "out");
+        Objects.requireNonNull(err, "err");
+        return of(args, err).map(placed -> run.on(placed, out, err)).orElse(USAGE_ERROR);
+    }
+
+    /** The run of a main class on the arguments after the option. */
+    @FunctionalInterface
+    interface Run {
+
+        /**
+         * Runs the main class.
+         *
+         * @param placed the path and the arguments after the option
+         * @param out    the standard output of the run
+         * @param err    the standard error of the run
+         * @return the exit code
+         */
+        int on(PathOption placed, PrintStream out, PrintStream err);
     }
 
     /**

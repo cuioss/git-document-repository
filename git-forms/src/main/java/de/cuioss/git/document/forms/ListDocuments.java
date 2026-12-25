@@ -151,10 +151,10 @@ public final class ListDocuments {
 
     private static final String SEPARATOR = "\t";
 
-    /** The prefix of the branches of the listed repository. */
     /** The problem of a kind whose collection is no name of a collection of the store; it does not carry the name. */
     static final String NO_COLLECTION = "collection: not a name of a collection of the store";
 
+    /** The prefix of the branches of the listed repository. */
     private static final String HEADS = "refs/heads/";
 
     private ListDocuments() {
@@ -185,14 +185,11 @@ public final class ListDocuments {
      * @throws NullPointerException if an argument is {@code null}
      */
     public static int run(String[] args, PrintStream out, PrintStream err) {
-        Objects.requireNonNull(args, "args");
-        Objects.requireNonNull(out, "out");
-        Objects.requireNonNull(err, "err");
-        return PathOption.of(args, err).map(placed -> run(placed, out, err)).orElse(FAILED);
+        return PathOption.run(args, out, err, ListDocuments::list);
     }
 
     /** Runs the listing on the arguments after the option {@value PathOption#NAME}. */
-    private static int run(PathOption placed, PrintStream out, PrintStream err) {
+    private static int list(PathOption placed, PrintStream out, PrintStream err) {
         String[] args = placed.arguments();
         boolean names = args.length == ARGUMENTS + 1 && NAMES.equals(args[0]);
         int first = names ? 1 : 0;

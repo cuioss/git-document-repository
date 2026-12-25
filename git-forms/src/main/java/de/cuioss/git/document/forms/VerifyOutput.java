@@ -131,14 +131,11 @@ public final class VerifyOutput {
      * @throws NullPointerException if an argument is {@code null}
      */
     public static int run(String[] args, PrintStream out, PrintStream err) {
-        Objects.requireNonNull(args, "args");
-        Objects.requireNonNull(out, "out");
-        Objects.requireNonNull(err, "err");
-        return PathOption.of(args, err).map(placed -> run(placed, out, err)).orElse(FAILED);
+        return PathOption.run(args, out, err, VerifyOutput::compare);
     }
 
     /** Runs the check on the arguments after the option {@value PathOption#NAME}. */
-    private static int run(PathOption placed, PrintStream out, PrintStream err) {
+    private static int compare(PathOption placed, PrintStream out, PrintStream err) {
         String[] args = placed.arguments();
         if (args.length != ARGUMENTS || !(PER_DOCUMENT.equals(args[2]) || NUMBERED.equals(args[2]))) {
             err.println(USAGE);
