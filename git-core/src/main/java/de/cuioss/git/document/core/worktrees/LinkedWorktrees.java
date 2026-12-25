@@ -159,6 +159,23 @@ final class LinkedWorktrees {
                 .build());
     }
 
+    /**
+     * A listed worktree without its branch and its {@code HEAD}: in a repository of the {@code reftable} format the
+     * file {@code HEAD} of an administration directory is a stub, and the {@code HEAD} of the worktree is in a table
+     * this class does not read.
+     */
+    static Worktree withoutHead(Worktree listed) {
+        return Worktree.builder()
+                .path(listed.path())
+                .name(listed.name())
+                .branch(null)
+                .head(null)
+                .main(false)
+                .locked(listed.locked())
+                .prunable(listed.prunable())
+                .build();
+    }
+
     /** Deletes a worktree directory (never following symbolic links) and its administration directory. */
     static void delete(Path commonDir, String name, Path worktree) throws IOException {
         deleteTree(worktree);

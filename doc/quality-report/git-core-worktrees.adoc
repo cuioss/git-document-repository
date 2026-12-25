@@ -124,6 +124,8 @@ The document store does not use the package `worktrees` (`git-core/doc/design.ad
 
 *Severity:* high. *Category:* correctness. *Verified:* reproduced.
 
+*Fixed:* #234, a commit of every change puts the entries outside the sparse checkout back after the staging, an unchanged sparse tree is `NOTHING_TO_COMMIT`, and a listed path outside the cone is `PATH_REFUSED`; a sparse index still ends `FAILED`, which the limits of `git-core/doc/usage.adoc` now name.
+
 *Where:* `JGitWorktreeOperations.java:924-927`; for the status `:1108`.
 
 *Claimed:* "The library must stage every change of a working tree (changed, untracked, deleted)" (`doc/requirements/git-core.adoc:140`).
@@ -150,6 +152,8 @@ With `--sparse-index` JGit cannot read the index; status and commit are `FAILED`
 === CORE-C-2: In a `reftable` repository a commit in a linked tree moves the branch of the main tree
 
 *Severity:* high. *Category:* correctness. *Verified:* reproduced.
+
+*Fixed:* #234, every operation on a linked tree of a `reftable` repository, `worktreeAdd` and `worktreeRemove` included, is `REFUSED_BY_POLICY` with the detail `a linked working tree of a reftable repository`, and `worktreeList` of the main tree names no branch for a linked tree of git.
 
 *Where:* `LinkedWorktrees.java:86-103` (writing), `:142-149` (reading); `JGitWorktreeOperations.java:371-427`, `:898-956`.
 
@@ -178,6 +182,8 @@ A commit in the main tree is right. JGit opens the one table in `internal/storag
 === CORE-C-3: An operation on a removed working tree runs on the main one and answers `OK`
 
 *Severity:* high. *Category:* fail-closed. *Verified:* reproduced.
+
+*Fixed:* #234, every operation requires the `.git` entry of its root and searches no parent directory, so a removed root is `NOT_A_REPOSITORY` and one that cannot be inspected is `FAILED`.
 
 *Where:* `JGitWorktreeOperations.java:1191-1202`, used by `commit`, `worktreeStatus`, `worktreeList` and `releaseBranchReservation`.
 
