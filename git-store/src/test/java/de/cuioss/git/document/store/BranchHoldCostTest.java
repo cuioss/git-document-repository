@@ -183,7 +183,7 @@ class BranchHoldCostTest {
         assertTrue(writer.isOk(), () -> "cloned: " + writer.detail());
         Objects.requireNonNull(writer.value()).close();
         var clone = new RecordingClone(gitDir);
-        return new Held(clone, new BranchHold(new ExplicitSave.Clone(word(), clone, gitDir, new RepositoryGuard(),
+        return new Held(clone, new BranchHold(new ExplicitSave.Clone(word(), "", clone, gitDir, new RepositoryGuard(),
                 new AtomicBoolean()), operations, user, BranchHoldTest.configuration(signers)));
     }
 

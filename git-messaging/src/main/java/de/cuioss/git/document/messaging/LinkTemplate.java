@@ -17,12 +17,14 @@ package de.cuioss.git.document.messaging;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
 
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.TypedLink;
 import de.cuioss.git.document.store.TypedLink.DocumentLink;
 
 /**
@@ -40,7 +42,9 @@ import de.cuioss.git.document.store.TypedLink.DocumentLink;
  * <li>its placeholders lie in the path, the query or the fragment. There every character of an alias, a kind and an id
  * ({@code [A-Za-z0-9_-]}) is valid, so no part of a link needs encoding.</li>
  * </ul>
- * The fragment of a typed link is not part of the filled link. Every refusal is {@link StoreOutcome#MALFORMED} with a
+ * The optional placeholder {@value #PARTS} takes the pairs a typed link holds after its document, each as
+ * {@code /<name>/<id>} and all in their order, and the empty text for a link to the document itself; a template without
+ * it leaves the pairs out of the filled link. Every refusal is {@link StoreOutcome#MALFORMED} with a
  * detail naming the key and the rule, never the template.
  */
 final class LinkTemplate {
@@ -53,6 +57,9 @@ final class LinkTemplate {
 
     /** The placeholder of the id of the document. */
     static final String ID = "{id}";
+
+    /** The placeholder of the pairs after the document, each {@code /<name>/<id>}. */
+    static final String PARTS = "{parts}";
 
     /** The detail of a template without the placeholder of the id. */
     static final String NO_ID = MessagingConfiguration.KEY_LINK_TEMPLATE + ": no placeholder " + ID;
@@ -99,8 +106,9 @@ final class LinkTemplate {
         URI first;
         URI second;
         try {
-            first = new URI(fill(template, "a-0", "k-0", "A_z-0"));
-            second = new URI(fill(template, "b-1", "l-1", "B_y-1"));
+            first = new URI(fill(template, new DocumentLink("a-0", "k-0", "A_z-0")));
+            second = new URI(fill(template, new DocumentLink("b-1", "l-1", "B_y-1",
+                    List.of(new TypedLink.Part("p-1", "C_x-2")))));
         } catch (URISyntaxException _) {
             return StoreResult.of(StoreOutcome.MALFORMED, NOT_ABSOLUTE);
         }
@@ -118,16 +126,21 @@ final class LinkTemplate {
     }
 
     /**
-     * Fills the template with the parts of a typed link; its fragment is left out.
+     * Fills the template with the segments of a typed link.
      *
      * @param link the typed link of a document
      * @return the absolute link
      */
     URI fill(DocumentLink link) {
-        return URI.create(fill(template, link.alias(), link.kind(), link.id()));
+        return URI.create(fill(template, link));
     }
 
-    private static String fill(String template, String alias, String kind, String id) {
-        return template.replace(ALIAS, alias).replace(KIND, kind).replace(ID, id);
+    private static String fill(String template, DocumentLink link) {
+        var parts = new StringBuilder();
+        for (TypedLink.Part part : link.parts()) {
+            parts.append('/').append(part.name()).append('/').append(part.id());
+        }
+        return template.replace(ALIAS, link.alias()).replace(KIND, link.kind()).replace(ID, link.id())
+                .replace(PARTS, parts);
     }
 }

@@ -294,18 +294,21 @@ final class ExplicitSave {
      * The bare clone a save writes to.
      *
      * @param alias      the alias of the repository
+     * @param path       the path of the alias inside the repository, the empty text for the root
      * @param repository the opened bare clone
      * @param gitDir     the git directory of the bare clone, for the transport operations
      * @param guard      the in-process coordination of the clone
      * @param closed     the closed flag of the clone, set by {@link StoreClone#close()} before it releases the
      *                   repository; a save or finalize reads it after each pause between two attempts
      */
-    record Clone(String alias, Repository repository, Path gitDir, RepositoryGuard guard, AtomicBoolean closed) {
+    record Clone(String alias, String path, Repository repository, Path gitDir, RepositoryGuard guard,
+            AtomicBoolean closed) {
 
         /**
          * Checks the components.
          *
          * @param alias      the alias
+         * @param path       the path
          * @param repository the opened clone
          * @param gitDir     the git directory
          * @param guard      the guard
@@ -314,6 +317,7 @@ final class ExplicitSave {
          */
         Clone {
             Objects.requireNonNull(alias, "alias");
+            Objects.requireNonNull(path, "path");
             Objects.requireNonNull(repository, "repository");
             Objects.requireNonNull(gitDir, "gitDir");
             Objects.requireNonNull(guard, "guard");

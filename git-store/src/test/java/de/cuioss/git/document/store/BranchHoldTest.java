@@ -2158,7 +2158,7 @@ class BranchHoldTest {
             var tip = commit(clone, beforePush ? side() : StoreReferences.FETCHED_HEADS + "main", keys.unrestricted(),
                     history.inside(), offending);
             var hold = new BranchHold(
-                    new ExplicitSave.Clone(alias, clone, clone.getDirectory().toPath(), new RepositoryGuard(),
+                    new ExplicitSave.Clone(alias, "", clone, clone.getDirectory().toPath(), new RepositoryGuard(),
                             new AtomicBoolean()),
                     new JGitRepositoryOperations(RemotePolicy.localOnly()),
                     new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word())),

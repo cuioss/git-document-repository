@@ -16,6 +16,7 @@
 package de.cuioss.git.document.forms;
 
 import java.util.Objects;
+import java.util.Optional;
 
 
 import de.cuioss.git.document.store.DocumentCollection;
@@ -23,6 +24,7 @@ import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.Ulid;
+import org.eclipse.jgit.lib.Repository;
 
 /**
  * The keys and running numbers of new documents and entries (GDR-FORMS-9).
@@ -41,6 +43,8 @@ import de.cuioss.git.document.store.Ulid;
  * @since 0.1
  */
 public final class RunningNumbers {
+
+    private static final CounterCodec COUNTER = new CounterCodec();
 
     private RunningNumbers() {
     }
@@ -108,9 +112,68 @@ public final class RunningNumbers {
         return id.substring(numbering.prefix().length()).chars().allMatch(c -> c >= '0' && c <= '9');
     }
 
+    /**
+     * Reads the counter of a numbered kind in an earlier repository of its alias (GDR-FORMS-24): the counter file at
+     * the tip of the collection branch of that repository. The first number a later repository allocates continues
+     * after it ({@link DocumentTransitions.Definition#continuing(Earlier)}), so no two entries of the alias receive
+     * one number and no link names two entries.
+     *
+     * @param clone the bare clone of the earlier repository, as its writer returns it
+     * @param kind  the numbered kind as that repository holds it, below the path of its entry of the registry
+     *              ({@link Kind#at(String)})
+     * @return the reading of the counter: {@link FormsOutcome#OK} with the counter, 0 for a repository without a
+     *         counter file; the passed-on {@link StoreOutcome#MALFORMED} for a counter file that is no counter; the
+     *         result of a read failure for a clone that cannot be read
+     * @throws NullPointerException     if an argument is {@code null}
+     * @throws IllegalArgumentException if the kind is not numbered
+     */
+    public static Earlier earlier(Repository clone, Kind kind) {
+        Objects.requireNonNull(clone, "clone");
+        if (!Objects.requireNonNull(kind, "kind").isNumbered()) {
+            throw new IllegalArgumentException("kind: a per-document kind has no running numbers");
+        }
+        var reader = new CloneReader(clone);
+        String branch = "refs/heads/" + kind.collection();
+        String path = (kind.path().isEmpty() ? "" : kind.path() + "/") + kind.collection() + "/"
+                + DocumentLayout.COUNTER_FILE;
+        return () -> {
+            try {
+                Optional<byte[]> content = reader.read(branch, path);
+                if (content.isEmpty()) {
+                    return FormsResult.ok(0L);
+                }
+                StoreResult<Long> decoded = COUNTER.decode(content.get());
+                return decoded.isOk() ? FormsResult.ok(Objects.requireNonNull(decoded.value()))
+                        : FormsResult.passOn(decoded);
+            } catch (CloneReader.ReadFailure e) {
+                return TransitionGuards.readFailed(e).result();
+            }
+        };
+    }
+
+    /**
+     * The counter an earlier repository of an alias reached, read when a later repository allocates its first number
+     * (GDR-FORMS-24). {@link #earlier(Repository, Kind)} reads it from a clone; an application may supply another
+     * source.
+     *
+     * @since 0.1
+     */
+    @FunctionalInterface
+    public interface Earlier {
+
+        /**
+         * Reads the counter.
+         *
+         * @return {@link FormsOutcome#OK} with the counter, not negative, 0 when the earlier repository allocated no
+         *         number; any other result refuses the save that asked, with its outcome and detail. An
+         *         implementation is called inside the per-attempt step of a save, so it must not call the writer of
+         *         that save; an exception it throws leaves the save
+         */
+        FormsResult<Long> counter();
+    }
+
     /** The collection of a kind, as the store names it. */
     private static DocumentCollection collection(Kind kind) {
-        return new DocumentCollection(kind.collection(),
-                kind.isNumbered() ? DocumentCollection.Kind.NUMBERED : DocumentCollection.Kind.PER_DOCUMENT);
+        return kind.documentCollection();
     }
 }

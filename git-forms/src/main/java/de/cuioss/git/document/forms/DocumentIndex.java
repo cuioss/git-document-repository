@@ -43,6 +43,7 @@ import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.TagCatalog;
 import de.cuioss.git.document.store.TagCriteria;
+import de.cuioss.git.document.store.TypedLink;
 import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
 
@@ -70,7 +71,7 @@ import org.jspecify.annotations.Nullable;
  * <li>{@link StoreOutcome#MALFORMED} for a criterion that is malformed or unknown, the detail naming its position and
  * the rule: a {@code kind} the search was not built for, a {@code state} no searched kind has, a stage of
  * {@code openStages} no searched kind declares, {@code personalData} when no searched kind marks a field with
- * {@value FormSchema#PERSONAL}, and a tag criterion that is no reference {@code <catalog>:<id>}, names
+ * {@value FormSchema#PERSONAL}, and a tag criterion that is no reference {@code catalogs/<catalog>/<id>}, names
  * no tag catalog applying to documents or names no entry of its catalog. Such a criterion is never answered with an
  * empty list.</li>
  * <li>{@link StoreOutcome#MALFORMED} as well for a document of a searched kind that cannot be decoded, whether or not
@@ -105,7 +106,7 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
     static final String NOTHING_MARKED = "personalData: no searched kind marks personal data";
 
     /** The rule of a tag criterion outside the form of a reference. */
-    static final String NOT_A_REFERENCE = "not of the form <catalog>:<id>";
+    static final String NOT_A_REFERENCE = "not of the form catalogs/<catalog>/<id>";
 
     /** The rule of a tag criterion whose catalog is no tag catalog applying to documents. */
     static final String NOT_FOR_DOCUMENTS = "no tag catalog that applies to documents";
@@ -339,11 +340,12 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
     }
 
     private StoreResult<Boolean> resolve(String tag) {
-        return catalogs.resolve(catalog(tag), tag.substring(tag.indexOf(':') + 1));
+        return TagCriteria.reference(tag).map(link -> catalogs.resolve(link.catalog(), link.id()))
+                .orElseGet(() -> StoreResult.ok(false));
     }
 
     private static String catalog(String tag) {
-        return tag.substring(0, tag.indexOf(':'));
+        return TagCriteria.reference(tag).map(TypedLink.CatalogLink::catalog).orElse("");
     }
 
     private static StoreResult<List<Hit>> refused(StoreOutcome outcome, String position, String rule) {

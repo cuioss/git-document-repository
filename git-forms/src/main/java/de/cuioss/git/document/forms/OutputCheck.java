@@ -275,7 +275,7 @@ public final class OutputCheck {
 
     /** The ULIDs of the documents or the numbers of the entries of the kind among the paths of a commit, sorted. */
     private List<String> units(Iterable<String> paths) {
-        String prefix = kind.collection() + "/";
+        String prefix = layout.collectionDirectory() + "/";
         String document = "/" + DocumentLayout.DOCUMENT_FILE;
         TreeSet<String> units = new TreeSet<>();
         for (String path : paths) {
@@ -343,7 +343,7 @@ public final class OutputCheck {
     /** The narrative fragments of one document or entry by name. */
     private FormsResult<Map<String, String>> fragments(DocumentFiles files, String unit) {
         Map<String, String> fragments = new TreeMap<>();
-        String directory = kind.collection() + "/" + unit + "/" + DocumentLayout.NARRATIVE_DIRECTORY;
+        String directory = layout.collectionDirectory() + "/" + unit + "/" + DocumentLayout.NARRATIVE_DIRECTORY;
         String prefix = directory + "/";
         for (String path : files.paths(directory)) {
             String name = path.substring(prefix.length());

@@ -17,7 +17,6 @@ package de.cuioss.git.document.store;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -27,11 +26,11 @@ import java.util.Optional;
 import java.util.Set;
 
 
-import org.jspecify.annotations.Nullable;
-
 /**
  * The document path convention of the store (GDR-STORE-2): which repository paths belong to which document or entry.
  * <p>
+ * In the following {@code <collection>} is the {@linkplain DocumentCollection#directory() directory} of a collection,
+ * its name below the path of its alias.
  * A path belongs to the document or entry {@code <collection>/<id>} when it is the file {@code <collection>/<id>}, a
  * file at any depth below the directory {@code <collection>/<id>/}, or the file {@code <collection>/<id>.<suffix>} with
  * a non-empty suffix, which may hold further dots but no slash. An id holds no dot, and no slash but the one of a
@@ -52,6 +51,8 @@ final class DocumentPaths {
     /** The counter file of a numbered collection, below the collection's directory; no document. */
     static final String COUNTER = ".counter";
 
+    private static final String COLLECTIONS = "collections";
+
     private DocumentPaths() {
     }
 
@@ -67,7 +68,7 @@ final class DocumentPaths {
     static Optional<DocumentKey> key(DocumentCollection collection, String path) {
         Objects.requireNonNull(collection, "collection");
         Objects.requireNonNull(path, "path");
-        String prefix = collection.name() + "/";
+        String prefix = collection.directory() + "/";
         if (!path.startsWith(prefix)) {
             return Optional.empty();
         }
@@ -117,7 +118,7 @@ final class DocumentPaths {
      * @return whether the path may be written, moved or deleted
      */
     static boolean isWritable(DocumentKey key, String path) {
-        return key.readableKey().map(readable -> path.startsWith(key.collection().name() + "/" + readable + "/"))
+        return key.readableKey().map(readable -> path.startsWith(key.collection().directory() + "/" + readable + "/"))
                 .orElse(true);
     }
 
@@ -131,10 +132,10 @@ final class DocumentPaths {
      * @throws NullPointerException if an argument or one of its elements is {@code null}
      */
     static Map<DocumentKey, List<String>> documents(Collection<DocumentCollection> collections, Iterable<String> paths) {
-        Map<String, DocumentCollection> byName = byName(collections);
+        Objects.requireNonNull(collections, COLLECTIONS);
         Map<DocumentKey, List<String>> documents = new LinkedHashMap<>();
         for (String path : Objects.requireNonNull(paths, "paths")) {
-            key(byName, path).ifPresent(key -> documents.computeIfAbsent(key, k -> new ArrayList<>()).add(path));
+            key(collections, path).ifPresent(key -> documents.computeIfAbsent(key, k -> new ArrayList<>()).add(path));
         }
         return documents;
     }
@@ -148,27 +149,27 @@ final class DocumentPaths {
      * @throws NullPointerException if an argument or one of its elements is {@code null}
      */
     static Set<DocumentKey> changed(Collection<DocumentCollection> collections, Iterable<String> paths) {
-        Map<String, DocumentCollection> byName = byName(collections);
+        Objects.requireNonNull(collections, COLLECTIONS);
         Set<DocumentKey> changed = new LinkedHashSet<>();
         for (String path : Objects.requireNonNull(paths, "paths")) {
-            key(byName, path).ifPresent(changed::add);
+            key(collections, path).ifPresent(changed::add);
         }
         return changed;
     }
 
-    /** The key of a path among the collections by name: the collection named by the path's first segment. */
-    private static Optional<DocumentKey> key(Map<String, DocumentCollection> byName, String path) {
+    /**
+     * The key of a path among the collections: that of the first collection whose directory holds a document the
+     * path belongs to. The directories of the collections of one repository do not lie in one another, since their
+     * names differ and the paths of two aliases of one repository do not overlap.
+     */
+    private static Optional<DocumentKey> key(Collection<DocumentCollection> collections, String path) {
         Objects.requireNonNull(path, "path");
-        int slash = path.indexOf('/');
-        @Nullable DocumentCollection collection = slash < 0 ? null : byName.get(path.substring(0, slash));
-        return collection == null ? Optional.empty() : key(collection, path);
-    }
-
-    private static Map<String, DocumentCollection> byName(Collection<DocumentCollection> collections) {
-        Map<String, DocumentCollection> byName = new HashMap<>();
-        for (DocumentCollection collection : Objects.requireNonNull(collections, "collections")) {
-            byName.put(Objects.requireNonNull(collection, "collection").name(), collection);
+        for (DocumentCollection collection : collections) {
+            Optional<DocumentKey> key = key(Objects.requireNonNull(collection, "collection"), path);
+            if (key.isPresent()) {
+                return key;
+            }
         }
-        return byName;
+        return Optional.empty();
     }
 }

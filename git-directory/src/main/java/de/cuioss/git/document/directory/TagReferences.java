@@ -25,9 +25,10 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.TagCatalog;
 import de.cuioss.git.document.store.TagCriteria;
+import de.cuioss.git.document.store.TypedLink;
 
 /**
- * What the tags of every carrier share (GDR-DIR-11): the parts of a tag reference {@code <catalog>:<id>}, the
+ * What the tags of every carrier share (GDR-DIR-11): the parts of a tag reference {@code catalogs/<catalog>/<id>}, the
  * declaration of its tag catalog for a carrier, the rules a tag breaks whatever carries it, and the check of the tag
  * criteria of a query (GDR-STORE-23). {@link PersonTags} applies them to the tags of a person, {@link EntryTags} to
  * those of a catalog entry.
@@ -40,7 +41,7 @@ final class TagReferences {
     static final String FIELD = "tags";
 
     /** The rule of a text outside the form of a reference. */
-    static final String NOT_A_REFERENCE = "not of the form <catalog>:<id>";
+    static final String NOT_A_REFERENCE = "not of the form catalogs/<catalog>/<id>";
 
     /** The rule of a tag whose catalog holds no entry of its id. */
     static final String UNKNOWN = "no entry of its tag catalog";
@@ -61,21 +62,20 @@ final class TagReferences {
      * Returns the name of the catalog of a tag.
      *
      * @param tag a text
-     * @return the text before its first colon, or the empty text for one without a colon
+     * @return the catalog a reference names, or the empty text for a text that is no reference
      */
     static String catalog(String tag) {
-        int colon = tag.indexOf(':');
-        return colon < 0 ? "" : tag.substring(0, colon);
+        return TagCriteria.reference(tag).map(TypedLink.CatalogLink::catalog).orElse("");
     }
 
     /**
      * Returns the id of the entry a tag names.
      *
      * @param tag a text
-     * @return the text after its first colon, or the whole text for one without a colon
+     * @return the id a reference names, or the empty text for a text that is no reference
      */
     static String id(String tag) {
-        return tag.substring(tag.indexOf(':') + 1);
+        return TagCriteria.reference(tag).map(TypedLink.CatalogLink::id).orElse("");
     }
 
     /**

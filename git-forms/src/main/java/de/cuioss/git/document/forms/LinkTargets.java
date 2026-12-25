@@ -20,29 +20,27 @@ import java.util.Objects;
 import java.util.Optional;
 
 
-import de.cuioss.git.document.store.DocumentCollection;
-import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.AliasDocuments;
 import de.cuioss.git.document.store.StoreIndex;
 import de.cuioss.git.document.store.StoreOutcome;
-import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.TypedLink;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The resolution of the targets of typed links (GDR-FORMS-8), which the application passes into
- * {@link DocumentTransitions}: the kinds of documents, the {@link StoreIndex} of every repository a link may name, by
- * its alias, and the {@link CatalogResolver} of the catalogs.
+ * {@link DocumentTransitions}: the kinds of documents, the {@link StoreIndex} of every repository a link may name,
+ * brought together per logical alias ({@link AliasDocuments}), and the {@link CatalogResolver} of the catalogs.
  * <p>
  * A {@link TypedLink.DocumentLink} exists when the configuration has a kind of its {@code kind}, the alias of the link is
- * the repository of that kind, and the index of that alias holds the key of the link in the collection of the kind: on
- * the working branch of a document, the collection branch of an entry, or {@code main}. The fragment is stripped first:
- * a link with a fragment exists exactly when the document without it exists, and the fragment is never looked at. The
+ * the alias of that kind, and an index of that alias holds the id of the link in the collection of the kind: on
+ * the working branch of a document, the collection branch of an entry, or {@code main}. A link with further pairs after its document exists exactly when the document exists, and the pairs are never
+ * looked at. A document of an alias that rolled over is looked for in every repository of the alias (GDR-STORE-31). The
  * index holds a document only when a contributor is registered for its collection and returns a value for it
  * (GDR-STORE-9), so the application registers one for every collection a link may name. A
  * {@link TypedLink.CatalogLink} exists when the {@link CatalogResolver} says so, a retired entry included.
  * <p>
- * The resolution reads only the published values of the indexes ({@link StoreIndex#entries(String, DocumentCollection)}),
+ * The resolution reads only the published values of the indexes ({@link AliasDocuments#locate(String, String)}),
  * no snapshot and no {@code open}, so it runs inside the per-attempt step of a save without the {@code REFUSED} a callback
  * that holds a lock of the clone receives, and it waits for no lock. An index reflects the branches of its clone at its
  * last refresh: a document created by another writer becomes a target once a fetch of this writer refreshed the index.
@@ -52,28 +50,25 @@ import org.jspecify.annotations.Nullable;
  */
 public final class LinkTargets {
 
-    /** The detail of a document link to a repository whose index the application did not pass. */
-    static final String NO_INDEX = "link: no index for the repository of the kind";
+    /** The detail of a document link to an alias whose indexes the application did not pass. */
+    static final String NO_INDEX = "link: no index for the alias of the kind";
 
     private final KindConfiguration kinds;
-    private final Map<String, StoreIndex<?>> indexes;
+    private final Map<String, AliasDocuments> aliases;
     private final CatalogResolver catalogs;
 
     /**
      * Creates the resolution of link targets.
      *
-     * @param kinds    the kinds of documents, which give the repository and the collection of each kind
-     * @param indexes  the index of every repository a document link may name, by its alias
+     * @param kinds    the kinds of documents, which give the alias and the collection of each kind
+     * @param aliases  the documents of every logical alias a document link may name, by the alias: the index of
+     *                 every repository the alias names ({@link AliasDocuments})
      * @param catalogs the resolver of the catalog links
-     * @throws NullPointerException if an argument, an alias or an index is {@code null}
+     * @throws NullPointerException if an argument, an alias or its documents is {@code null}
      */
-    // the wildcard is needed: StoreIndex is final but generic, so a Map<String, StoreIndex<Risk>> is no
-    // Map<String, StoreIndex<?>>; java:S4968 does not see that the type argument differs
-    @SuppressWarnings("java:S4968")
-    public LinkTargets(KindConfiguration kinds, Map<String, ? extends StoreIndex<?>> indexes,
-            CatalogResolver catalogs) {
+    public LinkTargets(KindConfiguration kinds, Map<String, AliasDocuments> aliases, CatalogResolver catalogs) {
         this.kinds = Objects.requireNonNull(kinds, "kinds");
-        this.indexes = Map.copyOf(Objects.requireNonNull(indexes, "indexes"));
+        this.aliases = Map.copyOf(Objects.requireNonNull(aliases, "aliases"));
         this.catalogs = Objects.requireNonNull(catalogs, "catalogs");
     }
 
@@ -104,24 +99,11 @@ public final class LinkTargets {
         if (found.isEmpty() || !found.get().repository().equals(link.alias())) {
             return FormsResult.ok(false);
         }
-        Kind kind = found.get();
-        @Nullable StoreIndex<?> index = indexes.get(link.alias());
-        if (index == null) {
+        @Nullable AliasDocuments documents = aliases.get(link.alias());
+        if (documents == null) {
             return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, NO_INDEX));
         }
-        StoreResult<DocumentCollection> collection = DocumentCollection.of(kind.collection(),
-                kind.isNumbered() ? DocumentCollection.Kind.NUMBERED : DocumentCollection.Kind.PER_DOCUMENT);
-        if (!collection.isOk()) {
-            return FormsResult.ok(false);
-        }
-        DocumentCollection named = Objects.requireNonNull(collection.value());
-        StoreResult<DocumentKey> key = DocumentKey.of(named, link.id());
-        if (!key.isOk()) {
-            return FormsResult.ok(false);
-        }
-        DocumentKey target = Objects.requireNonNull(key.value());
-        return FormsResult.ok(index.entries(StoreReferences.target(target), named).containsKey(target)
-                || index.entries(StoreReferences.MAIN, named).containsKey(target));
+        return FormsResult.ok(documents.locate(found.get().collection(), link.id()).isPresent());
     }
 
     private FormsResult<Boolean> catalogEntryExists(TypedLink.CatalogLink link) {

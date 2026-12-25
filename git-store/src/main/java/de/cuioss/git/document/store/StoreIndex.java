@@ -440,6 +440,15 @@ public final class StoreIndex<E> implements AutoCloseable {
     }
 
     /**
+     * Returns the collections the index was opened for.
+     *
+     * @return the collections of the contributors, unmodifiable
+     */
+    public List<DocumentCollection> collections() {
+        return List.copyOf(collections.values());
+    }
+
+    /**
      * Returns the source references the index currently holds.
      *
      * @return the full names of the indexed branches, sorted
@@ -1157,7 +1166,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             return files;
         }
         List<String> directories = new ArrayList<>(scope.size());
-        scope.forEach(collection -> directories.add(collection.name()));
+        scope.forEach(collection -> directories.add(collection.directory()));
         return RepositoryReader.read(tree, "tree", () -> {
             try (TreeWalk walk = new TreeWalk(repository)) {
                 walk.addTree(tree);

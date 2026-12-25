@@ -228,7 +228,7 @@ class CommitGraphRefusalTest {
             // built over the repository directly, as the opening of a writer builds it: no transport carries a commit
             // JGit cannot parse
             var hold = new BranchHold(
-                    new ExplicitSave.Clone(alias, repository, repository.getDirectory().toPath(), new RepositoryGuard(),
+                    new ExplicitSave.Clone(alias, "", repository, repository.getDirectory().toPath(), new RepositoryGuard(),
                             new AtomicBoolean()),
                     new JGitRepositoryOperations(RemotePolicy.localOnly()),
                     new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word())),

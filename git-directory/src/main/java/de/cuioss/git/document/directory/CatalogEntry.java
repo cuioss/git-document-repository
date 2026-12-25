@@ -24,6 +24,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 
+import de.cuioss.git.document.store.TypedLink;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -38,13 +39,13 @@ import org.jspecify.annotations.Nullable;
  * @param description the description, or {@code null} when the entry has none
  * @param retired     whether the entry is retired; a retired entry still resolves, so a document that links it can be
  *                    saved
- * @param parent      the reference {@code team:<id>} of the parent team of a team, or {@code null}
+ * @param parent      the reference {@code catalogs/team/<id>} of the parent team of a team, or {@code null}
  * @param fields       the fields of an application entry beyond the common ones, in the order of the source, values of
  *                     the JSON data model; empty for a role and a team. The keys {@code names}, {@code descriptions},
  *                     {@code color}, {@code icon} and {@code tags} are common ones and never among them
  * @param translations the name and the description per language, beside the plain ones
  * @param display      the display attributes {@code color} and {@code icon}
- * @param tags         the tags the entry holds, references {@code <catalog>:<id>} to entries of tag catalogs that
+ * @param tags         the tags the entry holds, references {@code catalogs/<catalog>/<id>} to entries of tag catalogs that
  *                     apply to {@code entries}, each once and in the order of the source; none for an entry of a tag
  *                     catalog. An entry the catalogs serve holds valid tags only, since an invalid one makes its
  *                     catalog unreadable; a tag whose tag catalog cannot be read is held unchecked for an entry of
@@ -128,10 +129,10 @@ List<String> tags) {
     /**
      * Returns the reference of the entry, as a typed link names it.
      *
-     * @return {@code <catalog>:<id>}
+     * @return {@code catalogs/<catalog>/<id>}
      */
     public String reference() {
-        return catalog + ":" + id;
+        return TypedLink.CATALOGS + "/" + catalog + "/" + id;
     }
 
     /**

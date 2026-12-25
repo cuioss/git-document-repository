@@ -1,0 +1,247 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.store;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.TreeSet;
+
+
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The documents of one logical alias across the repositories it names (GDR-STORE-31): the index of every repository of
+ * the alias, the one it starts with first and each repository it rolled over to after it.
+ * <p>
+ * An alias that rolls over writes its new documents to a further repository from a day on
+ * ({@link StoreRepository#from()}); its earlier documents stay where they are. A link names the alias and not the
+ * repository, so {@link #locate(String, String)} answers which repository holds a document, and {@link #documents()}
+ * lists the documents of each repository for its retention. Neither writes or deletes anything: the store deletes no
+ * document, and the operator deletes a whole repository after its retention period.
+ * <p>
+ * The application opens one {@link StoreWriter} and one {@link StoreIndex} per repository of the alias and passes the
+ * indexes here. It creates a new document through the writer of {@link #current(Instant)}; a document stays in the
+ * repository it was created in, and its transitions run through the writer of that repository. An instance holds no
+ * state of its own and may serve every thread. It does not close the indexes.
+ *
+ * @since 0.1
+ */
+public final class AliasDocuments {
+
+    /** The detail of an alias the registry does not hold. */
+    static final String UNKNOWN_ALIAS = "alias: no entry of the registry";
+
+    /** The detail of indexes that are not exactly those of the repositories of the alias. */
+    static final String OTHER_INDEXES = "indexes: not one index for every repository of the alias";
+
+    /** The detail of a listing while an index is stale. */
+    static final String STALE = "documents: an index of the alias is stale";
+
+    private static final Comparator<DocumentKey> KEY_ORDER = Comparator
+            .comparing((DocumentKey key) -> key.collection().name()).thenComparing(DocumentKey::id);
+
+    private final String alias;
+    private final RepositoryRegistry registry;
+    private final List<Indexed> indexed;
+
+    private AliasDocuments(String alias, RepositoryRegistry registry, List<Indexed> indexed) {
+        this.alias = alias;
+        this.registry = registry;
+        this.indexed = indexed;
+    }
+
+    /**
+     * Brings the indexes of the repositories of an alias together.
+     *
+     * @param registry the repository registry
+     * @param alias    the logical alias
+     * @param indexes  the index of every repository of the alias, by its entry of the registry
+     * @return {@link StoreOutcome#OK} with the documents of the alias; or {@link StoreOutcome#MALFORMED} with the
+     *         detail {@code alias: no entry of the registry} for an alias the registry does not hold, or
+     *         {@code indexes: not one index for every repository of the alias} when an entry of the alias has no
+     *         index or an index is given for another entry; no detail names the alias or a remote
+     * @throws NullPointerException if an argument, an entry or an index is {@code null}
+     */
+    // the wildcard is needed: StoreIndex is final but generic, so a Map<StoreRepository, StoreIndex<Risk>> is no
+    // Map<StoreRepository, StoreIndex<?>>; java:S4968 does not see that the type argument differs
+    @SuppressWarnings("java:S4968")
+    public static StoreResult<AliasDocuments> of(RepositoryRegistry registry, String alias,
+            Map<StoreRepository, ? extends StoreIndex<?>> indexes) {
+        Objects.requireNonNull(registry, "registry");
+        Objects.requireNonNull(alias, "alias");
+        Map<StoreRepository, StoreIndex<?>> given = Map.copyOf(Objects.requireNonNull(indexes, "indexes"));
+        List<StoreRepository> repositories = registry.repositories(alias);
+        if (repositories.isEmpty()) {
+            return StoreResult.of(StoreOutcome.MALFORMED, UNKNOWN_ALIAS);
+        }
+        if (given.size() != repositories.size() || !given.keySet().containsAll(repositories)) {
+            return StoreResult.of(StoreOutcome.MALFORMED, OTHER_INDEXES);
+        }
+        List<Indexed> indexed = new ArrayList<>();
+        for (StoreRepository repository : repositories) {
+            indexed.add(new Indexed(repository, Objects.requireNonNull(given.get(repository), "index")));
+        }
+        return StoreResult.ok(new AliasDocuments(alias, registry, List.copyOf(indexed)));
+    }
+
+    /**
+     * Returns the logical alias.
+     *
+     * @return the alias
+     */
+    public String alias() {
+        return alias;
+    }
+
+    /**
+     * Returns the repositories of the alias.
+     *
+     * @return the entries of the registry, the one the alias starts with first and each further one by its day
+     */
+    public List<StoreRepository> repositories() {
+        return indexed.stream().map(Indexed::repository).toList();
+    }
+
+    /**
+     * Returns the repository the alias writes its new documents to at an instant
+     * ({@link RepositoryRegistry#current(String, Instant)}).
+     *
+     * @param now the instant
+     * @return the repository
+     * @throws NullPointerException if {@code now} is {@code null}
+     */
+    public StoreRepository current(Instant now) {
+        return registry.current(alias, now).orElseThrow();
+    }
+
+    /**
+     * Finds the repository that holds a document or entry of the alias: the first repository, from the one the alias
+     * starts with on, whose index holds the id in the collection on its working branch or on {@code main}.
+     * <p>
+     * The answer is read from the published values of the indexes only, without a lock, so it may be asked inside the
+     * per-attempt step of a save. An index reflects the branches of its clone at its last refresh and holds a document
+     * only when a contributor is registered for its collection and returns a value for it (GDR-STORE-9).
+     *
+     * @param collection the name of the collection
+     * @param id         the id of the document or entry within the collection
+     * @return the repository, or empty when no index of the alias holds such a document, also for a name that is no
+     *         collection of an index and an id that does not fit its kind
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public Optional<StoreRepository> locate(String collection, String id) {
+        Objects.requireNonNull(collection, "collection");
+        Objects.requireNonNull(id, "id");
+        for (Indexed one : indexed) {
+            if (one.holds(collection, id)) {
+                return Optional.of(one.repository());
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Lists the documents of every repository of the alias, for the retention of each repository.
+     *
+     * @return {@link StoreOutcome#OK} with one element per repository, the one the alias starts with first: the entry
+     *         of the registry, with its retention period and the day it was written from, the day the next repository
+     *         took over, and the keys of the documents and entries its index holds on {@code main} or on a working
+     *         branch, by collection and id; or {@link StoreOutcome#UNAVAILABLE} while an index of the alias is stale
+     *         ({@link StoreIndex#isStale()}), since a listing that leaves a document out would shorten a retention
+     */
+    public StoreResult<List<RepositoryDocuments>> documents() {
+        if (indexed.stream().anyMatch(one -> one.index().isStale())) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+        }
+        List<RepositoryDocuments> listed = new ArrayList<>();
+        for (int position = 0; position < indexed.size(); position++) {
+            Indexed one = indexed.get(position);
+            @Nullable LocalDate until = position + 1 < indexed.size() ? indexed.get(position + 1).repository().from()
+                    : null;
+            listed.add(new RepositoryDocuments(one.repository(), until, one.keys()));
+        }
+        return StoreResult.ok(List.copyOf(listed));
+    }
+
+    /**
+     * Renders the alias and the number of its repositories, never a remote or a document.
+     *
+     * @return the rendering
+     */
+    @Override
+    public String toString() {
+        return "AliasDocuments[alias=" + alias + ", repositories=" + indexed.size() + "]";
+    }
+
+    /**
+     * The documents one repository of an alias holds.
+     *
+     * @param repository the entry of the registry, with its retention period and the day it is written from
+     * @param until      the day the next repository of the alias took over; {@code null} for the last repository
+     * @param documents  the keys of the documents and entries the repository holds, by collection and id
+     * @since 0.1
+     */
+    public record RepositoryDocuments(StoreRepository repository, @Nullable LocalDate until,
+            List<DocumentKey> documents) {
+
+        /**
+         * Checks the components and copies the keys.
+         *
+         * @param repository the entry of the registry
+         * @param until      the day the next repository took over, or {@code null}
+         * @param documents  the keys
+         * @throws NullPointerException if {@code repository}, {@code documents} or a key is {@code null}
+         */
+        public RepositoryDocuments {
+            Objects.requireNonNull(repository, "repository");
+            documents = List.copyOf(documents);
+        }
+    }
+
+    /** One repository of the alias with its index. */
+    private record Indexed(StoreRepository repository, StoreIndex<?> index) {
+
+        boolean holds(String collection, String id) {
+            for (DocumentCollection declared : index.collections()) {
+                if (declared.name().equals(collection)) {
+                    @Nullable DocumentKey key = DocumentKey.of(declared, id).value();
+                    return key != null && (index.entries(StoreReferences.target(key), declared).containsKey(key)
+                            || index.entries(StoreReferences.MAIN, declared).containsKey(key));
+                }
+            }
+            return false;
+        }
+
+        List<DocumentKey> keys() {
+            return keys(index.view());
+        }
+
+        private <E> List<DocumentKey> keys(StoreIndex.View<E> view) {
+            TreeSet<DocumentKey> keys = new TreeSet<>(KEY_ORDER);
+            for (String source : view.sources()) {
+                for (DocumentCollection declared : index.collections()) {
+                    view.sourceEntries(source, declared).ifPresent(entries -> keys.addAll(entries.entries().keySet()));
+                }
+            }
+            return List.copyOf(keys);
+        }
+    }
+}

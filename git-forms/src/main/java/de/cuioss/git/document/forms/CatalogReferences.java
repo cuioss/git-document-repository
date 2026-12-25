@@ -56,8 +56,8 @@ final class CatalogReferences {
     /** The message of a newly assigned link in a restricted field whose target is retired (GDR-FORMS-12). */
     static final String RETIRED_TARGET = "link: a retired entry, which is not newly assigned";
 
-    /** The message of a tag field whose value is no reference {@code <catalog>:<id>} (GDR-FORMS-10). */
-    static final String NOT_A_TAG = "tag: not of the form <catalog>:<id>";
+    /** The message of a tag field whose value is no reference {@code catalogs/<catalog>/<id>} (GDR-FORMS-10). */
+    static final String NOT_A_TAG = "tag: not of the form catalogs/<catalog>/<id>";
 
     /** The message of a tag field that references no tag catalog applying to documents (GDR-FORMS-10). */
     static final String NOT_FOR_DOCUMENTS = "tag: no tag catalog that applies to documents";
@@ -184,13 +184,12 @@ final class CatalogReferences {
      */
     private @Nullable FormsResult<?> tag(LinkFields.Field field, Map<String, Integer> perCatalog,
             List<Violation> violations, List<Reference> tags) {
-        String text = field.text();
-        if (!TagCriteria.isReference(text)) {
+        Optional<TypedLink.CatalogLink> reference = TagCriteria.reference(field.text());
+        if (reference.isEmpty()) {
             violations.add(new Violation(field.pointer(), NOT_A_TAG));
             return null;
         }
-        int colon = text.indexOf(':');
-        Reference tag = new Reference(field, text.substring(0, colon), text.substring(colon + 1));
+        Reference tag = new Reference(field, reference.get().catalog(), reference.get().id());
         Optional<TagCatalog> declared = catalogs.tagCatalog(tag.catalog());
         if (declared.isEmpty() || !declared.get().appliesTo(TagCatalog.Carrier.DOCUMENTS)) {
             violations.add(new Violation(field.pointer(), NOT_FOR_DOCUMENTS));

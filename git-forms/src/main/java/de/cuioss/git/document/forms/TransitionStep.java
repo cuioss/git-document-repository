@@ -309,7 +309,8 @@ final class TransitionStep implements SaveStep {
 
     /**
      * Allocates the running number of a new entry on this attempt (GDR-FORMS-9): the counter of the attempt's tip, absent
-     * read as 0, advanced by one and formatted; the merged file is written into the directory of that number, every other
+     * read as 0 or as the counter an earlier repository of the alias reached (GDR-FORMS-24), advanced by one and
+     * formatted; the merged file is written into the directory of that number, every other
      * file of the directory of the ULID draft key is moved there, the file of the ULID draft key is deleted, and the
      * advanced counter is written, all in the one save commit. A
      * re-applied attempt reads the counter of its new tip again.
@@ -325,6 +326,14 @@ final class TransitionStep implements SaveStep {
                         Objects.requireNonNull(decoded.detail()), null);
             }
             counter = Objects.requireNonNull(decoded.value());
+        } else if (numbering.earlier() != null) {
+            FormsResult<Long> reached = numbering.earlier().counter();
+            @Nullable Long earlier = reached.value();
+            if (!reached.isOk() || earlier == null || earlier < 0) {
+                return refuse(reached.isOk() ? new FormsResult.PassedOn(StoreOutcome.MALFORMED) : reached.outcome(),
+                        counterPath + ": the counter of the earlier repository of the alias cannot be read", null);
+            }
+            counter = earlier;
         }
         if (counter == Long.MAX_VALUE) {
             return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED), counterPath + ": exhausted", null);
@@ -776,8 +785,10 @@ final class TransitionStep implements SaveStep {
      *
      * @param layout    the layout of the numbered kind: the counter file and the directories of the entries
      * @param numbering the numbering of the kind
+     * @param earlier   the counter of an earlier repository of the alias, which a repository without a counter file
+     *                  continues after (GDR-FORMS-24); {@code null} for an alias without one
      */
-    record Allocation(DocumentLayout layout, Numbering numbering) {
+    record Allocation(DocumentLayout layout, Numbering numbering, RunningNumbers.@Nullable Earlier earlier) {
     }
 
     /**

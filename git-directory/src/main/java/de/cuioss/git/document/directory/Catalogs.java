@@ -40,7 +40,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The catalogs of the directory (GDR-DIR-1) as the {@link CatalogResolver} of {@code git-forms}, the resolution of a
- * catalog reference {@code <catalog>:<id>} to its entry (GDR-DIR-4), and the catalog search (GDR-DIR-14): a
+ * catalog reference {@code catalogs/<catalog>/<id>} to its entry (GDR-DIR-4), and the catalog search (GDR-DIR-14): a
  * {@link Finder} of catalog entries over {@link CatalogQuery}.
  * <p>
  * {@link #find(CatalogQuery)} lists the entries of one catalog in the catalog's declared order, so an application can
@@ -74,6 +74,12 @@ import org.jspecify.annotations.Nullable;
  * @since 0.1
  */
 public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, CatalogQuery> {
+
+    /**
+     * The end of the detail of a writer whose alias has a path: the catalogs and the persons lie at the root of
+     * their repository.
+     */
+    static final String WITH_PATH = ": an alias with a path";
 
     /** The detail of a read before {@link #attach(StoreWriter, Repository)}. */
     public static final String NOT_ATTACHED = "directory: not attached";
@@ -200,7 +206,8 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
      * @param clone  the JGit repository of the writer's bare clone, {@link StoreWriter#repository()} of {@code writer}
      * @return {@link DirectoryOutcome#OK} with the subscription, for the caller to close; the passed-on
      *         {@link StoreOutcome#MALFORMED} with the detail {@value #FOREIGN_CLONE} for a {@code clone} that is not
-     *         the writer's own, or with the detail {@code directory.repository: another repository} for a
+     *         the writer's own, or with the detail {@code directory.repository: another repository} or
+     *         {@code directory.repository: an alias with a path} for a
      *         writer of another alias; the passed-on {@link StoreOutcome#REFUSED} with the detail
      *         {@code directory: already attached} for a second call; or the passed-on outcome of the first read, for
      *         example {@link GitOutcome#FAILED} naming the exception class of a blob that cannot be read; nothing is
@@ -241,6 +248,10 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         if (!configuration.repository().equals(writer.alias())) {
             return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
                     DirectoryConfiguration.KEY_REPOSITORY + ": another repository"));
+        }
+        if (!writer.path().isEmpty()) {
+            return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                    DirectoryConfiguration.KEY_REPOSITORY + WITH_PATH));
         }
         synchronized (this) {
             if (this.clone != null) {
@@ -521,10 +532,10 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
     /**
      * Resolves a catalog reference to its entry (GDR-DIR-4), a retired one included, from the published snapshot only.
      *
-     * @param reference the reference {@code <catalog>:<id>}, for example {@code role:security-champion}
+     * @param reference the reference {@code catalogs/<catalog>/<id>}, for example {@code catalogs/role/security-champion}
      * @return {@link DirectoryOutcome#OK} with the entry; the passed-on {@link GitOutcome#NOT_FOUND} for an unknown
      *         catalog or entry; the passed-on {@link StoreOutcome#MALFORMED} for a reference outside
-     *         {@code <catalog>:<id>} or a catalog whose files are unreadable; the passed-on
+     *         {@code catalogs/<catalog>/<id>} or a catalog whose files are unreadable; the passed-on
      *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before
      *         {@link #attach(StoreWriter, Repository)}, or with the detail {@value #STALE} after a failed read; no
      *         detail names the reference

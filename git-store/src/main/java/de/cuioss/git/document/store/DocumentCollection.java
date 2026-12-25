@@ -27,12 +27,19 @@ import java.util.Set;
  * {@value #MAIN_NAME} and {@value #CHECKPOINTS_NAME} are reserved: {@code refs/heads/main} is the finalized state, and
  * {@code refs/tags/checkpoints/<n>} are the checkpoints.
  *
+ * <p>
+ * The files of the collection lie in its {@link #directory()}: below the path of the logical alias the collection
+ * belongs to (GDR-STORE-30), {@code <path>/<name>}, or {@code <name>} at the root of the repository. The path is no
+ * part of a reference: two collections of one repository never share a name, whatever their paths.
+ *
  * @param name the name of the collection, of the form {@code [a-z0-9-]+} and neither {@value #MAIN_NAME} nor
  *             {@value #CHECKPOINTS_NAME}
  * @param kind the way the documents of the collection are kept
+ * @param path the path of the alias inside the repository ({@link StoreRepository#path()}): segments of the form
+ *             {@code [a-z0-9-]+} separated by {@code /}, or the empty text for the root
  * @since 0.1
  */
-public record DocumentCollection(String name, Kind kind) {
+public record DocumentCollection(String name, Kind kind, String path) {
 
     /** The reserved name of the branch of the finalized state. */
     public static final String MAIN_NAME = "main";
@@ -74,19 +81,34 @@ public record DocumentCollection(String name, Kind kind) {
     }
 
     /**
-     * Checks the name and the kind.
+     * Checks the name, the kind and the path.
      *
      * @param name the name of the collection
      * @param kind the kind of the collection
-     * @throws NullPointerException     if {@code name} or {@code kind} is {@code null}
-     * @throws IllegalArgumentException if the name lies outside {@code [a-z0-9-]+} or is reserved
+     * @param path the path of the alias
+     * @throws NullPointerException     if an argument is {@code null}
+     * @throws IllegalArgumentException if the name lies outside {@code [a-z0-9-]+} or is reserved, or the path is no
+     *                                  path of a registry entry
      */
     public DocumentCollection {
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(kind, "kind");
-        refusal(name).ifPresent(detail -> {
+        Objects.requireNonNull(path, "path");
+        refusal(name, path).ifPresent(detail -> {
             throw new IllegalArgumentException(detail);
         });
+    }
+
+    /**
+     * Creates a collection at the root of its repository.
+     *
+     * @param name the name of the collection
+     * @param kind the kind of the collection
+     * @throws NullPointerException     if an argument is {@code null}
+     * @throws IllegalArgumentException if the name lies outside {@code [a-z0-9-]+} or is reserved
+     */
+    public DocumentCollection(String name, Kind kind) {
+        this(name, kind, "");
     }
 
     /**
@@ -101,17 +123,47 @@ public record DocumentCollection(String name, Kind kind) {
      * @throws NullPointerException if {@code name} or {@code kind} is {@code null}
      */
     public static StoreResult<DocumentCollection> of(String name, Kind kind) {
-        Objects.requireNonNull(name, "name");
-        Objects.requireNonNull(kind, "kind");
-        return refusal(name).<StoreResult<DocumentCollection>>map(detail -> StoreResult.of(StoreOutcome.MALFORMED,
-                detail)).orElseGet(() -> StoreResult.ok(new DocumentCollection(name, kind)));
+        return of(name, kind, "");
     }
 
-    /** Returns the detail refusing a name, or empty for a valid one. */
-    private static Optional<String> refusal(String name) {
+    /**
+     * Creates a collection below the path of a logical alias, refusing an invalid or reserved name and an invalid
+     * path as a result.
+     *
+     * @param name the name of the collection
+     * @param kind the kind of the collection
+     * @param path the path of the alias inside the repository ({@link StoreRepository#path()})
+     * @return {@link StoreOutcome#OK} with the collection, or {@link StoreOutcome#MALFORMED} with the detail
+     *         {@code collection: invalid name}, {@code collection: reserved name} or {@code collection: invalid path};
+     *         the detail never carries the name or the path
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public static StoreResult<DocumentCollection> of(String name, Kind kind, String path) {
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(kind, "kind");
+        Objects.requireNonNull(path, "path");
+        return refusal(name, path).<StoreResult<DocumentCollection>>map(detail -> StoreResult.of(
+                StoreOutcome.MALFORMED, detail)).orElseGet(() -> StoreResult.ok(new DocumentCollection(name, kind,
+                        path)));
+    }
+
+    /**
+     * Returns the directory of the collection, below which its files lie.
+     *
+     * @return {@code <path>/<name>}, or {@code <name>} for a collection at the root; without a trailing {@code /}
+     */
+    public String directory() {
+        return path.isEmpty() ? name : path + "/" + name;
+    }
+
+    /** Returns the detail refusing a name or a path, or empty for valid ones. */
+    private static Optional<String> refusal(String name, String path) {
         if (!RepositoryRegistry.ALIAS.matcher(name).matches()) {
             return Optional.of("collection: invalid name");
         }
-        return RESERVED.contains(name) ? Optional.of("collection: reserved name") : Optional.empty();
+        if (RESERVED.contains(name)) {
+            return Optional.of("collection: reserved name");
+        }
+        return StoreRepository.isPath(path) ? Optional.empty() : Optional.of("collection: invalid path");
     }
 }

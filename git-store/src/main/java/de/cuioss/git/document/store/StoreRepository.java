@@ -16,32 +16,64 @@
 package de.cuioss.git.document.store;
 
 import java.net.URISyntaxException;
+import java.time.LocalDate;
 import java.time.Period;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 
 import org.eclipse.jgit.transport.URIish;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A repository of the registry (GDR-STORE-1): its stable alias, its remote, its confidentiality class and its optional
- * retention period.
+ * A repository of the registry (GDR-STORE-1), as one logical alias names it (GDR-STORE-30): the alias, the remote, the
+ * path inside the repository below which the content of the alias lies, the confidentiality class, the optional
+ * retention period and, for a repository an alias rolls over to, the day from which it takes the new documents.
  * <p>
- * The record checks only that the alias, the remote and the confidentiality class are present; the rules of the
- * registry (the form and the uniqueness of the alias, the remote and the remote policy) are checked by
- * {@link RepositoryRegistry#of(java.util.List, de.cuioss.git.document.core.RemotePolicy)}. The store only reports the
- * retention period; the operator deletes the repository after it.
+ * Several aliases may name one remote with paths of which none lies in another, and one alias may name several
+ * repositories, one without {@code from} and each further one with a {@code from} of its own. The record checks only
+ * that the alias, the remote, the path and the confidentiality class are present; the rules of the registry (the form
+ * and the uniqueness of the alias, the form of the path, the overlap of two paths, the remote and the remote policy)
+ * are checked by {@link RepositoryRegistry#of(java.util.List, de.cuioss.git.document.core.RemotePolicy)}. The store only
+ * reports the retention period; the operator deletes the repository after it.
  *
- * @param alias           the stable alias, used to address the repository and in links
+ * @param alias           the logical alias, used to address the content and in links
  * @param remote          the remote: an {@code https} URL or the path of a local bare repository
+ * @param path            the path inside the repository below which the content of the alias lies: segments of the
+ *                        form {@code [a-z0-9-]+} separated by {@code /}, or the empty text for the root
  * @param confidentiality the confidentiality class, a name the application maps to access rules
  * @param retention       the retention period; {@code null} when the repository has none
+ * @param from            the day, in UTC, from which the alias writes its new documents to this repository;
+ *                        {@code null} for the repository the alias starts with
  * @since 0.1
  */
-public record StoreRepository(String alias, String remote, String confidentiality, @Nullable Period retention) {
+public record StoreRepository(String alias, String remote, String path, String confidentiality,
+        @Nullable Period retention, @Nullable LocalDate from) {
+
+    /** The form of a path: segments of lower-case letters, digits and hyphens, separated by {@code /}. */
+    private static final Pattern PATH = Pattern.compile("[a-z0-9-]+(/[a-z0-9-]+)*");
 
     /**
-     * Checks that the alias, the remote and the confidentiality class are present.
+     * Checks that the alias, the remote, the path and the confidentiality class are present.
+     *
+     * @param alias           the alias
+     * @param remote          the remote
+     * @param path            the path
+     * @param confidentiality the confidentiality class
+     * @param retention       the retention period, or {@code null}
+     * @param from            the day of the rollover, or {@code null}
+     * @throws NullPointerException if {@code alias}, {@code remote}, {@code path} or {@code confidentiality} is
+     *                              {@code null}
+     */
+    public StoreRepository {
+        Objects.requireNonNull(alias, "alias");
+        Objects.requireNonNull(remote, "remote");
+        Objects.requireNonNull(path, "path");
+        Objects.requireNonNull(confidentiality, "confidentiality");
+    }
+
+    /**
+     * Creates the repository an alias starts with, its content at the root of the repository.
      *
      * @param alias           the alias
      * @param remote          the remote
@@ -49,10 +81,50 @@ public record StoreRepository(String alias, String remote, String confidentialit
      * @param retention       the retention period, or {@code null}
      * @throws NullPointerException if {@code alias}, {@code remote} or {@code confidentiality} is {@code null}
      */
-    public StoreRepository {
-        Objects.requireNonNull(alias, "alias");
-        Objects.requireNonNull(remote, "remote");
-        Objects.requireNonNull(confidentiality, "confidentiality");
+    public StoreRepository(String alias, String remote, String confidentiality, @Nullable Period retention) {
+        this(alias, remote, "", confidentiality, retention, null);
+    }
+
+    /**
+     * Tells whether a text is a path of a registry entry.
+     *
+     * @param path the text
+     * @return whether it is empty, the root, or segments of the form {@code [a-z0-9-]+} separated by {@code /}
+     * @throws NullPointerException if {@code path} is {@code null}
+     */
+    public static boolean isPath(String path) {
+        return path.isEmpty() || PATH.matcher(path).matches();
+    }
+
+    /**
+     * Returns the key of the physical repository the remote names: two entries with one key are one repository, also
+     * when their remotes differ in case, a default port, a trailing {@code .git} or {@code /}, the scp-like form, a
+     * {@code file} URL of a local path, percent-encoding in a URL, a user, or for {@code http} and {@code https} a
+     * query or a fragment.
+     *
+     * @return the key, for comparison only: it is derived from the remote and never part of a detail or a log record
+     *         (GDR-NFR-3)
+     */
+    public String physical() {
+        return RemoteKey.of(remote);
+    }
+
+    /**
+     * Tells whether this entry and another share files: they name one physical repository, and their paths are equal
+     * or one lies in the other. The root lies around every path.
+     *
+     * @param other the other entry
+     * @return whether the content of the two would lie in one directory
+     * @throws NullPointerException if {@code other} is {@code null}
+     */
+    public boolean overlaps(StoreRepository other) {
+        Objects.requireNonNull(other, "other");
+        return physical().equals(other.physical()) && (within(path, other.path) || within(other.path, path));
+    }
+
+    /** Whether a path is another one or lies below it. */
+    private static boolean within(String path, String around) {
+        return around.isEmpty() || path.equals(around) || path.startsWith(around + "/");
     }
 
     /**
@@ -65,8 +137,8 @@ public record StoreRepository(String alias, String remote, String confidentialit
      */
     @Override
     public String toString() {
-        return "StoreRepository[alias=" + alias + ", remote=" + rendered(remote) + ", confidentiality="
-                + confidentiality + ", retention=" + retention + "]";
+        return "StoreRepository[alias=" + alias + ", remote=" + rendered(remote) + ", path=" + path
+                + ", confidentiality=" + confidentiality + ", retention=" + retention + ", from=" + from + "]";
     }
 
     /**

@@ -23,7 +23,7 @@ import java.util.Optional;
 import java.util.function.Predicate;
 
 /**
- * The tag criteria of a query record (GDR-STORE-23): three lists of tag references {@code <catalog>:<id>}, each a
+ * The tag criteria of a query record (GDR-STORE-23): three lists of tag references {@code catalogs/<catalog>/<id>}, each a
  * reference to an entry of a tag catalog ({@link TagCatalog}).
  * <ul>
  * <li>{@code allOf} matches a subject that holds every tag listed;</li>
@@ -190,18 +190,28 @@ public record TagCriteria(List<String> allOf, List<String> anyOf, List<String> n
     }
 
     /**
-     * Tells whether a text has the form of a tag reference, {@code <catalog>:<id>}: the name of a catalog of the form
-     * {@code [a-z0-9-]+} and the id of an entry of the form {@code [A-Za-z0-9_-]+}, as a
-     * {@link TypedLink.CatalogLink} has them.
+     * Tells whether a text has the form of a tag reference, {@code catalogs/<catalog>/<id>}: the text of a
+     * {@link TypedLink.CatalogLink}, with the name of a catalog of the form {@code [a-z0-9-]+} and the id of an entry
+     * of the form {@code [A-Za-z0-9_-]+}.
      *
      * @param text the text
      * @return whether it is a reference
      * @throws NullPointerException if {@code text} is {@code null}
      */
     public static boolean isReference(String text) {
+        return reference(text).isPresent();
+    }
+
+    /**
+     * Reads a text as a tag reference, {@code catalogs/<catalog>/<id>}.
+     *
+     * @param text the text
+     * @return the catalog and the id the reference names, or empty for a text of another form
+     * @throws NullPointerException if {@code text} is {@code null}
+     */
+    public static Optional<TypedLink.CatalogLink> reference(String text) {
         Objects.requireNonNull(text, "text");
-        int colon = text.indexOf(':');
-        return colon > 0 && TypedLink.NAME.matcher(text.substring(0, colon)).matches()
-                && TypedLink.ID.matcher(text.substring(colon + 1)).matches();
+        return TypedLink.parse(text).value() instanceof TypedLink.CatalogLink link ? Optional.of(link)
+                : Optional.empty();
     }
 }
