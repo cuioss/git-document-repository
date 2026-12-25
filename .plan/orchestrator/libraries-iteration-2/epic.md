@@ -49,6 +49,8 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 - **PLAN-30 shipped 2026-12-25** (#227 `a6a79fed`, landings/PLAN-30.md): no blocker, no major, one minor that stays in the record.
 - **PLAN-31 shipped 2026-12-25** (#229 `dd55ab74`, landings/PLAN-31.md): no blocker, one major (a restore can revert a published stage
   completion), to PLAN-34 deliverable 6.
+- **PLAN-33 shipped 2026-12-25** (#234 `1f8415af`, landings/PLAN-33.md): the three high findings on working trees are fixed and marked
+  in the report; no blocker, two majors (M1, M2) under Open Defects, seven minors that stay in the record.
 - The Audit-Notary side of WS-06 is `handover-audit-notary.md`, carried by the operator; nothing is written there from this epic.
 - Closed: the emit of PLAN-30 and PLAN-31, the landings of PLAN-10 and PLAN-29 (history.md:2637-2653).
 
@@ -517,8 +519,10 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 
 Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115-3142`.
 
-- **The high findings of the quality report** (`doc/quality-report/README.adoc`, _The Findings That Matter Most_): three on working trees.
-  [keep: open_item — retire when PLAN-33 ships]
+- **A failed or stale state can still lose files in a commit of a working tree** (landings/PLAN-33.md M1, M2): a failure of the
+  second `git.add()` in a sparse checkout restores nothing, and a stale registration of a linked tree leaves the changes below its
+  path out of the commit with `OK`. Two majors, no plan yet; the operator decides the fix plan.
+  [keep: open_item — retire when a plan carries M1 and M2]
 - **The same report: a pushed tag or a repeated finalize gets past the four-eyes rule**, an unsigned source hides behind a version, a foreign
   number is accepted.
   [keep: open_item — retire when PLAN-34 ships]
@@ -529,7 +533,7 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
 - **95 medium findings of the report have no plan yet** (operator, 2026-12-25: after the high ones).
   [keep: open_item — retire when they are planned]
 - **Landing records are incomplete:** the `/land-spec` runs send `total_tokens` unknown by design, and `review-gate` counts 0 review-body
-  findings where the runs handled some (#227: 7, #229: 3). plan-marshall's to fix; reconcile by re-reading `review-gate` and the PR.
+  findings where the runs handled some (#227: 7, #229: 3, #234: 4). plan-marshall's to fix; reconcile by re-reading `review-gate` and the PR.
   [keep: open_item — recurs for every landing until the lane and the gate record them]
 - Closed by #227: foreign files and deadline pointers, formats on arrays, the unreadable earlier version. Closed by #229: the held branch, the
   ignored listed path, the repeated deletion in `git-store` (history.md:3115-3142).
