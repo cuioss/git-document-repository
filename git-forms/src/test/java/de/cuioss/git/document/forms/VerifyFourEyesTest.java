@@ -322,6 +322,10 @@ class VerifyFourEyesTest {
 
         assertAll(
                 () -> assertEquals(usage, run(gitDir, ruled), "too few"),
+                () -> assertEquals(new Ran(VerifyFourEyes.FAILED, List.of(), List.of(PathOption.NOT_A_PATH)),
+                        run(PathOption.NAME, "a//b", gitDir, ruled, ALIAS), "a path that is none, not named"),
+                () -> assertEquals(VerifyFourEyes.DISTINCT, run(PathOption.NAME, "isms", gitDir, ruled, ALIAS).code(),
+                        "a path of the alias"),
                 () -> assertEquals(usage, run(gitDir, ruled, ALIAS, "more"), "too many"),
                 () -> assertEquals(usage, run("--until", main.name(), gitDir, ruled, ALIAS), "an unknown option"),
                 () -> assertEquals(usage, run(VerifyFourEyes.SINCE, gitDir, ruled, ALIAS), "an option without a value"),

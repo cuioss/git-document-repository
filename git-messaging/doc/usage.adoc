@@ -47,7 +47,8 @@ The configuration keys form the section `messaging` of the parsed configuration 
 
 |`messaging.link-template` |yes |The template of the link to a document, such as
 `https://app.example/{alias}/{kind}/{id}`. It must hold `{id}` and give an absolute link without user information.
-Its placeholders lie in the path, the query or the fragment, and every `%` starts an escape of two hexadecimal digits
+Its placeholders lie in the path, the query or the fragment, and every `%` starts an escape of two hexadecimal digits.
+The optional `{parts}` takes the pairs `/<name>/<id>` a link holds after its document
 |`messaging.fallback` |no |A list of ids of communication types, tried in this order for a recipient without a contact
 of a requested type. Default: `email`, then `internal`. An empty list turns the fallback off
 |`messaging.channels` |no |A map from the id of a communication type to the id of the channel that delivers it. Several

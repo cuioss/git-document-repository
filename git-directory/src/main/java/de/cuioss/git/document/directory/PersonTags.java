@@ -35,7 +35,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The rules of the tags of a person (GDR-DIR-12): which tags a stored entry holds, which a write may set and which a
- * query may name. A tag is a reference {@code <catalog>:<id>} to an entry of a tag catalog (GDR-DIR-11) whose
+ * query may name. A tag is a reference {@code catalogs/<catalog>/<id>} to an entry of a tag catalog (GDR-DIR-11) whose
  * {@code applies-to} names {@code persons}, within the {@code cardinality} of that catalog.
  * <p>
  * Three reads share the rules, each over the declarations of the configuration and the published catalogs:

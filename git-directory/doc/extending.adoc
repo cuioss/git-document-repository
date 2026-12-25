@@ -65,7 +65,7 @@ the directory's repository. The schema of the test catalog `system` requires an 
 ----
 
 Source: `CatalogsTest.SYSTEM_SCHEMA`. Its list file holds the entry `id: billing`, `name: Billing`, `owner: payments`
-(`CatalogsTest.SYSTEMS`), resolved as `system:billing`. A schema that allows no further property, with entries that
+(`CatalogsTest.SYSTEMS`), resolved as `catalogs/system/billing`. A schema that allows no further property, with entries that
 carry texts per language, a colour and an icon: `TagFixtures.SCHEMA` and `TagFixtures.COMPANIES`.
 
 *Registration.* The entry of `directory.catalogs` (xref:usage.adoc#_setup[Using `git-directory`, Setup]). A schema or

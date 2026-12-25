@@ -980,7 +980,7 @@ The main class `VerifyOutput` runs the check from CI, without the application an
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.VerifyOutput <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file>
+java ... de.cuioss.git.document.forms.VerifyOutput [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file>
 ----
 
 The arguments describe the one kind to check, so the class reads neither `kinds.yaml` nor the repository registry: the
@@ -2755,7 +2755,7 @@ without the application and without network access:
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.ListDocuments [--names] <git-dir> <configuration-dir> <alias>
+java ... de.cuioss.git.document.forms.ListDocuments [--path <path>] [--names] <git-dir> <configuration-dir> <alias>
 ----
 
 [cols="1,4",options="header"]
@@ -3207,7 +3207,7 @@ workflow names. It runs beside `VerifySignatures` of `git-store`, without the ap
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.VerifyFourEyes [--since <commit>] <git-dir> <configuration-dir> <alias>
+java ... de.cuioss.git.document.forms.VerifyFourEyes [--path <path>] [--since <commit>] <git-dir> <configuration-dir> <alias>
 ----
 
 The three arguments are those of `ListDocuments` (<<GDR-FORMS-16>>), read the same way. Of the kinds of the alias,
@@ -3466,8 +3466,11 @@ The refusal is `kinds.yaml: kinds[<n>].collection: a collection another kind of 
 or path than the kind's with an `IllegalArgumentException`, `key: not of the collection of the kind`: such a key is a
 programming error.
 
-The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` load the kinds without a registry and so read an
-alias at the root of its repository only. Run on an alias that has a path, they find no document and report none.
+The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` load the kinds without a registry. Their first
+option `--path <path>` names the path of the alias inside the repository they read (package-private `PathOption`);
+without it they read the alias at the root. A value that is no path of a registry entry ends the run with the exit
+code 2 and the line `MALFORMED path: not a path of a registry entry`, which does not carry the value. A run without
+the option on an alias that has a path finds no document and reports none: the caller names the path of the entry.
 
 Tests: `AliasRolloverTest.layoutBelowThePath`, `KindConfigurationTest` (`twoAliasesTwoCollectionsLoad`,
 `twoAliasesOneCollectionRefused`).

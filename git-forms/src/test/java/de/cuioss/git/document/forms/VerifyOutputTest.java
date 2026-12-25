@@ -27,6 +27,8 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -107,6 +109,32 @@ class VerifyOutputTest {
         var ran = runOn(repository, VerifyOutput.PER_DOCUMENT);
 
         assertEquals(new Ran(VerifyOutput.MATCHING, "", ""), ran, "matching");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-23: with --path the outputs below the path of the alias are compared")
+    void belowAPath(@LocalRepository Repository repository) throws Exception {
+        var edited = OutputCheckTest.Document.generate();
+        Map<String, byte[]> files = new TreeMap<>();
+        edited.files(edited.output() + "x\n").forEach((path, content) -> files.put("isms/" + path, content));
+        OutputCheckTest.commit(repository, files);
+        String[] arguments = {repository.getDirectory().toString(), OutputCheckTest.BRANCH,
+                VerifyOutput.PER_DOCUMENT, OutputCheckTest.COLLECTION,
+                file("schema.json", SchemaValidatorTest.SCHEMA).toString(),
+                file("template.adoc.tpl", OutputCheckTest.TEMPLATE).toString()};
+        List<String> placed = new ArrayList<>(List.of(PathOption.NAME, "isms"));
+        placed.addAll(List.of(arguments));
+        List<String> invalid = new ArrayList<>(List.of(PathOption.NAME, "isms/"));
+        invalid.addAll(List.of(arguments));
+
+        var ran = run(placed.toArray(String[]::new));
+        var refused = run(invalid.toArray(String[]::new));
+
+        assertAll(
+                () -> assertEquals(new Ran(VerifyOutput.MISMATCHING, "isms/" + edited.outputPath() + "\n", ""), ran,
+                        "the output below the path"),
+                () -> assertEquals(new Ran(VerifyOutput.FAILED, "", PathOption.NOT_A_PATH + "\n"), refused,
+                        "a value that is no path, not named"));
     }
 
     @Test
