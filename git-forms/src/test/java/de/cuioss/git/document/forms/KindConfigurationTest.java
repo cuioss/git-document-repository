@@ -114,7 +114,7 @@ class KindConfigurationTest {
                 schema: schemas/assessment.schema.json
                 template: templates/assessment.adoc.tpl
                 workflow: workflows/approval.yaml
-              - id: risk                         # links: register:risk/R-042
+              - id: risk                         # links: register/risk/R-042
                 repository: register
                 collection: risks                # numbered: one collection branch refs/heads/risks
                 schema: schemas/risk.schema.json

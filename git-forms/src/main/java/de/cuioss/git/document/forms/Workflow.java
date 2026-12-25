@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.time.Period;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.TemporalAmount;
+import java.util.Arrays;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -37,6 +38,7 @@ import java.util.Set;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.TypedLink;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -632,18 +634,34 @@ public final class Workflow {
                 optional(keys, RIGHT, path));
     }
 
-    /** The {@code notify} of a state, {@code <team>/<role>} with exactly one {@code /}, or {@code null}. */
+    /**
+     * The {@code notify} of a state, {@code <team>/<role>}, or {@code null}. The team and the role are each a name
+     * without a {@code /} or a catalog reference {@code catalogs/<catalog>/<id>}, as a membership holds them.
+     */
     private static @Nullable Membership notified(Map<String, @Nullable Object> keys, String path) {
         if (!keys.containsKey(NOTIFY)) {
             return null;
         }
-        String text = string(keys, NOTIFY, path);
-        int slash = text.indexOf('/');
-        if (slash < 0 || slash != text.lastIndexOf('/') || text.substring(0, slash).isBlank()
-                || text.substring(slash + 1).isBlank()) {
+        String[] segments = string(keys, NOTIFY, path).split("/", -1);
+        int team = nameLength(segments, 0);
+        int role = nameLength(segments, team);
+        if (team == 0 || role == 0 || team + role != segments.length
+                || Arrays.stream(segments).anyMatch(String::isBlank)) {
             throw new Malformed(path + "." + NOTIFY + ": not <team>/<role>");
         }
-        return new Membership(text.substring(0, slash), text.substring(slash + 1));
+        return new Membership(String.join("/", Arrays.copyOfRange(segments, 0, team)),
+                String.join("/", Arrays.copyOfRange(segments, team, team + role)));
+    }
+
+    /**
+     * The number of segments the name that starts at a position takes: three for a catalog reference, one for any
+     * other name, none behind the last segment.
+     */
+    private static int nameLength(String[] segments, int start) {
+        if (start >= segments.length) {
+            return 0;
+        }
+        return TypedLink.CATALOGS.equals(segments[start]) && start + 3 <= segments.length ? 3 : 1;
     }
 
     private static Transition transition(@Nullable Object entry, String path, Map<String, State> states) {

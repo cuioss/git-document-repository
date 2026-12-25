@@ -78,11 +78,11 @@ class CatalogEntryTagsTest {
     private static final String REGIONS_FILE = "catalog/regions.yaml";
     private static final String STANDARD = "standard";
     private static final String STANDARDS = "catalog/standards";
-    private static final String GIP = "company:gip";
-    private static final String ACME = "company:acme";
-    private static final String FORMER = "company:former";
-    private static final String EMEA = "region:emea";
-    private static final String APAC = "region:apac";
+    private static final String GIP = "catalogs/company/gip";
+    private static final String ACME = "catalogs/company/acme";
+    private static final String FORMER = "catalogs/company/former";
+    private static final String EMEA = "catalogs/region/emea";
+    private static final String APAC = "catalogs/region/apac";
     private static final String UNREADABLE_CRITERION = "catalog: unreadable";
 
     /** The regions: a tag catalog of the cardinality {@code many} that applies to entries only. */
@@ -99,17 +99,17 @@ class CatalogEntryTagsTest {
             entries:
             - id: engineering
               name: Engineering
-              tags: [company:gip, region:emea, region:apac]
+              tags: [catalogs/company/gip, catalogs/region/emea, catalogs/region/apac]
             - id: payments
               name: Payments
-              parent: team:engineering
+              parent: catalogs/team/engineering
               tags:
-              - region:emea
-              - company:acme
+              - catalogs/region/emea
+              - catalogs/company/acme
             - id: payments-api
               name: Payments API
-              parent: team:payments
-              tags: [company:former]
+              parent: catalogs/team/payments
+              tags: [catalogs/company/former]
             - id: billing
               name: Billing
             """;
@@ -205,9 +205,9 @@ class CatalogEntryTagsTest {
     void shouldReturnAndFindEntryByItsTags(@Remote LocalRemote remote) throws Exception {
         try (var attached = attached(remote, files())) {
             var catalogs = attached.catalogs();
-            var engineering = value(catalogs.entry("team:engineering"));
-            var payments = value(catalogs.entry("team:payments"));
-            var billing = value(catalogs.entry("team:billing"));
+            var engineering = value(catalogs.entry("catalogs/team/engineering"));
+            var payments = value(catalogs.entry("catalogs/team/payments"));
+            var billing = value(catalogs.entry("catalogs/team/billing"));
 
             assertAll(
                     () -> assertEquals(List.of(GIP, EMEA, APAC), engineering.tags(), "a flow sequence, in its order"),
@@ -237,26 +237,26 @@ class CatalogEntryTagsTest {
     @DisplayName("GDR-DIR-15: an entry of a role, a communication type, an application catalog and an entry file holds tags, which the schema of its catalog is not shown")
     void shouldReadTagsOfEveryCatalogOtherThanATagCatalog(@Remote LocalRemote remote) throws Exception {
         var files = files();
-        files.put(CatalogSnapshot.ROLES, TagFixtures.ROLES + "  tags: [company:acme]\n");
+        files.put(CatalogSnapshot.ROLES, TagFixtures.ROLES + "  tags: [catalogs/company/acme]\n");
         files.put(CatalogSnapshot.COMMUNICATION_TYPES, DirectoryFixtures.COMMUNICATION_TYPES
-                + "  tags: [region:apac]\n");
-        files.put(SITES_FILE, TagFixtures.SITES + "  tags: [company:gip, region:emea]\n");
-        files.put(STANDARDS + "/bsi.yaml", "id: bsi\nname: BSI\ntags: [region:emea]\n");
+                + "  tags: [catalogs/region/apac]\n");
+        files.put(SITES_FILE, TagFixtures.SITES + "  tags: [catalogs/company/gip, catalogs/region/emea]\n");
+        files.put(STANDARDS + "/bsi.yaml", "id: bsi\nname: BSI\ntags: [catalogs/region/emea]\n");
         files.put(STANDARDS + "/iso-27001.yaml", "id: iso-27001\nname: ISO 27001\ntags: []\n");
 
         try (var attached = attached(remote, files)) {
             var catalogs = attached.catalogs();
-            var site = value(catalogs.entry("site:berlin"));
+            var site = value(catalogs.entry("catalogs/site/berlin"));
 
             assertAll(
-                    () -> assertEquals(List.of(ACME), value(catalogs.entry("role:lead")).tags(), "a role"),
-                    () -> assertEquals(List.of(APAC), value(catalogs.entry("communication-type:fax")).tags(),
+                    () -> assertEquals(List.of(ACME), value(catalogs.entry("catalogs/role/lead")).tags(), "a role"),
+                    () -> assertEquals(List.of(APAC), value(catalogs.entry("catalogs/communication-type/fax")).tags(),
                             "a communication type"),
                     () -> assertEquals(List.of(GIP, EMEA), site.tags(),
                             "an application entry, whose schema allows no further key"),
                     () -> assertEquals(Map.of(), site.fields(), "the tags are no field of the schema"),
-                    () -> assertEquals(List.of(EMEA), value(catalogs.entry("standard:bsi")).tags(), "an entry file"),
-                    () -> assertEquals(List.of(), value(catalogs.entry("standard:iso-27001")).tags(),
+                    () -> assertEquals(List.of(EMEA), value(catalogs.entry("catalogs/standard/bsi")).tags(), "an entry file"),
+                    () -> assertEquals(List.of(), value(catalogs.entry("catalogs/standard/iso-27001")).tags(),
                             "an empty sequence holds none"),
                     () -> assertEquals(List.of("lead"), ids(catalogs.find(CatalogQuery.of(DirectoryConfiguration.ROLE)
                             .withTags(TagCriteria.allOf(ACME)))), "the search of a built-in catalog"),
@@ -281,7 +281,7 @@ class CatalogEntryTagsTest {
 
             assertAll(
                     () -> assertTrue(value(catalogs.entry(FORMER)).retired(), "the fixture's tag is retired"),
-                    () -> assertEquals(List.of(FORMER), value(catalogs.entry("team:payments-api")).tags(),
+                    () -> assertEquals(List.of(FORMER), value(catalogs.entry("catalogs/team/payments-api")).tags(),
                             "the entry holds it"),
                     () -> assertEquals(List.of("payments-api"), teams(catalogs, TagCriteria.allOf(FORMER)),
                             "and a query may name it"));
@@ -291,8 +291,8 @@ class CatalogEntryTagsTest {
     /** The lines that give an entry of a tag catalog a field {@code tags}. */
     static Stream<Arguments> tagsInATagCatalog() {
         return Stream.of(
-                Arguments.of("a valid tag of another tag catalog", "tags: [region:emea]"),
-                Arguments.of("a tag of its own catalog", "tags: [company:gip]"),
+                Arguments.of("a valid tag of another tag catalog", "tags: [catalogs/region/emea]"),
+                Arguments.of("a tag of its own catalog", "tags: [catalogs/company/gip]"),
                 Arguments.of("an empty sequence", "tags: []"),
                 Arguments.of("no value", "tags:"));
     }
@@ -326,30 +326,30 @@ class CatalogEntryTagsTest {
     static Stream<Arguments> refusedTags() {
         String planted = GitGenerators.distinctTexts().next();
         return Stream.of(
-                Arguments.of("malformed: a scalar", "tags: company:gip", "tags: not a sequence", "company:gip"),
+                Arguments.of("malformed: a scalar", "tags: catalogs/company/gip", "tags: not a sequence", "catalogs/company/gip"),
                 Arguments.of("malformed: no value", "tags:", "tags: not a sequence", "null"),
                 Arguments.of("malformed: a mapping", "tags: {company: gip}", "tags: not a sequence", "gip"),
-                Arguments.of("malformed: a text that is no reference", "tags: [region:emea, Company " + planted + "]",
+                Arguments.of("malformed: a text that is no reference", "tags: [catalogs/region/emea, Company " + planted + "]",
                         "tags[1]: not of the form <catalog>:<id>", planted),
                 Arguments.of("malformed: an item that is no text", "tags: [4711]",
                         "tags[0]: not of the form <catalog>:<id>", "4711"),
-                Arguments.of("malformed: a tag twice", "tags: [region:emea, region:apac, region:emea]",
-                        "tags[2]: a duplicate", "region:emea"),
-                Arguments.of("unknown: no entry of its tag catalog", "tags: [company:gip, region:" + planted + "]",
+                Arguments.of("malformed: a tag twice", "tags: [catalogs/region/emea, catalogs/region/apac, catalogs/region/emea]",
+                        "tags[2]: a duplicate", "catalogs/region/emea"),
+                Arguments.of("unknown: no entry of its tag catalog", "tags: [catalogs/company/gip, catalogs/region/" + planted + "]",
                         "tags[1]: no entry of its tag catalog", planted),
-                Arguments.of("not applying to entries: a tag catalog of persons", "tags: [skill:java]",
-                        "tags[0]: no tag catalog that applies to entries", "skill:java"),
-                Arguments.of("not applying to entries: a tag catalog of documents", "tags: [topic:privacy]",
-                        "tags[0]: no tag catalog that applies to entries", "topic:privacy"),
-                Arguments.of("not applying to entries: a catalog that is no tag catalog", "tags: [site:berlin]",
-                        "tags[0]: no tag catalog that applies to entries", "site:berlin"),
-                Arguments.of("not applying to entries: a built-in catalog", "tags: [region:apac, team:payments]",
-                        "tags[1]: no tag catalog that applies to entries", "team:payments"),
+                Arguments.of("not applying to entries: a tag catalog of persons", "tags: [catalogs/skill/java]",
+                        "tags[0]: no tag catalog that applies to entries", "catalogs/skill/java"),
+                Arguments.of("not applying to entries: a tag catalog of documents", "tags: [catalogs/topic/privacy]",
+                        "tags[0]: no tag catalog that applies to entries", "catalogs/topic/privacy"),
+                Arguments.of("not applying to entries: a catalog that is no tag catalog", "tags: [catalogs/site/berlin]",
+                        "tags[0]: no tag catalog that applies to entries", "catalogs/site/berlin"),
+                Arguments.of("not applying to entries: a built-in catalog", "tags: [catalogs/region/apac, catalogs/team/payments]",
+                        "tags[1]: no tag catalog that applies to entries", "catalogs/team/payments"),
                 Arguments.of("not applying to entries: a name that is no catalog", "tags: [" + planted + ":gip]",
                         "tags[0]: no tag catalog that applies to entries", planted),
                 Arguments.of("above the cardinality: a second tag of a catalog of the cardinality one",
-                        "tags: [company:gip, region:emea, company:acme]",
-                        "tags[2]: a second tag of a catalog of the cardinality one", "company:acme"));
+                        "tags: [catalogs/company/gip, catalogs/region/emea, catalogs/company/acme]",
+                        "tags[2]: a second tag of a catalog of the cardinality one", "catalogs/company/acme"));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -359,7 +359,7 @@ class CatalogEntryTagsTest {
             @Remote LocalRemote remote) throws Exception {
         try (var attached = attached(remote, withBilling(line))) {
             var catalogs = attached.catalogs();
-            var resolved = catalogs.entry("team:engineering");
+            var resolved = catalogs.entry("catalogs/team/engineering");
             var listed = catalogs.find(CatalogQuery.of(TEAM));
 
             assertAll(description,
@@ -383,16 +383,16 @@ class CatalogEntryTagsTest {
     @DisplayName("GDR-DIR-15: an invalid tag in an entry file makes its catalog unreadable, logged with the path of the file")
     void shouldRefuseInvalidTagOfAnEntryFile(@Remote LocalRemote remote) throws Exception {
         var files = files();
-        files.put(STANDARDS + "/bsi.yaml", "id: bsi\nname: BSI\ntags: [region:emea, region:nowhere]\n");
+        files.put(STANDARDS + "/bsi.yaml", "id: bsi\nname: BSI\ntags: [catalogs/region/emea, catalogs/region/nowhere]\n");
         files.put(STANDARDS + "/iso-27001.yaml", "id: iso-27001\nname: ISO 27001\n");
 
         try (var attached = attached(remote, files)) {
             var catalogs = attached.catalogs();
             var unknown = catalogs.find(CatalogQuery.of(STANDARD));
-            files.put(STANDARDS + "/bsi.yaml", "id: bsi\nname: BSI\ntags: [skill:java]\n");
+            files.put(STANDARDS + "/bsi.yaml", "id: bsi\nname: BSI\ntags: [catalogs/skill/java]\n");
             attached.publish(files);
             var notForEntries = catalogs.find(CatalogQuery.of(STANDARD));
-            files.put(STANDARDS + "/bsi.yaml", "id: bsi\nname: BSI\ntags: [region:emea]\n");
+            files.put(STANDARDS + "/bsi.yaml", "id: bsi\nname: BSI\ntags: [catalogs/region/emea]\n");
             attached.publish(files);
 
             assertAll(
@@ -414,23 +414,23 @@ class CatalogEntryTagsTest {
     @DisplayName("GDR-DIR-15: while a tag catalog cannot be read, the catalogs carrying its tags stay readable with those tags unchecked, and a search naming one is UNAVAILABLE")
     void shouldKeepCatalogsReadableWhileTheirTagCatalogIsUnreadable(@Remote LocalRemote remote) throws Exception {
         String rule = "entries[3].tags[1]: no entry of its tag catalog";
-        var files = withBilling("tags: [company:gip, region:latam]");
+        var files = withBilling("tags: [catalogs/company/gip, catalogs/region/latam]");
         files.put(REGIONS_FILE, REGIONS + "- id: emea\n  name: EMEA again\n");
 
         try (var attached = attached(remote, files)) {
             var catalogs = attached.catalogs();
-            var whileUnreadable = value(catalogs.entry("team:billing")).tags();
+            var whileUnreadable = value(catalogs.entry("catalogs/team/billing")).tags();
             var byReadableTag = teams(catalogs, TagCriteria.allOf(GIP));
             var byUnreadableTag = catalogs.find(CatalogQuery.of(TEAM).withTags(TagCriteria.allOf(GIP).andAnyOf(EMEA)));
             var byUnknownTagOfUnreadable = catalogs.find(CatalogQuery.of(TEAM)
-                    .withTags(TagCriteria.noneOf("region:" + word())));
+                    .withTags(TagCriteria.noneOf("catalogs/region/" + word())));
             long loggedWhileUnreadable = logged(rule);
             var teamsWhileUnreadable = Objects.requireNonNull(catalogs.snapshot()).entries(TEAM);
 
             files.put(REGIONS_FILE, REGIONS);
             attached.publish(files);
             var afterRepair = catalogs.find(CatalogQuery.of(TEAM));
-            var resolvedAfterRepair = catalogs.entry("team:engineering");
+            var resolvedAfterRepair = catalogs.entry("catalogs/team/engineering");
             long loggedAfterRepair = logged(rule);
 
             files.put("README.md", word());
@@ -443,7 +443,7 @@ class CatalogEntryTagsTest {
             var teamsAfterNewTag = Objects.requireNonNull(catalogs.snapshot()).entries(TEAM);
 
             assertAll(
-                    () -> assertEquals(List.of(GIP, "region:latam"), whileUnreadable,
+                    () -> assertEquals(List.of(GIP, "catalogs/region/latam"), whileUnreadable,
                             "the tags of an unreadable tag catalog are returned unchecked"),
                     () -> assertEquals(List.of("billing", "engineering"), byReadableTag,
                             "a tag of a readable tag catalog is searched"),
@@ -465,7 +465,7 @@ class CatalogEntryTagsTest {
                     () -> assertEquals(StoreOutcome.UNAVAILABLE, afterAnotherCommit.outcome(),
                             "a commit that changes no catalog leaves the teams unreadable"),
                     () -> assertEquals(1, loggedAfterAnotherCommit, "and logs the same refusal no second time"),
-                    () -> assertEquals(List.of(GIP, "region:latam"), value(catalogs.entry("team:billing")).tags(),
+                    () -> assertEquals(List.of(GIP, "catalogs/region/latam"), value(catalogs.entry("catalogs/team/billing")).tags(),
                             "a tag catalog that gains the entry makes the teams readable again"),
                     () -> assertSame(teamsWhileUnreadable, teamsAfterNewTag,
                             "the unchanged teams were parsed once and reused by every read"));
@@ -475,7 +475,7 @@ class CatalogEntryTagsTest {
     @Test
     @DisplayName("GDR-DIR-15: a tag that names an entry its tag catalog leaves out makes the catalog of its entry unreadable")
     void shouldRefuseTagNamingALeftOutEntry(@Remote LocalRemote remote) throws Exception {
-        var files = withBilling("tags: [region:7]");
+        var files = withBilling("tags: [catalogs/region/7]");
         files.put(REGIONS_FILE, REGIONS + "- id: 007\n  name: Seven\n");
 
         try (var attached = attached(remote, files)) {
@@ -500,16 +500,16 @@ class CatalogEntryTagsTest {
             var catalogs = attached.catalogs();
             var noReference = catalogs.find(CatalogQuery.of(TEAM).withTags(TagCriteria.allOf(GIP, "Company "
                     + secret)));
-            var notForEntries = catalogs.find(CatalogQuery.of(TEAM).withTags(TagCriteria.anyOf("skill:java")));
+            var notForEntries = catalogs.find(CatalogQuery.of(TEAM).withTags(TagCriteria.anyOf("catalogs/skill/java")));
             var noTagCatalog = catalogs.find(CatalogQuery.of(TEAM).withTags(TagCriteria.allOf(GIP)
-                    .andNoneOf(EMEA, "site:berlin")));
+                    .andNoneOf(EMEA, "catalogs/site/berlin")));
             var noCatalog = catalogs.find(CatalogQuery.of(TEAM).withTags(TagCriteria.anyOf(secret + ":gip")));
-            var unknown = catalogs.find(CatalogQuery.of(TEAM).withTags(TagCriteria.noneOf(EMEA, "region:"
+            var unknown = catalogs.find(CatalogQuery.of(TEAM).withTags(TagCriteria.noneOf(EMEA, "catalogs/region/"
                     + secret)));
             var beforeTheText = catalogs.find(CatalogQuery.of(TEAM).withText(" ")
-                    .withTags(TagCriteria.allOf("region:" + secret)));
+                    .withTags(TagCriteria.allOf("catalogs/region/" + secret)));
             var afterTheCatalog = catalogs.find(CatalogQuery.of("no-catalog")
-                    .withTags(TagCriteria.allOf("region:" + secret)));
+                    .withTags(TagCriteria.allOf("catalogs/region/" + secret)));
             var query = CatalogQuery.of(TEAM).withText(secret).withTags(TagCriteria.allOf(GIP));
 
             assertAll(
@@ -589,7 +589,7 @@ class CatalogEntryTagsTest {
             files.put(REGIONS_FILE, REGIONS.replace("  name: APAC\n", "  name: APAC\n  retired: true\n"));
             attached.publish(files);
             var afterRetirement = Objects.requireNonNull(catalogs.snapshot()).entries(TEAM);
-            var heldRetired = value(catalogs.entry("team:engineering")).tags();
+            var heldRetired = value(catalogs.entry("catalogs/team/engineering")).tags();
 
             files.put(REGIONS_FILE, "entries:\n- id: emea\n  name: EMEA\n");
             attached.publish(files);

@@ -79,18 +79,18 @@ class PersonSearchTest {
 
     private static final String AUTHORITY = "https://idp.example";
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 1);
-    private static final String GIP = "company:gip";
-    private static final String ACME = "company:acme";
-    private static final String FORMER = "company:former";
-    private static final String JAVA = "skill:java";
-    private static final String AUDIT = "skill:audit";
+    private static final String GIP = "catalogs/company/gip";
+    private static final String ACME = "catalogs/company/acme";
+    private static final String FORMER = "catalogs/company/former";
+    private static final String JAVA = "catalogs/skill/java";
+    private static final String AUDIT = "catalogs/skill/audit";
 
-    private static final Membership ENGINEERING_LEAD = new Membership("team:engineering", "role:lead");
-    private static final Membership ENGINEERING_CHAMPION = new Membership("team:engineering", "role:champion");
-    private static final Membership PAYMENTS_CHAMPION = new Membership("team:payments", "role:champion");
-    private static final Membership API_CHAMPION = new Membership("team:payments-api", "role:champion");
-    private static final Membership BILLING_CHAMPION = new Membership("team:billing", "role:champion");
-    private static final Membership BILLING_LEAD = new Membership("team:billing", "role:lead");
+    private static final Membership ENGINEERING_LEAD = new Membership("catalogs/team/engineering", "catalogs/role/lead");
+    private static final Membership ENGINEERING_CHAMPION = new Membership("catalogs/team/engineering", "catalogs/role/champion");
+    private static final Membership PAYMENTS_CHAMPION = new Membership("catalogs/team/payments", "catalogs/role/champion");
+    private static final Membership API_CHAMPION = new Membership("catalogs/team/payments-api", "catalogs/role/champion");
+    private static final Membership BILLING_CHAMPION = new Membership("catalogs/team/billing", "catalogs/role/champion");
+    private static final Membership BILLING_LEAD = new Membership("catalogs/team/billing", "catalogs/role/lead");
     /** A membership whose team and role are bare ids, as an application may record them. */
     private static final Membership BARE_API_CHAMPION = new Membership("payments-api", "champion");
 
@@ -176,7 +176,7 @@ class PersonSearchTest {
         files.put(path(persons.dora()), entry(word(), recent, "Dora Zimmer", "DZ", BILLING_CHAMPION));
         files.put(path(persons.emil()), entry(null, null, "Emil Zola", "EZ", ENGINEERING_CHAMPION, FORMER));
         files.put(path(persons.frank()), entry(word(), recent, "Frank Stein", "FS", BILLING_CHAMPION,
-                "topic:privacy", "company:unknown", "no reference", "site:berlin", JAVA, JAVA));
+                "catalogs/topic/privacy", "catalogs/company/unknown", "no reference", "catalogs/site/berlin", JAVA, JAVA));
         files.put(path(persons.gina()), entry(word(), recent, "Gina Rossi", "GR", BILLING_CHAMPION, GIP, ACME,
                 AUDIT));
         files.put(path(persons.hank()), entry(null, null, "Hank Hill", "HH", BARE_API_CHAMPION));
@@ -225,7 +225,7 @@ class PersonSearchTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-13: one find answers every person of company:gip, a prefilled entry included, alone and combined with a membership")
+    @DisplayName("GDR-DIR-13: one find answers every person of catalogs/company/gip, a prefilled entry included, alone and combined with a membership")
     void shouldFindEveryPersonOfACompany(@Remote LocalRemote remote) throws Exception {
         try (var attached = attached(remote)) {
             Persons persons = attached.persons();
@@ -339,7 +339,7 @@ class PersonSearchTest {
                             .anyMembership(Set.of(new Membership("engineering", "champion"))).withSubTeams()),
                             "a membership of bare ids matches the teams below it in the same form"),
                     () -> assertEquals(List.of(), found(attached, PersonQuery
-                            .anyMembership(Set.of(new Membership("team:" + word(), "role:champion")))
+                            .anyMembership(Set.of(new Membership("catalogs/team/" + word(), "catalogs/role/champion")))
                             .withSubTeams()),
                             "a team the catalog does not hold has no teams below it"),
                     () -> assertEquals(List.of(persons.renee()), found(attached, PersonQuery
@@ -399,7 +399,7 @@ class PersonSearchTest {
             var long128 = directory.find(PersonQuery.text(longest));
             var query = PersonQuery.text(secret).withTags(TagCriteria.allOf(GIP));
             var none = directory.find(query);
-            var withUnknownTag = directory.find(PersonQuery.text(secret).withTags(TagCriteria.allOf("company:x")));
+            var withUnknownTag = directory.find(PersonQuery.text(secret).withTags(TagCriteria.allOf("catalogs/company/x")));
 
             assertAll(
                     () -> assertEquals(StoreOutcome.MALFORMED, blank.outcome(), "a blank text"),
@@ -448,9 +448,9 @@ class PersonSearchTest {
 
         try (var attached = attached(remote)) {
             var directory = attached.directory();
-            var team = directory.find(PersonQuery.anyMembership(Set.of(new Membership(unpaired, "role:champion"))));
+            var team = directory.find(PersonQuery.anyMembership(Set.of(new Membership(unpaired, "catalogs/role/champion"))));
             var role = directory.find(PersonQuery.anyMembership(Set.of(PAYMENTS_CHAMPION,
-                    new Membership("team:payments", unpaired))).withSubTeams());
+                    new Membership("catalogs/team/payments", unpaired))).withSubTeams());
 
             assertAll(
                     () -> assertEquals(StoreOutcome.MALFORMED, team.outcome(), "a team that is no text"),
@@ -469,12 +469,12 @@ class PersonSearchTest {
 
         try (var attached = attached(remote)) {
             var directory = attached.directory();
-            var unknown = directory.find(PersonQuery.tags(TagCriteria.allOf(GIP, "company:" + secret)));
-            var notForPersons = directory.find(PersonQuery.tags(TagCriteria.anyOf("topic:privacy")));
+            var unknown = directory.find(PersonQuery.tags(TagCriteria.allOf(GIP, "catalogs/company/" + secret)));
+            var notForPersons = directory.find(PersonQuery.tags(TagCriteria.anyOf("catalogs/topic/privacy")));
             var noTagCatalog = directory.find(PersonQuery.tags(TagCriteria.allOf(GIP).andNoneOf(JAVA,
-                    "site:berlin")));
+                    "catalogs/site/berlin")));
             var noCatalog = directory.find(PersonQuery.tags(TagCriteria.anyOf(secret + ":gip")));
-            var builtIn = directory.find(PersonQuery.tags(TagCriteria.anyOf("team:payments")));
+            var builtIn = directory.find(PersonQuery.tags(TagCriteria.anyOf("catalogs/team/payments")));
             var noReference = directory.find(PersonQuery.tags(TagCriteria.allOf(JAVA).andAnyOf(GIP, ACME,
                     "Company " + secret)));
 
@@ -580,7 +580,7 @@ class PersonSearchTest {
         try (var attached = attached(remote, files, List.of(GIP))) {
             Persons persons = attached.persons();
             var bySkill = attached.directory().find(PersonQuery.tags(TagCriteria.allOf(GIP).andAnyOf(JAVA)));
-            var byUnknownSkill = attached.directory().find(PersonQuery.tags(TagCriteria.noneOf("skill:unknown")));
+            var byUnknownSkill = attached.directory().find(PersonQuery.tags(TagCriteria.noneOf("catalogs/skill/unknown")));
 
             assertAll(
                     () -> assertEquals(StoreOutcome.UNAVAILABLE, bySkill.outcome(),

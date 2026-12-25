@@ -81,7 +81,7 @@ import org.junit.jupiter.api.io.TempDir;
  * {@link UncheckedIOException} of the resolver on an unchanged save or a resumed finalize ends the transition as the
  * passed-on {@code FAILED} naming the class only; and no link text appears in a detail of a result or in a log record.
  * <p>
- * A resolver that throws one fixed exception is an EasyMock double expecting the one lookup of {@code team:payments}
+ * A resolver that throws one fixed exception is an EasyMock double expecting the one lookup of {@code catalogs/team/payments}
  * and verified; the catalogs over {@link #TEAMS} and the resolver that starts throwing during a test stay fixtures.
  * <p>
  * The schema, the catalog and the link forms are literals, being the contract; the ids of the documents are generated
@@ -157,7 +157,7 @@ class TypedLinkCheckTest {
         return Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(SCHEMA)).value());
     }
 
-    /** A resolver that throws {@code failure} on its one expected lookup, {@code team:payments}; verify it at the end. */
+    /** A resolver that throws {@code failure} on its one expected lookup, {@code catalogs/team/payments}; verify it at the end. */
     private static CatalogResolver throwingOnPayments(RuntimeException failure) {
         CatalogResolver resolver = mock(CatalogResolver.class);
         expect(resolver.resolve("team", "payments")).andThrow(failure);
@@ -289,8 +289,8 @@ class TypedLinkCheckTest {
         try (var fixture = open(remote)) {
             var target = existing(fixture);
 
-            var passes = fixture.submit(linking, Map.of("related", "register:item/" + target.id()));
-            var refusal = refused(fixture.submit(dangling, Map.of("related", "register:item/" + missing)));
+            var passes = fixture.submit(linking, Map.of("related", "register/item/" + target.id()));
+            var refusal = refused(fixture.submit(dangling, Map.of("related", "register/item/" + missing)));
 
             assertAll(
                     () -> performed(passes),
@@ -334,9 +334,9 @@ class TypedLinkCheckTest {
         try (var fixture = open(remote)) {
             var target = existing(fixture);
 
-            var passes = fixture.submit(linking, Map.of("related", "register:item/" + target.id()
+            var passes = fixture.submit(linking, Map.of("related", "register/item/" + target.id()
                     + "#narrative/summary"));
-            var refusal = refused(fixture.submit(dangling, Map.of("related", "register:item/" + missing
+            var refusal = refused(fixture.submit(dangling, Map.of("related", "register/item/" + missing
                     + "#narrative/summary")));
 
             assertAll(
@@ -356,17 +356,17 @@ class TypedLinkCheckTest {
         var dangling = document();
         var catalog = new TeamCatalog();
         try (var fixture = open(remote, definition(), catalog)) {
-            var toRetired = fixture.submit(retired, Map.of("related", "team:legacy"));
+            var toRetired = fixture.submit(retired, Map.of("related", "catalogs/team/legacy"));
             var askedForRetired = List.copyOf(catalog.asked);
-            var resolved = fixture.links().exists(Objects.requireNonNull(TypedLink.parse("team:legacy").value()));
-            var toActive = fixture.submit(active, Map.of("related", "team:payments"));
-            var refusal = refused(fixture.submit(dangling, Map.of("related", "team:unknown")));
+            var resolved = fixture.links().exists(Objects.requireNonNull(TypedLink.parse("catalogs/team/legacy").value()));
+            var toActive = fixture.submit(active, Map.of("related", "catalogs/team/payments"));
+            var refusal = refused(fixture.submit(dangling, Map.of("related", "catalogs/team/unknown")));
 
             assertAll(
                     () -> assertEquals(FormsResult.ok(true), resolved, "the retired entry resolves as existing"),
-                    () -> assertTrue(askedForRetired.contains("team:legacy"),
+                    () -> assertTrue(askedForRetired.contains("catalogs/team/legacy"),
                             "the save of the retired link asked the catalog"),
-                    () -> assertTrue(catalog.asked.contains("team:unknown"), "the refused link asked the catalog"),
+                    () -> assertTrue(catalog.asked.contains("catalogs/team/unknown"), "the refused link asked the catalog"),
                     () -> performed(toRetired),
                     () -> assertEquals("review", saved(remote, retired),
                             "the save linking the retired entry is performed"),
@@ -386,10 +386,10 @@ class TypedLinkCheckTest {
         try (var fixture = open(remote)) {
             var target = existing(fixture);
 
-            var passes = fixture.submit(linking, Map.of("parent", "register:item/" + target.id(),
-                    "reviewer", "team:payments"));
-            var refusal = refused(fixture.submit(dangling, Map.of("parent", "register:item/" + Ulid.next(),
-                    "reviewer", "team:unknown")));
+            var passes = fixture.submit(linking, Map.of("parent", "register/item/" + target.id(),
+                    "reviewer", "catalogs/team/payments"));
+            var refusal = refused(fixture.submit(dangling, Map.of("parent", "register/item/" + Ulid.next(),
+                    "reviewer", "catalogs/team/unknown")));
 
             var invalid = assertInstanceOf(ValidationResult.Invalid.class, refusal.findings());
             assertAll(
@@ -413,7 +413,7 @@ class TypedLinkCheckTest {
             var target = existing(fixture);
 
             var refusal = refused(fixture.submit(dangling, atEveryLocation(dangling,
-                    "register:item/" + target.id(), "register:item/" + Ulid.next())));
+                    "register/item/" + target.id(), "register/item/" + Ulid.next())));
 
             var invalid = assertInstanceOf(ValidationResult.Invalid.class, refusal.findings());
             assertAll(
@@ -436,9 +436,9 @@ class TypedLinkCheckTest {
                 Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
         try (var fixture = open(remote, definition, CATALOGS)) {
             var target = existing(fixture);
-            var link = "register:item/" + target.id();
+            var link = "register/item/" + target.id();
 
-            var passes = fixture.submit(linking, atEveryLocation(linking, "team:legacy", link));
+            var passes = fixture.submit(linking, atEveryLocation(linking, "catalogs/team/legacy", link));
 
             assertAll(
                     () -> performed(passes),
@@ -457,7 +457,7 @@ class TypedLinkCheckTest {
             """;
 
     /**
-     * Submits a document linking {@code team:payments} with a resolver that answers from {@link #CATALOGS} until
+     * Submits a document linking {@code catalogs/team/payments} with a resolver that answers from {@link #CATALOGS} until
      * {@code throwing} is set and then throws {@code failure}, then performs the self-loop {@code keep}, whose save of
      * the unchanged state runs no step, so {@code UnchangedSave} runs the link check itself: {@code check} is handed
      * the tip of the target branch after the submit and the call of {@code keep}, which it makes itself, inside the
@@ -482,7 +482,7 @@ class TypedLinkCheckTest {
             var transitions = new DocumentTransitions(fixture.writer(), fixture.bareClone(), definition, links,
                     TestPersons.DIRECTORY, DocumentTransitionsTest.VERIFY_EVERY);
             var linking = new Linking(fixture, links, transitions);
-            performed(linking.submit(key, Map.of("related", "team:payments")));
+            performed(linking.submit(key, Map.of("related", "catalogs/team/payments")));
             var savedTip = tip(remote.repository(), StoreReferences.target(key));
             throwing.set(true);
             check.run(savedTip, () -> transitions.perform(TestPersons.caller("p-author"), ATTESTATION, key, "keep",
@@ -547,7 +547,7 @@ class TypedLinkCheckTest {
     }
 
     /**
-     * Commits a document linking {@code team:payments} straight onto the remote, in {@code review} and then
+     * Commits a document linking {@code catalogs/team/payments} straight onto the remote, in {@code review} and then
      * {@code approved} with no finalize, so performing {@code approve} again resumes its finalize; {@code check} is handed
      * the tip of the working branch and the call of {@code approve}, made with a resolver that throws {@code failure},
      * so {@code TransitionSave} runs the finalize-time link check on the tip itself.
@@ -581,7 +581,7 @@ class TypedLinkCheckTest {
         data.put("title", "Linking");
         data.put("owner", "owner");
         data.put("gdr", Map.of("state", state));
-        data.put("related", "team:payments");
+        data.put("related", "catalogs/team/payments");
         return data;
     }
 
@@ -646,7 +646,7 @@ class TypedLinkCheckTest {
             var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), resolver);
             var linking = new Linking(fixture, links, new DocumentTransitions(fixture.writer(), fixture.bareClone(),
                     definition, links, TestPersons.DIRECTORY, DocumentTransitionsTest.VERIFY_EVERY));
-            var link = Map.of("related", "team:payments");
+            var link = Map.of("related", "catalogs/team/payments");
 
             var propagated = assertThrows(IllegalStateException.class, () -> linking.submit(key, link),
                     "the resolver's exception propagates out of the save");
@@ -669,10 +669,10 @@ class TypedLinkCheckTest {
         List<String> details = new ArrayList<>();
         try (var fixture = open(remote)) {
             var target = existing(fixture);
-            linkTexts.add("register:item/" + target.id());
-            linkTexts.add("register:item/" + missing + "#narrative/summary");
-            linkTexts.add("team:unknown");
-            linkTexts.add("register:other/" + Ulid.next());
+            linkTexts.add("register/item/" + target.id());
+            linkTexts.add("register/item/" + missing + "#narrative/summary");
+            linkTexts.add("catalogs/team/unknown");
+            linkTexts.add("register/other/" + Ulid.next());
 
             List<DocumentTransitions.Result> results = List.of(
                     fixture.submit(document(), Map.of("related", linkTexts.getFirst())),

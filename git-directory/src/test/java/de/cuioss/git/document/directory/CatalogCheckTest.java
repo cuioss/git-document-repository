@@ -111,7 +111,7 @@ class CatalogCheckTest {
               name: Payments
             - id: payments-api
               name: Payments API
-              parent: team:payments
+              parent: catalogs/team/payments
             """;
 
     private static final String SYSTEMS_FILE = "catalog/systems.yaml";
@@ -256,7 +256,7 @@ class CatalogCheckTest {
     @DisplayName("a change that gives a team an unknown parent is refused")
     void shouldRefuseUnknownTeamParent(@Remote LocalRemote remote) throws Exception {
         var outcome = save(remote, Map.of(CatalogSnapshot.TEAMS,
-                TEAMS + "- id: platform\n  name: Platform\n  parent: team:unknown\n"), false);
+                TEAMS + "- id: platform\n  name: Platform\n  parent: catalogs/team/unknown\n"), false);
 
         assertAll(
                 () -> assertRefused(outcome),
@@ -268,8 +268,8 @@ class CatalogCheckTest {
     @DisplayName("a change that makes two teams each other's parent is refused")
     void shouldRefuseTwoTeamCycle(@Remote LocalRemote remote) throws Exception {
         var outcome = save(remote, Map.of(CatalogSnapshot.TEAMS, TEAMS
-                + "- id: first\n  name: First\n  parent: team:second\n"
-                + "- id: second\n  name: Second\n  parent: team:first\n"), false);
+                + "- id: first\n  name: First\n  parent: catalogs/team/second\n"
+                + "- id: second\n  name: Second\n  parent: catalogs/team/first\n"), false);
 
         assertAll(
                 () -> assertRefused(outcome),
@@ -323,7 +323,7 @@ class CatalogCheckTest {
     @Test
     @DisplayName("a valid change is saved by the check of catalogs not attached to the writer")
     void shouldSaveValidChangeUnattached(@Remote LocalRemote remote) throws Exception {
-        var teams = TEAMS + "- id: platform\n  name: Platform\n  parent: team:payments\n";
+        var teams = TEAMS + "- id: platform\n  name: Platform\n  parent: catalogs/team/payments\n";
 
         var outcome = save(remote, Map.of(CatalogSnapshot.TEAMS, teams), false);
 
@@ -368,8 +368,8 @@ class CatalogCheckTest {
     @DisplayName("a change on a tip whose unchanged team catalog is unreadable is refused and logs that file and its rule once")
     void shouldLogUnreadableCatalogTheDraftLeavesUnchanged(@Remote LocalRemote remote) throws Exception {
         Map<String, String> files = files();
-        files.put(CatalogSnapshot.TEAMS, TEAMS + "- id: first\n  name: First\n  parent: team:second\n"
-                + "- id: second\n  name: Second\n  parent: team:first\n");
+        files.put(CatalogSnapshot.TEAMS, TEAMS + "- id: first\n  name: First\n  parent: catalogs/team/second\n"
+                + "- id: second\n  name: Second\n  parent: catalogs/team/first\n");
         commitOnMain(remote.repository(), files);
         var roles = ROLES + "- id: reviewer\n  name: Reviewer\n";
 
@@ -390,7 +390,7 @@ class CatalogCheckTest {
         Map<String, String> files = files();
         files.put(CatalogSnapshot.ROLES, ROLES + "- id: 42\n  name: Numbered\n");
         commitOnMain(remote.repository(), files);
-        var teams = TEAMS + "- id: platform\n  name: Platform\n  parent: team:payments\n";
+        var teams = TEAMS + "- id: platform\n  name: Platform\n  parent: catalogs/team/payments\n";
 
         var outcome = saveOnMain(remote, List.of(new GitTreeEdit.Put(CatalogSnapshot.TEAMS, teams.getBytes(UTF_8))),
                 false);
@@ -471,8 +471,8 @@ class CatalogCheckTest {
     void shouldSaveValidTags(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), TagFixtures.files());
         var alias = word();
-        var teams = TagFixtures.TEAMS + "  tags: [company:gip]\n";
-        var sites = TagFixtures.SITES + "  tags: [company:former]\n";
+        var teams = TagFixtures.TEAMS + "  tags: [catalogs/company/gip]\n";
+        var sites = TagFixtures.SITES + "  tags: [catalogs/company/former]\n";
 
         var outcome = saveOnMain(remote, alias, TagFixtures.section(alias), List.of(
                 new GitTreeEdit.Put(CatalogSnapshot.TEAMS, teams.getBytes(UTF_8)),
@@ -492,7 +492,7 @@ class CatalogCheckTest {
     void shouldRefuseUnknownTag(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), TagFixtures.files());
         var alias = word();
-        var teams = TagFixtures.TEAMS + "  tags: [company:nowhere]\n";
+        var teams = TagFixtures.TEAMS + "  tags: [catalogs/company/nowhere]\n";
         var skills = TagFixtures.SKILLS + "- id: nowhere\n  name: Nowhere\n";
 
         var outcome = saveOnMain(remote, alias, TagFixtures.section(alias), List.of(
@@ -512,7 +512,7 @@ class CatalogCheckTest {
             throws Exception {
         var files = TagFixtures.files();
         files.put(TagFixtures.COMPANIES_FILE, "entries: 5\n");
-        files.put(CatalogSnapshot.TEAMS, TagFixtures.TEAMS + "  tags: [company:nowhere]\n");
+        files.put(CatalogSnapshot.TEAMS, TagFixtures.TEAMS + "  tags: [catalogs/company/nowhere]\n");
         commitOnMain(remote.repository(), files);
         var alias = word();
         var serving = TagFixtures.COMPANIES + "- id: nowhere\n  name: Nowhere\n";
@@ -542,7 +542,7 @@ class CatalogCheckTest {
     @DisplayName("GDR-DIR-15: a catalog the tip holds back for a tag naming no entry keeps its entries from deletion: a repair that drops one is refused, the repair of the tag alone is saved")
     void shouldRefuseDeletionFromACatalogHeldBackForItsTag(@Remote LocalRemote remote) throws Exception {
         var files = TagFixtures.files();
-        files.put(CatalogSnapshot.TEAMS, TagFixtures.TEAMS + "  tags: [company:nowhere]\n");
+        files.put(CatalogSnapshot.TEAMS, TagFixtures.TEAMS + "  tags: [catalogs/company/nowhere]\n");
         commitOnMain(remote.repository(), files);
         var alias = word();
         var withoutBilling = TagFixtures.TEAMS.replace("- id: billing\n  name: Billing\n", "");
@@ -569,8 +569,8 @@ class CatalogCheckTest {
     void shouldRefuseTagsOfATagCatalogAndAboveTheCardinality(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), TagFixtures.files());
         var alias = word();
-        var skills = TagFixtures.SKILLS + "  tags: [company:gip]\n";
-        var roles = TagFixtures.ROLES + "  tags: [company:gip, company:acme]\n";
+        var skills = TagFixtures.SKILLS + "  tags: [catalogs/company/gip]\n";
+        var roles = TagFixtures.ROLES + "  tags: [catalogs/company/gip, catalogs/company/acme]\n";
 
         var outcome = saveOnMain(remote, alias, TagFixtures.section(alias), List.of(
                 new GitTreeEdit.Put(TagFixtures.SKILLS_FILE, skills.getBytes(UTF_8)),
@@ -691,7 +691,7 @@ class CatalogCheckTest {
     @DisplayName("a change that gives a team itself as its parent is refused and logs the rule")
     void shouldRefuseSelfParent(@Remote LocalRemote remote) throws Exception {
         var outcome = save(remote, Map.of(CatalogSnapshot.TEAMS,
-                TEAMS + "- id: platform\n  name: Platform\n  parent: team:platform\n"), false);
+                TEAMS + "- id: platform\n  name: Platform\n  parent: catalogs/team/platform\n"), false);
 
         assertAll(
                 () -> assertRefused(outcome),
@@ -706,7 +706,7 @@ class CatalogCheckTest {
                 entries:
                 - id: payments-api
                   name: Payments API
-                  parent: team:payments
+                  parent: catalogs/team/payments
                 """), false);
 
         assertAll(
@@ -719,11 +719,11 @@ class CatalogCheckTest {
     @DisplayName("a change that repairs a team catalog the tip holds unreadable, a cycle broken and every entry kept, is saved")
     void shouldSaveRepairOfUnreadableCatalog(@Remote LocalRemote remote) throws Exception {
         Map<String, String> files = files();
-        files.put(CatalogSnapshot.TEAMS, TEAMS + "- id: first\n  name: First\n  parent: team:second\n"
-                + "- id: second\n  name: Second\n  parent: team:first\n");
+        files.put(CatalogSnapshot.TEAMS, TEAMS + "- id: first\n  name: First\n  parent: catalogs/team/second\n"
+                + "- id: second\n  name: Second\n  parent: catalogs/team/first\n");
         commitOnMain(remote.repository(), files);
-        var teams = TEAMS + "- id: first\n  name: First\n  parent: team:second\n"
-                + "- id: second\n  name: Second\n  parent: team:payments\n";
+        var teams = TEAMS + "- id: first\n  name: First\n  parent: catalogs/team/second\n"
+                + "- id: second\n  name: Second\n  parent: catalogs/team/payments\n";
 
         var outcome = saveOnMain(remote, List.of(new GitTreeEdit.Put(CatalogSnapshot.TEAMS, teams.getBytes(UTF_8))),
                 false);

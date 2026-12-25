@@ -69,7 +69,7 @@ class PersonQueryTest {
     @Test
     @DisplayName("GDR-STORE-24: each factory sets its criterion and no other")
     void factoriesSetOneCriterion() {
-        var criteria = TagCriteria.allOf("company:gip");
+        var criteria = TagCriteria.allOf("catalogs/company/gip");
         var memberships = Set.of(membership());
         var text = word();
         var date = LocalDate.of(2026, 1, 31);
@@ -87,7 +87,7 @@ class PersonQueryTest {
     @Test
     @DisplayName("GDR-STORE-24: the criteria combine in one record")
     void combinesTheCriteria() {
-        var criteria = TagCriteria.anyOf("company:gip");
+        var criteria = TagCriteria.anyOf("catalogs/company/gip");
         var memberships = Set.of(membership(), membership());
         var text = word();
         var date = LocalDate.of(2026, 12, 1);
@@ -149,7 +149,7 @@ class PersonQueryTest {
         var blank = " ";
         var noReference = word();
 
-        var query = PersonQuery.text(blank).withTags(TagCriteria.allOf("company:gip").andAnyOf(noReference));
+        var query = PersonQuery.text(blank).withTags(TagCriteria.allOf("catalogs/company/gip").andAnyOf(noReference));
 
         assertAll(
                 () -> assertEquals(blank, query.text(), "a blank text is held, for the finder to refuse"),

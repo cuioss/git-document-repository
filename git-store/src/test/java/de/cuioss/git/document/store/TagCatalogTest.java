@@ -59,7 +59,7 @@ class TagCatalogTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "Company", "com pany", "company:gip", "c_1"})
+    @ValueSource(strings = {"", "Company", "com pany", "catalogs/company/gip", "c_1"})
     @DisplayName("Should refuse a name outside [a-z0-9-]+ naming the rule only")
     void refusesANameOutsideTheForm(String name) {
         var carriers = Set.of(TagCatalog.Carrier.PERSONS);

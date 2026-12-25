@@ -351,7 +351,7 @@ class PersonYamlTest {
     void shouldRoundTripEscapedCharacter(int codePoint) {
         String character = Character.toString(codePoint);
         String name = "Ada" + character + "Lovelace";
-        var membership = new Membership("team:a" + character + "b", "role:c" + character + "d");
+        var membership = new Membership("catalogs/team/a" + character + "b", "catalogs/role/c" + character + "d");
         LocalDate date = LocalDate.of(2026, 1, 1);
         byte[] emitted = PersonYaml.entry("a".repeat(64), date.plusDays(1), member(name, Set.of(membership)), date);
 
@@ -424,14 +424,14 @@ class PersonYamlTest {
     void shouldTellAStoredTagFieldTheReadingShortens() {
         String head = BOUND_HEAD + "confirmed: 2020-01-01\nname: x\nmemberships: []\n";
         String tail = "since: 2020-01-01\n";
-        byte[] shortened = (head + "tags: [17, \"skill:java\"]\n" + tail).getBytes(UTF_8);
+        byte[] shortened = (head + "tags: [17, \"catalogs/skill/java\"]\n" + tail).getBytes(UTF_8);
         PersonIndex.Entry read = PersonIndex.parse(shortened, PSEUDONYM).orElseThrow();
 
         byte @Nullable [] byTheTagWrite = PersonYaml.updated(shortened, read, Set.of(PersonYaml.Key.TAGS));
         byte @Nullable [] byAnotherWrite = PersonYaml.updated(shortened, read, Set.of(PersonYaml.Key.CONTACTS));
 
         assertAll(
-                () -> assertEquals(List.of("skill:java"), read.member().tags(),
+                () -> assertEquals(List.of("catalogs/skill/java"), read.member().tags(),
                         "the control: the reading leaves 17 out"),
                 () -> assertTrue(PersonIndex.storesTagsAsRead((head + tail).getBytes(UTF_8)), "no field"),
                 () -> assertTrue(PersonIndex.storesTagsAsRead((head + "tags: []\n" + tail).getBytes(UTF_8)),
@@ -447,7 +447,7 @@ class PersonYamlTest {
                         "no mapping, which the reading leaves out"),
                 () -> assertTrue(PersonIndex.storesTagsAsRead("tags: [\n".getBytes(UTF_8)),
                         "no YAML, which the reading leaves out"),
-                () -> assertEquals(head + "tags:\n  - \"skill:java\"\n" + tail, text(byTheTagWrite),
+                () -> assertEquals(head + "tags:\n  - \"catalogs/skill/java\"\n" + tail, text(byTheTagWrite),
                         "the write of the tags leaves exactly the tags read"),
                 () -> assertSame(shortened, byAnotherWrite, "a write that does not own the tags keeps the field"));
     }

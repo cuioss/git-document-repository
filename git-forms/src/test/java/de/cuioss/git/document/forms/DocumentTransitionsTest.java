@@ -360,7 +360,7 @@ class DocumentTransitionsTest {
         }
     }
 
-    /** The one catalog entry the fixtures resolve: {@code team:payments}. */
+    /** The one catalog entry the fixtures resolve: {@code catalogs/team/payments}. */
     static final CatalogResolver CATALOG = (catalog, id) -> StoreResult.ok("team".equals(catalog)
             && "payments".equals(id));
 
@@ -1518,7 +1518,7 @@ class DocumentTransitionsTest {
         var key = document();
         var missing = Ulid.next();
         try (var fixture = openLinking(remote)) {
-            var result = submitLinking(fixture, key, "register:item/" + missing);
+            var result = submitLinking(fixture, key, "register/item/" + missing);
 
             var refused = assertInstanceOf(DocumentTransitions.Result.Refused.class, result,
                     () -> "refused: " + result.outcome() + " " + result.detail());
@@ -1538,9 +1538,9 @@ class DocumentTransitionsTest {
         var target = document();
         var key = document();
         try (var fixture = openLinking(remote)) {
-            performed(submitLinking(fixture, target, "team:payments"));
+            performed(submitLinking(fixture, target, "catalogs/team/payments"));
 
-            performed(submitLinking(fixture, key, "register:item/" + target.id() + "#narrative/summary"));
+            performed(submitLinking(fixture, key, "register/item/" + target.id() + "#narrative/summary"));
 
             assertEquals("review", state(remote.repository(), StoreReferences.target(key),
                     directory(key) + DocumentLayout.DOCUMENT_FILE), "the linking document is saved");

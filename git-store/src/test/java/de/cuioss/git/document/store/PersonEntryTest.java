@@ -168,19 +168,19 @@ class PersonEntryTest {
         @Test
         @DisplayName("GDR-STORE-24: holds the tags in their given order, copied immutably, and none by default")
         void holdsTheTags() {
-            List<String> tags = new ArrayList<>(List.of("company:gip", "site:" + word()));
+            List<String> tags = new ArrayList<>(List.of("catalogs/company/gip", "catalogs/site/" + word()));
             var expected = List.copyOf(tags);
             var withoutTags = new PersonEntry.Member(word(), word(), Set.of(), List.of(), null, null);
 
             var member = new PersonEntry.Member(word(), word(), Set.of(), List.of(), null, null, tags);
-            tags.add("company:other");
+            tags.add("catalogs/company/other");
             var copied = member.tags();
             List<String> withNull = new ArrayList<>();
             withNull.add(null);
 
             assertAll(
                     () -> assertEquals(expected, copied, "the order is kept and later changes do not leak"),
-                    () -> assertThrows(UnsupportedOperationException.class, () -> copied.add("company:x"),
+                    () -> assertThrows(UnsupportedOperationException.class, () -> copied.add("catalogs/company/x"),
                             "the tags are immutable"),
                     () -> assertEquals(List.of(), withoutTags.tags(), "a member without tags holds none"),
                     () -> assertEquals(expected, withoutTags.withTags(expected).tags(), "with other tags"),
@@ -193,7 +193,7 @@ class PersonEntryTest {
         @Test
         @DisplayName("renders the number of the tags, never a tag (GDR-NFR-3)")
         void rendersNoTag() {
-            var tag = "company:" + word();
+            var tag = "catalogs/company/" + word();
 
             var rendering = new PersonEntry.Member(word(), word(), Set.of(), List.of(), null, null, List.of(tag))
                     .toString();

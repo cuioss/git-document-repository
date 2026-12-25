@@ -91,14 +91,14 @@ import org.junit.jupiter.params.provider.MethodSource;
 class SaveTagsTest {
 
     private static final String AUTHORITY = "https://idp.example";
-    private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership("team:payments", "role:champion"));
+    private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership("catalogs/team/payments", "catalogs/role/champion"));
     private static final String CONFIRMED_LINE = "confirmed: 2026-11-18\n";
-    private static final String GIP = "company:gip";
-    private static final String ACME = "company:acme";
-    private static final String FORMER = "company:former";
-    private static final String JAVA = "skill:java";
-    private static final String AUDIT = "skill:audit";
-    private static final String COBOL = "skill:cobol";
+    private static final String GIP = "catalogs/company/gip";
+    private static final String ACME = "catalogs/company/acme";
+    private static final String FORMER = "catalogs/company/former";
+    private static final String JAVA = "catalogs/skill/java";
+    private static final String AUDIT = "catalogs/skill/audit";
+    private static final String COBOL = "catalogs/skill/cobol";
     private static final String JAVA_RETIRED = TagFixtures.SKILLS.replace("  name: Java\n",
             "  name: Java\n  retired: true\n");
 
@@ -130,7 +130,7 @@ class SaveTagsTest {
     /** A bound entry written by hand, confirmed weeks ago, with initials, so no write has any to assign. */
     private static String boundEntry(String subject) {
         return "subject-hash: " + value(SubjectHash.of(AUTHORITY, subject)) + "\n" + CONFIRMED_LINE + "name: "
-                + word() + "\nmemberships:\n  - team: team:payments\n    role: role:champion\n"
+                + word() + "\nmemberships:\n  - team: catalogs/team/payments\n    role: catalogs/role/champion\n"
                 + "initials: \"QXZ\"\nsince: 2026-11-17\n";
     }
 
@@ -228,7 +228,7 @@ class SaveTagsTest {
     @DisplayName("GDR-DIR-12 and GDR-NFR-3: saveTags changes the tags of a bound entry and no other field, by the person and by an administrator, in one attested commit that carries no tag")
     void shouldChangeTagsAndNoOtherField(@Remote LocalRemote remote) throws Exception {
         String secretId = GitGenerators.distinctTexts().next();
-        String secret = "skill:" + secretId;
+        String secret = "catalogs/skill/" + secretId;
         String pseudonym = new Pseudonyms().next();
         String subject = word();
         var files = TagFixtures.files();
@@ -294,15 +294,15 @@ class SaveTagsTest {
                 Arguments.of("a retired tag the entry does not hold", List.of(GIP, COBOL), "tags[1]: a retired tag"),
                 Arguments.of("a retired tag of a catalog of the cardinality one", List.of(FORMER),
                         "tags[0]: a retired tag"),
-                Arguments.of("a tag of a catalog that does not apply to persons", List.of(JAVA, "topic:privacy"),
+                Arguments.of("a tag of a catalog that does not apply to persons", List.of(JAVA, "catalogs/topic/privacy"),
                         "tags[1]: no tag catalog that applies to persons"),
-                Arguments.of("an entry of a catalog that is no tag catalog", List.of("site:berlin"),
+                Arguments.of("an entry of a catalog that is no tag catalog", List.of("catalogs/site/berlin"),
                         "tags[0]: no tag catalog that applies to persons"),
-                Arguments.of("an entry of a built-in catalog", List.of("team:payments"),
+                Arguments.of("an entry of a built-in catalog", List.of("catalogs/team/payments"),
                         "tags[0]: no tag catalog that applies to persons"),
                 Arguments.of("a second tag of a catalog of the cardinality one", List.of(GIP, JAVA, ACME),
                         "tags[2]: a second tag of a catalog of the cardinality one"),
-                Arguments.of("an unknown tag", List.of(JAVA, "company:unknown"),
+                Arguments.of("an unknown tag", List.of(JAVA, "catalogs/company/unknown"),
                         "tags[1]: no entry of its tag catalog"),
                 Arguments.of("a tag twice", List.of(JAVA, AUDIT, JAVA), "tags[2]: a duplicate"),
                 Arguments.of("a text that is no reference", List.of("Company GIP"),
@@ -375,7 +375,7 @@ class SaveTagsTest {
     /** The stored fields the reading returns fewer tags of than they hold, each with the tags it reads. */
     static Stream<Arguments> shortenedTags() {
         return Stream.of(
-                Arguments.of("an item that is no text", "tags:\n  - 17\n  - \"skill:java\"\n", List.of(JAVA)),
+                Arguments.of("an item that is no text", "tags:\n  - 17\n  - \"catalogs/skill/java\"\n", List.of(JAVA)),
                 Arguments.of("items that are no text only", "tags: [17, true]\n", List.of()),
                 Arguments.of("a scalar", "tags: 5\n", List.of()),
                 Arguments.of("no value", "tags:\n", List.of()));
@@ -416,7 +416,7 @@ class SaveTagsTest {
     void shouldKeepAValidFieldOfAnotherForm(@Remote LocalRemote remote) throws Exception {
         String pseudonym = new Pseudonyms().next();
         String subject = word();
-        String entry = boundEntry(subject).replace("since:", "tags: [skill:java, 'company:gip']\nsince:");
+        String entry = boundEntry(subject).replace("since:", "tags: [catalogs/skill/java, 'catalogs/company/gip']\nsince:");
         var files = TagFixtures.files();
         files.put(path(pseudonym), entry);
 
@@ -439,7 +439,7 @@ class SaveTagsTest {
         String pseudonym = new Pseudonyms().next();
         String subject = word();
         var files = TagFixtures.files();
-        files.put(path(pseudonym), boundEntry(subject).replace("since:", tagLines("topic:privacy", JAVA, FORMER)
+        files.put(path(pseudonym), boundEntry(subject).replace("since:", tagLines("catalogs/topic/privacy", JAVA, FORMER)
                 + "since:"));
 
         try (var attached = attached(remote, files)) {
@@ -449,7 +449,7 @@ class SaveTagsTest {
             List<String> edited = new ArrayList<>(read);
             edited.add(AUDIT);
 
-            var refused = recorded(persons.saveTags(pair, attestation(), pseudonym, List.of("topic:privacy", JAVA)));
+            var refused = recorded(persons.saveTags(pair, attestation(), pseudonym, List.of("catalogs/topic/privacy", JAVA)));
             value(recorded(persons.saveTags(pair, attestation(), pseudonym, edited)));
             String file = fileOf(remote, pseudonym);
 
@@ -460,7 +460,7 @@ class SaveTagsTest {
                             "the write checks a stored invalid tag like a new one"),
                     () -> assertTrue(file.contains(tagLines(JAVA, FORMER, AUDIT)),
                             () -> "the tags read, edited and saved: " + file),
-                    () -> assertFalse(file.contains("topic:privacy"), "the ignored stored tag is gone from the file"),
+                    () -> assertFalse(file.contains("catalogs/topic/privacy"), "the ignored stored tag is gone from the file"),
                     () -> assertTrue(file.contains(CONFIRMED_LINE), "the confirmation is as it was"));
         }
     }

@@ -147,8 +147,9 @@ class RepositoryRegistryTest {
         @Test
         @DisplayName("GDR-STORE-1: a file URL and a plain path of a local bare repository are registered under localOnly")
         void localRegistry(@Remote LocalRemote remote) {
-            var url = repository(alias(), remote.uri().toString());
-            var path = repository(alias(), remote.repository().getDirectory().getAbsolutePath());
+            var url = new StoreRepository(alias(), remote.uri().toString(), "first", word(), null, null);
+            var path = new StoreRepository(alias(), remote.repository().getDirectory().getAbsolutePath(), "second",
+                    word(), null, null);
 
             var registry = registry(RepositoryRegistry.of(List.of(url, path), RemotePolicy.localOnly()));
 
@@ -200,7 +201,7 @@ class RepositoryRegistryTest {
 
             var result = RepositoryRegistry.of(List.of(repository(alias), repository(alias)), HTTPS);
 
-            assertMalformed("repository " + alias + ": duplicate alias", result);
+            assertMalformed("repositories[1]: duplicate alias", result);
         }
 
         @ParameterizedTest(name = "confidentiality [{0}]")
@@ -305,7 +306,7 @@ class RepositoryRegistryTest {
             var result = RepositoryRegistry.of(
                     List.of(repository(alias), repository(alias), repository("Invalid")), HTTPS);
 
-            assertMalformed("repository " + alias + ": duplicate alias", result);
+            assertMalformed("repositories[1]: duplicate alias", result);
         }
 
         @Test
@@ -332,14 +333,14 @@ class RepositoryRegistryTest {
     class Lookup {
 
         @Test
-        @DisplayName("GDR-STORE-1: find returns the repository of a known alias and nothing for an unknown one")
+        @DisplayName("GDR-STORE-1: the repositories of a known alias are returned and none for an unknown one")
         void find() {
             var known = repository(alias());
             var registry = registry(RepositoryRegistry.of(List.of(repository(alias()), known), HTTPS));
 
             assertAll(
-                    () -> assertEquals(Optional.of(known), registry.find(known.alias()), "a known alias"),
-                    () -> assertEquals(Optional.empty(), registry.find(alias()), "an unknown alias"));
+                    () -> assertEquals(List.of(known), registry.repositories(known.alias()), "a known alias"),
+                    () -> assertEquals(List.of(), registry.repositories(alias()), "an unknown alias"));
         }
 
         @Test
@@ -352,9 +353,10 @@ class RepositoryRegistryTest {
             var registry = registry(RepositoryRegistry.of(List.of(kept, none), HTTPS));
 
             assertAll(
-                    () -> assertEquals(Optional.of(retention),
-                            registry.find(kept.alias()).map(StoreRepository::retention), "a retention period"),
-                    () -> assertNull(registry.find(none.alias()).orElseThrow().retention(), "no retention period"));
+                    () -> assertEquals(retention, registry.repositories(kept.alias()).getFirst().retention(),
+                            "a retention period"),
+                    () -> assertNull(registry.repositories(none.alias()).getFirst().retention(),
+                            "no retention period"));
         }
     }
 

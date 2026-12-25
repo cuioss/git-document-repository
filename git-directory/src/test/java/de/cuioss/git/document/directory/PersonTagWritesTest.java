@@ -89,13 +89,13 @@ import org.junit.jupiter.params.provider.MethodSource;
 class PersonTagWritesTest {
 
     private static final String AUTHORITY = "https://idp.example";
-    private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership("team:payments", "role:champion"));
-    private static final String GIP = "company:gip";
-    private static final String ACME = "company:acme";
-    private static final String FORMER = "company:former";
-    private static final String JAVA = "skill:java";
-    private static final String AUDIT = "skill:audit";
-    private static final String COBOL = "skill:cobol";
+    private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership("catalogs/team/payments", "catalogs/role/champion"));
+    private static final String GIP = "catalogs/company/gip";
+    private static final String ACME = "catalogs/company/acme";
+    private static final String FORMER = "catalogs/company/former";
+    private static final String JAVA = "catalogs/skill/java";
+    private static final String AUDIT = "catalogs/skill/audit";
+    private static final String COBOL = "catalogs/skill/cobol";
 
     @TempDir
     Path temp;
@@ -216,7 +216,7 @@ class PersonTagWritesTest {
     @DisplayName("GDR-DIR-12 and GDR-NFR-3: saveUnbound writes the tags of a prefilled entry, save replaces them, and no commit, detail or log line carries a tag")
     void shouldWriteTagsOfPrefilledEntry(@Remote LocalRemote remote) throws Exception {
         String secretId = GitGenerators.distinctTexts().next();
-        String secret = "company:" + secretId;
+        String secret = "catalogs/company/" + secretId;
         var files = TagFixtures.files();
         files.put(TagFixtures.COMPANIES_FILE, TagFixtures.COMPANIES + "- id: " + secretId + "\n  name: Hidden\n");
 
@@ -258,18 +258,18 @@ class PersonTagWritesTest {
     /** The tags a write refuses, each with the detail that names the position and the rule. */
     static Stream<Arguments> refusedTags() {
         return Stream.of(
-                Arguments.of("a tag of a catalog that does not apply to persons", List.of(JAVA, "topic:privacy"),
+                Arguments.of("a tag of a catalog that does not apply to persons", List.of(JAVA, "catalogs/topic/privacy"),
                         "tags[1]: no tag catalog that applies to persons"),
-                Arguments.of("an entry of a catalog that is no tag catalog", List.of("site:berlin"),
+                Arguments.of("an entry of a catalog that is no tag catalog", List.of("catalogs/site/berlin"),
                         "tags[0]: no tag catalog that applies to persons"),
-                Arguments.of("an entry of a built-in catalog", List.of("team:payments"),
+                Arguments.of("an entry of a built-in catalog", List.of("catalogs/team/payments"),
                         "tags[0]: no tag catalog that applies to persons"),
                 Arguments.of("a second tag of a catalog of the cardinality one", List.of(GIP, JAVA, ACME),
                         "tags[2]: a second tag of a catalog of the cardinality one"),
                 Arguments.of("a newly assigned retired tag", List.of(FORMER), "tags[0]: a retired tag"),
                 Arguments.of("a newly assigned retired tag of a catalog of the cardinality many",
                         List.of(JAVA, AUDIT, COBOL), "tags[2]: a retired tag"),
-                Arguments.of("an unknown tag", List.of(JAVA, "company:unknown"),
+                Arguments.of("an unknown tag", List.of(JAVA, "catalogs/company/unknown"),
                         "tags[1]: no entry of its tag catalog"),
                 Arguments.of("a tag twice", List.of(JAVA, AUDIT, JAVA), "tags[2]: a duplicate"),
                 Arguments.of("a text that is no reference", List.of("Company GIP"),
@@ -427,8 +427,8 @@ class PersonTagWritesTest {
         String subject = word();
         var files = TagFixtures.files();
         files.put(path(pseudonym), "subject-hash: " + value(SubjectHash.of(AUTHORITY, subject))
-                + "\nconfirmed: 2026-11-18\nname: " + word() + "\nmemberships:\n  - team: team:payments\n"
-                + "    role: role:champion\n" + tagLines("topic:privacy", JAVA, FORMER) + "since: 2026-11-17\n");
+                + "\nconfirmed: 2026-11-18\nname: " + word() + "\nmemberships:\n  - team: catalogs/team/payments\n"
+                + "    role: catalogs/role/champion\n" + tagLines("catalogs/topic/privacy", JAVA, FORMER) + "since: 2026-11-17\n");
 
         try (var attached = attached(remote, files)) {
             var persons = attached.directory();
@@ -441,14 +441,14 @@ class PersonTagWritesTest {
             value(recorded(persons.saveInitials(pair, attestation(), pseudonym, "QXZ")));
             String afterWritesWithoutTags = fileOf(remote, pseudonym);
             var refused = recorded(persons.confirm(pseudonym, pair, attestation(), List.of(),
-                    List.of("topic:privacy", JAVA)));
+                    List.of("catalogs/topic/privacy", JAVA)));
             value(recorded(persons.confirm(pseudonym, pair, attestation(), List.of(), List.of(FORMER, AUDIT))));
             String afterWriteWithTags = fileOf(remote, pseudonym);
 
             assertAll(
                     () -> assertEquals(List.of(JAVA, FORMER), read,
                             "the invalid stored tag is not returned, the held retired one is"),
-                    () -> assertTrue(afterWritesWithoutTags.contains(tagLines("topic:privacy", JAVA, FORMER)),
+                    () -> assertTrue(afterWritesWithoutTags.contains(tagLines("catalogs/topic/privacy", JAVA, FORMER)),
                             () -> "four writes without tags leave the field as stored: " + afterWritesWithoutTags),
                     () -> assertTrue(afterWritesWithoutTags.contains("initials: \"QXZ\""),
                             () -> "the control: the writes changed the entry: " + afterWritesWithoutTags),
@@ -458,7 +458,7 @@ class PersonTagWritesTest {
                             "its position and rule"),
                     () -> assertTrue(afterWriteWithTags.contains(tagLines(FORMER, AUDIT)),
                             () -> "a write that sets tags writes exactly its list: " + afterWriteWithTags),
-                    () -> assertFalse(afterWriteWithTags.contains("topic:privacy"), "the invalid tag is gone"),
+                    () -> assertFalse(afterWriteWithTags.contains("catalogs/topic/privacy"), "the invalid tag is gone"),
                     () -> assertEquals(List.of(FORMER, AUDIT), tagsOf(persons, pseudonym), "the tags as read"));
         }
     }
@@ -469,10 +469,10 @@ class PersonTagWritesTest {
         var pseudonyms = new Pseudonyms();
         String scalar = pseudonyms.next();
         String mixed = pseudonyms.next();
-        String head = "name: " + word() + "\nmemberships:\n  - team: team:payments\n    role: role:champion\n";
+        String head = "name: " + word() + "\nmemberships:\n  - team: catalogs/team/payments\n    role: catalogs/role/champion\n";
         var files = TagFixtures.files();
-        files.put(path(scalar), head + "tags: company:gip\nsince: 2026-11-17\n");
-        files.put(path(mixed), head + "tags:\n  - 7\n  - \"skill:java\"\n  - [skill:audit]\n  - null\n"
+        files.put(path(scalar), head + "tags: catalogs/company/gip\nsince: 2026-11-17\n");
+        files.put(path(mixed), head + "tags:\n  - 7\n  - \"catalogs/skill/java\"\n  - [catalogs/skill/audit]\n  - null\n"
                 + "since: 2026-11-17\n");
 
         try (var attached = attached(remote, files)) {
@@ -493,7 +493,7 @@ class PersonTagWritesTest {
     @DisplayName("GDR-DIR-6, GDR-DIR-12: an erasure drops the tags with the entry, and erasures.yaml records none")
     void shouldDropTagsOnErasure(@Remote LocalRemote remote) throws Exception {
         String secretId = GitGenerators.distinctTexts().next();
-        String secret = "skill:" + secretId;
+        String secret = "catalogs/skill/" + secretId;
         var files = TagFixtures.files();
         files.put(TagFixtures.SKILLS_FILE, TagFixtures.SKILLS + "- id: " + secretId + "\n  name: Hidden\n");
 
@@ -520,7 +520,7 @@ class PersonTagWritesTest {
                             () -> "the control: the erasure is recorded: " + erasures),
                     () -> assertFalse(erasures.contains("tags"), () -> "no field tags in: " + erasures),
                     () -> assertFalse(erasures.contains(secretId), () -> "no tag in: " + erasures),
-                    () -> assertFalse(erasures.contains("company:"), () -> "no tag in: " + erasures),
+                    () -> assertFalse(erasures.contains("catalogs/company/"), () -> "no tag in: " + erasures),
                     () -> assertEquals(List.of(), value(pseudonyms(persons.find(PersonQuery.tags(
                             TagCriteria.allOf(secret))))), "the tag matches nobody any more"),
                     () -> assertEquals(List.of(), value(pseudonyms(persons.find(PersonQuery.tags(
