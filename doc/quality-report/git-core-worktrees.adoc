@@ -124,7 +124,7 @@ The document store does not use the package `worktrees` (`git-core/doc/design.ad
 
 *Severity:* high. *Category:* correctness. *Verified:* reproduced.
 
-*Fixed:* #234, a commit of every change puts the entries outside the sparse checkout back after the staging, an unchanged sparse tree is `NOTHING_TO_COMMIT`, and a listed path outside the cone is `PATH_REFUSED`; #242, a commit of every change whose staging fails writes the index back as it was, so a failed call leaves no staged deletion of the files outside the cone. Left: a sparse index still ends `FAILED`, and the index stays without the entries outside the cone when the write back fails too, as while another process holds `index.lock`, the process ends during the commit, or an exception propagates from the staging; the limits of `git-core/doc/usage.adoc` name both.
+*Fixed:* #234, a commit of every change puts the entries outside the sparse checkout back after the staging, an unchanged sparse tree is `NOTHING_TO_COMMIT`, and a listed path outside the cone is `PATH_REFUSED`; #243, a commit of every change whose staging fails writes the index back as it was, so a failed call leaves no staged deletion of the files outside the cone. Left: a sparse index still ends `FAILED`, and the index stays without the entries outside the cone when the write back fails too, as while another process holds `index.lock`, the process ends during the commit, or an exception propagates from the staging; the limits of `git-core/doc/usage.adoc` name both.
 
 *Where:* `JGitWorktreeOperations.java:924-927`; for the status `:1108`.
 
