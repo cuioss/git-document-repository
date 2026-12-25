@@ -15,9 +15,9 @@
  */
 package de.cuioss.git.document.store;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
