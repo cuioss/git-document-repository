@@ -121,15 +121,15 @@ These findings are of severity high. Each was reproduced by a test that asserts 
 
 |In a sparse checkout `commit` deletes every file outside the cone.
 |A direct user of the package `worktrees`
-|xref:git-core-worktrees.adoc#CORE-C-1[CORE-C-1]
+|xref:git-core-worktrees.adoc#CORE-C-1[CORE-C-1], fixed in #234
 
 |In a `reftable` repository a commit in a linked tree moves the branch of the main tree.
 |A direct user of the package `worktrees`
-|xref:git-core-worktrees.adoc#CORE-C-2[CORE-C-2]
+|xref:git-core-worktrees.adoc#CORE-C-2[CORE-C-2], fixed in #234
 
 |An operation on a removed working tree runs on the main one and answers `OK`.
 |A direct user of the package `worktrees`
-|xref:git-core-worktrees.adoc#CORE-C-3[CORE-C-3]
+|xref:git-core-worktrees.adoc#CORE-C-3[CORE-C-3], fixed in #234
 |===
 
 == Causes Behind Several Findings

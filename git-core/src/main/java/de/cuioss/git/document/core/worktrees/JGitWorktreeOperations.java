@@ -97,14 +97,16 @@ import org.jspecify.annotations.Nullable;
  * refused as {@link GitOutcome#AMBIGUOUS} with its candidates, an abbreviated or unknown one as
  * {@link GitOutcome#NOT_FOUND}, and only a supported identity, exactly one reference or a full commit id, is resolved.
  * <p>
- * Before an addition claims anything, it is guarded in this order: the root must be the main working tree, not a
+ * Before an addition claims anything, it is guarded in this order: the repository must not keep its references in
+ * the {@code reftable} format ({@link GitOutcome#REFUSED_BY_POLICY}); the root must be the main working tree, not a
  * linked one ({@link GitOutcome#PATH_REFUSED}); the branch, new or existing, must form a valid reference name
  * {@code refs/heads/<branch>} by JGit 8.0.0 {@link Repository#isValidRefName(String)} and be a branch name git
  * accepts, so not {@code HEAD}, not {@code @}, without a leading {@code -}, without a component ending {@code .lock}
  * and not starting {@code refs/} ({@link GitOutcome#REFUSED_BY_POLICY}, the detail naming the field, never the
  * string); the target must lie inside the root, outside the git directory with its administration area and outside
- * every registered linked working tree ({@link GitOutcome#PATH_REFUSED}), which refuses every target of a bare root,
- * since its root is the git directory. Only then is the start point classified and the target claimed.
+ * every registered linked working tree ({@link GitOutcome#PATH_REFUSED}). A bare root holds no {@code .git} entry and
+ * is {@link GitOutcome#NOT_A_REPOSITORY} before the guards. Only then is the start point classified and the target
+ * claimed.
  * <p>
  * An invalid configuration value an operation reads ends {@link GitOutcome#FAILED} with the failure class only: JGit
  * 8.0.0 reads {@code core.autocrlf} and the other {@code WorkingTreeOptions} keys with {@code Config.getEnum}, which
@@ -117,7 +119,7 @@ import org.jspecify.annotations.Nullable;
  * {@code IncorrectObjectTypeException} included; a {@link GitAPIException} of a command; a
  * {@link JGitInternalException}, {@link CapabilityRefusedException} included; the {@link IllegalArgumentException} of an
  * invalid configuration value or of {@code RevisionSyntaxException}; the {@link NoWorkTreeException} of a repository
- * without a working tree; in {@link #worktreeAdd}, the {@link LargeObjectException} of the tree reads of
+ * without a working tree, which the list reaches for a linked working tree of a bare repository; in {@link #worktreeAdd}, the {@link LargeObjectException} of the tree reads of
  * {@code DirCacheCheckout} and the {@link UncheckedIOException} of a directory stream. The start commit of
  * {@link #worktreeAdd} is parsed through {@link RepositoryReader#parseCommit}, so a start commit JGit cannot parse, one
  * above the 5 MiB cache limit of {@code RevWalk} included, is a {@link org.eclipse.jgit.errors.CorruptObjectException}
@@ -883,23 +885,9 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             if (found.locked()) {
                 return GitResult.of(GitOutcome.WORKTREE_LOCKED, found.path().toString());
             }
-            String name = Objects.requireNonNull(found.name(), "name");
-            if (found.prunable()) {
-                LinkedWorktrees.deleteAdmin(commonDir, name);
-            } else {
-                Path admin = commonDir.resolve(LinkedWorktrees.WORKTREES).resolve(name);
-                // the real root, so a working tree registered through a symbolic link is deleted, not the link
-                Path registered = canonical(found.path());
-                try (Repository linked = openRepository(registered)) {
-                    if (!Files.isSameFile(linked.getDirectory().toPath(), admin)) {
-                        return GitResult.of(GitOutcome.WORKTREE_NOT_FOUND,
-                                found.path() + " is not the registered working tree");
-                    }
-                    if (!Git.wrap(linked).status().call().isClean()) {
-                        return GitResult.of(GitOutcome.WORKTREE_DIRTY, found.path().toString());
-                    }
-                }
-                LinkedWorktrees.delete(commonDir, name, registered);
+            Optional<GitResult<Path>> kept = removeRegistered(commonDir, found);
+            if (kept.isPresent()) {
+                return kept.get();
             }
             LOGGER.info(INFO.WORKTREE_REMOVED);
             return GitResult.ok(found.path());
@@ -907,6 +895,37 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             // IllegalArgumentException: an invalid working-tree configuration value the status reads
             return failure(e);
         }
+    }
+
+    /**
+     * Removes a registered, unlocked linked working tree: a prunable one by its administration directory only, every
+     * other one with its directory, once the repository at its real root is the registered one and clean.
+     *
+     * @return the refusal that keeps the working tree, or empty once it is removed
+     * @throws GitAPIException as {@code StatusCommand.call}
+     * @throws IOException     if a path cannot be resolved or a file cannot be read or deleted
+     */
+    private Optional<GitResult<Path>> removeRegistered(Path commonDir, Worktree found)
+            throws GitAPIException, IOException {
+        String name = Objects.requireNonNull(found.name(), "name");
+        if (found.prunable()) {
+            LinkedWorktrees.deleteAdmin(commonDir, name);
+            return Optional.empty();
+        }
+        Path admin = commonDir.resolve(LinkedWorktrees.WORKTREES).resolve(name);
+        // the real root, so a working tree registered through a symbolic link is deleted, not the link
+        Path registered = canonical(found.path());
+        try (Repository linked = openRepository(registered)) {
+            if (!Files.isSameFile(linked.getDirectory().toPath(), admin)) {
+                return Optional.of(GitResult.of(GitOutcome.WORKTREE_NOT_FOUND,
+                        found.path() + " is not the registered working tree"));
+            }
+            if (!Git.wrap(linked).status().call().isClean()) {
+                return Optional.of(GitResult.of(GitOutcome.WORKTREE_DIRTY, found.path().toString()));
+            }
+        }
+        LinkedWorktrees.delete(commonDir, name, registered);
+        return Optional.empty();
     }
 
     /**
@@ -930,10 +949,9 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             if (refusedTree.isPresent()) {
                 return refusedTree.get();
             }
-            for (String hook : COMMIT_HOOKS) {
-                if (repository.getFS().findHook(repository, hook) != null) {
-                    return failure(new CapabilityRefusedException(REPOSITORY_HOOK, hook));
-                }
+            Optional<GitResult<GitCommitInfo>> refusedHook = refuseHook(repository);
+            if (refusedHook.isPresent()) {
+                return refusedHook.get();
             }
             Path commonDir = repository.getCommonDirectory().toPath().toRealPath();
             boolean linked = isLinked(repository);
@@ -949,13 +967,10 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
                 command.setReflogComment(null);
             }
             if (paths.isEmpty()) {
-                git.add().addFilepattern(".").call();
-                git.add().addFilepattern(".").setUpdate(true).call();
-                if (!SparseEntries.putBack(repository, before)) {
-                    ListedPaths.restore(repository, before);
-                    return GitResult.of(GitOutcome.PATH_REFUSED, SparseEntries.COLLISION);
+                Optional<GitResult<GitCommitInfo>> refused = stageEveryChange(git, before, commonDir);
+                if (refused.isPresent()) {
+                    return refused.get();
                 }
-                unstageLinkedRoots(repository, commonDir);
             } else {
                 Optional<GitResult<GitCommitInfo>> refused = ListedPaths.refused(repository, before, previous, paths);
                 if (refused.isPresent()) {
@@ -984,6 +999,40 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             // of a merge, cherry-pick or revert that holds no object id
             return failure(e);
         }
+    }
+
+    /** Refuses the commit for a present hook {@code CommitCommand} would run; none is run. */
+    private static Optional<GitResult<GitCommitInfo>> refuseHook(Repository repository) {
+        for (String hook : COMMIT_HOOKS) {
+            if (repository.getFS().findHook(repository, hook) != null) {
+                return Optional.of(failure(new CapabilityRefusedException(REPOSITORY_HOOK, hook)));
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Stages every change of the working tree: additions, modifications and deletions. The entries outside a sparse
+     * checkout, which the staging drops, are put back ({@link SparseEntries}), and the roots of the linked working
+     * trees are unstaged.
+     *
+     * @param before the index as it was before the call
+     * @return the refusal of a sparse checkout whose entries cannot be put back, the index written back as it was, or
+     *         empty
+     * @throws GitAPIException as {@code AddCommand.call}
+     * @throws IOException     if the index cannot be read, locked or written, or a linked root cannot be resolved
+     */
+    private static Optional<GitResult<GitCommitInfo>> stageEveryChange(Git git, DirCache before, Path commonDir)
+            throws GitAPIException, IOException {
+        Repository repository = git.getRepository();
+        git.add().addFilepattern(".").call();
+        git.add().addFilepattern(".").setUpdate(true).call();
+        if (!SparseEntries.putBack(repository, before)) {
+            ListedPaths.restore(repository, before);
+            return Optional.of(GitResult.of(GitOutcome.PATH_REFUSED, SparseEntries.COLLISION));
+        }
+        unstageLinkedRoots(repository, commonDir);
+        return Optional.empty();
     }
 
     /**

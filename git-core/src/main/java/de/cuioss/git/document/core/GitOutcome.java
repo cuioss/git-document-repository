@@ -73,7 +73,8 @@ public enum GitOutcome {
      * content is read. The detail names the refused remote or capability, the field of the reference name, or the
      * path and the limit. Raised for a remote only by the operations that contact one ({@code fetch}, {@code push},
      * {@code cloneIfMissing} and {@code fetchCommit}), and for a capability by an operation that would run the hook or
-     * start the process. {@code open} checks no configured remote: it reports a valid repository as {@link #OK}
+     * start the process. The working-tree operations also raise it for a linked working tree of a repository that
+     * keeps its references in the {@code reftable} format. {@code open} checks no configured remote: it reports a valid repository as {@link #OK}
      * whatever its remotes are.
      */
     REFUSED_BY_POLICY,
@@ -128,7 +129,8 @@ public enum GitOutcome {
 
     /**
      * Not a repository: the path is not a Git repository. Raised by {@code open}, {@code log}, {@code fetch},
-     * {@code push}, {@code cloneIfMissing} and the cache repository operations.
+     * {@code push}, {@code cloneIfMissing} and the cache repository operations, and by the working-tree operations for
+     * a root that holds no {@code .git} entry.
      */
     NOT_A_REPOSITORY,
 

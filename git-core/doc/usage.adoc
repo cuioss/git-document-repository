@@ -411,6 +411,12 @@ Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
 xref:design.adoc#working-trees[Design, Working Trees]. `JGitWorktreeOperationsTest` and `WorktreeStatusTest` show
 each call.
 
+Every operation takes the root of a working tree: the directory that holds the `.git` entry, a directory in the main
+working tree and a file in a linked one. A root without that entry is `NOT_A_REPOSITORY`, also a directory below a
+root, the root of a removed linked working tree and a bare repository: no parent directory is searched, so a call never
+runs on another working tree than the one it names. A root whose entry cannot be inspected, such as one below a
+directory without access, is `FAILED`.
+
 `commit` carries every change of the working tree, or the changes of the listed paths only:
 
 [source,java]
@@ -422,7 +428,8 @@ return GitCommitInput.builder().root(root).message(content()).author(identity())
 Source: `CommitListedPathsTest`, helper `input`.
 
 * A listed path names one file by its repository-relative path. A directory, a path that leaves the working tree, a
-  path whose kind changed between file and directory and an untracked path an ignore rule excludes are `PATH_REFUSED`, an unresolved conflict at a listed path and a
+  path whose kind changed between file and directory, an untracked path an ignore rule excludes and a path outside a
+  sparse checkout are `PATH_REFUSED`, an unresolved conflict at a listed path and a
   merge in progress `CONFLICT`, each before anything is staged. The detail names the place in the list
   (`paths[1]: a directory`), not the path (xref:design.adoc#GDR-CORE-20[Design, GDR-CORE-20]).
 * An entry of the index outside the listed paths is not committed and stays staged.
@@ -460,6 +467,7 @@ the path.
 |`UNAVAILABLE` |Raised by no operation of `git-core`. It is in the list for an operation a consumer composes from
 these and that answers whole or not at all.
 |`NOT_A_REPOSITORY` |The path holds no repository, or, for `initCache` and `fetchCommit`, a cache that is not bare.
+For the `worktrees` package: the root holds no `.git` entry.
 |`FAILED` |An I/O failure, an invalid configuration value or a reference update without a usable result. The detail
 names the class of the failure, or the reference and what was reported for it.
 |`NOTHING_TO_COMMIT`, `ALREADY_EXISTS`, `BRANCH_CHECKED_OUT`, `WORKTREE_NOT_FOUND`, `WORKTREE_DIRTY`, `WORKTREE_LOCKED`,
@@ -499,6 +507,19 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   for the index: a call that finds nothing to commit writes the index back as it read it, and an entry another process
   staged during the call is lost. A change of the working tree during a commit of listed paths changes no entry of the
   index outside them (xref:design.adoc#GDR-CORE-20[Design, GDR-CORE-20]).
+* *Sparse checkout.* A commit of every change keeps the files outside the sparse checkout, and one without a change is
+  `NOTHING_TO_COMMIT`. A listed path outside it is `PATH_REFUSED`, with the file present or not. A commit of every
+  change is `PATH_REFUSED` (`sparse checkout: a path of the working tree collides with an entry outside it`) while the
+  working tree holds a file where an entry outside the sparse checkout needs a directory, or a directory where it is a
+  file; the index is then as it was. `worktreeStatus` reports no path outside the sparse checkout
+  (xref:design.adoc#GDR-CORE-13[Design, GDR-CORE-13]).
+* *Sparse index.* JGit 8.0.0 cannot read an index written with `git sparse-checkout set --sparse-index`: `commit` and
+  `worktreeStatus` end `FAILED`, and nothing is written (`RepositoryStatesTest`, `sparseIndexFails`).
+* *`reftable`.* In a repository that keeps its references in the `reftable` format, only the main working tree is
+  served. Every operation with the root of a linked working tree, `worktreeAdd` and `worktreeRemove` are
+  `REFUSED_BY_POLICY` with the detail `a linked working tree of a reftable repository`. `worktreeList` with the main
+  root lists the linked working trees git made without their branch and `HEAD`
+  (xref:design.adoc#GDR-CORE-12[Design, GDR-CORE-12]).
 
 == Known gaps
 

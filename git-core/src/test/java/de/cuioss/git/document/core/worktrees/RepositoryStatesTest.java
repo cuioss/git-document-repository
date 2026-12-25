@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
@@ -495,7 +496,7 @@ class RepositoryStatesTest {
             var headBefore = head(main.root());
             Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("---------"));
             try {
-                assumeTrue(!Files.isExecutable(closed), "the permissions deny the access to this user");
+                assumeFalse(Files.isExecutable(closed), "the permissions deny the access to this user");
 
                 var results = List.<GitResult<?>>of(operations.commit(input(closed)),
                         operations.worktreeStatus(closed), operations.worktreeList(closed),
