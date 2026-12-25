@@ -311,15 +311,15 @@ class RepositoryStatesTest {
             var locks = new AtomicInteger();
             var gitDir = sparse.root().resolve(Constants.DOT_GIT).toFile();
             try (var repository = new FileRepository(gitDir) {
-                @Override
-                public DirCache lockDirCache() throws IOException {
-                    // the first lock is the staging's, the second the put-back's
-                    if (locks.getAndIncrement() == 1) {
-                        throw new IOException("the index is locked");
-                    }
-                    return super.lockDirCache();
-                }
-            }; Git opened = Git.wrap(repository)) {
+                     @Override
+                     public DirCache lockDirCache() throws IOException {
+                         // the first lock is the staging's, the second the put-back's
+                         if (locks.getAndIncrement() == 1) {
+                             throw new IOException("the index is locked");
+                         }
+                         return super.lockDirCache();
+                     }
+                 }; Git opened = Git.wrap(repository)) {
                 DirCache before = repository.readDirCache();
                 opened.add().addFilepattern(".").setUpdate(true).call();
                 var staged = index(sparse.root());
@@ -350,7 +350,7 @@ class RepositoryStatesTest {
             var headAfter = head(sparse.root());
             assertAll(
                     () -> assertEquals(List.of(GitOutcome.FAILED + " CorruptObjectException",
-                            GitOutcome.FAILED + " JGitInternalException"), answers(List.of(committed, status)),
+                                    GitOutcome.FAILED + " JGitInternalException"), answers(List.of(committed, status)),
                             "the commit and the status fail at the index JGit cannot read"),
                     () -> assertEquals(headBefore, headAfter, "no commit is written"),
                     () -> assertArrayEquals(indexBefore, Files.readAllBytes(indexFile), "the index is not written"));
