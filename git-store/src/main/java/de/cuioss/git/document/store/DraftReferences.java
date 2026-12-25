@@ -182,6 +182,71 @@ final class DraftReferences {
                 refName + ": draft lost or not published on any attempt (" + attempts + ")"));
     }
 
+    /** The detail, after the reference, of a restore whose draft was written since its caller read it. */
+    static final String WRITTEN_SINCE_READ = ": written since it was read";
+
+    /**
+     * Writes the draft commit that takes back changes of a draft, only onto the draft commit its caller read; see
+     * {@link StoreWriter#restoreDraft}. The commit is written first and published last: in between, every record of
+     * an unsettled save that applied the expected commit is moved to the new commit ({@link AppliedDrafts#takeBack}).
+     * A record that cannot be written leaves the draft where it is, and a draft that moved meanwhile sets the records
+     * back, so the draft never holds a restore that no record covers, and no record names a commit the draft does not
+     * hold. The caller holds the lock of the draft ({@link RepositoryGuard#draft}), so no save of the draft writes or
+     * deletes a record meanwhile; a draft write takes no such lock, which is why the reference is moved by
+     * compare-and-swap.
+     *
+     * @param author      the author
+     * @param key         the document or entry
+     * @param edits       the edits that take the changes back
+     * @param expectedTip the full id of the draft commit the caller read
+     * @param message     the commit message
+     * @return {@link StoreOutcome#OK} with the full id of the new draft commit; the passed-on
+     *         {@link GitOutcome#CONFLICT} when the draft does not exist or its tip is another commit, nothing written;
+     *         the passed-on {@link GitOutcome#FAILED} when a record or the commit cannot be written, the draft left
+     *         as it is; the non-successes of a draft write for the pseudonym and the paths
+     */
+    StoreResult<String> restore(Author author, DocumentKey key, List<GitTreeEdit> edits, String expectedTip,
+            String message) {
+        Objects.requireNonNull(author, "author");
+        Objects.requireNonNull(key, "key");
+        List<GitTreeEdit> copy = List.copyOf(Objects.requireNonNull(edits, "edits"));
+        ObjectId expected = ObjectId.fromString(Objects.requireNonNull(expectedTip, "expectedTip"));
+        Objects.requireNonNull(message, "message");
+        var draftRef = StoreReferences.draft(author.pseudonym(), key);
+        if (!draftRef.isOk()) {
+            return draftRef;
+        }
+        if (!copy.stream().allMatch(edit -> DocumentPaths.isWritable(key, edit.path()))) {
+            return StoreResult.of(StoreOutcome.MALFORMED, DocumentPaths.OUTSIDE_KEY);
+        }
+        String refName = Objects.requireNonNull(draftRef.value());
+        try {
+            if (!expected.equals(tip(refName).orElse(null))) {
+                return StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT, refName + WRITTEN_SINCE_READ));
+            }
+            GitResult<String> written = writer.write(repository, List.of(expected.name()),
+                    metadata(author, message), copy);
+            if (!written.isOk()) {
+                return StoreResult.passOn(written);
+            }
+            String restoring = Objects.requireNonNull(written.value());
+            AppliedDrafts.takeBack(repository, refName, expected.name(), restoring);
+            RefUpdate publish = repository.updateRef(refName);
+            publish.setExpectedOldObjectId(expected);
+            publish.setNewObjectId(ObjectId.fromString(restoring));
+            publish.disableRefLog();
+            RefUpdate.Result result = RepositoryReader.update(repository, publish);
+            if (result == RefUpdate.Result.FAST_FORWARD) {
+                return StoreResult.ok(restoring);
+            }
+            LOGGER.debug("A restore of a draft in %s was not published: %s", alias, result);
+            AppliedDrafts.giveBack(repository, refName, expected.name(), restoring);
+            return StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT, refName + WRITTEN_SINCE_READ));
+        } catch (IOException e) {
+            return StoreResult.passOn(failure(alias, refName, e));
+        }
+    }
+
     /**
      * One attempt of a draft write: the next commit of an existing draft by compare-and-swap, or the first commit of a
      * missing one.

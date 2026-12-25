@@ -152,6 +152,28 @@ final class CloneWrites {
     }
 
     /**
+     * Writes the draft commit that takes back changes of the draft of the author the writer resolved through the
+     * directory, under the shared side of the maintenance lock and then the lock of the draft, so no save of the draft
+     * writes or deletes a record meanwhile; see {@link StoreWriter#restoreDraft} and {@link DraftReferences#restore}.
+     * A put by blob id among the edits is {@link StoreOutcome#MALFORMED} ({@value Uploads#RAW_BLOB}).
+     */
+    StoreResult<String> restore(Author author, DocumentKey key, List<GitTreeEdit> edits, String expectedTip,
+            String message) {
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
+        Objects.requireNonNull(key, "key");
+        if (Uploads.holdsRawBlob(edits)) {
+            return StoreResult.of(StoreOutcome.MALFORMED, Uploads.RAW_BLOB);
+        }
+        var draftRef = StoreReferences.draft(author.pseudonym(), key);
+        if (!draftRef.isOk()) {
+            return draftRef;
+        }
+        String refName = Objects.requireNonNull(draftRef.value());
+        return clone.guard().shared(() -> clone.guard().draft(refName,
+                () -> parts.drafts().restore(author, key, edits, expectedTip, message)));
+    }
+
+    /**
      * Discards the draft of the author the writer resolved through the directory, under the shared side of the
      * maintenance lock and then the lock of the draft, so it waits for a save of the draft that runs and no save of it
      * starts meanwhile; see {@link StoreWriter#discardDraft}. A {@code CONFLICT} keeps the draft when a draft write

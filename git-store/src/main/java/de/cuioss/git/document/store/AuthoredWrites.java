@@ -199,6 +199,31 @@ final class AuthoredWrites {
         return writes.checkAttestation(Objects.requireNonNull(attestation, ATTESTATION));
     }
 
+    /**
+     * Writes the draft commit that takes back changes of a draft; see {@link StoreWriter#restoreDraft}.
+     *
+     * @param caller      the caller
+     * @param key         the document or entry
+     * @param edits       the edits that take the changes back
+     * @param expectedTip the full id of the draft commit the caller read
+     * @param message     the commit message
+     * @return the result of the write, or the non-success of the directory
+     * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
+     */
+    StoreResult<String> restoreDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String expectedTip,
+            String message) {
+        Objects.requireNonNull(caller, CALLER);
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(edits, "edits");
+        Objects.requireNonNull(expectedTip, "expectedTip");
+        Objects.requireNonNull(message, "message");
+        StoreResult<Author> author = author(caller);
+        if (!author.isOk()) {
+            return new StoreResult<>(author.outcome(), null, author.detail());
+        }
+        return writes.restore(Objects.requireNonNull(author.value()), key, edits, expectedTip, message);
+    }
+
     private StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
             Map<String, BinaryRef> binaries, Map<String, ObjectId> expected, String message, boolean onlyNew) {
         Objects.requireNonNull(caller, CALLER);

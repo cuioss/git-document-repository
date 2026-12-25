@@ -214,16 +214,23 @@ final class DraftStaging {
      * restore is best effort: a failed read of the clone or a failed draft write leaves the draft as it is, and the
      * result of the transition is reported either way; what happened is returned, never thrown. A restore for a caller
      * whose pseudonym the directory answers differently now than when the call staged is {@link Restoration#SKIPPED}:
-     * it writes nothing, and the staged edits stay in the draft of the first pseudonym. The check and the
-     * write are not atomic, so a draft write that lands between them is not detected.
+     * it writes nothing, and the staged edits stay in the draft of the first pseudonym.
+     * <p>
+     * The restore is written only onto the tip of the draft it read ({@link StoreWriter#restoreDraft}): the tip is read
+     * once, the paths are compared at that commit, and the restoring commit becomes its child or is not written. A
+     * draft write that lands in between, an autosave for example, is therefore never part of what the restore takes
+     * back or lets count as applied; the draft is then left as that write left it and the restore is
+     * {@link Restoration#FAILED}.
      * <p>
      * A save whose push was not acknowledged may be published all the same, and a restore on top of the commit it applied
-     * would then be a change of the author that reverts it. So the restoring commit counts as applied in its place
-     * ({@link CloneReader#takeBack}): a published save stays, and of one that was not published nothing is left. A
-     * restoring commit that follows a later draft write as well cannot count so, since that write is not published. The
-     * draft is then left as it is and the restore is {@link Restoration#FAILED}, as it is when the record cannot be
-     * written. A transition that is no stage
-     * operation and overtook no write restores nothing.
+     * would then be a change of the author that reverts it. What such a save applied is the commit the call wrote, or
+     * a later one that carries it when the author wrote the draft before the save read it
+     * ({@link CloneReader#unsettled}). So the restoring commit counts as applied in the place of the applied commit:
+     * the store moves the record of the save before it moves the draft, and leaves the draft where it is when the
+     * record cannot be written. A published save stays, and of one that was not published nothing is left. A
+     * restoring commit that would follow a draft write the save did not apply cannot count so, since that write is not
+     * published. The draft is then left as it is and the restore is {@link Restoration#FAILED}. A transition that is
+     * no stage operation and overtook no write restores nothing.
      *
      * @param call    the transition that was not performed
      * @param drafted the draft its call wrote
@@ -242,65 +249,58 @@ final class DraftStaging {
             return Restoration.NOTHING;
         }
         List<GitTreeEdit> edits;
-        boolean unsettled;
+        String tip;
         try {
-            unsettled = context.reader().unsettled(restoring.draftRef(), restoring.commitId());
-            if (unsettled && writtenAgain(restoring)) {
-                return Restoration.FAILED;
+            CloneReader clone = context.reader();
+            Optional<String> read = clone.tip(restoring.draftRef());
+            if (read.isEmpty()) {
+                return Restoration.SKIPPED;
             }
-            edits = restoreEdits(restoring, paths);
+            tip = read.get();
+            // a save that may be published applied the commit of the call, or a later one that carries it: only a
+            // restore right on top of what it applied can count as applied in its place
+            for (String applied : clone.unsettled(restoring.draftRef(), restoring.commitId())) {
+                if (!applied.equals(tip)) {
+                    return Restoration.FAILED;
+                }
+            }
+            edits = restoreEdits(restoring, paths, tip);
         } catch (ReadFailure _) {
             return Restoration.FAILED;
         }
         if (edits.isEmpty()) {
             return Restoration.SKIPPED;
         }
-        StoreResult<String> restored = writer.draft(call.caller(), call.key(), edits, RESTORE_MESSAGE);
+        StoreResult<String> restored = writer.restoreDraft(call.caller(), call.key(), edits, tip, RESTORE_MESSAGE);
         if (!restored.isOk()) {
             // the directory answers another pseudonym than the call staged under: that draft is not this author's to
             // write into, so nothing is restored there, and nothing is redirected
             return Caller.IDENTITY_CHANGED.equals(restored.detail()) ? Restoration.SKIPPED : Restoration.FAILED;
         }
-        if (unsettled) {
-            try {
-                context.reader().takeBack(restoring.draftRef(), restoring.commitId(),
-                        Objects.requireNonNull(restored.value()));
-            } catch (ReadFailure _) {
-                return Restoration.FAILED;
-            }
-        }
         return edits.size() == paths.size() ? Restoration.RESTORED : Restoration.PARTLY_RESTORED;
-    }
-
-    /** Whether the draft exists and its tip is another commit than the one the call wrote. */
-    private boolean writtenAgain(Restoring restoring) {
-        return context.reader().tip(restoring.draftRef()).filter(tip -> !tip.equals(restoring.commitId())).isPresent();
     }
 
     /**
      * The edits that restore the draft, by the rules of {@link #restore}: every restoring edit when the tip of the draft
      * is still the commit the call wrote; only those of the paths that still hold exactly what the call staged when the
-     * tip is a later draft commit with the call's commit in its history; none when the draft no longer exists or its
-     * tip does not have the call's commit in its history.
+     * tip is a later draft commit with the call's commit in its history; none when its tip does not have the call's
+     * commit in its history.
      *
      * @param restoring what restores the draft
      * @param paths     its restoring edits, not empty
+     * @param tip       the full id of the tip of the draft, read once for the whole restore
      * @return the edits to write, in the order of {@code paths}; empty when nothing is to be put back
      * @throws ReadFailure for an I/O failure while reading the clone
      */
-    private List<GitTreeEdit> restoreEdits(Restoring restoring, List<PathRestore> paths) {
+    private List<GitTreeEdit> restoreEdits(Restoring restoring, List<PathRestore> paths, String tip) {
         CloneReader clone = context.reader();
-        Optional<String> tip = clone.tip(restoring.draftRef());
-        if (tip.isEmpty()) {
-            return List.of();
-        }
-        boolean untouched = tip.get().equals(restoring.commitId());
-        if (!untouched && !clone.contains(tip.get(), restoring.commitId())) {
+        boolean untouched = tip.equals(restoring.commitId());
+        if (!untouched && !clone.contains(tip, restoring.commitId())) {
             return List.of();
         }
         List<GitTreeEdit> edits = new ArrayList<>(paths.size());
         for (PathRestore path : paths) {
-            if (untouched || path.holdsStaged(clone.file(restoring.draftRef(), path.path()))) {
+            if (untouched || path.holdsStaged(clone.fileAt(tip, path.path()))) {
                 edits.add(path.restore());
             }
         }

@@ -523,34 +523,18 @@ final class CloneReader {
     }
 
     /**
-     * Whether a save applied a draft commit without learning whether the remote took its push
-     * ({@link AppliedDrafts#isUnsettled}).
+     * The draft commits the unsettled saves of a draft applied that carry a draft commit: saves that do not know
+     * whether the remote took their push ({@link AppliedDrafts#unsettled}).
      *
      * @param draft    the full name of the draft reference
      * @param commitId the full id of the draft commit
-     * @return whether the save commit may be on the branch
+     * @return the full ids of the applied draft commits, the given one or later ones that have it in their history;
+     *         empty when no such save may be on the branch
      * @throws ReadFailure for an I/O failure while reading the clone
      */
-    boolean unsettled(String draft, String commitId) {
+    List<String> unsettled(String draft, String commitId) {
         try {
-            return AppliedDrafts.isUnsettled(repository, draft, commitId);
-        } catch (IOException e) {
-            throw new ReadFailure(e);
-        }
-    }
-
-    /**
-     * Lets the draft commit that takes back an unsettled one count as applied in its place
-     * ({@link AppliedDrafts#takeBack}).
-     *
-     * @param draft     the full name of the draft reference
-     * @param commitId  the full id of the unsettled draft commit
-     * @param takenBack the full id of its child, which takes back its changes
-     * @throws ReadFailure for an I/O failure while reading or writing the records
-     */
-    void takeBack(String draft, String commitId, String takenBack) {
-        try {
-            AppliedDrafts.takeBack(repository, draft, commitId, takenBack);
+            return AppliedDrafts.unsettled(repository, draft, commitId);
         } catch (IOException e) {
             throw new ReadFailure(e);
         }
