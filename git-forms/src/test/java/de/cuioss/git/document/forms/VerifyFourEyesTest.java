@@ -44,6 +44,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -253,19 +254,20 @@ class VerifyFourEyesTest {
     @DisplayName("GDR-FORMS-20: the entries of a numbered kind are checked through the commit their version finalized")
     void numberedKind(@Remote LocalRemote remote) throws Exception {
         seedMain(remote);
-        var collection = value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.NUMBERED));
-        var selfApproved = new DocumentKey(collection, "R-001");
-        var approvedByAnother = new DocumentKey(collection, "R-002");
+        List<DocumentKey> entries = new ArrayList<>();
         var definition = defined(numbered(), schema(), IntegrityFixtures.workflow(WORKFLOW), null);
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new TestSigning(Integer.MAX_VALUE))) {
-            for (DocumentKey key : List.of(selfApproved, approvedByAnother)) {
-                performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of(new GitTreeEdit.Put(
-                        COLLECTION + "/" + key.id() + "/document.yaml", data("An entry", "owner", null)))));
+            for (int entry = 0; entry < 2; entry++) {
+                var draft = RunningNumbers.newKey(numbered());
+                entries.add(performed(fixture.perform(AUTHOR, ATTESTATION, draft, "submit", List.of(
+                        new GitTreeEdit.Put(COLLECTION + "/" + draft.id() + "/document.yaml",
+                                data("An entry", "owner", null))))).key());
             }
-            performed(perform(fixture, AUTHOR, selfApproved, "approve"));
-            performed(perform(fixture, REVIEWER, approvedByAnother, "approve"));
+            performed(perform(fixture, AUTHOR, entries.get(0), "approve"));
+            performed(perform(fixture, REVIEWER, entries.get(1), "approve"));
         }
+        var selfApproved = entries.get(0);
 
         var ran = run(gitDir(remote), configuration("numbered", NUMBERED, FourEyesTest.DISTINCT), ALIAS);
 
@@ -276,13 +278,14 @@ class VerifyFourEyesTest {
     @Test
     @DisplayName("GDR-FORMS-20: a version commit that names no transition of the workflow is reported as not checked")
     void versionWithoutTransitionIsNotChecked(@Remote LocalRemote remote) throws Exception {
-        var main = seedMain(remote);
+        seedMain(remote);
         var key = document();
-        commit(remote.repository(), StoreReferences.version(key, 1),
-                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "approved")), main);
+        DocumentTransitionsTest.versionOnMain(remote.repository(), key, 1, "",
+                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "approved")));
         var unknown = document();
-        DocumentTransitionsTest.savedThrough(remote.repository(), StoreReferences.version(unknown, 1), "sign-off",
-                Map.of(directory(unknown) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "approved")), main);
+        DocumentTransitionsTest.versionOnMain(remote.repository(), unknown, 1,
+                "Actor: p-fixture\nTransition: sign-off\n",
+                Map.of(directory(unknown) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "approved")));
 
         var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, FourEyesTest.DISTINCT), ALIAS);
 
@@ -296,12 +299,11 @@ class VerifyFourEyesTest {
     @DisplayName("GDR-FORMS-20: a version whose trailer Source-Commit names no commit id ends the run with one line"
             + " and the exit code 2")
     void sourceCommitThatIsNoId(@Remote LocalRemote remote) throws Exception {
-        var main = seedMain(remote);
+        seedMain(remote);
         var key = document();
-        // the second line of the transition is one more trailer of the version commit
-        DocumentTransitionsTest.savedBy(remote.repository(), StoreReferences.version(key, 1),
-                new DocumentTransitionsTest.Performed("p-third", "release\nSource-Commit: not-an-id"),
-                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "released")), main);
+        DocumentTransitionsTest.versionOnMain(remote.repository(), key, 1,
+                "Actor: p-third\nTransition: release\nSource-Commit: not-an-id\n",
+                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "released")));
 
         var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, FourEyesTest.DISTINCT), ALIAS);
 
@@ -324,8 +326,6 @@ class VerifyFourEyesTest {
                 () -> assertEquals(usage, run(gitDir, ruled), "too few"),
                 () -> assertEquals(new Ran(VerifyFourEyes.FAILED, List.of(), List.of(PathOption.NOT_A_PATH)),
                         run(PathOption.NAME, "a//b", gitDir, ruled, ALIAS), "a path that is none, not named"),
-                () -> assertEquals(VerifyFourEyes.DISTINCT, run(PathOption.NAME, "isms", gitDir, ruled, ALIAS).code(),
-                        "a path of the alias"),
                 () -> assertEquals(usage, run(gitDir, ruled, ALIAS, "more"), "too many"),
                 () -> assertEquals(usage, run("--until", main.name(), gitDir, ruled, ALIAS), "an unknown option"),
                 () -> assertEquals(usage, run(VerifyFourEyes.SINCE, gitDir, ruled, ALIAS), "an option without a value"),

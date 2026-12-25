@@ -936,10 +936,8 @@ class AnchorEngineTest {
         @Test
         @DisplayName("GDR-STORE-15: a subject whose committer time lies beyond Instant.MAX ends the due check INCOMPLETE")
         void committerOutOfRangeEndsIncomplete(@Remote LocalRemote remote) throws Exception {
-            var main = commit(remote.repository(), StoreReferences.MAIN);
-            var tree = remote.repository().parseCommit(main).getTree().copy();
-            FixtureRefs.committerOutOfRangeCommit(remote.repository(), StoreReferences.version(document(), 1),
-                    tree);
+            commit(remote.repository(), StoreReferences.MAIN);
+            FixtureRefs.committerOutOfRangeVersion(remote.repository(), StoreReferences.version(document(), 1));
 
             try (var fixture = open(remote)) {
                 var incomplete = fixture.writer().anchor();

@@ -200,11 +200,13 @@ class VerifyAnchorsTest {
         commit(repository, StoreReferences.MAIN);
         anchor(remote);
         var collection = value(DocumentCollection.of("c" + word(), DocumentCollection.Kind.PER_DOCUMENT));
-        var version = commit(repository, StoreReferences.version(value(DocumentKey.of(collection, Ulid.next())), 1));
         var checkpoint = Objects.requireNonNull(repository.exactRef(StoreReferences.checkpoint(1)), "checkpoint 1")
                 .getObjectId();
         commit(repository, StoreReferences.checkpoint(3));
         commit(repository, StoreReferences.MAIN);
+        var version = FixtureRefs.versionCommit(repository,
+                StoreReferences.version(value(DocumentKey.of(collection, Ulid.next())), 1),
+                Instant.ofEpochSecond(100_000));
         String signers = anchorSignersFile().toString();
 
         var run = run(gitDir(remote), signers);

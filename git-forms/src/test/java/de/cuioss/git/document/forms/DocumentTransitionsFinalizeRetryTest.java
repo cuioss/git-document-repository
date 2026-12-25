@@ -46,6 +46,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.Objects;
 import java.util.stream.Stream;
 
@@ -711,14 +712,18 @@ class DocumentTransitionsFinalizeRetryTest {
     void versionWithoutSourceComparedByBytes(@Remote LocalRemote remote) {
         seedMain(remote);
         var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var operations = new ScriptedOperations();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE),
-                     DocumentTransitionsTest.VERIFY_EVERY, new ScriptedOperations())) {
+                     DocumentTransitionsTest.VERIFY_EVERY, operations)) {
             value(fixture.writer().fetch());
+            // the save of each approve is published, its finalize is not
             var same = submittedEntry(fixture, "Data A");
-            performed(fixture.perform(AUTHOR, ATTESTATION, same, "approve", List.of()));
+            operations.fail(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, 1);
+            var firstUnfinished = fixture.perform(AUTHOR, ATTESTATION, same, "approve", List.of());
             var other = submittedEntry(fixture, "Data B");
-            performed(fixture.perform(AUTHOR, ATTESTATION, other, "approve", List.of()));
-            // a second version of each, written by hand onto a commit without the trailer
+            operations.fail(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, 1);
+            var secondUnfinished = fixture.perform(AUTHOR, ATTESTATION, other, "approve", List.of());
+            // the first version of each, written by hand as a commit without the trailer
             writtenVersion(remote, same, files(remote.repository(), StoreReferences.target(same)).get(entryPath(same)));
             writtenVersion(remote, other, "title: other\n");
             value(fixture.writer().fetch());
@@ -727,10 +732,12 @@ class DocumentTransitionsFinalizeRetryTest {
             var otherBytes = performed(fixture.perform(AUTHOR, ATTESTATION, other, "approve", List.of()));
 
             assertAll(
-                    () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, sameBytes.outcome(), "v2 holds the file"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.version(same, 3)), "no third version"),
-                    () -> assertEquals(3, Objects.requireNonNull(otherBytes.version()).number(),
-                            "v2 does not hold the file: finalized as v3"));
+                    () -> assertEquals(List.of(false, false), List.of(firstUnfinished.outcome() == FormsOutcome.OK,
+                            secondUnfinished.outcome() == FormsOutcome.OK), "neither finalize was completed"),
+                    () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, sameBytes.outcome(), "v1 holds the file"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(same, 2)), "no second version"),
+                    () -> assertEquals(2, Objects.requireNonNull(otherBytes.version()).number(),
+                            "v1 does not hold the file: finalized as v2"));
         }
     }
 
@@ -738,9 +745,12 @@ class DocumentTransitionsFinalizeRetryTest {
         return COLLECTION + "/" + key.id() + "/document.yaml";
     }
 
-    /** Writes version 2 of an entry onto a commit on the remote that holds the content and no trailer. */
+    /** Writes version 1 of an entry as a commit of {@code main} that holds the content and no trailer. */
     private static void writtenVersion(LocalRemote remote, DocumentKey key, String content) {
-        commit(remote.repository(), StoreReferences.version(key, 2), Map.of(entryPath(key), bytes(content)));
+        Map<String, byte[]> held = new TreeMap<>();
+        files(remote.repository(), StoreReferences.MAIN).forEach((path, text) -> held.put(path, bytes(text)));
+        held.put(entryPath(key), bytes(content));
+        DocumentTransitionsTest.versionOnMain(remote.repository(), key, 1, "", held);
     }
 
     /** A new entry of the numbered kind, saved by {@code submit}. */

@@ -396,7 +396,7 @@ class AnchorNotesTest {
         var main = commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
         var key = document();
         commit(repository, StoreReferences.target(key), Instant.ofEpochSecond(150_000), main);
-        commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
+        FixtureRefs.versionCommit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
 
         try (var fixture = open(remote)) {
             var author = persons.caller(word());
@@ -492,13 +492,13 @@ class AnchorNotesTest {
     void previousIsNewestAnchoredProof(@Remote LocalRemote remote) throws Exception {
         var repository = remote.repository();
         commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
-        var older = commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
-        var newer = commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(300_000));
+        var older = FixtureRefs.versionCommit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
+        var newer = FixtureRefs.versionCommit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(300_000));
 
         try (var fixture = open(remote)) {
             fixture.anchor();
             var checkpoint = checkpoint(repository, 1);
-            var late = commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(250_000));
+            var late = FixtureRefs.versionCommit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(250_000));
             fixture.anchor();
 
             var calls = fixture.provider().calls();
@@ -522,7 +522,7 @@ class AnchorNotesTest {
     void movedTipEndsDueCheckAndNextChainsOnRemoteProof(@Remote LocalRemote remote) throws Exception {
         var repository = remote.repository();
         var main = commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
-        var version = commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
+        var version = FixtureRefs.versionCommit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
         byte[] foreign = ("foreign " + word()).getBytes(StandardCharsets.US_ASCII);
 
         try (var fixture = open(remote)) {
@@ -604,7 +604,7 @@ class AnchorNotesTest {
     void unkeptProofNotPublished(@Remote LocalRemote remote) throws Exception {
         var repository = remote.repository();
         commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
-        var version = commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
+        var version = FixtureRefs.versionCommit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
 
         try (var fixture = open(remote)) {
             // a reference below the name of the kept reference makes its creation fail with LOCK_FAILURE
@@ -634,7 +634,7 @@ class AnchorNotesTest {
             fixture.anchor();
             var checkpoint = checkpoint(repository, 1);
             notesCommit(repository, fixture.notesRef(), Map.of());
-            var version = commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
+            var version = FixtureRefs.versionCommit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
 
             var anchoring = fixture.anchor();
 
@@ -660,7 +660,7 @@ class AnchorNotesTest {
             proofs.put(main, word().getBytes(StandardCharsets.US_ASCII));
             proofs.put(other, word().getBytes(StandardCharsets.US_ASCII));
             var foreignTip = notesCommit(repository, fixture.notesRef(), proofs);
-            commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
+            FixtureRefs.versionCommit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
 
             var anchoring = fixture.writer().anchor();
 

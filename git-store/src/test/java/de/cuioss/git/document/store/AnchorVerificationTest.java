@@ -363,7 +363,7 @@ class AnchorVerificationTest {
         void cleanChain(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
-            commit(repository, versionReference(), Instant.ofEpochSecond(200_000));
+            FixtureRefs.versionCommit(repository, versionReference(), Instant.ofEpochSecond(200_000));
 
             try (var writer = open(remote)) {
                 checkpoints(writer, repository, 2);
@@ -444,7 +444,7 @@ class AnchorVerificationTest {
             try (var writer = open(remote)) {
                 checkpoints(writer, repository, 1);
             }
-            var version = commit(repository, versionReference(), Instant.ofEpochSecond(200_000));
+            var version = FixtureRefs.versionCommit(repository, versionReference(), Instant.ofEpochSecond(200_000));
 
             var report = verify(remote);
 
@@ -459,7 +459,8 @@ class AnchorVerificationTest {
         void annotatedVersionReferenceVerifies(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
-            var version = commit(repository, "refs/heads/" + word(), Instant.ofEpochSecond(200_000));
+            String reference = versionReference();
+            var version = FixtureRefs.versionCommit(repository, reference, Instant.ofEpochSecond(200_000));
             try (ObjectInserter inserter = repository.newObjectInserter()) {
                 var annotated = new TagBuilder();
                 annotated.setObjectId(version, Constants.OBJ_COMMIT);
@@ -468,7 +469,7 @@ class AnchorVerificationTest {
                 annotated.setMessage(word());
                 var tagObject = inserter.insert(annotated);
                 inserter.flush();
-                setRef(repository, versionReference(), tagObject);
+                setRef(repository, reference, tagObject);
             }
             try (var writer = open(remote)) {
                 checkpoints(writer, repository, 1);
@@ -482,26 +483,31 @@ class AnchorVerificationTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-17: a version reference on a blob is no subject, as the due check skips it")
-        void versionReferenceOnBlobIsSkipped(@Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-17: a version reference on a blob is no subject and is reported as no version")
+        void versionReferenceOnBlobIsReported(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
             try (var writer = open(remote)) {
                 checkpoints(writer, repository, 1);
             }
             var before = AnchorVerification.verifyAnchors(repository, SignedAnchorProvider.verifier(anchorSigners()));
+            String reference = versionReference();
+            String target;
             try (ObjectInserter inserter = repository.newObjectInserter()) {
                 var blob = inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.UTF_8));
                 inserter.flush();
-                setRef(repository, versionReference(), blob);
+                setRef(repository, reference, blob);
+                target = blob.name();
             }
 
             var result = AnchorVerification.verifyAnchors(repository, SignedAnchorProvider.verifier(anchorSigners()));
 
+            String blobId = target;
+            var report = value(result);
             assertAll(
-                    () -> assertEquals(StoreOutcome.OK, result.outcome(), "the verification completes"),
-                    () -> assertEquals(before.value(), result.value(),
-                            "the version reference on the blob adds no subject and no finding"));
+                    () -> assertEquals(value(before).subjects(), report.subjects(), "the blob is no subject"),
+                    () -> assertEquals(List.of(new Finding(Kind.NOT_A_VERSION, blobId, reference, null)),
+                            report.findings(), "the tag is reported as no version"));
         }
 
         @Test
