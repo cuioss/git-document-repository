@@ -138,7 +138,7 @@ public final class RunningNumbers {
         var reader = new CloneReader(clone);
         // the branch of a numbered collection is the same for every key
         String branch = StoreReferences.target(newKey(kind));
-        String path = kind.documentCollection().directory() + "/" + DocumentLayout.COUNTER_FILE;
+        String path = kind.documentCollection().directory() + '/' + DocumentLayout.COUNTER_FILE;
         return () -> {
             try {
                 Optional<byte[]> content = reader.read(branch, path);
