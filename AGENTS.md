@@ -68,13 +68,15 @@ asks the size before it opens a blob. Its `mergeBases` and `mergeBase` are the o
 rule. Reads JGit makes inside an API the reader cannot wrap stay outside it; their
 catches of `LargeObjectException` are the other ones in main sources, result mappings in `git-core`: `GitNotes` (note
 map and note blob), `InCoreMerger` (`merge`, and `attempt`, which reads a tree too large for the merger as a refusal,
-and the walk of conflicting paths), `InCoreWriter` (a `GitTreeSource`) and `JGitWorktreeOperations` (`DirCacheCheckout`).
+and the walk of conflicting paths; its `mergedFiles` answers the states a merge may give named files and writes no
+object), `InCoreWriter` (a `GitTreeSource`) and `JGitWorktreeOperations` (`DirCacheCheckout`).
 `BlobStreams` writes a blob from a stream of a declared length as a one-object pack through JGit's public pack parser
 and opens or copies one as a stream after asking its size (`RepositoryReader.openBlob`, `findBlobSize`);
 `GitTreeEdit.PutBlob` puts a blob the repository holds by its id. Package `de.cuioss.git.document.core.worktrees`: `WorktreeOperations`
 with `JGitWorktreeOperations` and `WorktreeStatus` (five sets: `conflicting` and, on request, `ignored` share no path
 with another set). `commit` takes listed paths in `GitCommitInput.paths` (empty: every change); the package-private
-`ListedPaths` refuses a listed path before anything is staged, with a detail naming its place in the list, and a call
+`ListedPaths` refuses a listed path, an untracked one an ignore rule excludes included, before anything is staged, with
+a detail naming its place in the list, and a call
 that finds nothing to commit writes the index back as it was. The only `LogRecord` holder is `GitCoreLogMessages`. Details:
 [`git-core/README.adoc`](git-core/README.adoc).
 
@@ -114,7 +116,10 @@ writes refuses a write the directory answers differently for (`CONFLICT`, `Calle
 version commits are SSH-signed and carry an `Attestation`'s trailers, a version commit also `Source-Commit`; `VerifySignatures` checks them in CI. A key of
 `signing.allowed-signers` may be restricted with `paths`; a commit outside them is `OUTSIDE_PATHS`, and the
 package-private `BranchHold` holds its branch before it on every open and fetch (`heldBranches()`), refusing saves and
-finalizes onto it; while a key is restricted it holds a commit above 16 MiB the same way. Binaries, reached through
+finalizes onto it; while a key is restricted it holds a commit above 16 MiB the same way. It keeps one state per judged
+commit (package-private `HoldStates`) and verifies only commits without one, until the listed lines change. A save
+records the draft commit it applies before its push (clone-only `refs/applying/`), so no later save applies it again;
+`AppliedDrafts` is the one rule that reads the applied commit, also for `git-forms`. Binaries, reached through
 `writer.binaries()` (`Binaries`): `upload` streams content of a declared length into the clone under the clone-only
 `refs/uploads/<ulid>` and returns a `BinaryRef`, which its `draft` or `newDraft` or a save step consumes once; a `draft`
 given expected blob ids writes only onto the files its caller read (`CONFLICT` otherwise, nothing written); `open` returns a
@@ -130,11 +135,12 @@ unread (`reads(path)`), which the index then never opens. `PersonDirectory.entry
 passed-on `NOT_FOUND` for a pseudonym without an entry and `MALFORMED` for a text outside the provider's form; every
 other non-success says nothing about the pseudonym. From the exception handling: every read of a commit, object, blob
 or path goes through `RepositoryReader` of `git-core`, which turns JGit's unchecked parse failures and its
-`LargeObjectException` into `CorruptObjectException`; the tree walks of `BranchHold` and the commit reads of
-`SignatureVerification` run through its `read`, and the reference updates of the hold and of the checkpoints parse the
-objects JGit's `RefUpdate` parses through it first (package-private `ReferenceUpdates`), so `git-store` keeps no conversion of its own and no catch of
+`LargeObjectException` into `CorruptObjectException`; the commit reads of
+`SignatureVerification` run through its `read`, the tree reads of the hold through its `findEntries` and
+`InCoreMerger.mergedFiles`, and the reference updates of the hold and of the checkpoints through its `update` and
+`delete`, so `git-store` keeps no conversion of its own and no catch of
 `ArrayIndexOutOfBoundsException` or `LargeObjectException` (a tree too large for the merger of an offending merge is the
-refusal `InCoreMerger.attempt` maps), and `StoreIndex.snapshot` of a malformed commit or
+refusal `InCoreMerger` maps), and `StoreIndex.snapshot` of a malformed commit or
 truncated tree is the passed-on `FAILED`; `StoreEvents.Emission`
 emits an operation's updates however it ends. A callback exception still propagates, but its effects are contained:
 `SaveReceipt`, passed to an overload of `save` and `finalizeVersion`, holds the commit and the version a call wrote

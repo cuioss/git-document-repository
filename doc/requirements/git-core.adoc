@@ -69,6 +69,7 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-5[GDR-CORE-5].
 ** a path both sides changed differently is a conflict;
 ** file contents are never merged.
 * A merge with conflicts must report the conflicting paths and create no commit.
+* The library must answer which states a merge may give a file without writing an object.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-6[GDR-CORE-6].
 
@@ -176,7 +177,8 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-15[GDR-CORE-15].
 ** has a parent directory that a symbolic link carries outside the working tree;
 ** names a directory of the index or of `HEAD` that the working tree no longer holds as one, or lies below one that
    the working tree holds as a file or a symbolic link;
-** lies below a file of the index or of `HEAD`.
+** lies below a file of the index or of `HEAD`;
+** is excluded by an ignore rule and not in the index.
 * A symbolic link that replaced a tracked directory must be staged as the link, and the entries of the directory must
   leave the index.
 * An unresolved conflict entry at or below a listed path must be refused before anything is staged. So must every

@@ -330,9 +330,9 @@ final class AnchorEngine {
      * {@code LargeObjectException} for an object too large to load into a {@code CorruptObjectException}, an
      * {@link IOException} this method ends as {@link StoreOutcome#INCOMPLETE} naming its class; the engine keeps no
      * conversion of its own. The reference updates of the checkpoints that can stand on such a commit, the deletion and
-     * the forced update of a kept checkpoint reference, parse their targets through that reader first
-     * ({@link ReferenceUpdates}), because JGit 8.0.0 {@code RefUpdate} parses the object a reference stands on even for
-     * a forced update or a deletion; a kept reference at a commit JGit cannot load or parse thus ends the due check as
+     * the forced update of a kept checkpoint reference, run through that reader too
+     * ({@link RepositoryReader#update(org.eclipse.jgit.lib.Repository, org.eclipse.jgit.lib.RefUpdate)}), because JGit
+     * 8.0.0 {@code RefUpdate} parses the object a reference stands on even for a forced update or a deletion; a kept reference at a commit JGit cannot load or parse thus ends the due check as
      * {@code INCOMPLETE} naming {@code CorruptObjectException}. A commit the hold of the fetch reads first ends the due
      * check with the non-success of the hold. The due check then ends with a result and the updates its fetch collected are still emitted. Every other
      * exception propagates.

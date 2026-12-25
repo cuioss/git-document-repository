@@ -35,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.Instant;
@@ -46,6 +47,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -662,6 +664,107 @@ class RepositoryReaderTest {
     private static void assertCorrupt(Class<? extends Throwable> cause, Executable read, String message) {
         var thrown = assertThrows(CorruptObjectException.class, read, message);
         assertInstanceOf(cause, thrown.getCause(), message + ": the JGit exception is the cause");
+    }
+
+    @Nested
+    @DisplayName("the entries at a set of paths")
+    class Entries {
+
+        private static ByteBuffer path(String path) {
+            return ByteBuffer.wrap(path.getBytes(StandardCharsets.UTF_8));
+        }
+
+        private RepositoryReader.TreeEntries entries(Repository repository, ObjectId tree, String... paths)
+                throws IOException {
+            try (ObjectReader objects = repository.newObjectReader()) {
+                return RepositoryReader.findEntries(objects, tree,
+                        Stream.of(paths).map(Entries::path).collect(Collectors.toSet()));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-9: a path is the remaining bytes of its buffer, whatever precedes them")
+        void pathBehindThePositionOfItsBuffer(@InMemory Repository repository) throws Exception {
+            var nested = TestCommits.name() + "/" + TestCommits.name();
+            var files = Map.of(nested, file());
+            var tree = parse(repository, commit(repository, files).name()).getTree();
+            var before = TestCommits.name();
+            var positioned = path(before + nested).position(before.length());
+
+            try (ObjectReader objects = repository.newObjectReader()) {
+                var found = RepositoryReader.findEntries(objects, tree, Set.of(positioned));
+
+                assertAll(
+                        () -> assertEquals(blobId(files.get(nested).content()), found.file(path(nested)).objectId()),
+                        () -> assertEquals(before.length(), positioned.position(), "the caller's buffer is unchanged"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-9: files and directories are found at any depth, a path without an entry is absent")
+        void filesAndDirectories(@InMemory Repository repository) throws Exception {
+            var top = TestCommits.name();
+            var directory = TestCommits.name();
+            var nested = directory + "/" + TestCommits.name() + "/" + TestCommits.name();
+            var absent = directory + "/" + TestCommits.name();
+            var files = Map.of(top, executable(content()), nested, file(), TestCommits.name(), file());
+            var tree = parse(repository, commit(repository, files).name()).getTree();
+
+            var found = entries(repository, tree, top, nested, directory, absent);
+
+            var ofTop = new RepositoryReader.PathEntry(FileMode.EXECUTABLE_FILE.getBits(),
+                    blobId(files.get(top).content()));
+            var ofNested = new RepositoryReader.PathEntry(FileMode.REGULAR_FILE.getBits(),
+                    blobId(files.get(nested).content()));
+            assertAll(
+                    () -> assertEquals(Map.of(path(top), ofTop, path(nested), ofNested), found.files()),
+                    () -> assertEquals(Set.of(path(directory)), found.directories().keySet()),
+                    () -> assertEquals(Set.of(), found.repeated()),
+                    () -> assertEquals(ofTop, found.file(path(top))),
+                    () -> assertEquals(RepositoryReader.PathEntry.ABSENT, found.file(path(directory)),
+                            "a directory is no file"),
+                    () -> assertEquals(RepositoryReader.PathEntry.ABSENT, found.file(path(absent))));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-9: of two files of one name the first is found and the name reported")
+        void repeatedName(@InMemory Repository repository) throws Exception {
+            var name = TestCommits.name();
+            var formatter = new TreeFormatter();
+            ObjectId first;
+            ObjectId tree;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                first = inserter.insert(Constants.OBJ_BLOB, content().getBytes(StandardCharsets.UTF_8));
+                var second = inserter.insert(Constants.OBJ_BLOB, content().getBytes(StandardCharsets.UTF_8));
+                formatter.append(name, FileMode.REGULAR_FILE, first);
+                formatter.append(name, FileMode.EXECUTABLE_FILE, second);
+                tree = inserter.insert(formatter);
+                inserter.flush();
+            }
+
+            var found = entries(repository, tree, name);
+
+            assertAll(
+                    () -> assertEquals(new RepositoryReader.PathEntry(FileMode.REGULAR_FILE.getBits(), first),
+                            found.file(path(name))),
+                    () -> assertEquals(Set.of(path(name)), found.repeated()));
+        }
+
+        @ParameterizedTest
+        @EnumSource(TreeCut.class)
+        @DisplayName("GDR-CORE-9: a tree on the way that ends inside an entry is a corrupt object with the JGit cause")
+        void truncatedTree(TreeCut cut, @InMemory Repository repository) throws Exception {
+            var name = TestCommits.name();
+            var directory = TestCommits.name();
+            var root = MalformedObjects.truncatedTree(repository, name, cut);
+            var nested = MalformedObjects.truncatedDirectoryTree(repository, directory, name, cut);
+
+            assertAll(
+                    () -> assertCorrupt(ArrayIndexOutOfBoundsException.class,
+                            () -> entries(repository, root, name), "the root"),
+                    () -> assertCorrupt(ArrayIndexOutOfBoundsException.class,
+                            () -> entries(repository, nested, directory + "/" + name), "a directory on the way"));
+        }
     }
 
     @Nested

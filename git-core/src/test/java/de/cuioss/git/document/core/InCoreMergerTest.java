@@ -24,10 +24,12 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -37,22 +39,27 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.DeflaterOutputStream;
 
 
+import de.cuioss.git.document.core.RepositoryReader.PathEntry;
 import de.cuioss.git.document.testing.CommitGraphs;
 import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.git.document.testing.MalformedObjects;
+import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.test.generator.TypedGenerator;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.internal.storage.file.FileRepository;
 import org.eclipse.jgit.lib.AnyObjectId;
@@ -69,11 +76,13 @@ import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.merge.MergeStrategy;
 import org.eclipse.jgit.merge.ThreeWayMerger;
 import org.eclipse.jgit.treewalk.TreeWalk;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -189,6 +198,32 @@ class InCoreMergerTest {
         return merger.merge(repository, ours.name(), theirs.name());
     }
 
+    private static ByteBuffer path(String path) {
+        return ByteBuffer.wrap(path.getBytes(UTF_8));
+    }
+
+    private static PathEntry entryAt(Repository repository, ObjectId commit, String path) throws IOException {
+        try (ObjectReader reader = repository.newObjectReader()) {
+            return RepositoryReader.findEntry(reader, path, parse(repository, commit.name()).getTree()).orElseThrow();
+        }
+    }
+
+    /** Every file of the object database, loose objects and packs. */
+    private static Set<Path> objectFiles(Repository repository) throws IOException {
+        Path objects = repository.getDirectory().toPath().resolve(Constants.OBJECTS);
+        try (Stream<Path> files = Files.walk(objects)) {
+            return files.filter(Files::isRegularFile).collect(Collectors.toSet());
+        }
+    }
+
+    /** The merge of trees alone, over a reader of its own. */
+    private static InCoreMerger.Attempt attempt(Repository repository, @Nullable ObjectId base, ObjectId ours,
+            ObjectId theirs) throws IOException {
+        try (ObjectReader reader = repository.newObjectReader()) {
+            return InCoreMerger.attempt(repository, reader, base, ours, theirs);
+        }
+    }
+
     /** Merges and asserts a clean merge whose tree holds exactly the expected files. */
     private void assertMerged(Repository repository, ObjectId ours, ObjectId theirs, Map<String, Entry> expected) {
         var result = merge(repository, ours, theirs);
@@ -283,6 +318,219 @@ class InCoreMergerTest {
             var theirs = commit(repository, theirsFiles);
 
             assertMerged(repository, ours, theirs, with(oursFiles, theirsFiles));
+        }
+    }
+
+    /**
+     * What a merge gives single files, asked for a merge another tool wrote, and what neither this question nor
+     * {@code merge} leaves in the object database.
+     */
+    @Nested
+    @DisplayName("the files a merge gives, written nowhere")
+    class MergedFiles {
+
+        @Test
+        @DisplayName("GDR-CORE-6: a file changed on one side is taken from it, one equal on both sides from either, a deletion included")
+        void cleanFiles(@InMemory Repository repository) throws Exception {
+            var changed = TestCommits.name();
+            var deleted = TestCommits.name();
+            var both = TestCommits.name();
+            var kept = TestCommits.name();
+            var absent = TestCommits.name();
+            var files = Map.of(changed, file(), deleted, file(), both, sideFile("base"), kept, file());
+            var base = commit(repository, files);
+            var same = sideFile("same");
+            var oursFiles = with(files, Map.of(changed, file(), both, same));
+            var ours = commit(repository, oursFiles, base);
+            var theirsFiles = with(files, Map.of(both, same));
+            theirsFiles.remove(deleted);
+            var theirs = commit(repository, theirsFiles, base);
+
+            var merged = mergedFiles(repository, ours, theirs, changed, deleted, both, kept, absent);
+
+            assertEquals(Optional.of(Map.of(
+                    path(changed), Set.of(entryAt(repository, ours, changed)),
+                    path(deleted), Set.of(PathEntry.ABSENT),
+                    path(both), Set.of(entryAt(repository, ours, both)),
+                    path(kept), Set.of(entryAt(repository, base, kept)),
+                    path(absent), Set.of(PathEntry.ABSENT))), merged);
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-6: a file against a directory of its name conflicts, the file below the directory is clean")
+        void fileAgainstDirectory(@InMemory Repository repository) throws Exception {
+            var name = TestCommits.name();
+            var below = name + "/" + TestCommits.name();
+            var files = Map.of(TestCommits.name(), file());
+            var base = commit(repository, files);
+            var ours = commit(repository, with(files, Map.of(name, file())), base);
+            var theirs = commit(repository, with(files, Map.of(below, file())), base);
+
+            var merged = mergedFiles(repository, ours, theirs, name, below);
+            var mirrored = mergedFiles(repository, theirs, ours, name, below);
+
+            var expected = Optional.of(Map.of(
+                    path(name), Set.of(entryAt(repository, ours, name), PathEntry.ABSENT),
+                    path(below), Set.of(entryAt(repository, theirs, below))));
+            assertAll(
+                    () -> assertEquals(expected, merged, "the file is ours"),
+                    () -> assertEquals(expected, mirrored, "the file is theirs"),
+                    () -> assertConflicting(repository, ours, theirs, List.of(name)));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-6: a mode-only change on both sides is clean to one mode and a conflict to two")
+        void modeOnlyChangeOnBothSides(@InMemory Repository repository) throws Exception {
+            var name = TestCommits.name();
+            var files = Map.of(name, file(), TestCommits.name(), file());
+            var base = commit(repository, files);
+            var content = files.get(name).content();
+            var executable = commit(repository,
+                    with(files, Map.of(name, new Entry(FileMode.EXECUTABLE_FILE, content))), base);
+            var alsoExecutable = commit(repository, with(files, Map.of(name,
+                    new Entry(FileMode.EXECUTABLE_FILE, content), TestCommits.name(), file())), base);
+            var link = commit(repository, with(files, Map.of(name, new Entry(FileMode.SYMLINK, content))), base);
+
+            var clean = mergedFiles(repository, executable, alsoExecutable, name);
+            var conflict = mergedFiles(repository, executable, link, name);
+
+            assertAll(
+                    () -> assertEquals(Optional.of(Map.of(path(name), Set.of(entryAt(repository, executable, name)))),
+                            clean, "both sides changed to one mode"),
+                    () -> assertEquals(Optional.of(Map.of(path(name),
+                                    Set.of(entryAt(repository, executable, name), entryAt(repository, link, name)))),
+                            conflict, "the sides changed to different modes"),
+                    () -> assertConflicting(repository, executable, link, List.of(name)));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-6: without a merge base a file of both sides conflicts and one of a single side is clean")
+        void withoutMergeBase(@InMemory Repository repository) throws Exception {
+            var shared = TestCommits.name();
+            var single = TestCommits.name();
+            var ours = commit(repository, Map.of(shared, sideFile(OURS), single, file()));
+            var theirs = commit(repository, Map.of(shared, sideFile(THEIRS)));
+
+            var merged = mergedFiles(repository, ours, theirs, shared, single);
+
+            assertEquals(Optional.of(Map.of(
+                    path(shared), Set.of(entryAt(repository, ours, shared), entryAt(repository, theirs, shared)),
+                    path(single), Set.of(entryAt(repository, ours, single)))), merged);
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-6: more than one merge base and refused trees have no merged files")
+        void noAnswer(@InMemory Repository repository) throws Exception {
+            var changed = TestCommits.name();
+            var files = Map.of(TestCommits.name(), file(), changed, file());
+            var root = commit(repository, files);
+            var left = commit(repository, with(files, Map.of(changed, file())), root);
+            var right = commit(repository, with(files, Map.of(TestCommits.name(), file())), root);
+            var ours = commit(repository, files, left, right);
+            var theirs = commit(repository, files, right, left);
+            var refused = commitOfTree(repository, treeWith(repository, root, List.of(
+                    new RawEntry(TestCommits.name().getBytes(UTF_8), FileMode.fromBits(0644), blob(repository)))),
+                    root);
+
+            assertAll(
+                    () -> assertEquals(Optional.empty(), mergedFiles(repository, ours, theirs, changed),
+                            "two merge bases"),
+                    () -> assertEquals(Optional.empty(), mergedFiles(repository, left, refused, changed),
+                            "a mode the merger refuses"));
+        }
+
+        /** The merger reads the trees itself, beyond the conversion of the one reader. */
+        @ParameterizedTest
+        @EnumSource(TreeCut.class)
+        @DisplayName("GDR-CORE-6: a merge base whose tree ends inside an entry is a corrupt object with the JGit cause")
+        void truncatedMergeBase(TreeCut cut, @LocalRepository Repository repository) throws Exception {
+            var name = TestCommits.name();
+            var files = Map.of(name, file());
+            var base = commitOfTree(repository, MalformedObjects.truncatedTree(repository, name, cut));
+            var ours = commit(repository, with(files, Map.of(TestCommits.name(), file())), base);
+            var theirs = commit(repository, with(files, Map.of(TestCommits.name(), file())), base);
+
+            var thrown = assertThrows(CorruptObjectException.class,
+                    () -> mergedFiles(repository, ours, theirs, name));
+
+            assertInstanceOf(ArrayIndexOutOfBoundsException.class, thrown.getCause());
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-6: a tip or merge base whose tree line names a commit is refused, its tree not merged instead")
+        void treeLineNamingACommit(@InMemory Repository repository) throws Exception {
+            var name = TestCommits.name();
+            var files = Map.of(name, file());
+            var other = commit(repository, files);
+            var base = commit(repository, files);
+            var malformedBase = commitOfTree(repository, other);
+            var malformedTip = commitOfTree(repository, other, base);
+            var intactTip = commit(repository, with(files, Map.of(TestCommits.name(), file())), base);
+            var ours = commit(repository, with(files, Map.of(TestCommits.name(), file())), malformedBase);
+            var theirs = commit(repository, with(files, Map.of(TestCommits.name(), file())), malformedBase);
+
+            assertAll(
+                    () -> assertThrows(IncorrectObjectTypeException.class,
+                            () -> mergedFiles(repository, malformedTip, intactTip, name), "ours names a commit"),
+                    () -> assertThrows(IncorrectObjectTypeException.class,
+                            () -> mergedFiles(repository, intactTip, malformedTip, name), "theirs names a commit"),
+                    () -> assertThrows(IncorrectObjectTypeException.class,
+                            () -> mergedFiles(repository, ours, theirs, name), "the merge base names a commit"));
+        }
+
+        @ParameterizedTest(name = "with a merge base: {0}")
+        @ValueSource(booleans = {true, false})
+        @DisplayName("GDR-CORE-6: the files of a merge are answered without an object written")
+        void writesNoObject(boolean withBase, @LocalRepository Repository repository) throws Exception {
+            var files = Map.of(TestCommits.name(), file());
+            var oursPath = TestCommits.name() + "/" + TestCommits.name();
+            var theirsPath = TestCommits.name() + "/" + TestCommits.name();
+            ObjectId[] parents = withBase ? new ObjectId[]{commit(repository, files)} : new ObjectId[0];
+            var ours = commit(repository, with(files, Map.of(oursPath, file())), parents);
+            var theirs = commit(repository, with(files, Map.of(theirsPath, file())), parents);
+            var before = objectFiles(repository);
+
+            var merged = mergedFiles(repository, ours, theirs, oursPath, theirsPath);
+            var after = objectFiles(repository);
+            merger.merge(repository, ours.name(), theirs.name());
+
+            assertAll(
+                    () -> assertEquals(Optional.of(Map.of(
+                            path(oursPath), Set.of(entryAt(repository, ours, oursPath)),
+                            path(theirsPath), Set.of(entryAt(repository, theirs, theirsPath)))), merged),
+                    () -> assertEquals(before, after, "nothing was written"),
+                    () -> assertNotEquals(objectFiles(repository), before, "the merge itself writes its tree"),
+                    () -> assertFalse(repository.getObjectDatabase().has(Constants.EMPTY_TREE_ID),
+                            "and not the empty tree"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-6: an argument is required")
+        void refusesMissingArguments(@InMemory Repository repository) throws Exception {
+            var commit = parse(repository, commit(repository, Map.of(TestCommits.name(), file())).name());
+            var paths = Set.<ByteBuffer>of();
+            try (ObjectReader reader = repository.newObjectReader()) {
+                assertAll(
+                        () -> assertThrows(NullPointerException.class,
+                                () -> InCoreMerger.mergedFiles(null, reader, commit, commit, paths)),
+                        () -> assertThrows(NullPointerException.class,
+                                () -> InCoreMerger.mergedFiles(repository, null, commit, commit, paths)),
+                        () -> assertThrows(NullPointerException.class,
+                                () -> InCoreMerger.mergedFiles(repository, reader, null, commit, paths)),
+                        () -> assertThrows(NullPointerException.class,
+                                () -> InCoreMerger.mergedFiles(repository, reader, commit, null, paths)),
+                        () -> assertThrows(NullPointerException.class,
+                                () -> InCoreMerger.mergedFiles(repository, reader, commit, commit, null)));
+            }
+        }
+
+        private Optional<Map<ByteBuffer, Set<PathEntry>>> mergedFiles(Repository repository, ObjectId ours,
+                ObjectId theirs, String... paths) throws IOException {
+            var files = Arrays.stream(paths).map(InCoreMergerTest::path).collect(Collectors.toSet());
+            try (ObjectReader reader = repository.newObjectReader()) {
+                return InCoreMerger.mergedFiles(repository, reader, parse(repository, ours.name()),
+                        parse(repository, theirs.name()), files);
+            }
         }
     }
 
@@ -709,8 +957,8 @@ class InCoreMergerTest {
         }
 
         /**
-         * The merge of trees alone is the merge of {@code merge} from the trees on: it creates the merger itself, so
-         * a caller asking of trees whether the merger refuses them opens and leaves open nothing.
+         * The merge of trees alone is the merge of {@code merge} from the trees on: it creates the merger itself, over
+         * the reader of the caller.
          */
         @Test
         @DisplayName("GDR-CORE-6: attempt on trees reads a clean merge, a conflict and a refusal, with and without a merge base")
@@ -728,10 +976,10 @@ class InCoreMergerTest {
             var unrelated = repository.parseCommit(commit(repository, Map.of(TestCommits.name(), file()))).getTree()
                     .copy();
 
-            var clean = InCoreMerger.attempt(repository, base, ours, base);
-            var conflict = InCoreMerger.attempt(repository, base, ours, conflicting);
-            var rejected = InCoreMerger.attempt(repository, base, ours, refused);
-            var withoutBase = InCoreMerger.attempt(repository, null, ours, unrelated);
+            var clean = attempt(repository, base, ours, base);
+            var conflict = attempt(repository, base, ours, conflicting);
+            var rejected = attempt(repository, base, ours, refused);
+            var withoutBase = attempt(repository, null, ours, unrelated);
 
             assertAll(
                     () -> assertEquals(new InCoreMerger.Attempt(true, null), clean, "one side unchanged"),
@@ -743,7 +991,7 @@ class InCoreMergerTest {
         }
 
         @Test
-        @DisplayName("GDR-CORE-6: attempt on trees refuses an id that names a commit, its tree not taken instead, and a missing argument")
+        @DisplayName("GDR-CORE-6: attempt on trees refuses an id that names a commit, its tree not taken instead")
         void attemptOnTreesRefusesWhatIsNoTree(@InMemory Repository repository) throws Exception {
             var files = Map.of(TestCommits.name(), file());
             var commit = commit(repository, files);
@@ -751,36 +999,11 @@ class InCoreMergerTest {
 
             assertAll(
                     () -> assertThrows(IncorrectObjectTypeException.class,
-                            () -> InCoreMerger.attempt(repository, commit, tree, tree), "the merge base"),
+                            () -> attempt(repository, commit, tree, tree), "the merge base"),
                     () -> assertThrows(IncorrectObjectTypeException.class,
-                            () -> InCoreMerger.attempt(repository, tree, commit, tree), "ours"),
+                            () -> attempt(repository, tree, commit, tree), "ours"),
                     () -> assertThrows(IncorrectObjectTypeException.class,
-                            () -> InCoreMerger.attempt(repository, tree, tree, commit), "theirs"),
-                    () -> assertThrows(NullPointerException.class,
-                            () -> InCoreMerger.attempt((Repository) null, tree, tree, tree), "repository"),
-                    () -> assertThrows(NullPointerException.class,
-                            () -> InCoreMerger.attempt(repository, tree, null, tree), "ours missing"),
-                    () -> assertThrows(NullPointerException.class,
-                            () -> InCoreMerger.attempt(repository, tree, tree, null), "theirs missing"));
-        }
-
-        @Test
-        @DisplayName("GDR-CORE-6: a merge of trees whose base cannot be set leaves no inserter and no reader open")
-        void attemptOnTreesClosesTheMerger(@LocalRepository Repository repository) throws Exception {
-            var files = Map.of(TestCommits.name(), file());
-            var tree = repository.parseCommit(commit(repository, files)).getTree().copy();
-            var ours = repository.parseCommit(commit(repository, with(files, Map.of(TestCommits.name(), file()))))
-                    .getTree().copy();
-            List<String> closed = new ArrayList<>();
-
-            try (Repository unreadable = new UnreadableToTheMerger(repository, closed)) {
-                assertThrows(IOException.class, () -> InCoreMerger.attempt(unreadable, tree, ours, tree),
-                        "the read of the base by JGit's merger fails");
-            }
-
-            assertAll(
-                    () -> assertTrue(closed.contains("inserter"), "the inserter of the merger is closed"),
-                    () -> assertTrue(closed.contains("reader"), "the reader of the merger is closed"));
+                            () -> attempt(repository, tree, tree, commit), "theirs"));
         }
 
         @Test

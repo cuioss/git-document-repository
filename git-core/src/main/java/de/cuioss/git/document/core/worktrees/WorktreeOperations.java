@@ -151,6 +151,10 @@ public interface WorktreeOperations {
      * working tree holds a file or a symbolic link at a parent directory of the path, while the index holds entries
      * below that parent or {@code HEAD} holds a directory there. Staging the path would stage the file or the link
      * and drop every entry below it, which are not listed;</li>
+     * <li>{@link GitOutcome#PATH_REFUSED}, {@code excluded by an ignore rule and not in the index}: the working tree
+     * holds a file there that an ignore rule excludes, by its own path or by a directory above it, and the index holds
+     * no entry for it. Such a file is neither left out silently nor staged; to commit it, stage it before the
+     * call. A path the index holds is committed whatever the ignore rules say;</li>
      * <li>{@link GitOutcome#CONFLICT}, {@code unresolved conflict}: the index holds an unresolved conflict entry at
      * or below the path;</li>
      * <li>{@link GitOutcome#CONFLICT}, {@code paths: a merge, cherry-pick or revert is in progress}: the repository

@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: Intermediate saves are commits on refs/drafts/<pseudonym>/<collection>/<id> in the store's local bare clone; the push refspec never carries refs/drafts/* or the clone-only refs/applied/*, so only a backup of the clone's storage secures them.
+// summary: Intermediate saves are commits on refs/drafts/<pseudonym>/<collection>/<id> in the store's local bare clone; the push refspec never carries refs/drafts/* or the clone-only refs/applied/* and refs/applying/*, so only a backup of the clone's storage secures them.
 // tags: storage, drafts, refspec, saving
 // affects: git-store
 // supersedes:
@@ -28,21 +28,23 @@ the remote.
 * An explicit save replays the draft's path-level edits in core, without a merge, as one commit whose only parent is
   the tip of its target: the document's working branch, a numbered collection's branch, or `main`. No draft commit
   becomes reachable from a pushed reference.
-* A missing target branch starts at the tip of `main`, or at nothing when `main` is absent too (a root commit).
+* A missing target branch starts at the tip of `main`, or at nothing when `main` is absent too (a root commit). The
+  branch of a per-key collection always starts at nothing
+  (xref:../requirements/git-store.adoc#GDR-STORE-29[GDR-STORE-29]).
 * The save then deletes the draft reference, unless a newer draft commit arrived meanwhile. Then the clone keeps
   `refs/applied/<pseudonym>/<collection>/<id>` at the applied draft commit, so the next save applies only later
   changes. It too lives in the clone only.
-* Limit: when writing `refs/applied/` fails, only a debug line records it, and the save is still `Saved`. The next
-  save re-applies the changes since the merge base, and a path without an expected blob id can overwrite a later
-  change to it.
-* The push refspec carries `refs/heads/*`, the tags and `refs/notes/*`, never `refs/drafts/*` or `refs/applied/*`.
+* Every save records the applied draft commit before its push as well, in
+  `refs/applying/<pseudonym>/<collection>/<id>/<save commit id>`, so the next save knows it also when `refs/applied/`
+  could not be written. It too lives in the clone only.
+* The push refspec carries `refs/heads/*`, the tags and `refs/notes/*`, never `refs/drafts/*`, `refs/applied/*` or
+  `refs/applying/*`.
 
 NOTE: Corrected on 2026-12-04: the save was called "a squash merge in core" targeting only the working branch, and
 `refs/applied/` was missing (xref:../../git-store/doc/design.adoc#GDR-STORE-3[`git-store`, GDR-STORE-3]). The
 decision is unchanged.
 
-NOTE: Corrected on 2026-12-08: a failed write of `refs/applied/` was said to be "logged"; `ExplicitSave` notes it only
-in a debug line without a log record.
+NOTE: Amended on 2026-12-24: the record below `refs/applying/`. The decision is unchanged.
 
 See xref:../concepts/storage-engine.adoc#_two_levels_of_saving[Storage Engine, Two Levels of Saving].
 

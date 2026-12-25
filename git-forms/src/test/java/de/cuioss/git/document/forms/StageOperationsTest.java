@@ -50,6 +50,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
@@ -60,6 +61,7 @@ import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.juli.LogAsserts;
@@ -72,6 +74,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The operations {@code complete} and {@code reopen} of a stage and the per-attempt stage checks of every save
@@ -895,18 +899,70 @@ class StageOperationsTest {
         }
     }
 
-    @Test
+    /** Puts a file in the place of the directory of the applied-draft references, so none of them can be written. */
+    private static void lockAppliedDrafts(Repository clone) {
+        try {
+            Files.createFile(clone.getDirectory().toPath().resolve("refs/applied"));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @ParameterizedTest(name = "the author wrote the draft meanwhile: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-FORMS-5, GDR-STORE-3: a complete published without an acknowledgment is not reverted by the next save")
+    void unacknowledgedCompleteIsNotReverted(boolean written, @Remote LocalRemote remote) {
+        var key = document();
+        var target = StoreReferences.target(key);
+        var notes = directory(key) + NOTES;
+        var autosaved = directory(key) + "autosaved.txt";
+        seed(remote, key, Map.of("relevant", true), null, null);
+        AtomicReference<@Nullable Fixture> opened = new AtomicReference<>();
+        var operations = new ScriptedOperations().loseAcknowledgment(target);
+        if (written) {
+            operations.beforePush(target, () -> value(Objects.requireNonNull(opened.get()).writer().draft(AUTHOR, key,
+                    List.of(new GitTreeEdit.Put(autosaved, bytes("autosave\n"))), "Autosave")));
+        }
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
+                     new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+            opened.set(fixture);
+            value(fixture.writer().fetch());
+
+            var unseen = complete(fixture, key, "triage");
+            var stagedLeft = hasCompletion(partInDraft(fixture, key, "triage"));
+            performed(store(fixture, key, new GitTreeEdit.Put(notes, bytes("Later.\n"))));
+
+            var published = files(remote.repository(), target);
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.UNREACHABLE)),
+                            unseen.outcome(), "the operation does not know whether it was published"),
+                    () -> assertEquals(written, stagedLeft,
+                            "the draft is restored unless the author wrote it meanwhile"),
+                    () -> assertTrue(hasCompletion(partOnRemote(remote, key, "triage")), "the completion stays"),
+                    () -> assertEquals("Later.\n", published.get(notes), "with the later edit"),
+                    () -> assertEquals(written ? "autosave\n" : null, published.get(autosaved),
+                            "and the autosave"));
+        }
+    }
+
+    @ParameterizedTest(name = "the applied-draft reference can be written: {0}")
+    @ValueSource(booleans = {true, false})
     @DisplayName("GDR-FORMS-5: a complete whose listener throws after the push leaves the staged completion in the kept draft")
-    void listenerThrowingAfterPushKeepsAppliedDraft(@Remote LocalRemote remote) {
+    void listenerThrowingAfterPushKeepsAppliedDraft(boolean writable, @Remote LocalRemote remote) {
         var key = document();
         var target = StoreReferences.target(key);
         var autosaved = directory(key) + "autosaved.txt";
         seed(remote, key, Map.of("relevant", true), null, null);
         var failure = new IllegalStateException("listener down");
         AtomicReference<@Nullable Fixture> opened = new AtomicReference<>();
-        var operations = new ScriptedOperations().beforePush(target, () -> value(Objects.requireNonNull(opened.get())
-                .writer().draft(AUTHOR, key, List.of(new GitTreeEdit.Put(autosaved, bytes("autosave\n"))),
-                "Autosave")));
+        var operations = new ScriptedOperations().beforePush(target, () -> {
+            var writer = Objects.requireNonNull(opened.get()).writer();
+            value(writer.draft(AUTHOR, key, List.of(new GitTreeEdit.Put(autosaved, bytes("autosave\n"))),
+                    "Autosave"));
+            if (!writable) {
+                lockAppliedDrafts(writer.repository());
+            }
+        });
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
                      new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
             opened.set(fixture);

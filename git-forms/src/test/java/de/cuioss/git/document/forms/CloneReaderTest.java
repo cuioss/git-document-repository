@@ -300,6 +300,31 @@ class CloneReaderTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-22: a draft a save applied after its tip was read counts from no commit past that tip")
+    void startOfADraftAppliedMeanwhile(@InMemory Repository repository) throws Exception {
+        String branch = Constants.R_HEADS + "register";
+        String draft = StoreReferences.DRAFTS + "p-author/register/R-001";
+        var started = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
+        var written = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))),
+                started);
+        var applied = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))),
+                written);
+        var writtenAgain = commit(repository,
+                List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))), applied);
+        point(repository, branch, started);
+        point(repository, draft, writtenAgain);
+        point(repository, StoreReferences.APPLIED + "p-author/register/R-001", applied);
+
+        var reader = new CloneReader(repository);
+
+        assertAll(
+                () -> assertEquals(Optional.of(applied.name()), reader.startCommit(draft, branch),
+                        "the draft as it is now: the commit the save applied"),
+                () -> assertEquals(Optional.of(started.name()), reader.startCommit(draft, written.name(), branch),
+                        "the tip read before: the merge base, not a commit that follows it"));
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: a commit the clone does not hold is a read failure")
     void containsUnknownCommit(@InMemory Repository repository) throws Exception {
         var saved = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
@@ -385,7 +410,7 @@ class CloneReaderTest {
         var child = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))),
                 broken);
         var other = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
-        var draft = Constants.R_HEADS + word();
+        var draft = StoreReferences.DRAFTS + word() + "/" + word() + "/" + word();
         var branch = Constants.R_HEADS + word();
         point(repository, draft, child);
         point(repository, branch, other);

@@ -31,6 +31,7 @@ import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.core.RepositoryReader.PathChange;
+import de.cuioss.git.document.store.AppliedDrafts;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreReferences;
@@ -475,24 +476,63 @@ final class CloneReader {
     }
 
     /**
-     * The applied-draft reference of a draft reference: the same name below {@link StoreReferences#APPLIED} instead of
-     * {@link StoreReferences#DRAFTS}.
+     * The newest draft commit a save applied, of those the draft descends from ({@link AppliedDrafts#newest} of
+     * {@code git-store}), also one of a save that could not write the applied-draft reference.
      *
-     * @param draft the full name of the draft reference
-     * @return the full name of the reference
+     * @param draft  the full name of the draft reference
+     * @param branch the full name of the branch of the key
+     * @return the full id of the draft commit, or empty when there is no draft or no save applied a commit of it
+     * @throws ReadFailure for an I/O failure while reading the clone
      */
-    static String appliedRef(String draft) {
-        return StoreReferences.APPLIED + draft.substring(StoreReferences.DRAFTS.length());
+    Optional<String> applied(String draft, String branch) {
+        try {
+            return AppliedDrafts.newest(repository, draft, branch);
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+    }
+
+    /**
+     * Whether a save applied a draft commit without learning whether the remote took its push
+     * ({@link AppliedDrafts#isUnsettled}).
+     *
+     * @param draft    the full name of the draft reference
+     * @param commitId the full id of the draft commit
+     * @return whether the save commit may be on the branch
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    boolean unsettled(String draft, String commitId) {
+        try {
+            return AppliedDrafts.isUnsettled(repository, draft, commitId);
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+    }
+
+    /**
+     * Lets the draft commit that takes back an unsettled one count as applied in its place
+     * ({@link AppliedDrafts#takeBack}).
+     *
+     * @param draft     the full name of the draft reference
+     * @param commitId  the full id of the unsettled draft commit
+     * @param takenBack the full id of its child, which takes back its changes
+     * @throws ReadFailure for an I/O failure while reading or writing the records
+     */
+    void takeBack(String draft, String commitId, String takenBack) {
+        try {
+            AppliedDrafts.takeBack(repository, draft, commitId, takenBack);
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
     }
 
     /**
      * The commit the changes of a draft count from, as the save of the store counts them: the draft commit a former
-     * save applied, the applied-draft reference below {@link StoreReferences#APPLIED}, when the draft descends from it;
-     * else the merge base of the draft and the branch ({@code RepositoryReader.mergeBases} of {@code git-core}). For a
-     * draft that does not exist it is the tip of the branch. A draft that shares no commit with the branch has no such
-     * commit: nothing tells what it started from, so every file of it is a change, as for the store. A save keeps a
-     * draft its author wrote again meanwhile, and what it applied is no change of that draft any more, while a value
-     * the author took back is one.
+     * save applied ({@link #applied}); else the merge base of the draft and the branch
+     * ({@code RepositoryReader.mergeBases} of {@code git-core}). For a draft that does not exist it is the tip of the
+     * branch. A draft that shares no commit with the branch has no such commit: nothing tells what it started from, so
+     * every file of it is a change, as for the store. A save keeps a draft its author wrote again meanwhile, and what it
+     * applied is no change of that draft any more, while a value the author took back is one.
      *
      * @param draft  the full name of the draft reference
      * @param branch the full name of the branch of the key
@@ -506,8 +546,8 @@ final class CloneReader {
 
     /**
      * The commit the changes of a draft count from, as {@link #startCommit(String, String)}, for a draft whose tip the
-     * caller has read. A save that settles and deletes the draft meanwhile does not change the answer, so the tip and
-     * its start always belong together.
+     * caller has read. A commit a save applied meanwhile counts only when that tip descends from it, so the answer is
+     * always that tip or a commit before it, also when the draft was deleted or written again.
      *
      * @param draft   the full name of the draft reference
      * @param written the full id of the draft commit
@@ -516,8 +556,9 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure while reading the clone
      */
     Optional<String> startCommit(String draft, String written, String branch) {
-        Optional<String> applied = tip(appliedRef(draft));
-        if (applied.isPresent() && contains(written, applied.get())) {
+        // the read of the applied commit reads the draft again, which may have moved past the given tip
+        Optional<String> applied = applied(draft, branch).filter(commit -> contains(written, commit));
+        if (applied.isPresent()) {
             return applied;
         }
         return Optional.ofNullable(mergeBase(ObjectId.fromString(written), branch)).map(ObjectId::name);

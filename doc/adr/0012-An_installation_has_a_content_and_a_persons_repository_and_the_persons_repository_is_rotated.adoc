@@ -55,7 +55,8 @@ The configuration needs no new key. `directory.persons.repository` names the ali
 
 === Rotating `persons`
 
-A rotation replaces the history of `persons` with one new commit, so erased data leave the history too.
+A rotation replaces the history of `persons` with one signed root commit per kept branch, so erased data leave the
+history too.
 
 [cols="1,3"]
 |===

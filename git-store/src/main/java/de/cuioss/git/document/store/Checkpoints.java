@@ -478,14 +478,13 @@ final class Checkpoints {
     }
 
     /**
-     * Runs a reference update of the anchoring through {@link ReferenceUpdates#run}: JGit 8.0.0 {@code RefUpdate}
+     * Runs a reference update of the anchoring through {@link RepositoryReader}: JGit 8.0.0 {@code RefUpdate}
      * parses the object a reference stands on even for a forced update or a deletion, so a kept checkpoint reference
      * at a commit JGit cannot load or parse is the {@link CorruptObjectException} of the one reader, never JGit's
      * unchecked failure.
      */
     private RefUpdate.Result run(RefUpdate update, boolean delete) throws IOException {
-        try (RevWalk walk = RepositoryReader.walk(clone.repository())) {
-            return ReferenceUpdates.run(clone.repository(), walk, update, delete);
-        }
+        return delete ? RepositoryReader.delete(clone.repository(), update)
+                : RepositoryReader.update(clone.repository(), update);
     }
 }

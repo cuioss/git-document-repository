@@ -29,6 +29,8 @@ a commit?
   only parent is the current branch tip.
 * A missing target branch starts at the tip of `main`, or at nothing when `main` is absent too: the save then writes
   a root commit (`ExplicitSave` of `git-store`), and the push expects the remote branch to be absent.
+  The branch of a per-key collection always starts at nothing
+  (xref:../requirements/git-store.adoc#GDR-STORE-29[GDR-STORE-29]).
 * Only the finalize merges, through `InCoreMerger` (`DocumentFinalization` of `git-store`).
 * A writer that loses the race re-applies its operation onto the new tip (re-apply).
 

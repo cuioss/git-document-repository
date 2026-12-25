@@ -358,8 +358,10 @@ class RepositoryReaderCommitGraphTest {
                 () -> assertNull(repository.exactRef(branch), "the branch is gone"),
                 () -> assertThrows(NullPointerException.class, () -> RepositoryReader.update(repository, null),
                         "an update is required"),
-                () -> assertThrows(NullPointerException.class, () -> RepositoryReader.delete(null, delete),
-                        "a repository is required"));
+                () -> assertThrows(NullPointerException.class, () -> RepositoryReader.delete((Repository) null, delete),
+                        "a repository is required"),
+                () -> assertThrows(NullPointerException.class,
+                        () -> RepositoryReader.update((ObjectReader) null, delete), "a reader is required"));
     }
 
     @ParameterizedTest(name = "{0}")
