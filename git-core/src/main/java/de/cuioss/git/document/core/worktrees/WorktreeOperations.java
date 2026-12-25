@@ -46,6 +46,21 @@ import org.jspecify.annotations.Nullable;
  * configuration. No process starts only where the application installed {@link RefusingFS#systemReader} before any
  * JGit use. No result detail carries an author or committer name, an e-mail address or a commit message (GDR-NFR-3).
  * <p>
+ * <strong>The root.</strong> Every operation takes the root of a working tree: the directory that holds its
+ * {@code .git} entry, a directory in the main working tree and a file in a linked one. A root without that entry is
+ * {@link GitOutcome#NOT_A_REPOSITORY}, also a directory below a root, the root of a removed linked working tree and a
+ * bare repository: no parent directory is searched, so an operation never runs on another working tree than the one
+ * its root names. A root whose entry cannot be inspected, such as one below a directory without access, is
+ * {@link GitOutcome#FAILED} with the exception class.
+ * <p>
+ * <strong>Repository forms.</strong> In a repository that keeps its references in the {@code reftable} format only
+ * the main working tree is served: every operation with the root of a linked working tree, every addition and the
+ * removal of a linked working tree is {@link GitOutcome#REFUSED_BY_POLICY} with the detail
+ * {@code a linked working tree of a reftable repository}, nothing written, and {@link #worktreeList(Path)} with the
+ * main root lists the linked working trees without branch and {@code HEAD}. In a sparse checkout a commit keeps the
+ * files the working tree deliberately does not hold; an index written as a sparse index cannot be read and ends
+ * {@link GitOutcome#FAILED}.
+ * <p>
  * An implementation reports every expected failure of an operation as a {@link de.cuioss.git.document.core.GitResult}
  * with its {@link GitOutcome}, caught by its specific type: an I/O failure, an invalid configuration value, a refused
  * capability, a repository without a working tree. Any other exception, an unexpected unchecked one of JGit or a
@@ -80,11 +95,11 @@ public interface WorktreeOperations {
      *         {@link GitOutcome#BRANCH_CHECKED_OUT} also for a branch another addition reserved,
      *         {@link GitOutcome#NOT_FOUND} for an unknown branch or an unknown or abbreviated start point,
      *         {@link GitOutcome#AMBIGUOUS}, {@link GitOutcome#IDENTITY_MISMATCH}, {@link GitOutcome#PATH_REFUSED} for a
-     *         path outside the main working tree, for a root that is a linked working tree, for a bare root, whose
-     *         root is its git directory, and for a path inside the git directory or inside another linked working
-     *         tree, {@link GitOutcome#REFUSED_BY_POLICY} for a branch name that is no valid branch name (also
-     *         {@code HEAD}, {@code @}, a leading {@code -}, a component ending {@code .lock} and a name starting
-     *         {@code refs/}) and for a refused capability, {@link GitOutcome#NOT_A_REPOSITORY} or
+     *         path outside the main working tree, for a root that is a linked working tree and for a path inside the
+     *         git directory or inside another linked working tree, {@link GitOutcome#REFUSED_BY_POLICY} for a branch
+     *         name that is no valid branch name (also {@code HEAD}, {@code @}, a leading {@code -}, a component
+     *         ending {@code .lock} and a name starting {@code refs/}), for a refused capability and for a repository
+     *         of the {@code reftable} format, {@link GitOutcome#NOT_A_REPOSITORY}, also for a bare root, or
      *         {@link GitOutcome#FAILED}
      */
     GitResult<Worktree> worktreeAdd(WorktreeAddInput input);
@@ -93,8 +108,9 @@ public interface WorktreeOperations {
      * Lists the working trees of a repository: the main working tree first, then the linked working trees by name.
      *
      * @param root any working-tree root of the repository
-     * @return {@link GitOutcome#OK} with the working trees, {@link GitOutcome#NOT_A_REPOSITORY} or
-     *         {@link GitOutcome#FAILED}, also for a repository without a working tree
+     * @return {@link GitOutcome#OK} with the working trees, {@link GitOutcome#REFUSED_BY_POLICY} for the root of a
+     *         linked working tree of a {@code reftable} repository, {@link GitOutcome#NOT_A_REPOSITORY} or
+     *         {@link GitOutcome#FAILED}, also for a linked working tree of a bare repository
      */
     GitResult<List<Worktree>> worktreeList(Path root);
 
@@ -116,9 +132,10 @@ public interface WorktreeOperations {
      * @param worktree the root of the linked working tree to remove
      * @return {@link GitOutcome#OK} with the removed root, {@link GitOutcome#WORKTREE_NOT_FOUND}, also for another
      *         repository at the registered path, {@link GitOutcome#WORKTREE_DIRTY}, {@link GitOutcome#WORKTREE_LOCKED},
-     *         {@link GitOutcome#PATH_REFUSED} for the main working tree, {@link GitOutcome#REFUSED_BY_POLICY},
-     *         {@link GitOutcome#NOT_A_REPOSITORY} or {@link GitOutcome#FAILED}, also for a repository without a
-     *         working tree, for a path segment that cannot be resolved (access denied, symbolic-link loop) and for an
+     *         {@link GitOutcome#PATH_REFUSED} for the main working tree, {@link GitOutcome#REFUSED_BY_POLICY}, also
+     *         for a linked working tree of a {@code reftable} repository,
+     *         {@link GitOutcome#NOT_A_REPOSITORY} or {@link GitOutcome#FAILED}, also for a linked working tree of a
+     *         bare repository, for a path segment that cannot be resolved (access denied, symbolic-link loop) and for an
      *         invalid configuration value the status check reads, such as {@code core.autocrlf}, with the failure
      *         class only
      */
@@ -127,7 +144,12 @@ public interface WorktreeOperations {
     /**
      * Stages the changes of a working tree (additions, modifications, deletions) and commits them without signing:
      * every change when the input lists no path, else the changes of the listed paths and no other (GDR-CORE-20).
-     * The root of a registered linked working tree inside it is not staged. A present {@code pre-commit},
+     * The root of a registered linked working tree inside it is not staged. In a sparse checkout every file the
+     * working tree deliberately does not hold stays in the commit, and a sparse checkout without a change has nothing
+     * to commit; while the working tree holds a file to stage where an entry outside the sparse checkout needs a
+     * directory, or a file to stage below the path at which such an entry is a file, a commit of every change ends {@link GitOutcome#PATH_REFUSED} with the detail
+     * {@code sparse checkout: a path of the working tree collides with an entry outside it}, the index as it was. A
+     * present {@code pre-commit},
      * {@code commit-msg} or {@code post-commit} hook ends the operation before anything is staged or committed.
      * <p>
      * <strong>Listed paths.</strong> A listed path names one file by its repository-relative path. Each of the
@@ -155,6 +177,9 @@ public interface WorktreeOperations {
      * holds a file there that an ignore rule excludes, by its own path or by a directory above it, and the index holds
      * no entry for it. Such a file is neither left out silently nor staged; to commit it, stage it before the
      * call. A path the index holds is committed whatever the ignore rules say;</li>
+     * <li>{@link GitOutcome#PATH_REFUSED}, {@code outside the sparse checkout}: the index marks the path as one a
+     * sparse checkout leaves out of the working tree, with its file present or not. Staging it would commit the
+     * deliberately absent file as a deletion;</li>
      * <li>{@link GitOutcome#CONFLICT}, {@code unresolved conflict}: the index holds an unresolved conflict entry at
      * or below the path;</li>
      * <li>{@link GitOutcome#CONFLICT}, {@code paths: a merge, cherry-pick or revert is in progress}: the repository
@@ -188,9 +213,10 @@ public interface WorktreeOperations {
      * @param input the input
      * @return {@link GitOutcome#OK} with the commit, {@link GitOutcome#NOTHING_TO_COMMIT},
      *         {@link GitOutcome#PATH_REFUSED} or {@link GitOutcome#CONFLICT} for a listed path as above,
-     *         {@link GitOutcome#REFUSED_BY_POLICY} for a present hook, {@link GitOutcome#NOT_A_REPOSITORY} or
-     *         {@link GitOutcome#FAILED}, also for a repository without a working tree and for an invalid
-     *         configuration value
+     *         {@link GitOutcome#PATH_REFUSED} also for a sparse checkout whose entries cannot be kept,
+     *         {@link GitOutcome#REFUSED_BY_POLICY} for a present hook and for a linked working tree of a
+     *         {@code reftable} repository, {@link GitOutcome#NOT_A_REPOSITORY} or {@link GitOutcome#FAILED}, also for
+     *         an invalid configuration value
      * @throws RuntimeException an unchecked exception of writing a reflog entry other than the expected ones, after the
      *                          commit and its branch were stored
      */
@@ -230,9 +256,9 @@ public interface WorktreeOperations {
      * @param ignored whether the ignored paths are reported; when off, {@link WorktreeStatus#ignored()} is empty
      *                whatever the working tree holds
      * @return {@link GitOutcome#OK} with the status, {@link GitOutcome#REFUSED_BY_POLICY} for a capability the
-     *         policy refuses, {@link GitOutcome#NOT_A_REPOSITORY} or {@link GitOutcome#FAILED}, also for a repository
-     *         without a working tree and for an invalid configuration value the status reads, such as
-     *         {@code core.autocrlf}, with the failure class only
+     *         policy refuses and for a linked working tree of a {@code reftable} repository,
+     *         {@link GitOutcome#NOT_A_REPOSITORY} or {@link GitOutcome#FAILED}, also for an invalid configuration
+     *         value the status reads, such as {@code core.autocrlf}, with the failure class only
      */
     GitResult<WorktreeStatus> worktreeStatus(Path root, boolean ignored);
 
@@ -259,9 +285,8 @@ public interface WorktreeOperations {
      * @return {@link GitOutcome#OK} with the full branch name ({@code refs/heads/<branch>}) whose reservation was
      *         deleted, {@link GitOutcome#NOT_FOUND} if the branch has no reservation,
      *         {@link GitOutcome#REFUSED_BY_POLICY} for a branch whose {@code refs/heads/<branch>} is no valid
-     *         reference name,
-     *         {@link GitOutcome#NOT_A_REPOSITORY} or {@link GitOutcome#FAILED}, also for a repository without a working
-     *         tree
+     *         reference name and for the root of a linked working tree of a {@code reftable} repository,
+     *         {@link GitOutcome#NOT_A_REPOSITORY}, also for a bare repository, or {@link GitOutcome#FAILED}
      * @throws NullPointerException if {@code root} or {@code branch} is {@code null}
      * @since 0.1
      */

@@ -74,7 +74,11 @@ object), `InCoreWriter` (a `GitTreeSource`) and `JGitWorktreeOperations` (`DirCa
 and opens or copies one as a stream after asking its size (`RepositoryReader.openBlob`, `findBlobSize`);
 `GitTreeEdit.PutBlob` puts a blob the repository holds by its id. Package `de.cuioss.git.document.core.worktrees`: `WorktreeOperations`
 with `JGitWorktreeOperations` and `WorktreeStatus` (five sets: `conflicting` and, on request, `ignored` share no path
-with another set). `commit` takes listed paths in `GitCommitInput.paths` (empty: every change); the package-private
+with another set). Every operation takes the root of a working tree and requires its `.git` entry: no parent
+directory is searched, so a root without it, a bare repository and the root of a removed working tree included, is
+`NOT_A_REPOSITORY`, and one that cannot be inspected is `FAILED`. A linked working tree of a `reftable` repository is
+`REFUSED_BY_POLICY` for every operation, its addition included. A commit of every change keeps the entries outside a
+sparse checkout (package-private `SparseEntries`), and a listed path outside it is refused. `commit` takes listed paths in `GitCommitInput.paths` (empty: every change); the package-private
 `ListedPaths` refuses a listed path, an untracked one an ignore rule excludes included, before anything is staged, with
 a detail naming its place in the list, and a call
 that finds nothing to commit writes the index back as it was. The only `LogRecord` holder is `GitCoreLogMessages`. Details:

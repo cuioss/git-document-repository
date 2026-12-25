@@ -689,7 +689,7 @@ class JGitWorktreeOperationsTest {
         }
 
         @Test
-        @DisplayName("GDR-CORE-12: an addition to a bare repository is refused, its root being the git directory")
+        @DisplayName("GDR-CORE-12: an addition to a bare repository is not a repository, its root holding no .git entry")
         void bareRootRefused() throws Exception {
             var bare = temp.resolve(name());
             Git.init().setBare(true).setDirectory(bare.toFile()).call().close();
@@ -700,10 +700,8 @@ class JGitWorktreeOperationsTest {
                     .createBranch(true).startPoint(Constants.HEAD).build());
 
             assertAll(
-                    () -> assertEquals(GitOutcome.PATH_REFUSED, result.outcome(), "the bare root is refused"),
-                    () -> assertEquals(bare.toRealPath().resolve(path.getFileName().toString())
-                            + " is inside the git directory", result.detail(),
-                            "the detail names the target inside the git directory"),
+                    () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, result.outcome(), "the bare root is refused"),
+                    () -> assertEquals(bare.toString(), result.detail(), "the detail names the root"),
                     () -> assertFalse(Files.exists(path), "no target is claimed"),
                     () -> assertEquals(before, tree(bare), "nothing in the bare repository changes"));
         }
@@ -2061,7 +2059,7 @@ class JGitWorktreeOperationsTest {
         }
 
         @Test
-        @DisplayName("GDR-CORE-15: a repository without a working tree fails as a result")
+        @DisplayName("GDR-CORE-15: a repository without a working tree is not a repository")
         void bareRepositoryFails() throws Exception {
             var bare = temp.resolve(name());
             Git.init().setBare(true).setDirectory(bare.toFile()).call().close();
@@ -2071,8 +2069,8 @@ class JGitWorktreeOperationsTest {
             var result = operations.releaseBranchReservation(bare, branch);
 
             assertAll(
-                    () -> assertEquals(GitOutcome.FAILED, result.outcome(), "the release fails"),
-                    () -> assertEquals("NoWorkTreeException", result.detail(), "the detail is the failure class"),
+                    () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, result.outcome(), "the root holds no .git entry"),
+                    () -> assertEquals(bare.toString(), result.detail(), "the detail names the root"),
                     () -> assertTrue(Files.exists(held), "nothing is deleted"));
         }
 
@@ -2118,7 +2116,7 @@ class JGitWorktreeOperationsTest {
     class ResultContract {
 
         @Test
-        @DisplayName("GDR-GEN-3: list, remove and commit on a repository without a working tree fail as a result")
+        @DisplayName("GDR-GEN-3: list, remove and commit on a repository without a working tree are a result")
         void bareRepositoryFails() throws Exception {
             var bare = temp.resolve(name());
             Git.init().setBare(true).setDirectory(bare.toFile()).call().close();
@@ -2128,12 +2126,14 @@ class JGitWorktreeOperationsTest {
             var committed = operations.commit(gitCommitInput(bare));
 
             assertAll(
-                    () -> assertEquals(GitOutcome.FAILED, listed.outcome(), "the list fails"),
-                    () -> assertEquals("NoWorkTreeException", listed.detail(), "the detail is the failure class"),
-                    () -> assertEquals(GitOutcome.FAILED, removed.outcome(), "the removal fails"),
-                    () -> assertEquals("NoWorkTreeException", removed.detail(), "the detail is the failure class"),
-                    () -> assertEquals(GitOutcome.FAILED, committed.outcome(), "the commit fails"),
-                    () -> assertEquals("NoWorkTreeException", committed.detail(), "the detail is the failure class"));
+                    () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, listed.outcome(), "the list finds no .git entry"),
+                    () -> assertEquals(bare.toString(), listed.detail(), "the detail of the list names the root"),
+                    () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, removed.outcome(),
+                            "the removal finds no .git entry"),
+                    () -> assertEquals(bare.toString(), removed.detail(), "the detail of the removal names the root"),
+                    () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, committed.outcome(),
+                            "the commit finds no .git entry"),
+                    () -> assertEquals(bare.toString(), committed.detail(), "the detail of the commit names the root"));
         }
 
         @Test

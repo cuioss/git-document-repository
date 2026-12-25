@@ -132,6 +132,12 @@ xref:../../git-core/doc/design.adoc#working-trees[Working Trees].
 
 * The library must add, list and remove linked working trees.
 * Their administration files must follow Git's layout, so `git worktree list` lists them.
+* Every operation on a working tree must take its root, the directory that holds its `.git` entry. A root without that
+  entry must be reported as no repository, without a search of its parent directories, and nothing must be written. A
+  root whose entry cannot be inspected must be a failure, not an absence.
+* A linked working tree of a repository that keeps its references in the `reftable` format must be refused by every
+  operation, its addition included, before anything is written. The main working tree of such a repository must work
+  as that of any other.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-12[GDR-CORE-12].
 
@@ -140,6 +146,8 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-12[GDR-CORE-12].
 
 * The library must stage every change of a working tree (changed, untracked, deleted) and commit it in one
   operation, with caller-supplied author, committer and message.
+* In a sparse checkout the commit must keep every file the working tree deliberately does not hold. A sparse
+  checkout without a change must have nothing to commit.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-13[GDR-CORE-13].
 
@@ -178,7 +186,8 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-15[GDR-CORE-15].
 ** names a directory of the index or of `HEAD` that the working tree no longer holds as one, or lies below one that
    the working tree holds as a file or a symbolic link;
 ** lies below a file of the index or of `HEAD`;
-** is excluded by an ignore rule and not in the index.
+** is excluded by an ignore rule and not in the index;
+** is marked in the index as outside a sparse checkout.
 * A symbolic link that replaced a tracked directory must be staged as the link, and the entries of the directory must
   leave the index.
 * An unresolved conflict entry at or below a listed path must be refused before anything is staged. So must every

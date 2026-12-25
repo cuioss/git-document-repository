@@ -294,7 +294,8 @@ xref:../../git-core/doc/design.adoc#working-trees[`git-core`, Working Trees].
   working tree is complete. A refused or failed addition removes only what it created. A failed release of the
   reservation after a complete addition still ends `OK` and logs `GIT_CORE-105`. The new `releaseBranchReservation`
   releases a reservation left behind (xref:../requirements/git-core.adoc#GDR-CORE-15[GDR-CORE-15]).
-* *Guards.* `worktreeAdd` refuses a bare root as `PATH_REFUSED` and guards the branch name more strictly than the
+* *Guards.* Every operation requires the `.git` entry of its root and searches no parent directory, so a bare root
+  and the root of a removed working tree are `NOT_A_REPOSITORY`; `worktreeAdd` guards the branch name more strictly than the
   source, for an addition only (xref:../../git-core/doc/design.adoc#GDR-CORE-12[design of GDR-CORE-12]).
   `releaseBranchReservation` checks only JGit's `Repository.isValidRefName`
   (xref:../../git-core/doc/design.adoc#GDR-CORE-15[design of GDR-CORE-15]).

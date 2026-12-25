@@ -82,6 +82,10 @@ import org.jspecify.annotations.Nullable;
  * unasked; such a path is refused. It answers a commit without a change with a {@code JGitInternalException} that only its message tells
  * from another failure, so the comparison with {@code HEAD} is made here and only the paths that differ reach
  * {@code setOnly}.</li>
+ * <li>{@code AddCommand.call} and {@code CommitCommand.createTemporaryIndex} do not look at the mark of an entry
+ * outside a sparse checkout ({@code DirCacheEntry.isSkipWorkTree}): a listed path with that mark, whose file the
+ * working tree deliberately does not hold, would be staged and committed as a deletion; it is refused
+ * ({@link SparseEntries}).</li>
  * <li>{@code CommitCommand.call} adds the merge heads as parents in the state {@code MERGING_RESOLVED}, and in the
  * states {@code REBASING_MERGE} and {@code REBASING_INTERACTIVE} when the repository holds merge heads
  * ({@code isMergeDuringRebase}), and it clears the head of a cherry-pick or revert, also with {@code setOnly}; a
@@ -205,6 +209,10 @@ final class ListedPaths {
         }
         if (!isParentInside(workTree, file)) {
             return PARENT_LEAVES;
+        }
+        DirCacheEntry held = index.getEntry(path);
+        if (held != null && held.isSkipWorkTree()) {
+            return SparseEntries.OUTSIDE;
         }
         boolean link = Files.isSymbolicLink(file);
         if (!link && (index.getEntriesWithin(path).length > 0 || isDirectory(findEntry(reader, head, path)))) {
@@ -376,7 +384,7 @@ final class ListedPaths {
      * Writes the index a builder holds. JGit 8.0.0 {@code DirCache.commit} answers a lock file it could not put in
      * place with {@code false}, which is the {@link IOException} of this method.
      */
-    private static void write(DirCacheBuilder builder) throws IOException {
+    static void write(DirCacheBuilder builder) throws IOException {
         if (!builder.commit()) {
             throw new IOException("the index was not written");
         }
