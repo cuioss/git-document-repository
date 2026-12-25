@@ -31,8 +31,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-
 import javax.net.ssl.SSLContext;
+
 
 import de.cuioss.git.document.core.RepositoryOperations.GitFetchCommitInput;
 import de.cuioss.git.document.testing.GitGenerators;

@@ -1,3 +1,18 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package de.cuioss.git.document.core;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -14,8 +29,8 @@ import java.nio.file.Path;
 import java.util.Optional;
 import java.util.Set;
 import java.util.zip.GZIPInputStream;
-
 import javax.net.ssl.SSLContext;
+
 
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
 import de.cuioss.git.document.core.RepositoryOperations.RefUpdate;
@@ -184,7 +199,7 @@ class LostRaceOverHttpsTest {
     private ObjectId servedCommit(Repository client, String ref) throws Exception {
         ObjectId commit = TestCommits.commitOn(client, ref);
         try (var walk = new RevWalk(client); var inserter = served.newObjectInserter();
-                var reader = client.newObjectReader()) {
+             var reader = client.newObjectReader()) {
             var parsed = walk.parseCommit(commit);
             try (var tree = new TreeWalk(reader)) {
                 tree.addTree(parsed.getTree());
