@@ -31,6 +31,8 @@ Pause and ask the user only for a real problem:
 - a required review you cannot obtain;
 - a failure you cannot fix.
 
+Run the inbox read command before you ask: the answer may be there already.
+
 ## Tooling
 
 Every script call is `python3 .plan/execute-script.py <notation> …`, from the main checkout. A verb's flags: `--help`.
@@ -80,7 +82,8 @@ command again.
 4. The main checkout must be clean. `git fetch origin main`, then
    `plan-marshall:workflow-integration-git:git-workflow worktree-create --plan-id <plan> --branch <feature|fix|chore>/<plan> --base origin/main`,
    and push the branch.
-5. Run the inbox read command, now and again before merging. Answer every item.
+5. Run the inbox read command: now, before every question to the user, before you rerun a check that failed for a reason
+   outside the change, and before merging. Answer every item. A decision of the user can arrive there while you work.
 
 ## Builds
 
@@ -91,10 +94,10 @@ command again.
   `plan-marshall:runbook-lane:runbook_lane build-routing --worktree <worktree>`.
 - Pass no `--execution-mode`: the default sends the build to the build server when it is `ready`, else runs it
   in-process. Only if `build-routing` answers `in_process`, pass `--execution-mode in_process`.
-- Pass no `--timeout`. The build then runs under the bound the project has learned for that command (the measured
-  duration with a margin, kept for all worktrees in the run configuration of the main checkout), which fits the long
-  `verify -Ppre-commit` as well as a short one. An explicit `--timeout` replaces the learned bound, also with a lower
-  one: the one number `resolve` gives is below the duration of `verify -Ppre-commit` and ends it as `timeout`.
+- Pass no `--timeout`, except for the two commands named below. The build then runs under the bound the project has
+  learned for that command (the measured duration with a margin, kept for all worktrees in the run configuration of the
+  main checkout). An explicit `--timeout` replaces the learned bound, also with a lower one: the one number `resolve`
+  gives is below the duration of `verify -Ppre-commit` and ends it as `timeout`.
 - `running` or `queued` with a `job_id` is the normal answer for a build longer than 300 s, not a failure: the call is
   a bounded wait. Re-attach with `plan-marshall:build-server-client:build_server wait --job-id <id> --bound 540`, again
   until the status is terminal. Never background a routed build and never start it a second time.
@@ -103,7 +106,13 @@ command again.
   while other builds load the machine, as a second session does: the bound comes from a measured duration, which a
   loaded machine exceeds. Run it once more with an explicit higher `--timeout`; the end of the log says whether a
   test had failed by then. Never blindly retry a `killed` one.
-- A run of the tests of one module is the one build that takes a `--timeout` from the start:
+- `"verify -Ppre-commit"` takes `--timeout 2400` from the start. Its learned bound was 838 s; the same build has taken
+  510 s and 1310 s, depending on the load of the machine.
+- Run one heavy build at a time on the machine: parallel ones have exhausted its memory, and the kernel then kills a
+  build. Before a full build, look for Maven and native-image builds of other sessions and at the free memory
+  (`free -m`). When another session is building, agree the order with it by message (`ListAgents`, `SendMessage`), wait
+  for its answer, and write to it when you are done. Never stop a build you did not start.
+- A run of the tests of one module takes a `--timeout` from the start too:
   `"test -pl <module> -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=<pattern>" --timeout 900`. Without `-am` the
   modules below come from `~/.m2`, stale or missing, and the build does not compile; with it, `-Dtest` keeps their
   tests out and the surefire flag lets them pass without a match. The command is not measured, so the default bound
@@ -166,7 +175,8 @@ command again.
    resolved. The open threads are `unresolved_review_threads` of `review-gate`.
    - After a push, trigger a required reviewer again if its last review predates the head, unless `resolve` marks it
      `review_complete_after_handling` and its review is on record. When you merge on such a review, name in the
-     landing the commits no reviewer saw.
+     landing the commits no reviewer saw. A spec that asks for the reviews of the final head is stricter and wins:
+     then trigger the review again after the last push and wait for it, whatever `resolve` says.
    - `ci pr wait-for-comments` (never `sleep`) returns as soon as a reviewer changes anything, its status comment
      included: whether a review arrived is read from the times of the reviewer's own entries in `ci pr reviews`. Your
      replies in a thread are listed there too, as reviews of the account that posted them.
