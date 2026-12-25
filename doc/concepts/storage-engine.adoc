@@ -82,7 +82,8 @@ An intermediate save stays on the server; an explicit save reaches the remote.
 |Save (explicit)
 |Fetch; apply the draft's path-level edits in core onto the target tip as one commit with that tip as only parent;
 push with lease; delete the draft reference unless a newer draft commit arrived. A missing target branch starts at
-`main`, or as a root commit without `main`
+`main`, or as a root commit without `main`; the branch of a per-key collection starts empty and never at `main`
+(xref:../requirements/git-store.adoc#GDR-STORE-29[GDR-STORE-29])
 |The target branch on the remote (see <<_when_others_see_a_change>>)
 |Yes
 |===
@@ -144,7 +145,12 @@ The client remembers the blob id it loaded, like an ETag, to detect a concurrent
 path, in core (xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]). The store pushes every version as the
 technical user,
 the only one allowed to push to the protected `main` (see
-xref:identity-and-signing.adoc#_one_technical_user[Identity and Signing]).
+xref:identity-and-signing.adoc#_one_technical_user[Identity and Signing]). A tag of that name is a version only when
+it points at the version commit of that document and number on `main`. Every other one is none, for the next number,
+the four-eyes rule, the anchoring and the checks, which report it. The operator protects `main`, the version tags, the
+checkpoint tags, the anchor notes and the branches on the Git server
+(xref:../../git-store/doc/usage.adoc#_protect_the_references_on_the_git_server[Using `git-store`, Protect the
+references on the Git server]).
 
 An approval is a workflow transition (see xref:schema-driven-documents.adoc#_workflow[Schema-Driven Documents]). The
 library enforces a four-eyes rule only where the workflow declares one: `distinct-from` on a transition names the

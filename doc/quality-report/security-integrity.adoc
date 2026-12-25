@@ -99,6 +99,8 @@ a|* Whether a version tag stands on a version (<<SEC-B-1,SEC-B-1>>, <<SEC-B-9,SE
 
 *Severity:* high. *Category:* security claim. *Verified:* reproduced.
 
+*Fixed:* #249, a tag is a version only when it points at the version commit of that document and number on `main` (`VersionTags`), so a tag pushed onto the submit commit ends no range of the rule and the submitter's approval is `SAME_PERSON`, with `editors` too; `VerifyFourEyes` and `VerifyAnchors` report the tag as `NOT_A_VERSION` and exit `1`, the next finalize of a document and of a numbered entry takes the next free number, and the guide tells the operator to protect the tags.
+
 *Attacker:* a user of the application who also may push tags to the remote.
 
 *Class:* CWE-345, CWE-863; OWASP 2025 A08, A01; CVSS 4.0: 6.0 (`CVSS:4.0/AV:N/AC:L/AT:P/PR:L/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N`).
@@ -141,6 +143,8 @@ Tell the operator to protect `refs/tags/` on the server.
 === SEC-B-3: The version of a numbered entry hides an unsigned change, and `main` verifies clean
 
 *Severity:* high. *Category:* security claim. *Verified:* reproduced.
+
+*Fixed:* #249, `VerifySignatures` checks every commit a checked commit names in its trailer `Source-Commit` like a parent, with the commits behind it, and lists a named commit the repository does not hold as `SOURCE_MISSING`, so a run over `main` reports the unsigned commit behind the version of a numbered entry and a source that was rewound away; the guide names the collection branches to protect and to verify.
 
 *Attacker:* a person who may push to a collection branch. A reviewer has to approve the entry.
 
@@ -407,6 +411,8 @@ Say in the guide that the job needs the whole history and all tags.
 
 *Severity:* low. *Category:* security claim. *Verified:* reproduced.
 
+*Fixed:* #249, the anchoring takes its version subjects from the rule of <<SEC-B-1,SEC-B-1>>, so a tag that is no version is not anchored, and `VerifyAnchors` reports it as `NOT_A_VERSION` with the exit code `1`.
+
 *Attacker:* a person who may push tags.
 
 *Class:* CWE-345; OWASP 2025 A08.
@@ -427,6 +433,8 @@ The design states the behaviour: such a tag "is anchored like any version" (`git
 === SEC-B-10: One tag with the highest number ends the finalizing of a document
 
 *Severity:* low. *Category:* resource. *Verified:* reproduced.
+
+*Fixed:* #249, the next number is the lowest number above the highest version whose tag name is free, so a pushed tag that is no version blocks no finalize, and `VerifyAnchors` and `VerifyFourEyes` report it.
 
 *Attacker:* a person who may push tags.
 

@@ -19,7 +19,10 @@ xref:directory-and-catalogs.adoc[Directory and Catalogs]).
 
 * *No user needs a Git account.* Users log in at the application only, which authenticates them as it decides.
 * *The application merges versions.* Only the technical user may push to the protected `main`, and nobody may
-  force-push, so the application creates and signs the version commit.
+  force-push, so the application creates and signs the version commit. The version tags, the checkpoint tags and the
+  anchor notes are protected the same way
+  (xref:../../git-store/doc/usage.adoc#_protect_the_references_on_the_git_server[Using `git-store`, Protect the
+  references on the Git server]).
 * *Rights are the application's.* The Git server enforces only the technical user's access; the evidence of who did
   what lies in the signed commits, not in its audit log.
 
@@ -207,7 +210,9 @@ The decisions have these consequences, which an operator has to know.
 * *Only a signed repair.* A commit signed with an unrestricted key resumes reading; an unsigned revert does not.
 * *A new key for a restricted role.* The committer time, at which the lines of a key are chosen, is set by whoever
   signs. Narrowing a used key by validity periods can therefore be undone by back-dating a commit.
-* *Versions are not held.* A version tag pushed at an offending commit is read.
+* *Versions are not held.* A tag pushed at an offending commit is read. A tag of the name of a version is a version
+  only on its version commit on `main` (xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]); any other is
+  none and is reported by the checks.
 * *How commits reach `main`.* Only the technical user pushes to `main`
   (xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]). An administrator's commit, and a repair, therefore
   reach `main` only through a push with the technical user's credential; other branches take them as the Git server's

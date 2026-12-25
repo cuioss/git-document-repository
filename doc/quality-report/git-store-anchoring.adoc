@@ -495,6 +495,8 @@ The former notes are verified only by a run with the former provider, which then
 
 *Severity:* low. *Category:* documentation. *Verified:* by reading.
 
+*Fixed:* #249, the requirements GDR-STORE-6, GDR-STORE-16 and GDR-STORE-17 demand the protection of the version tags, the checkpoint tags and the anchor notes, and the guide of `git-store` (_Protect the references on the Git server_) lists them with `main` and the branches, what each check reports when it is not done, and the checks and the outside copy for a server that cannot protect one of them.
+
 *Where:* `doc/requirements/git-store.adoc:92`; `git-store/doc/design.adoc:692`; `doc/concepts/identity-and-signing.adoc:21-22`.
 
 *What happens:* All three places demand a protected `main` and nothing else. Versions and checkpoints are Git tags, and proofs are notes.
