@@ -1329,8 +1329,9 @@ reason text.
 A segment unresolvable for another reason, a directory without access (`AccessDeniedException`) or a symbolic-link loop
 (`FileSystemException` on JDK 25.0.3, `FileSystemLoopException` on JDK 27), ends `FAILED` with the exception class. This
 applies to `worktreeRemove` and the target guard of `worktreeAdd`, which change nothing, and to the `commit` that
-unstages linked roots (<<GDR-CORE-13>>). That `commit` has already staged the index, so it leaves the index staged and
-creates no commit. Owner decision of 2026-11-30: such a path is a failure the caller must see, neither `PATH_REFUSED`
+unstages linked roots (<<GDR-CORE-13>>). That `commit` resolves the roots before it stages anything and again after
+the staging: a failure of the first resolution writes nothing, one of the second writes the index back as it was
+(<<GDR-CORE-13>>), and neither creates a commit. Owner decision of 2026-11-30: such a path is a failure the caller must see, neither `PATH_REFUSED`
 nor a missing path to resolve past.
 
 The price is availability. The target guard of `worktreeAdd`, the search of `worktreeRemove` and the unstaging of
@@ -1486,16 +1487,21 @@ no longer holds thus stays staged (`nothingToCommitRestoresTheWholeIndex`, `noth
   (`staleRegistrationHidesNoChange`). Of two roots, one inside the other, only the outer one is kept apart: the
   entries below it include those below the inner one, and JGit 8.0.0 `DirCacheBuilder` throws an
   `IllegalStateException` for an entry added twice (link:{jgit-src}/dircache/DirCacheBuilder.java[`DirCacheBuilder`];
-  `nestedRootsEndInAResult`). The roots are
+  `nestedRootsEndInAResult`). The roots are read before the staging and again after it, and a root of either read
+  is kept apart: the staging and the unstaging are separate writes of the index, so a linked working tree whose
+  directory goes between them was staged as a gitlink and is still unstaged
+  (`rootRemovedDuringTheStagingIsLeftOut`), and one added between them is unstaged as well. The roots are
   resolved as real paths by the rule of <<GDR-CORE-12>>; an unresolvable segment (access denied, symbolic-link loop)
   ends the commit `FAILED` with the exception class. No commit is created, the branch does not move, and the index
-  is written back as it was before the call (`commitWithLinkedRootThroughLoopFails`).
+  is as it was before the call: the first read fails before anything is staged
+  (`commitWithLinkedRootThroughLoopFails`).
 * *A failed staging.* The staging of every change is several writes of the index. JGit 8.0.0 `AddCommand.call` sets
   `all` for a pattern given without `update` (link:{jgit-src}/api/AddCommand.java[`AddCommand`]), so the first of the
   two staging calls already stages the deletions, and it releases the lock of the index with its own write. The
   second call, with `update`, walks the paths the index holds and stages what the working tree changed since the
   first one; the unstaging of the linked roots and the put-back of a sparse checkout follow. When one of these
-  steps fails with a failure `commit` answers as a result, the first call included, the commit ends `FAILED` and the
+  steps fails with a failure `commit` answers as a result, the first call included, the commit ends with that result, `FAILED` or
+  `REFUSED_BY_POLICY` for a capability `RefusingFS` refuses, and the
   index is written back as it was before the call, every entry of every stage (`firstStagingFailureRestoresTheIndex`,
   `secondStagingFailureRestoresTheIndex`, `putBackFailureRestoresTheIndex` of `RepositoryStatesTest`). That write
   takes the lock of the index as every step does, so it fails too while another process holds `index.lock`; its

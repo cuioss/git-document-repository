@@ -1040,6 +1040,11 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * what the working tree changed since the first one. A failure of any step, the first call included, therefore writes the index back
      * as it was before the call: without that, the next commit of every change would commit the deletion of every
      * file outside the sparse checkout. The failures are the ones {@link #commit} answers as a result.
+     * <p>
+     * The roots of the linked working trees are read before the staging and again after it, and a root of either read
+     * is unstaged: the staging and the unstaging are separate writes of the index, so a linked working tree whose
+     * directory goes between them was staged as a gitlink, and one added between them was staged as well. The first
+     * read fails before anything is written.
      *
      * @param before the index as it was before the call
      * @return the refusal of a sparse checkout whose entries cannot be put back, the index written back as it was, or
@@ -1050,12 +1055,15 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     private static Optional<GitResult<GitCommitInfo>> stageEveryChange(Git git, DirCache before, Path commonDir)
             throws GitAPIException, IOException {
         Repository repository = git.getRepository();
+        Path workTree = repository.getWorkTree().toPath().toRealPath();
+        Set<Path> roots = linkedRoots(workTree, commonDir);
         try {
             git.add().addFilepattern(".").call();
             git.add().addFilepattern(".").setUpdate(true).call();
+            roots.addAll(linkedRoots(workTree, commonDir));
             // before the put-back: what lies below the root of a linked working tree is no file of this working
             // tree, so it cannot collide with an entry outside the sparse checkout
-            unstageLinkedRoots(repository, commonDir, before);
+            unstageLinkedRoots(repository, outermost(workTree, roots), before);
             if (!SparseEntries.putBack(repository, before)) {
                 ListedPaths.restore(repository, before);
                 return Optional.of(GitResult.of(GitOutcome.PATH_REFUSED, SparseEntries.COLLISION));
@@ -1130,13 +1138,12 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * the linked working tree as files of this one: every entry below a root is therefore the one the index held
      * before the staging.
      *
+     * @param roots  the roots as paths of the index, none inside another ({@link #outermost})
      * @param before the index as it was before the staging
-     * @throws IOException if the registrations cannot be read, a root cannot be resolved or the index cannot be
-     *                     read, locked or written
+     * @throws IOException if the index cannot be read, locked or written
      */
-    private static void unstageLinkedRoots(Repository repository, Path commonDir, DirCache before)
+    private static void unstageLinkedRoots(Repository repository, List<String> roots, DirCache before)
             throws IOException {
-        List<String> roots = linkedRoots(repository, commonDir);
         if (roots.isEmpty()) {
             return;
         }
@@ -1161,18 +1168,16 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     }
 
     /**
-     * The roots of the linked working trees inside a working tree, as paths of its index. A root is one only while
-     * its {@code .git} entry is there ({@link #holdsGitEntry}): a registration whose directory is gone names a path of
-     * this working tree, whose files are staged like every other one. Of two roots, one inside the other, only the outer one is returned, since
-     * the entries below it include those below the inner one, and JGit 8.0.0 {@code DirCacheBuilder} throws an
-     * {@link IllegalStateException} for an entry added twice; a root registered twice is returned once for the same
-     * reason. The registered roots are compared as real paths, so a root registered through a symbolic link is found
-     * as well.
+     * The roots of the linked working trees inside a working tree, as real paths. A root is one only while its
+     * {@code .git} entry is there ({@link #holdsGitEntry}): a registration whose directory is gone names a path of
+     * this working tree, whose files are staged like every other one. The registered roots are compared as real
+     * paths, so a root registered through a symbolic link is found as well, and one registered twice is returned
+     * once.
      *
+     * @param workTree the real root of the working tree
      * @throws IOException if the registrations cannot be read, or a root cannot be resolved or inspected
      */
-    private static List<String> linkedRoots(Repository repository, Path commonDir) throws IOException {
-        Path workTree = repository.getWorkTree().toPath().toRealPath();
+    private static Set<Path> linkedRoots(Path workTree, Path commonDir) throws IOException {
         var inside = new LinkedHashSet<Path>();
         for (Worktree linked : LinkedWorktrees.list(commonDir)) {
             Path path = canonical(linked.path());
@@ -1180,13 +1185,25 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
                 inside.add(path);
             }
         }
-        var roots = new ArrayList<String>();
-        for (Path path : inside) {
-            if (inside.stream().noneMatch(other -> !other.equals(path) && path.startsWith(other))) {
-                roots.add(workTree.relativize(path).toString().replace(File.separatorChar, '/'));
+        return inside;
+    }
+
+    /**
+     * The roots that lie inside no other one, as paths of the index. Of two roots, one inside the other, only the
+     * outer one is returned, since the entries below it include those below the inner one, and JGit 8.0.0
+     * {@code DirCacheBuilder} throws an {@link IllegalStateException} for an entry added twice.
+     *
+     * @param workTree the real root of the working tree
+     * @param roots    the roots as real paths
+     */
+    private static List<String> outermost(Path workTree, Set<Path> roots) {
+        var outer = new ArrayList<String>();
+        for (Path path : roots) {
+            if (roots.stream().noneMatch(other -> !other.equals(path) && path.startsWith(other))) {
+                outer.add(workTree.relativize(path).toString().replace(File.separatorChar, '/'));
             }
         }
-        return roots;
+        return outer;
     }
 
     /**

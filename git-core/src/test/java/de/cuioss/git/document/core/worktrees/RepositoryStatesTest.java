@@ -579,6 +579,34 @@ class RepositoryStatesTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-13: a linked working tree whose directory goes while the commit stages is left out")
+        void rootRemovedDuringTheStagingIsLeftOut(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var added = operations.worktreeAdd(addition(main.root()));
+            var linked = Objects.requireNonNull(added.value(), "the working tree is added: " + added.detail()).path();
+            var treeBefore = tree(main.root(), Constants.HEAD);
+            var edited = main.files().getFirst();
+            edit(main.root().resolve(edited));
+            var removals = new AtomicInteger();
+
+            // the first staging call staged the root as a gitlink; its directory goes before the roots are unstaged
+            var result = commitObserving(main.root(), write -> {
+                if (write == 1) {
+                    deleteDirectory(linked);
+                    removals.incrementAndGet();
+                }
+            });
+
+            var treeAfter = tree(main.root(), Constants.HEAD);
+            assertAll(
+                    () -> assertEquals(List.of(GitOutcome.OK + " null"), answers(List.of(result)),
+                            "the edit is committed"),
+                    () -> assertEquals(1, removals.get(), "the directory went after the first staging call"),
+                    () -> assertEquals(treeBefore.keySet(), treeAfter.keySet(), "the linked root is not in the commit"),
+                    () -> assertNotEquals(treeBefore.get(edited), treeAfter.get(edited), "the edit is in the commit"));
+        }
+
+        @Test
         @DisplayName("GDR-CORE-13: one registered root inside another ends in a result and keeps the entries below")
         void nestedRootsEndInAResult(@LocalRepository Repository source) throws Exception {
             assumeTrue(git.installed(), "a git binary is installed");

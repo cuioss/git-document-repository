@@ -201,7 +201,8 @@ public interface WorktreeOperations {
      * the duration of the call.
      * <p>
      * <strong>A failed staging.</strong> A commit of every change whose staging fails ends
-     * {@link GitOutcome#FAILED} with the index written back as it was before the call, so a failed call leaves no
+     * {@link GitOutcome#FAILED}, or {@link GitOutcome#REFUSED_BY_POLICY} for a refused capability, with the index
+     * written back as it was before the call, so a failed call leaves no
      * staged deletion of a file outside a sparse checkout. That write takes the lock of the index: when it fails too,
      * as while another process holds the lock, the index holds what the staging wrote, and the result does not tell
      * the two apart. An exception that propagates from the staging instead of ending in a result leaves the index as
