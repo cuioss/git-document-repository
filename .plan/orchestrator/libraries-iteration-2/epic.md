@@ -548,6 +548,10 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   and `callback-failure-policy` (#162 closed unmerged, superseded by #163), the latter with its uncommitted changes to
   `git-forms/doc/usage.adoc` and `extending.adoc` (11 lines added, 8 removed), which are gone. Both local branches stay, and
   `origin/feature/callback-failure-policy` holds the 34 commits. No follow-up.
+  (14) *Confirmation note 7 is written; nothing is owed* (operator, 2026-12-25: "2", search; then orchestrator, 90). It is the
+  follow-up of handle-open item 7 of 2026-12-16: the source line of GDR-STORE-13 takes the confirmation date. It does, at
+  `doc/requirements/git-store.adoc:186` (#179, `0a892a79`). The four other notes of that run are written too: GDR-STORE-3
+  (`git-store.adoc:59`), GDR-STORE-26 (`:411`), ADR-0014 (`:130`) and the person fields (`git-forms/doc/design.adoc:2572`).
   Put to the operator, one per turn: the rating of the usage sentence on a half-removed linked tree (landings/PLAN-36.md
   m3), the two leftover worktrees, confirmation note 7, the carry note for Audit Notary.
 
