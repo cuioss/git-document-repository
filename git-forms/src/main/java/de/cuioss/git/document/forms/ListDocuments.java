@@ -45,6 +45,7 @@ import de.cuioss.git.document.core.RefusingFS;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.core.RepositoryReader.Snapshot;
 import de.cuioss.git.document.core.RepositoryReader.SnapshotFile;
+import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
@@ -89,7 +90,9 @@ import org.jspecify.annotations.Nullable;
  * A line holds five columns, separated by one tabulator, kinds in the order of the configuration, documents and
  * entries in the order of their ids:
  * <ol>
- * <li>the key, {@code <collection>/<id>}, which is the directory of the document or entry;</li>
+ * <li>the key, {@code <collection>/<id>}: the directory of the document or entry below the path of the alias, so
+ * {@code <path>/<collection>/<id>/} in a repository read with {@value PathOption#NAME} and the directory itself at
+ * the root;</li>
  * <li>the creation time in UTC, to the second, as {@code 2026-03-04T05:06:07Z}: of a document the time its ULID
  * encodes, of an entry the commit time of the oldest commit that changed its file; {@code -} for an id that is no
  * ULID;</li>
@@ -149,6 +152,9 @@ public final class ListDocuments {
     private static final String SEPARATOR = "\t";
 
     /** The prefix of the branches of the listed repository. */
+    /** The problem of a kind whose collection is no name of a collection of the store; it does not carry the name. */
+    static final String NO_COLLECTION = "collection: not a name of a collection of the store";
+
     private static final String HEADS = "refs/heads/";
 
     private ListDocuments() {
@@ -171,23 +177,23 @@ public final class ListDocuments {
     /**
      * Runs the listing.
      *
-     * @param given {@code [--path <path>] [--names] <git-dir> <configuration-dir> <alias>}
+     * @param args {@code [--path <path>] [--names] <git-dir> <configuration-dir> <alias>}
      * @param out  where the lines are printed, one per document or entry
      * @param err  where a usage error, a non-success and every document left out is printed, one line each
      * @return {@value #LISTED} when every document and entry found is listed, {@value #UNREADABLE} when one was left
      *         out as unreadable, {@value #FAILED} for a usage error or a non-success
      * @throws NullPointerException if an argument is {@code null}
      */
-    public static int run(String[] given, PrintStream out, PrintStream err) {
-        Objects.requireNonNull(given, "args");
+    public static int run(String[] args, PrintStream out, PrintStream err) {
+        Objects.requireNonNull(args, "args");
         Objects.requireNonNull(out, "out");
         Objects.requireNonNull(err, "err");
-        Optional<PathOption> placed = PathOption.of(given);
-        if (placed.isEmpty()) {
-            err.println(PathOption.NOT_A_PATH);
-            return FAILED;
-        }
-        String[] args = placed.get().rest();
+        return PathOption.of(args, err).map(placed -> run(placed, out, err)).orElse(FAILED);
+    }
+
+    /** Runs the listing on the arguments after the option {@value PathOption#NAME}. */
+    private static int run(PathOption placed, PrintStream out, PrintStream err) {
+        String[] args = placed.arguments();
         boolean names = args.length == ARGUMENTS + 1 && NAMES.equals(args[0]);
         int first = names ? 1 : 0;
         if (args.length != first + ARGUMENTS) {
@@ -203,7 +209,7 @@ public final class ListDocuments {
             err.println(VerifyOutput.INVALID_PATH);
             return FAILED;
         }
-        FormsResult<List<Configured>> kinds = kinds(configuration, args[first + 2], placed.get().path());
+        FormsResult<List<Configured>> kinds = kinds(configuration, args[first + 2], placed.path());
         if (!kinds.isOk()) {
             return VerifyOutput.failed(err, kinds);
         }
@@ -291,6 +297,14 @@ public final class ListDocuments {
                 .filter(kind -> kind.repository().equals(alias)).map(kind -> kind.at(path)).toList();
         if (ofAlias.isEmpty()) {
             return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, NO_KIND));
+        }
+        for (Kind kind : ofAlias) {
+            // a name the store reserves is accepted by the configuration and refused by the collection of the kind
+            StoreResult<DocumentCollection> collection = DocumentCollection.of(kind.collection(),
+                    kind.isNumbered() ? DocumentCollection.Kind.NUMBERED : DocumentCollection.Kind.PER_DOCUMENT, path);
+            if (!collection.isOk()) {
+                return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, NO_COLLECTION));
+            }
         }
         List<Configured> kinds = new ArrayList<>();
         for (Kind kind : ofAlias) {

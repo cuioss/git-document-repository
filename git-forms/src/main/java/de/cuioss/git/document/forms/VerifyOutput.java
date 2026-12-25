@@ -123,23 +123,23 @@ public final class VerifyOutput {
     /**
      * Runs the check.
      *
-     * @param given {@code [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file>
+     * @param args {@code [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file>
      *             <template-file>}
      * @param out  where the mismatching output paths are printed
      * @param err  where a usage error or a non-success is printed
      * @return {@value #MATCHING}, {@value #MISMATCHING} or {@value #FAILED}
      * @throws NullPointerException if an argument is {@code null}
      */
-    public static int run(String[] given, PrintStream out, PrintStream err) {
-        Objects.requireNonNull(given, "args");
+    public static int run(String[] args, PrintStream out, PrintStream err) {
+        Objects.requireNonNull(args, "args");
         Objects.requireNonNull(out, "out");
         Objects.requireNonNull(err, "err");
-        Optional<PathOption> placed = PathOption.of(given);
-        if (placed.isEmpty()) {
-            err.println(PathOption.NOT_A_PATH);
-            return FAILED;
-        }
-        String[] args = placed.get().rest();
+        return PathOption.of(args, err).map(placed -> run(placed, out, err)).orElse(FAILED);
+    }
+
+    /** Runs the check on the arguments after the option {@value PathOption#NAME}. */
+    private static int run(PathOption placed, PrintStream out, PrintStream err) {
+        String[] args = placed.arguments();
         if (args.length != ARGUMENTS || !(PER_DOCUMENT.equals(args[2]) || NUMBERED.equals(args[2]))) {
             err.println(USAGE);
             return FAILED;
@@ -177,7 +177,7 @@ public final class VerifyOutput {
         }
         OutputCheck check;
         try {
-            check = new OutputCheck(kind(args[3], NUMBERED.equals(args[2])).at(placed.get().path()),
+            check = new OutputCheck(kind(args[3], NUMBERED.equals(args[2])).at(placed.path()),
                     Objects.requireNonNull(schema.value()),
                     template.value());
         } catch (IllegalArgumentException _) {

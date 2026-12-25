@@ -293,6 +293,19 @@ class ListDocumentsTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-16: a kind whose collection the store reserves ends the run as MALFORMED, not named")
+    void reservedCollection(@LocalRepository Repository repository) throws Exception {
+        Path directory = configuration("reserved", ASSESSMENT_SCHEMA, RISK_WORKFLOW);
+        Files.writeString(directory.resolve(KindConfiguration.FILE),
+                KINDS.replace("collection: risks", "collection: main"));
+
+        var ran = run(repository.getDirectory().toString(), directory.toString(), ALIAS);
+
+        assertEquals(new Ran(ListDocuments.FAILED, "", "MALFORMED " + ListDocuments.NO_COLLECTION + "\n"), ran,
+                "a result, no exception");
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-21: a name the schema marks as personal data is not printed, also not with --names")
     void markedNameIsNotPrinted(@LocalRepository Repository repository) throws Exception {
         String name = GitGenerators.distinctTexts().next();

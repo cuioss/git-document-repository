@@ -1065,7 +1065,8 @@ risks/R-001	2026-03-04T05:06:07Z	risk	closed	-
 Source: `ListDocumentsTest.listsBothKinds`, two of its four lines. `<configuration-dir>` holds `kinds.yaml` with its schema and workflow files,
 and `<alias>` is the `repository` of the kinds the repository holds. The columns, separated by a tabulator:
 
-. the key, which is the directory;
+. the key, `<collection>/<id>`: the directory below the path of the alias, so `<path>/<collection>/<id>/` in a
+  repository read with `--path` and the directory itself at the root;
 . the creation time in UTC, from the ULID of a document and from the first commit of an entry;
 . the id of the kind;
 . the state;

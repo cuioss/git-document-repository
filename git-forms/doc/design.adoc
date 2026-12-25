@@ -2775,7 +2775,14 @@ files are not read.
 
 | `--names`
 | Prints the name of every document. Without it the column holds `-`.
+
+| `--path <path>`
+| The path of the alias inside the repository (<<GDR-FORMS-23>>), the first option when given. The directories below
+are then read under `<path>/`; the printed key stays `<collection>/<id>`, the directory below the path of the alias.
 |===
+
+A kind whose collection is no name of a collection of the store, such as `main`, ends the run with the exit code 2 and
+`MALFORMED collection: not a name of a collection of the store`, which does not carry the name.
 
 === What It Reads
 

@@ -227,8 +227,10 @@ repository on.
 
 *Failure behaviour.* Any result but a success with a number that is not negative refuses the save with the outcome of
 that result, the passed-on `MALFORMED` for a success without such a number, and the detail
-`<counter path>: the counter of the earlier repository of the alias cannot be read`; nothing is written. An exception
-propagates to the caller of the `DocumentTransitions` operation, with nothing pushed.
+`<counter path>: the counter of the earlier repository of the alias cannot be read`; no save is pushed, and edits the
+call staged may stay in the caller's draft. An `UncheckedIOException` ends the operation as the passed-on `FAILED`,
+as one of a `CatalogResolver` does; every other exception propagates to the caller of the `DocumentTransitions`
+operation, with nothing pushed.
 
 === `PersonDirectory`
 

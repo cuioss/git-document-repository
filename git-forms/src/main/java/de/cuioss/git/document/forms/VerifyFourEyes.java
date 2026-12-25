@@ -136,7 +136,7 @@ public final class VerifyFourEyes {
     /**
      * Runs the check.
      *
-     * @param given {@code [--path <path>] [--since <commit>] <git-dir> <configuration-dir> <alias>}
+     * @param args {@code [--path <path>] [--since <commit>] <git-dir> <configuration-dir> <alias>}
      * @param out  where every version that breaks the rule is printed, one line each
      * @param err  where a usage error, a non-success and every version that cannot be checked is printed, one line
      *             each
@@ -144,16 +144,16 @@ public final class VerifyFourEyes {
      *         {@value #FAILED} for a usage error or a non-success
      * @throws NullPointerException if an argument is {@code null}
      */
-    public static int run(String[] given, PrintStream out, PrintStream err) {
-        Objects.requireNonNull(given, "args");
+    public static int run(String[] args, PrintStream out, PrintStream err) {
+        Objects.requireNonNull(args, "args");
         Objects.requireNonNull(out, "out");
         Objects.requireNonNull(err, "err");
-        Optional<PathOption> placed = PathOption.of(given);
-        if (placed.isEmpty()) {
-            err.println(PathOption.NOT_A_PATH);
-            return FAILED;
-        }
-        String[] args = placed.get().rest();
+        return PathOption.of(args, err).map(placed -> run(placed, out, err)).orElse(FAILED);
+    }
+
+    /** Runs the check on the arguments after the option {@value PathOption#NAME}. */
+    private static int run(PathOption placed, PrintStream out, PrintStream err) {
+        String[] args = placed.arguments();
         boolean bounded = args.length == ARGUMENTS + 2 && SINCE.equals(args[0]);
         int first = bounded ? 2 : 0;
         if (args.length != first + ARGUMENTS) {
@@ -169,7 +169,7 @@ public final class VerifyFourEyes {
             err.println(VerifyOutput.INVALID_PATH);
             return FAILED;
         }
-        FormsResult<List<Configured>> kinds = ListDocuments.kindsWith(configuration, args[first + 2], placed.get().path(),
+        FormsResult<List<Configured>> kinds = ListDocuments.kindsWith(configuration, args[first + 2], placed.path(),
                 workflow -> workflow.transitions().stream().anyMatch(declared -> declared.distinct().declared()));
         if (!kinds.isOk()) {
             return VerifyOutput.failed(err, kinds);

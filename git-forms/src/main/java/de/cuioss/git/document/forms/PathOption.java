@@ -15,7 +15,8 @@
  */
 package de.cuioss.git.document.forms;
 
-import java.util.Arrays;
+import java.io.PrintStream;
+import java.util.List;
 import java.util.Optional;
 
 
@@ -29,7 +30,7 @@ import de.cuioss.git.document.store.StoreRepository;
  * @param path the path, empty for the root
  * @param rest the arguments after the option
  */
-record PathOption(String path, String[] rest) {
+record PathOption(String path, List<String> rest) {
 
     /** The option, the first argument of a call that gives it. */
     static final String NAME = "--path";
@@ -41,16 +42,27 @@ record PathOption(String path, String[] rest) {
      * Reads the option from the start of the arguments.
      *
      * @param args the arguments of a main class
+     * @param err  where {@link #NOT_A_PATH} is printed for an option without a value or with one that is no path
      * @return the path with the remaining arguments, the root with all arguments when the option is not given, or
-     *         empty for an option without a value or with one that is no path
+     *         empty, the line printed, for an option without a value or with one that is no path
      */
-    static Optional<PathOption> of(String[] args) {
+    static Optional<PathOption> of(String[] args, PrintStream err) {
         if (args.length == 0 || !NAME.equals(args[0])) {
-            return Optional.of(new PathOption("", args));
+            return Optional.of(new PathOption("", List.of(args)));
         }
-        if (args.length < 2 || args[1] == null || !StoreRepository.isPath(args[1])) {
+        if (args.length < 2 || !StoreRepository.isPath(args[1])) {
+            err.println(NOT_A_PATH);
             return Optional.empty();
         }
-        return Optional.of(new PathOption(args[1], Arrays.copyOfRange(args, 2, args.length)));
+        return Optional.of(new PathOption(args[1], List.of(args).subList(2, args.length)));
+    }
+
+    /**
+     * Returns the arguments after the option.
+     *
+     * @return a new array of them
+     */
+    String[] arguments() {
+        return rest.toArray(String[]::new);
     }
 }

@@ -40,7 +40,7 @@ by `directory.persons.provider` |the application; `StoreProviders` by its `id()`
   catalogs]).
 
 Every entry has an `id` matching `[A-Za-z0-9_-]+` and a `name`; `CatalogEntry.fields()` returns the further fields the
-schema allows. The reference is `<name>:<id>`.
+schema allows. The reference is `catalogs/<name>/<id>`.
 
 Besides `id` and `name`, the module reads seven keys of an entry itself, whatever the schema says: `description`,
 `retired`, the texts per language `names` and `descriptions`, the display attributes `color` and `icon`, and `tags`
