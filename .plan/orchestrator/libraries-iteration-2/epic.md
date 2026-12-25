@@ -52,6 +52,12 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   `git-core-transport.adoc`, 6 deliverables, two questions to the owner) was staged and emitted beside it on the operator's word
   "start another plan": it stays in `git-core` and shares only `AGENTS.md`. It leaves `doc/quality-report/README.adoc` to PLAN-34;
   its rows of CORE-A-7 and CORE-A-8 are marked later. Never beside PLAN-35.
+- **Scope 3 since 2026-12-26** (operator: "make it n=3"). **PLAN-38 runs since 2026-12-25** (lane
+  `rb-38-transport-holds-its-claims`). **PLAN-39** (seven medium findings: MSG-1 to MSG-3, DIR-B-1, DIR-B-4, DIR-B-12, TS-3;
+  6 deliverables) was staged and emitted beside PLAN-34 and PLAN-38. It touches no source of `git-core`, `git-store` or `git-forms`.
+  The operator accepted its overlap with PLAN-34 (`AGENTS.md` and `doc/concepts/data-protection.adoc`, the latter through the
+  directory PLAN-34 declares). TS-1 stays out (`AnchorVerification` of `git-store`). It leaves `doc/quality-report/README.adoc`
+  to PLAN-34. Never beside PLAN-35 (`git-directory`).
 - **PLAN-36 shipped 2026-12-25** (#243 `e939632e`, landings/PLAN-36.md): M1 and M2 of landings/PLAN-33.md are fixed; no blocker, no
   major, five minors that stay in the record. The leaf rates one of them (a usage sentence on a half-removed linked tree) major.
 - **Then the medium findings** of the quality report, grouped by cause, with the leftovers in landings/PLAN-30.md § Routing.
@@ -578,8 +584,8 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
 - **A restore can revert a published stage completion** (landings/PLAN-31.md M1). Deliverable 6 of PLAN-34.
   [decided 2026-12-25, handle-open (4): stays, owned by PLAN-34 (running); see Decisions]
   [keep: open_item — retire when PLAN-34 ships]
-- **85 medium findings of the report have no plan yet** (operator, 2026-12-25: after the high ones); PLAN-38 carries the ten of
-  `git-core-transport.adoc`.
+- **78 medium findings of the report have no plan yet** (operator, 2026-12-25: after the high ones); PLAN-38 carries the ten of
+  `git-core-transport.adoc`, PLAN-39 seven of `git-messaging.adoc`, `git-directory-catalogs.adoc` and `git-timestamp.adoc`.
   [decided 2026-12-25, handle-open (5): stays; the next group is staged on the operator's word when a slot is free; see Decisions]
   [keep: open_item — retire when they are planned]
 - **Landing records are incomplete:** the `/land-spec` runs send `total_tokens` unknown by design, and `review-gate` counts 0 review-body
