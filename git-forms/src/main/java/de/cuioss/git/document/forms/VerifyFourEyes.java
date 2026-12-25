@@ -306,10 +306,14 @@ public final class VerifyFourEyes {
             for (Map.Entry<String, TreeMap<Integer, String>> stored : source.files().versions(kind.collection())
                     .entrySet()) {
                 FormsResult<String> directory = layout.directory(stored.getKey());
+                String prefix = StoreReferences.GIT_TAGS + kind.collection() + "/" + stored.getKey() + "/v";
                 if (!directory.isOk()) {
+                    // an id that names no directory of the kind: none of its versions is checked
+                    unchecked = true;
+                    stored.getValue().forEach((number, commitId) -> err.println(VerifyOutput.printable(
+                            prefix + number + " " + commitId + " " + NO_DIRECTORY)));
                     continue;
                 }
-                String prefix = StoreReferences.GIT_TAGS + kind.collection() + "/" + stored.getKey() + "/v";
                 @Nullable String before = null;
                 for (Map.Entry<Integer, String> numbered : stored.getValue().entrySet()) {
                     String commitId = numbered.getValue();

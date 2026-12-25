@@ -271,7 +271,8 @@ final class DraftStaging {
         if (edits.isEmpty()) {
             return Restoration.SKIPPED;
         }
-        StoreResult<String> restored = writer.restoreDraft(call.caller(), call.key(), edits, tip, RESTORE_MESSAGE);
+        StoreResult<String> restored = writer.restoreDraft(call.caller(), call.key(), edits,
+                restoring.commitId(), tip, RESTORE_MESSAGE);
         if (!restored.isOk()) {
             // the directory answers another pseudonym than the call staged under: that draft is not this author's to
             // write into, so nothing is restored there, and nothing is redirected

@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.PriorityQueue;
@@ -245,7 +246,8 @@ public final class SignatureVerification {
                         reference + ": not found");
             }
             Set<ObjectId> shallow = Set.copyOf(repository.getObjectDatabase().getShallowCommits());
-            List<UnverifiedCommit> unverified = new ArrayList<>();
+            // in the order found; a source several commits name is listed once
+            Set<UnverifiedCommit> unverified = new LinkedHashSet<>();
             int commits = 0;
             try (RevWalk walk = walk(repository)) {
                 ObjectReader reader = walk.getObjectReader();
@@ -266,19 +268,11 @@ public final class SignatureVerification {
                     if (reason != null) {
                         unverified.add(new UnverifiedCommit(commit.id().name(), reason));
                     }
-                    for (ObjectId parent : commit.parents()) {
+                    List<ObjectId> behind = new ArrayList<>(commit.parents());
+                    behind.addAll(sourceCommits(walk, commit.id(), unverified));
+                    for (ObjectId parent : behind) {
                         if (seen.add(parent)) {
                             queue.add(new Walked(check(walk, parent, allowedSigners), sequence++));
-                        }
-                    }
-                    for (String source : sources(walk, commit.id())) {
-                        @Nullable ObjectId named = sourceCommit(reader, source);
-                        if (named == null) {
-                            unverified.add(new UnverifiedCommit(
-                                    FULL_ID.matcher(source).matches() ? source : commit.id().name(),
-                                    Reason.SOURCE_MISSING));
-                        } else if (seen.add(named)) {
-                            queue.add(new Walked(check(walk, named, allowedSigners), sequence++));
                         }
                     }
                 }
@@ -462,8 +456,27 @@ public final class SignatureVerification {
     }
 
     /**
-     * The values of the trailer {@value IdentityTrailers#SOURCE_COMMIT} of a commit: the commits a version commit was
-     * made from, which a version of a numbered entry does not reach by a parent. A commit above
+     * The commits the trailer {@value IdentityTrailers#SOURCE_COMMIT} of a commit names: the commits a version commit
+     * was made from, which a version of a numbered entry does not reach by a parent. A value that names no commit of
+     * the repository is added to the missing sources, once however many commits name it.
+     */
+    private static List<ObjectId> sourceCommits(RevWalk walk, ObjectId id, Set<UnverifiedCommit> missing)
+            throws IOException {
+        List<ObjectId> named = new ArrayList<>();
+        for (String source : sources(walk, id)) {
+            @Nullable ObjectId commit = sourceCommit(walk.getObjectReader(), source);
+            if (commit == null) {
+                missing.add(new UnverifiedCommit(FULL_ID.matcher(source).matches() ? source : id.name(),
+                        Reason.SOURCE_MISSING));
+            } else {
+                named.add(commit);
+            }
+        }
+        return named;
+    }
+
+    /**
+     * The values of the trailer {@value IdentityTrailers#SOURCE_COMMIT} of a commit, each once. A commit above
      * {@link ExplicitSave#BLOB_LIMIT}, whose message is never read, and an annotated tag name none.
      */
     private static List<String> sources(RevWalk walk, ObjectId id) throws IOException {
@@ -472,12 +485,12 @@ public final class SignatureVerification {
                 || !(RepositoryReader.parseAny(walk, id) instanceof RevCommit commit)) {
             return List.of();
         }
-        walk.parseBody(commit);
-        try {
-            return List.copyOf(commit.getFooterLines(IdentityTrailers.SOURCE_COMMIT));
-        } finally {
-            commit.disposeBody();
-        }
+        List<String> values = RepositoryReader.read(commit, COMMIT, () -> {
+            walk.parseBody(commit);
+            return commit.getFooterLines(IdentityTrailers.SOURCE_COMMIT).stream().distinct().toList();
+        });
+        commit.disposeBody();
+        return values;
     }
 
     /**

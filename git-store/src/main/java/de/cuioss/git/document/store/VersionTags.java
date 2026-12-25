@@ -26,10 +26,14 @@ import java.util.Set;
 
 
 import de.cuioss.git.document.core.RepositoryReader;
+import org.eclipse.jgit.errors.CorruptObjectException;
+import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevObject;
+import org.eclipse.jgit.revwalk.RevTag;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.jspecify.annotations.Nullable;
 
@@ -92,6 +96,8 @@ public final class VersionTags {
         }
     }
 
+    private static final String REPOSITORY = "repository";
+
     private static final Comparator<VersionTag> BY_NUMBER = Comparator.comparingInt(VersionTag::number);
 
     private final List<VersionTag> versions;
@@ -107,14 +113,13 @@ public final class VersionTags {
      *
      * @param repository the repository
      * @return the versions and the foreign references, each in the order of the reference names
-     * @throws IOException          if a reference or a commit cannot be read: a reference that points at an object
-     *                              the repository lacks is a
-     *                              {@link org.eclipse.jgit.errors.MissingObjectException}, a commit that cannot be
-     *                              parsed a {@link org.eclipse.jgit.errors.CorruptObjectException}
+     * @throws IOException          if the references or a commit of {@code main} cannot be read; a reference that
+     *                              points at an object the repository lacks or cannot parse is foreign and ends no
+     *                              reading
      * @throws NullPointerException if the repository is {@code null}
      */
     public static VersionTags read(Repository repository) throws IOException {
-        return below(Objects.requireNonNull(repository, "repository"), StoreReferences.GIT_TAGS);
+        return below(Objects.requireNonNull(repository, REPOSITORY), StoreReferences.GIT_TAGS);
     }
 
     /**
@@ -129,7 +134,7 @@ public final class VersionTags {
      */
     public static VersionTags ofCollection(Repository repository, String collection) throws IOException {
         Objects.requireNonNull(collection, "collection");
-        return below(Objects.requireNonNull(repository, "repository"), StoreReferences.GIT_TAGS + collection + "/");
+        return below(Objects.requireNonNull(repository, REPOSITORY), StoreReferences.GIT_TAGS + collection + "/");
     }
 
     /**
@@ -142,7 +147,7 @@ public final class VersionTags {
      * @throws NullPointerException if an argument is {@code null}
      */
     public static VersionTags of(Repository repository, DocumentKey key) throws IOException {
-        VersionTags read = below(Objects.requireNonNull(repository, "repository"), StoreReferences.versions(key));
+        VersionTags read = below(Objects.requireNonNull(repository, REPOSITORY), StoreReferences.versions(key));
         return new VersionTags(read.versions.stream().sorted(BY_NUMBER).toList(), read.foreign);
     }
 
@@ -154,57 +159,72 @@ public final class VersionTags {
             }
         }
         candidates.sort(Comparator.comparing(Ref::getName));
-        List<VersionTag> versions = new ArrayList<>();
-        List<ForeignTag> foreign = new ArrayList<>();
+        List<VersionTag> found = new ArrayList<>();
+        List<ForeignTag> others = new ArrayList<>();
         if (candidates.isEmpty()) {
-            return new VersionTags(versions, foreign);
+            return new VersionTags(found, others);
         }
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             Set<ObjectId> subjects = new HashSet<>();
-            List<@Nullable ObjectId> targets = new ArrayList<>();
+            List<Pointed> targets = new ArrayList<>();
             for (Ref ref : candidates) {
-                @Nullable ObjectId target = target(repository, ref);
-                boolean named = target != null && namedAs(walk, target, ref.getName());
-                targets.add(target);
-                if (named) {
+                Pointed pointed = pointed(walk, ref);
+                targets.add(pointed);
+                @Nullable ObjectId target = pointed.target();
+                if (pointed.named() && target != null) {
                     subjects.add(target);
                 }
             }
             Set<ObjectId> onMain = onMain(repository, walk, subjects);
             for (int index = 0; index < candidates.size(); index++) {
                 String name = candidates.get(index).getName();
-                @Nullable ObjectId target = targets.get(index);
-                if (target != null && onMain.contains(target)) {
-                    versions.add(new VersionTag(name, target, numberOf(name)));
+                Pointed pointed = targets.get(index);
+                @Nullable ObjectId target = pointed.target();
+                // a commit of main may carry tags of other names: only the one its subject names is its version
+                if (pointed.named() && target != null && onMain.contains(target)) {
+                    found.add(new VersionTag(name, target, numberOf(name)));
                 } else {
-                    foreign.add(new ForeignTag(name, target));
+                    others.add(new ForeignTag(name, target));
                 }
             }
         }
-        return new VersionTags(versions, foreign);
+        return new VersionTags(found, others);
     }
 
-    /** The object a reference points at, an annotated tag peeled; {@code null} without an object. */
-    private static @Nullable ObjectId target(Repository repository, Ref ref) throws IOException {
-        Ref peeled = repository.getRefDatabase().peel(ref);
-        @Nullable ObjectId tagged = peeled.getPeeledObjectId();
-        @Nullable ObjectId id = tagged != null ? tagged : peeled.getObjectId();
-        return id == null ? null : id.copy();
+    /** What a reference points at, and whether it is a commit with the finalize subject the reference names. */
+    private record Pointed(@Nullable ObjectId target, boolean named) {
     }
 
     /**
-     * Whether an object is a commit whose first paragraph is the finalize subject the reference names. A blob, a tree
-     * or a tag object is none; an object the repository lacks ends the reading with its
-     * {@link org.eclipse.jgit.errors.MissingObjectException}.
+     * Reads what a reference points at, an annotated tag peeled, on the walk of {@link RepositoryReader}. A blob, a
+     * tree, an object the repository lacks and an object that cannot be parsed are no version commit: the reference
+     * is foreign, with the last object that could be named as its target, so one tag never ends the reading of the
+     * others.
      */
-    private static boolean namedAs(RevWalk walk, ObjectId target, String reference) throws IOException {
-        if (!(RepositoryReader.parseAny(walk, target) instanceof RevCommit commit)) {
-            return false;
+    private static Pointed pointed(RevWalk walk, Ref ref) throws IOException {
+        @Nullable ObjectId id = ref.getObjectId();
+        if (id == null) {
+            return new Pointed(null, false);
         }
-        walk.parseBody(commit);
-        boolean named = subject(reference).equals(DocumentFinalization.firstParagraph(commit.getFullMessage()));
-        commit.disposeBody();
-        return named;
+        ObjectId target = id.copy();
+        try {
+            RevObject object = RepositoryReader.parseAny(walk, target);
+            while (object instanceof RevTag tag) {
+                target = tag.getObject().copy();
+                object = RepositoryReader.parseAny(walk, target);
+            }
+            if (!(object instanceof RevCommit commit)) {
+                return new Pointed(target, false);
+            }
+            String message = RepositoryReader.read(commit, "commit", () -> {
+                walk.parseBody(commit);
+                return commit.getFullMessage();
+            });
+            commit.disposeBody();
+            return new Pointed(target, subject(ref.getName()).equals(DocumentFinalization.firstParagraph(message)));
+        } catch (MissingObjectException | CorruptObjectException _) {
+            return new Pointed(target, false);
+        }
     }
 
     /** The subject of the version commit a reference names: {@code Finalize <collection>/<id> v<n>}. */

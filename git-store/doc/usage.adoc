@@ -248,11 +248,14 @@ as absent. When the file changed meanwhile, the write ends as the passed-on `CON
 `Binaries.CHANGED_SINCE_READ` and nothing is written; read again and write again (`ExpectedDraftTest`).
 
 A caller that staged changes in a draft for an operation it then did not perform takes them back with
-`writer.restoreDraft(caller, key, edits, expectedDraftCommit, message)`, where `expectedDraftCommit` is the draft
-commit it read as the tip. The restoring commit is written only onto that commit: a draft written since, by an
+`writer.restoreDraft(caller, key, edits, stagedDraftCommit, expectedDraftCommit, message)`, where `stagedDraftCommit`
+is the draft commit that staged the changes and `expectedDraftCommit` the draft commit it read as the tip, the staged
+one or a later one. The restoring commit is written only onto that commit: a draft written since, by an
 autosave for example, is left as it is and the call ends as the passed-on `CONFLICT`
 (`<draft reference>: written since it was read`). When a save applied the expected commit and lost the answer of its
-push, the restoring commit counts as applied in its place, so the next save does not take back what was published; a
+push, the restoring commit counts as applied in its place, so the next save does not take back what was published.
+When such a save applied another commit that holds the staged one, the call ends as the passed-on `CONFLICT`
+(`<draft reference>: a save that may be published applied another commit`). A
 record that cannot be written ends the call as the passed-on `FAILED` with the draft unchanged (Javadoc of
 `StoreWriter.restoreDraft`; `StageOperationsTest` of `git-forms` runs it through a stage operation).
 

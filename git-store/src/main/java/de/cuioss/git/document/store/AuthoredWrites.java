@@ -42,6 +42,8 @@ final class AuthoredWrites {
     /** The name of the caller argument in the null check of every operation that takes one. */
     private static final String CALLER = "caller";
 
+    private static final String MESSAGE = "message";
+
     /** The name of the attestation argument in the null check of every operation that takes one. */
     private static final String ATTESTATION = "attestation";
 
@@ -202,26 +204,26 @@ final class AuthoredWrites {
     /**
      * Writes the draft commit that takes back changes of a draft; see {@link StoreWriter#restoreDraft}.
      *
-     * @param caller      the caller
-     * @param key         the document or entry
-     * @param edits       the edits that take the changes back
-     * @param expectedTip the full id of the draft commit the caller read
-     * @param message     the commit message
+     * @param caller   the caller
+     * @param key      the document or entry
+     * @param edits    the edits that take the changes back
+     * @param restored the draft commit whose changes are taken back and the tip the caller read
+     * @param message  the commit message
      * @return the result of the write, or the non-success of the directory
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
-    StoreResult<String> restoreDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String expectedTip,
-            String message) {
+    StoreResult<String> restoreDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
+            DraftReferences.Restored restored, String message) {
         Objects.requireNonNull(caller, CALLER);
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(edits, "edits");
-        Objects.requireNonNull(expectedTip, "expectedTip");
-        Objects.requireNonNull(message, "message");
+        Objects.requireNonNull(restored, "restored");
+        Objects.requireNonNull(message, MESSAGE);
         StoreResult<Author> author = author(caller);
         if (!author.isOk()) {
             return new StoreResult<>(author.outcome(), null, author.detail());
         }
-        return writes.restore(Objects.requireNonNull(author.value()), key, edits, expectedTip, message);
+        return writes.restore(Objects.requireNonNull(author.value()), key, edits, restored, message);
     }
 
     private StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
@@ -230,7 +232,7 @@ final class AuthoredWrites {
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(edits, "edits");
         Objects.requireNonNull(binaries, "binaries");
-        Objects.requireNonNull(message, "message");
+        Objects.requireNonNull(message, MESSAGE);
         StoreResult<Author> author = author(caller);
         if (!author.isOk()) {
             return new StoreResult<>(author.outcome(), null, author.detail());
@@ -260,7 +262,7 @@ final class AuthoredWrites {
         Objects.requireNonNull(attestation, ATTESTATION);
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(expectedBlobIds, "expectedBlobIds");
-        Objects.requireNonNull(message, "message");
+        Objects.requireNonNull(message, MESSAGE);
         Objects.requireNonNull(receipt, RECEIPT);
         StoreResult<Author> author = author(caller);
         if (!author.isOk()) {

@@ -185,32 +185,57 @@ final class DraftReferences {
     /** The detail, after the reference, of a restore whose draft was written since its caller read it. */
     static final String WRITTEN_SINCE_READ = ": written since it was read";
 
+    /** The detail, after the reference, of a restore onto a draft commit an unsettled save did not apply. */
+    static final String APPLIED_ELSEWHERE = ": a save that may be published applied another commit";
+
+    /**
+     * What a restore takes back and where: the draft commit that staged the changes, and the tip its caller read.
+     *
+     * @param staged   the draft commit whose changes are taken back
+     * @param expected the draft commit the restoring commit is written onto, {@code staged} or a later one
+     */
+    record Restored(ObjectId staged, ObjectId expected) {
+
+        /**
+         * @throws IllegalArgumentException if a text is no full object id
+         */
+        static Restored of(String staged, String expected) {
+            return new Restored(ObjectId.fromString(Objects.requireNonNull(staged, "staged")),
+                    ObjectId.fromString(Objects.requireNonNull(expected, "expected")));
+        }
+    }
+
     /**
      * Writes the draft commit that takes back changes of a draft, only onto the draft commit its caller read; see
-     * {@link StoreWriter#restoreDraft}. The commit is written first and published last: in between, every record of
-     * an unsettled save that applied the expected commit is moved to the new commit ({@link AppliedDrafts#takeBack}).
-     * A record that cannot be written leaves the draft where it is, and a draft that moved meanwhile sets the records
-     * back, so the draft never holds a restore that no record covers, and no record names a commit the draft does not
-     * hold. The caller holds the lock of the draft ({@link RepositoryGuard#draft}), so no save of the draft writes or
-     * deletes a record meanwhile; a draft write takes no such lock, which is why the reference is moved by
-     * compare-and-swap.
+     * {@link StoreWriter#restoreDraft}. The caller holds the lock of the draft ({@link RepositoryGuard#draft}), so no
+     * save of the draft writes or deletes a record meanwhile, and what the unsettled saves applied is decided here,
+     * under that lock: a save that applied the staged commit, or a later one, but not the expected one refuses the
+     * restore. A draft write takes no such lock, which is why the reference is moved by compare-and-swap.
+     * <p>
+     * The commit is written first and published last: in between, every record of an unsettled save that applied the
+     * expected commit is moved to the new commit ({@link AppliedDrafts#takeBack}). When a record cannot be written or
+     * the draft moved meanwhile, the records are set back ({@link AppliedDrafts#giveBack}) and the draft stays where
+     * it is, so the draft never holds a restore that no record covers. Only when setting back fails too, a record
+     * names a commit the draft does not hold: the save of that record then counts as not published, as after a branch
+     * the remote rewrote, and every later restore of the draft is refused.
      *
-     * @param author      the author
-     * @param key         the document or entry
-     * @param edits       the edits that take the changes back
-     * @param expectedTip the full id of the draft commit the caller read
-     * @param message     the commit message
+     * @param author   the author
+     * @param key      the document or entry
+     * @param edits    the edits that take the changes back
+     * @param restored the staged commit and the draft commit the caller read
+     * @param message  the commit message
      * @return {@link StoreOutcome#OK} with the full id of the new draft commit; the passed-on
-     *         {@link GitOutcome#CONFLICT} when the draft does not exist or its tip is another commit, nothing written;
-     *         the passed-on {@link GitOutcome#FAILED} when a record or the commit cannot be written, the draft left
-     *         as it is; the non-successes of a draft write for the pseudonym and the paths
+     *         {@link GitOutcome#CONFLICT} when the draft does not exist, its tip is another commit or an unsettled
+     *         save applied another commit that holds the staged one, nothing written; the passed-on
+     *         {@link GitOutcome#FAILED} when a record or the commit cannot be written, the draft left as it is; the
+     *         non-successes of a draft write for the pseudonym and the paths
      */
-    StoreResult<String> restore(Author author, DocumentKey key, List<GitTreeEdit> edits, String expectedTip,
+    StoreResult<String> restore(Author author, DocumentKey key, List<GitTreeEdit> edits, Restored restored,
             String message) {
         Objects.requireNonNull(author, "author");
         Objects.requireNonNull(key, "key");
         List<GitTreeEdit> copy = List.copyOf(Objects.requireNonNull(edits, "edits"));
-        ObjectId expected = ObjectId.fromString(Objects.requireNonNull(expectedTip, "expectedTip"));
+        ObjectId expected = Objects.requireNonNull(restored, "restored").expected();
         Objects.requireNonNull(message, "message");
         var draftRef = StoreReferences.draft(author.pseudonym(), key);
         if (!draftRef.isOk()) {
@@ -224,26 +249,44 @@ final class DraftReferences {
             if (!expected.equals(tip(refName).orElse(null))) {
                 return StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT, refName + WRITTEN_SINCE_READ));
             }
+            List<String> applied = AppliedDrafts.unsettled(repository, refName, restored.staged().name());
+            if (!applied.stream().allMatch(expected.name()::equals)) {
+                return StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT, refName + APPLIED_ELSEWHERE));
+            }
             GitResult<String> written = writer.write(repository, List.of(expected.name()),
                     metadata(author, message), copy);
             if (!written.isOk()) {
                 return StoreResult.passOn(written);
             }
-            String restoring = Objects.requireNonNull(written.value());
+            return publish(refName, expected, Objects.requireNonNull(written.value()));
+        } catch (IOException e) {
+            return StoreResult.passOn(failure(alias, refName, e));
+        }
+    }
+
+    /**
+     * Moves the records of the unsettled saves and then the draft onto a restoring commit; whatever keeps the draft
+     * from moving sets the records back.
+     */
+    private StoreResult<String> publish(String refName, ObjectId expected, String restoring) throws IOException {
+        boolean published = false;
+        try {
             AppliedDrafts.takeBack(repository, refName, expected.name(), restoring);
             RefUpdate publish = repository.updateRef(refName);
             publish.setExpectedOldObjectId(expected);
             publish.setNewObjectId(ObjectId.fromString(restoring));
             publish.disableRefLog();
             RefUpdate.Result result = RepositoryReader.update(repository, publish);
-            if (result == RefUpdate.Result.FAST_FORWARD) {
+            published = result == RefUpdate.Result.FAST_FORWARD;
+            if (published) {
                 return StoreResult.ok(restoring);
             }
             LOGGER.debug("A restore of a draft in %s was not published: %s", alias, result);
-            AppliedDrafts.giveBack(repository, refName, expected.name(), restoring);
             return StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT, refName + WRITTEN_SINCE_READ));
-        } catch (IOException e) {
-            return StoreResult.passOn(failure(alias, refName, e));
+        } finally {
+            if (!published) {
+                AppliedDrafts.giveBack(repository, refName, expected.name(), restoring);
+            }
         }
     }
 

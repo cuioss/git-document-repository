@@ -43,6 +43,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -994,11 +995,14 @@ class StageOperationsTest {
     }
 
     /** Takes the lock file of every record a save wrote before its push, so that none of them can be written. */
-    private static void lockRecords(Fixture fixture, Caller caller, DocumentKey key) {
+    private static List<String> lockRecords(Fixture fixture) {
         try {
+            List<String> locked = new ArrayList<>();
             for (var ref : fixture.bareClone().getRefDatabase().getRefsByPrefix("refs/applying/")) {
                 lock(fixture.bareClone(), ref.getName());
+                locked.add(ref.getName());
             }
+            return locked;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -1065,9 +1069,11 @@ class StageOperationsTest {
     @Test
     @DisplayName("GDR-FORMS-5, GDR-STORE-3: a restore whose record cannot be written reverts nothing that was published")
     void restoreWithoutItsRecordRevertsNothing(@Remote LocalRemote remote) {
-        var ran = unacknowledged(remote, 3, StageOperationsTest::lockRecords);
+        List<String> locked = new ArrayList<>();
+        var ran = unacknowledged(remote, 3, (fixture, caller, key) -> locked.addAll(lockRecords(fixture)));
 
         assertAll(
+                () -> assertEquals(1, locked.size(), "the record of the save was held when the restore ran"),
                 () -> assertTrue(triageCompleted(ran.afterComplete()), "the completion is published"),
                 () -> assertTrue(triageCompleted(ran.published()), "the next save keeps the completion"),
                 () -> assertEquals("Later.\n", file(ran.published(), NOTES), "with the later edit"));

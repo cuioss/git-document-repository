@@ -488,6 +488,24 @@ class AnchorNotesTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-16: a tag of the name of a version that is no version is not anchored")
+    void foreignVersionTagIsNotAnchored(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+        var version = FixtureRefs.versionCommit(repository, StoreReferences.version(document(), 1),
+                Instant.ofEpochSecond(200_000));
+        var pushed = commit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(300_000));
+
+        try (var fixture = open(remote)) {
+            fixture.anchor();
+            var checkpoint = checkpoint(repository, 1);
+
+            assertEquals(List.of(version, checkpoint), fixture.provider().subjects(),
+                    () -> "the version and the checkpoint, not the commit of the pushed tag " + pushed.name());
+        }
+    }
+
+    @Test
     @DisplayName("GDR-STORE-17: previous is the newest anchored proof, in the due check and across due checks")
     void previousIsNewestAnchoredProof(@Remote LocalRemote remote) throws Exception {
         var repository = remote.repository();

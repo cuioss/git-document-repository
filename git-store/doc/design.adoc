@@ -493,8 +493,9 @@ The rule is `AppliedDrafts`, public because `git-forms` counts the changes of a 
 (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]).
 
 [[restore-draft]]*Taking back staged changes.* A caller that staged changes in a draft for an operation that was then
-not performed puts back what the draft held with `StoreWriter.restoreDraft(caller, key, edits, expectedDraftCommit,
-message)`. It writes the next draft commit only onto the draft commit the caller read:
+not performed puts back what the draft held with `StoreWriter.restoreDraft(caller, key, edits, stagedDraftCommit,
+expectedDraftCommit, message)`: the draft commit that staged the changes, and the draft commit the caller read as the
+tip, the staged one or a later one. It writes the next draft commit only onto the draft commit the caller read:
 
 * The call holds the shared maintenance side and the lock of the draft, so it waits for a save of the draft that
   runs, and no save writes or deletes a record meanwhile. A draft write takes no such lock, so the draft reference
@@ -508,9 +509,15 @@ message)`. It writes the next draft commit only onto the draft commit the caller
   what the author wrote until then. The restore moves every record that names the expected commit to the new commit
   before it moves the draft. The record then names the restoring commit: a published save is not reverted by the next
   one, and of an unpublished one nothing is left.
+* A save that applied the staged commit, or a later one, but not the expected one makes the call the passed-on
+  `CONFLICT`, detail `<draft reference>: a save that may be published applied another commit`, nothing written: a
+  restoring commit on top of a draft write that save did not apply cannot count in its place. This is decided under
+  the lock of the draft, so a save that ends while the call waits is seen (`AppliedDraftTest`).
 * A record that cannot be written is the passed-on `FAILED` and leaves the draft where it is. A draft that moved
-  between the records and its own compare-and-swap sets the records back and is the `CONFLICT` above. So the draft
-  never holds a restore that no record covers, and no record names a commit the draft does not hold.
+  between the records and its own compare-and-swap is the `CONFLICT` above. Both set the records back
+  (`AppliedDrafts.giveBack`), so the draft never holds a restore that no record covers. Only when setting back fails
+  too, a record names a commit the draft does not hold: its save then counts as not published, as under the limit
+  below, and every later restore of the draft is refused.
 * The edits and the pseudonym are checked as for a draft write: a put by blob id and a path outside the key are
   `MALFORMED`.
 
@@ -903,9 +910,10 @@ no version (<<what-a-version-is>>): the next finalize takes the lowest free numb
 [[what-a-version-is]]*What a version is.* A reference `refs/tags/<collection>/<id>/v<n>` is a version exactly when it
 points at the version commit of that document and number on `main`: a commit on the first-parent chain of
 `refs/heads/main` whose first paragraph is `Finalize <collection>/<id> v<n>`. An annotated tag is peeled to what it
-tags. Only a finalize writes such a commit: every version commit lands on `main` as its new tip, and a save onto
+tags. A commit of `main` may carry tags of other names; only the one its subject names is its version. Only a finalize writes such a commit: every version commit lands on `main` as its new tip, and a save onto
 `main` refuses that subject (above). Every other reference of that name form is foreign: a tag another writer pushed,
-onto a save commit, a blob or a commit outside `main` for example. A foreign tag
+onto a save commit, the version commit of another document or number, a blob, a commit outside `main`, an object the
+repository lacks or one JGit cannot parse for example. A foreign tag
 
 * gives the next finalize no number but its taken name;
 * bounds no rule that reads the versions, such as the performers since the last version
@@ -916,8 +924,15 @@ onto a save commit, a blob or a commit outside `main` for example. A foreign tag
 The rule is held once, in the public `VersionTags`: `read(repository)`, `ofCollection(repository, collection)` and
 `of(repository, key)` answer `versions()` and `foreign()`, `latest()` and `nextNumber()`. The finalize, the anchoring,
 the anchor verification and `git-forms` read the versions through it. It reads the tags of the repository it is
-given, so a clone answers for what it has fetched. A reference that points at an object the repository lacks fails the
-read (`MissingObjectException`), so no tag is passed over unread. `ForeignVersionTagTest` of `git-forms` pushes a
+given, so a clone answers for what it has fetched. One tag never ends the reading of the others: the tags are read
+through `RepositoryReader`, and an object that is missing or cannot be parsed makes its tag foreign
+(`VersionTagsTest`).
+
+Limit: the chain is the first-parent chain, because a save commit of a working branch reaches `main` through the
+second parent of a version commit and must not count. A merge pushed onto `main` that has the earlier tip of `main` as
+its second parent therefore takes the versions before it off the chain: they are reported as foreign by both checks,
+and nothing is deleted. `main` is written by the technical user only (above), whose finalizes and saves keep the tip
+as the first parent (`VersionTagsTest#secondParentIsNotMain`). `ForeignVersionTagTest` of `git-forms` pushes a
 version tag onto a save commit of a document and of a numbered entry: the next finalize takes `v2`, with its tag at
 the tip of `main`.
 
@@ -3278,7 +3293,8 @@ retries later.
 *Open.* `Binaries.open(key, path, at)` reads under the shared side of the maintenance lock.
 
 * `at` is a full commit id, `StoreReferences.target(key)` for the tip or a version reference of the document, matched
-  whole by `StoreReferences.versionNumber`. Any other form is `MALFORMED`, detail
+  whole by `StoreReferences.versionNumber`. A version reference is opened at its version commit; a tag of that name
+  that is no version (<<what-a-version-is,What a version is>>) is the passed-on `NOT_FOUND`. Any other form is `MALFORMED`, detail
   `at: not a commit, the target branch or a version of the document`, before a reference is read. The same holds for a
   name below `StoreReferences.versions(key)` with another last segment, a further segment or a `..` segment. JGit
   8.0.0 `RefDirectory` reads a loose reference as a file below the git directory without refusing `..`. A prefix match
