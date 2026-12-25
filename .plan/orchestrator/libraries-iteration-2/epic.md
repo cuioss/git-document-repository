@@ -552,8 +552,10 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   follow-up of handle-open item 7 of 2026-12-16: the source line of GDR-STORE-13 takes the confirmation date. It does, at
   `doc/requirements/git-store.adoc:186` (#179, `0a892a79`). The four other notes of that run are written too: GDR-STORE-3
   (`git-store.adoc:59`), GDR-STORE-26 (`:411`), ADR-0014 (`:130`) and the person fields (`git-forms/doc/design.adoc:2572`).
-  Put to the operator, one per turn: the rating of the usage sentence on a half-removed linked tree (landings/PLAN-36.md
-  m3), the two leftover worktrees, confirmation note 7, the carry note for Audit Notary.
+  (15) *The carry note for Audit Notary is carried* (operator, 2026-12-25: "3"). The watch is closed on the operator's word;
+  the breaking changes shipped since 2026-12-16 (PLAN-24: links in a path form, aliases with a path, the rollover, `--path`)
+  were never in the note and are named here only. No follow-up.
+  All four items put to the operator are answered; none is left open.
 
 ## Open Defects
 
@@ -595,6 +597,7 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
 - **The carry note for Audit Notary**, `.plan/temp/audit-notary-carry-2026-12-16.md`, is complete and not yet carried: the key
   `anchor.versions` instead of `anchor.releases`, answer (c) and the call change `writer.schedules()` of PLAN-23, and the D10
   answer. Nothing is written into the other repository. (history.md:2004-2008, 2020-2028)
+  [decided 2026-12-25, handle-open (15): carried by the operator, closed; see Decisions]
   [keep: owed_outside — the operator carries the note to Audit Notary]
 - **`ConcurrentWritersTest` flakes** in its fixture teardown (lesson `2026-11-22-21-001`); at the next failure keep the log
   verbatim and stage the fix then. (history.md:2009-2010)
