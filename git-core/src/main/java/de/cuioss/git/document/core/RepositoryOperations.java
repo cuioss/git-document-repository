@@ -267,8 +267,9 @@ public interface RepositoryOperations {
      *         repository is opened), {@link GitOutcome#PATH_NOT_FOUND} if the commit holds no regular or
      *         executable file at the path: nothing, a directory, a symbolic link or a gitlink,
      *         {@link GitOutcome#NOT_A_REPOSITORY} if the directory is no git directory, or
-     *         {@link GitOutcome#FAILED}, with the detail {@code CorruptObjectException} for a commit or tree JGit cannot
-     *         parse ({@link RepositoryReader}) and for a repository whose configuration JGit cannot use
+     *         {@link GitOutcome#FAILED}: with the detail {@code CorruptObjectException} for a commit or tree JGit cannot
+     *         parse ({@link RepositoryReader}), and with the class of the failure as detail for a repository whose
+     *         configuration JGit cannot use and for any other failure
      */
     GitResult<byte[]> readFile(ReadFileInput input);
 

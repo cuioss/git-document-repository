@@ -105,18 +105,20 @@ class LostRaceOverHttpsTest {
 
     @BeforeEach
     void serve(SSLContext context) throws IOException {
-        trusted = TrustedServerCertificate.trust(context);
         served = new FileRepositoryBuilder().setGitDir(temp.resolve(TestCommits.name() + ".git").toFile()).setBare()
                 .build();
         served.create(true);
+        // last, so that a failure above leaves the trust of the JVM as it was
+        trusted = TrustedServerCertificate.trust(context);
     }
 
     @AfterEach
     void close() {
-        served.close();
+        // first, so that nothing below keeps the trust of the JVM from being restored
         if (trusted != null) {
             trusted.close();
         }
+        served.close();
     }
 
     /**
