@@ -138,7 +138,7 @@ checks for CI follow a version to its source.
 ## Hand-Off Command
 
 ```text
-/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-34-versions-and-four-eyes.md effort=high
+/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-34-versions-and-four-eyes.md
 ```
 
 ## Write-Boundary

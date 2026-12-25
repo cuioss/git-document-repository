@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-33",
+  "slug": "working-tree-commits",
+  "workstream": "WS-08",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "rb-33-working-tree-commits",
+  "pr": "#234",
+  "landing": "landings/PLAN-33.md",
+  "seq": 33
+}
