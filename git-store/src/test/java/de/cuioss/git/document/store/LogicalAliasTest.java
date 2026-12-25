@@ -146,6 +146,24 @@ class LogicalAliasTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-30: a run of separators in a local remote names the same repository, in a remote "
+                + "with a host another one")
+        void repeatedSeparators() {
+            var name = word();
+            var local = new StoreRepository(word(), "/repos/" + name, "", "internal", null, null);
+            var doubled = new StoreRepository(word(), "/repos//" + name + "/", "", "internal", null, null);
+            var fileUrl = new StoreRepository(word(), "file:///repos///" + name + ".git", "", "internal", null, null);
+            var hosted = entry(word(), ORIGIN + "/group/" + name, "");
+            var hostedDoubled = entry(word(), ORIGIN + "/group//" + name, "");
+
+            assertAll(
+                    () -> assertTrue(local.overlaps(doubled), "a doubled separator in a local path"),
+                    () -> assertTrue(local.overlaps(fileUrl), "and in a file URL"),
+                    () -> assertEquals(local.physical(), doubled.physical(), "one physical repository"),
+                    () -> assertFalse(hosted.overlaps(hostedDoubled), "a server may read the two paths apart"));
+        }
+
+        @Test
         @DisplayName("GDR-STORE-30: equal paths in two repositories do not overlap")
         void equalPathsElsewhere() {
             var first = entry(word(), remote(), "isms");
@@ -343,7 +361,17 @@ class LogicalAliasTest {
 
             StoreResult<StoreConfiguration> read = StoreConfiguration.from(tree, HTTPS);
 
+            StoreResult<StoreConfiguration> root = StoreConfiguration.from(
+                    tree(List.of(repository(alias, first, Map.of("path", "")))), HTTPS);
+            StoreResult<StoreConfiguration> blank = StoreConfiguration.from(
+                    tree(List.of(repository(alias, first, Map.of("path", " ")))), HTTPS);
+
             assertTrue(read.isOk(), () -> "read: " + read.detail());
+            assertTrue(root.isOk(), () -> "an empty path is the root: " + root.detail());
+            assertEquals("", Objects.requireNonNull(root.value()).repositories().repositories(alias).getFirst().path(),
+                    "the root");
+            assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "repositories[0].path is malformed"), blank,
+                    "a path of white space only");
             var registry = Objects.requireNonNull(read.value()).repositories();
             assertEquals(List.of(new StoreRepository(alias, first, "isms", "internal", null, null),
                             new StoreRepository(alias, second, "", "internal", null, LocalDate.parse("2027-01-01"))),

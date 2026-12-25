@@ -49,6 +49,9 @@ public final class RunningNumbers {
 
     private static final CounterCodec COUNTER = new CounterCodec();
 
+    /** The detail of a counter path of an earlier repository that holds a directory. */
+    static final String NO_COUNTER_FILE = "counter: not a file";
+
     private RunningNumbers() {
     }
 
@@ -125,7 +128,8 @@ public final class RunningNumbers {
      * @param kind  the numbered kind as that repository holds it, below the path of its entry of the registry
      *              ({@link Kind#at(String)})
      * @return the reading of the counter: {@link FormsOutcome#OK} with the counter, 0 for a repository without a
-     *         counter file; the passed-on {@link StoreOutcome#MALFORMED} for a counter file that is no counter; the
+     *         counter file; the passed-on {@link StoreOutcome#MALFORMED} for a counter file that is no counter and
+     *         for a directory at its path; the
      *         result of a read failure for a clone that cannot be read
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if the kind is not numbered
@@ -143,7 +147,10 @@ public final class RunningNumbers {
             try {
                 Optional<byte[]> content = reader.read(branch, path);
                 if (content.isEmpty()) {
-                    return FormsResult.ok(0L);
+                    // a directory at the path reads as empty too, and is no repository without a counter
+                    return reader.isDirectory(branch, path)
+                            ? FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, NO_COUNTER_FILE))
+                            : FormsResult.ok(0L);
                 }
                 StoreResult<Long> decoded = COUNTER.decode(content.get());
                 return decoded.isOk() ? FormsResult.ok(Objects.requireNonNull(decoded.value()))

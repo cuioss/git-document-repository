@@ -557,8 +557,9 @@ Source: xref:../adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_
 * The store must answer for an alias in which of its repositories a document lies, from the indexes of those
   repositories, so that one link resolves a document of each of them.
 * For the retention of an alias the store must list its documents per repository, with the entry of the registry, which
-  holds the retention period, and the day the next repository took over. The listing must delete nothing, and it must be
-  `UNAVAILABLE` while an index of the alias is stale.
+  holds the retention period, and the day the next repository took over. The listing must delete nothing. It must be
+  `UNAVAILABLE` while an index of the alias is stale and `REFUSED` while the store holds a branch of the alias back, so
+  that no listing leaves a document out.
 * A further entry of an alias without the entry the alias starts with, and two entries of an alias for one day, must be
   refused as `MALFORMED`, by position as in <<GDR-STORE-30>>.
 

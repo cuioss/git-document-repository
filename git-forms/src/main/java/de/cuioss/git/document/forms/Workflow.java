@@ -636,7 +636,8 @@ public final class Workflow {
 
     /**
      * The {@code notify} of a state, {@code <team>/<role>}, or {@code null}. The team and the role are each a name
-     * without a {@code /} or a catalog reference {@code catalogs/<catalog>/<id>}, as a membership holds them.
+     * without a {@code /} or a catalog reference {@code catalogs/<catalog>/<id>}, as a membership holds them. The
+     * name {@code catalogs} always starts a reference, so a declaration has one reading.
      */
     private static @Nullable Membership notified(Map<String, @Nullable Object> keys, String path) {
         if (!keys.containsKey(NOTIFY)) {
@@ -655,13 +656,16 @@ public final class Workflow {
 
     /**
      * The number of segments the name that starts at a position takes: three for a catalog reference, one for any
-     * other name, none behind the last segment.
+     * other name, none behind the last segment and none for {@code catalogs} without the two segments of a reference.
      */
     private static int nameLength(String[] segments, int start) {
         if (start >= segments.length) {
             return 0;
         }
-        return TypedLink.CATALOGS.equals(segments[start]) && start + 3 <= segments.length ? 3 : 1;
+        if (TypedLink.CATALOGS.equals(segments[start])) {
+            return start + 3 <= segments.length ? 3 : 0;
+        }
+        return 1;
     }
 
     private static Transition transition(@Nullable Object entry, String path, Map<String, State> states) {

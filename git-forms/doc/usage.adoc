@@ -342,7 +342,7 @@ data and its fragments:
 [source,java]
 ----
 DocumentKey key = RunningNumbers.newKey(kind);
-String directory = kind.collection() + "/" + key.id() + "/";
+String directory = kind.documentCollection().directory() + "/" + key.id() + "/";
 List<GitTreeEdit> edits = List.of(
         new GitTreeEdit.Put(directory + DocumentLayout.DOCUMENT_FILE, new YamlDocumentCodec(schema).encode(data)),
         new GitTreeEdit.Put(directory + "narrative/summary.adoc", "A summary.\n".getBytes(StandardCharsets.UTF_8)));
@@ -526,7 +526,7 @@ key follows. The matches are in key order.
 
 [source,java]
 ----
-var found = documents.find(DocumentQuery.all().withTags(TagCriteria.allOf("company:gip"))
+var found = documents.find(DocumentQuery.all().withTags(TagCriteria.allOf("catalogs/company/gip"))
         .withDueAtOrBefore(at).withOpenStages("triage"));
 ----
 
@@ -983,7 +983,7 @@ xref:design.adoc#transition-receipt[`git-forms` Design, The Receipt of a Transit
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.VerifyOutput <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file>
+java ... de.cuioss.git.document.forms.VerifyOutput [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file>
 ----
 
 Source: the Javadoc of `VerifyOutput` (xref:design.adoc#GDR-FORMS-4[`git-forms` Design, GDR-FORMS-4]). Exit codes:
@@ -1005,7 +1005,7 @@ through `StoreWriter` under a transition's id. It runs beside `VerifySignatures`
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.VerifyFourEyes [--since <commit>] <git-dir> <configuration-dir> <alias>
+java ... de.cuioss.git.document.forms.VerifyFourEyes [--path <path>] [--since <commit>] <git-dir> <configuration-dir> <alias>
 ----
 
 Source: the Javadoc of `VerifyFourEyes` (xref:design.adoc#GDR-FORMS-20[`git-forms` Design, GDR-FORMS-20]). The
@@ -1053,7 +1053,7 @@ matches a field `kind` or `state` nested one level below another top-level key; 
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.ListDocuments [--names] <git-dir> <configuration-dir> <alias>
+java ... de.cuioss.git.document.forms.ListDocuments [--path <path>] [--names] <git-dir> <configuration-dir> <alias>
 ----
 
 [source,text]
@@ -1251,8 +1251,9 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 * An alias that rolled over: the search, the deadlines and the transitions answer for one repository. Open a writer,
   an index and the transitions for each repository of the alias, and ask each
   (xref:design.adoc#GDR-FORMS-24[Design, GDR-FORMS-24]).
-* The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` read an alias at the root of its repository
-  only: they load the kinds without the registry, and so without the path of an alias.
+* The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` load the kinds without the registry, and so
+  without the path of an alias: give the path of the entry with the first option `--path <path>`. Without it they
+  read the alias at the root, and for an alias with a path they find no document and report none.
 * The rules of a workflow for every writer (frozen state, reopen on save, reviewed commit, distinct performers) hold
   for `DocumentTransitions` and `Attachments`; a save through `StoreWriter` directly is not checked.
 * A call accepts changes only to files in the directory of the document or entry it names. An edit, or a file the

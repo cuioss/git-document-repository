@@ -45,7 +45,10 @@ import org.jspecify.annotations.Nullable;
  * run in CI beside the check of the signatures: every version commit whose transition declares the rule and whose
  * performer the rule names is reported.
  * <p>
- * It is called as {@code VerifyFourEyes [--since <commit>] <git-dir> <configuration-dir> <alias>}. {@code <git-dir>}
+ * It is called as
+ * {@code VerifyFourEyes [--path <path>] [--since <commit>] <git-dir> <configuration-dir> <alias>}. {@code <path>} is
+ * the path of the alias inside the repository ({@code StoreRepository.path()}); without the option the alias is read
+ * at the root, and a value that is no such path is a usage error. {@code <git-dir>}
  * is the git directory of the repository, a bare clone included, opened on a {@link RefusingFS}, which runs no hook
  * and no external program. {@code <configuration-dir>} holds the file {@value KindConfiguration#FILE} and the schema
  * and workflow files its kinds reference, and {@code <alias>} is the value of {@code repository} of the kinds the
@@ -100,7 +103,7 @@ public final class VerifyFourEyes {
     public static final String SINCE = "--since";
 
     /** The usage line printed for a usage error. */
-    static final String USAGE = "usage: VerifyFourEyes [--since <commit>] <git-dir> <configuration-dir> <alias>";
+    static final String USAGE = "usage: VerifyFourEyes [--path <path>] [--since <commit>] <git-dir> <configuration-dir> <alias>";
 
     /** The line of a {@value #SINCE} that names no commit of the repository; it does not carry the argument. */
     static final String NOT_A_COMMIT = "MALFORMED since: not the full id of a commit of the repository";
@@ -119,7 +122,7 @@ public final class VerifyFourEyes {
     /**
      * Runs the check and exits the virtual machine with its exit code.
      *
-     * @param args {@code [--since <commit>] <git-dir> <configuration-dir> <alias>}
+     * @param args {@code [--path <path>] [--since <commit>] <git-dir> <configuration-dir> <alias>}
      */
     public static void main(String[] args) {
         int code;
@@ -133,7 +136,7 @@ public final class VerifyFourEyes {
     /**
      * Runs the check.
      *
-     * @param args {@code [--since <commit>] <git-dir> <configuration-dir> <alias>}
+     * @param given {@code [--path <path>] [--since <commit>] <git-dir> <configuration-dir> <alias>}
      * @param out  where every version that breaks the rule is printed, one line each
      * @param err  where a usage error, a non-success and every version that cannot be checked is printed, one line
      *             each
@@ -141,10 +144,16 @@ public final class VerifyFourEyes {
      *         {@value #FAILED} for a usage error or a non-success
      * @throws NullPointerException if an argument is {@code null}
      */
-    public static int run(String[] args, PrintStream out, PrintStream err) {
-        Objects.requireNonNull(args, "args");
+    public static int run(String[] given, PrintStream out, PrintStream err) {
+        Objects.requireNonNull(given, "args");
         Objects.requireNonNull(out, "out");
         Objects.requireNonNull(err, "err");
+        Optional<PathOption> placed = PathOption.of(given);
+        if (placed.isEmpty()) {
+            err.println(PathOption.NOT_A_PATH);
+            return FAILED;
+        }
+        String[] args = placed.get().rest();
         boolean bounded = args.length == ARGUMENTS + 2 && SINCE.equals(args[0]);
         int first = bounded ? 2 : 0;
         if (args.length != first + ARGUMENTS) {
@@ -160,7 +169,7 @@ public final class VerifyFourEyes {
             err.println(VerifyOutput.INVALID_PATH);
             return FAILED;
         }
-        FormsResult<List<Configured>> kinds = ListDocuments.kindsWith(configuration, args[first + 2],
+        FormsResult<List<Configured>> kinds = ListDocuments.kindsWith(configuration, args[first + 2], placed.get().path(),
                 workflow -> workflow.transitions().stream().anyMatch(declared -> declared.distinct().declared()));
         if (!kinds.isOk()) {
             return VerifyOutput.failed(err, kinds);

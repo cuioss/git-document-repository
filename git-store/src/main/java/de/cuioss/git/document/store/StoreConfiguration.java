@@ -459,7 +459,7 @@ Signing signing, Anchor anchor, Directory directory, Commit commit, Binaries bin
         if (!retention.isOk()) {
             return retype(retention);
         }
-        var path = section.string("path");
+        var path = section.text("path");
         if (!path.isOk()) {
             return retype(path);
         }

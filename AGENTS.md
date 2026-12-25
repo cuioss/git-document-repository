@@ -138,7 +138,7 @@ invalid path as `MALFORMED` naming the position of the entry, never a value. A `
 writer refuses collections of another path than its entry's. An alias rolls over with a further entry and the day
 `from` (GDR-STORE-31): `repositories(alias)` and `current(alias, now)` (UTC day) answer its entries, and
 `AliasDocuments` over one index per entry answers where a document lies (`locate`) and lists the documents per
-repository for the retention (`documents()`, `UNAVAILABLE` while an index is stale); nothing is moved or deleted. A
+repository for the retention (`documents()`, `UNAVAILABLE` while an index is stale, `REFUSED` while a branch is held); nothing is moved or deleted. A
 `DocumentCollection` of the kind `PER_KEY` keeps one branch per readable key, `refs/heads/<collection>/<key>`, which
 starts empty and not at `main` (GDR-STORE-29). A `SaveStep` returns edits, binaries and
 moves (`SaveStep.Edits`); a move puts a file at another path by its blob id. An `IndexContributor` may leave a file
@@ -192,7 +192,7 @@ counts. `Attachments` with
 any type through `Binaries` of `git-store`, bounded by `store.binaries.max-size` or the lower `attachments.max-size`
 of the kind; its name, media type and size are `gdr.files.<ulid>`, and every save checks that entry and file belong
 together. Output: `DocumentTemplate`, `OutputCheck` and the main class `VerifyOutput`. The main class
-`ListDocuments [--names] <git-dir> <configuration-dir> <alias>` lists the documents and entries of a repository, one
+`ListDocuments [--path <path>] [--names] <git-dir> <configuration-dir> <alias>` lists the documents and entries of a repository, one
 tab-separated line each (key, creation time in UTC, kind, state, name); it writes nothing and prints a name only with
 `--names` (GDR-FORMS-16). The main classes read their files through the package-private `LocalFiles`. In
 `kinds.yaml` a key starting with `x-` is the application's at every mapping level and every other unknown key is
@@ -221,7 +221,7 @@ never the pairs after it), and `RunningNumbers`. A kind carries the path of its 
 `documentCollection()`), and its layout lies below `<path>/<collection>/` (GDR-FORMS-23); after a rollover the numbers
 of a numbered kind continue in the later repository when its definition is given the earlier counter
 (`Definition.continuing(RunningNumbers.earlier(clone, kind))`, GDR-FORMS-24), and search, deadlines and transitions
-answer per repository. The main classes read an alias at the root of its repository only. One workflow file serves the library and the application (ADR 0016): a transition has an
+answer per repository. The main classes take the path of an alias as the option `--path <path>` (package-private `PathOption`) and read the root without it. One workflow file serves the library and the application (ADR 0016): a transition has an
 `id` (one starting with `gdr-` is `MALFORMED`), `initial` names the initial state, `step-up` requires identity
 verification, a transition without `mechanism` is a `finalize` into a state marked `finalized: true` and a `save`
 otherwise, a state may carry `notify: <team>/<role>` (`Workflow.notify`, never interpreted; team and role each a name or a
@@ -237,7 +237,7 @@ document (GDR-FORMS-18); `Change.reviewed(commitId)` binds a call to the commit 
 (`CHANGED_SINCE_REVIEW`, GDR-FORMS-19); `distinct-from` on a transition lists transitions and `editors` whose
 performers may not perform it (`SAME_PERSON`, GDR-FORMS-20), a listed transition on `save` that changes nothing is
 refused (`NOTHING_RECORDED`), and the main class
-`VerifyFourEyes [--since <commit>] <git-dir> <configuration-dir> <alias>` reports the versions that break it, by the
+`VerifyFourEyes [--path <path>] [--since <commit>] <git-dir> <configuration-dir> <alias>` reports the versions that break it, by the
 workflow as configured when it runs. A call accepts changes only to files in the directory of the document or entry it
 names: an edit or a changed draft file outside it is `MALFORMED` naming no path, checked before anything is written and on
 every attempt of a save (package-private `OwnFiles`, GDR-FORMS-22). A deadline may be `field` with `offset` and carry `met-by`, each naming a

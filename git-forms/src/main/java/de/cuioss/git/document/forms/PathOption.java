@@ -1,0 +1,40 @@
+package de.cuioss.git.document.forms;
+
+import java.util.Arrays;
+import java.util.Optional;
+
+import de.cuioss.git.document.store.StoreRepository;
+
+/**
+ * The option {@value #NAME} of the main classes: the path of the alias inside the repository they read
+ * ({@code StoreRepository.path()}, GDR-FORMS-23). The main classes read no repository registry, so the caller names
+ * the path; without the option they read an alias at the root of its repository.
+ *
+ * @param path the path, empty for the root
+ * @param rest the arguments after the option
+ */
+record PathOption(String path, String[] rest) {
+
+    /** The option, the first argument of a call that gives it. */
+    static final String NAME = "--path";
+
+    /** The line of an option whose value is no path of a registry entry; it does not carry the value. */
+    static final String NOT_A_PATH = "MALFORMED path: not a path of a registry entry";
+
+    /**
+     * Reads the option from the start of the arguments.
+     *
+     * @param args the arguments of a main class
+     * @return the path with the remaining arguments, the root with all arguments when the option is not given, or
+     *         empty for an option without a value or with one that is no path
+     */
+    static Optional<PathOption> of(String[] args) {
+        if (args.length == 0 || !NAME.equals(args[0])) {
+            return Optional.of(new PathOption("", args));
+        }
+        if (args.length < 2 || args[1] == null || !StoreRepository.isPath(args[1])) {
+            return Optional.empty();
+        }
+        return Optional.of(new PathOption(args[1], Arrays.copyOfRange(args, 2, args.length)));
+    }
+}

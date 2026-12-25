@@ -718,8 +718,12 @@ List<AliasDocuments.RepositoryDocuments> perRepository = value(documents.documen
 
 Source: `AliasDocumentsTest.Rollover#rollsOver` and `#listsPerRepository`. Create a document through the writer of `current`; `locate` answers
 where an existing one lies. `documents()` lists the documents per repository with the entry, whose `retention()` the
-operator reads, and the day `until` the next repository took over. It deletes nothing and is `UNAVAILABLE` while an
-index of the alias is stale.
+operator reads, and the day `until` the next repository took over. It deletes nothing. It is `UNAVAILABLE` while an
+index of the alias is stale or is refreshed during the listing, and `REFUSED` while the clone of a repository of the
+alias holds a branch back (`StoreWriter.heldBranches()`): the index shows nothing beyond a held commit, so the listing
+would leave documents out. The listing is as current as the last fetch of each clone. Two entries of one alias that
+name the same repository with different paths are listed apart; the repository can be deleted only when the retention
+of every entry in it has passed, for every alias (`StoreRepository.physical()` tells which entries share it).
 
 [#_search_persons]
 === Search persons
@@ -729,7 +733,7 @@ record combines its criteria; a member matches when it satisfies each of them:
 
 [source,java]
 ----
-var criteria = TagCriteria.anyOf("company:gip");
+var criteria = TagCriteria.anyOf("catalogs/company/gip");
 var query = PersonQuery.tags(criteria).withAnyMembership(memberships).withSubTeams().withText(text)
         .withBinding(PersonQuery.Binding.BOUND).withConfirmedBefore(date);
 

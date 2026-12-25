@@ -30,6 +30,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 
@@ -184,6 +185,8 @@ public final class StoreIndex<E> implements AutoCloseable {
     private final StoreEvents events;
     private final Map<String, DocumentCollection> collections;
     private final Map<DocumentCollection, IndexContributor<? extends E>> contributors;
+    /** Whether the clone of the writer holds a branch back; set once, when the index is opened over a writer. */
+    private volatile BooleanSupplier heldBack = () -> false;
     /** The one lock of the writer's indexes, owned by its events and shared by every index of the writer. */
     private final ReentrantLock lock;
     private final RepositoryReader reader = new RepositoryReader();
@@ -389,7 +392,28 @@ public final class StoreIndex<E> implements AutoCloseable {
             Map<DocumentCollection, ? extends IndexContributor<? extends E>> contributors) {
         Objects.requireNonNull(writer, "writer");
         StoreClone opened = writer.binaries().storeClone();
-        return open(opened.alias(), opened.repository(), opened.events(), contributors);
+        StoreResult<StoreIndex<E>> index = open(opened.alias(), opened.repository(), opened.events(), contributors);
+        @Nullable StoreIndex<E> built = index.value();
+        if (built != null) {
+            built.holdBack(() -> !opened.heldBranches().isEmpty());
+        }
+        return index;
+    }
+
+    /**
+     * Tells whether the clone holds a branch back before a commit outside the paths of its key (GDR-STORE-26), so
+     * that the index does not show everything the remote holds.
+     *
+     * @return whether the writer the index was opened over holds a branch; {@code false} for an index opened without
+     *         a writer
+     */
+    boolean holdsBranchBack() {
+        return heldBack.getAsBoolean();
+    }
+
+    /** Sets the answer of {@link #holdsBranchBack()}: that of the clone of the writer the index is opened over. */
+    void holdBack(BooleanSupplier held) {
+        this.heldBack = held;
     }
 
     /**

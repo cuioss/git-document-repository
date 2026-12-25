@@ -184,6 +184,22 @@ final class ConfigurationTree {
     }
 
     /**
+     * Reads a string that may be empty, as the path of the root of a repository is.
+     *
+     * @param key the dotted key
+     * @return the string, a success without value when absent, or {@link StoreOutcome#MALFORMED} for another type or a
+     *         string of white space only
+     */
+    StoreResult<String> text(String key) {
+        var raw = find(key);
+        if (!raw.isOk() || raw.value() == null) {
+            return retype(raw);
+        }
+        return raw.value() instanceof String value && (value.isEmpty() || !value.isBlank()) ? StoreResult.ok(value)
+                : malformed(key);
+    }
+
+    /**
      * Reads a positive ISO 8601 duration.
      *
      * @param key the dotted key

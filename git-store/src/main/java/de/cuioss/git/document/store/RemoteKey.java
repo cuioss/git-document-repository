@@ -38,6 +38,9 @@ final class RemoteKey {
     /** The scheme of a local repository's key, and of a {@code file} URL. */
     private static final String FILE_SCHEME = "file";
 
+    /** A run of separators in a local path. */
+    private static final Pattern REPEATED_SEPARATOR = Pattern.compile("/{2,}");
+
     /** The scheme the scp-like {@code [user@]host:path} is read with. */
     private static final String SSH_SCHEME = "ssh";
 
@@ -57,11 +60,11 @@ final class RemoteKey {
      * {@code java.net.URI} rejects, such as one with a space in its path, is normalised like any other.
      * <p>
      * The key conflates these spellings only: case, a default port, a trailing {@code .git} or {@code /}, the scp-like
-     * form, a {@code file} URL of a local path, percent-encoding in a URL, a user, and for {@code http} and
-     * {@code https} a query or a fragment. It
-     * does not conflate a relative and an absolute path, {@code ..} or doubled {@code /} segments, symbolic links, host
-     * aliases or {@code https} against {@code ssh}: each of these stays a remote of its own. The one exception is the
-     * scp-like form, whose relative and absolute path are one key; no {@code RemotePolicy} permits such a remote, so the
+     * form, a {@code file} URL of a local path, a run of {@code /} in a local path, percent-encoding in a URL, a user,
+     * and for {@code http} and {@code https} a query or a fragment. It
+     * does not conflate a relative and an absolute path, {@code ..}, doubled {@code /} segments of a remote with a
+     * host, symbolic links, host aliases or {@code https} against {@code ssh}: each of these stays a remote of its
+     * own. The one exception is the scp-like form, whose relative and absolute path are one key; no {@code RemotePolicy} permits such a remote, so the
      * registry holds none.
      * <p>
      * A local repository, a plain path or a {@code file} URL without a host, has the key {@code file:} and its path, so
@@ -108,7 +111,10 @@ final class RemoteKey {
         String path = Objects.requireNonNullElse(uri.getPath(), "");
         if (host == null || host.isEmpty()) {
             String local = scheme == null || FILE_SCHEME.equals(scheme) ? FILE_SCHEME + ":" : scheme + "://";
-            return local + trimmedPath(path.toLowerCase(Locale.ROOT));
+            // a file system reads a run of separators as one, a server need not
+            String single = REPEATED_SEPARATOR.matcher(path.toLowerCase(Locale.ROOT))
+                    .replaceAll("/"); // NOSONAR java:S1075 - the separator of a path, not a delimiter to configure
+            return local + trimmedPath(single);
         }
         String effective = scheme == null ? SSH_SCHEME : scheme;
         if (CUT_SCHEMES.contains(effective)) {

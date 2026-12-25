@@ -3403,7 +3403,8 @@ rule: empty, or segments `[a-z0-9-]+` separated by `/`, so a path has no leading
 
 *Several aliases of one repository.* `StoreRepository.physical()` is the repository a remote names, decided on a
 normalised form of the remote (the package-private `RemoteKey`): the scheme and the host in lower case, a default port
-and a trailing `/` or `.git` dropped, the scp-like `host:path` read as `ssh`, a local path and its `file` URL as one.
+and a trailing `/` or `.git` dropped, the scp-like `host:path` read as `ssh`, a local path and its `file` URL as one,
+a run of `/` in a local path as one separator (in a remote with a host it stays as written).
 `overlaps(other)` is true for two entries of one physical repository whose paths are equal or of which one lies inside
 the other, compared by whole segments: `isms` overlaps `isms/register` and not `isms-register`. The root overlaps every
 path, so an alias at the root shares its repository with no other. `RepositoryRegistry.of` refuses an entry that
@@ -3458,8 +3459,12 @@ neither):
 * `documents()` is the listing for the retention: one `RepositoryDocuments` per entry, oldest first, with the entry,
   which holds the retention period, the day `until` the next entry took over (`null` for the last one) and the keys
   of its documents in key order. It is `UNAVAILABLE`, `documents: an index of the alias is stale`, while an index is
-  stale (<<GDR-STORE-7>>), because a listing that leaves a document out would let an operator delete a repository that
-  still holds it. The listing deletes nothing: an operator deletes a repository as a whole.
+  stale (<<GDR-STORE-7>>) or publishes a refresh between the two reads the listing compares, and `REFUSED`,
+  `documents: the store holds a branch of the alias back`, while the clone of an entry holds a branch
+  (<<GDR-STORE-26>>), whose index shows nothing beyond the held commit: a listing that leaves a document out would let
+  an operator delete a repository that still holds it. The listing deletes nothing. An operator deletes a repository
+  as a whole, so two entries that share one repository (`StoreRepository.physical()`) are listed apart and deleted
+  together, once the retention of each has passed.
 
 Tests: `LogicalAliasTest.Rollover`, `AliasDocumentsTest.Rollover` (a new document lands in the later repository, the
 earlier one stays readable, both are located, the listing names the documents per repository).

@@ -980,7 +980,7 @@ The main class `VerifyOutput` runs the check from CI, without the application an
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.VerifyOutput <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file>
+java ... de.cuioss.git.document.forms.VerifyOutput [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file>
 ----
 
 The arguments describe the one kind to check, so the class reads neither `kinds.yaml` nor the repository registry: the
@@ -1060,8 +1060,10 @@ with its bounds. `Workflow.defaultWorkflow()` is the example above, available wi
 * `states`: a non-empty list of states. A state is its name, or a mapping with `name` and the optional keys:
 ** `finalized`, a boolean, `false` by default: a transition into the state without a declared mechanism finalizes
    (`Workflow.isFinalized(state)`);
-** `notify`, `<team>/<role>` with exactly one `/`: the holders of a role in a team a document in that state is
-   brought to. `Workflow.notify(state)` returns it as the `Membership` of `git-store`. The library parses it and
+** `notify`, `<team>/<role>`: the holders of a role in a team a document in that state is brought to. The team and
+   the role are each a name without a `/` or a catalog reference `catalogs/<catalog>/<id>`. The segment `catalogs`
+   always starts a reference, so a declaration has one reading, and one that does not divide into exactly a team and
+   a role is `MALFORMED`. `Workflow.notify(state)` returns it as the `Membership` of `git-store`. The library parses it and
    never interprets it; the module that sends messages reads it;
 ** `right`: the right a caller needs to change the content of a document in that state (<<rights>>),
    `Workflow.right(state)`;
@@ -2753,7 +2755,7 @@ without the application and without network access:
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.ListDocuments [--names] <git-dir> <configuration-dir> <alias>
+java ... de.cuioss.git.document.forms.ListDocuments [--path <path>] [--names] <git-dir> <configuration-dir> <alias>
 ----
 
 [cols="1,4",options="header"]
@@ -3205,7 +3207,7 @@ workflow names. It runs beside `VerifySignatures` of `git-store`, without the ap
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.VerifyFourEyes [--since <commit>] <git-dir> <configuration-dir> <alias>
+java ... de.cuioss.git.document.forms.VerifyFourEyes [--path <path>] [--since <commit>] <git-dir> <configuration-dir> <alias>
 ----
 
 The three arguments are those of `ListDocuments` (<<GDR-FORMS-16>>), read the same way. Of the kinds of the alias,
@@ -3464,8 +3466,11 @@ The refusal is `kinds.yaml: kinds[<n>].collection: a collection another kind of 
 or path than the kind's with an `IllegalArgumentException`, `key: not of the collection of the kind`: such a key is a
 programming error.
 
-The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` load the kinds without a registry and so read an
-alias at the root of its repository only.
+The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` load the kinds without a registry. Their first
+option `--path <path>` names the path of the alias inside the repository they read (package-private `PathOption`);
+without it they read the alias at the root. A value that is no path of a registry entry ends the run with the exit
+code 2 and the line `MALFORMED path: not a path of a registry entry`, which does not carry the value. A run without
+the option on an alias that has a path finds no document and reports none: the caller names the path of the entry.
 
 Tests: `AliasRolloverTest.layoutBelowThePath`, `KindConfigurationTest` (`twoAliasesTwoCollectionsLoad`,
 `twoAliasesOneCollectionRefused`).
@@ -3507,7 +3512,9 @@ through the repository `current` answers is the application's duty. Two cases be
   write, the application fetches the earlier repository after the last save into it and before the first entry of
   the later one.
 
-*A counter that cannot be read.* When `Earlier.counter()` answers no success, or a negative number, the save is
+*A counter that cannot be read.* `RunningNumbers.earlier` answers 0 for a repository without a counter file and the
+passed-on `MALFORMED` for a counter file that is no counter and for a directory at its path
+(`counter: not a file`). When `Earlier.counter()` answers no success, or a negative number, the save is
 refused with the outcome of that answer (the passed-on `MALFORMED` for a success without a valid counter) and the
 detail `<counter path>: the counter of the earlier repository of the alias cannot be read`; nothing is written.
 

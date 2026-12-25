@@ -334,6 +334,21 @@ class AliasRolloverTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-24: a directory at the counter path of the earlier repository is no counter of 0")
+    void earlierCounterIsADirectory(@Remote LocalRemote remote) {
+        seedMain(remote);
+        commit(remote.repository(), "refs/heads/entries", Map.of("entries/.counter/file", bytes("1\n")));
+        var entry = new StoreRepository(ALIAS, remote.uri().toString(), "", "internal", null, null);
+        try (var site = site(entry, NUMBERED, "clone")) {
+            var reading = RunningNumbers.earlier(site.bare(), NUMBERED).counter();
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), reading.outcome()),
+                    () -> assertEquals("counter: not a file", reading.detail()));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-24: after several rollovers the highest earlier counter continues, and a reading that "
             + "is no counter is answered as it is")
     void highestEarlierCounter() {

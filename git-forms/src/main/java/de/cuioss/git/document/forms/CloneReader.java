@@ -298,6 +298,28 @@ final class CloneReader {
     }
 
     /**
+     * Tells whether a path of the commit a reference points at is a directory.
+     *
+     * @param ref  the full name of the reference
+     * @param path the repository-relative path
+     * @return whether the path holds a directory; {@code false} when the reference, the commit or the path is absent
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    boolean isDirectory(String ref, String path) {
+        ObjectId commit = commitOf(ref);
+        if (commit == null) {
+            return false;
+        }
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            RevTree tree = RepositoryReader.parseCommit(walk, commit).getTree();
+            return RepositoryReader.findMode(walk.getObjectReader(), path, tree).filter(FileMode.TREE::equals)
+                    .isPresent();
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+    }
+
+    /**
      * The object a reference points at, {@code null} when the reference is absent.
      *
      * @throws ReadFailure for an I/O failure while reading the clone
