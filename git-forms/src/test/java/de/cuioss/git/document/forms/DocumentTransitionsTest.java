@@ -58,6 +58,7 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.core.RepositoryOperations;
+import de.cuioss.git.document.store.AliasDocuments;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentCollection;
@@ -392,10 +393,11 @@ class DocumentTransitionsTest {
                     + template
                     + "    workflow: " + kind.workflow() + "\n"
                     + numbering);
-            var registry = value(RepositoryRegistry.of(List.of(new StoreRepository(kind.repository(),
-                    remote.uri().toString(), "internal", null)), RemotePolicy.localOnly()));
+            var entry = new StoreRepository(kind.repository(), remote.uri().toString(), "internal", null);
+            var registry = value(RepositoryRegistry.of(List.of(entry), RemotePolicy.localOnly()));
             var kinds = Objects.requireNonNull(KindConfiguration.fromDirectory(directory, registry).value());
-            return new LinkTargets(kinds, Map.of(kind.repository(), index), catalogs);
+            var documents = value(AliasDocuments.of(registry, kind.repository(), Map.of(entry, index)));
+            return new LinkTargets(kinds, Map.of(kind.repository(), documents), catalogs);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -1532,7 +1534,7 @@ class DocumentTransitionsTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-8: a save whose links name an existing document, with a fragment, or catalog entry passes")
+    @DisplayName("GDR-FORMS-8: a save whose links name an existing document, a thing inside it, or a catalog entry passes")
     void existingLinkTargetsPass(@Remote LocalRemote remote) {
         seedMain(remote);
         var target = document();
@@ -1540,7 +1542,7 @@ class DocumentTransitionsTest {
         try (var fixture = openLinking(remote)) {
             performed(submitLinking(fixture, target, "catalogs/team/payments"));
 
-            performed(submitLinking(fixture, key, "register/item/" + target.id() + "#narrative/summary"));
+            performed(submitLinking(fixture, key, "register/item/" + target.id() + "/narrative/summary"));
 
             assertEquals("review", state(remote.repository(), StoreReferences.target(key),
                     directory(key) + DocumentLayout.DOCUMENT_FILE), "the linking document is saved");

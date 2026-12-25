@@ -330,9 +330,9 @@ class CatalogEntryTagsTest {
                 Arguments.of("malformed: no value", "tags:", "tags: not a sequence", "null"),
                 Arguments.of("malformed: a mapping", "tags: {company: gip}", "tags: not a sequence", "gip"),
                 Arguments.of("malformed: a text that is no reference", "tags: [catalogs/region/emea, Company " + planted + "]",
-                        "tags[1]: not of the form <catalog>:<id>", planted),
+                        "tags[1]: not of the form catalogs/<catalog>/<id>", planted),
                 Arguments.of("malformed: an item that is no text", "tags: [4711]",
-                        "tags[0]: not of the form <catalog>:<id>", "4711"),
+                        "tags[0]: not of the form catalogs/<catalog>/<id>", "4711"),
                 Arguments.of("malformed: a tag twice", "tags: [catalogs/region/emea, catalogs/region/apac, catalogs/region/emea]",
                         "tags[2]: a duplicate", "catalogs/region/emea"),
                 Arguments.of("unknown: no entry of its tag catalog", "tags: [catalogs/company/gip, catalogs/region/" + planted + "]",
@@ -514,7 +514,7 @@ class CatalogEntryTagsTest {
 
             assertAll(
                     () -> assertEquals(StoreOutcome.MALFORMED, noReference.outcome(), "a text that is no reference"),
-                    () -> assertEquals("tags.allOf[1]: not of the form <catalog>:<id>", noReference.detail(),
+                    () -> assertEquals("tags.allOf[1]: not of the form catalogs/<catalog>/<id>", noReference.detail(),
                             "its position"),
                     () -> assertEquals(StoreOutcome.MALFORMED, notForEntries.outcome(),
                             "a tag of a catalog that applies to persons only"),

@@ -23,12 +23,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
+import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.TypedLink;
 import de.cuioss.git.document.store.TypedLink.DocumentLink;
 import de.cuioss.git.document.store.Ulid;
 import org.jspecify.annotations.Nullable;
@@ -71,7 +73,7 @@ class LinkTemplateTest {
     void fillsTemplate(String text, String expected) {
         String id = Ulid.next();
 
-        URI link = template(text).fill(new DocumentLink("register", "note", id, null));
+        URI link = template(text).fill(new DocumentLink("register", "note", id));
 
         assertAll("the filled link",
                 () -> assertEquals(URI.create(expected.formatted(id)), link, "every placeholder is replaced"),
@@ -79,12 +81,26 @@ class LinkTemplateTest {
     }
 
     @Test
-    @DisplayName("GDR-MSG-4: the fragment of a typed link is not part of the filled link")
-    void leavesFragmentOut() {
-        URI link = template("https://app.example/{alias}/{kind}/{id}")
-                .fill(new DocumentLink("register", "note", "N-0042", "section-2"));
+    @DisplayName("GDR-MSG-4: the placeholder parts takes the pairs after the document, and nothing for a link without")
+    void fillsParts() {
+        var template = template("https://app.example/{alias}/{kind}/{id}{parts}?view=full");
+        var nested = new DocumentLink("register", "note", "N-0042",
+                List.of(new TypedLink.Part("practice", "sm"), new TypedLink.Part("finding", "F_1")));
 
-        assertEquals(URI.create("https://app.example/register/note/N-0042"), link, "no fragment");
+        assertAll("the filled links",
+                () -> assertEquals(URI.create("https://app.example/register/note/N-0042/practice/sm/finding/F_1?view=full"),
+                        template.fill(nested), "the pairs in their order"),
+                () -> assertEquals(URI.create("https://app.example/register/note/N-0042?view=full"),
+                        template.fill(new DocumentLink("register", "note", "N-0042")), "a link to the document"));
+    }
+
+    @Test
+    @DisplayName("GDR-MSG-4: a template without the placeholder parts leaves the pairs out of the filled link")
+    void leavesPartsOut() {
+        URI link = template("https://app.example/{alias}/{kind}/{id}").fill(new DocumentLink("register", "note",
+                "N-0042", List.of(new TypedLink.Part("section", "2"))));
+
+        assertEquals(URI.create("https://app.example/register/note/N-0042"), link, "the document only");
     }
 
     static Stream<Arguments> refused() {
@@ -102,6 +118,8 @@ class LinkTemplateTest {
                 Arguments.of("https://app.example/%zz/{id}", LinkTemplate.INCOMPLETE_ESCAPE),
                 Arguments.of("https://{alias}.example/{id}", LinkTemplate.PLACEHOLDER_MISPLACED),
                 Arguments.of("{kind}://app.example/{id}", LinkTemplate.PLACEHOLDER_MISPLACED),
+                Arguments.of("ht{parts}tps://app.example/{id}", LinkTemplate.PLACEHOLDER_MISPLACED),
+                Arguments.of("https://app.example/{parts}", LinkTemplate.NO_ID),
                 Arguments.of("https://user:secret@app.example/{id}", LinkTemplate.USER_INFORMATION));
     }
 

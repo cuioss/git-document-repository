@@ -95,7 +95,7 @@ class AttachmentsTest {
 
     static Kind kind(@Nullable Long attachmentsMaxSize) {
         return new Kind("item", "register", COLLECTION, "schemas/item.schema.json", "templates/item.adoc.tpl",
-                "workflows/approval.yaml", null, attachmentsMaxSize);
+                "workflows/approval.yaml", null, attachmentsMaxSize, "");
     }
 
     private Fixture open(LocalRemote remote, @Nullable Long kindLimit, @Nullable Long storeLimit) {

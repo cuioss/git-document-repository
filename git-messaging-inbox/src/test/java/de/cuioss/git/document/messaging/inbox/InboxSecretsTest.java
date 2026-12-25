@@ -30,6 +30,7 @@ import java.util.logging.LogRecord;
 import de.cuioss.git.document.messaging.Delivery;
 import de.cuioss.git.document.messaging.MessageBody;
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.TypedLink;
 import de.cuioss.git.document.store.TypedLink.DocumentLink;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.DistinctTextGenerator;
@@ -68,7 +69,8 @@ class InboxSecretsTest {
 
     private MessageBody secretBody() {
         return new MessageBody(secrets.next(), secrets.next(),
-                new DocumentLink("register", "note", Ulid.next(), secrets.next()));
+                new DocumentLink("register", "note", secrets.next(),
+                        List.of(new TypedLink.Part("part", secrets.next()))));
     }
 
     private Delivery.Internal secretDelivery(String recipient, MessageBody body) {

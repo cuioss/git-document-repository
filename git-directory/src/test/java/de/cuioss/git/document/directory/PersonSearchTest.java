@@ -492,7 +492,7 @@ class PersonSearchTest {
                     () -> assertEquals("tags.anyOf[0]: no tag catalog that applies to persons", builtIn.detail(),
                             "an entry of a built-in catalog"),
                     () -> assertEquals(StoreOutcome.MALFORMED, noReference.outcome(), "a text that is no reference"),
-                    () -> assertEquals("tags.anyOf[2]: not of the form <catalog>:<id>", noReference.detail(),
+                    () -> assertEquals("tags.anyOf[2]: not of the form catalogs/<catalog>/<id>", noReference.detail(),
                             "its position"));
             for (StoreResult<?> refused : List.of(unknown, noCatalog, noReference)) {
                 assertFalse(String.valueOf(refused).contains(secret), () -> "a tag in: " + refused);

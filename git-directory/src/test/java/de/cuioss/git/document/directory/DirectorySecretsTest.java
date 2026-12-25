@@ -435,7 +435,7 @@ class DirectorySecretsTest {
             detail(unreadable.detail());
             var unknown = catalogs.entry("catalogs/team/" + secrets.next());
             detail(unknown.detail());
-            detail(catalogs.entry(secrets.next() + ":" + secrets.next()).detail());
+            detail(catalogs.entry("catalogs/" + secrets.next() + "/" + secrets.next() + "/" + secrets.next()).detail());
             detail(catalogs.entry(secrets.next()).detail());
             var types = catalogs.resolve(DirectoryConfiguration.COMMUNICATION_TYPE, "email");
             assertEquals(StoreOutcome.MALFORMED, types.outcome(), "a pattern that does not compile");

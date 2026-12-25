@@ -47,7 +47,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class TagCriteriaTest {
 
     private static String tag() {
-        return Generators.letterStrings(3, 8).next().toLowerCase() + ":" + Generators.letterStrings(3, 8).next();
+        return "catalogs/" + Generators.letterStrings(3, 8).next().toLowerCase() + "/" + Generators.letterStrings(3, 8).next();
     }
 
     @Test

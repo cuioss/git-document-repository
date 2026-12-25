@@ -88,7 +88,7 @@ final class MessagingFixtures {
 
     /** A document link with a generated id. */
     static DocumentLink link() {
-        return new DocumentLink("register", "note", Ulid.next(), null);
+        return new DocumentLink("register", "note", Ulid.next());
     }
 
     /** A body a send accepts, with a generated subject and text. */

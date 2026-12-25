@@ -19,8 +19,10 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.state;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static org.easymock.EasyMock.expect;
 import static org.easymock.EasyMock.mock;
 import static org.easymock.EasyMock.replay;
@@ -72,8 +74,9 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * The typed links of GDR-FORMS-8 at the requirement level, checked by a save through {@link DocumentTransitions} over a
  * {@code git-testing} local remote: a link to an existing document passes and one to a missing document is refused
- * {@code INVALID} at its field with nothing saved; a fragment is stripped, so a link with one passes when its document
- * exists and is refused when it does not; a retired catalog entry, which the catalog answers as retired, resolves and a
+ * {@code INVALID} at its field with nothing saved; a link to a thing inside a document passes when its document
+ * exists and is refused when it does not, and a document link, a nested link and a catalog reference are stored and read
+ * back as the text they were given; a retired catalog entry, which the catalog answers as retired, resolves and a
  * missing one is refused; a link field declared under {@code $ref} and under {@code allOf}, in a satisfied branch of
  * {@code anyOf} and {@code oneOf}, in {@code items}, under {@code $dynamicRef} and in a split part is checked like a plain
  * one, each refused by its own pointer when its target is missing; an exception a catalog resolver throws, on a
@@ -145,7 +148,7 @@ class TypedLinkCheckTest {
 
         @Override
         public StoreResult<Boolean> resolve(String catalog, String id) {
-            asked.add(catalog + ":" + id);
+            asked.add(TypedLink.CATALOGS + "/" + catalog + "/" + id);
             return StoreResult.ok("team".equals(catalog) && TEAMS.contains(id));
         }
     }
@@ -310,10 +313,10 @@ class TypedLinkCheckTest {
         var badKind = document();
         try (var fixture = open(remote)) {
             var noLink = refused(fixture.submit(neither, Map.of("related", "payments")));
-            var kind = refused(fixture.submit(badKind, Map.of("related", "register:Item/" + Ulid.next())));
+            var kind = refused(fixture.submit(badKind, Map.of("related", "register/Item/" + Ulid.next())));
 
             assertAll(
-                    () -> assertEquals(FormsOutcome.INVALID, noLink.outcome(), "a text without a colon is invalid"),
+                    () -> assertEquals(FormsOutcome.INVALID, noLink.outcome(), "a text of one segment is invalid"),
                     () -> assertEquals(new ValidationResult.Invalid(List.of(new Violation("/related",
                             TypedLink.NEITHER_FORM))), noLink.findings(), "the pointer of the field and the rule"),
                     () -> assertEquals(FormsOutcome.INVALID, kind.outcome(), "a kind outside its form is invalid"),
@@ -325,8 +328,64 @@ class TypedLinkCheckTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-8: a link with a fragment passes when its document exists and is refused when it does not")
-    void fragmentLinks(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-8: a link of the form with a colon is refused INVALID at its field, naming no value")
+    void colonFormIsInvalid(@Remote LocalRemote remote) {
+        DocumentTransitionsTest.seedMain(remote);
+        var document = document();
+        var catalog = document();
+        var id = Ulid.next();
+        try (var fixture = open(remote)) {
+            var documentLink = refused(fixture.submit(document, Map.of("parent", "register:item/" + id)));
+            var catalogLink = refused(fixture.submit(catalog, Map.of("reviewer", "team:payments")));
+
+            assertAll(
+                    () -> assertEquals(new ValidationResult.Invalid(List.of(new Violation("/parent",
+                            TypedLink.NEITHER_FORM))), documentLink.findings(), "the field path and the rule"),
+                    () -> assertEquals(new ValidationResult.Invalid(List.of(new Violation("/reviewer",
+                            TypedLink.NEITHER_FORM))), catalogLink.findings(), "the field path and the rule"),
+                    () -> assertFalse(String.valueOf(documentLink.findings()).contains(id), "no value of the link"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.target(document)), "nothing saved"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.target(catalog)), "nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-8: a document link, a nested link and a catalog reference are stored and read back in the "
+            + "path form")
+    void pathFormRoundTrip(@Remote LocalRemote remote) {
+        DocumentTransitionsTest.seedMain(remote);
+        var linking = document();
+        try (var fixture = open(remote)) {
+            var target = existing(fixture);
+            var document = new TypedLink.DocumentLink("register", "item", target.id());
+            var nested = new TypedLink.DocumentLink("register", "item", target.id(),
+                    List.of(new TypedLink.Part("practice", "sm"), new TypedLink.Part("finding", "F_1")));
+            var entry = new TypedLink.CatalogLink("team", "payments");
+
+            performed(fixture.submit(linking, Map.of("related", document.text(), "parent", nested.text(), "reviewer",
+                    entry.text())));
+
+            var stored = value(new YamlDocumentCodec(schema()).decode(bytes(Objects.requireNonNull(
+                    files(remote.repository(), StoreReferences.target(linking))
+                            .get(directory(linking) + DocumentLayout.DOCUMENT_FILE)))));
+            assertAll("the stored links",
+                    () -> assertEquals("register/item/" + target.id(), stored.get("related"), "the document link"),
+                    () -> assertEquals("register/item/" + target.id() + "/practice/sm/finding/F_1",
+                            stored.get("parent"), "the nested link"),
+                    () -> assertEquals("catalogs/team/payments", stored.get("reviewer"), "the catalog reference"),
+                    () -> assertEquals(StoreResult.ok(document), TypedLink.parse(String.valueOf(stored.get("related"))),
+                            "read back as the document link"),
+                    () -> assertEquals(StoreResult.ok(nested), TypedLink.parse(String.valueOf(stored.get("parent"))),
+                            "read back as the nested link"),
+                    () -> assertEquals(StoreResult.ok(entry), TypedLink.parse(String.valueOf(stored.get("reviewer"))),
+                            "read back as the catalog reference"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-8: a link to a thing inside a document passes when its document exists and is refused when "
+            + "it does not")
+    void nestedLinks(@Remote LocalRemote remote) {
         DocumentTransitionsTest.seedMain(remote);
         var linking = document();
         var dangling = document();
@@ -335,14 +394,14 @@ class TypedLinkCheckTest {
             var target = existing(fixture);
 
             var passes = fixture.submit(linking, Map.of("related", "register/item/" + target.id()
-                    + "#narrative/summary"));
+                    + "/narrative/summary"));
             var refusal = refused(fixture.submit(dangling, Map.of("related", "register/item/" + missing
-                    + "#narrative/summary")));
+                    + "/narrative/summary")));
 
             assertAll(
                     () -> performed(passes),
                     () -> assertEquals(new ValidationResult.Invalid(List.of(new Violation("/related",
-                            TransitionStep.NO_SUCH_TARGET))), refusal.findings(), "the document of the fragment"),
+                            TransitionStep.NO_SUCH_TARGET))), refusal.findings(), "the document of the nested link"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.target(dangling)), "nothing saved"));
         }
     }

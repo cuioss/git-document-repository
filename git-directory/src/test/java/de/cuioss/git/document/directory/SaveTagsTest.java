@@ -306,7 +306,7 @@ class SaveTagsTest {
                         "tags[1]: no entry of its tag catalog"),
                 Arguments.of("a tag twice", List.of(JAVA, AUDIT, JAVA), "tags[2]: a duplicate"),
                 Arguments.of("a text that is no reference", List.of("Company GIP"),
-                        "tags[0]: not of the form <catalog>:<id>"));
+                        "tags[0]: not of the form catalogs/<catalog>/<id>"));
     }
 
     @ParameterizedTest(name = "{0}")

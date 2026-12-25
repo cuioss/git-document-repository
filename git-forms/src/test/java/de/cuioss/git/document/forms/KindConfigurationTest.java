@@ -183,6 +183,11 @@ class KindConfigurationTest {
         return Objects.requireNonNull(result.value(), () -> "the registry is built: " + result.detail());
     }
 
+    /** The physical repository a remote names, as the registry decides whether two aliases share one. */
+    private static String physical(String remote) {
+        return new StoreRepository("register", remote, "internal", null).physical();
+    }
+
     /** The configuration of a successful load. */
     private static KindConfiguration loaded(FormsResult<KindConfiguration> result) {
         assertTrue(result.isOk(), () -> "the kinds are loaded: " + result.detail());
@@ -373,7 +378,7 @@ class KindConfigurationTest {
                     () -> assertNull(configuration.find(unlimited.id()).orElseThrow().attachmentsMaxSize(),
                             "no limit of the kind: the limit of the store applies"),
                     () -> assertThrows(IllegalArgumentException.class,
-                            () -> new Kind(id, alias, collection, schema, template, workflow, null, 0L),
+                            () -> new Kind(id, alias, collection, schema, template, workflow, null, 0L, ""),
                             "a kind refuses a limit below 1"));
         }
 
@@ -794,7 +799,8 @@ class KindConfigurationTest {
         private RepositoryRegistry twoAliasesOfOneRemote(String first, String second) {
             String remote = ORIGIN + "/" + name() + ".git";
             StoreResult<RepositoryRegistry> result = RepositoryRegistry.of(List.of(
-                            new StoreRepository(first, remote, name(), null), new StoreRepository(second, remote, name(), null)),
+                            new StoreRepository(first, remote, "first", name(), null, null),
+                            new StoreRepository(second, remote, "second", name(), null, null)),
                     RemotePolicy.httpsOrigin(URI.create(ORIGIN)));
             return Objects.requireNonNull(result.value(), () -> "the registry accepts both: " + result.detail());
         }
@@ -828,7 +834,13 @@ class KindConfigurationTest {
                     write(directory, yaml(first.perDocument(), second.numbered("3"))),
                     twoAliasesOfOneRemote(first.alias(), second.alias())));
 
-            assertEquals(2, configuration.kinds().size(), "both kinds");
+            assertAll(
+                    () -> assertEquals(2, configuration.kinds().size(), "both kinds"),
+                    () -> assertEquals("first", configuration.find(first.id()).orElseThrow().path(),
+                            "a kind takes the path of its alias (GDR-FORMS-23)"),
+                    () -> assertEquals("second/" + second.collection(),
+                            configuration.find(second.id()).orElseThrow().documentCollection().directory(),
+                            "its collection lies below that path"));
         }
 
         /** A registry holding two aliases, each with its own spelling of a remote of the HTTPS origin. */
@@ -840,8 +852,8 @@ class KindConfigurationTest {
         private RepositoryRegistry twoAliases(String first, String firstRemote, String second, String secondRemote,
                 RemotePolicy policy) {
             StoreResult<RepositoryRegistry> result = RepositoryRegistry.of(List.of(
-                            new StoreRepository(first, firstRemote, name(), null),
-                            new StoreRepository(second, secondRemote, name(), null)),
+                            new StoreRepository(first, firstRemote, "first", name(), null, null),
+                            new StoreRepository(second, secondRemote, "second", name(), null, null)),
                     policy);
             return Objects.requireNonNull(result.value(), () -> "the registry accepts both: " + result.detail());
         }
@@ -928,7 +940,13 @@ class KindConfigurationTest {
                     write(directory, yaml(first.perDocument(), second.numbered("3"))),
                     twoAliases(first.alias(), path, second.alias(), path + " ", RemotePolicy.localOnly())));
 
-            assertEquals(2, configuration.kinds().size(), "both kinds");
+            assertAll(
+                    () -> assertEquals(2, configuration.kinds().size(), "both kinds"),
+                    () -> assertEquals("first", configuration.find(first.id()).orElseThrow().path(),
+                            "a kind takes the path of its alias (GDR-FORMS-23)"),
+                    () -> assertEquals("second/" + second.collection(),
+                            configuration.find(second.id()).orElseThrow().documentCollection().directory(),
+                            "its collection lies below that path"));
         }
 
         @Test
@@ -942,37 +960,37 @@ class KindConfigurationTest {
             assertAll(
                     () -> assertThrows(URISyntaxException.class, () -> new URIish(badEscape), "the premise: an escape"),
                     () -> assertThrows(NumberFormatException.class, () -> new URIish(badPort), "the premise: a port"),
-                    () -> assertEquals(badEscape.toLowerCase(Locale.ROOT), KindConfiguration.normalisedRemote(badEscape),
+                    () -> assertEquals(badEscape.toLowerCase(Locale.ROOT), physical(badEscape),
                             "an escape URIish refuses"),
-                    () -> assertEquals(KindConfiguration.normalisedRemote(badEscape),
-                            KindConfiguration.normalisedRemote(badEscape.toUpperCase(Locale.ROOT)),
+                    () -> assertEquals(physical(badEscape),
+                            physical(badEscape.toUpperCase(Locale.ROOT)),
                             "its case does not make it another repository"),
-                    () -> assertEquals(badPort.toLowerCase(Locale.ROOT), KindConfiguration.normalisedRemote(badPort),
+                    () -> assertEquals(badPort.toLowerCase(Locale.ROOT), physical(badPort),
                             "a port beyond int"),
-                    () -> assertNotEquals(KindConfiguration.normalisedRemote(badEscape),
-                            KindConfiguration.normalisedRemote(badPort), "two such remotes stay two repositories"));
+                    () -> assertNotEquals(physical(badEscape),
+                            physical(badPort), "two such remotes stay two repositories"));
         }
 
         @Test
         @DisplayName("GDR-FORMS-1: no whitespace is stripped from a remote, as the registry and JGit 8.0.0 URIish keep it")
         void whitespaceIsPartOfTheRemote() {
             var path = "/" + name() + "/" + name();
-            var key = KindConfiguration.normalisedRemote(path);
-            var https = KindConfiguration.normalisedRemote(ORIGIN + path);
+            var key = physical(path);
+            var https = physical(ORIGIN + path);
             var scpRemote = "git.example:" + name();
-            var scp = KindConfiguration.normalisedRemote(scpRemote);
+            var scp = physical(scpRemote);
 
             assertAll(
-                    () -> assertEquals(key, KindConfiguration.normalisedRemote("file://" + path),
+                    () -> assertEquals(key, physical("file://" + path),
                             "a local path and its file URL stay one repository"),
-                    () -> assertNotEquals(key, KindConfiguration.normalisedRemote(path + " "), "a trailing space"),
-                    () -> assertNotEquals(key, KindConfiguration.normalisedRemote(" " + path), "a leading space"),
-                    () -> assertNotEquals(key, KindConfiguration.normalisedRemote(path + "\t"), "a trailing tab"),
-                    () -> assertNotEquals(https, KindConfiguration.normalisedRemote(ORIGIN + path + " "),
+                    () -> assertNotEquals(key, physical(path + " "), "a trailing space"),
+                    () -> assertNotEquals(key, physical(" " + path), "a leading space"),
+                    () -> assertNotEquals(key, physical(path + "\t"), "a trailing tab"),
+                    () -> assertNotEquals(https, physical(ORIGIN + path + " "),
                             "a trailing space in the path of an https remote"),
-                    () -> assertNotEquals(https, KindConfiguration.normalisedRemote(" " + ORIGIN + path),
+                    () -> assertNotEquals(https, physical(" " + ORIGIN + path),
                             "a leading space before an https remote, read as a local path"),
-                    () -> assertNotEquals(scp, KindConfiguration.normalisedRemote(" " + scpRemote),
+                    () -> assertNotEquals(scp, physical(" " + scpRemote),
                             "a leading space in the host of the scp-like form"));
         }
 
@@ -981,22 +999,22 @@ class KindConfigurationTest {
         void localPathLiteralFileUrlUnescaped() {
             var directory = "/" + name() + "/";
             var repository = name();
-            var key = KindConfiguration.normalisedRemote(directory + repository + ".git");
+            var key = physical(directory + repository + ".git");
 
             assertAll(
-                    () -> assertEquals(key, KindConfiguration.normalisedRemote("file://" + directory + repository),
+                    () -> assertEquals(key, physical("file://" + directory + repository),
                             "the file URL of the path"),
-                    () -> assertEquals(key, KindConfiguration.normalisedRemote("FILE://" + directory + repository + "/"),
+                    () -> assertEquals(key, physical("FILE://" + directory + repository + "/"),
                             "the file URL with the scheme in upper case and a trailing /"),
-                    () -> assertNotEquals(key, KindConfiguration.normalisedRemote(directory + repository + "?" + name()),
+                    () -> assertNotEquals(key, physical(directory + repository + "?" + name()),
                             "a ? in a plain path is part of the path"),
-                    () -> assertEquals(KindConfiguration.normalisedRemote(directory + "my repo"),
-                            KindConfiguration.normalisedRemote("file://" + directory + "my%20repo"),
+                    () -> assertEquals(physical(directory + "my repo"),
+                            physical("file://" + directory + "my%20repo"),
                             "the path of a file URL is unescaped, that of a plain path is not"),
-                    () -> assertNotEquals(KindConfiguration.normalisedRemote(directory + "my repo"),
-                            KindConfiguration.normalisedRemote(directory + "my%20repo"),
+                    () -> assertNotEquals(physical(directory + "my repo"),
+                            physical(directory + "my%20repo"),
                             "a plain path keeps its % escape literally"),
-                    () -> assertNotEquals(key, KindConfiguration.normalisedRemote("https://git.example" + directory
+                    () -> assertNotEquals(key, physical("https://git.example" + directory
                             + repository), "a network remote of the same path is another repository"));
         }
 
@@ -1004,14 +1022,14 @@ class KindConfigurationTest {
         @DisplayName("GDR-FORMS-1: the query and the fragment of an https remote are not part of the repository")
         void httpsQueryAndFragmentDropped() {
             var path = "/" + name() + "/" + name();
-            var key = KindConfiguration.normalisedRemote(ORIGIN + path + ".git");
+            var key = physical(ORIGIN + path + ".git");
 
             assertAll(
-                    () -> assertEquals(key, KindConfiguration.normalisedRemote(ORIGIN + path + ".git?" + name()),
+                    () -> assertEquals(key, physical(ORIGIN + path + ".git?" + name()),
                             "a query"),
-                    () -> assertEquals(key, KindConfiguration.normalisedRemote(ORIGIN + path + "#" + name()),
+                    () -> assertEquals(key, physical(ORIGIN + path + "#" + name()),
                             "a fragment"),
-                    () -> assertNotEquals(key, KindConfiguration.normalisedRemote(ORIGIN + path + "%23" + name()),
+                    () -> assertNotEquals(key, physical(ORIGIN + path + "%23" + name()),
                             "an escaped # is part of the path"));
         }
 
@@ -1072,20 +1090,20 @@ class KindConfigurationTest {
         @DisplayName("GDR-FORMS-1: the scp-like form of a remote compares as its ssh form, a default port dropped")
         void scpLikeFormIsTheSshForm() {
             var path = name() + "/" + name();
-            var ssh = KindConfiguration.normalisedRemote("ssh://git.example/" + path);
+            var ssh = physical("ssh://git.example/" + path);
 
             assertAll(
-                    () -> assertEquals(ssh, KindConfiguration.normalisedRemote("git.example:" + path + ".git"),
+                    () -> assertEquals(ssh, physical("git.example:" + path + ".git"),
                             "the scp-like form with .git"),
-                    () -> assertEquals(ssh, KindConfiguration.normalisedRemote("git@git.example:" + path),
+                    () -> assertEquals(ssh, physical("git@git.example:" + path),
                             "the scp-like form with a user"),
-                    () -> assertEquals(ssh, KindConfiguration.normalisedRemote("SSH://Git.Example:22/" + path + "/"),
+                    () -> assertEquals(ssh, physical("SSH://Git.Example:22/" + path + "/"),
                             "the scheme and the host in another case, the default port, a trailing /"),
-                    () -> assertNotEquals(ssh, KindConfiguration.normalisedRemote("ssh://git.example:2222/" + path),
+                    () -> assertNotEquals(ssh, physical("ssh://git.example:2222/" + path),
                             "another port is another repository"),
-                    () -> assertNotEquals(ssh, KindConfiguration.normalisedRemote("git.example:" + name()),
+                    () -> assertNotEquals(ssh, physical("git.example:" + name()),
                             "another path is another repository"),
-                    () -> assertNotEquals(ssh, KindConfiguration.normalisedRemote("https://git.example/" + path),
+                    () -> assertNotEquals(ssh, physical("https://git.example/" + path),
                             "another scheme is another repository"));
         }
     }
