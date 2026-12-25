@@ -524,7 +524,7 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 - 2026-12-25 — **The 95 medium findings are planned after the high ones** (operator, question tool), grouped by cause; a low one is fixed only
   where a plan rewrites the same place. The report's other questions to the owner are asked by the plan that needs them.
 
-- 2026-12-25 — **handle-open: ten items decided by the orchestrator** (threshold 70; the operator set the knob
+- 2026-12-25 — **handle-open: eleven items decided by the orchestrator** (threshold 70; the operator set the knob
   `orchestrator.decision_confidence_threshold` from 90 to 70). PLAN-38 runs since 2026-12-25 (lane
   `rb-38-transport-holds-its-claims`); in flight 2 of scope 2. Read at `ba4dcea8`.
   (1) to (4) *The four defects owned by a plan stay open* (95): the rows read PLAN-34 `running`, PLAN-35 and PLAN-37 `staged`;
