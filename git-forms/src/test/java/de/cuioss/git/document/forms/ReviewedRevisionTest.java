@@ -57,7 +57,6 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitions.Change;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
-import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;

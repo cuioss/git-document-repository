@@ -136,7 +136,7 @@ class ForeignVersionTagTest {
                             "and its tag is at the version commit on main"),
                     () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(reported), List.of()),
                             afterTheVersion, "the version another person approved breaks no rule; the tag stays"
-                                    + " reported"));
+                            + " reported"));
         }
     }
 }

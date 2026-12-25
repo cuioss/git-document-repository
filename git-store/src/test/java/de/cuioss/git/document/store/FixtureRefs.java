@@ -150,7 +150,7 @@ final class FixtureRefs {
         int number = name.lastIndexOf('/');
         String subject = "Finalize " + name.substring(0, number) + " " + name.substring(number + 1);
         Ref main = repository.exactRef(StoreReferences.MAIN);
-        ObjectId[] parents = main == null ? new ObjectId[0] : new ObjectId[] {main.getObjectId()};
+        ObjectId[] parents = main == null ? new ObjectId[0] : new ObjectId[]{main.getObjectId()};
         Instant tipTime = time;
         if (main != null) {
             try (RevWalk walk = new RevWalk(repository)) {

@@ -24,6 +24,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 
+
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.store.VersionTags.ForeignTag;
 import de.cuioss.git.document.store.VersionTags.VersionTag;
@@ -86,7 +87,7 @@ class VersionTagsTest {
 
         assertAll(
                 () -> assertEquals(List.of(new VersionTag(StoreReferences.version(key, 1), first, 1),
-                        new VersionTag(StoreReferences.version(key, 2), second, 2)), tags.versions(),
+                                new VersionTag(StoreReferences.version(key, 2), second, 2)), tags.versions(),
                         "both, the annotated tag peeled to its commit"),
                 () -> assertEquals(List.of(), tags.foreign(), "none is foreign"),
                 () -> assertEquals(3, tags.nextNumber(), "the next number follows the highest version"));
@@ -114,9 +115,9 @@ class VersionTagsTest {
                 () -> assertEquals(List.of(new VersionTag(StoreReferences.version(key, 1), first, 1)),
                         tags.versions(), "the one tag on its own version commit"),
                 () -> assertEquals(List.of(new ForeignTag(StoreReferences.version(key, 2), first),
-                        new ForeignTag(StoreReferences.version(key, 3), blob),
-                        new ForeignTag(StoreReferences.version(other, 1), first)).stream()
-                        .sorted((one, two) -> one.reference().compareTo(two.reference())).toList(),
+                                new ForeignTag(StoreReferences.version(key, 3), blob),
+                                new ForeignTag(StoreReferences.version(other, 1), first)).stream()
+                                .sorted((one, two) -> one.reference().compareTo(two.reference())).toList(),
                         tags.foreign(), "the others, each with its target"),
                 () -> assertEquals(4, next, "the lowest number above the version whose tag name is free"),
                 () -> assertEquals(List.of(), withoutTheChain.versions(),
@@ -160,7 +161,7 @@ class VersionTagsTest {
                 () -> assertEquals(List.of(new VersionTag(StoreReferences.version(key, 1), first, 1)),
                         tags.versions(), "the version is still read"),
                 () -> assertEquals(List.of(new ForeignTag(StoreReferences.version(key, 2), missing),
-                        new ForeignTag(StoreReferences.version(key, 3), malformed)), tags.foreign(),
+                                new ForeignTag(StoreReferences.version(key, 3), malformed)), tags.foreign(),
                         "both are foreign, with the object their tag names"),
                 () -> assertEquals(4, tags.nextNumber(), "and the next finalize skips their names"));
     }

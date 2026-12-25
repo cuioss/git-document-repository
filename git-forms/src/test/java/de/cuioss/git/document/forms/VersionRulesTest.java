@@ -48,7 +48,6 @@ import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.forms.PlacedFixtures.Ran;
-import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
@@ -99,7 +98,7 @@ class VersionRulesTest {
         var kind = numbered ? DocumentTransitionsTest.numbered() : DocumentTransitionsTest.perDocument();
         var template = numbered ? null
                 : Objects.requireNonNull(DocumentTemplate.parse("templates/item.adoc.tpl", bytes("= {{title}}\n"))
-                        .value());
+                .value());
         var definition = defined(kind, StageOperationsTest.schema(), IntegrityFixtures.workflow(numbered ? STAYING : STAYING + STAGE),
                 template);
         var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE));

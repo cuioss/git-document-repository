@@ -260,7 +260,7 @@ class DocumentTransitionsTest {
         String message = "Finalize " + key.collection().name() + "/" + key.id() + " v" + number + "\n"
                 + (trailers.isEmpty() ? "" : "\n" + trailers);
         ObjectId main = tip(repository, StoreReferences.MAIN);
-        ObjectId[] parents = main == null ? new ObjectId[0] : new ObjectId[] {main};
+        ObjectId[] parents = main == null ? new ObjectId[0] : new ObjectId[]{main};
         ObjectId version = commit(repository, StoreReferences.MAIN,
                 new Signed(new PersonIdent("fixture", ""), message), files, parents);
         try {
@@ -903,7 +903,7 @@ class DocumentTransitionsTest {
                             "the entry carries the state"),
                     () -> assertFalse(files.containsKey(COLLECTION + "/R-001/report.adoc"), "no output"),
                     () -> assertEquals(List.of(COLLECTION + "/.counter", entry), files.keySet().stream()
-                            .filter(path -> path.startsWith(COLLECTION + "/")).toList(),
+                                    .filter(path -> path.startsWith(COLLECTION + "/")).toList(),
                             "the counter and the entry only"));
         }
     }

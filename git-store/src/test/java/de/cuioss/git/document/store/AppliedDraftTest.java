@@ -40,8 +40,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 
-import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
@@ -401,10 +401,10 @@ class AppliedDraftTest {
 
             assertAll(
                     () -> assertEquals(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT,
-                            fixture.draft() + DraftReferences.WRITTEN_SINCE_READ)), moved,
+                                    fixture.draft() + DraftReferences.WRITTEN_SINCE_READ)), moved,
                             "the tip is not the commit that was read"),
                     () -> assertEquals(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT,
-                            fixture.draft() + DraftReferences.APPLIED_ELSEWHERE)), elsewhere,
+                                    fixture.draft() + DraftReferences.APPLIED_ELSEWHERE)), elsewhere,
                             "the save applied the staged commit, not the later one"),
                     () -> assertEquals(later, Objects.requireNonNull(fixture.tip(fixture.draft())).name(),
                             "the draft is as it was"),

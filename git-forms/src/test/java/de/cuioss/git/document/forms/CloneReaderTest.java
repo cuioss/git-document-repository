@@ -56,8 +56,8 @@ import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
-import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TreeFormatter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -127,7 +127,7 @@ class CloneReaderTest {
     /** Writes a version by hand: a commit on {@code main} with the subject of the version, and its tag. */
     private static ObjectId version(Repository repository, DocumentKey key, int number) throws IOException {
         Ref main = repository.exactRef(StoreReferences.MAIN);
-        ObjectId[] parents = main == null ? new ObjectId[0] : new ObjectId[] {main.getObjectId()};
+        ObjectId[] parents = main == null ? new ObjectId[0] : new ObjectId[]{main.getObjectId()};
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             var commit = new CommitBuilder();
             var ident = new PersonIdent("test", "");
