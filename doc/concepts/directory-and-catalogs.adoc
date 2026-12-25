@@ -82,10 +82,10 @@ entries:
     name: Platform
   - id: payments
     name: Payments
-    parent: team:platform          # optional, for hierarchies; names a team of this file
+    parent: catalogs/team/platform          # optional, for hierarchies; names a team of this file
 ----
 
-* *Stable ids.* Documents refer to `role:security-champion` and `team:payments`; a rename breaks nothing.
+* *Stable ids.* Documents refer to `catalogs/role/security-champion` and `catalogs/team/payments`; a rename breaks nothing.
 * *Retire, not delete.* An entry gets `retired: true` and still resolves, so old documents keep their meaning
   (xref:../requirements/git-directory.adoc#GDR-DIR-4[GDR-DIR-4]). The rule binds whoever edits a catalog
   (xref:../requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]); the catalog check below, when the application passes
@@ -187,7 +187,7 @@ entries:
     name: Payments
     names:
       de: Zahlungsverkehr
-    parent: team:platform
+    parent: catalogs/team/platform
   - id: platform
     name: Platform
 ----
@@ -246,7 +246,7 @@ xref:../requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15]). `git-forms` kee
 ----
 directory:
   catalogs:
-    - name: company                      # the reference prefix: company:<id>
+    - name: company                      # the reference prefix: catalogs/company/<id>
       file: catalog/companies.yaml
       schema: schemas/company.json
       tag:
@@ -259,7 +259,7 @@ directory:
 * *`cardinality`* states whether a person, document or entry holds at most `one` tag of the catalog or `many`.
 * *The declarations are readable.* `Catalogs.tagCatalogs()` and `tagCatalog(name)` return them, each a `TagCatalog` of
   `git-store`.
-* *References and retiring are those of every catalog.* A tag is referenced as `<catalog>:<id>`, and a retired tag
+* *References and retiring are those of every catalog.* A tag is referenced as `catalogs/<catalog>/<id>`, and a retired tag
   still resolves.
 * *A retired tag is never newly set* (owner, 2026-12-09). Whoever already holds one keeps it, and such a document stays
   saveable.
@@ -307,7 +307,7 @@ each catalog's `cardinality`.
 * *No right derives from a tag.* The person sets their own tags, so a right derived from one would be self-granted.
 * *First login takes no tags.* Binding a prefilled entry keeps the tags it holds.
 * *A write refuses an invalid tag* as `MALFORMED`, naming its position and the rule, never the value:
-** a text that is no reference `<catalog>:<id>`;
+** a text that is no reference `catalogs/<catalog>/<id>`;
 ** a retired tag the entry does not already hold;
 ** a tag its catalog does not hold;
 ** a tag of a catalog that is no tag catalog applying to persons;
@@ -343,14 +343,14 @@ xref:../requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15]):
 entries:
   - id: payments
     name: Payments
-    tags: [company:gip]
+    tags: [catalogs/company/gip]
 ----
 
 * The tags come from tag catalogs whose `applies-to` names `entries`, within each catalog's `cardinality`.
 * An entry of a tag catalog holds no tags, so tag hierarchies stay open.
 * A team's tags do not reach its members; inheritance is open (<<_open_questions>>).
 * An invalid tag has the disposition of another invalid catalog value: its catalog is unreadable. A tag is invalid
-  when it is no reference `<catalog>:<id>`, names no entry of its tag catalog or a catalog that does not apply to
+  when it is no reference `catalogs/<catalog>/<id>`, names no entry of its tag catalog or a catalog that does not apply to
   `entries`, stands twice, or is a second tag of a catalog of the cardinality `one`.
 * `tags` is a typed field of the libraries: it is not among the further fields of an entry, and the schema of an
   application catalog is not shown it.
@@ -378,7 +378,7 @@ xref:../requirements/git-forms.adoc#GDR-FORMS-11[GDR-FORMS-11]).
 `StoreIndex` is the substrate under the document finder. It tells a finder whether it is stale
 (`StoreIndex.isStale()`).
 
-image::../resources/diagrams/tag-catalog-and-search.svg["Tags: the tag catalog in content, a person entry with tags in persons, a document with a gdr-tag field, and the person search for company:gip"]
+image::../resources/diagrams/tag-catalog-and-search.svg["Tags: the tag catalog in content, a person entry with tags in persons, a document with a gdr-tag field, and the person search for catalogs/company/gip"]
 
 [cols="1,1,3"]
 |===
@@ -430,13 +430,13 @@ image::../resources/diagrams/tag-catalog-and-search.svg["Tags: the tag catalog i
 * *A provider over the operator's own source answers the person search too*, mapping its own attributes. A criterion it
   cannot answer, such as unbound entries, is `NOT_SUPPORTED`.
 
-"Every person of `company:gip`" is one call, and so is every other search:
+"Every person of `catalogs/company/gip`" is one call, and so is every other search:
 
 [source,java]
 ----
-// every person of company:gip
+// every person of catalogs/company/gip
 StoreResult<List<PersonEntry.Member>> members =
-        directory.find(PersonQuery.tags(TagCriteria.allOf("company:gip")));
+        directory.find(PersonQuery.tags(TagCriteria.allOf("catalogs/company/gip")));
 
 // the binding candidates of a first login: the unbound entries holding an entered membership
 StoreResult<List<PersonEntry.Member>> candidates =
@@ -463,10 +463,10 @@ pseudonym; authority and subject are never stored (xref:../requirements/git-dire
 subject-hash: 9f2c…e41a          # SHA-256 over authority and subject; neither is stored
 name: <display name>
 memberships:                     # role per team, not global
-  - team: team:payments
-    role: role:security-champion
-  - team: team:payments
-    role: role:developer
+  - team: catalogs/team/payments
+    role: catalogs/role/security-champion
+  - team: catalogs/team/payments
+    role: catalogs/role/developer
 contacts:                        # optional; each names a communication type
   - type: email
     value: <address>
@@ -478,7 +478,7 @@ image:                           # optional; the file persons/<pseudonym>.png be
   format: png
   id: 3b18…c0de                  # the blob id of the image file
 tags:                            # optional; each names an entry of a tag catalog applying to persons
-  - company:gip
+  - catalogs/company/gip
 since: 2026-11-12
 confirmed: 2026-11-12            # date of the last confirmation
 ----
@@ -645,7 +645,7 @@ Self-entered data age as teams change. Two measures counter this:
 
 == What It Means for the Architecture
 
-* Documents name roles and teams, not persons. The directory resolves `<catalog>:<id>` to entries and a role in a team
+* Documents name roles and teams, not persons. The directory resolves `catalogs/<catalog>/<id>` to entries and a role in a team
   to persons, with or without groups from the login.
 * Every kind naming persons, roles or teams needs it, so it is shared: the optional module `git-directory`
   (xref:module-structure.adoc[Module Structure]), which also provides the default person directory `git`.

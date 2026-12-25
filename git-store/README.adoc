@@ -49,8 +49,12 @@ xref:doc/usage.adoc#_setup[Using `git-store`, Setup].
 2+|*`de.cuioss.git.document.store`*
 |`StoreConfiguration` |The typed configuration, read from a parsed configuration tree; `StoreConfiguration.Binaries`
 holds `store.binaries.max-size`
-|`RepositoryRegistry` |The repositories the store manages, addressed by alias
-|`StoreRepository` |One repository of the registry: alias, remote, confidentiality class, retention
+|`RepositoryRegistry` |The repositories the store manages, addressed by alias: the entries of an alias and the one
+that takes new content at an instant
+|`StoreRepository` |One entry of the registry: a logical alias, its remote and path, confidentiality class, retention
+and the day it takes over from
+|`AliasDocuments` |The documents of one alias across the repositories it rolled over to: where a document lies, and
+the documents per repository for the retention
 |`StoreProviders` |Selects the signing key source, the person directory and the anchor provider
 |`SigningKeySource` |Service interface: signs with a private key it holds
 |`FileSigningKeySource` |The built-in signing key source `file`: an OpenSSH Ed25519 key file
@@ -66,7 +70,7 @@ that writes it
 |`PersonQuery` |The query record of the person search: memberships with the option of the teams below, tag criteria, a
 text, the binding and the date of the last confirmation
 |`TagCriteria` |The tag criteria of a query record: the lists `allOf`, `anyOf` and `noneOf` of references
-`<catalog>:<id>`
+`catalogs/<catalog>/<id>`
 |`TagCatalog` |The declaration of a tag catalog: its name, what its tags apply to (`Carrier`) and its `Cardinality`
 |`StoreWriter` |The write path of one repository: drafts, save, finalize, expiry, fetch, anchoring, listeners. Its
 binary content is reached through `binaries()`. Also `repository()`, the bare clone it opened, and `heldBranches()` with
@@ -78,7 +82,9 @@ binaries, and `open` of a file as a stream
 |`DocumentKey` |A collection and the id of a document or entry within it
 |`Ulid` |The id of a document of a per-document collection, of a file of a per-key collection and of the draft of a new
 numbered entry
-|`TypedLink` |A link value for the modules above the store: `DocumentLink` or `CatalogLink`, read by `parse`
+|`TypedLink` |A link value for the modules above the store, a path of segments: `DocumentLink`
+(`<alias>/<kind>/<id>` with further pairs) or `CatalogLink` (`catalogs/<catalog>/<id>`), read by `parse` and printed
+by `text`
 |`Caller` |The user who calls a draft, save or finalize: authority, subject and optional address; the store resolves
 the author pseudonym through the person directory
 |`TechnicalUser` |The committer of every commit and holder of the transport credentials

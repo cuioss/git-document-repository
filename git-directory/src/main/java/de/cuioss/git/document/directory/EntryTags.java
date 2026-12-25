@@ -30,7 +30,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The rules of the tags of a catalog entry (GDR-DIR-15): which tags the field {@code tags} of an entry may hold and
- * which a catalog search may name. A tag is a reference {@code <catalog>:<id>} to an entry of a tag catalog
+ * which a catalog search may name. A tag is a reference {@code catalogs/<catalog>/<id>} to an entry of a tag catalog
  * (GDR-DIR-11) whose {@code applies-to} names {@code entries}, within the {@code cardinality} of that catalog.
  * <p>
  * An invalid tag makes the catalog of its entry unreadable, as other invalid catalog content does (GDR-DIR-9). The

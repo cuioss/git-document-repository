@@ -264,6 +264,48 @@ class ListDocumentsTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-23: with --path the documents and entries below the path of the alias are listed")
+    void listsBelowAPath(@LocalRepository Repository repository) throws Exception {
+        commit(repository, StoreReferences.MAIN, Map.of(
+                "isms/" + FIRST_PATH, bytes("gdr:\n  kind: assessment\n  state: draft\n")));
+        commit(repository, FIRST_BRANCH, Map.of(
+                "isms/" + FIRST_PATH, bytes("gdr:\n  kind: assessment\n  state: review\n")));
+        commit(repository, RISKS, at(FIRST_ENTRY), Map.of(
+                "isms/risks/R-001/document.yaml", bytes("gdr:\n  kind: risk\n  state: open\n")));
+
+        var below = list(repository, PathOption.NAME, "isms");
+        var named = list(repository, PathOption.NAME, "isms", ListDocuments.NAMES);
+        var root = list(repository);
+        var invalid = list(repository, PathOption.NAME, "Isms");
+        var missing = run(PathOption.NAME);
+
+        assertAll(
+                () -> assertEquals(List.of(
+                                line("assessments/" + FIRST, "2016-07-30T23:54:10Z", "assessment", "review", "-"),
+                                line("risks/R-001", "2026-03-04T05:06:07Z", "risk", "open", "-")), below.lines(),
+                        "the keys as at the root, the files read below the path"),
+                () -> assertEquals(ListDocuments.LISTED, below.code(), "the exit code"),
+                () -> assertEquals(below.lines(), named.lines(), "the option stands before --names"),
+                () -> assertEquals(List.of(), root.lines(), "the root holds none of them"),
+                () -> assertEquals(new Ran(ListDocuments.FAILED, "", PathOption.NOT_A_PATH + System.lineSeparator()),
+                        invalid, "a value that is no path, not named"),
+                () -> assertEquals(ListDocuments.FAILED, missing.code(), "the option without a value"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: a kind whose collection the store reserves ends the run as MALFORMED, not named")
+    void reservedCollection(@LocalRepository Repository repository) throws Exception {
+        Path directory = configuration("reserved", ASSESSMENT_SCHEMA, RISK_WORKFLOW);
+        Files.writeString(directory.resolve(KindConfiguration.FILE),
+                KINDS.replace("collection: risks", "collection: main"));
+
+        var ran = run(repository.getDirectory().toString(), directory.toString(), ALIAS);
+
+        assertEquals(new Ran(ListDocuments.FAILED, "", "MALFORMED " + ListDocuments.NO_COLLECTION + "\n"), ran,
+                "a result, no exception");
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-21: a name the schema marks as personal data is not printed, also not with --names")
     void markedNameIsNotPrinted(@LocalRepository Repository repository) throws Exception {
         String name = GitGenerators.distinctTexts().next();

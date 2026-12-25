@@ -11,7 +11,7 @@ periodic confirmation, erasure, prefilled entries, reference resolution and the 
 The module reads two kinds of data from the tip of `main` of a store repository:
 
 * `Catalogs` reads `catalog/roles.yaml`, `catalog/teams.yaml`, `catalog/communication-types.yaml` and the
-  application's catalogs, and resolves a reference `<catalog>:<id>` to its entry for `git-forms`. Its `find` lists the
+  application's catalogs, and resolves a reference `catalogs/<catalog>/<id>` to its entry for `git-forms`. Its `find` lists the
   entries of a catalog in the catalog's declared order, on request those holding given tags. A catalog and its entries
   carry optional texts per language, an entry also a colour and an icon. An application catalog declared with a
   mapping `tag` is a tag catalog; an entry of every other catalog may hold tags of the tag catalogs that apply to

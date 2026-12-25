@@ -58,7 +58,8 @@ no requirement asks for:
 * *A type named twice in `messaging.fallback` is `MALFORMED`.* The second entry could never deliver.
 * *`messaging.channels` may be absent.* Every requested type is then `NO_CHANNEL`. A consumer can open the messaging
   before it has a channel.
-* *The fragment of a typed link is not part of the filled link.* The template has no placeholder for it
+* *The pairs of a typed link after its document are filled only on request.* The placeholder `{parts}` takes them; a
+  template without it gives the link to the document
   (xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-4[GDR-MSG-4]).
 * *`SendReceipt`* follows `SaveReceipt` of `git-store`: an overload of `send` fills it as the outcomes become known
   (<<GDR-MSG-7>>).
@@ -169,8 +170,9 @@ Tests: `MessagingSendTest` (each refusal, what each form of a delivery carries, 
 
 Requirement: xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-4[GDR-MSG-4].
 
-A body names its document by a `TypedLink.DocumentLink` of `git-store`, which holds the alias of the repository, the
-id of the kind and the id of the document. `TypedLink.parse` reads the text form `<alias>:<kind>/<id>`
+A body names its document by a `TypedLink.DocumentLink` of `git-store`, which holds the alias, the id of the kind, the
+id of the document and the pairs that name a thing inside it. `TypedLink.parse` reads the text form
+`<alias>/<kind>/<id>` with its further pairs `/<name>/<id>`
 (xref:../../git-store/doc/design.adoc#GDR-STORE-28[`git-store`, GDR-STORE-28]).
 
 The package-private `LinkTemplate` reads `messaging.link-template` at open and fills it at every send. A template is
@@ -180,7 +182,7 @@ accepted only when every link it can give is absolute, so filling never fails. T
 |===
 |Rule |Detail of `MALFORMED`
 
-|it holds `{id}`; `{alias}` and `{kind}` are optional |`messaging.link-template: no placeholder {id}`
+|it holds `{id}`; `{alias}`, `{kind}` and `{parts}` are optional |`messaging.link-template: no placeholder {id}`
 |every `%` starts an escape of two hexadecimal digits |`messaging.link-template: a percent sign without two hexadecimal
 digits`
 |filled, it is a hierarchical URI with a scheme |`messaging.link-template: not an absolute link`
@@ -189,18 +191,21 @@ query and fragment`
 |it holds no user information |`messaging.link-template: user information`
 |===
 
-* *The check fills the template twice*, with values that differ in every part, and parses both with `java.net.URI`
+* *`{parts}`* takes the pairs after the document, each as `/<name>/<id>` and all in their order, and the empty text for
+  a link to the document itself: `https://app.example/{alias}/{kind}/{id}{parts}` gives
+  `https://app.example/register/note/N-0042/practice/sm` for a link with one pair.
+* *The check fills the template twice*, with values that differ in every part, the second with a pair, and parses both with `java.net.URI`
   (link:{jdk-api}/java.base/java/net/URI.html[Java SE 25, `URI`]). A scheme or an authority that differs between the
   two holds a placeholder.
-* *No part needs encoding.* An alias, a kind and an id consist of `[A-Za-z0-9_-]`, which are unreserved characters in
-  a path, a query and a fragment (link:https://www.rfc-editor.org/rfc/rfc3986#section-2.3[RFC 3986, 2.3]).
+* *No part needs encoding.* An alias, a kind, an id and the name of a pair consist of `[A-Za-z0-9_-]`, which are
+  unreserved characters in a path, a query and a fragment, and the `/` between the pairs is valid in all three (link:https://www.rfc-editor.org/rfc/rfc3986#section-2.3[RFC 3986, 2.3]).
 * *An opaque URI is refused.* `mailto:{id}` has a scheme and no hierarchy; it is no link to a document.
 * *A missing or blank template* is `messaging.link-template is missing` or `messaging.link-template is malformed`
   (<<GDR-MSG-5>>, the configuration).
 
 A channel receives the filled link as a `java.net.URI` beside the body, which keeps the typed link.
 
-Tests: `LinkTemplateTest` (accepted and refused templates, the fragment), `MessagingConfigurationTest` and
+Tests: `LinkTemplateTest` (accepted and refused templates, the pairs with and without `{parts}`), `MessagingConfigurationTest` and
 `MessagingOpenTest` (a configuration without the template), `MessagingSendTest` (a body without a link; the link a
 channel receives).
 

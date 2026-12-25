@@ -55,7 +55,7 @@ final class LinkFields {
     static final String PERSON_FORMAT = "gdr-person";
 
     /**
-     * The format that marks a tag field, whose value is a reference {@code <catalog>:<id>} to an entry of a tag
+     * The format that marks a tag field, whose value is a reference {@code catalogs/<catalog>/<id>} to an entry of a tag
      * catalog that applies to documents (GDR-FORMS-10).
      */
     static final String TAG_FORMAT = "gdr-tag";

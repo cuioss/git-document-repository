@@ -97,7 +97,7 @@ libraries.
 * The catalogs, the person directory and the inbox lie at the root of their repository: each refuses an alias with a
   path when it is attached or opened. An alias at the root shares its repository with no other alias. Placing them
   below a path is not part of this decision.
-* The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` load the kinds without a registry and read an
-  alias at the root of its repository only.
+* The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` load the kinds without a registry: the caller
+  names the path of the alias with the option `--path`, and without it they read the alias at the root.
 * A stored value of the earlier form is refused where it is read as a link, and a tag of that form is found by no
   search.

@@ -56,7 +56,7 @@ each says. Both modules exist.
   tool, and maps the types of the catalog to them. The SPI states what an implementation may throw, by the owner's rule
   on broad exceptions of the same day. D22 limits the mapping.
 * *D6, the document link (owner, 2026-12-08).* The configuration key `messaging.link-template` gives the link, for
-  example `https://app.example/{alias}/{kind}/{id}`. It is filled from the typed link `<alias>:<kind>/<id>`. A `send`
+  example `https://app.example/{alias}/{kind}/{id}`. It is filled from the typed link `<alias>/<kind>/<id>`. A `send`
   without a document link is `MALFORMED`, and so is a template missing at open.
 * *D7, the body (owner, 2026-12-08).* A body holds a subject and plain text without HTML, at most 64 KiB, plus the
   document link. Under D3 it holds nothing else. The link does not count towards the limit.
@@ -160,7 +160,7 @@ The owner settled these on 2026-12-22, when the module was built. They close the
   delivery, so a channel receives authority, subject and attestation only for the type `INTERNAL`, when the
   application maps that type to it.
 * *D26, the typed link is a type of `git-store`.* `TypedLink` lies in `git-store`, where `git-forms` and
-  `git-messaging` both reach it. A body holds its document link `<alias>:<kind>/<id>`; `git-messaging` gets no edge
+  `git-messaging` both reach it. A body holds its document link `<alias>/<kind>/<id>`; `git-messaging` gets no edge
   to `git-forms` (D1).
 * *D27, the closed outcome list.* `MessagingOutcome` holds these constants:
 ** `OK`: the call ran. It says nothing about a single delivery.
