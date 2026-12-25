@@ -64,8 +64,10 @@ import org.jspecify.annotations.Nullable;
  * user, pruning what the remote deleted; when the working or collection branch or {@code main} is then held before a
  * commit outside the paths of its key (GDR-STORE-26), the finalize ends as {@link StoreOutcome#REFUSED} with the detail
  * {@code <branch>}{@value BranchHold#HELD_BEFORE}{@code <commit id>}, nothing written or pushed. Otherwise it reads {@code main}, the working or collection branch and the versions of the document once.
- * The number {@code n} is one more than the highest {@code v<k>} below the document's version prefix
- * ({@link StoreReferences#versions}); a finalize whose {@code n} would exceed
+ * The number {@code n} is the lowest number above the highest version of the document whose reference name is free
+ * ({@link VersionTags#nextNumber()}): a reference below the document's version prefix
+ * ({@link StoreReferences#versions}) that is no version, a tag another writer pushed, is no version before this one
+ * and only keeps its name; a finalize whose {@code n} would exceed
  * {@link StoreReferences#MAX_VERSION_NUMBER} ends {@link StoreOutcome#REFUSED} with the detail
  * {@value #VERSIONS_EXHAUSTED}, after the fetch and before any merge, reference or push. The message of the version
  * commit is always {@code Finalize <collection>/<id>
@@ -147,8 +149,8 @@ import org.jspecify.annotations.Nullable;
  * earlier attempt whose answer was lost, makes the finalize complete ({@link StoreOutcome#OK}); a reference the remote
  * holds at another commit, or a push of the reference that failed for another reason, leaves the finalize
  * {@link StoreOutcome#INCOMPLETE}. A repeated finalize creates the missing reference when its push failed; it does not
- * complete a reference the remote holds at another commit, because the number of a version is one more than the
- * highest version of the document, and that reference is now among them. A lease refusal of {@code main} starts the
+ * complete a reference the remote holds at another commit: that reference is no version of the document
+ * ({@link VersionTags}), so the repeated finalize takes the next free number. A lease refusal of {@code main} starts the
  * next attempt from the fetch, up to the configured attempts, then the finalize is {@link GitOutcome#REJECTED}.
  * Between two attempts the finalize pauses through its {@link LeasePause}, after the transport lock was released and
  * never after the last attempt, with the bounded backoff of {@link LeasePause#backoff()} by default; a pause that is
@@ -393,11 +395,11 @@ final class DocumentFinalization {
                 return Optional.of(passedOn(GitOutcome.NOT_FOUND, request.source() + ": not found"));
             }
             Versions versions = versions(repository, request.key());
-            int number = versions.next();
-            if (number > StoreReferences.MAX_VERSION_NUMBER) {
+            if (versions.next() > StoreReferences.MAX_VERSION_NUMBER) {
                 LOGGER.debug("A finalize in %s is refused: the highest version number is reached", clone.alias());
                 return Optional.of(StoreResult.of(StoreOutcome.REFUSED, VERSIONS_EXHAUSTED));
             }
+            int number = (int) versions.next();
             String reference = StoreReferences.version(request.key(), number);
             String message = message(request.key(), number);
             @Nullable ObjectId merged = main == null ? null
@@ -853,7 +855,7 @@ final class DocumentFinalization {
     }
 
     /** The text of a commit message before its first blank line, stripped. */
-    private static String firstParagraph(String message) {
+    static String firstParagraph(String message) {
         int blank = message.indexOf("\n\n");
         return (blank < 0 ? message : message.substring(0, blank)).strip();
     }
@@ -971,16 +973,9 @@ final class DocumentFinalization {
      * points at, the version commit for the lightweight Git tags the store writes.
      */
     private static Versions versions(Repository repository, DocumentKey key) throws IOException {
-        int highest = 0;
-        @Nullable ObjectId previous = null;
-        for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.versions(key))) {
-            OptionalInt number = StoreReferences.versionNumber(key, ref.getName());
-            if (number.isPresent() && number.getAsInt() > highest) {
-                highest = number.getAsInt();
-                previous = ref.getObjectId();
-            }
-        }
-        return new Versions(highest + 1, previous);
+        VersionTags tags = VersionTags.of(repository, key);
+        VersionTags.@Nullable VersionTag latest = tags.latest();
+        return new Versions(tags.nextNumber(), latest == null ? null : latest.commit());
     }
 
     /** The message of a version commit, composed by the store. */
@@ -1137,6 +1132,6 @@ final class DocumentFinalization {
      * @param next     the number of this version
      * @param previous the commit of the latest version; {@code null} for the first version
      */
-    private record Versions(int next, @Nullable ObjectId previous) {
+    private record Versions(long next, @Nullable ObjectId previous) {
     }
 }

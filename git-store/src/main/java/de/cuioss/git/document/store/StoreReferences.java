@@ -300,6 +300,18 @@ public final class StoreReferences {
         return numberOf(ref.substring(prefix.length()));
     }
 
+    /**
+     * Parses the version number of a version reference of any document.
+     *
+     * @param ref a full reference name
+     * @return the number of {@code refs/tags/<collection>/<id>/v<n>}; empty for every other name
+     * @throws NullPointerException if the reference is {@code null}
+     */
+    public static OptionalInt versionNumberOf(String ref) {
+        var reference = VERSION_REFERENCE.matcher(Objects.requireNonNull(ref, "ref"));
+        return reference.matches() ? numberOf(reference.group(1)) : OptionalInt.empty();
+    }
+
     /** Parses the last segment of the reference of a version, {@code v<n>}; empty for any other segment. */
     private static OptionalInt numberOf(String segment) {
         var number = VERSION_NUMBER.matcher(segment);

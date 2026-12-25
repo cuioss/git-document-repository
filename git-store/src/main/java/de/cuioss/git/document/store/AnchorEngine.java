@@ -463,23 +463,30 @@ final class AnchorEngine {
     }
 
     /**
-     * The subjects of the anchoring with their commit time: the commit of every version unless
-     * {@code anchor.versions} is {@code false}, and every checkpoint. A Git tag that points at no commit is no subject.
+     * The subjects of the anchoring with their commit time: the commit of every version ({@link VersionTags}) unless
+     * {@code anchor.versions} is {@code false}, and every checkpoint. A Git tag of the name form of a version that is
+     * none is no subject, and neither is a checkpoint tag that points at no commit.
      */
     private Map<ObjectId, Instant> subjects() throws IOException {
         Map<ObjectId, Instant> subjects = new LinkedHashMap<>();
         Repository repository = clone.repository();
         try (RevWalk walk = RepositoryReader.walk(repository)) {
-            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.GIT_TAGS)) {
-                boolean subject = StoreReferences.checkpointNumber(ref.getName()).isPresent()
-                        || configuration.versions() && StoreReferences.isVersionReference(ref.getName());
+            List<ObjectId> targets = new ArrayList<>();
+            if (configuration.versions()) {
+                for (VersionTags.VersionTag version : VersionTags.read(repository).versions()) {
+                    targets.add(version.commit());
+                }
+            }
+            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.CHECKPOINTS)) {
                 @Nullable ObjectId target = ref.getObjectId();
-                if (subject && target != null) {
-                    Optional<RevCommit> commit = commit(walk, target);
-                    if (commit.isPresent()) {
-                        subjects.put(commit.get().copy(),
-                                RepositoryReader.committer(commit.get()).getWhenAsInstant());
-                    }
+                if (StoreReferences.checkpointNumber(ref.getName()).isPresent() && target != null) {
+                    targets.add(target);
+                }
+            }
+            for (ObjectId target : targets) {
+                Optional<RevCommit> commit = commit(walk, target);
+                if (commit.isPresent()) {
+                    subjects.put(commit.get().copy(), RepositoryReader.committer(commit.get()).getWhenAsInstant());
                 }
             }
         }
