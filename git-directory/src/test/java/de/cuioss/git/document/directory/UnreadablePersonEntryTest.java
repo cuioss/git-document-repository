@@ -223,8 +223,8 @@ class UnreadablePersonEntryTest {
         String name = word();
         String other = word();
         try (var attached = attached(remote, Map.of(
-                path(broken), edit.apply(bound(subject, name)).getBytes(ISO_8859_1),
-                path(prefilled), unbound(word()).getBytes(UTF_8)))) {
+                     path(broken), edit.apply(bound(subject, name)).getBytes(ISO_8859_1),
+                     path(prefilled), unbound(word()).getBytes(UTF_8)))) {
             var persons = attached.persons();
             ObjectId before = tip(remote);
 
@@ -386,7 +386,7 @@ class UnreadablePersonEntryTest {
         String prefilled = pseudonyms.next();
         String other = word();
         try (var attached = attached(remote, Map.of(path(broken), edit.apply(bound(word(), word())).getBytes(UTF_8),
-                path(prefilled), unbound(word()).getBytes(UTF_8)))) {
+                     path(prefilled), unbound(word()).getBytes(UTF_8)))) {
             var persons = attached.persons();
 
             var login = persons.login(AUTHORITY, subject);
@@ -443,7 +443,7 @@ class UnreadablePersonEntryTest {
         String broken = pseudonyms.next();
         String subject = word();
         try (var attached = attached(remote, Map.of(path(broken),
-                (unbound(word()) + "initials: a\n").getBytes(UTF_8)))) {
+                     (unbound(word()) + "initials: a\n").getBytes(UTF_8)))) {
             var persons = attached.persons();
 
             var login = persons.login(AUTHORITY, subject);
@@ -469,7 +469,7 @@ class UnreadablePersonEntryTest {
         String subject = word();
         String fileName = word();
         try (var attached = attached(remote, Map.of(path(fileName), bound(subject, word()).getBytes(UTF_8),
-                path(word()), "- a\n".getBytes(UTF_8)))) {
+                     path(word()), "- a\n".getBytes(UTF_8)))) {
             var login = attached.persons().login(AUTHORITY, subject);
             var create = attached.persons().create(AUTHORITY, subject, word(), MEMBERSHIPS, List.of(),
                     attestation());
@@ -487,9 +487,9 @@ class UnreadablePersonEntryTest {
     void shouldAnswerUnavailableForUnreadableEntryOfAnErasedPseudonym(@Remote LocalRemote remote) throws Exception {
         String broken = pseudonyms.next();
         try (var attached = attached(remote, Map.of(
-                path(broken), (bound(word(), word()) + "initials: a\n").getBytes(UTF_8),
-                PersonIndex.ERASURES, ("- pseudonym: " + broken + "\n  date: 2026-11-17\n  memberships: []\n")
-                        .getBytes(UTF_8)))) {
+                     path(broken), (bound(word(), word()) + "initials: a\n").getBytes(UTF_8),
+                     PersonIndex.ERASURES, ("- pseudonym: " + broken + "\n  date: 2026-11-17\n  memberships: []\n")
+                     .getBytes(UTF_8)))) {
 
             assertEquals(StoreOutcome.UNAVAILABLE, attached.persons().entry(broken).outcome(),
                     "neither a former member nor a definite NOT_FOUND");

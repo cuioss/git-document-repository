@@ -316,12 +316,12 @@ class UnreadableErasuresTest {
     enum NoFile {
 
         DIRECTORY {
-            @Override
-            void commit(LocalRemote remote, Map<String, byte[]> files) throws IOException {
-                files.put(PersonIndex.ERASURES + "/kept.yaml", item(new Pseudonyms().next()).getBytes(UTF_8));
-                commitBytesOnMain(remote.repository(), files);
-            }
-        },
+        @Override
+        void commit(LocalRemote remote, Map<String, byte[]> files) throws IOException {
+            files.put(PersonIndex.ERASURES + "/kept.yaml", item(new Pseudonyms().next()).getBytes(UTF_8));
+            commitBytesOnMain(remote.repository(), files);
+        }
+    },
 
         SUBMODULE {
             @Override
