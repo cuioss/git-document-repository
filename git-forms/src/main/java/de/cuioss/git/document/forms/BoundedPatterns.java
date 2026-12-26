@@ -54,7 +54,7 @@ final class BoundedPatterns implements EvaluatorFactory {
                 .map(ofLibrary -> PATTERN.equals(fieldName)
                         ? new BoundedPattern(Pattern.compile(fieldNode.asString()))
                         : new BoundedNames(fieldNode.asObject().keySet().stream().map(Pattern::compile).toList(),
-                                ofLibrary));
+                        ofLibrary));
     }
 
     /** The keyword {@code pattern}: a string satisfies it when the expression matches a part of it. */

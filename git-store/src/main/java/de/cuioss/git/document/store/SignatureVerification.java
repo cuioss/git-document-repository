@@ -551,7 +551,7 @@ public final class SignatureVerification {
                 () -> changedRawPaths(reader, id, treeOf(reader, id), check.parents()));
         return changed.isPresent() && changed.get().isEmpty() ? check
                 : new CommitCheck(id, check.time(), check.parents(), Reason.OUTSIDE_PATHS,
-                        List.copyOf(changed.orElse(Set.of())), false);
+                List.copyOf(changed.orElse(Set.of())), false);
     }
 
     /**

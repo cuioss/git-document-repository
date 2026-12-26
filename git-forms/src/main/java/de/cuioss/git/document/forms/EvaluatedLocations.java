@@ -126,8 +126,8 @@ final class EvaluatedLocations {
         for (Object key : ((Map<?, ?>) Objects.requireNonNull(object.value())).keySet()) {
             if (key instanceof String name && (all || named.containsKey(name)
                     || patterns.stream()
-                            .anyMatch(pattern -> budget.name(pattern, name, object.pointer())
-                                    == MatchBudget.Match.FOUND))) {
+                    .anyMatch(pattern -> budget.name(pattern, name, object.pointer())
+                            == MatchBudget.Match.FOUND))) {
                 names.add(name);
             }
         }

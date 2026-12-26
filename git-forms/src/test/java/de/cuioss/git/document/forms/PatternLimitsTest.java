@@ -130,7 +130,7 @@ class PatternLimitsTest {
 
     @Test
     @DisplayName("GDR-FORMS-2: a match that needs more stack than its thread has is a violation at the field")
-    void matchTooDeep() throws InterruptedException {
+    void matchTooDeep() throws Exception {
         var group = ofProperty("{ \"pattern\": \"^(\\\\w|[ -])+$\" }");
         Map<String, @Nullable Object> data = Map.of("field", letters(MatchBudget.MAX_LENGTH));
         var result = new AtomicReference<ValidationResult>();
