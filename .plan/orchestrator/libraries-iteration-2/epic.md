@@ -63,6 +63,7 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   of `PersonDirectory` on an "unlinked" pseudonym stay for a plan after PLAN-37. One question to the owner is in deliverable 4.
 - **PLAN-42 staged and emitted 2026-12-26** (M1 and M2 of landings/PLAN-40.md with m2, m3, m4; 4 deliverables): the worktrees
   of `git-core` only. PLAN-37, PLAN-41 and PLAN-42 share `AGENTS.md` alone; PLAN-35 waits for all three (9, 7 and 5 paths).
+  **Both run since 2026-12-26** beside PLAN-37 (lanes `rb-41-persons-erasure-and-authors`, `rb-42-release-of-a-crashed-addition`).
 - **PLAN-37 holds five deliverables since 2026-12-26**: M1 and M2 of landings/PLAN-24.md, the documents, and M1 and M2 of
   landings/PLAN-34.md. Emitted 2026-12-26 beside PLAN-39 (disjoint but for `AGENTS.md`). **It runs since 2026-12-26** (lane `rb-37-rollover-guarantees`). PLAN-35 waits for PLAN-37, PLAN-41 and PLAN-42.
   TS-1 (`AnchorVerification`, `git-timestamp.adoc`) can be planned now that PLAN-34 has landed.
