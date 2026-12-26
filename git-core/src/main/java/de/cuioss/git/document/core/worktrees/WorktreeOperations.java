@@ -332,6 +332,9 @@ public interface WorktreeOperations {
      * every file there, also one written since, and the target directory when the addition created it. A working
      * tree at that target that is registered for another branch or at a commit, and one added there since, whose
      * {@code .git} file names another administration directory, are kept;</li>
+     * <li>the partial file {@code .git.partial} in the target, which an addition writes the {@code .git} file to
+     * before it moves it into place, when it holds the line that names such an administration directory or a start
+     * of that line. A file of that name with another content is kept;</li>
      * <li>the claim: the empty {@code .git} file in the target, and the target directory when the addition created
      * it and it is then empty. Whatever else the directory holds is kept, and so is a {@code .git} entry that is no
      * empty file.</li>
@@ -344,11 +347,15 @@ public interface WorktreeOperations {
      * write, without the file that names its working tree, is kept as well; no listing shows it and no addition is
      * refused for it.
      * <p>
-     * A working tree the addition left that holds the repository of a submodule is not removed, as
-     * {@link #worktreeRemove(Path, Path)} removes none: while its administration directory holds {@code modules},
-     * where git keeps the repositories of the submodules of a linked working tree, the release ends
+     * A working tree the addition left that holds the repository of a submodule is not removed, by the rule by
+     * which {@link #worktreeRemove(Path, Path)} removes none: while its administration directory holds
+     * {@code modules}, where git keeps the repositories of the submodules of a linked working tree, or its index
+     * holds a submodule whose directory holds a {@code .git} entry, the release ends
      * {@link GitOutcome#PATH_REFUSED} with the detail {@code the working tree holds the repository of a submodule},
-     * with nothing removed and the reservation kept.
+     * with nothing removed and the reservation kept. A working tree whose checkout ended before it wrote the index
+     * names no submodule; the release refuses it the same way while a directory below its root holds a
+     * {@code .git} entry. An index that cannot be read ends the release {@link GitOutcome#FAILED}, with nothing
+     * removed.
      * <p>
      * The reservation is deleted last, so a release that fails, {@link GitOutcome#FAILED} with the exception class,
      * has kept it and is repeated once its cause is gone. A release of a reservation that records such a claim
@@ -363,7 +370,8 @@ public interface WorktreeOperations {
      * one has written, and the empty claim of another addition to that path cannot be told from the left one. The
      * deletion of the
      * reservation itself is one atomic {@link java.nio.file.Files#delete}, so of two concurrent releases exactly one
-     * reports it. The operation starts no process.
+     * reports it: the other one, also when it finds the administration directory it was about to remove gone with
+     * the reservation, ends {@link GitOutcome#NOT_FOUND}. The operation starts no process.
      * <p>
      * The branch is checked only for a valid reference name {@code refs/heads/<branch>} (JGit 8.0.0
      * {@code Repository.isValidRefName}), not for the branch-name rules an addition applies on top, so a reservation

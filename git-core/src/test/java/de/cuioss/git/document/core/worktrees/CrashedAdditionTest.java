@@ -678,11 +678,11 @@ class CrashedAdditionTest {
 
             // the second release has read the reservation and found the administration directory when the first one
             // removes both: the rule is asked between the two, before the second tells whether it can remove it
-            var second = AbandonedAddition.release(commonDir, Constants.R_HEADS + branch, (asked, tree) -> {
+            var second = AbandonedAddition.release(commonDir, Constants.R_HEADS + branch, (_, _) -> {
                 first.add(operations.releaseBranchReservation(main.root(), branch));
                 return false;
             });
-            var missing = AbandonedAddition.release(commonDir, Constants.R_HEADS + branch, (asked, tree) -> false);
+            var missing = AbandonedAddition.release(commonDir, Constants.R_HEADS + branch, (_, _) -> false);
 
             assertAll(
                     () -> assertEquals(List.of(GitResult.ok(Constants.R_HEADS + branch)), first,
