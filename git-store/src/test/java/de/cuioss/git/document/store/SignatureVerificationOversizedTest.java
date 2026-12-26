@@ -19,8 +19,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import de.cuioss.git.document.testing.MalformedObjects;
-import java.util.Set;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -33,6 +31,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Stream;
 import java.util.zip.CRC32;
 import java.util.zip.DeflaterOutputStream;
@@ -40,6 +39,7 @@ import java.util.zip.DeflaterOutputStream;
 
 import de.cuioss.git.document.store.SignatureVerification.Reason;
 import de.cuioss.git.document.store.SignatureVerification.UnverifiedCommit;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.errors.MissingObjectException;

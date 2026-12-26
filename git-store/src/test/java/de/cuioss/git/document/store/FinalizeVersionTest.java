@@ -1149,7 +1149,7 @@ class FinalizeVersionTest {
                         () -> assertEquals(saved, tip(remote.repository(), StoreReferences.version(key, 1)),
                                 "the other tag is left as it is"),
                         () -> assertEquals(tree(remote.repository(), changed).get(path), tree(remote.repository(),
-                                requiredTip(remote.repository(), StoreReferences.MAIN)).get(path),
+                                        requiredTip(remote.repository(), StoreReferences.MAIN)).get(path),
                                 "main holds the entry"));
             }
         }
