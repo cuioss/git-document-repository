@@ -476,18 +476,7 @@ final class AnchorEngine {
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             List<ObjectId> targets = new ArrayList<>();
             if (configuration.versions()) {
-                for (VersionTags.VersionTag version : VersionTags.read(repository).versions()) {
-                    targets.add(version.commit());
-                }
-                String fetched = StoreReferences.fetched(StoreReferences.MAIN);
-                @Nullable Ref fetchedMain = repository.exactRef(fetched);
-                @Nullable Ref main = repository.exactRef(StoreReferences.MAIN);
-                if (fetchedMain != null && (main == null || !Objects.equals(main.getObjectId(),
-                        fetchedMain.getObjectId()))) {
-                    for (VersionTags.VersionTag version : VersionTags.read(repository, fetched).versions()) {
-                        targets.add(version.commit());
-                    }
-                }
+                targets.addAll(versionCommits(repository));
             }
             for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.CHECKPOINTS)) {
                 @Nullable ObjectId target = ref.getObjectId();
@@ -503,6 +492,22 @@ final class AnchorEngine {
             }
         }
         return subjects;
+    }
+
+    /**
+     * The version commits on the chain of {@code main} and, when the fetched {@code main} is another commit, on its
+     * chain too.
+     */
+    private static List<ObjectId> versionCommits(Repository repository) throws IOException {
+        List<VersionTags.VersionTag> versions = new ArrayList<>(VersionTags.read(repository).versions());
+        String fetched = StoreReferences.fetched(StoreReferences.MAIN);
+        @Nullable Ref fetchedMain = repository.exactRef(fetched);
+        @Nullable Ref main = repository.exactRef(StoreReferences.MAIN);
+        if (fetchedMain != null
+                && (main == null || !Objects.equals(main.getObjectId(), fetchedMain.getObjectId()))) {
+            versions.addAll(VersionTags.read(repository, fetched).versions());
+        }
+        return versions.stream().map(VersionTags.VersionTag::commit).toList();
     }
 
     /**
