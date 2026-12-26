@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.testing;
 
+import java.nio.file.Path;
 import org.eclipse.jgit.lib.Config;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.storage.file.FileBasedConfig;
@@ -30,7 +31,8 @@ import org.junit.jupiter.api.extension.TestInstancePreConstructCallback;
 
 /**
  * Installs, for each test method, a JGit {@link SystemReader} that delegates to the reader installed before but opens
- * an empty user, system and JGit configuration and hides the environment variable {@code GIT_DEFAULT_REF_FORMAT}, and
+ * an empty user, system and JGit configuration, answers no XDG configuration directory, so the global ignore file
+ * {@code git/ignore} below it is not read, and hides the environment variable {@code GIT_DEFAULT_REF_FORMAT}, and
  * restores the previous reader after the test method (checked against
  * JGit 8.0.0: {@code SystemReader.Delegate} forwards host name, environment, properties and clock calls and inherits
  * the rest, such as {@code getLocale}, from {@code SystemReader}; {@code SystemReader.setInstance} replaces the JVM-wide
@@ -155,8 +157,8 @@ public final class HermeticGitConfigurationExtension
     }
 
     /**
-     * A reader that opens an empty user, system and JGit configuration, hides the environment variable
-     * {@code GIT_DEFAULT_REF_FORMAT} and delegates every other call.
+     * A reader that opens an empty user, system and JGit configuration, answers no XDG configuration directory, hides
+     * the environment variable {@code GIT_DEFAULT_REF_FORMAT} and delegates every other call.
      */
     static final class HermeticReader extends SystemReader.Delegate {
 
@@ -173,6 +175,18 @@ public final class HermeticGitConfigurationExtension
         @Override
         public @Nullable String getenv(String variable) {
             return Constants.GIT_DEFAULT_REF_FORMAT_KEY.equals(variable) ? null : super.getenv(variable);
+        }
+
+        /**
+         * Answers no XDG configuration directory, so the global ignore file of the host is not read: JGit 8.0.0
+         * {@code WorkingTreeIterator.RootIgnoreNode.load} reads {@code git/ignore} below this directory when
+         * {@code core.excludesFile} is unset, which the empty configurations guarantee, and its
+         * {@code loadRulesFromDefaultFile} skips the file for {@code null}. The other callers of JGit 8.0.0,
+         * {@code SystemReader.Default.openUserConfig} and {@code openJGitConfig}, are replaced by this reader.
+         */
+        @Override
+        public @Nullable Path getXdgConfigDirectory(FS fileSystem) {
+            return null;
         }
 
         @Override

@@ -1,0 +1,488 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.core.worktrees;
+
+import static de.cuioss.git.document.core.worktrees.CommitListedPathsTest.content;
+import static de.cuioss.git.document.core.worktrees.CommitListedPathsTest.ident;
+import static de.cuioss.git.document.core.worktrees.JGitWorktreeOperationsTest.branchOn;
+import static de.cuioss.git.document.core.worktrees.JGitWorktreeOperationsTest.mainTree;
+import static de.cuioss.git.document.core.worktrees.JGitWorktreeOperationsTest.name;
+import static de.cuioss.git.document.core.worktrees.JGitWorktreeOperationsTest.onExistingBranch;
+import static de.cuioss.git.document.core.worktrees.JGitWorktreeOperationsTest.onNewBranch;
+import static de.cuioss.git.document.core.worktrees.JGitWorktreeOperationsTest.open;
+import static de.cuioss.git.document.core.worktrees.JGitWorktreeOperationsTest.refId;
+import static de.cuioss.git.document.core.worktrees.JGitWorktreeOperationsTest.reservations;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.IOException;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+
+import de.cuioss.git.document.core.GitIdentity;
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitResult;
+import de.cuioss.git.document.core.worktrees.JGitWorktreeOperationsTest.FailingCheckoutFS;
+import de.cuioss.git.document.core.worktrees.JGitWorktreeOperationsTest.MainTree;
+import de.cuioss.git.document.core.worktrees.WorktreeOperations.Worktree;
+import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeAddInput;
+import de.cuioss.git.document.testing.HermeticGitConfiguration;
+import de.cuioss.git.document.testing.LocalRepository;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.api.RebaseResult;
+import org.eclipse.jgit.api.errors.JGitInternalException;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.Repository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/**
+ * What an addition leaves when its process ends, and the way out of it (GDR-CORE-12, GDR-CORE-15), and the branches a
+ * rebase or a bisect of a working tree holds (GDR-CORE-12).
+ * <p>
+ * A process that ended is an addition run without its rollback: {@code AddAttempt.run} is called as
+ * {@code worktreeAdd} calls it, and nothing is rolled back after it returned or threw. After the reservation it ends in
+ * the refusal of a pin the branch is not at; during the checkout a file system fails the checkout once.
+ */
+@HermeticGitConfiguration
+@EnableGeneratorController
+@DisplayName("an addition whose process ended, and a branch a rebase or a bisect holds")
+class CrashedAdditionTest {
+
+    private static final String CHECKED_OUT = "branch: checked out in another working tree";
+
+    @TempDir
+    Path temp;
+
+    private JGitWorktreeOperations operations;
+
+    @BeforeEach
+    void createOperations() {
+        operations = new JGitWorktreeOperations();
+    }
+
+    /** Runs an addition as {@code worktreeAdd} does and rolls nothing back: the state of a process that ended. */
+    private static GitResult<Worktree> endWithoutRollback(JGitWorktreeOperations adding, MainTree main,
+            WorktreeAddInput input) throws IOException {
+        try (Repository repository = open(main.root())) {
+            var lookup = Objects.requireNonNull(GitIdentity.lookup(repository, input.startPoint()).value(),
+                    "the start point is looked up");
+            var attempt = adding.new AddAttempt(repository, main.root().resolve(Constants.DOT_GIT), input,
+                    input.path());
+            return attempt.run(lookup);
+        }
+    }
+
+    /**
+     * An addition of an existing branch that ends after it reserved the branch: the pin names another commit than the
+     * branch is at, which is refused after the reservation and before anything is registered.
+     */
+    private GitResult<Worktree> endAfterReservation(MainTree main, Path path, String branch) throws IOException {
+        return endWithoutRollback(operations, main, onExistingBranch(main, path, branch, main.head().name()));
+    }
+
+    /** An addition that ends during its checkout, with the working tree registered and locked. */
+    private static void endDuringCheckout(MainTree main, WorktreeAddInput input) {
+        var failing = new JGitWorktreeOperations(new FailingCheckoutFS(input.path(), () -> {
+        }));
+        assertThrows(JGitInternalException.class, () -> endWithoutRollback(failing, main, input),
+                "the checkout fails and nothing is rolled back");
+    }
+
+    private List<Worktree> listed(MainTree main) {
+        var result = operations.worktreeList(main.root());
+        return Objects.requireNonNull(result.value(), "the working trees are listed: " + result.detail());
+    }
+
+    @Nested
+    @DisplayName("ended after the reservation")
+    class AfterReservation {
+
+        @Test
+        @DisplayName("GDR-CORE-15: the release removes the directory the addition created, and the same addition "
+                + "succeeds again")
+        void createdDirectoryIsRemoved(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var branch = name();
+            var tip = branchOn(main, branch);
+            var path = main.root().resolve(name());
+
+            var ended = endAfterReservation(main, path, branch);
+            var claim = path.resolve(Constants.DOT_GIT);
+            var claimSize = Files.size(claim);
+            var reservedAfterEnd = reservations(main).size();
+            var sameTarget = operations.worktreeAdd(onExistingBranch(main, path, branch, Constants.HEAD));
+            var otherTarget = operations.worktreeAdd(
+                    onExistingBranch(main, main.root().resolve(name()), branch, Constants.HEAD));
+            var released = operations.releaseBranchReservation(main.root(), branch);
+            var directoryAfterRelease = Files.exists(path);
+            var reservedAfterRelease = reservations(main).size();
+            var retried = operations.worktreeAdd(onExistingBranch(main, path, branch, Constants.HEAD));
+
+            assertAll(
+                    () -> assertEquals(GitOutcome.IDENTITY_MISMATCH, ended.outcome(),
+                            "the addition ended after it reserved the branch"),
+                    () -> assertEquals(0, claimSize, "it left its claim, an empty .git file"),
+                    () -> assertEquals(1, reservedAfterEnd, "and its reservation"),
+                    () -> assertEquals(GitOutcome.ALREADY_EXISTS, sameTarget.outcome(), "the target is taken"),
+                    () -> assertEquals(GitResult.of(GitOutcome.BRANCH_CHECKED_OUT, CHECKED_OUT), otherTarget,
+                            "the branch is taken"),
+                    () -> assertEquals(GitResult.ok(Constants.R_HEADS + branch), released, "the release"),
+                    () -> assertFalse(directoryAfterRelease, "the directory the addition created is removed"),
+                    () -> assertEquals(0, reservedAfterRelease, "the reservation is deleted"),
+                    () -> assertEquals(GitOutcome.OK, retried.outcome(),
+                            "the same addition succeeds again: " + retried.detail()),
+                    () -> assertEquals(tip.name(), Objects.requireNonNull(retried.value()).head(),
+                            "the working tree is at the branch"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-15: the release removes the claim from a directory the caller supplied and keeps the "
+                + "directory")
+        void suppliedDirectoryIsKept(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var branch = name();
+            branchOn(main, branch);
+            var path = Files.createDirectory(main.root().resolve(name()));
+
+            endAfterReservation(main, path, branch);
+            var claimed = Files.exists(path.resolve(Constants.DOT_GIT));
+            var released = operations.releaseBranchReservation(main.root(), branch);
+            List<Path> left;
+            try (var entries = Files.list(path)) {
+                left = entries.toList();
+            }
+            var retried = operations.worktreeAdd(onExistingBranch(main, path, branch, Constants.HEAD));
+
+            assertAll(
+                    () -> assertTrue(claimed, "the addition left its claim in the supplied directory"),
+                    () -> assertEquals(GitResult.ok(Constants.R_HEADS + branch), released, "the release"),
+                    () -> assertEquals(List.of(), left, "the directory is kept, empty"),
+                    () -> assertEquals(GitOutcome.OK, retried.outcome(),
+                            "the same addition succeeds again: " + retried.detail()));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-15: the release keeps what another program wrote into the claimed directory")
+        void otherContentIsKept(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var branch = name();
+            branchOn(main, branch);
+            var path = main.root().resolve(name());
+            endAfterReservation(main, path, branch);
+            var notes = Files.writeString(path.resolve(name()), content());
+
+            var released = operations.releaseBranchReservation(main.root(), branch);
+            var sameTarget = operations.worktreeAdd(onExistingBranch(main, path, branch, Constants.HEAD));
+            var otherTarget = operations.worktreeAdd(
+                    onExistingBranch(main, main.root().resolve(name()), branch, Constants.HEAD));
+
+            assertAll(
+                    () -> assertEquals(GitResult.ok(Constants.R_HEADS + branch), released, "the release"),
+                    () -> assertFalse(Files.exists(path.resolve(Constants.DOT_GIT)), "the claim is removed"),
+                    () -> assertTrue(Files.exists(notes), "the file of the other program is kept"),
+                    () -> assertEquals(GitOutcome.ALREADY_EXISTS, sameTarget.outcome(),
+                            "the directory is not empty, so it is no target"),
+                    () -> assertEquals(GitOutcome.OK, otherTarget.outcome(),
+                            "the branch is added at another target: " + otherTarget.detail()));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-15: a reservation that names a directory outside the main working tree, the root, a "
+                + "path of the git directory or no complete path removes the reservation only")
+        void recordOutsideTheWorkingTreeRemovesNothing(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var commonDir = main.root().resolve(Constants.DOT_GIT);
+            var outside = Files.createDirectory(temp.resolve(name()));
+            Files.createFile(outside.resolve(Constants.DOT_GIT));
+            var inGitDirectory = Files.createDirectory(commonDir.resolve(name()));
+            Files.createFile(inGitDirectory.resolve(Constants.DOT_GIT));
+            var claimed = Files.createDirectory(main.root().resolve(name()));
+            Files.createFile(claimed.resolve(Constants.DOT_GIT));
+            // the last record is cut off before its end: no line end after the path
+            var records = List.of("created\n" + outside + "\n", "created\n" + main.root() + "\n",
+                    "created\n" + inGitDirectory + "\n", "created\n" + claimed);
+            var before = JGitWorktreeOperationsTest.tree(temp);
+            var reserved = new ArrayList<Path>();
+
+            var results = new ArrayList<GitResult<String>>();
+            var expected = new ArrayList<GitResult<String>>();
+            for (String written : records) {
+                var branch = name();
+                var reservation = LinkedWorktrees.reserveBranch(commonDir, Constants.R_HEADS + branch).orElseThrow();
+                Files.writeString(reservation, written);
+                reserved.add(reservation);
+                results.add(operations.releaseBranchReservation(main.root(), branch));
+                expected.add(GitResult.ok(Constants.R_HEADS + branch));
+            }
+
+            var after = JGitWorktreeOperationsTest.tree(temp);
+            assertAll(
+                    () -> assertEquals(expected, results, "each reservation is released"),
+                    () -> assertEquals(before, after, "nothing but the reservations is deleted"),
+                    () -> assertEquals(List.of(), reserved.stream().filter(Files::exists).toList(),
+                            "the reservations are deleted"));
+        }
+    }
+
+    @Nested
+    @DisplayName("ended during the checkout")
+    class DuringCheckout {
+
+        @Test
+        @DisplayName("GDR-CORE-15: the release removes the registered, locked working tree, and the same addition "
+                + "succeeds again")
+        void lockedTreeIsRemoved(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var branch = name();
+            var tip = branchOn(main, branch);
+            var path = main.root().resolve(name());
+            var admin = main.admin(path.getFileName().toString());
+
+            endDuringCheckout(main, onExistingBranch(main, path, branch, Constants.HEAD));
+            var lock = Files.readString(admin.resolve(LinkedWorktrees.LOCKED)).strip();
+            var blocked = operations.worktreeAdd(
+                    onExistingBranch(main, main.root().resolve(name()), branch, Constants.HEAD));
+            var removal = operations.worktreeRemove(main.root(), path);
+            var released = operations.releaseBranchReservation(main.root(), branch);
+            var adminAfterRelease = Files.exists(admin);
+            var directoryAfterRelease = Files.exists(path);
+            var listedAfterRelease = listed(main).size();
+            var reservedAfterRelease = reservations(main).size();
+            var retried = operations.worktreeAdd(onExistingBranch(main, path, branch, Constants.HEAD));
+
+            assertAll(
+                    () -> assertEquals("initializing", lock, "the addition left its working tree locked"),
+                    () -> assertEquals(GitResult.of(GitOutcome.BRANCH_CHECKED_OUT, CHECKED_OUT), blocked,
+                            "the branch is taken"),
+                    () -> assertEquals(GitOutcome.WORKTREE_LOCKED, removal.outcome(),
+                            "the working tree left behind is not removed by a removal"),
+                    () -> assertEquals(GitResult.ok(Constants.R_HEADS + branch), released, "the release"),
+                    () -> assertFalse(adminAfterRelease, "the administration directory is removed"),
+                    () -> assertFalse(directoryAfterRelease, "the directory the addition created is removed"),
+                    () -> assertEquals(1, listedAfterRelease, "only the main working tree is listed"),
+                    () -> assertEquals(0, reservedAfterRelease, "the reservation is deleted"),
+                    () -> assertEquals(GitOutcome.OK, retried.outcome(),
+                            "the same addition succeeds again: " + retried.detail()),
+                    () -> assertEquals(tip.name(), Objects.requireNonNull(retried.value()).head(),
+                            "the working tree is at the branch"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-15: the release keeps the branch the addition created, which is then added as an "
+                + "existing one")
+        void createdBranchIsKept(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var branch = name();
+            var path = main.root().resolve(name());
+
+            endDuringCheckout(main, onNewBranch(main, path, branch));
+            var released = operations.releaseBranchReservation(main.root(), branch);
+            var created = refId(main.root(), Constants.R_HEADS + branch);
+            var asNew = operations.worktreeAdd(onNewBranch(main, path, branch));
+            var asExisting = operations.worktreeAdd(onExistingBranch(main, path, branch, Constants.HEAD));
+
+            assertAll(
+                    () -> assertEquals(GitResult.ok(Constants.R_HEADS + branch), released, "the release"),
+                    () -> assertEquals(main.head(), created, "the branch the addition created is kept at its start"),
+                    () -> assertEquals(GitResult.of(GitOutcome.ALREADY_EXISTS, "branch: already exists"), asNew,
+                            "the branch is not created a second time"),
+                    () -> assertEquals(GitOutcome.OK, asExisting.outcome(),
+                            "the branch is added as an existing one: " + asExisting.detail()));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-15: a release that cannot delete a file fails, keeps the reservation and succeeds when "
+                + "it is repeated")
+        void failedReleaseIsRepeatable(@LocalRepository Repository source) throws Exception {
+            assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"), "POSIX permissions");
+            var main = mainTree(source, temp);
+            var branch = name();
+            branchOn(main, branch);
+            var path = main.root().resolve(name());
+            var admin = main.admin(path.getFileName().toString());
+            endDuringCheckout(main, onExistingBranch(main, path, branch, Constants.HEAD));
+            var closed = Files.createDirectory(path.resolve(name()));
+            Files.writeString(closed.resolve(name()), content());
+            Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("---------"));
+            GitResult<String> failed;
+            boolean adminAfterFailure;
+            int reservedAfterFailure;
+            try {
+                assumeFalse(Files.isExecutable(closed), "the permissions deny the access to this user");
+
+                failed = operations.releaseBranchReservation(main.root(), branch);
+                adminAfterFailure = Files.exists(admin);
+                reservedAfterFailure = reservations(main).size();
+            } finally {
+                Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("rwx------"));
+            }
+            var repeated = operations.releaseBranchReservation(main.root(), branch);
+            var again = operations.releaseBranchReservation(main.root(), branch);
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.FAILED, "AccessDeniedException"), failed,
+                            "the release fails with the exception class"),
+                    () -> assertTrue(adminAfterFailure, "the working tree stays registered"),
+                    () -> assertEquals(1, reservedAfterFailure, "the reservation is kept"),
+                    () -> assertEquals(GitResult.ok(Constants.R_HEADS + branch), repeated, "the repeated release"),
+                    () -> assertFalse(Files.exists(admin), "the administration directory is removed"),
+                    () -> assertFalse(Files.exists(path), "the directory is removed"),
+                    () -> assertEquals(GitResult.of(GitOutcome.NOT_FOUND, "branch: no reservation"), again,
+                            "a further release finds no reservation"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-15: a release beside an administration directory it cannot read fails and removes "
+                + "nothing")
+        void unreadableNeighbourFails(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var branch = name();
+            branchOn(main, branch);
+            var path = main.root().resolve(name());
+            var admin = main.admin(path.getFileName().toString());
+            endDuringCheckout(main, onExistingBranch(main, path, branch, Constants.HEAD));
+            // the lock of another administration directory is a directory, which cannot be read as a file
+            var neighbour = Files.createDirectories(main.admin(name()).resolve(LinkedWorktrees.LOCKED));
+
+            var failed = operations.releaseBranchReservation(main.root(), branch);
+            var adminAfterFailure = Files.exists(admin);
+            var directoryAfterFailure = Files.exists(path);
+            var reservedAfterFailure = reservations(main).size();
+            Files.delete(neighbour);
+            var repeated = operations.releaseBranchReservation(main.root(), branch);
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.FAILED, "IOException"), failed,
+                            "the release fails with the exception class"),
+                    () -> assertTrue(adminAfterFailure, "the working tree stays registered"),
+                    () -> assertTrue(directoryAfterFailure, "its directory is kept"),
+                    () -> assertEquals(1, reservedAfterFailure, "the reservation is kept"),
+                    () -> assertEquals(GitResult.ok(Constants.R_HEADS + branch), repeated,
+                            "the release succeeds once the neighbour can be read"),
+                    () -> assertFalse(Files.exists(admin), "the administration directory is removed"));
+        }
+    }
+
+    @Nested
+    @DisplayName("a branch a rebase or a bisect holds")
+    class BranchInUse {
+
+        @Test
+        @DisplayName("GDR-CORE-12: a branch whose rebase stopped is checked out, also while HEAD is detached")
+        void stoppedRebaseHoldsItsBranch(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var file = main.files().getFirst();
+            var topic = name();
+            var root = main.root();
+            String headDuringRebase;
+            try (Git git = Git.open(root.toFile())) {
+                git.checkout().setCreateBranch(true).setName(topic).call();
+                Files.writeString(root.resolve(file), content() + "\n" + topic + "\n");
+                git.commit().setAll(true).setMessage(content()).setAuthor(ident()).setCommitter(ident())
+                        .setSign(false).call();
+                git.checkout().setName(main.branch()).call();
+                Files.writeString(root.resolve(file), content() + "\n" + main.branch() + "\n");
+                git.commit().setAll(true).setMessage(content()).setAuthor(ident()).setCommitter(ident())
+                        .setSign(false).call();
+                git.checkout().setName(topic).call();
+                var rebase = git.rebase().setUpstream(main.branch()).call();
+                assertEquals(RebaseResult.Status.STOPPED, rebase.getStatus(), "the rebase stops at the conflict");
+                headDuringRebase = git.getRepository().getFullBranch();
+            }
+            var path = root.resolve(name());
+
+            var result = operations.worktreeAdd(onExistingBranch(main, path, topic, Constants.HEAD));
+
+            assertAll(
+                    () -> assertFalse(headDuringRebase.startsWith(Constants.R_REFS),
+                            "HEAD names no branch while the rebase is stopped"),
+                    () -> assertEquals(GitResult.of(GitOutcome.BRANCH_CHECKED_OUT, CHECKED_OUT), result,
+                            "the branch that is being rebased is not added a second time"),
+                    () -> assertFalse(Files.exists(path), "no target is left"),
+                    () -> assertEquals(List.of(), reservations(main), "no reservation is left"));
+        }
+
+        @ParameterizedTest(name = "GDR-CORE-12: {0}")
+        @CsvSource({"rebase-merge/head-name,refs/heads/", "rebase-apply/head-name,refs/heads/", "BISECT_START,''"})
+        @DisplayName("GDR-CORE-12: a branch named in the state of a rebase or a bisect, of the main or of a linked "
+                + "working tree, is checked out until that state is gone")
+        void stateFileHoldsItsBranch(String stateFile, String prefix, @LocalRepository Repository source)
+                throws Exception {
+            var main = mainTree(source, temp);
+            var linkedName = name();
+            var linked = operations.worktreeAdd(onNewBranch(main, main.root().resolve(linkedName), name()));
+            assertEquals(GitOutcome.OK, linked.outcome(), "the linked working tree is added: " + linked.detail());
+            var results = new ArrayList<GitResult<Worktree>>();
+            var afterwards = new ArrayList<GitOutcome>();
+
+            for (Path gitDirectory : List.of(main.root().resolve(Constants.DOT_GIT), main.admin(linkedName))) {
+                var branch = name();
+                branchOn(main, branch);
+                var state = gitDirectory.resolve(stateFile);
+                Files.createDirectories(state.getParent());
+                Files.writeString(state, prefix + branch + "\n");
+                results.add(operations.worktreeAdd(
+                        onExistingBranch(main, main.root().resolve(name()), branch, Constants.HEAD)));
+                Files.delete(state);
+                afterwards.add(operations.worktreeAdd(
+                        onExistingBranch(main, main.root().resolve(name()), branch, Constants.HEAD)).outcome());
+            }
+
+            assertAll(
+                    () -> assertEquals(List.of(GitResult.of(GitOutcome.BRANCH_CHECKED_OUT, CHECKED_OUT),
+                            GitResult.of(GitOutcome.BRANCH_CHECKED_OUT, CHECKED_OUT)), results,
+                            "the branch is in use in the main and in the linked working tree"),
+                    () -> assertEquals(List.of(GitOutcome.OK, GitOutcome.OK), afterwards,
+                            "without the state the branch is added"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-12: the state of a rebase or a bisect that started without a branch holds none")
+        void stateWithoutABranchHoldsNone(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var branch = name();
+            branchOn(main, branch);
+            var gitDirectory = main.root().resolve(Constants.DOT_GIT);
+            Files.createDirectories(gitDirectory.resolve("rebase-merge"));
+            // what git 2.56.1 and JGit 8.0.0 write for a rebase and a bisect that started on a detached HEAD
+            Files.writeString(gitDirectory.resolve("rebase-merge").resolve("head-name"), "detached HEAD\n");
+            Files.writeString(gitDirectory.resolve("BISECT_START"), main.head().name() + "\n");
+
+            var result = operations.worktreeAdd(
+                    onExistingBranch(main, main.root().resolve(name()), branch, Constants.HEAD));
+
+            assertEquals(GitOutcome.OK, result.outcome(), "no branch is held: " + result.detail());
+        }
+    }
+}
