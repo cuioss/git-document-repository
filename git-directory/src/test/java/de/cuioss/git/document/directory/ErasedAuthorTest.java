@@ -82,36 +82,30 @@ class ErasedAuthorTest {
     /** The writes of an existing or a prefilled entry the finding names, each by an author. */
     enum AuthoredWrite {
 
-        ERASE {
-            @Override
-            DirectoryResult<?> by(GitPersonDirectory persons, Caller author, Entries entries) {
-                return persons.erase(entries.bound(), author, attestation());
-            }
-        },
+        ERASE((persons, author, entries) -> persons.erase(entries.bound(), author, attestation())),
+        SAVE_UNBOUND((persons, author, entries) -> persons.saveUnbound(author, attestation(), word(), MEMBERSHIPS,
+                List.of())),
+        SAVE((persons, author, entries) -> persons.save(author, attestation(),
+                member(entries.unbound(), word(), MEMBERSHIPS))),
+        PLAIN_CONFIRM((persons, author, entries) -> persons.confirm(entries.bound(), author, attestation()));
 
-        SAVE_UNBOUND {
-            @Override
-            DirectoryResult<?> by(GitPersonDirectory persons, Caller author, Entries entries) {
-                return persons.saveUnbound(author, attestation(), word(), MEMBERSHIPS, List.of());
-            }
-        },
+        private final Write write;
 
-        SAVE {
-            @Override
-            DirectoryResult<?> by(GitPersonDirectory persons, Caller author, Entries entries) {
-                return persons.save(author, attestation(), member(entries.unbound(), word(), MEMBERSHIPS));
-            }
-        },
-
-        PLAIN_CONFIRM {
-            @Override
-            DirectoryResult<?> by(GitPersonDirectory persons, Caller author, Entries entries) {
-                return persons.confirm(entries.bound(), author, attestation());
-            }
-        };
+        AuthoredWrite(Write write) {
+            this.write = write;
+        }
 
         /** Calls the write as the author on the entries of the test. */
-        abstract DirectoryResult<?> by(GitPersonDirectory persons, Caller author, Entries entries);
+        DirectoryResult<?> by(GitPersonDirectory persons, Caller author, Entries entries) {
+            return write.call(persons, author, entries);
+        }
+    }
+
+    /** One call of a write as an author. */
+    @FunctionalInterface
+    private interface Write {
+
+        DirectoryResult<?> call(GitPersonDirectory persons, Caller author, Entries entries);
     }
 
     /** The pseudonyms of the bound and the unbound entry the writes change. */

@@ -71,8 +71,10 @@ import org.jspecify.annotations.Nullable;
  * {@code memberships}, one per erased pseudonym (GDR-DIR-6), read item by item: an item that breaks a rule, a duplicate
  * pseudonym included, is left out and logged as {@code GIT_DIRECTORY-100} with the path {@value #ERASURES}, its
  * position and the rule, and every other item stays a former member; of two items with one pseudonym the first holds
- * it. A file that is no sequence at its root, is no YAML or is too large is logged as {@code GIT_DIRECTORY-101} and read
- * as empty. A pseudonym with both an entry and an item of {@value #ERASURES} resolves to its entry, the member. No log
+ * it. A file that is no sequence at its root, is no YAML or is too large, and an entry at the path that is no regular
+ * file, is logged as {@code GIT_DIRECTORY-101} and gives no former member. While the file or one of its items does not
+ * read, the index cannot tell whether a pseudonym without an entry was erased, and {@link #brokenErasuresRule()} names
+ * the rule. A pseudonym with both an entry and an item of {@value #ERASURES} resolves to its entry, the member. No log
  * names a name, a subject hash or another value (GDR-NFR-3).
  * <p>
  * The image file {@code persons/<pseudonym>.<format>} an entry references is no entry file: the read takes only the
@@ -390,11 +392,12 @@ final class PersonIndex {
         Map<String, PersonEntry.FormerMember> formerMembers = new TreeMap<>();
         @Nullable String brokenRule = null;
         for (int index = 0; index < items.size(); index++) {
+            String at = "[" + index + "]";
             try {
-                PersonEntry.FormerMember formerMember = erasure(items.get(index), "[" + index + "]");
+                PersonEntry.FormerMember formerMember = erasure(items.get(index), at);
                 if (formerMembers.putIfAbsent(formerMember.pseudonym(), formerMember) != null) {
-                    LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, ERASURES,
-                            "[" + index + "]." + PSEUDONYM + ": duplicate pseudonym");
+                    String duplicate = at + "." + PSEUDONYM + ": duplicate pseudonym";
+                    LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, ERASURES, duplicate);
                 }
             } catch (Refused refused) {
                 LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, ERASURES, refused.getMessage());
