@@ -231,12 +231,14 @@ final class LinkedWorktrees {
      * that started without one holds no branch: git 2.56.1 was observed to write {@code detached HEAD} then, and JGit
      * 8.0.0 {@code RebaseCommand.getHeadName} writes the commit id;</li>
      * <li>{@code BISECT_START} holds the short name of the branch, or the commit id of a bisect that started without
-     * one, which holds no branch (observed with git 2.56.1).</li>
+     * one (observed with git 2.56.1). A branch may be named like a commit id, and git 2.56.1 was observed to write
+     * that name as any other, so the file does not tell the two apart: the value is answered as it stands, and
+     * only an addition of a branch of exactly that name is refused for it.</li>
      * </ul>
      * The files of a linked working tree lie in its administration directory.
      *
      * @param commonDir the common git directory
-     * @return the short names of the branches in use
+     * @return the short names of the branches in use, and the commit ids of the bisects that started without one
      * @throws IOException if the administration directories cannot be listed or a present file cannot be read
      */
     static Set<String> operationBranches(Path commonDir) throws IOException {
@@ -250,7 +252,7 @@ final class LinkedWorktrees {
                         .ifPresent(name -> branches.add(shortBranch(name)));
             }
             readIfPresent(gitDirectory.resolve(BISECT_START))
-                    .filter(start -> !start.isEmpty() && !ObjectId.isId(start)
+                    .filter(start -> !start.isEmpty()
                             && (start.startsWith(Constants.R_HEADS) || !start.startsWith(Constants.R_REFS)))
                     .ifPresent(start -> branches.add(shortBranch(start)));
         }
@@ -554,18 +556,22 @@ final class LinkedWorktrees {
     }
 
     /**
-     * Tells whether an administration directory can be removed from the directory that holds it, before anything of
-     * it or of its working tree is deleted: a removal that cannot end leaves everything, and with it what
-     * {@link #unfinished} finds the directory by.
+     * Tells whether an administration directory can be removed, before anything of it or of its working tree is
+     * deleted: its entries can be listed, and the process may write to it and to the directory that holds it. A
+     * removal that cannot end so leaves everything, and with it what {@link #unfinished} finds the directory by. A
+     * directory below it is not looked into.
      *
      * @param admin the administration directory
-     * @throws AccessDeniedException if the process may not write to the directory that holds it
+     * @throws IOException if the entries cannot be listed, an {@link AccessDeniedException} if the process may not
+     *                     write to the directory or to the one that holds it
      */
-    static void requireRemovable(Path admin) throws AccessDeniedException {
-        Path base = Objects.requireNonNull(admin.getParent(), "parent");
-        if (!Files.isWritable(base)) {
-            throw new AccessDeniedException(base.toString());
+    static void requireRemovable(Path admin) throws IOException {
+        for (Path directory : List.of(Objects.requireNonNull(admin.getParent(), "parent"), admin)) {
+            if (!Files.isWritable(directory)) {
+                throw new AccessDeniedException(directory.toString());
+            }
         }
+        entries(admin);
     }
 
     /**

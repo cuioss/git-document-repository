@@ -546,7 +546,9 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   linked working tree that holds the repository of a submodule (`PATH_REFUSED`,
   `the working tree holds the repository of a submodule`), as `git worktree remove` does, also after
   `git submodule deinit`, which keeps that repository; the library has no forced removal, and
-  `git worktree remove --force` removes such a working tree (observed with Git 2.56.1). A repository in the working tree that its index does not hold, such as an ignored one, is deleted with it
+  `git worktree remove --force` removes such a working tree (observed with Git 2.56.1).
+  `releaseBranchReservation` refuses the same way a working tree a crashed addition left; that one is locked, so
+  `git worktree remove` takes `--force` twice, and the release is then repeated. A repository in the working tree that its index does not hold, such as an ignored one, is deleted with it
   (xref:design.adoc#GDR-CORE-12[Design, GDR-CORE-12], xref:design.adoc#GDR-CORE-13[GDR-CORE-13]).
 * *A merge.* A commit of every change concludes a merge whose conflicts are resolved in the working tree, with the
   parents of the merge, also when the result equals `HEAD`. A commit of listed paths is `CONFLICT` while a merge, a
@@ -562,7 +564,8 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   directory is emptied and kept. A working tree added at that path since is kept. Where no such working tree is registered, the release removes the empty `.git` file
   of the claim, and the directory the addition created when that is then empty; it keeps a caller-supplied directory
   and every file another writer put there. It keeps the branch the addition created; the addition is then repeated
-  with that branch as an existing one. A release that ends `FAILED` keeps the reservation and is repeated. The caller
+  with that branch as an existing one. A release that ends `FAILED` keeps the reservation and is repeated; one that
+  fails before the removal has removed nothing, one that fails during it a part. The caller
   guarantees that no addition of that branch, and none to the path it named, runs during the release. Left to be
   removed by hand: what an addition at a commit, without a branch, leaves, which has no reservation
   (`git worktree remove` takes `--force` twice for its locked working tree); the empty `.git` file of a process that
@@ -575,8 +578,9 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
 * *A working tree that cannot be inspected.* A linked working tree is prunable only when its `.git` file is missing
   or lies below a file. While the `.git` file of one registered working tree cannot be inspected, such as below a
   directory without access, `worktreeList`, `worktreeAdd`, `worktreeRemove` and a commit of every change in any
-  working tree of that repository end `FAILED`, and nothing is removed. The same holds, also for
-  `releaseBranchReservation`, while the entries of `worktrees` in the git directory cannot be inspected
+  working tree of that repository end `FAILED`, and nothing is removed. The same holds while the entries of
+  `worktrees` in the git directory cannot be inspected, also for `releaseBranchReservation` of a reservation that
+  records a claim; one that records none is deleted without a look at them
   (xref:design.adoc#GDR-CORE-12[Design, GDR-CORE-12]).
 * *Sparse checkout.* A commit of every change keeps the files outside the sparse checkout, and one without a change is
   `NOTHING_TO_COMMIT`. A listed path outside it is `PATH_REFUSED`, with the file present or not. A commit of every

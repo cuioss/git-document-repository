@@ -1518,8 +1518,11 @@ administration directory of every linked one:
 observed to write `detached HEAD` then, and JGit 8.0.0 `RebaseCommand.getHeadName` writes the commit id
 (link:{jgit-src}/api/RebaseCommand.java[`RebaseCommand`], which writes `rebase-merge/head-name`)
 |`BISECT_START`
-|The short name of the branch the bisect started on, or the commit id of a bisect that started without one, which
-holds no branch (observed with Git 2.56.1, for the main and for a linked working tree)
+|The short name of the branch the bisect started on, or the commit id of a bisect that started without one
+(observed with Git 2.56.1, for the main and for a linked working tree). The file does not tell the two apart: Git
+2.56.1 was observed to write a branch named like a commit id as any other name. The value is read as it stands, so an
+addition of a branch of exactly that name is refused, and a commit id holds no other branch
+(`branchNamedLikeACommitIdIsHeldByItsBisect`, `stateWithoutABranchHoldsNone`)
 |===
 
 Git 2.56.1 refuses `git worktree add` of a branch a stopped rebase holds as "already used by worktree". A state file
@@ -1912,8 +1915,15 @@ names the other one after everything else, and the reservation last.
   addition ended before (`registeredBeforeItsHeadIsRemoved`). A working tree that is not locked with that text is
   complete, or locked by its user, and is kept (`otherWorkingTreesAreKept`). So is one at the target whose `HEAD`
   names another branch or a commit: another addition is checking it out, or left it (`treeOfAnotherAdditionIsKept`).
-  Before anything is removed, the release tells whether the process may write to `worktrees`, from which the
-  directory is removed; if not, it fails with everything in place (`undeletableAdministrationIsRepeatable`). The
+  Before anything is removed, the release checks every such directory. One that holds `modules`, where Git keeps the
+  repositories of the submodules of a linked working tree, refuses the release as it refuses a removal
+  (<<GDR-CORE-12>>, _Submodules_): `PATH_REFUSED`, nothing removed, the reservation kept
+  (`treeWithASubmoduleRepositoryIsRefused`). Git 2.56.1 was observed to put the repository of a submodule it
+  initialises in a linked working tree there, and to remove a locked working tree with it on
+  `git worktree remove --force --force`, after which the release is repeated. The release then tells whether the
+  entries of the directory can be listed and whether the process may write to it and to `worktrees`, from which it
+  is removed; if not, it fails with everything in place (`undeletableAdministrationIsRepeatable`,
+  `unlistableAdministrationKeepsItsTree`). A directory below it is not looked into. The
   entries are deleted in the order every other entry, `gitdir`, `locked`: while `HEAD` or another entry is left, the
   next release finds the directory again, and a deletion that fails after `gitdir` leaves a directory that names no
   working tree and holds no branch.
@@ -1942,11 +1952,20 @@ names the other one after everything else, and the reservation last.
   record is a file in the git directory; whoever can write there can already delete the repository, and the guards
   keep a record from naming a directory outside the working tree.
 
+A claim and an administration directory without `HEAD` name no branch. At the recorded target they count as what the
+released addition left, also when an addition of another branch ended there in that state since, which takes a
+release that removed the target and failed before. No working tree, no checked-out file and no commit is removed for
+it, and the reservation of that other branch is released as any other. The reservations of other branches do not
+tell the two apart: the reservation a complete addition left records its target as well, and would keep what the
+released addition left for good.
+
 The branch the addition created is kept: no file records that the addition created it, and the addition is repeated
-with the branch as an existing one (`createdBranchIsKept`). A failure on the way, such as a directory that cannot be
-deleted or an administration directory that cannot be inspected or read, ends `FAILED` with the reservation kept, and
-the release is repeated (`failedReleaseIsRepeatable`, `unreadableNeighbourFails`,
-`uninspectableAdministrationsFail`). An addition at a commit, without a branch, takes no
+with the branch as an existing one (`createdBranchIsKept`). A failure on the way ends `FAILED` with the reservation
+kept, and the release is repeated (`failedReleaseIsRepeatable`, `unreadableNeighbourFails`,
+`uninspectableAdministrationsFail`). One found before the removal, an administration directory that cannot be
+inspected, read or removed, leaves everything in place; one after it, such as a directory that cannot be deleted, has
+removed a part, and the repeated release removes the rest. A reservation that records no claim, or none that passes
+the guards, is deleted without a look at the administration directories. An addition at a commit, without a branch, takes no
 reservation: what its process leaves is not found by this operation. Its administration directory stays locked, so
 `worktreeRemove` answers `WORKTREE_LOCKED`, and it is removed by hand or with `git worktree remove`, which takes
 `--force` twice for a locked working tree (observed with Git 2.56.1: with one `--force` it answers "cannot remove a
@@ -1983,6 +2002,8 @@ guard lets no caller string reach a path outside the reservation area.
 |`OK` |The reservation was deleted, with what its addition left; the value is the full branch name
 `refs/heads/<branch>`
 |`NOT_FOUND` |The branch has no reservation; the detail is `branch: no reservation`
+|`PATH_REFUSED` |The working tree the addition left holds the repository of a submodule; the detail is
+`the working tree holds the repository of a submodule`, nothing is removed and the reservation is kept
 |`REFUSED_BY_POLICY` |`refs/heads/<branch>` is no valid reference name by JGit 8.0.0 `Repository.isValidRefName`; the
 detail names the field only, and no file is deleted. `HEAD`, `@`, a leading `-` and a name starting `refs/` are not
 refused here

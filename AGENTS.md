@@ -100,7 +100,7 @@ rebase or a bisect of a working tree holds. A linked working tree is prunable on
 lies below a file; one that cannot be inspected ends `worktreeList` and `worktreeRemove` as `FAILED`, and
 `worktreeRemove` refuses one that holds the repository of a submodule (`PATH_REFUSED`). An addition records its target
 in the reservation of its branch, and `releaseBranchReservation` removes with the reservation what a crashed addition
-left (package-private `AbandonedAddition`). The only `LogRecord` holder is `GitCoreLogMessages`. Details:
+left (package-private `AbandonedAddition`), refusing a working tree that holds the repository of a submodule. The only `LogRecord` holder is `GitCoreLogMessages`. Details:
 [`git-core/README.adoc`](git-core/README.adoc).
 
 ### `git-testing`

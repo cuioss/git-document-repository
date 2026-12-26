@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -58,6 +59,7 @@ import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.RebaseResult;
 import org.eclipse.jgit.api.errors.JGitInternalException;
 import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -624,6 +626,50 @@ class CrashedAdditionTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-15: the release refuses a registered working tree that holds the repository of a "
+                + "submodule, removes nothing, and succeeds once that working tree is removed")
+        void treeWithASubmoduleRepositoryIsRefused(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var branch = name();
+            branchOn(main, branch);
+            var path = main.root().resolve(name());
+            var admin = main.admin(path.getFileName().toString());
+            endDuringCheckout(main, onExistingBranch(main, path, branch, Constants.HEAD));
+            // where git 2.56.1 keeps the repository of a submodule it initializes in a linked working tree
+            var modules = Files.createDirectories(admin.resolve(LinkedWorktrees.MODULES).resolve(name()));
+            var object = Files.writeString(modules.resolve(name()), content());
+            var file = Files.writeString(path.resolve(name()), content());
+
+            var refused = operations.releaseBranchReservation(main.root(), branch);
+            var objectAfterRefusal = Files.exists(object);
+            var fileAfterRefusal = Files.exists(file);
+            var gitFileAfterRefusal = Files.exists(path.resolve(Constants.DOT_GIT));
+            var lockAfterRefusal = Files.exists(admin.resolve(LinkedWorktrees.LOCKED));
+            var reservedAfterRefusal = reservations(main).size();
+            // what git worktree remove --force --force of git 2.56.1 leaves of such a working tree: nothing
+            LinkedWorktrees.deleteTree(admin);
+            LinkedWorktrees.deleteTree(path);
+            var repeated = operations.releaseBranchReservation(main.root(), branch);
+            var reservedAfterRepeat = reservations(main).size();
+            var retried = operations.worktreeAdd(onExistingBranch(main, path, branch, Constants.HEAD));
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.PATH_REFUSED,
+                                    "the working tree holds the repository of a submodule"), refused,
+                            "the release is refused"),
+                    () -> assertTrue(objectAfterRefusal, "the repository of the submodule is kept"),
+                    () -> assertTrue(fileAfterRefusal, "a file of the working tree is kept"),
+                    () -> assertTrue(gitFileAfterRefusal, "and its .git file"),
+                    () -> assertTrue(lockAfterRefusal, "the working tree stays registered and locked"),
+                    () -> assertEquals(1, reservedAfterRefusal, "the reservation is kept"),
+                    () -> assertEquals(GitResult.ok(Constants.R_HEADS + branch), repeated,
+                            "without that working tree the release succeeds"),
+                    () -> assertEquals(0, reservedAfterRepeat, "the reservation is deleted"),
+                    () -> assertEquals(GitOutcome.OK, retried.outcome(),
+                            "the same addition succeeds again: " + retried.detail()));
+        }
+
+        @Test
         @DisplayName("GDR-CORE-15: the release keeps the branch the addition created, which is then added as an "
                 + "existing one")
         void createdBranchIsKept(@LocalRepository Repository source) throws Exception {
@@ -809,6 +855,45 @@ class CrashedAdditionTest {
                     () -> assertEquals(GitOutcome.OK, retried.outcome(),
                             "the same addition succeeds again: " + retried.detail()));
         }
+
+        @Test
+        @DisplayName("GDR-CORE-15: a release whose administration directory cannot be listed fails before it "
+                + "removes a file of the working tree, and removes both when it is repeated")
+        void unlistableAdministrationKeepsItsTree(@LocalRepository Repository source) throws Exception {
+            assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"), "POSIX permissions");
+            var main = mainTree(source, temp);
+            var branch = name();
+            branchOn(main, branch);
+            var path = main.root().resolve(name());
+            var admin = main.admin(path.getFileName().toString());
+            endDuringCheckout(main, onExistingBranch(main, path, branch, Constants.HEAD));
+            var file = Files.writeString(path.resolve(name()), content());
+            // the files of the administration directory can be read by their names, its entries cannot be listed
+            Files.setPosixFilePermissions(admin, PosixFilePermissions.fromString("-wx------"));
+            GitResult<String> failed;
+            int reservedAfterFailure;
+            try {
+                assumeFalse(Files.isReadable(admin), "the permissions deny the access to this user");
+
+                failed = operations.releaseBranchReservation(main.root(), branch);
+                reservedAfterFailure = reservations(main).size();
+            } finally {
+                Files.setPosixFilePermissions(admin, PosixFilePermissions.fromString("rwx------"));
+            }
+            var fileAfterFailure = Files.exists(file);
+            var gitFileAfterFailure = Files.exists(path.resolve(Constants.DOT_GIT));
+            var repeated = operations.releaseBranchReservation(main.root(), branch);
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.FAILED, "AccessDeniedException"), failed,
+                            "the release fails with the exception class"),
+                    () -> assertEquals(1, reservedAfterFailure, "the reservation is kept"),
+                    () -> assertTrue(fileAfterFailure, "the file of the working tree is kept"),
+                    () -> assertTrue(gitFileAfterFailure, "and its .git file"),
+                    () -> assertEquals(GitResult.ok(Constants.R_HEADS + branch), repeated, "the repeated release"),
+                    () -> assertFalse(Files.exists(admin), "the administration directory is removed"),
+                    () -> assertFalse(Files.exists(path), "the directory is removed"));
+        }
     }
 
     @Nested
@@ -903,6 +988,31 @@ class CrashedAdditionTest {
                     onExistingBranch(main, main.root().resolve(name()), branch, Constants.HEAD));
 
             assertEquals(GitOutcome.OK, result.outcome(), "no branch is held: " + result.detail());
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-12: a branch named like a commit id is checked out while its bisect runs")
+        void branchNamedLikeACommitIdIsHeldByItsBisect(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            // 40 hexadecimal digits that name no commit of the repository
+            var branch = ObjectId.fromRaw(Constants.newMessageDigest().digest(name().getBytes(StandardCharsets.UTF_8)))
+                    .name();
+            branchOn(main, branch);
+            var state = main.root().resolve(Constants.DOT_GIT).resolve("BISECT_START");
+            // git 2.56.1 writes the short name of the branch, also one of this form
+            Files.writeString(state, branch + "\n");
+
+            var held = operations.worktreeAdd(
+                    onExistingBranch(main, main.root().resolve(name()), branch, Constants.HEAD));
+            Files.delete(state);
+            var afterwards = operations.worktreeAdd(
+                    onExistingBranch(main, main.root().resolve(name()), branch, Constants.HEAD));
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.BRANCH_CHECKED_OUT, CHECKED_OUT), held,
+                            "the branch is in use while it is bisected"),
+                    () -> assertEquals(GitOutcome.OK, afterwards.outcome(),
+                            "without the state the branch is added: " + afterwards.detail()));
         }
     }
 }

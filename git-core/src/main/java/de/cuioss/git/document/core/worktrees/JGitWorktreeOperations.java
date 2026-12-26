@@ -176,7 +176,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      */
     private static final String REFTABLE_LINKED = "a linked working tree of a reftable repository";
 
-    /** The detail of a removal refused for a linked working tree that holds the repository of a submodule. */
+    /** The detail of a removal or a release refused for a working tree that holds the repository of a submodule. */
     private static final String HOLDS_SUBMODULE = "the working tree holds the repository of a submodule";
 
     /** The detail of a commit of every change refused for a directory whose {@code .git} entry gives no commit. */
@@ -1448,11 +1448,14 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
                 return GitResult.of(GitOutcome.REFUSED_BY_POLICY, INVALID_BRANCH);
             }
             Path commonDir = repository.getCommonDirectory().toPath().toRealPath();
-            if (!AbandonedAddition.release(commonDir, branchRef)) {
-                return GitResult.of(GitOutcome.NOT_FOUND, BRANCH + ": no reservation");
-            }
-            LOGGER.info(INFO.BRANCH_RESERVATION_RELEASED);
-            return GitResult.ok(branchRef);
+            return switch (AbandonedAddition.release(commonDir, branchRef)) {
+                case NO_RESERVATION -> GitResult.of(GitOutcome.NOT_FOUND, BRANCH + ": no reservation");
+                case HOLDS_SUBMODULE -> GitResult.of(GitOutcome.PATH_REFUSED, HOLDS_SUBMODULE);
+                case RELEASED -> {
+                    LOGGER.info(INFO.BRANCH_RESERVATION_RELEASED);
+                    yield GitResult.ok(branchRef);
+                }
+            };
         } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, root.toString());
         } catch (IOException | JGitInternalException | IllegalArgumentException e) {

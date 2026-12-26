@@ -344,9 +344,18 @@ public interface WorktreeOperations {
      * write, without the file that names its working tree, is kept as well; no listing shows it and no addition is
      * refused for it.
      * <p>
+     * A working tree the addition left that holds the repository of a submodule is not removed, as
+     * {@link #worktreeRemove(Path, Path)} removes none: while its administration directory holds {@code modules},
+     * where git keeps the repositories of the submodules of a linked working tree, the release ends
+     * {@link GitOutcome#PATH_REFUSED} with the detail {@code the working tree holds the repository of a submodule},
+     * with nothing removed and the reservation kept.
+     * <p>
      * The reservation is deleted last, so a release that fails, {@link GitOutcome#FAILED} with the exception class,
-     * has kept it and is repeated once its cause is gone. It fails also while an administration directory of the
-     * repository cannot be inspected or read, or may not be removed, with nothing removed.
+     * has kept it and is repeated once its cause is gone. A release of a reservation that records such a claim
+     * fails, with nothing removed, while an administration directory of the repository cannot be inspected or read,
+     * and while the entries of the one it is about to remove cannot be listed or the process may not write to it or
+     * to the directory that holds it. A failure after that has removed a part, and the repeated release removes the
+     * rest. A reservation that records no such claim is deleted without a look at the administration directories.
      * <p>
      * The caller guarantees that no addition of that branch, and none to the path the left addition named, runs in
      * any process from the call until it returns: a reservation held by a running addition cannot be told apart from a
@@ -364,7 +373,8 @@ public interface WorktreeOperations {
      * @param branch the short branch name, as given to {@link #worktreeAdd(WorktreeAddInput)}
      * @return {@link GitOutcome#OK} with the full branch name ({@code refs/heads/<branch>}) whose reservation was
      *         deleted, with what its addition left, {@link GitOutcome#NOT_FOUND} if the branch has no reservation,
-     *         {@link GitOutcome#REFUSED_BY_POLICY} for a branch whose {@code refs/heads/<branch>} is no valid
+     *         {@link GitOutcome#PATH_REFUSED} if the working tree its addition left holds the repository of a
+     *         submodule, {@link GitOutcome#REFUSED_BY_POLICY} for a branch whose {@code refs/heads/<branch>} is no valid
      *         reference name and for the root of a linked working tree of a {@code reftable} repository,
      *         {@link GitOutcome#NOT_A_REPOSITORY}, also for a bare repository, or {@link GitOutcome#FAILED}
      * @throws NullPointerException if {@code root} or {@code branch} is {@code null}
