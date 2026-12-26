@@ -123,7 +123,8 @@ public final class InCoreMerger {
      * or two entries of one name, two files or a file and a directory ({@code DirCacheBuilder} throws an
      * {@code IllegalStateException}, for a file and a directory its subclass
      * {@code DirCacheNameConflictException}); a tree above the bound ({@link TreeBound},
-     * {@code TreeTooLargeException}), measured before the merger reads it, or a merged tree above it; or a tree too large to be read in one piece
+     * {@code TreeTooLargeException}), measured before the merger reads it, or a merged tree above it; or
+     * a tree too large to be read in one piece
      * ({@code LargeObjectException}: JGit 8.0.0 {@code CanonicalTreeParser.reset} reads a tree through
      * {@code ObjectLoader.getCachedBytes()}, which throws it above the streaming threshold: {@link #attempt} maps it
      * for the tree reads of JGit 8.0.0 {@code StrategySimpleTwoWayInCore}, and the catch of
