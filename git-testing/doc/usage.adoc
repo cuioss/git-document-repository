@@ -15,7 +15,8 @@ A test receives a repository through an annotated parameter:
 * `@Remote LocalRemote`
 
 Each such parameter receives its own fixture, cleaned up when the test ends. Test data comes from
-`GitGenerators`. `@HermeticGitConfiguration` keeps the build machine's Git configuration out of a test.
+`GitGenerators`. `@HermeticGitConfiguration` keeps the build machine's Git configuration and its global ignore file
+out of a test.
 `MalformedObjects` writes the malformed commits and trees a remote may send into such a repository.
 `CommitGraphs` makes a repository on disk read its commits through a commit-graph file.
 
@@ -217,7 +218,8 @@ The fixtures return no results.
 * `@BeforeAll` and `@AfterAll` methods run outside the isolation.
 * Under `Lifecycle.PER_CLASS` a constructor fixture is created outside the isolation, lives for the class and is
   cleaned up when the class ends.
-* A `git` process a test starts reads the host's configuration; the isolation covers JGit only.
+* A `git` process a test starts reads the host's configuration and its global ignore file; the isolation covers JGit
+  only.
 * `@HermeticGitConfiguration` needs a JUnit Jupiter that has
   `TestInstantiationAwareExtension.ExtensionContextScope`, verified from 5.13.3 on; `git-testing` brings 6.1.3.
 * After the test method the reader installed before it is restored, replacing any `SystemReader` the test installed

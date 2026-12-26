@@ -163,7 +163,7 @@ A check should say how much it checked, and it should not succeed when that is l
 |A stage with a mistyped condition (xref:git-forms-output.adoc#FORMS-C-5[FORMS-C-5])
 
 |`Inbox.carryOpen`
-|Messages left behind (xref:git-messaging.adoc#MSG-2[MSG-2])
+|Messages left behind (xref:git-messaging.adoc#MSG-2[MSG-2], fixed in #250)
 |===
 
 === An Unreadable Source Counts as Empty
@@ -171,10 +171,10 @@ A check should say how much it checked, and it should not succeed when that is l
 The libraries mostly distinguish "there is none" from "I cannot tell". In these places they do not, and the caller acts on a wrong "none":
 
 * an unreadable person entry (xref:git-directory-persons.adoc#DIR-A-1[DIR-A-1]) and an unreadable list of erasures (xref:git-directory-persons.adoc#DIR-A-2[DIR-A-2]);
-* a missing catalog file (xref:git-directory-catalogs.adoc#DIR-B-4[DIR-B-4]);
+* a missing catalog file (xref:git-directory-catalogs.adoc#DIR-B-4[DIR-B-4], fixed in #250);
 * a directory of references that cannot be listed (xref:git-store-index.adoc#STORE-C-2[STORE-C-2], xref:security-integrity.adoc#SEC-B-7[SEC-B-7]); the draft expiry then deletes the drafts it does not see (xref:security-integrity.adoc#SEC-B-6[SEC-B-6]);
 * commits a listener could not read (xref:git-store-index.adoc#STORE-C-4[STORE-C-4]);
-* a linked working tree that cannot be read (xref:git-core-worktrees.adoc#CORE-C-6[CORE-C-6]) or was removed (xref:git-core-worktrees.adoc#CORE-C-3[CORE-C-3]).
+* a linked working tree that cannot be read (xref:git-core-worktrees.adoc#CORE-C-6[CORE-C-6], fixed in #255) or was removed (xref:git-core-worktrees.adoc#CORE-C-3[CORE-C-3], fixed in #234).
 
 === One Damaged Object Stops Everybody
 
@@ -251,7 +251,7 @@ These points cannot be decided by a review. The first five concern the guarantee
 |xref:security-boundary.adoc#SEC-A-2[SEC-A-2]
 
 |Is `http.sslVerify=false` ignored, or documented?
-|xref:git-core-transport.adoc#CORE-A-7[CORE-A-7], xref:security-boundary.adoc#SEC-A-4[SEC-A-4]
+|xref:git-core-transport.adoc#CORE-A-7[CORE-A-7], fixed in #248; xref:security-boundary.adoc#SEC-A-4[SEC-A-4]
 
 |Does `VerifyFourEyes` take the allowed signers?
 |xref:security-integrity.adoc#SEC-B-4[SEC-B-4]
@@ -272,7 +272,7 @@ These points cannot be decided by a review. The first five concern the guarantee
 |xref:git-forms-output.adoc#FORMS-C-9[FORMS-C-9]
 
 |Do the refusals of a JGit server over HTTPS count as a lost race?
-|xref:git-core-transport.adoc#CORE-A-8[CORE-A-8]
+|xref:git-core-transport.adoc#CORE-A-8[CORE-A-8], fixed in #248
 
 |Does the placeholder `+{{name}}+` of a template refuse a line feed?
 |xref:git-forms-output.adoc#FORMS-C-4[FORMS-C-4]

@@ -149,6 +149,11 @@ xref:../../git-core/doc/design.adoc#working-trees[Working Trees].
 * A linked working tree of a repository that keeps its references in the `reftable` format must be refused by every
   operation, its addition included, before anything is written. The main working tree of such a repository must work
   as that of any other.
+* A branch must not be added to a second working tree while a working tree has it checked out or a rebase or a bisect
+  of a working tree holds it.
+* A linked working tree must count as gone only when its `.git` file is missing or lies below a file. One that cannot
+  be inspected must be a failure, and nothing of it must be removed.
+* A linked working tree that holds the repository of a submodule must not be removed.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-12[GDR-CORE-12].
 
@@ -162,6 +167,10 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-12[GDR-CORE-12].
 * A commit of every change whose staging fails must leave the index as it was before the call.
 * The commit must leave out the linked working trees inside the working tree and no file of the working tree itself:
   a registration of a linked working tree whose directory is gone must hide no change.
+* No commit must hold a submodule entry without a commit. A directory whose `.git` entry gives no commit, and that is
+  no registered linked working tree, must refuse the commit of every change, with the index as it was before the call.
+* A commit of every change must conclude a merge whose conflicts are resolved, with the parents of the merge, also
+  when its tree equals the tree of `HEAD`.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-13[GDR-CORE-13].
 
@@ -181,7 +190,15 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-14[GDR-CORE-14].
 [#GDR-CORE-15]
 === GDR-CORE-15: Release of a Branch Reservation
 
-* The library must release a branch reservation left by an unfinished addition, deleting only the reservation.
+* The library must release a branch reservation left by an unfinished addition, so that the same addition can be made
+  again.
+* With the reservation it must remove what that addition left: the working tree of that branch it registered and
+  left locked, with everything in it, or else its claim of the target. Where it finds no such working tree it must
+  remove nothing another writer made, and it must keep the working tree of another addition, also one added at the
+  same path since. A claim of the target and a registration that name no branch count as left by that addition.
+* It must not remove a working tree that holds the repository of a submodule: it must refuse then, with nothing
+  removed and the reservation kept.
+* A release that fails must keep the reservation, so that it can be repeated.
 * The release must start no process (<<GDR-CORE-1>>).
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-15[GDR-CORE-15].
@@ -200,6 +217,7 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-15[GDR-CORE-15].
 ** names a directory of the index or of `HEAD` that the working tree no longer holds as one, or lies below one that
    the working tree holds as a file or a symbolic link;
 ** lies below a file of the index or of `HEAD`;
+** lies below a directory that holds a `.git` entry, such as the root of a linked working tree;
 ** is excluded by an ignore rule and not in the index;
 ** is marked in the index as outside a sparse checkout.
 * A symbolic link that replaced a tracked directory must be staged as the link, and the entries of the directory must

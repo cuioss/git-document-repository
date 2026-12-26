@@ -31,6 +31,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -49,6 +50,8 @@ import org.eclipse.jgit.lib.Repository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The native administration of git's linked worktrees (JGit has no {@code git worktree} command): a common directory
@@ -83,6 +86,53 @@ class LinkedWorktreesTest {
 
     private Path worktreeRoot(String name) throws Exception {
         return Files.createDirectories(base.resolve(name()).resolve(name));
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-15: the .git entry of a root names its git directory: the entry itself as a directory, "
+            + "else the path its file holds, resolved against the root")
+    void gitDirectoryOfARoot() throws Exception {
+        var withDirectory = Files.createDirectories(base.resolve(name()));
+        var own = Files.createDirectory(withDirectory.resolve(Constants.DOT_GIT));
+        var named = Files.createDirectories(base.resolve(name()));
+        var absolute = Files.createDirectories(base.resolve(name()));
+        Files.writeString(absolute.resolve(Constants.DOT_GIT), "gitdir: " + named + "\n");
+        var relative = Files.createDirectories(base.resolve(name()));
+        Files.writeString(relative.resolve(Constants.DOT_GIT), "gitdir: ../" + named.getFileName() + "\r\n");
+        var gone = Files.createDirectories(base.resolve(name()));
+        Files.writeString(gone.resolve(Constants.DOT_GIT), "gitdir: " + base.resolve(name()) + "\n");
+
+        assertAll(
+                () -> assertEquals(Optional.of(own), LinkedWorktrees.gitDirectoryOf(withDirectory), "a directory"),
+                () -> assertEquals(Optional.of(named), LinkedWorktrees.gitDirectoryOf(absolute), "an absolute path"),
+                () -> assertEquals(Optional.of(named), LinkedWorktrees.gitDirectoryOf(relative),
+                        "a relative path, without the line end"),
+                () -> assertEquals(Optional.empty(), LinkedWorktrees.gitDirectoryOf(named), "a root without entry"),
+                () -> assertTrue(LinkedWorktrees.namesGitDirectory(absolute, named), "the named directory"),
+                () -> assertFalse(LinkedWorktrees.namesGitDirectory(absolute, own), "another directory"),
+                () -> assertFalse(LinkedWorktrees.namesGitDirectory(named, own), "a root without entry names none"),
+                () -> assertFalse(LinkedWorktrees.namesGitDirectory(gone, own),
+                        "a directory that is gone is none"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "gitdir: \n", "gitdir:", "ref: refs/heads/main\n", "gitdir: a\0b\n"})
+    @DisplayName("GDR-CORE-15: a .git file that is empty, holds no path, another content or no path of the file "
+            + "system names no git directory")
+    void fileThatNamesNoGitDirectory(String content) throws Exception {
+        var root = Files.createDirectories(base.resolve(name()));
+        Files.writeString(root.resolve(Constants.DOT_GIT), content);
+
+        assertEquals(Optional.empty(), LinkedWorktrees.gitDirectoryOf(root), "no git directory is named");
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-15: a .git file above 16 KiB names no git directory")
+    void largeFileNamesNoGitDirectory() throws Exception {
+        var root = Files.createDirectories(base.resolve(name()));
+        Files.writeString(root.resolve(Constants.DOT_GIT), "gitdir: " + "a/".repeat(16 * 1024) + "\n");
+
+        assertEquals(Optional.empty(), LinkedWorktrees.gitDirectoryOf(root), "no git directory is named");
     }
 
     @Test

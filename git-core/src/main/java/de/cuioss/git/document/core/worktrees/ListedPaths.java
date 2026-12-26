@@ -39,6 +39,7 @@ import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
 import org.eclipse.jgit.dircache.DirCacheIterator;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
@@ -86,6 +87,11 @@ import org.jspecify.annotations.Nullable;
  * outside a sparse checkout ({@code DirCacheEntry.isSkipWorkTree}): a listed path with that mark, whose file the
  * working tree deliberately does not hold, would be staged and committed as a deletion; it is refused
  * ({@link SparseEntries}).</li>
+ * <li>{@code FileTreeIterator} reports a directory that holds a {@code .git} entry as a submodule
+ * ({@code DefaultFileModeStrategy}: {@code new File(directory, ".git").exists()}), and {@code AddCommand.call} does
+ * not walk into it unless the index holds files below it: a listed path below such a directory, the root of a linked
+ * working tree or a nested repository, that the index does not hold is not staged, and the commit would succeed
+ * without it or be answered as nothing to commit. Such a path is refused, whether the index holds it or not.</li>
  * <li>{@code CommitCommand.call} adds the merge heads as parents in the state {@code MERGING_RESOLVED}, and in the
  * states {@code REBASING_MERGE} and {@code REBASING_INTERACTIVE} when the repository holds merge heads
  * ({@code isMergeDuringRebase}), and it clears the head of a cherry-pick or revert, also with {@code setOnly}; a
@@ -106,6 +112,9 @@ final class ListedPaths {
 
     /** The detail of a path a symbolic link among its parent directories carries outside the working tree. */
     static final String PARENT_LEAVES = "a parent directory leaves the working tree";
+
+    /** The detail of a path one of whose parent directories holds a {@code .git} entry. */
+    static final String BELOW_GIT_ENTRY = "below a directory with a .git entry";
 
     /** The detail of a path that is a directory of the index or of {@code HEAD} and none of the working tree. */
     static final String TRACKED_DIRECTORY = "a directory of the index or of HEAD";
@@ -210,6 +219,9 @@ final class ListedPaths {
         if (!isParentInside(workTree, file)) {
             return PARENT_LEAVES;
         }
+        if (isBelowGitEntry(workTree, file)) {
+            return BELOW_GIT_ENTRY;
+        }
         DirCacheEntry held = index.getEntry(path);
         if (held != null && held.isSkipWorkTree()) {
             return SparseEntries.OUTSIDE;
@@ -260,6 +272,20 @@ final class ListedPaths {
         } catch (IOException _) {
             return false;
         }
+    }
+
+    /**
+     * Whether a parent directory of a file, below the root of the working tree, holds a {@code .git} entry. The test
+     * is the one of JGit 8.0.0 {@code FileTreeIterator}, which follows a symbolic link and answers a directory it
+     * cannot inspect as one without the entry.
+     */
+    private static boolean isBelowGitEntry(Path workTree, Path file) {
+        for (Path parent = file.getParent(); parent != null && !parent.equals(workTree); parent = parent.getParent()) {
+            if (Files.exists(parent.resolve(Constants.DOT_GIT))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Optional<PathEntry> findEntry(ObjectReader reader, @Nullable RevTree head, String path)

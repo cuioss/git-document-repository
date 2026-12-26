@@ -24,14 +24,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.cuioss.git.document.testing.LocalRepositoryExtensionTest.ExtensionContextResolver;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 import org.easymock.EasyMock;
+import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.lib.Config;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.storage.file.FileBasedConfig;
 import org.eclipse.jgit.util.FS;
 import org.eclipse.jgit.util.SystemReader;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -107,6 +113,38 @@ class HermeticGitConfigurationTest {
             assertAll("after the isolation",
                     () -> assertSame(host, SystemReader.getInstance(), "The previous reader is restored"),
                     () -> assertEquals("false", userSetting(), "The user setting of the host is read again"));
+        } finally {
+            SystemReader.setInstance(original);
+        }
+    }
+
+    @Test
+    @DisplayName("Should keep the global ignore file of the host out, so a file of its pattern is untracked")
+    void shouldKeepHostIgnoreFileOut(ExtensionContext context, @TempDir Path host) throws Exception {
+        var extensionOfPattern = GitGenerators.distinctTexts().next();
+        var file = GitGenerators.distinctTexts().next() + "." + extensionOfPattern;
+        var ignoreFile = Files.createDirectories(host.resolve("xdg").resolve("git")).resolve("ignore");
+        Files.writeString(ignoreFile, "*." + extensionOfPattern + "\n");
+        var root = Files.createDirectories(host.resolve("tree"));
+        Git.init().setDirectory(root.toFile()).call().close();
+        Files.writeString(root.resolve(file), "content\n");
+        var original = SystemReader.getInstance();
+        SystemReader.setInstance(new HostIgnoreFile(original, host));
+        try {
+            var onHost = untracked(root);
+
+            extension.beforeEach(context);
+            Set<String> isolated;
+            try {
+                isolated = untracked(root);
+            } finally {
+                extension.afterEach(context);
+            }
+
+            assertAll("the global ignore file of the host",
+                    () -> assertEquals(Set.of(), onHost, "The reader of the host reads it: the file is ignored"),
+                    () -> assertEquals(Set.of(file), isolated,
+                            "Inside the isolation it does not count: the file is untracked"));
         } finally {
             SystemReader.setInstance(original);
         }
@@ -285,6 +323,45 @@ class HermeticGitConfigurationTest {
                             "The test method runs with the reader of the construction, not a second one"),
                     () -> assertNull(userSettingOfConstruction,
                             "The constructor fixture reads no user setting of the host"));
+        }
+    }
+
+    /** The untracked paths of the working tree at a root, read through a repository opened for the call. */
+    private static Set<String> untracked(Path root) throws IOException, GitAPIException {
+        try (Git git = Git.open(root.toFile())) {
+            return git.status().call().getUntracked();
+        }
+    }
+
+    /**
+     * A reader standing in for a host with a global ignore file: its XDG configuration directory is {@code xdg} below
+     * the given directory, and its user and system configuration are files there that do not exist, so no
+     * {@code core.excludesFile} of the machine keeps JGit 8.0.0 {@code WorkingTreeIterator} from reading
+     * {@code git/ignore} below that directory.
+     */
+    static final class HostIgnoreFile extends SystemReader.Delegate {
+
+        private final Path host;
+
+        HostIgnoreFile(SystemReader delegate, Path host) {
+            super(delegate);
+            this.host = host;
+        }
+
+        @Override
+        public @Nullable String getenv(String variable) {
+            return Constants.XDG_CONFIG_HOME.equals(variable) ? host.resolve("xdg").toString()
+                    : super.getenv(variable);
+        }
+
+        @Override
+        public FileBasedConfig openUserConfig(Config parent, FS fs) {
+            return new FileBasedConfig(parent, host.resolve("user.gitconfig").toFile(), fs);
+        }
+
+        @Override
+        public FileBasedConfig openSystemConfig(Config parent, FS fs) {
+            return new FileBasedConfig(parent, host.resolve("system.gitconfig").toFile(), fs);
         }
     }
 

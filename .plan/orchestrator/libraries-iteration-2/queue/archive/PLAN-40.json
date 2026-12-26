@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-40",
+  "slug": "working-trees-hold-their-claims",
+  "workstream": "WS-08",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "rb-40-working-trees-hold-their-claims",
+  "pr": "#255",
+  "landing": "landings/PLAN-40.md",
+  "seq": 40
+}
