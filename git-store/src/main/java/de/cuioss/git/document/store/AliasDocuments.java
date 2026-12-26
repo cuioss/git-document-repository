@@ -197,8 +197,12 @@ public final class AliasDocuments {
      *         of the registry, with its retention period and the day it was written from, the day the next repository
      *         took over, the keys of the documents and entries its index holds on {@code main} or on a working
      *         branch, by collection and id, and the names of the collections below the path of the entry that the
-     *         index reads no document of ({@link RepositoryDocuments#unread()}), so a repository that holds documents
-     *         no contributor reads is not listed as if it held none; {@link StoreOutcome#UNAVAILABLE} while an index
+     *         index was opened for no contributor of ({@link RepositoryDocuments#unread()}), so a repository whose
+     *         collections no contributor reads is not listed as if it held nothing. A document its contributor
+     *         leaves out ({@link IndexContributor#contribute}) is in no key, and neither are the documents of a
+     *         collection the index declares with another kind than the writer of the repository:
+     *         {@code unread} names neither, so empty keys with an empty {@code unread} tell of an empty repository
+     *         only for indexes that keep every document; {@link StoreOutcome#UNAVAILABLE} while an index
      *         of the alias is stale ({@link StoreIndex#isStale()}), is refreshed while the listing reads it, or the
      *         references of its clone or the commit of a branch cannot be read; or {@link StoreOutcome#REFUSED} while
      *         a branch of the clone of a repository of the alias is behind its fetched tip, as a branch any writer of
@@ -244,8 +248,9 @@ public final class AliasDocuments {
      *                   sorted: a collection name the index was opened for no collection of, whose directory
      *                   {@code <path>/<name>} below the path of the entry lies at the tip of {@code main} or at
      *                   the tip of a branch of that name, {@code refs/heads/<name>} or
-     *                   {@code refs/heads/<name>/...}. The repository holds documents of such a collection, so its
-     *                   retention is not decided by {@code documents} alone
+     *                   {@code refs/heads/<name>/...}. The repository holds content there that
+     *                   {@code documents} does not show, not always documents: a directory of that name form that
+     *                   is no collection is named as well. Its retention is not decided by {@code documents} alone
      * @since 0.1
      */
     public record RepositoryDocuments(StoreRepository repository, @Nullable LocalDate until,

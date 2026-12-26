@@ -166,7 +166,7 @@ repository for the retention (`documents()`, `UNAVAILABLE` while an index is sta
 `AliasDocuments.of` refuses an index whose collections lie at another path than its entry's, and one opened over the
 writer of another entry (`StoreWriter.entry()`), as `MALFORMED` naming the
 position of the entry, and `RepositoryDocuments.unread` names the collections a repository holds below that path that
-no contributor reads. A
+no contributor reads; a document a contributor leaves out is in neither list. A
 `DocumentCollection` of the kind `PER_KEY` keeps one branch per readable key, `refs/heads/<collection>/<key>`, which
 starts empty and not at `main` (GDR-STORE-29). A `SaveStep` returns edits, binaries and
 moves (`SaveStep.Edits`); a move puts a file at another path by its blob id. An `IndexContributor` may leave a file
@@ -255,7 +255,9 @@ allocated none, the counter its definition continues), a closed repository alloc
 answers the counter of a closed repository only, and a definition given the registry (`Definition.within`) allocates
 only in the repository `RepositoryRegistry.current` answers, refuses a first entry without the earlier counter, is not
 closed while it is the current one and is used with the writer of its entry only (`StoreWriter.entry()`);
-each is checked on every attempt, and the entries a repository holds keep their saves and transitions. Closing the
+each is checked before the draft of the transition is written and on every attempt of its save, a directory at the
+path of the counter or of the closing record allocates and closes nothing (`MALFORMED`), and the entries a repository
+holds keep their saves and transitions. Closing the
 earlier repository and wiring the definitions is the application's. The main classes take the path of an alias as the option `--path <path>` (package-private `PathOption`) and read the root without it. One workflow file serves the library and the application (ADR 0016): a transition has an
 `id` (one starting with `gdr-` is `MALFORMED`), `initial` names the initial state, `step-up` requires identity
 verification, a transition without `mechanism` is a `finalize` into a state marked `finalized: true` and a `save`

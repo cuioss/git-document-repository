@@ -52,8 +52,9 @@ import org.jspecify.annotations.Nullable;
  * is a path of the alias inside the repository ({@code StoreRepository.path()}); without the option the alias is read
  * at the root, and a value that is no such path is a usage error. The option is given once for every path the alias
  * has in the repository: after a rollover to a further path in the same repository (GDR-STORE-31) the run names the
- * path of every entry of the alias that lies in it, and a version is checked at the first of them, in the order
- * given, below which its version commit holds the directory of its document or entry. {@code <git-dir>}
+ * path of every entry of the alias that lies in it, and a version is checked at the one of them below which its
+ * version commit holds the directory of its document or entry; a version whose version commit holds that directory
+ * below none of them, or below several, is reported as not checked. {@code <git-dir>}
  * is the git directory of the repository, a bare clone included, opened on a {@link RefusingFS}, which runs no hook
  * and no external program. {@code <configuration-dir>} holds the file {@value KindConfiguration#FILE} and the schema
  * and workflow files its kinds reference, and {@code <alias>} is the value of {@code repository} of the kinds the

@@ -503,10 +503,11 @@ Source: xref:../adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_
 * The running numbers of a numbered kind (<<GDR-FORMS-9>>) must continue in the later repository after the last number
   of the earlier one, so that no two entries of an alias receive one number.
 * A repository of an alias that does not take the new content of the alias at that instant
-  (xref:git-store.adoc#GDR-STORE-31[GDR-STORE-31]) must allocate no number: the save that would allocate one must be
-  refused on every attempt, and nothing written. This must hold for the transitions that were given the registry, and,
-  once the earlier repository is closed, for every instance that writes into it, also one that was not told of the
-  rollover.
+  (xref:git-store.adoc#GDR-STORE-31[GDR-STORE-31]) must allocate no number: the transition that would allocate one
+  must be refused before it writes anything where the clone of its instance shows the reason, and on every attempt of
+  its save, which must write nothing to the repository. This must hold for the transitions that were given the
+  registry, and, once the earlier repository is closed, for every instance that writes into it, also one that was not
+  told of the rollover.
 * Closing an earlier repository must record in that repository the counter the alias reached there, also for a
   repository that allocated no number of its own. A closed repository must be closed for good, and closing it again
   must write nothing.

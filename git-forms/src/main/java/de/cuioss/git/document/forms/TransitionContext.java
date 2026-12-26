@@ -189,6 +189,28 @@ final class TransitionContext {
                 definition.kind().isNumbered() && clone.isDirectory(StoreReferences.target(key), directory(key)));
     }
 
+    /**
+     * Checks that the repository allocates the running number of a new entry (GDR-FORMS-24), on the clone as it is:
+     * the decision of the step ({@link TransitionStep#reached}) with the tip of the collection branch, so a
+     * transition on {@code save} or {@code finalize} that is refused for it ends before its draft is written
+     * ({@link TransitionSave}).
+     *
+     * @param key the document or entry
+     * @return the refusal, or empty for a key that is given no number and for a repository that allocates one
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
+     */
+    Optional<TransitionGuards.Refused> noAllocation(DocumentKey key) {
+        TransitionStep.@Nullable Allocation numbering = allocation(key);
+        if (numbering == null) {
+            return Optional.empty();
+        }
+        FormsResult<Long> reached = TransitionStep.reached(
+                RunningNumbers.Tip.of(clone, StoreReferences.target(key)), numbering);
+        return reached.isOk() ? Optional.empty()
+                : Optional.of(new TransitionGuards.Refused(reached.outcome(),
+                        Objects.requireNonNull(reached.detail())));
+    }
+
     private String directory(DocumentKey key) {
         return Objects.requireNonNull(layout.directory(key.id()).value(), VALID_KEY);
     }

@@ -3582,7 +3582,7 @@ writer (`StoreWriter.entry()`).
   hold. A name is in `unread` when it is a collection name, the index was opened for no collection of that name, and
   the directory `<path>/<name>` below the path of the entry lies at the tip of `main` or at the tip of a branch of
   that name, `refs/heads/<name>` or `refs/heads/<name>/...` (package-private `StoreIndex.unreadCollections`, read
-  through `RepositoryReader`). The repository then holds documents the keys do not show, and its retention is not
+  through `RepositoryReader`). The repository then holds content the keys do not show, and its retention is not
   decided by the keys alone. The branch of a collection of another alias of the same repository holds no such
   directory and is not named; the listing of that alias names it. It is `UNAVAILABLE`, `documents: an index of the alias is stale`, while an index is
   stale (<<GDR-STORE-7>>) or publishes a refresh between the two reads the listing compares, and `REFUSED`,
@@ -3602,6 +3602,13 @@ clone, `main` included, as the last fetch left them: a directory below the path 
 of the application is named as well, since nothing in a repository tells the two apart. A directory whose name is no
 collection name is not named. Which collections an application reads is its own to decide: the listing names what
 it leaves unread and refuses nothing for it.
+
+The keys are those of the documents the indexes hold. A contributor that leaves a document out
+(`IndexContributor.contribute` answering `null`) leaves it out of the keys, and an index opened for a collection
+with another kind than the writer of the repository uses reads other branches than the writer writes; the collection
+is one the index was opened for, so `unread` does not name it. Empty keys and an empty `unread` therefore tell that
+a repository holds no document only for indexes that keep every document of the collections as the writer declares
+them, which the listing does not check.
 
 Tests: `LogicalAliasTest.Rollover`, `AliasDocumentsTest.Rollover` (a new document lands in the later repository, the
 earlier one stays readable, both are located, the listing names the documents per repository,

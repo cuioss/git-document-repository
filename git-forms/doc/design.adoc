@@ -3593,11 +3593,11 @@ lies in the earlier or in the later repository (<<GDR-FORMS-8>>).
 *Running numbers.* A repository without a counter file starts at 1, which would give `R-001` a second time.
 `Definition.continuing(earlier)` gives the definition of the later repository the counter the earlier one reached:
 `RunningNumbers.earlier(clone, kind)` reads, at the tip of the collection branch of the earlier repository's clone,
-the counter that repository was closed at (below). The step of a save asks it only while the collection branch of its
+the counter that repository was closed at (below). A transition asks it only while the collection branch of its
 own repository has no counter file, so only until the first entry of the later repository is saved; that save writes
 the counter, advanced by one, in the same commit as the entry. `Earlier` is a functional interface, so an application
-may answer the counter from another source. It is called inside the per-attempt step of a save and must not call the
-writer of that save.
+may answer the counter from another source. It is called before the draft of a transition is written and inside the
+per-attempt step of its save, and must not call the writer of that save.
 
 For an alias that rolled over more than once, the closing record of the latest closed repository answers for every
 repository before it: a repository that allocated no number is closed at the counter its definition continues, so
@@ -3605,9 +3605,13 @@ the definition of the third repository continues the second one alone. `RunningN
 highest of several readings, for repositories that were closed with a definition that continued none.
 
 *What the library refuses.* An entry saved in the earlier repository after the later one allocated would receive a
-number the later repository also assigns. Two checks keep that from happening; each is made on every attempt of a
-save that would allocate a number, from the tip the attempt commits on, before anything is written
-(package-private `TransitionStep.reached`):
+number the later repository also assigns. Two checks keep that from happening. Each is made with one rule
+(package-private `TransitionStep.reached`) at two places of a transition that would allocate a number: before the
+transition writes its draft, from the tip of the collection branch in the clone
+(`TransitionContext.noAllocation`), so that a refused transition writes nothing; and on every attempt of its save,
+from the tip the attempt commits on, so that an allocation a clone behind its remote let through is refused before
+anything is pushed. A transition refused on an attempt leaves its draft as every transition does whose save is
+refused, and the repository as it was.
 
 [cols="2,3,3",options="header"]
 |===
@@ -3648,8 +3652,12 @@ and refuses what that wiring refuses:
 * A repository without a counter file whose definition was given the registry, has an earlier entry and continues no
   counter is not closed at 0: the passed-on `MALFORMED` with the detail of the first entry above. A reading of the
   earlier counter that answers none ends the call as it ends a first entry.
-* A directory at the path of the closing record, which the remote received after the clone was read, ends the call
-  as the passed-on `MALFORMED`, `counter: the closing record is no counter`.
+* A definition given the registry is asked again on every attempt of the save: a closing that reaches the day its
+  repository takes over between the check and an attempt writes nothing and ends as the same `REFUSED`.
+* A directory at the path of the closing record ends the call as the passed-on `MALFORMED`,
+  `counter: the closing record is no counter`, and one at the path of the counter as `counter: not a file`: neither
+  is a repository without a counter, so none is closed at 0. An allocation is refused with the same outcome and
+  detail for either directory.
 
 Only the allocation of a number is refused. The entries the earlier repository holds keep their saves, transitions
 and attached files, and their versions: none of them reads or writes the counter. `Definition.within` checks its

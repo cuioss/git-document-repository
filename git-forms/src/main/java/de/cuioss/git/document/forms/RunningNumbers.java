@@ -179,9 +179,10 @@ public final class RunningNumbers {
      * is the counter file of the tip; for a repository that allocated no number, the counter of the earlier
      * repository its definition continues ({@link DocumentTransitions.Definition#continuing(Earlier)}); and 0 for a
      * repository with neither. So the closing record of the latest closed repository answers for every repository
-     * before it. From that commit on, every attempt of a save that would allocate a number in this repository is
-     * refused with the passed-on {@link StoreOutcome#REFUSED} and nothing written, also by an instance that was not
-     * told of the rollover; the entries the repository holds keep their saves, transitions and attached files. The
+     * before it. From that commit on, a transition that would allocate a number in this repository is refused with
+     * the passed-on {@link StoreOutcome#REFUSED}: before its draft is written by an instance whose clone holds the
+     * commit, and on the attempt of its save by one whose clone does not yet, also by an instance that was not told
+     * of the rollover; the entries the repository holds keep their saves, transitions and attached files. The
      * application calls it once per numbered kind when the alias rolls over, before the later repository allocates
      * its first number. A repository that is closed stays closed and is not written again: the call answers the
      * counter it was closed at.
@@ -203,8 +204,9 @@ public final class RunningNumbers {
      * @return {@link FormsOutcome#OK} with the counter the repository is closed at; the passed-on
      *         {@link StoreOutcome#REFUSED} with the detail {@code counter: the repository takes the new entries of
      *         its alias} for a definition given the registry whose repository is the one
-     *         {@link RepositoryRegistry#current} answers; the passed-on {@link StoreOutcome#MALFORMED} for a counter
-     *         file that is no counter, for a closing record that is none or a directory at its path, and, with the
+     *         {@link RepositoryRegistry#current} answers, asked before the save and on every attempt of it; the
+     *         passed-on {@link StoreOutcome#MALFORMED} for a counter file that is no counter or a directory at its
+     *         path, for a closing record that is none or a directory at its path, and, with the
      *         detail {@code <counter path>: the alias has an earlier repository and the definition continues no
      *         counter}, for a repository without a counter whose definition was given the registry, has an earlier
      *         repository and continues none; the outcome of a reading of the earlier counter that answers none,
@@ -277,20 +279,25 @@ public final class RunningNumbers {
      * given the registry, has an earlier repository and continues no counter answers none, so it neither starts at 1
      * nor is closed at 0.
      *
-     * @param attempt     the attempt
+     * @param tip         the tip of the collection branch
      * @param counterPath the path of the counter file
      * @param earlier     the reading of the earlier counter the definition continues, or {@code null}
      * @param rollover    the registry and the entry the definition is used within, or {@code null}
      * @return the counter; the passed-on result of a counter file that is no counter; the passed-on
+     *         {@link StoreOutcome#MALFORMED} for a directory at the path of the counter file, which is no repository
+     *         without a counter; the passed-on
      *         {@link StoreOutcome#MALFORMED} naming the counter path and the rule for a definition that continues no
      *         counter of the earlier repository it has; the outcome of a reading that answers no counter, the
      *         passed-on {@link StoreOutcome#MALFORMED} for a success without a valid one, naming the counter path
      */
-    static FormsResult<Long> reached(SaveStep.Attempt attempt, String counterPath, @Nullable Earlier earlier,
+    static FormsResult<Long> reached(Tip tip, String counterPath, @Nullable Earlier earlier,
             @Nullable Rollover rollover) {
-        Optional<byte[]> own = attempt.tipContent(counterPath);
+        Optional<byte[]> own = tip.content(counterPath);
         if (own.isPresent()) {
             return decoded(own.get());
+        }
+        if (tip.isDirectory(counterPath)) {
+            return malformed(NO_COUNTER_FILE);
         }
         if (earlier == null) {
             return rollover != null && rollover.hasEarlier() ? malformed(counterPath + TransitionStep.NO_EARLIER)
@@ -466,16 +473,90 @@ public final class RunningNumbers {
 
         @Override
         public Outcome apply(Attempt attempt) {
-            Optional<byte[]> closed = attempt.tipContent(files.closed());
+            if (rollover != null && rollover.takesNewEntries()) {
+                // the day of the rollover was reached since the call asked: nothing closes the current repository
+                reached = FormsResult.passOn(StoreResult.of(StoreOutcome.REFUSED, STILL_CURRENT));
+                refused = true;
+                return new Refusal();
+            }
+            Tip tip = Tip.of(attempt);
+            Optional<byte[]> closed = tip.content(files.closed());
             // another call closed the repository since this one read the clone: nothing to write
             reached = closed.map(RunningNumbers::closing)
-                    .orElseGet(() -> RunningNumbers.reached(attempt, files.counter(), earlier, rollover));
+                    .orElseGet(() -> RunningNumbers.reached(tip, files.counter(), earlier, rollover));
             @Nullable Long counter = closed.isPresent() || !reached.isOk() ? null : reached.value();
             refused = counter == null;
             if (counter == null) {
                 return new Refusal();
             }
             return new Edits(List.of(new GitTreeEdit.Put(files.closed(), COUNTER.encode(counter))));
+        }
+    }
+
+    /**
+     * The tip of a collection branch as an allocation and a closing read it (GDR-FORMS-24): the tip of an attempt of
+     * a save, or the tip of the branch in the clone, which a transition reads before it writes its draft.
+     */
+    interface Tip {
+
+        /**
+         * The content of a file of the tip.
+         *
+         * @param path the repository-relative path
+         * @return the content, or empty when the tip is absent or holds no file at the path
+         */
+        Optional<byte[]> content(String path);
+
+        /**
+         * Tells whether the tip holds a directory at a path that holds no file.
+         *
+         * @param path the repository-relative path, one {@link #content} answers nothing for
+         * @return whether the tip holds a file below the path
+         */
+        boolean isDirectory(String path);
+
+        /**
+         * The tip an attempt of a save commits on.
+         *
+         * @param attempt the attempt
+         * @return its tip
+         */
+        static Tip of(SaveStep.Attempt attempt) {
+            return new Tip() {
+
+                @Override
+                public Optional<byte[]> content(String path) {
+                    return attempt.tipContent(path);
+                }
+
+                @Override
+                public boolean isDirectory(String path) {
+                    return !attempt.tipBlobIds(path).isEmpty();
+                }
+            };
+        }
+
+        /**
+         * The tip of a branch of the clone as it is. Its reads throw {@link CloneReader.ReadFailure} for an I/O
+         * failure while reading the clone.
+         *
+         * @param reader the reader of the clone
+         * @param branch the full name of the branch
+         * @return its tip
+         */
+        static Tip of(CloneReader reader, String branch) {
+            return new Tip() {
+
+                @Override
+                public Optional<byte[]> content(String path) {
+                    return reader.read(branch, path);
+                }
+
+                @Override
+                public boolean isDirectory(String path) {
+                    return reader.isDirectory(branch, path);
+                }
+            };
         }
     }
 
@@ -554,10 +635,11 @@ public final class RunningNumbers {
          * Reads the counter.
          *
          * @return {@link FormsOutcome#OK} with the counter, not negative, 0 when the alias allocated no number
-         *         before the later repository; any other result refuses the save or the closing that asked, with its
-         *         outcome and a detail that names the counter path and the rule, never the detail of this result. An
-         *         implementation is called inside the per-attempt step of a save, so it must not call the writer of
-         *         that save; an exception it throws leaves the save
+         *         before the later repository; any other result refuses the transition or the closing that asked,
+         *         with its outcome and a detail that names the counter path and the rule, never the detail of this
+         *         result. An implementation is called before the draft of a transition is written and inside the
+         *         per-attempt step of a save, so it must not call the writer of that save; an exception it throws
+         *         leaves the call
          */
         FormsResult<Long> counter();
     }

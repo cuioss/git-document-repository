@@ -944,10 +944,14 @@ of the later one is `R-003`, and `register/entry/R-002` and `register/entry/R-00
 * `close` is called once per numbered kind when the alias rolls over, with the definition the transitions of that
   repository use. It writes the counter the alias reached there into `<collection>/.closed` on its collection
   branch: the counter of the repository, or, for a repository that allocated no number, the counter its definition
-  continues. From that commit on every save that would allocate a number there is refused as the passed-on
+  continues. From that commit on every transition that would allocate a number there is refused as the passed-on
   `REFUSED`, also by an instance that still runs with the wiring from before the rollover. A second call writes
   nothing and answers the same counter. With a definition given the registry, the call is refused as the passed-on
   `REFUSED` while its repository is the one that takes the new entries, so call it from the day of the rollover on.
+* A refused allocation writes no draft where the clone of the instance shows the reason: the closing record, the
+  registry, the earlier counter. An instance whose clone was not fetched since the closing is refused on the attempt
+  of its save, which pushes nothing; the draft of that transition stays, as after every refused save
+  (`AliasRolloverTest#earlierRepositoryAllocatesNoNumberAfterTheLaterOne`, `#closingIsRepeatable`).
 * `within` gives a definition the registry and the entry of its repository: a number is allocated only in the
   repository `RepositoryRegistry.current` answers at that instant, and a later repository without `continuing`
   refuses its first entry instead of starting at 1. Pass a `Clock` as the third argument where the instant is not the

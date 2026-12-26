@@ -746,10 +746,15 @@ being the position of the entry among the repositories of the alias: such an ind
 (`AliasDocumentsTest.Rollover#refusesAnIndexOfAnotherPath`). An index that was opened over the writer of another entry
 than the one it is given for is `MALFORMED`, `indexes[<n>]: an index of another repository than its entry`
 (`#refusesSwappedIndexes`); `StoreWriter.entry()` answers the entry a writer was opened for. `documents()` lists the documents per repository with the entry, whose `retention()` the
-operator reads, and the day `until` the next repository took over. Its `unread` names the collections the repository
-holds below the path of the entry that the index was opened for no contributor of: the repository then holds
-documents the keys do not show, so read `unread` before a repository is taken for empty
-(`AliasDocumentsTest.Rollover#namesTheCollectionsNoContributorReads`). It deletes nothing. It is `UNAVAILABLE` while an
+operator reads, and the day `until` the next repository took over. Its `unread` names the directories the repository
+holds below the path of the entry, under a collection name the index was opened for no contributor of: content the
+keys do not show, to inspect before the repository is taken for empty. Such a directory is not always one of
+documents: the listing cannot tell a collection from another directory of that name form
+(`AliasDocumentsTest.Rollover#namesTheCollectionsNoContributorReads`). The keys are the documents the index holds: a
+contributor that leaves a document out (`IndexContributor.contribute` answering `null`), and an index opened for a
+collection with another kind than the writer of the repository uses, leave documents out of the keys, and `unread`
+does not name their collection. So empty keys and an empty `unread` prove an empty repository only for indexes that
+keep every document of the collections as the writer declares them. It deletes nothing. It is `UNAVAILABLE` while an
 index of the alias is stale or is refreshed during the listing, and `REFUSED` while a branch of the clone of a
 repository of the alias is behind its fetched tip, as a branch the store holds back is
 (`StoreWriter.heldBranches()`): the index shows nothing beyond a held commit, so the listing would leave documents

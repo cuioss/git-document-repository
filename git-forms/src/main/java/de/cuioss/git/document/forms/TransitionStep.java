@@ -327,7 +327,7 @@ final class TransitionStep implements SaveStep {
      */
     private Outcome allocate(Attempt attempt, Allocation numbering, byte[] content) {
         String counterPath = numbering.layout().counter();
-        FormsResult<Long> reached = reached(attempt, numbering);
+        FormsResult<Long> reached = reached(RunningNumbers.Tip.of(attempt), numbering);
         @Nullable Long read = reached.value();
         if (!reached.isOk() || read == null) {
             return refuse(reached.outcome(), Objects.requireNonNull(reached.detail()), null);
@@ -369,22 +369,32 @@ final class TransitionStep implements SaveStep {
     }
 
     /**
-     * The counter an attempt continues after, or what refuses its allocation (GDR-FORMS-24), decided from the tip of
-     * the attempt and before anything is written: a repository that is not the one its alias writes new documents to,
-     * by the registry the definition was given, and one whose tip holds the closing record
-     * ({@link RunningNumbers#close}) allocate nothing; a later repository of the alias without a counter of its own
-     * continues after the earlier one and is refused without it.
+     * The counter an allocation continues after, or what refuses it (GDR-FORMS-24), decided from a tip of the
+     * collection branch: the tip of the clone before the draft of the transition is written
+     * ({@link TransitionContext#noAllocation}), and the tip of every attempt of the save. A repository that is not
+     * the one its alias writes new documents to, by the registry the definition was given, and one whose tip holds
+     * the closing record ({@link RunningNumbers#close}) allocate nothing; a directory at the path of the closing
+     * record or of the counter is no missing file and allocates nothing either; a later repository of the alias
+     * without a counter of its own continues after the earlier one and is refused without it.
+     *
+     * @param tip       the tip of the collection branch
+     * @param numbering what the allocation needs
+     * @return the counter, or the refusal with a detail that names the counter and the rule
      */
-    private static FormsResult<Long> reached(Attempt attempt, Allocation numbering) {
+    static FormsResult<Long> reached(RunningNumbers.Tip tip, Allocation numbering) {
         String counterPath = numbering.layout().counter();
         RunningNumbers.@Nullable Rollover rollover = numbering.rollover();
         if (rollover != null && !rollover.takesNewEntries()) {
             return refused(StoreOutcome.REFUSED, counterPath + NOT_CURRENT);
         }
-        if (attempt.tipContent(numbering.layout().closed()).isPresent()) {
+        String closedPath = numbering.layout().closed();
+        if (tip.content(closedPath).isPresent()) {
             return refused(StoreOutcome.REFUSED, counterPath + CLOSED);
         }
-        return RunningNumbers.reached(attempt, counterPath, numbering.earlier(), rollover);
+        if (tip.isDirectory(closedPath)) {
+            return refused(StoreOutcome.MALFORMED, RunningNumbers.NO_CLOSING_RECORD);
+        }
+        return RunningNumbers.reached(tip, counterPath, numbering.earlier(), rollover);
     }
 
     private static FormsResult<Long> refused(StoreOutcome outcome, String detail) {

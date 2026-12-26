@@ -735,11 +735,12 @@ public final class DocumentTransitions {
         /**
          * Returns this definition for the repository of one entry of an alias that rolls over (GDR-FORMS-24): a
          * running number is allocated there only while that entry is the one the alias writes its new documents to
-         * ({@link RepositoryRegistry#current(String, java.time.Instant)}). Every attempt of a save that would
-         * allocate a number asks the registry, before anything is written: in a repository that is not the current
-         * one the save ends with the passed-on {@link StoreOutcome#REFUSED}. A later repository of the alias
+         * ({@link RepositoryRegistry#current(String, java.time.Instant)}). A transition that would allocate a
+         * number asks the registry before it writes its draft, and every attempt of its save asks again: in a
+         * repository that is not the current one the transition ends with the passed-on
+         * {@link StoreOutcome#REFUSED}. A later repository of the alias
          * allocates its first number only with the counter of the earlier one
-         * ({@link #continuing(RunningNumbers.Earlier)}); without it that save ends with the passed-on
+         * ({@link #continuing(RunningNumbers.Earlier)}); without it the transition ends with the passed-on
          * {@link StoreOutcome#MALFORMED}, so no numbering starts again at 1. The entries a repository holds keep
          * their saves, transitions and attached files. The definition is used with the writer of that entry only
          * ({@link StoreWriter#entry()}): {@link DocumentTransitions} and {@link RunningNumbers#close} refuse another
@@ -748,7 +749,7 @@ public final class DocumentTransitions {
          * @param registry the registry that holds the entries of the alias
          * @param entry    the entry of the repository the definition is used in: its alias and its path are those of
          *                 the kind
-         * @param clock    the clock the instant of an allocation is read from
+         * @param clock    the clock the instant of an allocation and of a closing is read from
          * @return the definition with that registry, entry and clock and everything else unchanged
          * @throws NullPointerException     if an argument is {@code null}
          * @throws IllegalArgumentException if the kind is not numbered, or if the entry is not the entry of the
