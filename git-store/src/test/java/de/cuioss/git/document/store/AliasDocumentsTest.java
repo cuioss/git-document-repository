@@ -90,6 +90,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 @DisplayName("Documents of a logical alias (GDR-STORE-30, GDR-STORE-31)")
 class AliasDocumentsTest {
 
+    /** The contributor that keeps every document. */
+    private static final IndexContributor<String> IDS = document -> document.key().id();
+
     private static final Attestation ATTESTATION = Attestation.empty();
 
     private static final LocalDate ROLLOVER = LocalDate.parse("2027-01-01");
@@ -175,16 +178,21 @@ class AliasDocumentsTest {
     }
 
     private DocumentKey saved(StoreWriter writer, DocumentKey key) {
+        return saved(writer, key, file(key));
+    }
+
+    /** Saves files on the branch of a document, whether they belong to it or not. */
+    private DocumentKey saved(StoreWriter writer, DocumentKey key, String... files) {
         var caller = persons.caller(word());
-        value(writer.draft(caller, key,
-                List.of(new GitTreeEdit.Put(file(key), word().getBytes(StandardCharsets.UTF_8))), word()));
+        value(writer.draft(caller, key, Stream.of(files).<GitTreeEdit>map(file -> new GitTreeEdit.Put(file,
+                word().getBytes(StandardCharsets.UTF_8))).toList(), word()));
         assertInstanceOf(SaveResult.Saved.class, writer.save(caller, ATTESTATION, key, Map.of(), word()),
                 "the save is saved");
         return key;
     }
 
     private static StoreIndex<String> index(StoreWriter writer, DocumentCollection collection) {
-        return value(StoreIndex.open(writer, Map.of(collection, document -> document.key().id())));
+        return value(StoreIndex.open(writer, Map.of(collection, IDS)));
     }
 
     @Nested
@@ -705,6 +713,82 @@ class AliasDocumentsTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-31: the listing names the collection of a document on a branch that is not named after "
+                + "it, whether the document of the branch is listed or not")
+        void namesTheCollectionOfADocumentOnAnotherBranch(@Remote LocalRemote remote) throws Exception {
+            var entry = new StoreRepository(word(), remote.uri().toString(), "isms", word(), null, null);
+            var registry = value(RepositoryRegistry.of(List.of(entry), RemotePolicy.localOnly()));
+            var alone = value(DocumentCollection.of(word(), Kind.PER_DOCUMENT, entry.path()));
+            var beside = value(DocumentCollection.of(word(), Kind.PER_DOCUMENT, entry.path()));
+            var elsewhere = value(DocumentCollection.of(word(), Kind.NUMBERED, entry.path()));
+            var pushed = value(DocumentCollection.of(word(), Kind.PER_DOCUMENT, entry.path()));
+            var unindexed = value(DocumentCollection.of(word(), Kind.PER_DOCUMENT, entry.path()));
+            // a branch of no collection that main does not hold, as one pushed by hand
+            seedMain(remote.repository(), pushed.directory() + "/" + Ulid.next() + "/document.yaml");
+            var rename = remote.repository().renameRef(StoreReferences.MAIN, StoreReferences.HEADS + "Feature_/x");
+            assertEquals(RefUpdate.Result.RENAMED, rename.rename());
+
+            try (var writer = value(opening(entry, List.of(alone, beside, elsewhere, pushed)));
+                 var index = value(StoreIndex.open(writer, Map.of(alone, IDS, beside, IDS, elsewhere, IDS, pushed,
+                         IDS)))) {
+                var documents = value(AliasDocuments.of(registry, entry.alias(), Map.of(entry, index)));
+                var first = value(documents.documents());
+                saved(writer, value(DocumentKey.of(alone, Ulid.next())), alone.directory() + "/" + Ulid.next()
+                        + "/document.yaml");
+                var ofAnother = value(documents.documents());
+                var shown = value(DocumentKey.of(beside, Ulid.next()));
+                saved(writer, shown, file(shown), beside.directory() + "/" + Ulid.next() + "/document.yaml",
+                        elsewhere.directory() + "/R-001/document.yaml", unindexed.directory() + "/" + Ulid.next());
+
+                var listed = value(documents.documents());
+
+                assertAll(
+                        () -> assertEquals(listing(entry, List.of(), pushed), first, "a branch pushed by hand"),
+                        () -> assertEquals(listing(entry, List.of(), pushed, alone), ofAnother,
+                                "a branch that holds only another document"),
+                        () -> assertEquals(listing(entry, List.of(shown), pushed, alone, beside, elsewhere, unindexed),
+                                listed, "a branch that holds others beside its own"));
+            }
+        }
+
+        static Stream<Arguments> forms() {
+            return Stream.of(Arguments.of(Kind.PER_DOCUMENT, Ulid.next()), Arguments.of(Kind.NUMBERED, "R-001"),
+                            Arguments.of(Kind.MAIN, "R-001"), Arguments.of(Kind.PER_KEY, "p-key/" + Ulid.next()))
+                    .flatMap(kind -> Stream.of("", ".yaml", "/document.yaml", "/files/a.b")
+                            .map(form -> Arguments.of(kind.get()[0], kind.get()[1], form)));
+        }
+
+        @ParameterizedTest(name = "{0} at <id>{2}")
+        @MethodSource("forms")
+        @DisplayName("GDR-STORE-31: a document of every kind and form is listed or its collection is named, and never "
+                + "both")
+        void listedOrNamed(Kind kind, String id, String form, @Remote LocalRemote remote) {
+            var entry = new StoreRepository(word(), remote.uri().toString(), "isms", word(), null, null);
+            var registry = value(RepositoryRegistry.of(List.of(entry), RemotePolicy.localOnly()));
+            var collection = value(DocumentCollection.of(word(), kind, entry.path()));
+            var key = value(DocumentKey.of(collection, id));
+
+            try (var writer = value(opening(entry, List.of(collection)));
+                 var keeping = index(writer, collection);
+                 var leaving = value(StoreIndex.<String>open(writer, Map.of(collection, _ -> null)))) {
+                saved(writer, key, collection.directory() + "/" + id + form);
+
+                var shown = value(AliasDocuments.of(registry, entry.alias(), Map.of(entry, keeping))).documents();
+                var leftOut = value(AliasDocuments.of(registry, entry.alias(), Map.of(entry, leaving))).documents();
+
+                assertAll(
+                        () -> assertEquals(listing(entry, List.of(key)), value(shown)),
+                        () -> assertEquals(listing(entry, List.of(), collection), value(leftOut)));
+            }
+        }
+
+        private List<AliasDocuments.RepositoryDocuments> listing(StoreRepository entry, List<DocumentKey> documents,
+                DocumentCollection... unread) {
+            return List.of(new AliasDocuments.RepositoryDocuments(entry, null, documents,
+                    Stream.of(unread).map(DocumentCollection::name).sorted().toList()));
+        }
+
+        @Test
         @DisplayName("GDR-STORE-31: the listing names no collection for a file at the path of its directory, nor for a "
                 + "branch of its name that holds nothing it is named after")
         void namesNoCollectionWithoutContentOfItsOwn(@Remote LocalRemote remote) throws Exception {
@@ -720,8 +804,7 @@ class AliasDocumentsTest {
             assertEquals(RefUpdate.Result.NEW, update.update(), "the branch starts at main and holds no more");
 
             try (var writer = value(opening(entry, List.of(held, file)));
-                 var index = value(StoreIndex.open(writer, Map.of(held, document -> document.key().id(), file,
-                         document -> document.key().id())))) {
+                 var index = value(StoreIndex.open(writer, Map.of(held, IDS, file, IDS)))) {
                 var listed = value(value(AliasDocuments.of(registry, entry.alias(), Map.of(entry, index)))
                         .documents());
 

@@ -16,9 +16,9 @@
 package de.cuioss.git.document.store;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -33,31 +33,32 @@ import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevTree;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.treewalk.TreeWalk;
+import org.eclipse.jgit.treewalk.filter.AndTreeFilter;
 import org.eclipse.jgit.treewalk.filter.PathFilter;
+import org.eclipse.jgit.treewalk.filter.TreeFilter;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The collections of a clone below the path of an alias whose content the keys of an index do not show in full
  * (GDR-STORE-31), read from the commits of the branches without a contributor. One instance answers once.
  * <p>
- * A collection the index was not opened for is one when its directory lies at the tip of {@code main} or at the tip
- * of a branch of its name, {@code refs/heads/<name>} or {@code refs/heads/<name>/...}. A collection of the index is
- * one when a branch holds a file below its directory that belongs to none of the keys: a document its contributor
- * left out, one whose branch or id the kind the index declares does not reach, or a file of no document. The kind is
- * not trusted for that: {@code main} and the branch {@code refs/heads/<name>} are read for every document of the
- * collection, whatever its kind, and a branch {@code refs/heads/<name>/<rest>} for the content it is named after, the
- * file {@code <rest>}, the file {@code <rest>.<suffix>} and the files below {@code <rest>/}. Whatever else such a
- * branch holds is the state of {@code main} it started at. A file whose first segment below the directory of the
- * collection starts with a dot, such as the counter file, belongs to no document ({@link DocumentPaths}) and is
- * passed over.
+ * Every branch is read, whatever its name, since a branch may hold more than the document it is named after. A
+ * collection the index was not opened for is one when a branch holds its directory. A collection of the index is one
+ * when a branch holds a file below its directory that belongs to none of the keys: a document its contributor left out,
+ * one whose branch or id the kind the index declares does not reach, or a file of no document. In a collection of the
+ * index, a file whose first segment below the directory starts with a dot, such as the counter file, belongs to no
+ * document ({@link DocumentPaths}) and is passed over.
  * <p>
- * Every tree is read on the bounded walk of {@link RepositoryReader#treeWalk(Repository)}. A branch of one document
- * whose key is shown is not read, and no branch of a collection is read once the collection is found.
+ * {@code main} is read first and in full, every other branch only where it differs from {@code main}: what both hold
+ * was judged there. Every tree is read on the bounded walk of {@link RepositoryReader#treeWalk}, and a collection is
+ * not entered again once it is found.
  */
 final class UnreadCollections {
 
     private final Repository repository;
     private final Map<String, DocumentCollection> indexed;
+    private final String prefix;
+    private final TreeFilter belowPath;
     private final String path;
     private final Set<DocumentKey> shown;
     private final Set<String> found = new TreeSet<>();
@@ -75,6 +76,8 @@ final class UnreadCollections {
         this.repository = repository;
         this.indexed = indexed;
         this.path = path;
+        this.prefix = path.isEmpty() ? "" : path + "/";
+        this.belowPath = path.isEmpty() ? TreeFilter.ALL : PathFilter.create(path);
         this.shown = shown;
     }
 
@@ -89,128 +92,99 @@ final class UnreadCollections {
      */
     List<String> names(Function<String, Optional<ObjectId>> indexedAt) throws IOException {
         try (RevWalk walk = RepositoryReader.walk(repository)) {
+            @Nullable Ref main = repository.exactRef(StoreReferences.MAIN);
+            @Nullable RevTree mainTree = main == null ? null : tree(walk, main, indexedAt);
+            if (mainTree != null) {
+                read(walk, mainTree, null);
+            }
             for (Ref branch : repository.getRefDatabase().getRefsByPrefix(StoreReferences.HEADS)) {
-                @Nullable ObjectId tip = branch.getObjectId();
-                if (tip != null) {
-                    read(walk, branch.getName(), indexedAt.apply(branch.getName()).orElse(tip));
+                @Nullable RevTree tree = StoreReferences.MAIN.equals(branch.getName()) ? null
+                        : tree(walk, branch, indexedAt);
+                if (tree != null) {
+                    read(walk, tree, mainTree);
                 }
             }
         }
         return List.copyOf(found);
     }
 
-    private void read(RevWalk walk, String branch, ObjectId commit) throws IOException {
-        if (StoreReferences.MAIN.equals(branch)) {
-            readMain(RepositoryReader.parseCommit(walk, commit).getTree());
+    /** The tree of a branch, or {@code null} for a reference without a commit. */
+    private static @Nullable RevTree tree(RevWalk walk, Ref branch, Function<String, Optional<ObjectId>> indexedAt)
+            throws IOException {
+        @Nullable ObjectId commit = indexedAt.apply(branch.getName()).orElse(branch.getObjectId());
+        return commit == null ? null : RepositoryReader.parseCommit(walk, commit).getTree();
+    }
+
+    /** Reads a tree, only where it differs from one that was read when that is given. */
+    private void read(RevWalk commits, RevTree tree, @Nullable RevTree known) throws IOException {
+        RepositoryReader.read(tree, "tree", () -> {
+            try (TreeWalk walk = RepositoryReader.treeWalk(commits.getObjectReader())) {
+                int position = walk.addTree(tree);
+                if (known != null) {
+                    walk.addTree(known);
+                }
+                walk.setRecursive(false);
+                walk.setFilter(known == null ? belowPath : AndTreeFilter.create(belowPath, TreeFilter.ANY_DIFF));
+                while (walk.next()) {
+                    FileMode mode = walk.getFileMode(position);
+                    // what only the known tree holds has no mode here
+                    if (FileMode.TREE.equals(mode)) {
+                        if (isToRead(walk.getPathString())) {
+                            walk.enterSubtree();
+                        }
+                    } else if (!FileMode.MISSING.equals(mode)) {
+                        judge(walk.getPathString());
+                    }
+                }
+            }
+            return found;
+        });
+    }
+
+    /** Whether a directory is entered; one of a collection the index was not opened for is found instead. */
+    private boolean isToRead(String directory) {
+        if (!directory.startsWith(prefix)) {
+            // a directory on the way to the path
+            return true;
+        }
+        String below = directory.substring(prefix.length());
+        if (below.isEmpty()) {
+            return true;
+        }
+        String name = firstSegment(below);
+        if (indexed.containsKey(name)) {
+            return !found.contains(name);
+        }
+        if (isCollectionName(name)) {
+            found.add(name);
+        }
+        return false;
+    }
+
+    /** Finds the collection of a file that belongs to no shown key. */
+    private void judge(String file) {
+        if (!file.startsWith(prefix)) {
             return;
         }
-        String below = branch.substring(StoreReferences.HEADS.length());
-        int slash = below.indexOf('/');
-        String name = slash < 0 ? below : below.substring(0, slash);
-        String rest = slash < 0 ? "" : below.substring(slash + 1);
-        // a name already found, one of no collection and a branch whose one document is shown need no read
-        if (found.contains(name) || !isCollectionName(name) || isShown(name, rest)) {
+        String below = file.substring(prefix.length());
+        String name = firstSegment(below);
+        // a file at the path of the directory itself is no content of the collection
+        if (name.length() == below.length() || found.contains(name) || below.charAt(name.length() + 1) == '.') {
             return;
         }
-        RevTree tree = RepositoryReader.parseCommit(walk, commit).getTree();
-        @Nullable DocumentCollection collection = indexed.get(name);
-        boolean unread = collection == null
-                ? RepositoryReader.findMode(walk.getObjectReader(), directory(name), tree)
-                .filter(FileMode.TREE::equals).isPresent()
-                : holdsMore(tree, collection, rest);
-        if (unread) {
+        DocumentCollection collection = Objects.requireNonNull(indexed.get(name), "only these are entered");
+        if (DocumentPaths.key(collection, file).filter(shown::contains).isEmpty()) {
             found.add(name);
         }
     }
 
-    private void readMain(RevTree tree) throws IOException {
-        directoriesBelow(tree).stream().filter(name -> !indexed.containsKey(name) && isCollectionName(name))
-                .forEach(found::add);
-        for (DocumentCollection collection : indexed.values()) {
-            if (!found.contains(collection.name()) && holdsMore(tree, collection, "")) {
-                found.add(collection.name());
-            }
-        }
-    }
-
-    /** Whether a branch is the working branch of a document the index shows: it holds no other document. */
-    private boolean isShown(String name, String rest) {
-        @Nullable DocumentCollection collection = indexed.get(name);
-        if (collection == null || collection.kind() != DocumentCollection.Kind.PER_DOCUMENT) {
-            return false;
-        }
-        @Nullable DocumentKey key = DocumentKey.of(collection, rest).value();
-        return key != null && shown.contains(key);
-    }
-
-    /**
-     * Whether a tree holds a file of a collection that belongs to no shown key.
-     *
-     * @param rest what the branch of the tree is named after below the name of the collection, empty for a branch that
-     *             holds every document of it
-     */
-    private boolean holdsMore(RevTree tree, DocumentCollection collection, String rest) throws IOException {
-        String prefix = collection.directory() + "/";
-        return RepositoryReader.read(tree, "tree", () -> {
-            try (TreeWalk walk = RepositoryReader.treeWalk(repository)) {
-                walk.addTree(tree);
-                walk.setRecursive(true);
-                walk.setFilter(PathFilter.create(collection.directory()));
-                while (walk.next()) {
-                    String file = walk.getPathString();
-                    // a file at the path of the directory itself is no content of the collection
-                    if (file.startsWith(prefix) && isContent(file.substring(prefix.length()), rest)
-                            && DocumentPaths.key(collection, file).filter(shown::contains).isEmpty()) {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        });
-    }
-
-    /** Whether a file below the directory of a collection is content of a branch named after {@code rest}. */
-    private static boolean isContent(String file, String rest) {
-        if (file.startsWith(".")) {
-            return false;
-        }
-        return rest.isEmpty() || file.equals(rest) || file.startsWith(rest + "/") || file.startsWith(rest + ".");
+    private static String firstSegment(String below) {
+        int slash = below.indexOf('/');
+        return slash < 0 ? below : below.substring(0, slash);
     }
 
     private boolean isCollectionName(String name) {
         // the kind does not matter: the name and the path are checked
         return DocumentCollection.of(name, DocumentCollection.Kind.PER_DOCUMENT, path).isOk();
-    }
-
-    private String directory(String name) {
-        return path.isEmpty() ? name : path + "/" + name;
-    }
-
-    /** The names of the directories directly below the path in a tree. */
-    private List<String> directoriesBelow(RevTree tree) throws IOException {
-        String prefix = path.isEmpty() ? "" : path + "/";
-        return RepositoryReader.read(tree, "tree", () -> {
-            List<String> names = new ArrayList<>();
-            try (TreeWalk walk = RepositoryReader.treeWalk(repository)) {
-                walk.addTree(tree);
-                walk.setRecursive(false);
-                if (!path.isEmpty()) {
-                    walk.setFilter(PathFilter.create(path));
-                }
-                while (walk.next()) {
-                    String entry = walk.getPathString();
-                    if (!walk.isSubtree()) {
-                        continue;
-                    }
-                    if (prefix.startsWith(entry + "/")) {
-                        // a directory on the way to the path
-                        walk.enterSubtree();
-                    } else if (entry.startsWith(prefix)) {
-                        names.add(entry.substring(prefix.length()));
-                    }
-                }
-            }
-            return names;
-        });
     }
 }

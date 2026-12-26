@@ -3699,6 +3699,10 @@ and refuses what that wiring refuses:
   closed: the passed-on `MALFORMED`, `<counter path>: missing file, and the definition has neither the registry nor an
   earlier counter`. Whether an earlier repository gave numbers is not known there, and a closing record of 0, which is
   final, would let the next repository give them a second time.
+* A repository that holds an entry with the next number of the counter is not closed: the passed-on `MALFORMED`,
+  `<counter path>: behind the entries of the collection`, by the rule of an allocation (<<GDR-FORMS-9>>). Its entries
+  were written beside the counter, imported ones for example, and the next repository would give their numbers again.
+  Write the counter file first.
 * A repository without a counter file whose definition was given the registry, has an earlier entry and continues no
   counter is not closed at 0: the passed-on `MALFORMED` with the detail of the first entry above. A reading of the
   earlier counter that answers none ends the call as it ends a first entry.
@@ -3775,7 +3779,8 @@ Tests: `AliasRolloverTest` (`numbersContinueAcrossARollover`, `numbersContinueAc
 `registryDecidesWhichRepositoryAllocates`, `definitionWithinAnotherEntry`,
 `definitionWithinTheOtherRepositoryOfThePath`, `closingIsRepeatable`, `closingTheCurrentRepository`,
 `closingThatWritesNothing`, `closingDraftThatIsNotDiscarded`, `closingDefaults`, `closingWithoutAKnownCounter`,
-`noNumberTwiceWhateverClosesTheSecond`, `closingWithAKindOfAnotherPath`, `closingAcrossTheDayOfTheRollover`,
+`noNumberTwiceWhateverClosesTheSecond`, `closingWithAKindOfAnotherPath`, `closingBehindTheEntries`,
+`closingAcrossTheDayOfTheRollover`,
 `transitionAcrossTheDayOfTheRollover`, `clonePredatesTheFirstEntry`, `firstEntryWithoutTheRemote`, `closingAnUnreadableCounter`,
 `unreadableEarlierCounter`, `highestEarlierCounter`).
 

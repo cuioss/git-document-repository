@@ -206,8 +206,9 @@ public final class AliasDocuments {
      *         of the registry, with its retention period and the day it was written from, the day the next repository
      *         took over, the keys of the documents and entries its index holds on {@code main} or on a working
      *         branch, by collection and id, and the names of the collections below the path of the entry whose
-     *         content the keys do not show in full ({@link RepositoryDocuments#unread()}). Those are read from the
-     *         branches of the clone and not asked of a contributor, so a document its contributor leaves out
+     *         content the keys do not show in full ({@link RepositoryDocuments#unread()}). Those are read from every
+     *         branch of the clone and not asked of a contributor, at a cost that grows with the documents times the
+     *         branches, so a document its contributor leaves out
      *         ({@link IndexContributor#contribute}) and one the kind of an indexed collection does not reach name
      *         their collection, and a repository that holds a document is never listed with empty keys and an empty
      *         {@code unread}; {@link StoreOutcome#UNAVAILABLE} while an index
@@ -254,13 +255,13 @@ public final class AliasDocuments {
      * @param documents  the keys of the documents and entries the repository holds, by collection and id
      * @param unread     the names of the collections of the repository whose content {@code documents} does not show
      *                   in full, sorted: a collection the index was opened for no contributor of, whose directory
-     *                   {@code <path>/<name>} below the path of the entry lies on {@code main} or on a branch of
-     *                   that name, {@code refs/heads/<name>} or {@code refs/heads/<name>/...}; and a collection of
-     *                   the index of which a branch holds a file that belongs to none of {@code documents}, as a
-     *                   document its contributor leaves out. A file whose name starts with a dot directly below the
-     *                   collection, such as the counter file, names nothing. What is named is not always a document:
-     *                   a directory of that name form that is no collection and a file of no document are named as
-     *                   well. The retention of the repository is not decided by {@code documents} alone
+     *                   {@code <path>/<name>} below the path of the entry a branch holds; and a collection of the
+     *                   index of which a branch holds a file that belongs to none of {@code documents}, as a
+     *                   document its contributor leaves out. In a collection of the index, a file whose name starts
+     *                   with a dot directly below the collection, such as the counter file, names nothing. What is
+     *                   named is not always a document: a directory of that name form that is no collection and a
+     *                   file of no document are named as well. The retention of the repository is not decided by
+     *                   {@code documents} alone
      * @since 0.1
      */
     public record RepositoryDocuments(StoreRepository repository, @Nullable LocalDate until,

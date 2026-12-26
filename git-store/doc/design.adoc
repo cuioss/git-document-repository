@@ -3669,42 +3669,44 @@ has no kind to compare with; the listing below finds its documents.
   as a whole, so two entries that share one repository (`StoreRepository.physical()`) are listed apart and deleted
   together, once the retention of each has passed.
 
-*What the listing names.* The listing compares its keys with what the branches of the clone hold, `main` included, as
-the last fetch left them, and does not ask a contributor. A branch the index holds is read at the commit of the view
-the keys come from, every other one at its tip. A collection name is in `unread` in two cases:
+*What the listing names.* The listing compares its keys with what the branches of the clone hold, as the last fetch
+left them, and does not ask a contributor. It reads every branch, whatever its name: a save may write files of other
+documents onto the branch of its own. A branch the index holds is read at the commit of the view the keys come from,
+every other one at its tip. A collection name is in `unread` in two cases:
 
-* The index was opened for no collection of that name, and the directory `<path>/<name>` below the path of the entry
-  lies on `main` or on a branch of that name, `refs/heads/<name>` or `refs/heads/<name>/...`.
+* The index was opened for no collection of that name, and a branch holds the directory `<path>/<name>` below the path
+  of the entry.
 * The index was opened for the collection, and a branch holds a file below its directory that belongs to no document
   of the keys. That is a document its contributor leaves out (`IndexContributor.contribute` answering `null`, as the
   one of `git-forms` does for a directory without `document.yaml`), a document on a branch or with an id the kind the
-  index was opened for does not reach, or a file that is no document.
-
-The kind of the index is not trusted for the second case: `main` and the branch `refs/heads/<name>` are read for every
-document of the collection. A branch `refs/heads/<name>/<rest>` is read for the content it is named after: the file
-`<rest>`, the file `<rest>.<suffix>` and the files below `<rest>/`. Whatever else such a branch holds is the state of
-`main` it started at, and `main` is read itself. A file whose first segment below the directory of the collection starts
-with a dot, such as the counter file and the closing record of a numbered collection, is no document and names nothing.
+  index was opened for does not reach, or a file that is no document. A file whose first segment below the directory
+  starts with a dot, such as the counter file and the closing record of a numbered collection, is no document and
+  names nothing.
 
 Empty keys and an empty `unread` therefore tell that no branch of the clone holds a document of the path convention
-(<<GDR-STORE-2>>) below the path of the entry. The listing names the collection and not the documents, so one stray file
-does not keep the operator from the documents of the other repositories (owner's decision of 2026-12-26). It names more
-than documents: a directory that is no collection of the application, and a file of no document within one, are named as
-well, since nothing in a repository tells them apart. A directory whose name is no collection name is not named.
+(<<GDR-STORE-2>>) below the path of the entry. The listing names the collection and not the documents, so one stray
+file does not keep the operator from the documents of the other repositories (owner's decision of 2026-12-26). It
+names more than documents: a directory that is no collection of the application, and a file of no document within one,
+are named as well, since nothing in a repository tells them apart. So is the collection of a document that was deleted
+on `main` while a branch that started before the deletion still holds it. A directory whose name is no collection name
+is not named.
 
-*Cost.* The comparison reads trees and no blob, each on the bounded walk of `RepositoryReader.treeWalk`
+*Cost.* The comparison reads trees and no blob, on the bounded walk of `RepositoryReader.treeWalk`
 (xref:../../git-core/doc/design.adoc#tree-bound[design of `git-core`, The Bound of a Tree]); a tree above the bound
-ends the listing as `UNAVAILABLE`. It reads the tree of `main` once per collection of the index and once for the
-others, each collection branch and each branch of a readable key once, and a working branch only while its document is
-not among the keys. Once a collection is named, no further branch of it is read. Measured with 3,000 documents of three
-files on `main`, each with a working branch, a listing took 45 to 63 ms, also with one document left out; with 1,000
-documents it took 13 to 30 ms (a local clone, on the build machine, 2026-12-27).
+ends the listing as `UNAVAILABLE`. It reads the tree of `main` in full and every other branch where it differs from
+`main`, and enters no directory of a collection that is named already. A working branch changes the directory of its
+collection, so the entries of that directory are compared once per working branch: the cost grows with the number of
+documents times the number of branches, as that of opening an index does. Measured with documents of three files on
+`main`, each with a working branch: 0.5 to 0.9 s for 1,000 documents and 5 to 7 s for 3,000, less than 0.1 s when the
+collection is named (a local clone, on the build machine, 2026-12-27). A listing serves the decision on a retention and
+is not meant for a request of a user.
 
 Tests: `LogicalAliasTest.Rollover`, `AliasDocumentsTest.Rollover` (a new document lands in the later repository, the
 earlier one stays readable, both are located, the listing names the documents per repository,
 `namesTheCollectionsNoContributorReads`, `namesNoCollectionOfAnotherAlias`, `namesTheUnreadCollectionsOfTheRoot`,
 `namesTheCollectionOfADocumentLeftOut`, `namesNoCollectionForItsCounter`,
-`namesNoCollectionWithoutContentOfItsOwn`, `unreadableBranch`,
+`namesNoCollectionWithoutContentOfItsOwn`, `namesTheCollectionOfADocumentOnAnotherBranch`, `listedOrNamed`,
+`unreadableBranch`,
 `refusesAnIndexOfAnotherPath`, `refusesSwappedIndexes`, `collectionOfAnotherKind`); in `git-forms`
 `AliasRolloverTest.listingOfADirectoryWithoutItsDocument`.
 

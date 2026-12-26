@@ -347,7 +347,7 @@ final class TransitionStep implements SaveStep {
                 "a running number is a name segment");
         if (!attempt.tipBlobIds(directory).isEmpty()) {
             return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
-                    counterPath + ": behind the entries of the collection", null);
+                    counterPath + RunningNumbers.BEHIND_ENTRIES, null);
         }
         String draftDirectory = directory();
         List<GitTreeEdit> further = new ArrayList<>();

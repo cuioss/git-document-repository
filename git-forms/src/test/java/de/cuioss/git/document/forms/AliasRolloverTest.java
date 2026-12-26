@@ -89,6 +89,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The documents of a kind whose alias has a path (GDR-FORMS-23) and of a numbered kind whose alias rolled over to a
@@ -742,6 +743,30 @@ class AliasRolloverTest {
                     () -> assertNull(tip(remote.repository(), ENTRIES), "no closing record is written"),
                     () -> assertEquals(List.of(), site.bare().getRefDatabase().getRefsByPrefix(StoreReferences.DRAFTS),
                             "and no draft of the closing is left"));
+        }
+    }
+
+    @ParameterizedTest(name = "counter {0}")
+    @ValueSource(longs = {0, 3})
+    @DisplayName("GDR-FORMS-24: a repository that holds an entry with the next number of its counter is not closed: "
+            + "the numbers went on beside the counter")
+    void closingBehindTheEntries(long counter, @Remote LocalRemote earlier, @Remote LocalRemote later) {
+        seedMain(earlier);
+        var held = new LinkedHashMap<String, byte[]>();
+        held.put("entries/R-00" + (counter + 1) + "/document.yaml", bytes("title: x\n"));
+        if (counter > 0) {
+            held.put("entries/.counter", bytes(counter + "\n"));
+        }
+        var written = commit(earlier.repository(), ENTRIES, held);
+        var rolled = Rolled.of(earlier, later, "");
+        try (var old = site(rolled.start(), NUMBERED, "earlier")) {
+            var closed = close(old, definition -> definition.within(rolled.registry(), rolled.start(),
+                    Clock.fixed(NOW, ZoneOffset.UTC)));
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), closed.outcome()),
+                    () -> assertEquals("entries/.counter: behind the entries of the collection", closed.detail()),
+                    () -> assertEquals(written, tip(earlier.repository(), ENTRIES), "nothing is written"));
         }
     }
 

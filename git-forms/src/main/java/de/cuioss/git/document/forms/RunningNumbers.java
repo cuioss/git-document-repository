@@ -90,6 +90,9 @@ public final class RunningNumbers {
     static final String UNKNOWN_COUNTER = ": missing file, and the definition has neither the registry nor an "
             + "earlier counter";
 
+    /** The end of the detail of a counter whose next number an entry of the collection already has. */
+    static final String BEHIND_ENTRIES = ": behind the entries of the collection";
+
     /** The message of a kind closed with a writer whose alias lies at another path. */
     private static final String OTHER_PATH = "definition: the kind lies at another path than the writer";
 
@@ -206,8 +209,9 @@ public final class RunningNumbers {
      *                    entry of the registry ({@link Kind#at(String)}), wired as for its transitions: with the
      *                    counter it continues, and with the registry
      *                    ({@link DocumentTransitions.Definition#within(RepositoryRegistry, StoreRepository)}) where
-     *                    the library is to refuse a closing of the repository that takes the new entries; one of the
-     *                    two is needed for a repository without a counter file
+     *                    the library is to refuse a closing of the repository that takes the new entries. A
+     *                    repository without a counter file needs the registry when it is the first one of its alias
+     *                    and the counter it continues when it is a later one
      * @param caller      the caller the closing commit is written for
      * @param attestation the attestation of the caller
      * @return {@link FormsOutcome#OK} with the counter the repository is closed at; the passed-on
@@ -220,7 +224,8 @@ public final class RunningNumbers {
      *         counter}, for a repository without a counter whose definition was given the registry, has an earlier
      *         repository and continues none, and with the detail {@code <counter path>: missing file, and the
      *         definition has neither the registry nor an earlier counter} for one whose definition was given
-     *         neither; the outcome of a reading of the earlier counter that answers none,
+     *         neither, and with the detail {@code <counter path>: behind the entries of the collection} for a counter
+     *         whose next number an entry of the repository has; the outcome of a reading of the earlier counter that answers none,
      *         with the detail {@code <counter path>: the counter of the earlier repository of the alias cannot be
      *         read}; the passed-on result of the draft or the save that did not write the commit, an unknown caller
      *         or an unreachable remote for example; the result of a read failure for a clone that cannot be read.
@@ -530,7 +535,17 @@ public final class RunningNumbers {
             if (rollover == null && earlier == null && isWithoutCounter(tip, files.counter())) {
                 return malformed(files.counter() + UNKNOWN_COUNTER);
             }
-            return RunningNumbers.reached(tip, files.counter(), earlier, rollover);
+            FormsResult<Long> known = RunningNumbers.reached(tip, files.counter(), earlier, rollover);
+            @Nullable Long counter = known.value();
+            return known.isOk() && counter != null && counter < Long.MAX_VALUE && isGiven(tip, counter + 1)
+                    ? malformed(files.counter() + BEHIND_ENTRIES) : known;
+        }
+
+        /** Whether an entry of the tip has a number, as one written without the counter has. */
+        private boolean isGiven(Tip tip, long counter) {
+            Numbering numbering = Objects.requireNonNull(files.kind().numbering(), NOT_NUMBERED);
+            @Nullable String number = RunningNumbers.number(numbering, counter).value();
+            return number != null && tip.isDirectory(files.kind().documentCollection().directory() + "/" + number);
         }
     }
 

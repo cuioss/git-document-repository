@@ -949,13 +949,15 @@ Source: `AliasRolloverTest#numbersContinueAcrossARollover`, `#registryDecidesWhi
 of the later one is `R-003`, and `register/entry/R-002` and `register/entry/R-003` both resolve.
 
 * `close` is called once per numbered kind when the alias rolls over, with the definition the transitions of that
-  repository use. It writes the counter the alias reached there into `<collection>/.closed` on its collection
-  branch: the counter of the repository, or, for a repository that allocated no number, the counter its definition
-  continues, and 0 for the first repository of the alias by the registry. Without a counter file, the registry and an
-  earlier counter the call is `MALFORMED` and writes nothing: give the definition `within`, `continuing` or both
-  (`AliasRolloverTest#closingWithoutAKnownCounter`). The kind lies at the path of the writer (`Kind.at`); another one is
-  an `IllegalArgumentException`. From that commit on every transition that would allocate a number there is refused as
-  the passed-on `REFUSED`, also by an instance that still runs with the wiring from before the rollover. A second call
+  repository use. It writes the counter the alias reached there into `<collection>/.closed` on its collection branch:
+  the counter of the repository, or, for a repository that allocated no number, the counter its definition continues,
+  and 0 for the first repository of the alias by the registry. Without a counter file, the registry and an earlier
+  counter the call is `MALFORMED` and writes nothing (`AliasRolloverTest#closingWithoutAKnownCounter`): give the
+  definition `within` for the first repository of the alias and `continuing` for a later one. It is `MALFORMED` as well
+  while an entry already has the next number of the counter, as after an import without a counter file
+  (`#closingBehindTheEntries`). The kind lies at the path of the writer (`Kind.at`); another one is an
+  `IllegalArgumentException`. From that commit on every transition that would allocate a number there is refused as the
+  passed-on `REFUSED`, also by an instance that still runs with the wiring from before the rollover. A second call
   writes nothing and answers the same counter. With a definition given the registry, the call is refused as the
   passed-on `REFUSED` while its repository is the one that takes the new entries, so call it from the day of the
   rollover on.
