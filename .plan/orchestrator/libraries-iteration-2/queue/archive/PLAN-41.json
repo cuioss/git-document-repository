@@ -2,10 +2,10 @@
   "id": "PLAN-41",
   "slug": "persons-erasure-and-authors",
   "workstream": "WS-08",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "rb-41-persons-erasure-and-authors",
-  "pr": "",
-  "landing": "",
+  "pr": "#259",
+  "landing": "landings/PLAN-41.md",
   "seq": 41
 }

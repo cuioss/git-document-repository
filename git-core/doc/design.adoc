@@ -1558,9 +1558,10 @@ addition of a branch of exactly that name is refused, and a commit id holds no o
 |===
 
 Git 2.56.1 refuses `git worktree add` of a branch a stopped rebase holds as "already used by worktree". A state file
-that cannot be read ends the addition `FAILED`, rolled back (`CrashedAdditionTest`: `stoppedRebaseHoldsItsBranch` with a
-rebase of JGit, `stateFileHoldsItsBranch` for the three files in the main and in a linked working tree,
-`stateWithoutABranchHoldsNone`).
+that cannot be read ends the addition `FAILED`, rolled back (`unreadableStateFileFailsTheAddition`, with the file
+`rebase-merge/head-name` of a rebase without read permission). The tests are in `CrashedAdditionTest`:
+`stoppedRebaseHoldsItsBranch` with a rebase of JGit, `stateFileHoldsItsBranch` for the three files in the main and in
+a linked working tree, and `stateWithoutABranchHoldsNone`.
 
 A refused or failed addition removes what it created and nothing else, so a retry succeeds: the target directory it
 created or what it wrote into a caller-supplied one, its administration directory, its reservation, and its created
@@ -1625,6 +1626,9 @@ exists only there. `worktreeRemove` therefore refuses a working tree that holds 
   working tree, or the file that names one, as JGit 8.0.0 `SubmoduleAddCommand` writes it for a repository below
   `modules` of the common directory (link:{jgit-src}/api/SubmoduleAddCommand.java[`SubmoduleAddCommand`];
   `treeWithANestedRepositoryIsRefused`).
+
+Both entries are asked for themselves, without following a symbolic link: a link to a missing target, as to a
+repository on a volume that is not mounted, counts as the entry (`treeWithADanglingGitLinkIsRefused`).
 
 Git 2.56.1 refuses the same removal: "working trees containing submodules cannot be moved or removed". The library has
 no operation that removes such a working tree. Deinitialising the submodule changes nothing of that:
@@ -1922,12 +1926,22 @@ working tree has it checked out.
 `releaseBranchReservation(root, branch)` takes any working-tree root of the repository (<<GDR-CORE-12>>, _The root_) and the short branch name as
 given to `worktreeAdd`; both are required. It opens the repository on `RefusingFS`, guards the branch name before
 deriving any path from it, removes what the addition left, and deletes the reservation file in the real common
-directory with one atomic `Files.delete`, so of two concurrent releases exactly one reports it.
+directory with one atomic `Files.delete`, so of two concurrent releases exactly one reports it. A release that finds
+an entry it was about to inspect or remove gone, as the administration directory another release has just removed,
+reads once more what is left, from the reservation on. It is then `NOT_FOUND`, as a release of a branch without a
+reservation, when the other one has deleted the reservation (`secondOfTwoReleasesFindsNoReservation`;
+`LinkedWorktreesTest`: `removableAdministration`), and else removes the rest and competes for the reservation
+(`releaseAfterItsAdministrationWasRemovedReleases`). An entry that is gone on that second reading too, as while the
+other release still deletes the files of the working tree, ends the release `FAILED`, and it is repeated.
 
 *What an addition leaves.* A process that ends before its rollback leaves, beside the reservation, what it had
 claimed by then: the empty `.git` file in the target, in a directory it created or in a caller-supplied empty one;
-later the administration directory, locked with the text `initializing`; during the checkout also files of the
-working tree. With the reservation alone released, the next addition of the same branch to the same path would end
+later the administration directory, locked with the text `initializing`; then the partial file `.git.partial`
+beside the empty `.git` file; during the checkout also files of the working tree. The addition writes the line
+`gitdir: <administration directory>` to that partial file and moves it over the claim, as its last step before the
+checkout. So the `.git` file of a target is empty or holds the whole line: a write in place that is cut off would
+leave a `.git` file that is neither the claim nor the name of a working tree, which no release could remove without
+deleting a `.git` file another writer may have made. With the reservation alone released, the next addition of the same branch to the same path would end
 `ALREADY_EXISTS` at the claim, and a commit of the main working tree would be refused at the directory with a `.git`
 entry that holds no commit (<<GDR-CORE-13>>). So the addition records its claim in the reservation file, as its
 first step after the reservation: one line `created` or `supplied`, whether it created the target
@@ -1947,11 +1961,27 @@ names the other one after everything else, and the reservation last.
   addition ended before (`registeredBeforeItsHeadIsRemoved`). A working tree that is not locked with that text is
   complete, or locked by its user, and is kept (`otherWorkingTreesAreKept`). So is one at the target whose `HEAD`
   names another branch or a commit: another addition is checking it out, or left it (`treeOfAnotherAdditionIsKept`).
-  Before anything is removed, the release checks every such directory. One that holds `modules`, where Git keeps the
-  repositories of the submodules of a linked working tree, refuses the release as it refuses a removal
-  (<<GDR-CORE-12>>, _Submodules_): `PATH_REFUSED`, nothing removed, the reservation kept
-  (`treeWithASubmoduleRepositoryIsRefused`). Git 2.56.1 was observed to put the repository of a submodule it
-  initialises in a linked working tree there, and to remove a locked working tree with it on
+  Before anything is removed, the release checks every such directory. One whose working tree holds the repository
+  of a submodule refuses the release by the rule that refuses a removal (<<GDR-CORE-12>>, _Submodules_), which
+  `JGitWorktreeOperations` holds once for both (`holdsSubmoduleRepository`): `PATH_REFUSED`, nothing removed, the
+  reservation kept. That is a directory that holds `modules`, where Git keeps the repositories of the submodules of
+  a linked working tree (`treeWithASubmoduleRepositoryIsRefused`), and, where the `.git` file of the target names
+  the directory, so that the files of the working tree are to be removed, an index that holds a submodule whose
+  directory holds a `.git` entry (`repositoryInASubmoduleDirectoryIsRefused`; a submodule directory without one is
+  removed with the working tree, `submoduleWithoutARepositoryIsRemoved`). The index is the file `index` of the
+  administration directory, read with JGit 8.0.0 `DirCache.read(File, FS)`
+  (link:{jgit-src}/dircache/DirCache.java[`DirCache`]), which opens no repository: an unfinished working tree is
+  locked, and its `HEAD` is not read. An index that cannot be read fails the release with everything in place
+  (`unreadableIndexFails`). JGit 8.0.0 `DirCacheCheckout.doCheckout` writes the index after the files of the working
+  tree, the directories of its submodules among them
+  (link:{jgit-src}/dircache/DirCacheCheckout.java[`DirCacheCheckout`]), and JGit reads a missing index file as an
+  index without an entry. So a working tree whose addition ended during the checkout has no index that names its
+  submodules: while its administration directory holds no `index`, every directory below the root that holds a
+  `.git` entry counts as the repository of one and refuses the release (`repositoryInATreeWithoutIndexIsRefused`).
+  A symbolic link to a directory is not followed, a `.git` entry that is a symbolic link counts wherever it leads
+  (`danglingGitLinkIsRefused`), and a directory there that cannot be listed fails the release with everything in
+  place (`unlistableDirectoryOfATreeWithoutIndexFails`). Git 2.56.1 was observed to put the repository of a submodule it
+  initialises in a linked working tree below `modules`, and to remove a locked working tree with it on
   `git worktree remove --force --force`, after which the release is repeated. The release then tells whether the
   entries of the directory can be listed and whether the process may write to it and to `worktrees`, from which it
   is removed; if not, it fails with everything in place (`undeletableAdministrationIsRepeatable`,
@@ -1959,12 +1989,24 @@ names the other one after everything else, and the reservation last.
   entries are deleted in the order every other entry, `gitdir`, `locked`: while `HEAD` or another entry is left, the
   next release finds the directory again, and a deletion that fails after `gitdir` leaves a directory that names no
   working tree and holds no branch.
+. The partial file `.git.partial` of the target is removed while the `.git` file beside it is the empty claim and
+  it holds the line that names one of those administration directories, or a start of that line, as a write that
+  was cut off leaves it, an empty file among them (`partialGitFileIsRemoved`, `cutOffPartialGitFileIsRemoved`). It
+  is removed before the directory it names, so a release that fails after it finds that directory again. An entry
+  of that name that holds anything else, as the line with more after it or the whole line of another
+  administration directory, and one that is no regular file were written by someone else and are kept, and the
+  target with them (`partialFileOfAnotherWriterIsKept`). A file above 16 KiB holds more than the line and is not
+  read. Beside a `.git` file that is not the claim, as in the working tree a later addition completed at that path,
+  a file of that name is kept whatever it holds (`partialFileBesideASuccessorIsKept`). A release that may not
+  delete the file fails with everything in place and is repeated (`undeletablePartialGitFileIsRepeatable`). Nothing
+  records who wrote the file, so its name with that content is reserved for the addition until the release: a
+  matching file, an empty one among them, that someone else puts beside the claim in between is removed as well.
 . With it, the files at the target are removed when the `.git` file of the target names that administration
   directory: they are its working tree (`lockedTreeIsRemoved`; a caller-supplied directory is emptied and kept,
   `suppliedDirectoryIsEmptied`). That takes every file there, also one written after the process ended: a working
   tree left locked with that text is unfinished, and no file records which of its files the checkout wrote. The
-  `.git` file is deleted last, so a removal that fails half way is taken up by the next release
-  (`failedReleaseIsRepeatable`). A `.git` file that names another administration directory belongs to a working tree
+  `.git` file is deleted last, so a removal that fails half way, at a directory it cannot list, is taken up by the
+  next release (`failedReleaseIsRepeatable`). A `.git` file that names another administration directory belongs to a working tree
   added at that path since, as after a release that removed the target and failed before the administration
   directory; it is kept with every file (`successorAtTheSamePathIsKept`). A `.git` file that is still empty is the
   claim: the checkout had not begun, and what else the directory holds is kept
@@ -1976,7 +2018,10 @@ names the other one after everything else, and the reservation last.
 . Nothing but the reservation is removed when it records no claim, or one that no longer passes the guards of an
   addition: a root that is not the main working tree of this repository, a root or a target that is not its own real
   path, as after a directory above it became a symbolic link, a target outside the root, the root itself, or a target
-  in the git directory (`recordOutsideTheWorkingTreeRemovesNothing`, `partialRecordIsDeleted`). The root is the main
+  in the git directory (`recordOutsideTheWorkingTreeRemovesNothing`, `partialRecordIsDeleted`). The real path of the
+  root has no case of its own there: a target inside a root that is not its own real path is not its own real path
+  either, so that check never refuses alone. The same holds for a record with a relative path or one that is not
+  normalized, which the guards of the claim refuse as well. The root is the main
   working tree when its `.git` entry is the common directory or a file that names it, the form of
   gitrepository-layout(5). The place of the git directory does not tell it: `git init --separate-git-dir` puts the
   git directory apart from the working tree and sets no `core.worktree` (observed with Git 2.56.1), and the release
@@ -1994,14 +2039,15 @@ released addition left for good.
 The branch the addition created is kept: no file records that the addition created it, and the addition is repeated
 with the branch as an existing one (`createdBranchIsKept`). A failure on the way ends `FAILED` with the reservation
 kept, and the release is repeated (`failedReleaseIsRepeatable`, `unreadableNeighbourFails`,
-`uninspectableAdministrationsFail`). One found before the removal, an administration directory that cannot be
-inspected, read or removed, leaves everything in place; one after it, such as a directory that cannot be deleted, has
+`uninspectableAdministrationsFail`). One found before the removal leaves everything in place: an administration
+directory that cannot be inspected, read or removed, an index that cannot be read, a directory of a working tree
+without an index that cannot be listed, and a partial file that cannot be inspected, read or deleted; one after it, such as a directory that cannot be deleted, has
 removed a part, and the repeated release removes the rest. A reservation that records no claim, or none that passes
 the guards, is deleted without a look at the administration directories. An addition at a commit, without a branch, takes no
 reservation: what its process leaves is not found by this operation. Its administration directory stays locked, so
 `worktreeRemove` answers `WORKTREE_LOCKED`, and it is removed by hand or with `git worktree remove`, which takes
 `--force` twice for a locked working tree (observed with Git 2.56.1: with one `--force` it answers "cannot remove a
-locked working tree"). Three further states are left to be removed by hand:
+locked working tree"). Four further states are left to be removed by hand:
 
 * An addition claims its target before it reserves the branch, so a process that ends within the file operations
   between the claim and the record leaves an empty `.git` file that no record names. The release then removes the
@@ -2011,6 +2057,8 @@ locked working tree"). Three further states are left to be removed by hand:
   working tree and keeps a `.git` file that is not empty.
 * An administration directory without `gitdir` names no working tree: one the addition had only begun to write, and
   one of a release whose deletion failed after that file. No listing shows it and no addition is refused for it.
+* A working tree the release refuses for the repository of a submodule stays, locked, with its reservation, until
+  that repository is moved out of it and the release is repeated.
 
 The release guard is narrower than an addition's: `refs/heads/<branch>` must be a valid reference name by JGit 8.0.0
 `Repository.isValidRefName`, nothing more. Read from its source, that refuses
@@ -2034,8 +2082,9 @@ guard lets no caller string reach a path outside the reservation area.
 |`OK` |The reservation was deleted, with what its addition left; the value is the full branch name
 `refs/heads/<branch>`
 |`NOT_FOUND` |The branch has no reservation; the detail is `branch: no reservation`
-|`PATH_REFUSED` |The working tree the addition left holds the repository of a submodule; the detail is
-`the working tree holds the repository of a submodule`, nothing is removed and the reservation is kept
+|`PATH_REFUSED` |The working tree the addition left holds the repository of a submodule, or has no index and holds a
+directory with a `.git` entry; the detail is `the working tree holds the repository of a submodule`, nothing is
+removed and the reservation is kept
 |`REFUSED_BY_POLICY` |`refs/heads/<branch>` is no valid reference name by JGit 8.0.0 `Repository.isValidRefName`; the
 detail names the field only, and no file is deleted. `HEAD`, `@`, a leading `-` and a name starting `refs/` are not
 refused here
@@ -2060,7 +2109,8 @@ again, and the log carries `GIT_CORE-4` without branch name or path), `noReserva
 `notARepository`, `bareRepositoryFails`, the release from a linked root (`fromLinkedRoot`) and of the named reservation
 only (`onlyNamedReservation`). `CrashedAdditionTest` ends an addition without its rollback, after the reservation
 (`AfterReservation`) and during the checkout (`DuringCheckout`), and asserts for each what the release removes and
-keeps and that the same addition then ends `OK`.
+keeps and that the same addition then ends `OK`; its group `HoldsRepository` holds the working trees with a
+repository below their root.
 
 [#GDR-CORE-20]
 === GDR-CORE-20: Commit of Listed Paths
