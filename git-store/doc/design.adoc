@@ -906,10 +906,13 @@ no trailer:
 The shape tells a version commit from an ordinary save to a `MAIN` collection with the same message; a commit with the
 message but not the shape is ordinary history, and the finalize merges as usual.
 
-A save refuses a first paragraph that is a finalize subject of its document (`MALFORMED`, `message: finalize
-subject`); a save onto `main`, where version commits land, refuses `Finalize <collection>/<id> v<digits>` of any
-document. So no save commit carries a subject recovery could take, however it imitates subject and trailers. A
-numbered version commit looks like a save of the entry; this refusal keeps such a save from becoming a version.
+A save refuses a first paragraph that is a finalize subject (`MALFORMED`, `message: finalize subject`): the subject
+of its own document, and `Finalize <collection>/<id> v<digits>` of any document, onto `main` and onto every other
+branch. So no save commit carries a subject recovery could take, however it imitates subject and trailers. A
+numbered version commit looks like a save of the entry; this refusal keeps such a save from becoming a version. The
+refusal holds on a working branch as on `main` because the first version commit of a repository without `main` has
+the working branch as its only parent: the saves of that branch lie on the first-parent chain of `main` from then on
+(`FinalizeVersionTest.VersionCommits#saveWithFinalizeSubjectOfAnotherDocumentBeforeMainIsRefused`).
 
 `Version.newerSaveExists` of a repair tells whether the branch moved on since the finalized commit: per-document, its
 tip is no longer the merged parent; numbered, an entry path differs between version commit and tip. The version then
@@ -920,8 +923,11 @@ no version (<<what-a-version-is>>): the next finalize takes the lowest free numb
 [[what-a-version-is]]*What a version is.* A reference `refs/tags/<collection>/<id>/v<n>` is a version exactly when it
 points at the version commit of that document and number on `main`: a commit on the first-parent chain of
 `refs/heads/main` whose first paragraph is `Finalize <collection>/<id> v<n>`. An annotated tag is peeled to what it
-tags. A commit of `main` may carry tags of other names; only the one its subject names is its version. Only a finalize writes such a commit: every version commit lands on `main` as its new tip, and a save onto
-`main` refuses that subject (above). Every other reference of that name form is foreign: a tag another writer pushed,
+tags. A commit of `main` may carry tags of other names; only the one its subject names is its version. Only a
+finalize of the store writes such a commit: every version commit lands on `main` as its new tip, and every save
+refuses that subject, of any document and onto any branch (above), also while `main` does not exist. A writer other
+than the store that pushes to `main` is outside this rule; the server keeps it out
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]). Every other reference of that name form is foreign: a tag another writer pushed,
 onto a save commit, the version commit of another document or number, a blob, a commit outside `main`, an object the
 repository lacks or one JGit cannot parse for example. A foreign tag
 
@@ -3556,7 +3562,10 @@ repository it was created in.
 
 `AliasDocuments.of(registry, alias, indexes)` joins the indexes of the repositories of one alias, one index per entry
 (`MALFORMED` for an alias without an entry and for a map that does not hold exactly the entries of the alias, naming
-neither):
+neither). An index that was opened for a collection of another path than its entry's is refused as well:
+`MALFORMED`, `indexes[<n>]: a collection that does not lie below the path of its entry`, `<n>` being the position of
+the entry in `repositories(alias)`. The writer of an entry accepts only collections of its path, so such an index
+reads a directory that writer never writes: it would show no document, and the listing below would name none.
 
 * `locate(collection, id)` answers the entry whose index holds the document, on its working branch or on `main`, the
   oldest first, and empty for a document none holds, for an unknown collection and for an id of another form. It reads
@@ -3564,8 +3573,14 @@ neither):
   resolves a document of each repository
   (xref:../../git-forms/doc/design.adoc#GDR-FORMS-24[`git-forms` Design, GDR-FORMS-24]).
 * `documents()` is the listing for the retention: one `RepositoryDocuments` per entry, oldest first, with the entry,
-  which holds the retention period, the day `until` the next entry took over (`null` for the last one) and the keys
-  of its documents in key order. It is `UNAVAILABLE`, `documents: an index of the alias is stale`, while an index is
+  which holds the retention period, the day `until` the next entry took over (`null` for the last one), the keys
+  of its documents in key order and, in `unread`, the names of the collections whose documents the listing does not
+  hold. A name is in `unread` when it is a collection name, the index was opened for no collection of that name, and
+  the directory `<path>/<name>` below the path of the entry lies at the tip of `main` or at the tip of a branch of
+  that name, `refs/heads/<name>` or `refs/heads/<name>/...` (package-private `StoreIndex.unreadCollections`, read
+  through `RepositoryReader`). The repository then holds documents the keys do not show, and its retention is not
+  decided by the keys alone. The branch of a collection of another alias of the same repository holds no such
+  directory and is not named; the listing of that alias names it. It is `UNAVAILABLE`, `documents: an index of the alias is stale`, while an index is
   stale (<<GDR-STORE-7>>) or publishes a refresh between the two reads the listing compares, and `REFUSED`,
   `documents: a branch of the alias is behind its fetched tip`, while a branch of the clone of an entry differs from
   `refs/fetched/heads/<branch>`: a branch equals its fetched tip after every fetch and every accepted push unless the
@@ -3578,8 +3593,15 @@ neither):
   as a whole, so two entries that share one repository (`StoreRepository.physical()`) are listed apart and deleted
   together, once the retention of each has passed.
 
+*What the listing names and what it leaves.* The unread collections are read from the tips of the branches of the
+clone, `main` included, as the last fetch left them: a directory below the path of the entry that is no collection
+of the application is named as well, since nothing in a repository tells the two apart. A directory whose name is no
+collection name is not named. Which collections an application reads is its own to decide: the listing names what
+it leaves unread and refuses nothing for it.
+
 Tests: `LogicalAliasTest.Rollover`, `AliasDocumentsTest.Rollover` (a new document lands in the later repository, the
-earlier one stays readable, both are located, the listing names the documents per repository).
+earlier one stays readable, both are located, the listing names the documents per repository,
+`namesTheCollectionsNoContributorReads`, `refusesAnIndexOfAnotherPath`).
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-store`

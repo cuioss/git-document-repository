@@ -204,6 +204,8 @@ The requirement and the `@param` (`store/StoreWriter.java:370-371`) read wider.
 
 *Severity:* medium. *Category:* security claim. *Verified:* reproduced.
 
+*Fixed:* #253, a save refuses the finalize subject of any document on every branch (`MALFORMED`, `message: finalize subject`), so no save commit that later lies on `main` carries a subject a finalize could take for its version.
+
 *Where:* `store/SaveMessage.java:76-79`; `store/DocumentFinalization.java:577-583`, `:801-815`, `:867-873`.
 
 *Claimed:* "so no caller-written message can make a save commit a version commit, however it imitates the subject and the trailers" (`store/DocumentFinalization.java:82-83`; the same in `git-store/doc/design.adoc:797`).

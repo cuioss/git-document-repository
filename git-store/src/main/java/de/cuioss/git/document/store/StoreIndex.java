@@ -425,44 +425,87 @@ public final class StoreIndex<E> implements AutoCloseable {
     }
 
     /**
-     * Finds the collections of the clone below a path that this index reads no document of: every name that is the
-     * first segment of a branch, {@code refs/heads/<name>} or {@code refs/heads/<name>/...}, whose tip holds the
-     * directory {@code <path>/<name>}, while the index was opened for no collection of that name. A branch whose
-     * first segment is no collection name, {@code main} included, and one whose tip holds no such directory, as the
-     * branch of a collection of another alias of the repository does, name none. A collection saved onto {@code main}
-     * alone has no branch and is not found.
+     * Finds the collections of the clone below a path that this index reads no document of. A name is one when it is
+     * a collection name, the index was opened for no collection of that name, and the directory {@code <path>/<name>}
+     * lies at the tip of {@code main} or at the tip of a branch of that name, {@code refs/heads/<name>} or
+     * {@code refs/heads/<name>/...}. A branch whose tip holds no such directory, as the branch of a collection of
+     * another alias of the repository does, names none.
      *
      * @param path the path of the alias inside the repository, empty for the root
      * @return the names, sorted and distinct
-     * @throws IOException if the references of the clone or the commit of a branch cannot be read
+     * @throws IOException if the references of the clone, the commit of a branch or one of its trees cannot be read
      */
     List<String> unreadCollections(String path) throws IOException {
         Set<String> unread = new TreeSet<>();
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             for (Ref branch : repository.getRefDatabase().getRefsByPrefix(StoreReferences.HEADS)) {
-                String rest = branch.getName().substring(StoreReferences.HEADS.length());
-                int slash = rest.indexOf('/');
-                String name = slash < 0 ? rest : rest.substring(0, slash);
                 @Nullable ObjectId tip = branch.getObjectId();
-                if (tip == null || collections.containsKey(name) || unread.contains(name)) {
-                    continue;
-                }
-                // the kind does not matter: the name and the path give the directory
-                @Nullable DocumentCollection collection = DocumentCollection
-                        .of(name, DocumentCollection.Kind.PER_DOCUMENT, path).value();
-                if (collection != null && holdsDirectory(walk, tip, collection.directory())) {
-                    unread.add(name);
+                if (tip != null) {
+                    unread.addAll(unreadAt(walk, branch.getName(), tip, path, unread));
                 }
             }
         }
         return List.copyOf(unread);
     }
 
-    /** Whether the tree of a commit holds a directory at a path. */
-    private static boolean holdsDirectory(RevWalk walk, ObjectId commit, String directory) throws IOException {
-        RevTree tree = RepositoryReader.parseCommit(walk, commit).getTree();
+    /** The unread collections one branch shows: every directory of main below the path, or the one of its name. */
+    private List<String> unreadAt(RevWalk walk, String branch, ObjectId tip, String path, Set<String> found)
+            throws IOException {
+        if (StoreReferences.MAIN.equals(branch)) {
+            return directoriesBelow(RepositoryReader.parseCommit(walk, tip).getTree(), path).stream()
+                    .filter(name -> isUnread(name, path)).toList();
+        }
+        String rest = branch.substring(StoreReferences.HEADS.length());
+        int slash = rest.indexOf('/');
+        String name = slash < 0 ? rest : rest.substring(0, slash);
+        // a name already found, a collection of this index and a name of no collection need no read
+        if (found.contains(name) || !isUnread(name, path)) {
+            return List.of();
+        }
+        String directory = path.isEmpty() ? name : path + "/" + name;
+        RevTree tree = RepositoryReader.parseCommit(walk, tip).getTree();
         return RepositoryReader.findMode(walk.getObjectReader(), directory, tree).filter(FileMode.TREE::equals)
-                .isPresent();
+                .isPresent() ? List.of(name) : List.of();
+    }
+
+    /** Whether a name is a collection name and names no collection of this index. */
+    private boolean isUnread(String name, String path) {
+        // the kind does not matter: the name and the path are checked
+        return !collections.containsKey(name)
+                && DocumentCollection.of(name, DocumentCollection.Kind.PER_DOCUMENT, path).isOk();
+    }
+
+    /**
+     * The names of the directories directly below a path of a tree, the root for an empty path.
+     *
+     * @throws CorruptObjectException if a tree is malformed
+     * @throws IOException            if a tree cannot be read
+     */
+    private List<String> directoriesBelow(RevTree tree, String path) throws IOException {
+        String prefix = path.isEmpty() ? "" : path + "/";
+        return RepositoryReader.read(tree, "tree", () -> {
+            List<String> names = new ArrayList<>();
+            try (TreeWalk walk = new TreeWalk(repository)) {
+                walk.addTree(tree);
+                walk.setRecursive(false);
+                if (!path.isEmpty()) {
+                    walk.setFilter(PathFilter.create(path));
+                }
+                while (walk.next()) {
+                    String entry = walk.getPathString();
+                    if (!walk.isSubtree()) {
+                        continue;
+                    }
+                    if (prefix.startsWith(entry + "/")) {
+                        // a directory on the way to the path
+                        walk.enterSubtree();
+                    } else if (entry.startsWith(prefix)) {
+                        names.add(entry.substring(prefix.length()));
+                    }
+                }
+            }
+            return names;
+        });
     }
 
     /**

@@ -54,6 +54,12 @@ could not be read or the draft write failed, or put back only the paths no later
 `PARTLY_RESTORED`: the mechanism it maps onto, `save` or `finalize`, and the name of what the restore did; never a
 path, a pseudonym, a state or a value. The result of the operation is the same either way. The restore after a step or a save
 that threw logs nothing: the exception reaches the caller.
+
+|GIT_FORMS-101 |GIT_FORMS |Did not discard the draft of a closing of running numbers that was not saved: %s
+|Logged when `RunningNumbers.close` did not write the closing record of a repository
+(xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-24[GDR-FORMS-24]) and the draft of that call could not be
+discarded: the name of the outcome of the discard; never a path, a pseudonym or a value. The draft stays unused in
+the clone until the draft expiry deletes it. The result of the call is that of the save.
 |===
 
 == ERROR Level (200-299)

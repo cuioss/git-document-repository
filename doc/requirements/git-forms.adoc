@@ -424,8 +424,12 @@ of a save that records nothing the owner's decision of 2026-12-24.
   transition and for the check alike: a Git tag that has the name of a version and is none must end no range of
   commits the rule reads.
 * The check must report every such tag of the kinds it checks, and every version it could not check because its
-  version commit holds no file of the document at the path of the run. Either must end the run with the exit code of
+  version commit holds no file of the document at a path of the run. Either must end the run with the exit code of
   a version that breaks the rule.
+* After a rollover of an alias to a further path in one repository
+  (xref:git-store.adoc#GDR-STORE-31[GDR-STORE-31]) one run must be able to check the versions of every path the alias
+  has in that repository: the check must take every such path. A version below none of the paths it was given must
+  still be reported, with that exit code.
 * The check applies the workflow as it is configured when it runs. It must take the commit from which the rule holds
   and leave out the versions up to it; without one it must check the whole history.
 * No outcome, detail or line of the check may name a person (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
@@ -498,7 +502,19 @@ Source: xref:../adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_
   repository of the alias where they were created, and a link must resolve a document in any of them.
 * The running numbers of a numbered kind (<<GDR-FORMS-9>>) must continue in the later repository after the last number
   of the earlier one, so that no two entries of an alias receive one number.
-* While the counter of the earlier repository cannot be read, the first entry of the later repository must be refused
-  and nothing written.
+* A repository of an alias that does not take the new content of the alias at that instant
+  (xref:git-store.adoc#GDR-STORE-31[GDR-STORE-31]) must allocate no number: the save that would allocate one must be
+  refused on every attempt, and nothing written. This must hold for the transitions that were given the registry, and,
+  once the earlier repository is closed, for every instance that writes into it, also one that was not told of the
+  rollover.
+* Closing an earlier repository must record the counter it reached in that repository. A closed repository must be
+  closed for good, and closing it again must write nothing.
+* The entries a repository holds must keep their saves, transitions and attached files after the rollover.
+* The later repository must continue only after a counter of the earlier one that no longer moves. While the earlier
+  repository is not closed, while its counter cannot be read, and for a reading from a clone that was not fetched
+  since the earlier repository was closed, the first entry of the later repository must be refused and nothing
+  written.
+* A later repository whose transitions were given the registry and no counter of the earlier one must refuse its
+  first entry and must not start at 1.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-24[GDR-FORMS-24].

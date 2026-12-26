@@ -232,12 +232,11 @@ public final class AliasDocuments {
      * @param until      the day the next repository of the alias took over; {@code null} for the last repository
      * @param documents  the keys of the documents and entries the repository holds, by collection and id
      * @param unread     the names of the collections of the repository whose documents the listing does not hold,
-     *                   sorted: a name that is the first segment of a branch of the clone,
-     *                   {@code refs/heads/<name>} or {@code refs/heads/<name>/...}, whose tip holds the directory
-     *                   {@code <path>/<name>} below the path of the entry, while the index was opened for no
-     *                   collection of that name. The repository holds documents of such a collection, so its retention
-     *                   is not decided by {@code documents} alone. A collection saved onto {@code main} alone
-     *                   ({@link DocumentCollection.Kind#MAIN}) has no branch and is not found this way
+     *                   sorted: a collection name the index was opened for no collection of, whose directory
+     *                   {@code <path>/<name>} below the path of the entry lies at the tip of {@code main} or at
+     *                   the tip of a branch of that name, {@code refs/heads/<name>} or
+     *                   {@code refs/heads/<name>/...}. The repository holds documents of such a collection, so its
+     *                   retention is not decided by {@code documents} alone
      * @since 0.1
      */
     public record RepositoryDocuments(StoreRepository repository, @Nullable LocalDate until,

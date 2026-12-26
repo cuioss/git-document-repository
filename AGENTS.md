@@ -133,7 +133,9 @@ and follows `Source-Commit` to the commits a version was made from, a named comm
 `SOURCE_MISSING`. `VersionTags` is the one rule of what a version is (GDR-STORE-6): a tag
 `refs/tags/<collection>/<id>/v<n>` that points at the version commit of that document and number on `main`; every other
 tag of that name form is foreign, gives the next finalize no number but its taken name (the next number is the lowest
-free one above the highest version), is not anchored and is reported by `VerifyAnchors` (`NOT_A_VERSION`). A key of
+free one above the highest version), is not anchored and is reported by `VerifyAnchors` (`NOT_A_VERSION`). Only a
+finalize writes a version commit: a save whose message carries the finalize subject of any document is `MALFORMED`
+on every branch, also while `main` does not exist. A key of
 `signing.allowed-signers` may be restricted with `paths`; a commit outside them is `OUTSIDE_PATHS`, and the
 package-private `BranchHold` holds its branch before it on every open and fetch (`heldBranches()`), refusing saves and
 finalizes onto it; while a key is restricted it holds a commit above 16 MiB the same way. It keeps one state per judged
@@ -160,7 +162,10 @@ invalid path as `MALFORMED` naming the position of the entry, never a value. A `
 writer refuses collections of another path than its entry's. An alias rolls over with a further entry and the day
 `from` (GDR-STORE-31): `repositories(alias)` and `current(alias, now)` (UTC day) answer its entries, and
 `AliasDocuments` over one index per entry answers where a document lies (`locate`) and lists the documents per
-repository for the retention (`documents()`, `UNAVAILABLE` while an index is stale, `REFUSED` while a branch of a clone is behind its fetched tip, as a held one is; `StoreReferences.fetched`); nothing is moved or deleted. A
+repository for the retention (`documents()`, `UNAVAILABLE` while an index is stale, `REFUSED` while a branch of a clone is behind its fetched tip, as a held one is; `StoreReferences.fetched`); nothing is moved or deleted.
+`AliasDocuments.of` refuses an index whose collections lie at another path than its entry's as `MALFORMED` naming the
+position of the entry, and `RepositoryDocuments.unread` names the collections a repository holds below that path that
+no contributor reads. A
 `DocumentCollection` of the kind `PER_KEY` keeps one branch per readable key, `refs/heads/<collection>/<key>`, which
 starts empty and not at `main` (GDR-STORE-29). A `SaveStep` returns edits, binaries and
 moves (`SaveStep.Edits`); a move puts a file at another path by its blob id. An `IndexContributor` may leave a file
@@ -243,7 +248,11 @@ never the pairs after it), and `RunningNumbers`. A kind carries the path of its 
 `documentCollection()`), and its layout lies below `<path>/<collection>/` (GDR-FORMS-23); after a rollover the numbers
 of a numbered kind continue in the later repository when its definition is given the earlier counter
 (`Definition.continuing(RunningNumbers.earlier(clone, kind))`, GDR-FORMS-24), and search, deadlines and transitions
-answer per repository. The main classes take the path of an alias as the option `--path <path>` (package-private `PathOption`) and read the root without it. One workflow file serves the library and the application (ADR 0016): a transition has an
+answer per repository. No two entries of an alias receive one number: `RunningNumbers.close` records the counter an
+earlier repository reached in `<collection>/.closed`, a closed repository allocates no number, `RunningNumbers.earlier`
+answers the counter of a closed repository only, and a definition given the registry (`Definition.within`) allocates
+only in the repository `RepositoryRegistry.current` answers and refuses a first entry without the earlier counter;
+each is checked on every attempt, and the entries a repository holds keep their saves and transitions. The main classes take the path of an alias as the option `--path <path>` (package-private `PathOption`) and read the root without it. One workflow file serves the library and the application (ADR 0016): a transition has an
 `id` (one starting with `gdr-` is `MALFORMED`), `initial` names the initial state, `step-up` requires identity
 verification, a transition without `mechanism` is a `finalize` into a state marked `finalized: true` and a `save`
 otherwise, a state may carry `notify: <team>/<role>` (`Workflow.notify`, never interpreted; team and role each a name or a
@@ -259,9 +268,11 @@ document (GDR-FORMS-18); `Change.reviewed(commitId)` binds a call to the commit 
 (`CHANGED_SINCE_REVIEW`, GDR-FORMS-19); `distinct-from` on a transition lists transitions and `editors` whose
 performers may not perform it (`SAME_PERSON`, GDR-FORMS-20), a listed transition on `save` that changes nothing is
 refused (`NOTHING_RECORDED`), and the main class
-`VerifyFourEyes [--path <path>] [--since <commit>] <git-dir> <configuration-dir> <alias>` reports the versions that break it, by the
-workflow as configured when it runs; it also reports every tag of the name of a version that is none (`NOT_A_VERSION`)
-and every version whose version commit holds no file of its document at the path of the run, and exits `1` for each.
+`VerifyFourEyes [--path <path>]... [--since <commit>] <git-dir> <configuration-dir> <alias>` reports the versions that break it, by the
+workflow as configured when it runs; it takes `--path` once per path of the alias in the repository, as after a
+rollover to a further path, and checks a version at the path its version commit holds its document below; it also
+reports every tag of the name of a version that is none (`NOT_A_VERSION`)
+and every version whose version commit holds no file of its document at a path of the run, and exits `1` for each.
 What a version is, the rule and the check read from `VersionTags` of `git-store`. A call accepts changes only to files in the directory of the document or entry it
 names: an edit or a changed draft file outside it is `MALFORMED` naming no path, checked before anything is written and on
 every attempt of a save (package-private `OwnFiles`, GDR-FORMS-22). A deadline may be `field` with `offset` and carry `met-by`, each naming a

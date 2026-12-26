@@ -356,22 +356,26 @@ class AliasDocumentsTest {
             var read = value(DocumentCollection.of(word(), Kind.PER_DOCUMENT, entry.path()));
             var perDocument = value(DocumentCollection.of(word(), Kind.PER_DOCUMENT, entry.path()));
             var numbered = value(DocumentCollection.of(word(), Kind.NUMBERED, entry.path()));
+            var onMain = value(DocumentCollection.of(word(), Kind.MAIN, entry.path()));
             var elsewhere = value(DocumentCollection.of(word(), Kind.PER_DOCUMENT, other.path()));
+            var elsewhereOnMain = value(DocumentCollection.of(word(), Kind.MAIN, other.path()));
 
-            try (var writer = value(opening(entry, List.of(read, perDocument, numbered)));
-                 var otherWriter = value(opening(other, List.of(elsewhere)));
+            try (var writer = value(opening(entry, List.of(read, perDocument, numbered, onMain)));
+                 var otherWriter = value(opening(other, List.of(elsewhere, elsewhereOnMain)));
                  var index = index(writer, read)) {
                 var documents = value(AliasDocuments.of(registry, entry.alias(), Map.of(entry, index)));
                 var key = saved(writer, read);
                 var everyCollectionRead = value(documents.documents());
                 saved(writer, perDocument);
                 saved(writer, numbered);
+                saved(writer, onMain);
                 var ofTheOtherAlias = saved(otherWriter, elsewhere);
+                saved(otherWriter, elsewhereOnMain);
                 value(writer.fetch());
 
                 var listed = value(documents.documents());
 
-                var unread = Stream.of(perDocument.name(), numbered.name()).sorted().toList();
+                var unread = Stream.of(perDocument.name(), numbered.name(), onMain.name()).sorted().toList();
                 assertAll(
                         () -> assertEquals(List.of(new AliasDocuments.RepositoryDocuments(entry, null, List.of(key),
                                 List.of())), everyCollectionRead, "while every collection of the path is read"),
@@ -379,7 +383,7 @@ class AliasDocumentsTest {
                                 "the clone holds the branch of the other alias"),
                         () -> assertEquals(List.of(new AliasDocuments.RepositoryDocuments(entry, null, List.of(key),
                                 unread)), listed, "the collections below the path that no contributor reads are "
-                                + "named, the collection of the other alias is not"));
+                                + "named, on their branches and on main, those of the other alias are not"));
             }
         }
 
