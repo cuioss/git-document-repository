@@ -560,6 +560,8 @@ class AliasRolloverTest {
             var ofTheFirst = RunningNumbers.earlier(old.bare(), old.kind());
             var ofTheSecond = RunningNumbers.earlier(between.bare(), between.kind());
 
+            var beforeTheFirstIsClosed = close(between,
+                    definition -> definition.within(registry, middle, now).continuing(ofTheFirst));
             var closedFirst = close(old, definition -> definition.within(registry, start, now));
             var withoutTheEarlier = close(between, definition -> definition.within(registry, middle, now));
             var unwritten = tip(second.repository(), ENTRIES);
@@ -569,6 +571,10 @@ class AliasRolloverTest {
                     definition -> definition.within(registry, last, now).continuing(ofTheSecond)), null);
 
             assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), beforeTheFirstIsClosed.outcome(),
+                            "a repository is not closed while the counter it continues cannot be read"),
+                    () -> assertEquals("entries/.counter" + RunningNumbers.UNREADABLE_EARLIER,
+                            beforeTheFirstIsClosed.detail()),
                     () -> assertEquals(FormsResult.ok(2L), closedFirst, "the first repository is closed at 2"),
                     () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), withoutTheEarlier.outcome(),
                             "a repository that continues an earlier one is not closed without its counter"),
