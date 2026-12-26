@@ -776,7 +776,7 @@ class AliasRolloverTest {
         var entry = new StoreRepository(ALIAS, remote.uri().toString(), "", "internal", null, null);
         var registry = value(RepositoryRegistry.of(List.of(entry), RemotePolicy.localOnly()));
         try (var site = site(entry, NUMBERED, "clone"); var other = site(entry, NUMBERED, "other");
-                var stale = site(entry, NUMBERED, "stale")) {
+             var stale = site(entry, NUMBERED, "stale")) {
             var transitions = transitions(site, links(registry, NUMBERED, site), null);
             var staleTransitions = transitions(stale, links(registry, NUMBERED, stale), null);
             performed(submit(site, transitions, null));
@@ -804,7 +804,7 @@ class AliasRolloverTest {
                             "the closed repository allocates no number"),
                     () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), fromAStaleClone.outcome(),
                             "nor does an instance whose clone was not fetched since: the attempt of its save, which "
-                            + "meets the closing record, is refused"),
+                                    + "meets the closing record, is refused"),
                     () -> assertEquals(Optional.of("entries/.counter" + TransitionStep.CLOSED),
                             fromAStaleClone.detail()),
                     () -> assertEquals(FormsResult.ok(1L), RunningNumbers.earlier(site.bare(), NUMBERED).counter(),

@@ -208,7 +208,7 @@ final class TransitionContext {
                 RunningNumbers.Tip.of(clone, StoreReferences.target(key)), numbering);
         return reached.isOk() ? Optional.empty()
                 : Optional.of(new TransitionGuards.Refused(reached.outcome(),
-                        Objects.requireNonNull(reached.detail())));
+                Objects.requireNonNull(reached.detail())));
     }
 
     private String directory(DocumentKey key) {
