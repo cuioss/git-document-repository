@@ -579,8 +579,9 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   or lies below a file. While the `.git` file of one registered working tree cannot be inspected, such as below a
   directory without access, `worktreeList`, `worktreeAdd`, `worktreeRemove` and a commit of every change in any
   working tree of that repository end `FAILED`, and nothing is removed. The same holds while the entries of
-  `worktrees` in the git directory cannot be inspected, also for `releaseBranchReservation` of a reservation that
-  records a claim; one that records none is deleted without a look at them
+  `worktrees` in the git directory cannot be inspected, also for `releaseBranchReservation` of a reservation whose
+  recorded claim passes the guards of an addition; one that records no claim, or one that does not pass them, is
+  deleted without a look at them
   (xref:design.adoc#GDR-CORE-12[Design, GDR-CORE-12]).
 * *Sparse checkout.* A commit of every change keeps the files outside the sparse checkout, and one without a change is
   `NOTHING_TO_COMMIT`. A listed path outside it is `PATH_REFUSED`, with the file present or not. A commit of every
