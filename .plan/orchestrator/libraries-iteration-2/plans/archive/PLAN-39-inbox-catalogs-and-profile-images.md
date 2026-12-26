@@ -138,7 +138,7 @@ names the place as it is now, and the run reads the finding for the rest. After 
 - OBSERVED: `doc/concepts/data-protection.adoc:173` and `:181` hold the two sentences on the stored image, at `ba4dcea8`.
   - verdict: corroborated | checked_at: ba4dcea8 | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at ba4dcea8: data-protection.adoc:173, :181.
 - HYPOTHESIS: the `SendReceipt` can report a saved delivery without a change of `git-messaging`'s channel contract `MessageChannel.deliver`; confirm at `Dispatch` and `ChannelResult`, and ask the owner when it cannot.
-  - verdict: unverifiable | checked_at: ba4dcea8 | by: libraries-iteration-2/next | rescoped: n/a | evidence: design question for the run; Dispatch and ChannelResult not read.
+  - verdict: contradicted | checked_at: 05207009 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: three-layer leaf, re-read: MessageChannel.java:83 at 05207009 adds the default method deliver(Delivery, DeliveryReceipt) and DeliveryReceipt is a new public class; the channel contract changed
 - HYPOTHESIS: an allowlist of PNG and WebP chunks keeps every image the three formats' decoders of `javax.imageio` and common browsers show unchanged; confirm against the PNG and WebP container specifications, named with their versions.
   - verdict: unverifiable | checked_at: ba4dcea8 | by: libraries-iteration-2/next | rescoped: n/a | evidence: container specifications not read; the run settles it.
 
