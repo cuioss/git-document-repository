@@ -42,15 +42,35 @@ import org.jspecify.annotations.Nullable;
  * follow, a header that is forged, a file that is truncated, or one that holds no image data, a PNG without
  * {@code IDAT} or an extended WebP without a bitstream, is refused as well, never passed through.
  * <p>
- * The metadata is removed losslessly in memory: whole segments and chunks are dropped. Beyond them only the fill bytes
- * in front of a JPEG marker between segments go, those within the scan data stay, a JFIF segment loses its thumbnail,
- * and in a WebP the size of the container and the flags follow the removal. Of a
- * JPEG every {@code COM} segment and every {@code APPn} segment but those the next paragraph keeps or rebuilds, before
- * the first scan, between scans and after the last, and every byte after the {@code EOI} that ends the primary image, a
- * second image appended there among them; of
- * a PNG the chunks {@code tEXt}, {@code zTXt}, {@code iTXt} and {@code eXIf}, and every byte after {@code IEND}; of a
- * WebP the chunks {@code EXIF} and {@code XMP }, with the size of the {@code RIFF} container and the metadata flags of
- * {@code VP8X} fixed.
+ * The image is stored with the parts of an allowlist only, losslessly and in memory: a part is kept byte for byte,
+ * rebuilt from what it holds, or dropped whole, and nothing is decoded or encoded again. A part no rule below keeps is
+ * dropped, whatever it is called: the metadata chunks and segments the formats define, a part a format does not define
+ * and the parts other software writes metadata to among them.
+ * <p>
+ * A PNG keeps the chunks of its image, palette, transparency, colour and animation
+ * (<a href="https://www.w3.org/TR/png-3/">PNG, Third Edition</a>, W3C Recommendation of 24 June 2025, 11.2, 11.3.1,
+ * 11.3.2 and 11.3.6, checked on 2026-12-26): {@code IHDR}, {@code PLTE}, {@code IDAT} and {@code IEND}; {@code tRNS};
+ * {@code cHRM}, {@code gAMA}, {@code iCCP}, {@code sBIT}, {@code sRGB}, {@code cICP}, {@code mDCV} and {@code cLLI};
+ * {@code acTL}, {@code fcTL} and {@code fdAT}. Every other chunk goes, the text chunks {@code tEXt}, {@code zTXt} and
+ * {@code iTXt}, {@code eXIf}, {@code bKGD}, {@code hIST}, {@code pHYs}, {@code sPLT} and {@code tIME} among them, and
+ * every byte after {@code IEND}.
+ * <p>
+ * A WebP in the simple file format keeps its one chunk, {@code VP8 } or {@code VP8L}. An extended one keeps
+ * {@code VP8X}, the colour profile {@code ICCP}, the alpha {@code ALPH}, the bitstreams {@code VP8 } and {@code VP8L},
+ * and of an animation {@code ANIM} and its frames {@code ANMF}, each rebuilt from its frame header, its {@code ALPH}
+ * and its bitstream (<a href="https://www.rfc-editor.org/rfc/rfc9649">RFC 9649, WebP Image Format</a>, November 2024,
+ * 2.5, 2.6 and 2.7, checked on 2026-12-26). Every other chunk goes, {@code EXIF} and {@code XMP } among them, also
+ * within a frame; the size of the {@code RIFF} container and of a rebuilt frame and the metadata flags of {@code VP8X}
+ * follow the removal.
+ * <p>
+ * A JPEG keeps its table, frame and scan segments
+ * (<a href="https://www.w3.org/Graphics/JPEG/itu-t81.pdf">ITU-T T.81</a>, Table B.1, checked on 2026-12-26): the frame
+ * headers {@code SOFn}, {@code DHT}, {@code DAC}, {@code SOS} with its entropy-coded data and restart markers,
+ * {@code DQT}, {@code DNL}, {@code DRI}, {@code DHP} and {@code EXP}, wherever they stand. Every {@code COM} segment,
+ * every segment of a marker reserved for extensions ({@code JPG}, {@code JPGn} and {@code RES}) and every {@code APPn}
+ * segment but those the next paragraph keeps or rebuilds goes, before the first scan, between scans and after the last.
+ * Beyond whole segments only the fill bytes in front of a marker between segments go, those within the scan data stay,
+ * and every byte after the {@code EOI} that ends the primary image, a second image appended there among them.
  * <p>
  * A JPEG keeps what its display needs (the owner's decision of 2026-12-20). Of a JFIF {@code APP0} the version, the
  * units and the densities stay: the segment is rebuilt with a thumbnail of 0 by 0 pixels, so the thumbnail it may hold
@@ -62,9 +82,9 @@ import org.jspecify.annotations.Nullable;
  * normal orientation 1, without one, or with an Exif structure the reader cannot follow, the segment is dropped whole
  * and the image is kept. Every other Exif field, the thumbnail and the GPS position among them, goes with it.
  * <p>
- * Every other segment and chunk, the image data among them, is kept byte for byte: of a JPEG the scans with their
- * entropy-coded data and restart markers, and the tables {@code DHT}, {@code DQT}, {@code DRI} and {@code DNL} between
- * them.
+ * A kept part is kept unread: the allowlist decides by the type of a part, and neither its length nor its content is
+ * checked. A kept colour profile is kept whole, with the name and the description it carries, and a file built for the
+ * purpose can carry bytes of its author's choice inside a kept part.
  * <p>
  * Every refusal is a {@link StoreOutcome#MALFORMED} result whose detail names the rule, never a byte of the image; no
  * method throws for a content it reads.
@@ -92,11 +112,27 @@ final class ProfileImage {
     /** The signature of a PNG. */
     private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
 
-    /** The chunks of a PNG that hold metadata. */
-    private static final Set<String> PNG_METADATA = Set.of("tEXt", "zTXt", "iTXt", "eXIf");
+    /**
+     * The chunks of a PNG that are kept: the critical chunks, and the chunks of the transparency, the colour space and
+     * the animation (PNG, Third Edition, 11.2, 11.3.1, 11.3.2 and 11.3.6).
+     */
+    private static final Set<String> PNG_KEPT = Set.of("IHDR", "PLTE", "IDAT", "IEND", "tRNS", "cHRM", "gAMA", "iCCP",
+            "sBIT", "sRGB", "cICP", "mDCV", "cLLI", "acTL", "fcTL", "fdAT");
 
-    /** The chunks of a WebP that hold metadata. */
-    private static final Set<String> WEBP_METADATA = Set.of("EXIF", "XMP ");
+    /** The WebP chunk of an alpha channel. */
+    private static final String ALPH = "ALPH";
+
+    /**
+     * The chunks of an extended WebP that are kept after its {@code VP8X} beside the bitstreams and the frames: the
+     * colour profile, the animation parameters and the alpha (RFC 9649, 2.7.1.4, 2.7.1.1 and 2.7.1.2).
+     */
+    private static final Set<String> WEBP_KEPT = Set.of("ICCP", "ANIM", ALPH);
+
+    /** The WebP chunk of an animation frame. */
+    private static final String ANMF = "ANMF";
+
+    /** The length of the frame header of an {@code ANMF} chunk, which its frame data follow. */
+    private static final int ANMF_HEADER_BYTES = 16;
 
     /** The flags of {@code VP8X} that announce an {@code EXIF} and an {@code XMP } chunk. */
     private static final int VP8X_METADATA_FLAGS = 0x08 | 0x04;
@@ -104,8 +140,17 @@ final class ProfileImage {
     /** The length of the head the upload check looks at, enough for every signature. */
     private static final int HEAD_BYTES = 12;
 
-    /** The JPEG marker of a comment segment. */
-    private static final int COM = 0xFE;
+    /** The JPEG marker of {@code DHT}, the Huffman tables. */
+    private static final int DHT = 0xC4;
+
+    /** The JPEG marker of {@code DAC}, the conditioning of the arithmetic coding. */
+    private static final int DAC = 0xCC;
+
+    /** The JPEG marker of {@code SOS}, the start of a scan and the first of the six markers up to {@link #EXP}. */
+    private static final int SOS = 0xDA;
+
+    /** The JPEG marker of {@code EXP}, the last of the six markers from {@link #SOS} on. */
+    private static final int EXP = 0xDF;
 
     /** The JPEG marker of {@code APP0}, the first application segment. */
     private static final int APP0 = 0xE0;
@@ -371,7 +416,7 @@ final class ProfileImage {
 
     /**
      * Reads a PNG: the first chunk is {@code IHDR} with the dimensions, every chunk is walked up to {@code IEND}, and
-     * the metadata chunks are dropped. At least one {@code IDAT}, the image data, must come before {@code IEND}: a PNG
+     * only the chunks of {@link #PNG_KEPT} are kept. At least one {@code IDAT}, the image data, must come before {@code IEND}: a PNG
      * datastream holds one or more {@code IDAT} chunks between {@code IHDR} and {@code IEND}
      * (<a href="https://www.w3.org/TR/png-3/">PNG, Third Edition</a>, 11.2 Critical chunks, checked on 2026-12-20), so
      * one without is refused as
@@ -396,7 +441,7 @@ final class ProfileImage {
                 first = false;
             }
             imageData |= "IDAT".equals(type);
-            if (!PNG_METADATA.contains(type)) {
+            if (PNG_KEPT.contains(type)) {
                 out.write(image, position, (int) (end - position));
             }
             if ("IEND".equals(type)) {
@@ -507,7 +552,7 @@ final class ProfileImage {
             }
             copy(marker, length);
             position += length;
-            if (marker == 0xDA) {
+            if (marker == SOS) {
                 scanData();
             }
         }
@@ -574,7 +619,7 @@ final class ProfileImage {
 
         /** Whether a marker starts a frame header {@code SOFn}: {@code C0} to {@code CF} except DHT, JPG and DAC. */
         private static boolean isFrameHeader(int marker) {
-            return marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;
+            return marker >= 0xC0 && marker <= 0xCF && marker != DHT && marker != 0xC8 && marker != DAC;
         }
 
         /**
@@ -601,21 +646,18 @@ final class ProfileImage {
 
         /**
          * Whether a segment other than an {@code APP0} and the first Exif {@code APP1} of the primary header is kept
-         * byte for byte: every segment that is neither {@code COM} nor {@code APPn}; and before the first scan an
-         * {@code APP2} whose payload starts with {@code ICC_PROFILE} and a zero byte, and an {@code APP14} of the
-         * length {@value #ADOBE_LENGTH} whose payload starts with {@code Adobe}. Every other {@code APPn} and every
-         * {@code COM} segment is dropped.
+         * byte for byte: a table, frame or scan segment, see {@link #isImageSegment(int)}; and before the first scan
+         * an {@code APP2} whose payload starts with {@code ICC_PROFILE} and a zero byte, and an {@code APP14} of the
+         * length {@value #ADOBE_LENGTH} whose payload starts with {@code Adobe}. Every other segment is dropped: every
+         * other {@code APPn}, every {@code COM} and every segment of a marker reserved for extensions.
          *
          * @param position the position of the length field of the segment
          * @param length   the value of that field, which counts itself, within the image
          * @param scan     whether a scan came before the segment
          */
         private static boolean isKeptSegment(byte[] image, int marker, int position, int length, boolean scan) {
-            if (marker == COM) {
-                return false;
-            }
             if (marker < APP0 || marker > APP15) {
-                return true;
+                return isImageSegment(marker);
             }
             if (scan) {
                 return false;
@@ -623,6 +665,16 @@ final class ProfileImage {
             int end = position + length;
             return marker == APP2 && startsWith(image, position + 2, end, ICC_PROFILE)
                     || marker == APP14 && length == ADOBE_LENGTH && startsWith(image, position + 2, end, ADOBE);
+        }
+
+        /**
+         * Whether a marker starts a table, frame or scan segment (ITU-T T.81, Table B.1): a frame header {@code SOFn},
+         * {@code DHT} ({@code C4}), {@code DAC} ({@code CC}), and {@code SOS}, {@code DQT}, {@code DNL}, {@code DRI},
+         * {@code DHP} and {@code EXP} ({@code DA} to {@code DF}). {@code JPG} ({@code C8}), {@code JPGn} ({@code F0} to
+         * {@code FD}), {@code COM} ({@code FE}) and the reserved markers {@code 02} to {@code BF} start none.
+         */
+        private static boolean isImageSegment(int marker) {
+            return marker == DHT || marker == DAC || isFrameHeader(marker) || marker >= SOS && marker <= EXP;
         }
 
         /**
@@ -754,9 +806,9 @@ final class ProfileImage {
     }
 
     /**
-     * Reads a WebP: the {@code RIFF} size must cover the file exactly, the first chunk is {@code VP8}, {@code VP8L} or
-     * {@code VP8X} with the dimensions, every chunk is walked as {@link WebpWalk} states, the metadata chunks are
-     * dropped, and the {@code RIFF} size and the flags of {@code VP8X} are fixed. A file without image data, a
+     * Reads a WebP: the {@code RIFF} size must cover the file exactly, the first chunk is {@code VP8 }, {@code VP8L} or
+     * {@code VP8X} with the dimensions, every chunk is walked as {@link WebpWalk} states, which keeps, rebuilds or
+     * drops it, and the {@code RIFF} size and the flags of {@code VP8X} are fixed. A file without image data, a
      * {@code VP8X} followed by no bitstream, is refused.
      */
     private static byte[] webp(byte[] image) {
@@ -765,17 +817,14 @@ final class ProfileImage {
         }
         var out = new ByteArrayOutputStream(image.length);
         out.write(image, 0, HEAD_BYTES);
-        var walk = new WebpWalk(image);
+        var walk = new WebpWalk(image, out);
         int position = HEAD_BYTES;
         while (position < image.length) {
             String type = ascii(image, position);
             long size = u32le(image, position + 4);
-            long end = webpChunkEnd(position, size, image.length);
-            walk.chunk(type, position + 8, size, out.size());
-            if (!WEBP_METADATA.contains(type)) {
-                out.write(image, position, (int) (end - position));
-            }
-            position = (int) end;
+            int end = (int) webpChunkEnd(position, size, image.length);
+            walk.chunk(type, position, size, end);
+            position = end;
         }
         if (!walk.imageData()) {
             throw new Refused(UNREADABLE);
@@ -785,12 +834,15 @@ final class ProfileImage {
         if (flags >= 0) {
             stripped[flags] = (byte) (stripped[flags] & ~VP8X_METADATA_FLAGS);
         }
-        int riffSize = stripped.length - 8;
-        stripped[4] = (byte) riffSize;
-        stripped[5] = (byte) (riffSize >>> 8);
-        stripped[6] = (byte) (riffSize >>> 16);
-        stripped[7] = (byte) (riffSize >>> 24);
+        put32le(stripped, 4, stripped.length - 8);
         return stripped;
+    }
+
+    /** Writes four bytes, the least significant first. */
+    private static void put32le(byte[] target, int position, int value) {
+        for (int index = 0; index < 4; index++) {
+            target[position + index] = (byte) (value >>> 8 * index);
+        }
     }
 
     /**
@@ -819,42 +871,52 @@ final class ProfileImage {
      * {@value #UNREADABLE} when it does not fit the canvas, a bitstream within an {@code ANMF} when it does not fit its
      * frame. A frame without a bitstream and an extended file with no bitstream and no frame hold no image data and are
      * refused as {@value #UNREADABLE}. No bitstream is decoded.
+     * <p>
+     * The walk writes what the stripped image keeps. A simple file keeps its first chunk and nothing after it. An
+     * extended file keeps its {@code VP8X}, the chunks of {@link #WEBP_KEPT}, its bitstreams and its frames, each frame
+     * rebuilt from its header, its {@code ALPH} and its bitstream; every other chunk and sub-chunk is dropped, an
+     * unknown one (2.7.1.6) among them.
      */
     private static final class WebpWalk {
 
         private final byte[] image;
+        private final ByteArrayOutputStream out;
         private boolean first = true;
         private boolean imageData;
         private int flags = -1;
         private long canvasWidth = -1;
         private long canvasHeight = -1;
 
-        WebpWalk(byte[] image) {
+        WebpWalk(byte[] image, ByteArrayOutputStream out) {
             this.image = image;
+            this.out = out;
         }
 
         /**
-         * Reads one chunk of the container.
+         * Reads one chunk of the container and writes what is kept of it.
          *
-         * @param type        the chunk type
-         * @param data        the position of its data
-         * @param size        the size of its data
-         * @param outPosition the position the chunk takes in the stripped image
+         * @param type     the chunk type
+         * @param position the position of the chunk, its type
+         * @param size     the size of its data
+         * @param end      the position after the chunk and its padding
          */
-        void chunk(String type, int data, long size, int outPosition) {
+        void chunk(String type, int position, long size, int end) {
+            int data = position + 8;
             if (first) {
                 first = false;
                 if ("VP8X".equals(type)) {
-                    flags = outPosition + 8;
+                    flags = out.size() + 8;
                     canvas(data, size);
                 } else {
                     long[] bitstream = bitstreamDimensions(image, type, data, size);
                     dimensions(bitstream[0], bitstream[1]);
                     imageData = true;
                 }
+                out.write(image, position, end - position);
             } else if (canvasWidth > 0) {
-                extendedChunk(type, data, size);
+                extendedChunk(type, position, size, end);
             }
+            // a simple file holds its image in its first chunk, so every later one is dropped
         }
 
         /** Whether the walk found image data. */
@@ -877,24 +939,33 @@ final class ProfileImage {
             dimensions(canvasWidth, canvasHeight);
         }
 
-        /** Reads a chunk after {@code VP8X}: a bitstream or a frame; every other chunk is passed. */
-        private void extendedChunk(String type, int data, long size) {
+        /**
+         * Reads a chunk after {@code VP8X}: a bitstream and a chunk of {@link #WEBP_KEPT} are kept, a frame is
+         * rebuilt, every other chunk is dropped.
+         */
+        private void extendedChunk(String type, int position, long size, int end) {
+            int data = position + 8;
             if (isBitstream(type)) {
                 fitted(bitstreamDimensions(image, type, data, size), canvasWidth, canvasHeight);
                 imageData = true;
-            } else if ("ANMF".equals(type)) {
+                out.write(image, position, end - position);
+            } else if (ANMF.equals(type)) {
                 frame(data, size);
                 imageData = true;
+            } else if (WEBP_KEPT.contains(type)) {
+                out.write(image, position, end - position);
             }
         }
 
         /**
-         * Reads an {@code ANMF} frame: the offsets on the canvas, 24 bits each and counted in units of 2 pixels, the
-         * frame width and height minus one, 24 bits each, the duration of 24 bits and a byte of flags, then the frame
-         * data, sub-chunks whose bitstream must fit the frame.
+         * Reads an {@code ANMF} frame and writes it rebuilt: the offsets on the canvas, 24 bits each and counted in
+         * units of 2 pixels, the frame width and height minus one, 24 bits each, the duration of 24 bits and a byte of
+         * flags, then the frame data, sub-chunks whose bitstream must fit the frame. The rebuilt frame holds the frame
+         * header and of the frame data the {@code ALPH} and the bitstream sub-chunks, byte for byte; its size follows.
+         * Every kept sub-chunk ends on an even position, so the rebuilt frame needs no padding byte.
          */
         private void frame(int data, long size) {
-            if (size < 16) {
+            if (size < ANMF_HEADER_BYTES) {
                 throw new Refused(UNREADABLE);
             }
             long x = 2L * u24le(image, data);
@@ -902,22 +973,32 @@ final class ProfileImage {
             long width = u24le(image, data + 6) + 1L;
             long height = u24le(image, data + 9) + 1L;
             fitted(new long[]{width, height}, canvasWidth - x, canvasHeight - y);
+            var kept = new ByteArrayOutputStream((int) size);
+            kept.write(image, data, ANMF_HEADER_BYTES);
             int end = (int) (data + size);
-            int position = data + 16;
+            int position = data + ANMF_HEADER_BYTES;
             boolean bitstream = false;
             while (position < end) {
                 String type = ascii(image, position);
                 long subSize = u32le(image, position + 4);
-                long subEnd = webpChunkEnd(position, subSize, end);
+                int subEnd = (int) webpChunkEnd(position, subSize, end);
                 if (isBitstream(type)) {
                     fitted(bitstreamDimensions(image, type, position + 8, subSize), width, height);
                     bitstream = true;
                 }
-                position = (int) subEnd;
+                if (isBitstream(type) || ALPH.equals(type)) {
+                    kept.write(image, position, subEnd - position);
+                }
+                position = subEnd;
             }
             if (!bitstream) {
                 throw new Refused(UNREADABLE);
             }
+            byte[] header = new byte[8];
+            System.arraycopy(ANMF.getBytes(StandardCharsets.ISO_8859_1), 0, header, 0, 4);
+            put32le(header, 4, kept.size());
+            out.writeBytes(header);
+            out.writeBytes(kept.toByteArray());
         }
 
         /** Checks a width and height against the limit, then against the room they must fit. */

@@ -316,9 +316,11 @@ catalog (`Catalogs.tagCatalogs()`). An entry of every other catalog may hold `ta
 its catalog unreadable, logged with the position and never the tag; the catalog check keeps the entries of a catalog
 held back for such a tag from deletion. Whether a tag names an entry is decided across
 the catalogs on every read; while a tag catalog cannot be read the catalogs carrying its tags stay readable, the tags
-unchecked, and a search naming one is `UNAVAILABLE`.
+unchecked, and a search naming one is `UNAVAILABLE`. A configured catalog whose file or directory is missing is
+unreadable the same way (`GIT_DIRECTORY-101`, `missing file` or `missing directory`), a built-in one is empty, and an
+empty catalog is written `entries: []`.
 `GitPersonDirectory` is the default `PersonDirectory` of `git-store`: first login, prefilled entries, contacts checked
-against the catalog `communication-type`, a profile image (PNG, JPEG or WebP, location and camera metadata stripped, a JPEG keeping its colour segments and orientation, 256 KiB) beside the
+against the catalog `communication-type`, a profile image (PNG, JPEG or WebP, stored with the parts of an allowlist only: image data, palette, transparency, colour and animation, a JPEG also keeping its colour segments and orientation, every other part dropped, 256 KiB) beside the
 entry, initials unique among the members, periodic confirmation and erasure, each write taking an `Attestation`. Its
 `find(PersonQuery)` is the person search (memberships with the teams below on request, tags, a text of at most 128
 characters over name and initials ignoring case and diacritics, binding, `confirmedBefore` with
@@ -358,7 +360,10 @@ channel never falls back, and nothing is retried. The SPI is `MessageChannel` (`
 sealed `Delivery`, an `Internal` with the sender's `Caller` and the `Attestation` for the type `internal`, an
 `External` with pseudonyms and one address for every other type, and returns a `ChannelResult` (`DELIVERED`, `FAILED`,
 `UNAVAILABLE` or a store outcome passed on). `send` catches nothing: an exception of a channel propagates, and a
-`SendReceipt`, passed to an overload of `send`, holds the reports known by then. The module ships no channel; the
+`SendReceipt`, passed to an overload of `send`, holds the reports known by then. `send` calls
+`deliver(Delivery, DeliveryReceipt)`, whose default calls `deliver(Delivery)`: a channel that may throw after its
+delivery is made records it there (`DeliveryReceipt.recordMade()`), and the `SendReceipt` then reports that delivery
+beside the exception. The module ships no channel; the
 channel of `internal` is the `Inbox` of `git-messaging-inbox`. No detail, log message or rendering carries a subject, a
 text or an address. Details: [`git-messaging/README.adoc`](git-messaging/README.adoc).
 
@@ -367,16 +372,21 @@ text or an address. Details: [`git-messaging/README.adoc`](git-messaging/README.
 Package `de.cuioss.git.document.messaging.inbox`. No outcome list of its own: every call returns a `StoreResult`,
 `deliver` a `ChannelResult`; log messages `GitMessagingInboxLogMessages`. `Inbox` (channel id `inbox`) is opened over
 the writer of the `persons` repository and passed to `Messaging.open` as an instance (it is not provided to
-`ServiceLoader`). A message is the file `inbox/<recipient>/<ulid>.yaml` on the branch `refs/heads/inbox/<recipient>`,
+`ServiceLoader`). `Inbox.open` refuses a writer whose alias is not the one `directory.persons.repository` names, by
+default `directory.repository`, as `MALFORMED`; a configuration with neither key leaves the choice to the application.
+A message is the file `inbox/<recipient>/<ulid>.yaml` on the branch `refs/heads/inbox/<recipient>`,
 which starts empty; the collection `inbox` is of the kind `PER_KEY`. Every write goes through the package-private
 `InboxWrites`, which gives it a draft of its own under a new ULID and discards it unless the save succeeded, so no write
-carries what a failed one left. `Inbox` is the `Finder` of messages over `InboxQuery` (recipient, status, received after
+carries what a failed one left. A delivery saves with a `SaveReceipt`: when a listener or an index contributor throws
+after the save, the `Inbox` records the delivery as made and the `SendReceipt` of the send reports it. `Inbox` is the `Finder` of messages over `InboxQuery` (recipient, status, received after
 and before), oldest first, from a `StoreIndex` it owns: a stale index, or one a refresh changed while the search asked, is `UNAVAILABLE`, a file that is no message fails
 the searches of its recipient as `MALFORMED` naming its id. `markDone` takes the blob id the caller read, serves the
 caller's own inbox only, and is `OK` without a write for a message already done. `expire(caller, attestation, now)`
 (`messaging.inbox.retention`, default `P90D`, counted from done; one save per inbox, open messages and unreadable files
 kept), `erase(caller, attestation, recipient)` and `carryOpen(caller, attestation, target)` (a rotation: one signed root
-commit per recipient with its open messages, repeatable, refused as a whole while a file cannot be read) are the
+commit per recipient with its open messages, repeatable, refused as a whole while a file cannot be read; an inbox the
+target already holds must hold exactly the open messages of its recipient, by message id, else the call is `REFUSED`
+naming no recipient, and a second writer over the remote of the inbox is `MALFORMED`) are the
 application's to call; the module schedules nothing. The removals decide on every attempt from the files at the tip
 (package-private `Removal`). `WorkflowTasks` finds the documents whose state names a role with `notify`, with the holders
 of that role, over `TaskQuery`; `holders(kind, state)` gives the recipients of a request to finalize. `DueNotifications`

@@ -417,6 +417,10 @@ default) or both. Each occurs at most once, as RFC 3161, 2.4.2 and link:{rfc}/rf
 require. Two present attributes are evaluated independently (link:{rfc}/rfc5035#section-2[RFC 5035, 2], the new text
 of RFC 2634, 5.4).
 
+A token must name its signer certificate: one without either attribute, and one whose attribute holds an empty list
+of certificate identifiers, is refused with the detail `rfc3161: the token's signer certificate is not known`. The
+certificate a token carries could otherwise be exchanged for another one of the same key.
+
 The first certificate identifier of each attribute names the signer certificate by hash. The certificate is looked up
 among the certificates the token carries and those of `timestamp.trust`. It must match every such hash and the `sid`
 of the `SignerInfo`: issuer and serial number, or subject key identifier.
@@ -549,7 +553,9 @@ A `tsa` that names no name of the signer is refused with the detail
   `CertPathBuilder` over the same certificates in that JVM, the control, does make it see one;
 * one test per rule, each failing when its rule is removed, all `SIGNATURE_INVALID` with the detail of their rule: a
   `messageDigest` over other octets; a missing `messageDigest` or `contentType`; a `contentType` other than
-  `id-ct-TSTInfo`; either attribute repeated or with two values; no signed attributes; two signers that both verify;
+  `id-ct-TSTInfo`; either attribute repeated or with two values; no signed attributes; a token that names no signer
+  certificate, in three cases: no signing certificate attribute, a `signingCertificate` with an empty list of
+  identifiers and a `signingCertificateV2` with one; two signers that both verify;
   SHA-1 or MD5 as digest algorithm; `sha1WithRSAEncryption`, `md5WithRSAEncryption` and `ecdsa-with-SHA1`; a signature
   hash other than the digest algorithm; an extended key usage that is not critical or carries a second purpose;
 * algorithms: RSA tokens verify under `rsaEncryption` and under `sha256WithRSAEncryption`, `sha384WithRSAEncryption`

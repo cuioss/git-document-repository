@@ -641,7 +641,10 @@ class CatalogCheckTest {
     @Test
     @DisplayName("a change that deletes the entry file of an application directory is refused and logged")
     void shouldRefuseDeletedDirectoryEntry(@Remote LocalRemote remote) throws Exception {
-        commitOnMain(remote.repository(), applicationFiles());
+        var files = applicationFiles();
+        // a second entry, so that the directory still holds a file after the deletion
+        files.put(STANDARDS + "/nist-csf.yaml", "id: nist-csf\nname: NIST CSF\nversion: '2.0'\n");
+        commitOnMain(remote.repository(), files);
         var alias = word();
 
         var outcome = saveOnMain(remote, alias, applicationSection(alias),
@@ -652,6 +655,52 @@ class CatalogCheckTest {
                 () -> LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "GIT_DIRECTORY-101"),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                         "the file " + STANDARDS + ": " + CatalogCheck.ENTRY_DELETED));
+    }
+
+    @Test
+    @DisplayName("a change that deletes the list file or the last file of the directory of an application catalog leaves it without its file and is refused and logged")
+    void shouldRefuseDeletedCatalogFiles(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), applicationFiles());
+        var alias = word();
+        var other = word();
+
+        var withoutDirectory = saveOnMain(remote, alias, applicationSection(alias),
+                List.of(new GitTreeEdit.Delete(STANDARDS + "/iso-27001.yaml")), false);
+        var withoutListFile = saveOnMain(remote, other, applicationSection(other),
+                List.of(new GitTreeEdit.Delete(SYSTEMS_FILE)), false);
+
+        assertAll(
+                () -> assertRefused(withoutDirectory),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "the file " + STANDARDS + ": missing directory"),
+                () -> assertRefused(withoutListFile),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "the file " + SYSTEMS_FILE + ": missing file"));
+    }
+
+    @Test
+    @DisplayName("on a tip that lacks the list file of an application catalog, a change that leaves it missing is refused and one that adds the file is saved")
+    void shouldSaveOnlyTheChangeThatAddsTheMissingCatalogFile(@Remote LocalRemote remote) throws Exception {
+        Map<String, String> files = applicationFiles();
+        files.remove(SYSTEMS_FILE);
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var other = word();
+        var roles = ROLES + "- id: reviewer\n  name: Reviewer\n";
+
+        var leavingItMissing = saveOnMain(remote, alias, applicationSection(alias),
+                List.of(new GitTreeEdit.Put(CatalogSnapshot.ROLES, roles.getBytes(UTF_8))), false);
+        var addingIt = saveOnMain(remote, other, applicationSection(other),
+                List.of(new GitTreeEdit.Put(SYSTEMS_FILE, SYSTEMS.getBytes(UTF_8))), false);
+
+        assertAll(
+                () -> assertRefused(leavingItMissing),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "the file " + SYSTEMS_FILE + ": missing file"),
+                () -> assertInstanceOf(SaveResult.Saved.class, addingIt.saved(),
+                        "the save that adds the file goes through"),
+                () -> assertEquals(Optional.of(SYSTEMS), fileOnMain(remote.repository(), SYSTEMS_FILE),
+                        "main holds the file"));
     }
 
     @Test

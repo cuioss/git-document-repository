@@ -22,10 +22,15 @@ that wants another inbox replaces the module as a whole.
 |`SigningKeySource` of `git-store` |`StoreProviders.select` |every write
 |`Attestation` of `git-store` |each call that writes |the save
 |A commit listener of `git-store` |the writer of `persons` |after every save, for example to tell an open user
-interface that a message arrived
+interface that a message arrived. A listener that throws ends `Messaging.send` with its exception after the message
+is saved: the `SendReceipt` of that send reports the delivery, and the recipients after it receive nothing
 |===
 
-The contracts are in xref:../../git-store/doc/extending.adoc[Extending `git-store`].
+The contracts are in xref:../../git-store/doc/extending.adoc[Extending `git-store`]. A listener handles its own
+failures there. An application whose listener may still throw sends with a `SendReceipt` and sends again only what
+the receipt does not report as delivered
+(xref:../../git-messaging/doc/usage.adoc#_read_what_a_send_delivered_also_when_a_channel_throws[Using
+`git-messaging`]).
 
 === Person directory
 

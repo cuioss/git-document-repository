@@ -32,9 +32,12 @@ import static org.easymock.EasyMock.replay;
 import static org.easymock.EasyMock.verify;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
@@ -42,6 +45,7 @@ import java.util.Map;
 import de.cuioss.git.document.messaging.MessagingFixtures.Persons;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -61,7 +65,7 @@ class SendReceiptTest {
         var thrown = new IllegalStateException("a defect of the channel");
         MessageChannel mail = mock(MessageChannel.class);
         expect(mail.id()).andStubReturn("mail");
-        expect(mail.deliver(anyObject())).andReturn(ChannelResult.delivered()).andThrow(thrown);
+        expect(mail.deliver(anyObject(), anyObject())).andReturn(ChannelResult.delivered()).andThrow(thrown);
         replay(mail);
         String first = persons.member(contact(CommunicationType.EMAIL, address()));
         String second = persons.member(contact(CommunicationType.EMAIL, address()));
@@ -83,6 +87,130 @@ class SendReceiptTest {
                                 MessagingOutcome.DELIVERED, CommunicationType.EMAIL, null)), receipt.reports(),
                         "the delivery made before the exception"));
         verify(mail);
+    }
+
+    /**
+     * A channel that records its delivery as made and then ends its call as told, as the local inbox does when a commit
+     * listener of the application throws after the save.
+     */
+    private static final class RecordingChannel implements MessageChannel {
+
+        private final String id;
+        private final @Nullable IllegalStateException thrown;
+
+        RecordingChannel(String id, @Nullable IllegalStateException thrown) {
+            this.id = id;
+            this.thrown = thrown;
+        }
+
+        @Override
+        public String id() {
+            return id;
+        }
+
+        @Override
+        public ChannelResult deliver(Delivery delivery) {
+            return deliver(delivery, new DeliveryReceipt());
+        }
+
+        @Override
+        public ChannelResult deliver(Delivery delivery, DeliveryReceipt receipt) {
+            receipt.recordMade();
+            if (thrown != null) {
+                throw thrown;
+            }
+            return ChannelResult.failed("the channel failed after its delivery");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-MSG-7: a delivery the channel recorded as made before it threw is in the receipt")
+    void holdsDeliveryMadeBeforeItsChannelThrew() {
+        var thrown = new IllegalStateException("a defect after the delivery");
+        String first = persons.member(contact(CommunicationType.EMAIL, address()));
+        String second = persons.member(contact(CommunicationType.EMAIL, address()));
+        var messaging = opened(Messaging.open(configuration(null, Map.of("email", "mail")), persons.directory(),
+                List.of(new RecordingChannel("mail", thrown))));
+        var receipt = new SendReceipt();
+        var sender = sender();
+        var body = body();
+        var attestation = Attestation.empty();
+        var recipients = List.of(first, second);
+
+        var propagated = assertThrows(IllegalStateException.class,
+                () -> messaging.send(sender, attestation, recipients, body, receipt, CommunicationType.EMAIL));
+
+        assertAll("the exception and the delivery made before it",
+                () -> assertSame(thrown, propagated, "the exception of the channel, unchanged"),
+                () -> assertEquals(List.of(new DeliveryReport(first, CommunicationType.EMAIL,
+                                MessagingOutcome.DELIVERED, CommunicationType.EMAIL, null)), receipt.reports(),
+                        "the first recipient has the message, the second was not reached"));
+    }
+
+    @Test
+    @DisplayName("GDR-MSG-7: a fallback delivery recorded as made before its channel threw is in the receipt as one")
+    void holdsFallbackDeliveryMadeBeforeItsChannelThrew() {
+        var thrown = new IllegalStateException("a defect after the delivery");
+        String recipient = persons.member();
+        var messaging = opened(Messaging.open(configuration(null, Map.of("internal", "inbox", "teams", "chat")),
+                persons.directory(), List.of(new RecordingChannel("inbox", thrown), channel("chat").channel())));
+        var receipt = new SendReceipt();
+        var sender = sender();
+        var body = body();
+        var attestation = Attestation.empty();
+        var recipients = List.of(recipient);
+
+        assertThrows(IllegalStateException.class,
+                () -> messaging.send(sender, attestation, recipients, body, receipt, MessagingFixtures.TEAMS));
+
+        assertEquals(List.of(new DeliveryReport(recipient, MessagingFixtures.TEAMS,
+                MessagingOutcome.DELIVERED_BY_FALLBACK, CommunicationType.INTERNAL, null)), receipt.reports());
+    }
+
+    @Test
+    @DisplayName("GDR-MSG-5: a result the channel returns stands, whatever its receipt holds")
+    void resultOfTheChannelStands() {
+        String recipient = persons.member(contact(CommunicationType.EMAIL, address()));
+        var messaging = opened(Messaging.open(configuration(null, Map.of("email", "mail")), persons.directory(),
+                List.of(new RecordingChannel("mail", null))));
+        var receipt = new SendReceipt();
+
+        var reports = sent(messaging.send(sender(), Attestation.empty(), List.of(recipient), body(), receipt,
+                CommunicationType.EMAIL));
+
+        assertAll("the failure the channel returned, once",
+                () -> assertEquals(List.of(MessagingOutcome.FAILED),
+                        reports.stream().map(DeliveryReport::outcome).toList()),
+                () -> assertEquals(reports, receipt.reports()));
+    }
+
+    @Test
+    @DisplayName("GDR-MSG-5: the default form of deliver with a receipt calls deliver and records nothing")
+    void defaultFormRecordsNothing() {
+        var channel = new LoadedChannel();
+        var delivery = new Delivery.External(pseudonym(), pseudonym(), CommunicationType.EMAIL, address(), body(),
+                URI.create("https://app.example/" + word()));
+        var receipt = new DeliveryReceipt();
+
+        var result = channel.deliver(delivery, receipt);
+
+        assertAll("a channel that returns once its delivery is made",
+                () -> assertEquals(ChannelResult.delivered(), result),
+                () -> assertFalse(receipt.isMade(), "the result reports the delivery"),
+                () -> assertEquals("DeliveryReceipt[made=false]", receipt.toString()),
+                () -> assertThrows(NullPointerException.class, () -> channel.deliver(delivery, null)));
+    }
+
+    @Test
+    @DisplayName("GDR-MSG-8: a delivery receipt records and renders whether the delivery was made, nothing else")
+    void deliveryReceiptRecordsMade() {
+        var receipt = new DeliveryReceipt();
+
+        receipt.recordMade();
+
+        assertAll(
+                () -> assertTrue(receipt.isMade()),
+                () -> assertEquals("DeliveryReceipt[made=true]", receipt.toString()));
     }
 
     @Test

@@ -16,6 +16,9 @@ xref:../../git-directory/doc/design.adoc[`git-directory` Design].
   (`catalogs/communication-type/<id>`, <<GDR-DIR-16>>) catalogs with stable ids. Applications must be able to add
   catalogs by configuration (file, name, schema).
 * An entry must be retired (`retired: true`), never deleted.
+* A catalog added by configuration whose file or directory is missing must be unreadable, as a broken file makes it,
+  and must be logged with its path and a rule. It must not read as empty. A role, team or communication-type catalog
+  without a file must be empty.
 * Whoever assigns a catalog id must not choose a person's name or e-mail address.
 
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-1[GDR-DIR-1].
@@ -311,8 +314,14 @@ Source: the owner's request of 2026-12-07, the owner's decisions of 2026-12-08 a
 * An image must be PNG, JPEG or WebP, never SVG, at most 256 KiB, its width and height at most 4096 pixels each, read
   from its header. The module must neither decode nor re-encode it.
 * Before storing, the module must remove the image's metadata (location, camera) in its own code, without decoding or
-  re-encoding the image data. A JPEG must keep its colour segments and an Exif segment holding only its orientation,
-  and must lose its thumbnail.
+  re-encoding the image data. It must keep the parts named here and remove every other one, a part its format does
+  not define included:
+** of a PNG the chunks of the image, the palette, the transparency, the colour and the animation, and no byte after
+   the image's end;
+** of a WebP the bitstream, and in the extended format also the canvas, the colour profile, the alpha and the
+   animation with its frames, a frame holding its alpha and its bitstream only;
+** of a JPEG the table, frame and scan segments, its colour segments and an Exif segment holding only its
+   orientation; it must lose its thumbnail.
 * The image must be the file `persons/<pseudonym>.<format>` beside the entry, versioned and signed like it; the entry
   holds only its reference, format and blob id. The person index must hold no image byte.
 * `image(pseudonym)` of `PersonDirectory` must return the image as a stream, read bounded.

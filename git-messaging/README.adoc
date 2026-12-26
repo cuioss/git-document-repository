@@ -58,9 +58,11 @@ The table lists the public types of the package `de.cuioss.git.document.messagin
 |`MessageBody` |the body: subject, text and the document link as a `TypedLink.DocumentLink` of `git-store`
 |`CommunicationType` |an id of the communication-type catalog, with the constants `INTERNAL` and `EMAIL`
 |`DeliveryReport` |the outcome of one delivery: recipient, requested type, outcome, used type and detail
-|`SendReceipt` |holds the reports of a send as they become known, also when a channel throws
+|`SendReceipt` |holds the reports of a send as they become known, also when a channel throws, the delivery that
+channel recorded as made included
 |`MessagingOutcome`, `MessagingResult` |the closed outcome list and the result of a call
-|`MessageChannel` |the SPI: `id()` and `deliver(Delivery)`
+|`MessageChannel` |the SPI: `id()`, `deliver(Delivery)` and `deliver(Delivery, DeliveryReceipt)`
+|`DeliveryReceipt` |where a channel records that its delivery is made, before it runs code that may throw
 |`Delivery` |what a channel receives, sealed: `Delivery.Internal` and `Delivery.External`
 |`ChannelResult` |what a channel returns: delivered, failed, unavailable or a store outcome passed on
 |`GitMessagingLogMessages` |its `LogRecord` holder

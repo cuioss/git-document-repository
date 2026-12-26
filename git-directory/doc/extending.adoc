@@ -83,7 +83,7 @@ extension point: its rules cannot be replaced or extended.
 * An entry whose `id` or `name` is read as a number, a boolean or `null` is left out alone and logged as
   `GIT_DIRECTORY-100`; write such a value quoted.
 * A file that breaks any other rule, an entry violating the schema or a duplicate id included, makes its catalog
-  unreadable (`GIT_DIRECTORY-101`). A resolution in it is `MALFORMED` and a search of it `UNAVAILABLE` until a later
+  unreadable (`GIT_DIRECTORY-101`), and so does a missing file or directory of a configured catalog. A resolution in it is `MALFORMED` and a search of it `UNAVAILABLE` until a later
   commit repairs it; the other catalogs stay served. So do a malformed text per language, a declared order that names
   no entry or an id twice, a `color` or `icon` of another syntax, and an invalid tag of an entry: one that is no
   reference, names no tag catalog that applies to `entries` or no entry of it, stands twice or exceeds the
@@ -207,8 +207,9 @@ those of the contacts, the tags, the profile image and the initials included.
 * *The layout of the persons' repository.* Entries in `persons/<pseudonym>.yaml` with fixed keys, profile images in
   `persons/<pseudonym>.<format>`, former members in `erasures.yaml`.
 * *The rules of contacts, images and initials.* The 320-character cap of a contact value, the accepted image formats
-  with their bounds, the metadata they strip and the JPEG segments they keep (the JFIF segment without its thumbnail,
-  the colour profile, the Adobe colour segment and the Exif orientation), and the order of the initials candidates are the module's own.
+  with their bounds, the parts of an image they keep (the image data, palette, transparency, colour and animation,
+  and of a JPEG the JFIF segment without its thumbnail, the colour profile, the Adobe colour segment and the Exif
+  orientation), and the order of the initials candidates are the module's own.
 * *The pseudonym and the subject hash.* The generator and the hash cannot be substituted
   (xref:design.adoc#pseudonyms[`git-directory` Design, Pseudonyms]).
 * *The YAML reader.* The module's bounded reader on `snakeyaml-engine` reads lists and `erasures.yaml`.

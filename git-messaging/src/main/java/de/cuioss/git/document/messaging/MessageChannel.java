@@ -15,6 +15,8 @@
  */
 package de.cuioss.git.document.messaging;
 
+import java.util.Objects;
+
 /**
  * The channel SPI (GDR-MSG-5): an application implements one channel per way it reaches a person, such as e-mail or a
  * chat tool, and {@code messaging.channels} maps each communication type to at most one of them by its {@link #id()}.
@@ -28,7 +30,10 @@ package de.cuioss.git.document.messaging;
  * {@link MessagingOutcome#FAILED}, one that cannot be reached as {@link MessagingOutcome#UNAVAILABLE}, the outcome of a
  * save as that outcome passed on. It throws nothing beyond the {@link NullPointerException} of a {@code null}
  * argument. The send catches nothing around a call of a channel: an exception it throws propagates unchanged to the
- * caller of the send, and the deliveries made before it are those the {@link SendReceipt} of the send holds.
+ * caller of the send, and the deliveries made before it are those the {@link SendReceipt} of the send holds. A channel
+ * whose call can end with an exception after its delivery is made, as that of the local inbox does when a commit
+ * listener of the application throws after the save, implements {@link #deliver(Delivery, DeliveryReceipt)} and records
+ * the delivery in the receipt: the {@link SendReceipt} then holds it as well.
  * <p>
  * The module calls a channel once per recipient of a send and never again for the same message. A channel
  * attempts its delivery once as well: whether to send again is the caller's decision, taken from the reports.
@@ -58,4 +63,25 @@ public interface MessageChannel {
      *                              propagates unchanged through the send, which catches none
      */
     ChannelResult deliver(Delivery delivery);
+
+    /**
+     * Delivers one message to one recipient and records in a receipt that the delivery is made, for a call that ends
+     * with an exception afterwards. This is the form the send calls.
+     * <p>
+     * The default calls {@link #deliver(Delivery)} and records nothing, which is right for a channel that returns once
+     * its delivery is made. A channel that goes on after its delivery with a step that can throw overrides this form,
+     * calls {@link DeliveryReceipt#recordMade()} as soon as the message reached the recipient, and lets its
+     * {@link #deliver(Delivery)} call this form with a receipt of its own.
+     *
+     * @param delivery the message for one recipient
+     * @param receipt  the receipt of this call, confined to its thread
+     * @return as {@link #deliver(Delivery)}
+     * @throws NullPointerException if an argument is {@code null}; any other exception of the implementation
+     *                              propagates unchanged through the send, which then records the delivery as made when
+     *                              the receipt says so
+     */
+    default ChannelResult deliver(Delivery delivery, DeliveryReceipt receipt) {
+        Objects.requireNonNull(receipt, "receipt");
+        return deliver(delivery);
+    }
 }

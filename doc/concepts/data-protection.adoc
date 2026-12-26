@@ -170,16 +170,22 @@ The application and the operator observe:
 * *Contacts and the image are personal data.* They never appear in a commit message, trailer, log line, exception
   message or result detail (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]); a refusal names a contact by its
   position at most.
-* *The image is stored without its location and camera metadata.* Before storing, the module removes: of a JPEG every
-  application segment `APPn`, Exif and XMP among them, and every comment segment `COM`, wherever they stand, and every
-  byte after the end of the image, a second image appended there among them; of a PNG the chunks `tEXt`, `zTXt`,
-  `iTXt` and `eXIf`, and every byte after `IEND`; of a WebP the chunks `EXIF` and `XMP `
-  (xref:../requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-17]). A JPEG keeps what its display needs (the owner's
-  decisions of 2026-12-20): of the JFIF `APP0` its version, units and densities, without its thumbnail, before the first
-  scan the ICC profile and the Adobe colour segment, and of Exif only an orientation other than the normal one, in a
-  segment the module rebuilds, so no GPS position, camera data or thumbnail stays (xref:../../git-directory/doc/design.adoc#GDR-DIR-17[`git-directory` Design, GDR-DIR-17]).
-  Every other segment and chunk is kept; in a WebP the metadata flags of `VP8X` and the `RIFF` size change with the
-  removal. What the picture shows is the person's choice.
+* *The image is stored without its location and camera metadata.* Before storing, the module keeps the parts of an
+  allowlist and removes every other one, also a part the format does not define, such as a chunk other software
+  writes metadata to (xref:../requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-17]). A PNG keeps the chunks of its
+  image, palette, transparency, colour and animation; its text chunks `tEXt`, `zTXt` and `iTXt`, `eXIf`, every
+  other chunk and every byte after `IEND` go. A WebP keeps its bitstream, and in the extended format `VP8X`, the
+  colour profile, the alpha and the animation, a frame with its alpha and its bitstream only; `EXIF`, `XMP ` and
+  every other chunk go, and the metadata flags of `VP8X` and the sizes change with the removal. A JPEG keeps its
+  table, frame and scan segments; every comment segment `COM`, every segment of a reserved marker and every
+  application segment `APPn`, Exif and XMP among them, go wherever they stand, and so does every byte after the end
+  of the image, a second image appended there among them. Of its application segments a JPEG keeps what its display
+  needs (the owner's decisions of 2026-12-20): of the JFIF `APP0` its version, units and densities, without its
+  thumbnail, before the first scan the ICC profile and the Adobe colour segment, and of Exif only an orientation
+  other than the normal one, in a segment the module rebuilds, so no GPS position, camera data or thumbnail stays
+  (xref:../../git-directory/doc/design.adoc#GDR-DIR-17[`git-directory` Design, GDR-DIR-17]).
+  A kept part is kept unread, a colour profile with the name and the description it carries, so a file built for
+  the purpose can still carry bytes inside one. What the picture shows is the person's choice.
 * *An erased image stays in the history* like an erased entry, until the rotation of `persons`
   (<<_repositories_of_an_installation>>) and the deletion of the old repository remove it.
 * *A removed attached file stays in the history.* A file attached to a document

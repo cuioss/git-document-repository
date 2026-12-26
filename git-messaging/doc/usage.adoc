@@ -182,6 +182,15 @@ Source: `SendReceiptTest.holdsDeliveriesBeforeChannelException`.
 An exception of a channel or of the directory leaves `send` unchanged, and the result is lost with it. The receipt
 holds every report known by then, in the order the outcomes became known.
 
+A channel may throw after its delivery is made. The `Inbox` of `git-messaging-inbox` does when a listener or an index
+contributor of the store throws after the message is saved. Such a channel records the delivery, and the receipt
+reports it as `DELIVERED` or `DELIVERED_BY_FALLBACK` beside the exception. Send again only what the receipt does not
+report as delivered: a recipient and type with such a report has its message.
+Source: `InboxSendReceiptTest.sendingAgainWhatTheReceiptLeavesOpenDeliversOnce` of `git-messaging-inbox`.
+
+A channel that does not record its delivery leaves no report when it throws. Whether that delivery was made is then
+unknown.
+
 A send knows nothing of an earlier one, so sending again can deliver a second time over a channel the receipt
 already reports a delivery over:
 

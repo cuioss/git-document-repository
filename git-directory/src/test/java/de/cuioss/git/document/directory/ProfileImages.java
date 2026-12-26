@@ -142,6 +142,43 @@ final class ProfileImages {
 
     /** A PNG: signature, {@code IHDR}, the metadata chunks if asked, {@code IDAT}, {@code IEND}. */
     static byte[] png(int width, int height, byte[] data, boolean metadata) {
+        if (!metadata) {
+            return pngWith(width, height, data);
+        }
+        return pngWith(width, height, data,
+                pngChunk("tEXt", ("Author\0" + DirectoryFixtures.word()).getBytes(US_ASCII)),
+                // keyword, its zero byte and the compression method 0, then the compressed text, which no reader inflates
+                pngChunk("zTXt", ("Title\0\0" + DirectoryFixtures.word()).getBytes(US_ASCII)),
+                pngChunk("iTXt", ("Comment\0\0\0\0\0" + DirectoryFixtures.word()).getBytes(US_ASCII)),
+                pngChunk("eXIf", data(24)));
+    }
+
+    /**
+     * A PNG: signature, {@code IHDR}, the given whole chunks, {@code IDAT}, {@code IEND}.
+     *
+     * @param width  the width in pixels as {@code IHDR} states it
+     * @param height the height in pixels as {@code IHDR} states it
+     * @param data   the image data, written as they are
+     * @param chunks whole chunks, see {@link #pngChunk(String, byte[])}, written between {@code IHDR} and {@code IDAT}
+     * @return the image
+     */
+    static byte[] pngWith(int width, int height, byte[] data, byte[]... chunks) {
+        byte[][] all = Arrays.copyOf(chunks, chunks.length + 2);
+        all[chunks.length] = pngChunk("IDAT", data);
+        all[chunks.length + 1] = pngChunk("IEND", new byte[0]);
+        return pngOf(width, height, all);
+    }
+
+    /**
+     * A PNG of the given chunks: signature, {@code IHDR}, then the whole chunks as given, {@code IDAT} and
+     * {@code IEND} among them.
+     *
+     * @param width  the width in pixels as {@code IHDR} states it
+     * @param height the height in pixels as {@code IHDR} states it
+     * @param chunks whole chunks, see {@link #pngChunk(String, byte[])}
+     * @return the image
+     */
+    static byte[] pngOf(int width, int height, byte[]... chunks) {
         var out = new ByteArrayOutputStream();
         out.writeBytes(new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A});
         var header = new ByteArrayOutputStream();
@@ -149,17 +186,86 @@ final class ProfileImages {
         u32be(header, height);
         // bit depth 8, colour type 2 (truecolour), compression, filter and interlace method 0
         header.writeBytes(new byte[]{8, 2, 0, 0, 0});
-        pngChunk(out, "IHDR", header.toByteArray());
-        if (metadata) {
-            pngChunk(out, "tEXt", ("Author\0" + DirectoryFixtures.word()).getBytes(US_ASCII));
-            // keyword, its zero byte and the compression method 0, then the compressed text, which no reader inflates
-            pngChunk(out, "zTXt", ("Title\0\0" + DirectoryFixtures.word()).getBytes(US_ASCII));
-            pngChunk(out, "iTXt", ("Comment\0\0\0\0\0" + DirectoryFixtures.word()).getBytes(US_ASCII));
-            pngChunk(out, "eXIf", data(24));
+        out.writeBytes(pngChunk("IHDR", header.toByteArray()));
+        for (byte[] chunk : chunks) {
+            out.writeBytes(chunk);
         }
-        pngChunk(out, "IDAT", data);
-        pngChunk(out, "IEND", new byte[0]);
         return out.toByteArray();
+    }
+
+    /**
+     * A whole PNG chunk: the length of the data, the type, the data and the CRC over type and data.
+     *
+     * @param type the chunk type, four ASCII letters
+     * @param data the chunk data
+     * @return the chunk
+     */
+    static byte[] pngChunk(String type, byte[] data) {
+        var out = new ByteArrayOutputStream();
+        u32be(out, data.length);
+        byte[] typeBytes = type.getBytes(US_ASCII);
+        out.writeBytes(typeBytes);
+        out.writeBytes(data);
+        var crc = new CRC32();
+        crc.update(typeBytes);
+        crc.update(data);
+        u32be(out, (int) crc.getValue());
+        return out.toByteArray();
+    }
+
+    /**
+     * A PNG with a further chunk right after its {@code IHDR}, also a PNG another writer made.
+     *
+     * @param png   a PNG whose first chunk is {@code IHDR} of 13 bytes
+     * @param chunk a whole chunk, see {@link #pngChunk(String, byte[])}
+     * @return the image with the chunk
+     */
+    static byte[] afterPngHeader(byte[] png, byte[] chunk) {
+        // the signature of 8 bytes and IHDR of 25
+        return inserted(png, 8 + 25, chunk);
+    }
+
+    /**
+     * A content with further bytes at a position.
+     *
+     * @param content  the content
+     * @param position the position the bytes take
+     * @param bytes    the bytes to insert
+     * @return the content with the bytes
+     */
+    static byte[] inserted(byte[] content, int position, byte[] bytes) {
+        var out = new ByteArrayOutputStream();
+        out.write(content, 0, position);
+        out.writeBytes(bytes);
+        out.write(content, position, content.length - position);
+        return out.toByteArray();
+    }
+
+    /**
+     * Whether a content holds a text in ASCII.
+     *
+     * @param content the content
+     * @param text    the text
+     * @return whether the bytes of the text occur in the content
+     */
+    static boolean holds(byte[] content, String text) {
+        byte[] wanted = text.getBytes(US_ASCII);
+        for (int start = 0; start <= content.length - wanted.length; start++) {
+            if (Arrays.equals(content, start, start + wanted.length, wanted, 0, wanted.length)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A text as a location and a camera would leave it in the metadata of an image, with a generated part so that no
+     * two are the same.
+     *
+     * @return the text, in ASCII
+     */
+    static String locationText() {
+        return "GPSLatitude 52.5200 N, GPSLongitude 13.4050 E, Make " + DirectoryFixtures.word();
     }
 
     /**
@@ -192,6 +298,50 @@ final class ProfileImages {
             later.writeBytes(chunk);
         }
         return webp(vp8x(canvasWidth, canvasHeight, false), later.toByteArray(), false);
+    }
+
+    /**
+     * A WebP of the given chunks: {@code RIFF}, the size of what follows, {@code WEBP} and the whole chunks.
+     *
+     * @param chunks whole chunks, each from its type on, such as {@link #webpChunk(String, byte[])}
+     * @return the image
+     */
+    static byte[] webpOf(byte[]... chunks) {
+        var all = new ByteArrayOutputStream();
+        for (byte[] chunk : chunks) {
+            all.writeBytes(chunk);
+        }
+        return webp(all.toByteArray(), new byte[0], false);
+    }
+
+    /**
+     * A whole WebP chunk: the type, the size of the data, the data and the padding byte of an odd size.
+     *
+     * @param type the chunk type, four ASCII characters
+     * @param data the chunk data
+     * @return the chunk
+     */
+    static byte[] webpChunk(String type, byte[] data) {
+        var out = new ByteArrayOutputStream();
+        webpChunk(out, type, data);
+        return out.toByteArray();
+    }
+
+    /**
+     * A whole {@code VP8X} chunk.
+     *
+     * @param width  the canvas width in pixels
+     * @param height the canvas height in pixels
+     * @param flags  the flags (RFC 9649, 2.7)
+     * @return the chunk with its header
+     */
+    static byte[] canvasChunk(int width, int height, int flags) {
+        var payload = new ByteArrayOutputStream();
+        payload.write(flags);
+        payload.writeBytes(new byte[3]);
+        u24le(payload, width - 1);
+        u24le(payload, height - 1);
+        return webpChunk("VP8X", payload.toByteArray());
     }
 
     /**
@@ -228,19 +378,31 @@ final class ProfileImages {
      * @return the chunk with its header and padding
      */
     static byte[] animationFrame(int width, int height, byte[]... frameData) {
+        return animationFrame(width, height, Generators.integers(1, 1000).next(), frameData);
+    }
+
+    /**
+     * A whole {@code ANMF} chunk as {@link #animationFrame(int, int, byte[]...)} builds it, of a given duration, so
+     * that two frames differ in their frame data only.
+     *
+     * @param width     the frame width in pixels
+     * @param height    the frame height in pixels
+     * @param duration  the duration of the frame in milliseconds
+     * @param frameData whole sub-chunks, each from its type on, possibly none
+     * @return the chunk with its header and padding
+     */
+    static byte[] animationFrame(int width, int height, int duration, byte[]... frameData) {
         var payload = new ByteArrayOutputStream();
         u24le(payload, 0);
         u24le(payload, 0);
         u24le(payload, width - 1);
         u24le(payload, height - 1);
-        u24le(payload, Generators.integers(1, 1000).next());
+        u24le(payload, duration);
         payload.write(0);
         for (byte[] chunk : frameData) {
             payload.writeBytes(chunk);
         }
-        var out = new ByteArrayOutputStream();
-        webpChunk(out, "ANMF", payload.toByteArray());
-        return out.toByteArray();
+        return webpChunk("ANMF", payload.toByteArray());
     }
 
     /**
@@ -574,17 +736,6 @@ final class ProfileImages {
         var out = new ByteArrayOutputStream();
         webpChunk(out, "VP8X", payload.toByteArray());
         return out.toByteArray();
-    }
-
-    private static void pngChunk(ByteArrayOutputStream out, String type, byte[] data) {
-        u32be(out, data.length);
-        byte[] typeBytes = type.getBytes(US_ASCII);
-        out.writeBytes(typeBytes);
-        out.writeBytes(data);
-        var crc = new CRC32();
-        crc.update(typeBytes);
-        crc.update(data);
-        u32be(out, (int) crc.getValue());
     }
 
     private static void jpegSegment(ByteArrayOutputStream out, int marker, byte[] data) {

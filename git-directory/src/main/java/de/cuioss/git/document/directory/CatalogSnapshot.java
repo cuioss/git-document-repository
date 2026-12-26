@@ -84,8 +84,10 @@ import org.jspecify.annotations.Nullable;
  * type, and {@code internal} is an id like any other. Roles, teams and communication types hold no other key; an
  * application entry may hold further fields, and every
  * application entry is validated against the schema of its catalog with {@link SchemaValidator} of {@code git-forms},
- * the keyword {@code required} included; the id of an entry file must be its file name. A missing file or directory is
- * an empty catalog; a directory holds at most {@value #MAX_ENTRY_FILES} entry files. A file that breaks a rule, a
+ * the keyword {@code required} included; the id of an entry file must be its file name. A built-in catalog without
+ * its file is an empty catalog; a configured catalog whose file or directory is missing is unreadable, logged with the
+ * rule {@value #MISSING_FILE} or {@value #MISSING_DIRECTORY}; a directory holds at most {@value #MAX_ENTRY_FILES}
+ * entry files. A file that breaks a rule, a
  * duplicate id, a parent cycle, an entry that violates its schema, a {@code color} or {@code icon} of another syntax,
  * an invalid tag, a
  * key that is no language tag and an {@code order} that repeats an id or names no entry included, makes its catalog
@@ -143,6 +145,12 @@ final class CatalogSnapshot {
 
     /** The reserved file of a catalog of one file per entry that holds the catalog's own texts and order. */
     static final String META_FILE = "catalog.meta.yaml";
+
+    /** The rule of an application catalog whose list file the tip does not hold. */
+    static final String MISSING_FILE = "missing file";
+
+    /** The rule of an application catalog whose directory holds no entry file and no {@value #META_FILE}. */
+    static final String MISSING_DIRECTORY = "missing directory";
 
     /** The detail of a reference that names no entry. */
     static final String NO_ENTRY = "reference: no entry";
@@ -915,8 +923,9 @@ final class CatalogSnapshot {
         }
 
         /**
-         * Reads a catalog from a list file, whose root is a mapping with the sequence {@code entries}; a missing file
-         * is an empty catalog.
+         * Reads a catalog from a list file, whose root is a mapping with the sequence {@code entries}. A built-in
+         * catalog without its file is an empty catalog; an application catalog without its file is refused before
+         * this read ({@link #missingSource}).
          */
         private void listFile(String catalog, String path, Shape shape, @Nullable FormSchema schema)
                 throws IOException {
@@ -973,7 +982,10 @@ final class CatalogSnapshot {
             }
         }
 
-        /** Reads an application catalog, its schema first, or reuses it when its files are unchanged. */
+        /**
+         * Reads an application catalog, or reuses it when its files are unchanged: its source must be there, then
+         * its schema is read, then its entries.
+         */
         void application(DirectoryConfiguration.Catalog catalog) throws IOException {
             Map<String, String> files = new LinkedHashMap<>();
             addFile(files, catalog.schema());
@@ -986,7 +998,7 @@ final class CatalogSnapshot {
                 // the reserved file is no entry file, but a change of it alone changes the catalog
                 addFile(files, directory + "/" + META_FILE);
             }
-            if (reused(catalog.name(), files)) {
+            if (reused(catalog.name(), files) || missingSource(catalog, files.keySet())) {
                 return;
             }
             FormSchema schema;
@@ -1004,9 +1016,40 @@ final class CatalogSnapshot {
         }
 
         /**
+         * Refuses an application catalog whose source is missing, before its schema is read, so the log names the
+         * source also when the schema is missing too. An application catalog names its source in the configuration,
+         * so one without it is unreadable: its entries are unknown, not none. A list file that is not there has the
+         * rule {@value #MISSING_FILE}. A directory that holds neither an entry file nor the reserved file
+         * {@value #META_FILE} has the rule {@value #MISSING_DIRECTORY}; one that holds the reserved file alone is an
+         * empty catalog.
+         *
+         * @param catalog the configured catalog
+         * @param paths   the paths of the catalog's files, its schema possibly among them
+         * @return whether the catalog was refused
+         */
+        private boolean missingSource(DirectoryConfiguration.Catalog catalog, Set<String> paths) {
+            String file = catalog.file();
+            if (file != null) {
+                if (has(file)) {
+                    return false;
+                }
+                refuse(catalog.name(), file, MISSING_FILE);
+                return true;
+            }
+            String directory = Objects.requireNonNull(catalog.directory());
+            String prefix = directory + "/";
+            if (has(prefix + META_FILE) || paths.stream().anyMatch(path -> isEntryFile(prefix, path))) {
+                return false;
+            }
+            refuse(catalog.name(), directory, MISSING_DIRECTORY);
+            return true;
+        }
+
+        /**
          * Reads a catalog of one file {@code <id>.yaml} per entry, directly in a directory, with its own texts and
          * order from the reserved file {@value #META_FILE}; the paths are those of the catalog's files, its schema
-         * possibly among them.
+         * possibly among them. A directory without any of these files is refused before this read
+         * ({@link #missingSource}).
          */
         private void directory(String catalog, String directory, Set<String> paths, FormSchema schema)
                 throws IOException {

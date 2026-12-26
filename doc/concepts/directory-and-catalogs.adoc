@@ -538,8 +538,9 @@ xref:../requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-17]).
 
 * *PNG, JPEG or WebP*, never SVG, which can carry script. At most 256 KiB, width and height at most 4096 pixels each,
   read from the file header (owner, 2026-12-18). The libraries decode nothing and re-encode nothing.
-* *No location or camera data.* Before storing, the module removes the text, `EXIF` and `XMP` parts of the file in
-  its own code, losslessly. Of a JPEG it keeps what the display needs (owner, 2026-12-20): the JFIF header without its
+* *No location or camera data.* Before storing, the module keeps the image data, palette, transparency, colour and
+  animation parts of the file and removes every other part, the text, `EXIF` and `XMP` parts among them, in
+  its own code, losslessly. Of the application segments of a JPEG it keeps what the display needs (owner, 2026-12-20): the JFIF header without its
   thumbnail, the colour profile and the Adobe colour segment, and of the Exif part only the orientation, in a segment it
   rebuilds
   (xref:../../git-directory/doc/design.adoc#GDR-DIR-17[`git-directory` Design, GDR-DIR-17]).

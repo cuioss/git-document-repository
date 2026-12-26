@@ -69,6 +69,10 @@ key to paths]).
 
 . Open the writer of the repository `directory.persons.repository` names, by default `directory.repository`. Declare
   `Inbox.COLLECTION` among its collections: a repository that declares another collection named `inbox` is then refused.
+  `Inbox.open` refuses a writer with another alias than the configured one as `MALFORMED`. A configuration with
+  neither key names no repository, and the choice is then the application's alone: an inbox opened over a repository
+  with a wider circle of readers, such as `content`, is accepted without a hint, and its subjects and texts lie in a
+  history that is never rotated.
 . Open the inbox over that writer. It keeps an index of its own, which follows the writer.
 . Pass the inbox to `Messaging.open` and map it with `messaging.channels.internal: inbox`.
 . Close the inbox before its writer.
@@ -148,6 +152,21 @@ Source: `InboxRotationTest.carriesTheOpenMessages` for the third step.
 A file that cannot be read as a message stops the call before it writes anything. The detail names its id: repair or
 delete the file first. Done messages stay behind.
 
+`OK` says that the new repository holds every open message and no other one in an inbox. A repeated call compares
+each inbox the new repository already holds with the open messages of the old one. It is `REFUSED`, with the detail
+`target: an inbox holds other messages than the open ones of this repository`, when they differ: the old repository
+was written to after an earlier call, by a delivery, a message marked done or an erasure, or the new repository was
+written to by something else than this call. A rotation
+that is resumed after such writes needs an empty target: create the new repository again, write the person entries
+and call `carryOpen` from the start. This holds for a rehearsal too. So the new repository takes no write of its own
+before the call is `OK`. The comparison is by message id: the content of a file the new repository already holds
+is not read.
+Source: `InboxRotationTest.refusesAResumeAfterAWrite`.
+
+The target is another repository than the one of the inbox. A second writer over the same remote is `MALFORMED`,
+however its remote is spelled.
+Source: `InboxRotationTest.refusesASecondWriterOverTheSameRemote`.
+
 === List the tasks of a person
 
 [source,java]
@@ -219,8 +238,19 @@ saved while a due search ran, or the person directory cannot answer |try again a
 names an inbox, so the clone does not show its newest messages. `expire` has removed what it knows |restore the paths of
 the offending commit as in xref:../../git-store/doc/usage.adoc#_restrict_a_signing_key_to_paths[Using `git-store`,
 Restrict a signing key to paths], then call again
+|`REFUSED`, `target: an inbox holds other messages than the open ones of this repository` |`carryOpen`: the old
+repository was written to after an earlier call carried an inbox, or the new one by something else than this call
+|start the rotation again with an empty new repository
+|`REFUSED`, `target: the store holds a branch back` |`carryOpen`: `target.heldBranches()` names an inbox of the new
+repository |restore the paths of the offending commit there, then call again
+|passed-on outcome, `target: an inbox cannot be read` |`carryOpen`: an inbox of the new repository cannot be read
+|start the rotation again with an empty new repository
+|`MALFORMED`, `target: the repository of this inbox` |`carryOpen`: the target is the writer of the inbox or a writer
+over the same remote |pass the writer of the new repository
 |`REFUSED`, `inbox: the branch refs/heads/inbox is taken` |`Inbox.open`: a numbered collection of the repository is named
 `inbox` |keep the inbox in another repository
+|`MALFORMED`, `directory.persons.repository: another repository` |`Inbox.open`: the alias of the writer is not the one
+`directory.persons.repository` names, by default `directory.repository` |pass the writer of the `persons` repository
 |`MALFORMED`, `inbox: an alias with a path` |`Inbox.open`: the writer was opened for an alias with a path; the inbox
 lies at the root of its repository |open the inbox over an alias without a path
 |passed-on `NOT_FOUND`, `CONFLICT` |`markDone`: the message is not in the inbox, or changed since it was read |read the
@@ -242,6 +272,12 @@ Log messages: xref:LogMessages.adoc[Log Messages for git-messaging-inbox].
   there.
 * A push that broke off can have arrived: a delivery reported as `UNREACHABLE` may still appear in the inbox, and a
   message sent again then appears twice.
+* A commit listener or an index contributor of the writer that throws after a delivery is saved ends `Messaging.send`
+  with its exception. The message is in the inbox, and the `SendReceipt` of the send reports it as delivered. Send
+  again only what the receipt does not report as delivered
+  (xref:../../git-messaging/doc/usage.adoc#_read_what_a_send_delivered_also_when_a_channel_throws[Using
+  `git-messaging`]). A send without a `SendReceipt` cannot tell, and sending it again to every recipient delivers that
+  message twice.
 * Each search answers for one repository. Merge the lists of several repositories in the application.
 * A due search reads the history of every document with a due deadline that is not met. Its cost grows with their
   number and versions.

@@ -40,6 +40,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.messaging.ChannelResult;
 import de.cuioss.git.document.messaging.Delivery;
+import de.cuioss.git.document.messaging.DeliveryReceipt;
 import de.cuioss.git.document.messaging.MessageChannel;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
@@ -47,6 +48,7 @@ import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.Finder;
 import de.cuioss.git.document.store.IndexContributor;
+import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.SaveResult;
 import de.cuioss.git.document.store.StoreIndex;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -115,6 +117,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
     /** The detail of a writer whose alias has a path: the inbox lies at the root of the repository of the persons. */
     static final String WITH_PATH = "inbox: an alias with a path";
 
+    /** The detail of a writer whose alias is not the one the configuration names for the repository of the persons. */
+    static final String OTHER_REPOSITORY = InboxConfiguration.KEY_PERSONS_REPOSITORY + ": another repository";
+
     /** The detail of a recipient that names no branch. */
     static final String INVALID_RECIPIENT = "recipient: invalid";
 
@@ -130,9 +135,20 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
     /** The detail of a target of the open messages that is the repository they are in. */
     static final String SAME_REPOSITORY = "target: the repository of this inbox";
 
+    /** The detail of a target whose store holds an inbox back (GDR-STORE-26). */
+    public static final String TARGET_HELD = "target: the store holds a branch back";
+
+    /** The detail of a target with an inbox that holds other messages than the open ones of its recipient. */
+    public static final String TARGET_DIFFERS = "target: an inbox holds other messages than the open ones of this repository";
+
+    /** The detail of a target with an inbox whose commit or tree cannot be read. */
+    public static final String TARGET_UNREADABLE = "target: an inbox cannot be read";
+
+    /** The prefix of the branches of the inboxes. */
+    static final String BRANCHES = "refs/heads/" + CHANNEL + "/";
+
     private static final String ATTESTATION = "attestation";
     private static final String UNREADABLE = ": the file cannot be read as a message";
-    private static final String BRANCHES = "refs/heads/" + CHANNEL + "/";
 
     private static final CuiLogger LOGGER = new CuiLogger(Inbox.class);
 
@@ -154,14 +170,22 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * Opens the inbox over the writer of the {@code persons} repository.
      * <p>
      * The application passes the writer of the repository {@code directory.persons.repository} names, by default
-     * {@code directory.repository}. The writer stays the application's: closing the inbox does not close it.
+     * {@code directory.repository}. A configuration that names it binds the inbox to it: a writer with another alias
+     * is refused. A configuration with neither key, as of an application without the person directory {@code git},
+     * names no repository: the choice of the writer is then the application's alone, and a writer of a repository
+     * with a wider circle of readers is accepted without a hint. The writer stays the application's: closing the
+     * inbox does not close it.
      *
      * @param persons       the writer of the {@code persons} repository
      * @param configuration the root of the shared configuration, nested maps keyed by segment, for
-     *                      {@code messaging.inbox.retention}, by default {@code P90D}
+     *                      {@code messaging.inbox.retention}, by default {@code P90D}, and for
+     *                      {@code directory.persons.repository}, by default {@code directory.repository}
      * @param clock         the clock of the instants a message is received and marked done
      * @return {@link StoreOutcome#OK} with the inbox; {@link StoreOutcome#MALFORMED} naming the key of a retention that
-     *         is no positive ISO 8601 period; {@link StoreOutcome#REFUSED} with the detail
+     *         is no positive ISO 8601 period or of a repository key that is no alias, with the detail
+     *         {@code directory.persons.repository: another repository} for a writer whose alias is not the configured
+     *         one, or with the detail {@code inbox: an alias with a path} for a writer whose alias has a path;
+     *         {@link StoreOutcome#REFUSED} with the detail
      *         {@code inbox: the branch refs/heads/inbox is taken} for a repository that holds the branch of a numbered collection of the same name; or the non-success of
      *         {@link StoreIndex#open}
      * @throws NullPointerException if an argument is {@code null}
@@ -172,6 +196,10 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         StoreResult<InboxConfiguration> read = InboxConfiguration.from(configuration);
         if (!read.isOk()) {
             return refusedToOpen(read);
+        }
+        @Nullable String configured = value(read).personsRepository();
+        if (configured != null && !configured.equals(persons.alias())) {
+            return refusedToOpen(StoreResult.of(StoreOutcome.MALFORMED, OTHER_REPOSITORY));
         }
         if (!persons.path().isEmpty()) {
             return refusedToOpen(StoreResult.of(StoreOutcome.MALFORMED, WITH_PATH));
@@ -246,7 +274,26 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      */
     @Override
     public ChannelResult deliver(Delivery delivery) {
+        return deliver(delivery, new DeliveryReceipt());
+    }
+
+    /**
+     * Delivers a message like {@link #deliver(Delivery)} and records in the receipt that the message is saved, as soon
+     * as the save pushed it (GDR-INBOX-1). An index contributor or a commit listener the application registered on the
+     * writer is called after the push, and its exception propagates in place of the result: the receipt then tells the
+     * send that the recipient has the message, so the {@link de.cuioss.git.document.messaging.SendReceipt} of the send
+     * reports the delivery and a caller that sends again leaves this recipient out.
+     *
+     * @param delivery the delivery, of the form {@link Delivery.Internal}
+     * @param receipt  the receipt of this call, confined to its thread
+     * @return as {@link #deliver(Delivery)}
+     * @throws NullPointerException if an argument is {@code null} or the body holds no document link, which
+     *                              {@code Messaging.send} refuses
+     */
+    @Override
+    public ChannelResult deliver(Delivery delivery, DeliveryReceipt receipt) {
         Objects.requireNonNull(delivery, "delivery");
+        Objects.requireNonNull(receipt, "receipt");
         if (!(delivery instanceof Delivery.Internal(var caller, var attestation, var sender, var recipient, var body,
                 var link))) {
             return ChannelResult.failed(NOT_INTERNAL);
@@ -264,9 +311,19 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         DocumentKey key = value(named);
         byte[] content = MessageFile.encode(new InboxMessage(recipient, messageId(key), "", sender,
                 body, link, now(), null));
-        SaveResult saved = writes.save(caller, attestation, new InboxWrites.Write(key,
-                List.of(new GitTreeEdit.Put(MessageFile.path(key), content)), Map.of(), "Deliver a message", null));
-        return saved instanceof SaveResult.Saved ? ChannelResult.delivered() : ChannelResult.passOn(saved.toResult());
+        var written = new SaveReceipt();
+        try {
+            SaveResult saved = writes.save(caller, attestation, new InboxWrites.Write(key,
+                            List.of(new GitTreeEdit.Put(MessageFile.path(key), content)), Map.of(), "Deliver a message", null),
+                    written);
+            return saved instanceof SaveResult.Saved ? ChannelResult.delivered()
+                    : ChannelResult.passOn(saved.toResult());
+        } finally {
+            // the store records the commit once the save pushed it, before it calls the contributors and listeners
+            if (written.commitId().isPresent()) {
+                receipt.recordMade();
+            }
+        }
     }
 
     /**
@@ -378,7 +435,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         return writer.heldBranches().stream().map(StoreWriter.HeldBranch::branch).anyMatch(branch);
     }
 
-    private static boolean isInbox(String branch) {
+    static boolean isInbox(String branch) {
         return branch.startsWith(BRANCHES);
     }
 
@@ -558,17 +615,29 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * one within its retention.
      * <p>
      * The application stops its writes first and writes the person entries into the new repository, since the store
-     * resolves the caller through the directory of {@code target}. An inbox that has a branch in the new repository is
-     * left as it is, so a call that ended early is repeated until it succeeds.
+     * resolves the caller through the directory of {@code target}. An inbox the new repository already holds is not
+     * written again, so a call that ended early is repeated until it succeeds. Each such inbox is compared first: it
+     * must hold the open messages of its recipient and no other file, by message id. A call that finds a difference is
+     * refused before it writes anything, naming no recipient: the old repository was written to after an earlier call
+     * carried that inbox, or the new one by something else than this call, so the new repository would miss a later
+     * message, hold a message done meanwhile as open, or hold the messages of a person erased meanwhile. The
+     * comparison is by message id; the content of a file the new repository already holds is not read. A rotation
+     * resumed after such writes starts again with an empty new repository. {@link StoreOutcome#OK} therefore says that the new repository holds every open message and no
+     * other one in an inbox.
      *
      * @param caller      the caller the saves are made as
      * @param attestation the attestation of the caller
      * @param target      the writer of the new repository
-     * @return {@link StoreOutcome#OK} with the number of messages carried; {@link StoreOutcome#MALFORMED} when
-     *         {@code target} is the writer of this inbox, or for a file that cannot be read as a message, since it may
-     *         be an open one, nothing being written; {@link StoreOutcome#UNAVAILABLE} while the index does not hold
-     *         every branch at its tip; {@link StoreOutcome#REFUSED} with the detail {@value #HELD} while the store
-     *         holds an inbox back, nothing being written; or the non-success of the person directory, a fetch or the first save that
+     * @return {@link StoreOutcome#OK} with the number of messages this call carried; {@link StoreOutcome#MALFORMED}
+     *         when {@code target} is the writer of this inbox or a writer whose clone names the same physical
+     *         repository ({@link de.cuioss.git.document.store.StoreRepository#physical()}), or for a
+     *         file that cannot be read as a message, since it may be an open one, nothing being written;
+     *         {@link StoreOutcome#UNAVAILABLE} while the index does not hold every branch at its tip;
+     *         {@link StoreOutcome#REFUSED} with the detail {@value #HELD} while the store holds an inbox back, with the
+     *         detail {@value #TARGET_HELD} while the store of {@code target} does, and with the detail
+     *         {@value #TARGET_DIFFERS} for an inbox of {@code target} that differs, nothing being written; the
+     *         passed-on outcome of an inbox of {@code target} that cannot be read, with the detail
+     *         {@value #TARGET_UNREADABLE}; or the non-success of the person directory, a fetch or the first save that
      *         fails, which ends the call
      * @throws NullPointerException if an argument is {@code null}
      */
@@ -576,7 +645,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         Objects.requireNonNull(caller, "caller");
         Objects.requireNonNull(attestation, ATTESTATION);
         Objects.requireNonNull(target, "target");
-        if (target == writer) {
+        if (target == writer || OpenMessages.sharesRemote(writer, target)) {
             return StoreResult.of(StoreOutcome.MALFORMED, SAME_REPOSITORY);
         }
         StoreResult<List<String>> fetched = writer.fetch();
@@ -590,8 +659,17 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         if (isHeld(Inbox::isInbox)) {
             return StoreResult.of(StoreOutcome.REFUSED, HELD);
         }
+        StoreResult<Map<String, List<InboxMessage>>> open = openMessages(published.get());
+        return open.isOk() ? new OpenMessages(target).carry(caller, attestation, value(open)) : passOn(open);
+    }
+
+    /**
+     * Collects the open messages of every inbox, by recipient; an inbox without one has no entry. A file that cannot
+     * be read as a message refuses the whole, since it may be an open one.
+     */
+    private static StoreResult<Map<String, List<InboxMessage>>> openMessages(StoreIndex.View<Held> view) {
         Map<String, List<InboxMessage>> open = new TreeMap<>();
-        for (Map.Entry<String, Map<DocumentKey, Held>> inbox : inboxes(published.get()).entrySet()) {
+        for (Map.Entry<String, Map<DocumentKey, Held>> inbox : inboxes(view).entrySet()) {
             List<InboxMessage> messages = new ArrayList<>();
             for (Map.Entry<DocumentKey, Held> held : inbox.getValue().entrySet()) {
                 InboxMessage message = held.getValue().message();
@@ -606,7 +684,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
                 open.put(inbox.getKey(), messages);
             }
         }
-        return new OpenMessages(target).carry(caller, attestation, open);
+        return StoreResult.ok(open);
     }
 
     /** Resolves the caller of an operation of several steps, held to its pseudonym, and fetches the branches. */

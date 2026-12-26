@@ -47,7 +47,9 @@ image::../doc/resources/diagrams/person-entry-structure.svg["The person entry: m
 * *Initials*, 2 to 6 letters `A`-`Z`, are unique among the current members and assigned at creation
   (xref:doc/design.adoc#GDR-DIR-18[design]).
 * *The image* is the file `persons/<pseudonym>.<format>` beside the entry, PNG, JPEG or WebP with its metadata
-  stripped: of a JPEG only the JFIF segment without its thumbnail, the ICC profile, the Adobe colour segment and the Exif orientation stay;
+  stripped: only the parts of an allowlist stay, the image data, palette, transparency, colour and animation, and
+  of the application segments of a JPEG the JFIF segment without its thumbnail, the ICC profile, the Adobe colour
+  segment and the Exif orientation;
   the entry holds only `image: {format, id}` (xref:doc/design.adoc#GDR-DIR-17[design]).
 * *Tags* each reference an entry of a tag catalog, an application catalog whose `tag` mapping applies to `persons`,
   within the catalog's cardinality `one` or `many`. A stored tag that is invalid is ignored and the entry stays

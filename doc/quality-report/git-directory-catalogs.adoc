@@ -55,6 +55,8 @@ In the paths below, `ProfileImage`, `CatalogSnapshot` and the other classes with
 
 *Severity:* medium. *Category:* security-claim. *Verified:* reproduced.
 
+*Fixed:* #250, a PNG and a WebP are stored with the chunks of an allowlist only (image, palette, transparency, colour and animation) and a JPEG with its defined table, frame and scan segments beside the application segments kept before, so a chunk the module does not know is dropped; GDR-DIR-17 names the kept parts. Left: a kept part is kept unread, a colour profile with the name and the description it carries, so a file built for the purpose can still carry bytes inside one.
+
 *Where:* `ProfileImage.java:96`, `:99`, `:399-401`, `:775-777`; for JPEG `:613-619`.
 
 *Claimed:* "Before storing, the module must remove the image's metadata (location, camera) in its own code"
@@ -108,6 +110,8 @@ animation. For a JPEG, keep only the defined table, frame and scan segments. Nam
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
+*Fixed:* #250, a configured catalog whose file or directory is missing is unreadable, with the behaviour of a broken file, and logged as `GIT_DIRECTORY-101` with the rule `missing file` or `missing directory`; the built-in catalogs stay empty without a file, and an empty catalog is written `entries: []`.
+
 *Where:* `CatalogSnapshot.java:919-922`; the effects in `TagReferences.java:106-109`, `PersonTags.java:114-133` and
 `CatalogSnapshot.java:899-911`.
 
@@ -147,6 +151,8 @@ a rule such as `missing file`. Keep "empty" for the built-in catalogs. An operat
 
 *Severity:* medium. *Category:* test. *Verified:* by reading.
 
+*Fixed:* #250, `ProfileImageStoredTest` stores a PNG with bytes after `IEND` without them, `ProfileImagePartsTest` holds one case per part, and `ProfileImageDecodedTest` reads a PNG and a JPEG of `javax.imageio` to the same pixels before and after. Left: no stripped WebP is read by a decoder, since `javax.imageio` reads none.
+
 *Where:* `ProfileImageTest`, `ProfileImages` and `ProfileImageWritesTest` in the test sources of `git-directory`.
 
 *Claimed:* "bytes after `IEND` are dropped" (`git-directory/doc/design.adoc:1578-1579`).
@@ -169,6 +175,8 @@ of `javax.imageio` before and after stripping. It is part of the JDK, so no depe
 === DIR-B-2: `EXIF` and `XMP` inside a WebP animation frame are kept
 
 *Severity:* low. *Category:* security-claim. *Verified:* reproduced.
+
+*Fixed:* #250, an `ANMF` frame is rebuilt from its header, its `ALPH` and its bitstream, so every other sub-chunk is dropped. Left: the stripped animation is not checked with an independent decoder.
 
 *Where:* `ProfileImage.java:896-921`, `:775-777`.
 

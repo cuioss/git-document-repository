@@ -25,6 +25,7 @@ import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.SaveResult;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -86,6 +87,21 @@ final class InboxWrites {
      * @return the result of the save, or {@link SaveResult.NotSaved} with the outcome of the draft
      */
     SaveResult save(Caller caller, Attestation attestation, Write write) {
+        return save(caller, attestation, write, new SaveReceipt());
+    }
+
+    /**
+     * Saves one write and records the commit it wrote in a receipt (GDR-STORE-10), which holds it also when an index
+     * contributor or a commit listener of the application throws after the push.
+     *
+     * @param caller      the caller
+     * @param attestation the attestation of the caller
+     * @param write       the write
+     * @param receipt     the receipt of this write, emptied first
+     * @return the result of the save, or {@link SaveResult.NotSaved} with the outcome of the draft
+     */
+    SaveResult save(Caller caller, Attestation attestation, Write write, SaveReceipt receipt) {
+        receipt.clear();
         try (var draft = new OwnDraft(caller, write.key())) {
             StoreResult<String> drafted = writer.newDraft(caller, write.key(), write.edits(), write.message());
             if (!drafted.isOk()) {
@@ -93,8 +109,9 @@ final class InboxWrites {
             }
             SaveStep step = write.step();
             SaveResult saved = step == null
-                    ? writer.save(caller, attestation, write.key(), write.expectedBlobIds(), write.message())
-                    : writer.save(caller, attestation, write.key(), write.expectedBlobIds(), write.message(), step);
+                    ? writer.save(caller, attestation, write.key(), write.expectedBlobIds(), write.message(), receipt)
+                    : writer.save(caller, attestation, write.key(), write.expectedBlobIds(), write.message(), step,
+                    receipt);
             draft.saved = saved instanceof SaveResult.Saved;
             return saved;
         }

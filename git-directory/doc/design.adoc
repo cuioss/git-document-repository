@@ -212,8 +212,17 @@ YAML reads an unquoted `id: 007` as `7` and `id: 0x7B` as `123`, so a parent `ca
 team catalog unreadable. Such an id or name is written quoted (`id: '123'`). Any other violation of `id` or `name`, a
 string outside the id form included, refuses the file.
 
-*Unreadable files.* A missing `catalog/roles.yaml`, `catalog/teams.yaml`, `catalog/communication-types.yaml` or catalog
-directory is an empty catalog. A
+*Missing files.* A missing `catalog/roles.yaml`, `catalog/teams.yaml` or `catalog/communication-types.yaml` is an
+empty catalog: the built-in catalogs exist without a file. A catalog of `directory.catalogs` whose file or
+directory `main` does not hold is unreadable, with the behaviour of a broken file: the configuration names it, so
+its absence is a wrong path or a deleted file, and reading it as empty would count every tag and link that names
+one of its entries as unknown. It is logged as `GIT_DIRECTORY-101` with the configured path and the rule
+`missing file`, or `missing directory` for a catalog of one file per entry whose directory holds neither an entry
+file nor `catalog.meta.yaml`. The source is looked for before the schema is read, so a catalog that lacks both is
+logged with its source. An empty catalog is written: a list file with `entries: []`, or a directory with its
+`catalog.meta.yaml` alone (`MissingCatalogFileTest`).
+
+*Unreadable files.* A
 file that breaks a rule, a duplicate id or an entry violating its schema included, makes its catalog unreadable, and a
 resolution in it returns `MALFORMED`. The file is logged with its path and the rule, never a value
 (`GIT_DIRECTORY-101`). When an entry's file name is no id, the log shows the directory and a fixed text, since such a
@@ -270,7 +279,10 @@ target, nothing pushed and the draft and the target kept, when:
 
 * a catalog of the produced tree is unreadable: a duplicate id, a team `parent` naming no team of the catalog, a team
   naming itself, a cycle of parents, an entry that violates its schema, an invalid tag of an entry (<<GDR-DIR-15>>), a
-  directory above 10000 entry files, a missing schema file and every other rule of this section;
+  directory above 10000 entry files, a missing schema file, a missing file or directory of a configured catalog and
+  every other rule of this section. A save that deletes the list file of a configured catalog, or the last file of
+  its directory, is therefore refused with the rule `missing file` or `missing directory`, whether or not the tip
+  served an entry of it;
 * the read leaves out an entry of the produced tree (`GIT_DIRECTORY-100`), a team below a left-out parent included;
 * an entry the tip holds, by catalog and id, is missing from the produced tree: an entry is retired, never deleted.
   The tip holds the entries it serves and those of a catalog it reads and holds back only for a tag naming no entry of
@@ -287,10 +299,11 @@ live once, for the read of `main` and for the check alike. A snapshot also recor
 an entry, which the check refuses.
 
 *The files the read of `main` sees.* `MainTip` takes only regular and executable files; a symbolic link is skipped, so
-a catalog file stored as a link serves no entry on `main`. The view of the attempt lists a link among its blob ids, so
+a catalog file stored as a link serves no entry on `main`: it reads as a missing file. The view of the attempt lists a link among its blob ids, so
 each source of the check keeps a listed file only when `tipModes` or `modes` gives it as a regular or executable file.
 A draft that puts a catalog file as a link, valid content or not, therefore removes that file as the read of `main`
-sees it: its entries are missing from the produced tree and the save is refused, unless the tip served none. A link
+sees it. For a built-in catalog its entries are missing from the produced tree and the save is refused, unless the
+tip served none; a configured catalog is unreadable without its file, so the save is refused either way. A link
 already on the tip serves no entry either, so a save that replaces it with a regular file is judged on the produced
 tree alone. The modes come from one walk per directory and side, never from `mode(path)` per file, which walks the
 tree from its root for every path.
@@ -1247,7 +1260,8 @@ picking. `CatalogQuery` is a record: `catalog`, the name of a built-in or config
 `find` answers from the published snapshot: the entries of the catalog in its declared order (<<GDR-DIR-9>>), without
 the retired ones unless the query includes them, with a text only those whose plain `name` or one of whose `names`
 per language contains it, bounded and folded as in the person search (<<GDR-DIR-13>>), and with tag criteria only
-those whose own tags (<<GDR-DIR-15>>) satisfy them. A catalog without a file is an empty list.
+those whose own tags (<<GDR-DIR-15>>) satisfy them. A built-in catalog without a file is an empty list; a
+configured catalog without its file or directory is unreadable (<<GDR-DIR-1>>).
 
 *Tag criteria.* A criterion names a tag: a reference `catalogs/<catalog>/<id>` to an entry, a retired one included, of a tag
 catalog that applies to `entries`. The criteria are matched against the tags the entry itself holds, in one
@@ -1533,20 +1547,28 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-1
 
 Every refusal is `MALFORMED`, a result, never an exception (`ProfileImageTest`: every truncation, forged headers).
 
-*Stripping, lossless.* Whole segments and chunks are dropped, and of a JPEG the JFIF segment is rebuilt without its
-thumbnail and one Exif segment to hold its orientation only (below); the image data are never decoded. Beyond them only the fill bytes in front of a JPEG
-marker between segments go, those within the scan data stay, and in a WebP the `RIFF` size and the metadata flags of
-`VP8X` follow the removal:
+*Stripping, lossless, by allowlist.* The stored image holds the parts a rule below keeps and no other: a part is kept
+byte for byte, rebuilt from what it holds, or dropped whole, and the image data are never decoded. A part no rule
+keeps is dropped whatever it is called: the metadata chunks and segments the formats define, a part a format does
+not define, and the parts other software writes metadata to, such as a PNG chunk `caBX` or a WebP chunk `C2PA`. A
+list of the parts to remove would let each new one through. Beyond whole parts only the fill bytes in front of a
+JPEG marker between segments go, those within the scan data stay, and in a WebP the `RIFF` size, the size of a
+rebuilt frame and the metadata flags of `VP8X` follow the removal:
 
-* JPEG: every `APPn` segment, the markers `FFE0` to `FFEF`, and every `COM` segment, the marker `FFFE`
-  (link:https://www.w3.org/Graphics/JPEG/itu-t81.pdf[ITU-T T.81], Table B.1), in every position: before the first
-  scan, between scans and after the last, but for the segments kept below. The reader walks the whole primary image:
+* JPEG: kept are the table, frame and scan segments of
+  link:https://www.w3.org/Graphics/JPEG/itu-t81.pdf[ITU-T T.81], Table B.1 (checked on 2026-12-26): the frame headers
+  `SOFn` (`FFC0` to `FFCF` without `FFC4`, `FFC8` and `FFCC`), `DHT` (`FFC4`), `DAC` (`FFCC`), and the markers `FFDA`
+  to `FFDF`, `SOS` with its entropy-coded data and restart markers, `DQT`, `DNL`, `DRI`, `DHP` and `EXP`. Dropped is
+  every other segment: every `APPn` segment, the markers `FFE0` to `FFEF`, but for those kept below; every `COM`
+  segment, the marker `FFFE`; and every segment of a marker the table reserves, `JPG` (`FFC8`), `JPGn` (`FFF0` to
+  `FFFD`) and `RES` (`FF02` to `FFBF`). This holds in every position: before the first scan, between scans and after
+  the last. The reader walks the whole primary image:
   after the header of each `SOS` it copies the entropy-coded data up to the next marker, an `FF` followed by a byte
   that is not `00` (a stuffed byte), not `D0` to `D7` (a restart marker) and not `FF` (a fill byte) (T.81, B.1.1.2 and
   B.1.1.5, Table B.1, checked on 2026-12-20), and walks on, so further scans and the tables `DHT`, `DQT`, `DRI` and
   `DNL` between them are kept. It stops at the first `EOI` and drops every byte after it, a second image appended
   there with its own Exif among them. A JPEG that reaches no `EOI` after a scan is `image: header not readable`.
-  Kept are only these (the owner's decisions of 2026-12-20):
+  Of the `APPn` segments only these are kept (the owner's decisions of 2026-12-20):
 ** of a JFIF `APP0`, a payload starting with `JFIF` and a zero byte, wherever it stands, the version, the units and the
    densities: the module builds the segment again with `Xthumbnail` and `Ythumbnail` 0 and no thumbnail pixels, so the
    thumbnail it may hold goes (the fields are those of
@@ -1574,11 +1596,28 @@ marker between segments go, those within the scan data stay, and in a WebP the `
    type, count and values are those of
    link:https://www.itu.int/itudoc/itu-t/com16/tiff-fx/docs/tiff6.pdf[TIFF, Revision 6.0] (`Image File Header`,
    `Image File Directory`, and `Orientation` in section 8, checked on 2026-12-20);
-* PNG: the chunks `tEXt`, `zTXt`, `iTXt` and `eXIf`
-  (link:https://www.w3.org/TR/png-3/[PNG, Third Edition], 11.3.3 and 11.3.4.5, checked on 2026-12-18); bytes after
-  `IEND` are dropped;
-* WebP: the chunks `EXIF` and `XMP `, the `RIFF` size and the metadata flags of `VP8X` fixed
-  (link:https://www.rfc-editor.org/rfc/rfc9649[RFC 9649, WebP Image Format], 2.7, checked on 2026-12-18).
+* PNG: kept are the chunks of the image, the palette, the transparency, the colour and the animation
+  (link:https://www.w3.org/TR/png-3/[PNG, Third Edition], W3C Recommendation of 24 June 2025, 11.2, 11.3.1, 11.3.2
+  and 11.3.6, checked on 2026-12-26): the critical chunks `IHDR`, `PLTE`, `IDAT` and `IEND`; `tRNS`; `cHRM`, `gAMA`,
+  `iCCP`, `sBIT`, `sRGB`, `cICP`, `mDCV` and `cLLI`; `acTL`, `fcTL` and `fdAT`. Dropped is every other chunk: the
+  text chunks `tEXt`, `zTXt` and `iTXt` (11.3.3), the miscellaneous chunks `bKGD`, `hIST`, `pHYs`, `sPLT` and `eXIf`
+  (11.3.4), the time stamp `tIME` (11.3.5) and every chunk the specification does not define. Every byte after
+  `IEND` is dropped. A viewer that honours `bKGD` or `pHYs` finds neither in the stored image; the pixels a
+  decoder reads are the same (`ProfileImageDecodedTest`, for images `javax.imageio` wrote);
+* WebP: a file in the simple format keeps its one chunk, `VP8` or `VP8L`, and no chunk after it
+  (link:https://www.rfc-editor.org/rfc/rfc9649[RFC 9649, WebP Image Format], November 2024, 2.5 and 2.6, checked on
+  2026-12-26). A file in the extended format keeps `VP8X`, the colour profile `ICCP`, the alpha `ALPH`, the
+  bitstreams `VP8` and `VP8L`, and of an animation `ANIM` and its frames `ANMF` (2.7). A frame is rebuilt: its
+  header of 16 bytes and, of its frame data, the `ALPH` and the bitstream sub-chunks byte for byte, with the size of
+  the frame fixed, so a metadata chunk within a frame goes too. Dropped is every other chunk, `EXIF` and `XMP `
+  among them; the `RIFF` size and the metadata flags of `VP8X` are fixed.
+
+*A kept part is kept unread.* The allowlist decides by the type of a part, not by what it holds: the module checks
+neither the length a format gives a kept part nor whether the image uses it, and it decodes no image data. A kept
+colour profile, the PNG chunk `iCCP`, the WebP chunk `ICCP` and the JPEG `APP2` segments, is kept whole, with the
+profile name and the description it carries. A file built for the purpose can therefore still carry bytes of its
+author's choice inside a kept part, such as a colour chunk longer than its format defines or bytes after the end of
+the compressed image data. Software that writes metadata uses parts of their own, which go.
 
 Only a JPEG keeps an orientation: the `eXIf` chunk of a PNG and the `EXIF` chunk of a WebP go whole, the orientation
 they may hold with them.
@@ -1642,6 +1681,13 @@ frame beyond the canvas or a bitstream beyond its frame, a PNG without `IDAT`, a
 without one, each beside a control that passes, every truncation with its
 detail, forged headers, a JPEG ending before any scan, a JPEG frame header shorter than 8 and a `VP8L` chunk without
 its signature, each beside a control that passes, a JFIF thumbnail before and after the first scan),
+`ProfileImagePartsTest` (one case per part: each kept PNG chunk and an animated PNG, each removed PNG chunk, defined
+or not, bytes after `IEND`, the kept and the removed WebP chunks, a simple WebP with a chunk after its bitstream, a
+frame with a metadata chunk, the reserved JPEG markers removed and `DAC`, `DNL`, `DHP` and `EXP` kept),
+`ProfileImageDecodedTest` (a PNG and a JPEG that `javax.imageio` wrote decode to the same pixels before and after,
+also with an added part that holds a location text), `ProfileImageStoredTest` (through `saveImage`: a location text
+in a PNG chunk `caBX`, `zxIf`, `tXMP` or `meTa`, after `IEND`, or in a WebP chunk `C2PA` or `XMP\0` is neither in the
+file on `main` nor in the image as read),
 `ProfileImageWritesTest` (store, read,
 replace by another format, remove; the same image again and the removal of an absent image writing nothing; initials
 assigned to an entry without them by both writes, also when the image does not change; only the reference in the entry; a bound administrator; refusals; `NOT_FOUND`, `MALFORMED` and

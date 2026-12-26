@@ -22,21 +22,29 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /** GDR-INBOX-8: a rotated {@code persons} repository starts with the open messages alone, one signed root commit each. */
 @EnableGeneratorController
@@ -144,5 +152,122 @@ class InboxRotationTest {
                         () -> assertEquals(List.of(), references(rotated.repository(), "refs/heads/")));
             }
         }
+    }
+
+    /** What the application wrote to the old repository between two calls of a rotation it did not stop its writes for. */
+    static Stream<Named<BiConsumer<Inbox, InboxMessage>>> writesBetweenTwoCalls() {
+        return Stream.of(
+                Named.of("a further message", (inbox, carried) -> delivered(inbox, carried.recipient())),
+                Named.of("a message done", InboxFixtures::done),
+                Named.of("an erasure", (inbox, carried) -> value(inbox.erase(caller(pseudonym()), attestation(),
+                        carried.recipient()))));
+    }
+
+    @ParameterizedTest
+    @MethodSource("writesBetweenTwoCalls")
+    @DisplayName("GDR-INBOX-8: a rotation resumed after a write to the old repository is refused, naming no recipient")
+    void refusesAResumeAfterAWrite(BiConsumer<Inbox, InboxMessage> write, @Remote LocalRemote old,
+            @Remote LocalRemote rotated) throws Exception {
+        try (var from = open(old, temp);var to = open(rotated, temp)) {
+            var recipient = pseudonym();
+            var carried = delivered(from.inbox(), recipient);
+            var first = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+            write.accept(from.inbox(), carried);
+
+            var resumed = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+
+            var kept = files(rotated.repository(), branch(recipient)).keySet();
+            assertAll(
+                    () -> assertEquals(StoreResult.ok(1), first),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED,
+                            "target: an inbox holds other messages than the open ones of this repository"), resumed),
+                    () -> assertEquals(Set.of(path(carried)), kept, "the new repository is left as it is"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-8: a resumed rotation is refused before it writes the inbox of another recipient")
+    void writesNothingWhenAnInboxDiffers(@Remote LocalRemote old, @Remote LocalRemote rotated) {
+        try (var from = open(old, temp);var to = open(rotated, temp)) {
+            var carried = delivered(from.inbox(), pseudonym());
+            var first = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+            delivered(from.inbox(), carried.recipient());
+            delivered(from.inbox(), pseudonym());
+
+            var resumed = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+
+            assertAll(
+                    () -> assertEquals(StoreResult.ok(1), first),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED,
+                            "target: an inbox holds other messages than the open ones of this repository"), resumed),
+                    () -> assertEquals(List.of(branch(carried.recipient())),
+                            references(rotated.repository(), "refs/heads/"), "no inbox is written beside the differing one"));
+        }
+    }
+
+    static List<Named<UnaryOperator<String>>> spellingsOfOneRemote() {
+        return List.of(
+                Named.of("as the first writer registered it", UnaryOperator.identity()),
+                Named.of("as a path", InboxRotationTest::localPath),
+                Named.of("with a trailing separator", remote -> remote + "/"),
+                Named.of("in another case of its scheme", remote -> remote.replace("file:", "FILE:")));
+    }
+
+    private static String localPath(String remote) {
+        return remote.startsWith("file://") ? remote.substring("file://".length()) : remote;
+    }
+
+    @ParameterizedTest
+    @MethodSource("spellingsOfOneRemote")
+    @DisplayName("GDR-INBOX-8: a second writer over the remote of the inbox is no target, however its remote is spelled")
+    void refusesASecondWriterOverTheSameRemote(UnaryOperator<String> spelling, @Remote LocalRemote old) {
+        try (var from = open(old, temp);var second = open(old, temp)) {
+            var recipient = pseudonym();
+            var message = delivered(from.inbox(), recipient);
+            // the clone of a writer registered with another spelling of the same remote
+            var spelled = spelling.apply(old.uri().toString());
+            second.writer().repository().getConfig().setString("remote", "origin", "url", spelled);
+
+            var same = from.inbox().carryOpen(caller(pseudonym()), attestation(), second.writer());
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED,
+                            "target: the repository of this inbox"), same),
+                    () -> assertEquals(Set.of(path(message)), files(old.repository(), branch(recipient)).keySet()));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-8: while the store of the new repository holds an inbox back, nothing is carried")
+    void refusesAHeldInboxOfTheTarget(@Remote LocalRemote old, @Remote LocalRemote rotated) throws Exception {
+        try (var from = open(old, temp);var other = open(rotated, temp)) {
+            delivered(other.inbox(), pseudonym());
+            var recipient = pseudonym();
+            delivered(from.inbox(), recipient);
+            try (var to = openHolding(rotated, temp, other.signing())) {
+
+                var refused = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+
+                assertAll(
+                        () -> assertEquals(
+                                StoreResult.of(StoreOutcome.REFUSED, "target: the store holds a branch back"), refused),
+                        () -> assertEquals(List.of(), references(rotated.repository(), branch(recipient))));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-8: an inbox of the new repository that cannot be read is passed on, naming no recipient")
+    void passesOnAnUnreadableInboxOfTheTarget(@Remote LocalRemote rotated) throws Exception {
+        // a remote refuses such a tree and a fetch removes a branch the remote lacks, so the comparison reads the
+        // repository itself, as it reads a damaged clone
+        var clone = rotated.repository();
+        var tree = MalformedObjects.truncatedTree(clone, word(), MalformedObjects.TreeCut.IN_NAME);
+        MalformedObjects.writeLooseRef(clone, branch(pseudonym()), MalformedObjects.commit(clone, tree, word()));
+
+        var failed = OpenMessages.carried(clone, Map.of());
+
+        assertEquals(new StoreResult<Set<String>>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                "target: an inbox cannot be read"), failed);
     }
 }

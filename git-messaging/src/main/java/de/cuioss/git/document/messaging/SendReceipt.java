@@ -26,7 +26,12 @@ import java.util.List;
  * {@link Messaging#send(de.cuioss.git.document.store.Caller, de.cuioss.git.document.store.Attestation, List,
  * MessageBody, SendReceipt, CommunicationType...) send} that takes one. The send records every {@link DeliveryReport}
  * on the calling thread as soon as its outcome is known, a delivery right after its channel returned, so the receipt
- * holds them whether the send returns its result or throws. The module retries nothing, and a send knows nothing of an
+ * holds them whether the send returns its result or throws. A channel that throws after its delivery is made, as an
+ * inbox does when a listener of the store throws after the message is saved, records that in the
+ * {@link DeliveryReceipt} of its call ({@link MessageChannel#deliver(Delivery, DeliveryReceipt)}), and the receipt
+ * then holds the report of that delivery as well, {@link MessagingOutcome#DELIVERED} or
+ * {@link MessagingOutcome#DELIVERED_BY_FALLBACK}. The delivery of a channel that throws without such a record has no
+ * report, and whether it was made is unknown. The module retries nothing, and a send knows nothing of an
  * earlier one: a caller that sends again after an exception leaves out what the receipt reports as delivered. A
  * type it sends again can still reach a channel the receipt already reports a delivery over: by fallback, which a
  * messaging opened with an empty {@code messaging.fallback} excludes, or directly, when the type shares its channel
