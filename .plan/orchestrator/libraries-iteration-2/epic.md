@@ -54,6 +54,7 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   worktrees and `git-testing` only; it also corrects `git-core/doc/usage.adoc:534-535`, marks the README rows of #248 and
   #250 and completes the `*Fixed:*` line of CORE-A-8. Beside PLAN-37 it shares `AGENTS.md` alone; never beside PLAN-35
   (7 paths). One question to the owner is written into deliverable 3 (what `releaseBranchReservation` may delete).
+  Emitted 2026-12-26; **it runs since 2026-12-26** (lane `rb-40-working-trees-hold-their-claims`).
 - **PLAN-37 holds five deliverables since 2026-12-26**: M1 and M2 of landings/PLAN-24.md, the documents, and M1 and M2 of
   landings/PLAN-34.md. Emitted 2026-12-26 beside PLAN-39 (disjoint but for `AGENTS.md`). **It runs since 2026-12-26** (lane `rb-37-rollover-guarantees`). PLAN-35 waits for PLAN-37 and PLAN-40.
   TS-1 (`AnchorVerification`, `git-timestamp.adoc`) can be planned now that PLAN-34 has landed.
