@@ -112,7 +112,10 @@ The library must:
 
 * read a snapshot of the tree of a reference, tag or commit;
 * list the commits that changed a path, newest first, with author, committer, time and message;
-* compute the added, modified and deleted paths between two commits.
+* compute the added, modified and deleted paths between two commits;
+* bound every tree it walks: the number of entries, directories included and counted once per path, and the number of
+  nested levels. A tree above the bound must end the read with a failure of its own type, before the walk visits more
+  than the bound allows. In-core writing (<<GDR-CORE-4>>) and merging (<<GDR-CORE-6>>) must keep the same bound.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-9[GDR-CORE-9].
 

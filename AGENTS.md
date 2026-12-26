@@ -70,7 +70,9 @@ reads `log` and `readFile` through it, `log` also the author and committer of ev
 `committer`, so a listed commit without an author or committer line, with one that is no identity or with a time beyond
 `Instant` ends `log` as `FAILED`) and holds the one conversion of JGit's unchecked parse failures,
 `LargeObjectException` included, into `CorruptObjectException` with the JGit exception as its cause. Its `readBlob`
-asks the size before it opens a blob. Its `mergeBases` and `mergeBase` are the one merge-base read of every module
+asks the size before it opens a blob. Its `treeWalk` is the one walk over trees: it ends with a `TreeTooLargeException`
+above the bound of a tree (`TreeBound`: 200,000 entries, 64 levels, no setting), and `InCoreWriter` and `InCoreMerger`
+measure a tree before JGit reads it. Its `mergeBases` and `mergeBase` are the one merge-base read of every module
 (several bases: newest commit time, then lowest id; none: `NO_COMMON_ANCESTOR`), its `blame` follows renames
 (`BINARY_FILE`, `RANGE_REFUSED`), its `snapshot` lists every entry that is no directory with its `FileKind`
 (`isFile()` for the two that hold content) and takes a literal path prefix, and `isRepositoryPath` is the one path
@@ -146,7 +148,10 @@ finalize writes a version commit: a save whose message carries the finalize subj
 on every branch, also while `main` does not exist. A key of
 `signing.allowed-signers` may be restricted with `paths`; a commit outside them is `OUTSIDE_PATHS`, and the
 package-private `BranchHold` holds its branch before it on every open and fetch (`heldBranches()`), refusing saves and
-finalizes onto it; while a key is restricted it holds a commit above 16 MiB the same way. It keeps one state per judged
+finalizes onto it; while a key is restricted it holds a commit above 16 MiB the same way. With and without a restricted
+key it holds a branch whose tree is above the bound of a tree or cannot be read (package-private `BoundedTrees`), and no
+branch stops another: the hold goes on after a branch it cannot read and then ends as `FAILED` naming it. A commit of a
+listed key whose time cannot be read is `OUTSIDE_VALIDITY`, one of an unlisted key `UNKNOWN_KEY`. It keeps one state per judged
 commit (package-private `HoldStates`) and verifies only commits without one, until the listed lines change. A save
 records the draft commit it applies before its push (clone-only `refs/applying/`), so no later save applies it again;
 `AppliedDrafts` is the one rule that reads the applied commit, also for `git-forms`. `StoreWriter.restoreDraft` writes
@@ -233,7 +238,9 @@ tab-separated line each (key, creation time in UTC, kind, state, name); it write
 `--names` (GDR-FORMS-16). The main classes read their files through the package-private `LocalFiles`. In
 `kinds.yaml` a key starting with `x-` is the application's at every mapping level and every other unknown key is
 `MALFORMED`; the `id` of a kind is fixed once a document is saved under it. In a schema the prefix `gdr-` is
-reserved: an unknown keyword or `format` value starting with it is `MALFORMED`.
+reserved: an unknown keyword or `format` value starting with it is `MALFORMED`. A match of a schema's pattern is bounded
+(package-private `MatchBudget`, put into the validator by `BoundedPatterns`): a text above 4,096 characters or a match
+above the budget of the check is `INVALID` at the field and the only finding of that check.
 Tags and search: a field of the format `gdr-tag` (a string, or an array with the format on it or on its items) holds a
 tag; every save checks it through `CatalogResolver` (`tagCatalog`, `resolve`, `retired`): no reference, a catalog that
 is no tag catalog applying to `documents`, an unknown entry, a further tag of a catalog of the cardinality `one`

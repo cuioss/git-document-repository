@@ -319,7 +319,7 @@ final class AnchorNotes {
     static Map<ObjectId, ObjectId> notes(ObjectReader reader, RevCommit commit) throws IOException {
         return RepositoryReader.read(commit, "notes tree", () -> {
             Map<ObjectId, ObjectId> notes = new LinkedHashMap<>();
-            try (TreeWalk walk = new TreeWalk(reader)) {
+            try (TreeWalk walk = RepositoryReader.treeWalk(reader)) {
                 walk.addTree(commit.getTree());
                 walk.setRecursive(true);
                 while (walk.next()) {

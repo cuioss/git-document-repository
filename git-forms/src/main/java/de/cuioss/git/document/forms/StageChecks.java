@@ -204,7 +204,7 @@ final class StageChecks {
         }
         ValidationResult mandatory = kit.validator().required(kit.schema(), values);
         if (!(mandatory instanceof ValidationResult.MandatoryFieldsMissing(List<String> missingPointers))) {
-            return Optional.empty();
+            return mandatory instanceof ValidationResult.Valid ? Optional.empty() : Optional.of(mandatory);
         }
         String pointer = pointer(active.stage().part());
         List<String> ofPart = missingPointers.stream().filter(missed -> inPart(missed, pointer)).toList();

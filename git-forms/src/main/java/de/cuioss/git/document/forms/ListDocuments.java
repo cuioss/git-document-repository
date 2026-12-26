@@ -550,7 +550,7 @@ public final class ListDocuments {
         private static void collect(Set<String> ids, ObjectReader objects, RevCommit commit, String collection,
                 TreeFilter filter, ObjectId... trees) throws IOException {
             RepositoryReader.read(commit, "tree", () -> {
-                try (TreeWalk tree = new TreeWalk(objects)) {
+                try (TreeWalk tree = RepositoryReader.treeWalk(objects)) {
                     tree.reset(trees);
                     tree.setRecursive(true);
                     tree.setFilter(filter);

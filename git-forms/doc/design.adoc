@@ -453,12 +453,46 @@ already loses precision) underflows to zero. `multipleOf` thus accepts such a nu
 `"multipleOf": 1` for example, which the exponent bound keeps readable. `git-forms` accepts this underflow of the
 library and adds no check; `NumberBoundsTest` pins it.
 
+[#pattern-budget]
+=== Limits of a Pattern
+
+The author of a schema writes a pattern, and whoever may save a document writes the text. `java.util.regex` has no
+limit: an unanchored pattern can take time that grows with the square of the length, nested repeats time that doubles
+per character, and a repeated group a stack that grows with the length. `MatchBudget`, package-private, bounds the
+matches of one check:
+
+* A text matched against a pattern holds at most 4,096 characters (`MAX_LENGTH`), which bounds the stack.
+* The matches of one `validate` or `required` together read at most 4,096² characters, plus 32 for each character of a
+  matched text (`READS`, `READS_PER_CHARACTER`). The text is handed to the matcher as a `CharSequence` that counts its
+  reads and ends the match when none is left. A pattern that reads each character a few times never comes near it, so a
+  document with many texts passes. An expression that repeats an empty group reads nothing and is not bounded.
+
+A match outside a limit is a violation at the field, `must have at most 4096 characters to be matched against the
+pattern of the schema` or `takes too many steps to match against the pattern of the schema`; for a property name it
+stands at the object that holds the name, and names no key. The result then holds these violations only, `INVALID`,
+because a match that was not decided says nothing about the rest: under `not`, `anyOf` or `if` it could otherwise let
+the data pass (`PatternLimitsTest.undecidedNeverPasses`).
+
+`BoundedPatterns` puts the budget into the validator: it is the `EvaluatorFactory` given to
+`ValidatorFactory.withEvaluatorFactory` and wraps the evaluators of `pattern` and `patternProperties`; every other
+keyword keeps the evaluator of the dialect
+(link:https://github.com/harrel56/json-schema/blob/1.9.1/lib/src/main/java/dev/harrel/jsonschema/ValidatorFactory.java[`ValidatorFactory`]).
+The library hands an evaluator no state of the running check and evaluates on the thread of its caller, so the budget
+is bound to that thread as a `ScopedValue`. The module's own matches of property names, in `MandatoryFields`,
+`EvaluatedLocations` and `SchemaFields`, take the same budget. `SchemaFields` counts an undecided name as selected, so a
+personal field is not missed (`PatternLimitsTest.undecidedNameIsPersonal`).
+
 === Nesting Limit
 
 One compiled limit bounds data and schemas: 128 nested containers (mappings and sequences), held as
 `DataNode.MAX_DEPTH`. The outermost container counts 1, a scalar root 0. `dev.harrel:json-schema` 1.9.1 and the
 ordering of `YamlDocumentCodec` and `YamlWriter` recurse once per level; 128 keeps them far from the default thread
 stack, and no form needs more.
+
+`YamlReader` gives snakeyaml-engine a read buffer as long as the text, between 1,024 characters and the code point
+limit. With its default of 1,024 the scanner of snakeyaml-engine 3.2 copies the part of a long scalar it has read with
+every refill, so the time grew with the square of the length of one value
+(`YamlReaderTest.LongValues.linearInTheLength`).
 
 * For text, `YamlReader` refuses a mapping or sequence that would open a 129th level. A deeper document, schema file or
   `kinds.yaml` is `MALFORMED`, its detail naming line, column and limit (`a nesting deeper than 128 levels`), never
@@ -541,8 +575,8 @@ pair of schema and value is decided once per check. Each decision still validate
 schema, walking again the schemas it applies in place, so within one location the cost grows with the square of those
 schemas. The chain bound of 11 and the nesting limit bound it; the cost is accepted, not rewritten.
 
-A pattern is a Java regular expression found anywhere in the name, not anchored, as `dev.harrel:json-schema` 1.9.1
-matches it (`Pattern.compile` and `Matcher.find`,
+The match of a property name is bounded like that of a value (<<pattern-budget>>). A pattern is a Java regular
+expression found anywhere in the name, not anchored, as `dev.harrel:json-schema` 1.9.1 matches it (`Pattern.compile` and `Matcher.find`,
 link:https://github.com/harrel56/json-schema/blob/1.9.1/lib/src/main/java/dev/harrel/jsonschema/Applicators.java[`Applicators`]).
 
 A reference is resolved per schema resource, as Draft 2020-12 (Core, section 8.2, "Base URI, Anchors, and
@@ -3910,6 +3944,19 @@ commit whose trailer `Source-Commit` names no commit id is such a `ReadFailure`
 | The clone cannot be read, the history of the document included (`CloneReader.ReadFailure`).
 | A `ReadFailure` ends the call, or refuses the attempt, with the passed-on `FAILED` (`read: <simple class name of the
 cause>`). Nothing is saved (<<GDR-FORMS-19>>, <<GDR-FORMS-20>>).
+
+| `YamlReader`, the read of a YAML or JSON text
+| snakeyaml-engine 3.2 refuses the text with a `YamlEngineException`. For an escape whose eight digits exceed the range
+of `int`, and for a text that ends right behind `\u`, `\U` or `\x` in a double-quoted value, its scanner throws the
+`NumberFormatException` of `Integer.parseInt` instead.
+| Both are caught by type and returned as `MALFORMED`, `unknown position: not well-formed YAML` where the exception
+carries no position; the message, which quotes the digits, is dropped (`YamlReaderTest.escapeThatIsNoNumber`).
+
+| `MatchBudget`, a match against a pattern of a schema
+| The match reads more than the budget allows. The matcher takes no signal to stop, so the text it reads throws the
+private `MatchBudget.Exhausted`.
+| Caught by that type around the one match and recorded as a violation; it never leaves the class
+(<<pattern-budget>>).
 
 | `SchemaValidator.prepare`, the registration of a schema with the validator
 | The library refuses the schema: with a `JsonSchemaException` (its subclasses `InvalidSchemaException`,

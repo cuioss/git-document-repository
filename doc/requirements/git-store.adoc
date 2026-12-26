@@ -210,6 +210,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-13[GDR-STORE-13].
   configuration, never from the repository.
 * The verification must list every commit without a signature valid at its commit time, and every commit whose
   restricted key changed a path outside its paths (<<GDR-STORE-26>>). It must run from CI without the application.
+* One commit must not end the verification of the others for what its author wrote into it: a commit of a key that is
+  not listed must be reported as such whatever its commit time, and a commit of a listed key whose commit time cannot
+  be read must be listed as without a valid signature.
 * The verification must follow a version to its source: every commit a checked commit names in its trailer
   `Source-Commit` (<<GDR-STORE-13>>) must be checked like a parent, with the commits behind it. A named commit the
   repository does not hold must be listed as a missing source, never passed over.
@@ -430,7 +433,8 @@ Source: the owner's decisions q1 to q10 of 2026-12-14, recorded in
 xref:../concepts/identity-and-signing.adoc#_paths_of_a_signing_key[Identity and Signing, Paths of a Signing Key].
 The refusal to push a commit of the store's own that it would hold a branch before is not one of those decisions: q10
 states it for a commit above 16 MiB only, and for every other such commit it follows from the hold. The owner
-confirmed it on 2026-12-16.
+confirmed it on 2026-12-16. The hold before a tree above the bound, with and without a restricted entry, is the owner's
+decision of 2026-12-26.
 
 * An entry of `signing.allowed-signers` may carry the option `paths="..."`: a non-empty, comma-separated list of
   repository-relative paths. Each is a file, or a directory with a trailing `/`.
@@ -444,8 +448,8 @@ confirmed it on 2026-12-16.
   allow every path.
 * A commit signed with a valid, restricted key that changes a path outside its paths must be unverified, with a
   reason of its own (<<GDR-STORE-14>>).
-* For this reason, and for a commit above 16 MiB as stated below, the store must hold the branch before the commit
-  and report the commit:
+* For this reason, and for a commit above 16 MiB and a tree above the bound as stated below, the store must hold the
+  branch before the commit and report the commit:
 ** every reader of the branch must read the last commit before it, the index and the listeners included;
 ** a save onto the branch, and a finalize whose working or collection branch or `main` is held, must be refused with
    nothing pushed;
@@ -454,6 +458,14 @@ confirmed it on 2026-12-16.
   branch in the same way, whoever signed it, since it is not verified. Every path it changes must count as outside, so
   it is restored as below; one that changes no file must hold nothing. The verification must still list it as
   unverified for its size (<<GDR-STORE-14>>).
+* A commit whose tree is above the bound of a tree (xref:git-core.adoc#GDR-CORE-9[GDR-CORE-9]) or cannot be read must
+  hold its branch in the same way, with and without a restricted entry and with and without
+  `signing.allowed-signers`. The store must read on once the branch has a tree within the bound again. When a
+  restricted key signed the commit, a later commit of a key valid and without restriction at its time must bring back
+  the whole tree the branch is held at.
+* One branch that is held, or that cannot be read, must not stop another: every other branch must be moved, read,
+  searched, saved and finalized. A branch that cannot be read must end the opening or fetch with a failure that names
+  it, after the other branches were moved.
 * Every other unverified commit must only be listed by the verification, never hold a branch.
 * The store must not push a commit of its own that it would hold a branch before: the save or finalize must be refused.
 * The store must read on once a later commit, signed with a key valid and without restriction at its time, has
@@ -471,7 +483,8 @@ parent holds the file, and absent where that parent lacks it.
 * A held branch the remote deletes must be released.
 * The hold covers branches only. The Git tags, the version tags among them, are not held.
 * No configuration may override the hold.
-* Without `signing.allowed-signers`, or with no restricted entry in it, the store must check nothing.
+* Without `signing.allowed-signers`, or with no restricted entry in it, the store must check nothing but the
+  tree of each fetched tip.
 * A configured `signing.allowed-signers` that cannot be read must end the opening or fetch with the result of that
   read.
 * A path restriction in `anchor.signed.allowed-signers` must make that file unreadable (<<GDR-STORE-18>>), on every

@@ -112,7 +112,8 @@ import org.jspecify.annotations.Nullable;
  * reference is written and before anything is pushed: a version commit outside the paths the allowed signers list for
  * the store's own key, compared with each of its parents, or one above {@link ExplicitSave#BLOB_LIMIT} while a key is
  * restricted, ends the finalize as {@link StoreOutcome#REFUSED} with the
- * detail {@code refs/heads/main}{@value BranchHold#OUTSIDE_OWN_PATHS}, and a version commit whose history the allowed
+ * detail {@code refs/heads/main}{@value BranchHold#OUTSIDE_OWN_PATHS}, one whose tree is above the bound of a tree the
+ * same way with {@code refs/heads/main}{@value BranchHold#TREE_ABOVE_BOUND}, and a version commit whose history the allowed
  * signers, changed since the last hold, would hold with
  * {@code refs/heads/main}{@value BranchHold#HELD_BEFORE}{@code <offending commit id>}; each with no reference written
  * or moved, and a configured
@@ -295,7 +296,8 @@ final class DocumentFinalization {
      *         {@link StoreReferences#MAX_VERSION_NUMBER}, nothing written; {@link StoreOutcome#REFUSED} with
      *         {@code <branch>}{@value BranchHold#HELD_BEFORE}{@code <commit id>} for a held branch and with
      *         {@code refs/heads/main}{@value BranchHold#OUTSIDE_OWN_PATHS} for a version commit outside the paths of
-     *         the store's own key, nothing pushed;
+     *         the store's own key or {@code refs/heads/main}{@value BranchHold#TREE_ABOVE_BOUND} for one whose tree is
+     *         above the bound, nothing pushed;
      *         {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE} of the signing key source; the
      *         passed-on {@link GitOutcome#NOT_FOUND} for a missing working or collection branch,
      *         {@link GitOutcome#CONFLICT} for a conflicting merge, a branch that no longer points to the expected
@@ -711,7 +713,7 @@ final class DocumentFinalization {
     private static StoreResult<List<Change>> walkChanges(Repository repository, @Nullable ObjectId from, ObjectId to,
             @Nullable DocumentKey key) throws IOException {
         List<Change> changes = new ArrayList<>();
-        try (TreeWalk walk = new TreeWalk(repository)) {
+        try (TreeWalk walk = RepositoryReader.treeWalk(repository)) {
             if (from == null) {
                 walk.addTree(new EmptyTreeIterator());
             } else {
@@ -742,7 +744,7 @@ final class DocumentFinalization {
      */
     private static boolean holdsGitlink(Repository repository, ObjectId tree) throws IOException {
         return RepositoryReader.read(tree, TREE, () -> {
-            try (TreeWalk walk = new TreeWalk(repository)) {
+            try (TreeWalk walk = RepositoryReader.treeWalk(repository)) {
                 walk.addTree(tree);
                 walk.setRecursive(true);
                 while (walk.next()) {
@@ -952,7 +954,7 @@ final class DocumentFinalization {
     private static boolean onlyEntryUnchanged(Repository repository, ObjectId one, ObjectId other, DocumentKey key)
             throws IOException {
         return RepositoryReader.read(other, TREE, () -> {
-            try (TreeWalk walk = new TreeWalk(repository)) {
+            try (TreeWalk walk = RepositoryReader.treeWalk(repository)) {
                 walk.addTree(one);
                 walk.addTree(other);
                 walk.setRecursive(true);
@@ -982,7 +984,7 @@ final class DocumentFinalization {
     private static boolean onlyEntryChanged(Repository repository, @Nullable ObjectId from, ObjectId to,
             DocumentKey key) throws IOException {
         return RepositoryReader.read(to, TREE, () -> {
-            try (TreeWalk walk = new TreeWalk(repository)) {
+            try (TreeWalk walk = RepositoryReader.treeWalk(repository)) {
                 if (from == null) {
                     walk.addTree(new EmptyTreeIterator());
                 } else {

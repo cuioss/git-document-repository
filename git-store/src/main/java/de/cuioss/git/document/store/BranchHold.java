@@ -22,6 +22,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -30,6 +32,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.git.document.core.RepositoryReader;
+import de.cuioss.git.document.core.TreeBound;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
@@ -57,8 +60,14 @@ import org.jspecify.annotations.Nullable;
  * {@code FetchProcess.deleteStaleTrackingRefs} prunes by it. The hold covers branches: the Git tags, the version tags
  * among them, are fetched into the clone as the remote holds them, unchecked. The allowed signers are read from
  * {@code signing.allowed-signers} on every open and every fetch, never from the repository. Without that key, or with a
- * file in which no entry carries {@code paths}, nothing is checked and every branch moves to its fetched tip.
- * Otherwise every commit of the fetched tip of every branch is judged with the per-commit check of
+ * file in which no entry carries {@code paths}, no commit is judged and only the tree of each fetched tip is checked.
+ * <p>
+ * The tree of a fetched tip must be usable ({@link BoundedTrees}): within the bound of a tree, with every directory
+ * readable. A branch whose tip has another one is held at the newest commit of its first-parent chain with a usable
+ * tree, the commit after it being the offending one; it is released with the fetch that brings a tip with a usable tree.
+ * So one commit whose tree contains itself many times keeps back its branch, and no reader of the clone meets it.
+ * <p>
+ * While a key is restricted, every commit of the fetched tip of every branch is judged with the per-commit check of
  * {@link SignatureVerification}, once for the clone and the list: {@link HoldStates} keeps the judgements from one call
  * to the next, whether the branch is held or not, so {@link #open} judges every commit and a later {@link #fetch} or
  * {@link #beforePush} the commits it does not know. They are kept by commit id, so a tip another writer of the clone
@@ -68,7 +77,9 @@ import org.jspecify.annotations.Nullable;
  * A commit whose check is {@link SignatureVerification.Reason#OUTSIDE_PATHS} is offending, and so is a commit above
  * {@link ExplicitSave#BLOB_LIMIT}, whoever signed it, unless it changes no file: its signature is not verified and every
  * path it changes counts as outside ({@link SignatureVerification#holdCheck}). The walks and reference updates of the
- * hold read such a commit's header only ({@link HeaderOnlyReader}). Seen from a later commit, an offending commit
+ * hold read such a commit's header only ({@link HeaderOnlyReader}). A commit of a restricted key whose changed paths
+ * cannot be listed, since a tree is not usable, is offending too, and only a commit that gives back a whole tree
+ * restores it ({@link HoldStates}). Seen from a later commit, an offending commit
  * is resolved when a commit between the two, itself included, is signed with a key valid and unrestricted at its
  * committer time ({@link SignatureVerification.CommitCheck#unrestricted()}) and holds every file the offending commit
  * changed outside its paths as restored: for a commit of one parent as that parent holds it, absent where the parent
@@ -84,8 +95,8 @@ import org.jspecify.annotations.Nullable;
  * be released by the second. Every other
  * unverified commit is not held back; the verification lists it.
  * <p>
- * The held tip of a branch is the newest commit of the first-parent chain of its fetched tip from which no unresolved
- * offending commit is reachable; without one the branch is absent from the clone. The branch moves there by a
+ * The held tip of a branch is the newest commit of the first-parent chain of its fetched tip with a usable tree and
+ * from which no unresolved offending commit is reachable; without one the branch is absent from the clone. The branch moves there by a
  * compare-and-swap expecting the tip read before the check, forced since a hold may move it back; a lost swap reads the
  * tip again and checks again, up to {@value #MOVE_ATTEMPTS} times. A branch whose fetched reference is gone is deleted
  * the same way, and a hold recorded for it released. A branch held before its fetched tip is recorded as a {@link StoreWriter.HeldBranch} with the oldest
@@ -99,15 +110,18 @@ import org.jspecify.annotations.Nullable;
  * because the store's own key is listed with {@code paths} that do not cover it, or because it is above
  * {@link ExplicitSave#BLOB_LIMIT} while a key is restricted, is refused with the detail
  * {@code <target branch>}{@value #OUTSIDE_OWN_PATHS} and never pushed, so the store does not publish a commit the hold
- * of every other instance would hold the branch before. When the allowed signers changed since the last completed
+ * of every other instance would hold the branch before. For the same reason a commit whose tree is not usable is
+ * refused with {@code <target branch>}{@value #TREE_ABOVE_BOUND}, with and without a restricted key. When the allowed signers changed since the last completed
  * hold, the commit's whole history is judged with the new list, and a commit on a history it would hold is
  * refused with {@code <target branch>}{@value #HELD_BEFORE}{@code <offending commit id>}.
  * <p>
- * Expected failures are results: an {@link IOException} of the clone is the passed-on {@link GitOutcome#FAILED} naming the
- * class of the exception. Every commit, tree and blob the hold reads is read through {@link RepositoryReader} of
+ * Expected failures are results. A failure of one branch, an unreadable commit of its history or a move that was not
+ * made, leaves that branch as it is, and the other branches are held; then the call ends as the passed-on
+ * {@link GitOutcome#FAILED} naming the first branch that failed and the class of the exception. A failure to list the
+ * branches names the alias instead. Every commit, tree and blob the hold reads is read through {@link RepositoryReader} of
  * {@code git-core}, which converts JGit's unchecked parse failures, a tree that ends inside an entry and an object too
- * large to load included, into a {@code CorruptObjectException} with the JGit exception as its cause, so such an object
- * is that failure, naming {@code CorruptObjectException}; the hold keeps no conversion of its own. A tree too large for
+ * large to load included, into a {@code CorruptObjectException} with the JGit exception as its cause; the hold keeps no
+ * conversion of its own. A tree that cannot be read is no failure: it holds its branch, as one above the bound. A tree too large for
  * the merger of an offending merge is the refusal {@code InCoreMerger} maps in {@code git-core}, so that merge
  * takes its first parent's state. A configured allowed-signers file that cannot be read
  * is the result of {@link AllowedSigners#from}. Every other exception propagates. Nothing this class logs or returns
@@ -126,10 +140,17 @@ final class BranchHold {
      */
     static final String OUTSIDE_OWN_PATHS = ": outside the paths of its key or above 16 MiB, not pushed";
 
+    /**
+     * The detail, after the target branch, of a save or finalize whose tree is above the bound of a tree
+     * ({@link BoundedTrees}) or cannot be read; the commit is not pushed.
+     */
+    static final String TREE_ABOVE_BOUND = ": tree above " + TreeBound.MAX_ENTRIES + " entries or "
+            + TreeBound.MAX_LEVELS + " levels or not readable, not pushed";
+
     /** The detail, after the branch, of a branch whose compare-and-swap was lost on every attempt. */
     static final String NOT_MOVED = ": the held tip was not moved";
 
-    /** The detail, after the alias, of a hold that could not read the clone. */
+    /** The detail, after the branch or the alias, of a hold that could not read the clone. */
     private static final String HOLD = ": hold: ";
 
     /** The attempts of the compare-and-swap of one branch. */
@@ -139,6 +160,7 @@ final class BranchHold {
     private final RepositoryOperations operations;
     private final TechnicalUser user;
     private final StoreConfiguration configuration;
+    private final BoundedTrees trees;
     private final Map<String, StoreWriter.HeldBranch> holds = new ConcurrentHashMap<>();
 
     /**
@@ -172,13 +194,15 @@ final class BranchHold {
         this.operations = Objects.requireNonNull(operations, "operations");
         this.user = Objects.requireNonNull(user, "user");
         this.configuration = Objects.requireNonNull(configuration, "configuration");
+        this.trees = new BoundedTrees(clone.repository());
     }
 
     /**
      * Holds every branch of a clone just opened, before its writer is returned: a branch without a fetched reference,
      * the branches of a clone the remote was just cloned into or of a clone written before the fetched references,
      * first gets one at its tip, and a fetched reference behind its branch, which an accepted push left unwritten, is
-     * moved to the tip ({@link #fetchedRecorded}); then every commit of every fetched tip is checked. Every move of a
+     * moved to the tip ({@link #fetchedRecorded}); then every fetched tip is checked. A branch for which that fails is
+     * left as it is, and the others are held before the open ends with the failure. Every move of a
      * branch of the clone
      * is added to {@code updates}, which the opening hands to the other writers of the clone, whose observers read the
      * branches this hold moved.
@@ -186,27 +210,42 @@ final class BranchHold {
      * @param updates the updates of the open
      * @return {@link StoreOutcome#OK}; the result of {@link AllowedSigners#from} for a configured file that cannot be
      *         read; or the passed-on {@link GitOutcome#FAILED} with {@code <alias>: hold: <class name>} for a clone
-     *         that cannot be read, or with {@code <branch>}{@value #NOT_MOVED}
+     *         whose branches cannot be listed, with {@code <branch>: hold: <class name>} for a branch that cannot be
+     *         read, or with {@code <branch>}{@value #NOT_MOVED}
      */
     StoreResult<Boolean> open(List<StoreEvents.Update> updates) {
-        Repository repository = clone.repository();
+        SortedMap<String, String> failures = new TreeMap<>();
         try {
-            for (Ref branch : repository.getRefDatabase().getRefsByPrefix(StoreReferences.HEADS)) {
-                String fetched = StoreReferences.FETCHED_HEADS
-                        + branch.getName().substring(StoreReferences.HEADS.length());
-                @Nullable ObjectId tip = branch.getObjectId();
-                if (tip != null && !fetchedRecorded(fetched, tip)) {
-                    return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
-                            branch.getName() + NOT_MOVED);
-                }
+            for (Ref branch : clone.repository().getRefDatabase().getRefsByPrefix(StoreReferences.HEADS)) {
+                recordFetched(branch).ifPresent(detail -> failures.put(branch.getName(), detail));
             }
         }
-        // as for a hold: an unreadable clone and a malformed or too large commit (RepositoryReader) end the open as a
-        // result
+        // the branches of an unreadable clone cannot be listed
         catch (IOException e) {
-            return failed(e.getClass());
+            return failed(clone.alias(), e.getClass());
         }
-        return holdAll(updates);
+        return holdAll(updates, failures);
+    }
+
+    /**
+     * Records the tip of one branch of a clone being opened ({@link #fetchedRecorded}).
+     *
+     * @return the detail of the failure, or empty when the fetched reference is as the hold needs it
+     */
+    private Optional<String> recordFetched(Ref branch) {
+        String name = branch.getName();
+        @Nullable ObjectId tip = branch.getObjectId();
+        if (tip == null) {
+            return Optional.empty();
+        }
+        try {
+            return fetchedRecorded(StoreReferences.FETCHED_HEADS + name.substring(StoreReferences.HEADS.length()), tip)
+                    ? Optional.empty() : Optional.of(name + NOT_MOVED);
+        }
+        // a malformed or too large commit of the branch (RepositoryReader)
+        catch (IOException e) {
+            return Optional.of(name + HOLD + e.getClass().getSimpleName());
+        }
     }
 
     /**
@@ -271,7 +310,7 @@ final class BranchHold {
             return StoreResult.passOn(fetched);
         }
         StoreEvents.fetched(fetched.value(), updates);
-        return holdAll(updates);
+        return holdAll(updates, new TreeMap<>());
     }
 
     /**
@@ -302,12 +341,14 @@ final class BranchHold {
      * transport lock. The commit itself takes the per-commit check of the hold ({@link SignatureVerification#holdCheck}).
      * When the list differs from the one the last completed hold checked with, the history the commit was built on is
      * judged with the list as it is now, and a commit that history would be held before is refused too. The judgements
-     * stay for the next call, so a further save under the changed list checks its own commit only. Without that key, or with a file in which no entry carries
-     * {@code paths}, nothing is refused.
+     * stay for the next call, so a further save under the changed list checks its own commit only. The tree of the commit
+     * is checked with and without that key; without it, or with a file in which no entry carries {@code paths}, nothing
+     * else is refused.
      *
      * @param branch the full name of the branch the commit is pushed onto, for the detail
      * @param commit the written commit
-     * @return {@link StoreOutcome#OK} with the detail of the refusal: {@code <branch>}{@value #OUTSIDE_OWN_PATHS} for a
+     * @return {@link StoreOutcome#OK} with the detail of the refusal: {@code <branch>}{@value #TREE_ABOVE_BOUND} for a
+     *         commit whose tree is not usable, {@code <branch>}{@value #OUTSIDE_OWN_PATHS} for a
      *         commit whose check is {@link SignatureVerification.Reason#OUTSIDE_PATHS},
      *         {@code <branch>}{@value #HELD_BEFORE}{@code <offending commit id>} for a history held under a changed
      *         list, empty for a commit that may be pushed; the result of {@link AllowedSigners#from} for a configured
@@ -315,6 +356,13 @@ final class BranchHold {
      *         {@code <alias>: hold: <class name>} for a commit that cannot be read
      */
     StoreResult<Optional<String>> beforePush(String branch, ObjectId commit) {
+        try {
+            if (trees.newestUsable(commit).next() != null) {
+                return StoreResult.ok(Optional.of(branch + TREE_ABOVE_BOUND));
+            }
+        } catch (IOException e) {
+            return failed(clone.alias(), e.getClass());
+        }
         if (configuration.signing().allowedSigners() == null) {
             return StoreResult.ok(Optional.empty());
         }
@@ -342,10 +390,9 @@ final class BranchHold {
             return StoreResult.ok(held.filter(hold -> changed)
                     .map(hold -> branch + HELD_BEFORE + hold.offending().name()));
         }
-        // as for a hold: an unreadable clone and a malformed or too large commit or tree (RepositoryReader) end the
-        // check as a result
+        // an unreadable clone and a malformed or too large commit (RepositoryReader) end the check as a result
         catch (IOException e) {
-            return failed(e.getClass());
+            return failed(clone.alias(), e.getClass());
         }
     }
 
@@ -387,7 +434,15 @@ final class BranchHold {
         return held.branch() + HELD_BEFORE + held.offendingCommitId();
     }
 
-    private StoreResult<Boolean> holdAll(List<StoreEvents.Update> updates) {
+    /**
+     * Holds every branch, each for itself: one that fails is left as it is and the next one held.
+     *
+     * @param updates  the updates of the operation
+     * @param failures the details of the branches that failed before the hold, by branch, which are left as they are;
+     *                 those that fail here are added
+     * @return {@link StoreOutcome#OK}, or the failure of the first branch by name
+     */
+    private StoreResult<Boolean> holdAll(List<StoreEvents.Update> updates, SortedMap<String, String> failures) {
         @Nullable AllowedSigners allowed = null;
         if (configuration.signing().allowedSigners() != null) {
             var read = AllowedSigners.from(configuration);
@@ -400,6 +455,7 @@ final class BranchHold {
         states = judged;
         // unset until every branch is held: a hold that fails part way leaves branches as an earlier list held them
         checkedWith = null;
+        trees.nextPass();
         Repository repository = clone.repository();
         try {
             // a held branch the remote deleted may have no reference left, so the holds are visited as well
@@ -411,30 +467,44 @@ final class BranchHold {
                 branches.add(StoreReferences.HEADS
                         + fetched.getName().substring(StoreReferences.FETCHED_HEADS.length()));
             }
+            branches.removeAll(failures.keySet());
             for (String branch : branches) {
-                Optional<StoreResult<Boolean>> failed = hold(branch, judged, updates);
-                if (failed.isPresent()) {
-                    return failed.get();
-                }
+                holdOrFail(branch, judged, updates).ifPresent(detail -> failures.put(branch, detail));
             }
+        }
+        // the branches of an unreadable clone cannot be listed; every other exception propagates
+        catch (IOException e) {
+            return failed(clone.alias(), e.getClass());
+        }
+        if (failures.isEmpty()) {
             checkedWith = allowed;
             return StoreResult.ok(Boolean.TRUE);
         }
-        // an unreadable clone and a malformed or too large commit or tree, which every read of the hold converts into
-        // a CorruptObjectException through RepositoryReader, end the hold as a result; every other exception
-        // propagates
-        catch (IOException e) {
-            return failed(e.getClass());
+        LOGGER.debug("The hold of %s branches of %s failed", failures.size(), clone.alias());
+        return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                failures.firstEntry().getValue());
+    }
+
+    /**
+     * Holds one branch and answers a branch that cannot be read, such as one with a malformed or too large commit, which
+     * every read of the hold converts into a {@code CorruptObjectException} through {@link RepositoryReader}, as the
+     * detail of a failure, so the next branch is held all the same.
+     */
+    private Optional<String> holdOrFail(String branch, @Nullable HoldStates judged, List<StoreEvents.Update> updates) {
+        try {
+            return hold(branch, judged, updates);
+        } catch (IOException e) {
+            return Optional.of(branch + HOLD + e.getClass().getSimpleName());
         }
     }
 
     /**
      * Holds one branch: checks, then moves it by compare-and-swap, checking again after a lost swap.
      *
-     * @return empty when the branch was moved or stays; the failure otherwise
+     * @return empty when the branch was moved or stays; the detail of the failure otherwise
      */
-    private Optional<StoreResult<Boolean>> hold(String branch, @Nullable HoldStates judged,
-            List<StoreEvents.Update> updates) throws IOException {
+    private Optional<String> hold(String branch, @Nullable HoldStates judged, List<StoreEvents.Update> updates)
+            throws IOException {
         Repository repository = clone.repository();
         String fetchedRef = StoreReferences.FETCHED_HEADS + branch.substring(StoreReferences.HEADS.length());
         for (int attempt = 1; attempt <= MOVE_ATTEMPTS; attempt++) {
@@ -447,7 +517,7 @@ final class BranchHold {
             LOGGER.debug("A branch of %s moved during its hold, attempt %s of %s", clone.alias(), attempt,
                     MOVE_ATTEMPTS);
         }
-        return Optional.of(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null, branch + NOT_MOVED));
+        return Optional.of(branch + NOT_MOVED);
     }
 
     /**
@@ -457,25 +527,38 @@ final class BranchHold {
     private HoldStates statesFor(AllowedSigners allowed) {
         @Nullable HoldStates kept = states;
         if (kept == null || !kept.judgedWith(allowed)) {
-            kept = new HoldStates(clone.repository(), allowed);
+            kept = new HoldStates(clone.repository(), allowed, trees);
             states = kept;
         }
         return kept;
     }
 
     /**
-     * Decides the held tip of one branch from its fetched tip.
+     * Decides the held tip of one branch from its fetched tip: back to the newest commit with a usable tree, then to the
+     * newest one no unresolved offending commit is reachable from, until a commit is both.
      *
      * @param fetched the fetched tip; {@code null} when the remote deleted the branch
-     * @param judged  the judged commits; {@code null} to check nothing
+     * @param judged  the judged commits; {@code null} to check the trees only
      * @return the held tip and the offending commit before it, or the fetched tip without one
      */
-    private static Decision decision(@Nullable ObjectId fetched, @Nullable HoldStates judged) throws IOException {
-        if (fetched == null || judged == null) {
-            return new Decision(fetched, null);
+    private Decision decision(@Nullable ObjectId fetched, @Nullable HoldStates judged) throws IOException {
+        @Nullable ObjectId tip = fetched;
+        @Nullable ObjectId offending = null;
+        while (tip != null) {
+            BoundedTrees.Usable usable = trees.newestUsable(tip);
+            @Nullable ObjectId next = usable.next();
+            if (next != null) {
+                tip = usable.commit();
+                offending = next;
+            }
+            Optional<HoldStates.Held> held = tip == null || judged == null ? Optional.empty() : judged.judge(tip);
+            if (held.isEmpty()) {
+                return new Decision(tip, offending);
+            }
+            tip = held.get().tip();
+            offending = held.get().offending();
         }
-        return judged.judge(fetched).map(held -> new Decision(held.tip(), held.offending()))
-                .orElseGet(() -> new Decision(fetched, null));
+        return new Decision(null, offending);
     }
 
     /**
@@ -556,17 +639,18 @@ final class BranchHold {
         return found == null ? null : found.getObjectId();
     }
 
-    private <V> StoreResult<V> failed(Class<?> exception) {
+    private static <V> StoreResult<V> failed(String alias, Class<?> exception) {
         String type = exception.getSimpleName();
-        LOGGER.debug("The hold of a branch of %s could not read the clone: %s", clone.alias(), type);
-        return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null, clone.alias() + HOLD + type);
+        LOGGER.debug("The hold of the branches of %s could not read the clone: %s", alias, type);
+        return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null, alias + HOLD + type);
     }
 
     /**
      * The decision on a branch.
      *
      * @param tip       the commit the branch points at; {@code null} for an absent branch
-     * @param offending the oldest unresolved offending commit after it; {@code null} when the branch is not held
+     * @param offending the offending commit after it: the oldest unresolved one, or the next one of the chain when its
+     *                  tree is not usable; {@code null} when the branch is not held
      */
     private record Decision(@Nullable ObjectId tip, @Nullable ObjectId offending) {
     }

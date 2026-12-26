@@ -337,6 +337,19 @@ public final class AllowedSigners {
     }
 
     /**
+     * Tells whether an entry lists a commit-signing key, whatever its validity: the part of {@link #checkCommit} that
+     * needs no time, for a commit whose committer time cannot be read.
+     *
+     * @param publicKeyBlob the SSH wire form of the public key that made the signature
+     * @return whether an entry for commits lists the key; {@code false} is {@link Match#UNKNOWN_KEY} at every time
+     */
+    boolean lists(byte[] publicKeyBlob) {
+        Optional<byte[]> key = SshSignatures.ed25519Key(publicKeyBlob);
+        return key.isPresent() && entries.stream().anyMatch(
+                entry -> entry.usedFor(SshSignatures.NAMESPACE_GIT) && Arrays.equals(entry.key(), key.get()));
+    }
+
+    /**
      * Checks a commit-signing key at a time, with the paths the key counts for (GDR-STORE-26): the check of
      * {@link #check(byte[], Instant)} and, for {@link Match#VALID}, the scope of the key at the time. Several valid
      * entries of the key add up their paths; one valid entry without {@code paths} lets the key count for every path.

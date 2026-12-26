@@ -81,6 +81,8 @@ The times were measured on a machine that ran other builds. Their growth matters
 
 *Severity:* high. *Category:* fail-closed. *Verified:* reproduced.
 
+*Fixed:* #261, `YamlReader` returns both inputs as `MALFORMED`, `unknown position: not well-formed YAML`, without the digits; `DirectoryYaml` of `git-directory` still throws.
+
 *Where:* `forms/YamlReader.java:168-180`; the same code again in `git-directory/src/main/java/de/cuioss/git/document/directory/DirectoryYaml.java:133-146`.
 
 *Claimed:* "Data read from a repository, a document, its parts joined or a fragment, always ends in a result." (`git-forms/doc/design.adoc:475`).
@@ -126,6 +128,8 @@ Do the same in `DirectoryYaml`, or let it use one shared reader. Add both inputs
 
 *Severity:* high. *Category:* resource. *Verified:* reproduced.
 
+*Fixed:* #261, a text matched against a pattern holds at most 4,096 characters and the matches of one check share a budget of reads, for values and for property names, and a match beyond either is a violation at the field.
+
 *Where:* `forms/SchemaChecks.java:178-270` (a pattern is only compiled); the match is in `PatternEvaluator` of the validator. The module's own walkers match property names the same way: `forms/MandatoryFields.java:148-156`, `forms/EvaluatedLocations.java:112-126`.
 
 *Claimed:* "The step runs under the store's save locks and must return within milliseconds" (`git-forms/doc/design.adoc:2548`).
@@ -169,6 +173,8 @@ Bound the length of a matched text as well, since a budget does not stop the sta
 === NEW-FORMS-B-1: One long value without white space holds up every save, finalize and fetch for many seconds
 
 *Severity:* high. *Category:* resource. *Verified:* reproduced.
+
+*Fixed:* #261, `YamlReader` reads a value in time growing with its length, its read buffer being as long as the text; `DirectoryYaml` of `git-directory` still takes time growing with the square of the length.
 
 *Where:* `forms/YamlReader.java:128-129`; `forms/TransitionStep.java:443`, `:449`.
 

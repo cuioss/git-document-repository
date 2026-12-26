@@ -640,6 +640,12 @@ completion of a stage and the attached files lie under the reserved key `gdr`, w
   is printed like any other. The validator would otherwise drop the keyword unenforced
   (`SchemaChecks.checkPatterns`).
 
+Write a `pattern` anchored (`^…$`) and without a repeat inside a repeat. A text matched against a pattern holds at most
+4,096 characters, and the matches of one check have a common budget of steps. A longer text, or a match that takes too
+many steps, is `INVALID` at the field, whatever else the data holds. So give a field for long text no `pattern`: bound it with
+`maxLength` or keep it as a narrative. The keys of `patternProperties` and the names they match follow the
+same rule (`PatternLimitsTest`).
+
 `required` is checked apart from the validation: when a transition leaves the initial state or finalizes, and when a
 stage is completed. Details: xref:design.adoc#GDR-FORMS-2[`git-forms` Design, GDR-FORMS-2].
 
@@ -1288,6 +1294,10 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   `Workflow.MAX_FILE_BYTES`, `DocumentTemplate.MAX_TEMPLATE_BYTES`).
 * YAML and data: at most 128 nested levels, a number of at most 1,000 digits and an exponent of at most 1,000 in
   magnitude.
+* Patterns: a text matched against a `pattern`, and a property name matched against a key of `patternProperties`, of at
+  most 4,096 characters; the matches of one check read at most 16,777,216 characters plus 32 for each character of a
+  matched text. Beyond either, the check is `INVALID` at the field and reports nothing else
+  (xref:design.adoc#pattern-budget[Design, Limits of a Pattern]).
 * Schemas: a chain of at most 11 schemas applied to the same value.
 * Rendering: at most 1,000,000 operations and 16 Mi characters per `render` (`DocumentTemplate.MAX_RENDER_OPERATIONS`,
   `DocumentTemplate.MAX_OUTPUT_CHARS`); an output file of at most 16 MiB (`OutputCheck.MAX_FILE_BYTES`).

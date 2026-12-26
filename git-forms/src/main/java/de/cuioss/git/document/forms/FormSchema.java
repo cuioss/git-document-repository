@@ -456,8 +456,8 @@ public final class FormSchema {
      * does not declare ({@link SchemaFields#named}).
      */
     List<Violation> named(List<Violation> violations, Map<String, ?> data) {
-        return personalLocations.isEmpty() ? violations : violations.stream()
-                .map(violation -> new Violation(named(violation.pointer(), data), violation.message())).toList();
+        return personalLocations.isEmpty() ? violations : MatchBudget.bounded(() -> violations.stream()
+                .map(violation -> new Violation(named(violation.pointer(), data), violation.message())).toList());
     }
 
     /** The JSON Pointer a finding names for a location of the data ({@link SchemaFields#named}). */

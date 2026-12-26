@@ -87,7 +87,7 @@ final class DataNode implements JsonNode {
     private final @Nullable Object value;
     /** The node this one is a child of, or {@code null} for a root; its JSON Pointer is the prefix of this one. */
     private final @Nullable DataNode parent;
-    /** The encoded reference token of this node in its parent, empty for a root. */
+    /** The encoded reference token of this node in its parent; the JSON Pointer of a root. */
     private final String segment;
     private final @Nullable BigDecimal number;
     private final SimpleType type;
@@ -99,7 +99,7 @@ final class DataNode implements JsonNode {
         this.value = value;
         this.parent = parent;
         this.segment = segment;
-        this.pointer = parent == null ? "" : null;
+        this.pointer = parent == null ? segment : null;
         this.number = canonicalNumber(value);
         this.type = typeOf(value, number);
     }
@@ -113,8 +113,22 @@ final class DataNode implements JsonNode {
      *                                  deeper than {@value #MAX_DEPTH} levels
      */
     static DataNode root(@Nullable Object value) {
+        return at(value, "");
+    }
+
+    /**
+     * Wraps a value inside the data, which a schema is applied to alone; the locations of a finding below it are those
+     * within the data.
+     *
+     * @param value   the value
+     * @param pointer the JSON Pointer of the value from the root of the data
+     * @return the node
+     * @throws IllegalArgumentException if a value is outside the data model or nested deeper than
+     *                                  {@value #MAX_DEPTH} levels
+     */
+    static DataNode at(@Nullable Object value, String pointer) {
         requireDataModel(value);
-        return new DataNode(value, null, "");
+        return new DataNode(value, null, pointer);
     }
 
     /**

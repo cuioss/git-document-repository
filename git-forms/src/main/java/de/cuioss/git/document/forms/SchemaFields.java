@@ -59,6 +59,9 @@ import org.jspecify.annotations.Nullable;
  * {@code additionalProperties} or {@code items}, or such a schema has the same keyword; {@link SchemaChecks} refuses a
  * mark that only they reach.
  * <p>
+ * A property name that is too long or too costly to match against a key of {@code patternProperties}
+ * ({@link MatchBudget}) counts as matched, so a value below it counts as personal data rather than as none.
+ * <p>
  * A location is named by a JSON Pointer that holds declared names and positions only. A key that neither {@code
  * properties} nor {@code required} of an applied schema names, one of a free-form map for example, is data of the
  * document and may itself name a person: the pointer then ends at the object that holds the key.
@@ -113,10 +116,12 @@ final class SchemaFields {
      * @return the fields found
      */
     Found find(Map<?, ?> root, Map<String, ?> data) {
-        Set<String> personal = new LinkedHashSet<>();
-        List<String> tags = new ArrayList<>();
-        visit(data, inPlace(List.of(root)), Location.ROOT, false, personal, tags);
-        return new Found(List.copyOf(personal), List.copyOf(tags));
+        return MatchBudget.bounded(() -> {
+            Set<String> personal = new LinkedHashSet<>();
+            List<String> tags = new ArrayList<>();
+            visit(data, inPlace(List.of(root)), Location.ROOT, false, personal, tags);
+            return new Found(List.copyOf(personal), List.copyOf(tags));
+        });
     }
 
     /**
@@ -522,6 +527,7 @@ final class SchemaFields {
      * @return whether one of the two selects the property, also with a boolean schema
      */
     private static boolean addSelected(Map<?, ?> schema, String name, List<Map<?, ?>> found) {
+        MatchBudget budget = MatchBudget.current();
         boolean selected = false;
         if (schema.get(PROPERTIES) instanceof Map<?, ?> named && named.containsKey(name)) {
             selected = true;
@@ -529,7 +535,8 @@ final class SchemaFields {
         }
         if (schema.get(PATTERN_PROPERTIES) instanceof Map<?, ?> byPattern) {
             for (Pattern pattern : EvaluatedLocations.patterns(schema)) {
-                if (pattern.matcher(name).find()) {
+                // a match outside the budget decides nothing, so the schema counts as applied
+                if (budget.name(pattern, name, "") != MatchBudget.Match.NOT_FOUND) {
                     selected = true;
                     FormSchema.addSchema(found, byPattern.get(pattern.pattern()));
                 }

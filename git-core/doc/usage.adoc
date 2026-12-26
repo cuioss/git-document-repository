@@ -492,6 +492,10 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
 * *Read limit of `readFile`.* A blob above 16 MiB (`JGitRepositoryOperations.READ_FILE_LIMIT_BYTES`) is
   `REFUSED_BY_POLICY` before its content is read. The bound covers the requested object only: a delta against a larger
   object still loads that object (xref:design.adoc#GDR-CORE-8[Design, GDR-CORE-8]).
+* *Bound of a tree.* A tree of more than 200,000 entries, files and directories together, or of more than 64 levels is
+  not read (`TreeBound.MAX_ENTRIES`, `TreeBound.MAX_LEVELS`): `snapshot`, `history`, `changes`, `blame`,
+  `InCoreWriter` and `InCoreMerger` end as `FAILED` with the detail `TreeTooLargeException`. The bound is no setting
+  (xref:design.adoc#tree-bound[Design, The Bound of a Tree]).
 * *Read limit of `blame`.* The same bound covers the blamed file at its revision. JGit loads each earlier version of
   the file whole, whatever its size, and reads the attributes of the path for each
   (xref:design.adoc#GDR-CORE-18[Design, GDR-CORE-18]).

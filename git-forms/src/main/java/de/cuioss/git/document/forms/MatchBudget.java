@@ -1,0 +1,228 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.forms;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+
+
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Bounds the matches of one check against the regular expressions of a schema (GDR-FORMS-2), of a value against
+ * {@code pattern} and of a property name against a key of {@code patternProperties}. The schema's author writes the
+ * expression, whoever may save a document supplies the text, and {@link java.util.regex.Matcher} knows no limit: an
+ * expression without an anchor takes time that grows with the square of the length, one with nested repeats time that
+ * doubles with each character, and one with a repeated group a stack that grows with the length.
+ * <ul>
+ * <li>A text is at most {@value #MAX_LENGTH} characters long. That bounds the stack.</li>
+ * <li>The matches of one check together read at most {@link #READS} characters and {@value #READS_PER_CHARACTER} more
+ * for each character of a matched text. That bounds the time: an expression that reads each character a few times never
+ * comes near it, however long the document, and every other one ends. It counts reads only: an expression that repeats
+ * an empty group or an assertion very often reads nothing meanwhile, and stays the business of the schema's author.</li>
+ * </ul>
+ * A match outside a limit is {@link Match#REFUSED} and recorded with the JSON Pointer of the value, or of the object
+ * that holds the name. It says nothing about the text, so a check with a refusal has no other result: whoever runs the
+ * check asks {@link #refusals()} first. That holds below {@code not}, {@code anyOf} and {@code if} too, where a match
+ * read as failed would let the text pass.
+ * <p>
+ * The budget of a check is bound to the thread while the check runs ({@link #during}), since the validator hands its
+ * evaluators no state of their own; the evaluation of {@code dev.harrel:json-schema} 1.9.1 runs on the thread of its
+ * caller. One instance serves one check.
+ */
+final class MatchBudget {
+
+    /**
+     * The most characters of a text a match reads. A repeated group with alternatives, such as {@code ^(\w|[ -])+$},
+     * takes a few stack frames per character; a text of this length fits the stack of a thread of 512 KiB.
+     */
+    static final int MAX_LENGTH = 4096;
+
+    /**
+     * The reads of a check beside those per character: the square of {@link #MAX_LENGTH}, so one text of that length
+     * is decided under an expression that starts anew from each position.
+     */
+    static final long READS = (long) MAX_LENGTH * MAX_LENGTH;
+
+    /** The reads each character of a matched text adds. */
+    static final int READS_PER_CHARACTER = 32;
+
+    /** The message of a value above {@link #MAX_LENGTH}. */
+    static final String TOO_LONG = "must have at most " + MAX_LENGTH
+            + " characters to be matched against the pattern of the schema";
+
+    /** The message of an object with a property name above {@link #MAX_LENGTH}. */
+    static final String NAME_TOO_LONG = "must have property names of at most " + MAX_LENGTH
+            + " characters to be matched against the patterns of the schema";
+
+    /** The message of a match that reads its text too often. */
+    static final String TOO_COSTLY = "takes too many steps to match against the pattern of the schema";
+
+    private static final ScopedValue<MatchBudget> CURRENT = ScopedValue.newInstance();
+
+    private final Map<String, Violation> refused = new LinkedHashMap<>();
+    private long allowed = READS;
+    private long reads;
+
+    /** The answer of a match. */
+    enum Match {
+
+        /** The expression matches a part of the text. */
+        FOUND,
+
+        /** The expression matches no part of the text. */
+        NOT_FOUND,
+
+        /** The match was outside a limit, so nothing is known. */
+        REFUSED
+    }
+
+    /**
+     * Runs a check whose matches take this budget.
+     *
+     * @param check the check
+     * @param <T>   the type of its result
+     * @return its result, which counts only while {@link #refusals()} is empty
+     */
+    <T> T during(Supplier<T> check) {
+        return ScopedValue.where(CURRENT, this).call(check::get);
+    }
+
+    /**
+     * Runs a lookup whose matches take the budget of the running check, or without one a budget of their own.
+     *
+     * @param lookup the lookup
+     * @param <T>    the type of its result
+     * @return its result
+     */
+    static <T> T bounded(Supplier<T> lookup) {
+        return CURRENT.isBound() ? lookup.get() : new MatchBudget().during(lookup);
+    }
+
+    /**
+     * The budget of the running check.
+     *
+     * @return the budget; a new one outside a check, as when the validator checks a schema against its meta-schema
+     */
+    static MatchBudget current() {
+        return CURRENT.isBound() ? CURRENT.get() : new MatchBudget();
+    }
+
+    /**
+     * Searches a value for an expression, as the keyword {@code pattern} does.
+     *
+     * @param pattern the expression
+     * @param value   the value
+     * @param pointer the JSON Pointer of the value, for the refusal
+     * @return the answer
+     */
+    Match value(Pattern pattern, String value, String pointer) {
+        return match(pattern, value, pointer, TOO_LONG);
+    }
+
+    /**
+     * Searches a property name for an expression, as the keyword {@code patternProperties} does.
+     *
+     * @param pattern the expression
+     * @param name    the property name
+     * @param pointer the JSON Pointer of the object that holds the property, for the refusal: it never names the
+     *                property
+     * @return the answer
+     */
+    Match name(Pattern pattern, String name, String pointer) {
+        return match(pattern, name, pointer, NAME_TOO_LONG);
+    }
+
+    private Match match(Pattern pattern, String text, String pointer, String tooLong) {
+        if (text.length() > MAX_LENGTH) {
+            return refuse(pointer, tooLong);
+        }
+        allowed += (long) READS_PER_CHARACTER * text.length();
+        try {
+            return pattern.matcher(new CountedText(text, 0, text.length())).find() ? Match.FOUND : Match.NOT_FOUND;
+        } catch (Exhausted _) {
+            return refuse(pointer, TOO_COSTLY);
+        }
+    }
+
+    private Match refuse(String pointer, String message) {
+        refused.putIfAbsent(pointer, new Violation(pointer, message));
+        return Match.REFUSED;
+    }
+
+    /**
+     * The refused matches.
+     *
+     * @return one violation for each location, in the order of the check; empty when every match was decided
+     */
+    List<Violation> refusals() {
+        return List.copyOf(refused.values());
+    }
+
+    /** A text that counts the reads of its characters, those of a part the match takes included. */
+    private final class CountedText implements CharSequence {
+
+        private final String text;
+        private final int start;
+        private final int end;
+
+        CountedText(String text, int start, int end) {
+            this.text = text;
+            this.start = start;
+            this.end = end;
+        }
+
+        @Override
+        public int length() {
+            return end - start;
+        }
+
+        @Override
+        public char charAt(int index) {
+            if (reads >= allowed) {
+                throw new Exhausted();
+            }
+            reads++;
+            Objects.checkIndex(index, length());
+            return text.charAt(start + index);
+        }
+
+        @Override
+        public CharSequence subSequence(int from, int to) {
+            Objects.checkFromToIndex(from, to, length());
+            return new CountedText(text, start + from, start + to);
+        }
+
+        @Override
+        public String toString() {
+            return text.substring(start, end);
+        }
+    }
+
+    /** Ends a match that would read more than the budget allows. */
+    private static final class Exhausted extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        Exhausted() {
+            super(TOO_COSTLY, (@Nullable Throwable) null, false, false);
+        }
+    }
+}

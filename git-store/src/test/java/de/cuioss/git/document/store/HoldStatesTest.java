@@ -120,14 +120,14 @@ class HoldStatesTest {
         var random = new Random(Generators.integers().next());
         var commits = history(repository, keys, paths, random);
         var signers = signers(keys.lines(paths));
-        var inOrder = new HoldStates(repository, signers);
-        var shuffled = new HoldStates(repository, signers);
+        var inOrder = new HoldStates(repository, signers, new BoundedTrees(repository));
+        var shuffled = new HoldStates(repository, signers, new BoundedTrees(repository));
         var order = new ArrayList<>(commits);
         Collections.shuffle(order, random);
 
         Map<ObjectId, Optional<Held>> once = new LinkedHashMap<>();
         for (ObjectId commit : commits) {
-            once.put(commit, new HoldStates(repository, signers).judge(commit));
+            once.put(commit, new HoldStates(repository, signers, new BoundedTrees(repository)).judge(commit));
         }
         Map<ObjectId, Optional<Held>> later = new LinkedHashMap<>();
         for (ObjectId commit : commits) {
@@ -156,8 +156,8 @@ class HoldStatesTest {
         var again = signers(lines);
         var looser = signers(List.of(lines.get(1), lines.get(2),
                 word() + "@example.org " + paths.restricted() + " " + TestKeys.ed25519().publicKeyLine()));
-        var states = new HoldStates(repository, strict);
-        var ofLooser = new HoldStates(repository, looser);
+        var states = new HoldStates(repository, strict, new BoundedTrees(repository));
+        var ofLooser = new HoldStates(repository, looser, new BoundedTrees(repository));
 
         var held = states.judge(tip);
         var released = ofLooser.judge(tip);

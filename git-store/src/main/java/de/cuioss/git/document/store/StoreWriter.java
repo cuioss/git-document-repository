@@ -155,8 +155,8 @@ public final class StoreWriter implements AutoCloseable {
      * repository (GDR-STORE-15).
      * <p>
      * Before the writer is returned, every branch of the clone is checked against the configured
-     * {@code signing.allowed-signers} and held before a commit outside the paths of its key (GDR-STORE-26,
-     * {@link #heldBranches()}).
+     * {@code signing.allowed-signers} and held before a commit outside the paths of its key, and before one with a tree
+     * above the bound with and without that file (GDR-STORE-26, {@link #heldBranches()}).
      *
      * @param storeRepository the repository of the registry
      * @param gitDir          the git directory of the bare clone
@@ -454,8 +454,9 @@ public final class StoreWriter implements AutoCloseable {
      *         {@code <target>: held before <commit id>} for a target branch held after the fetch of an attempt
      *         ({@link #heldBranches()}, GDR-STORE-26), or with the detail
      *         {@code <target>: outside the paths of its key or above 16 MiB, not pushed} for a save commit the store
-     *         would hold the
-     *         target before, nothing pushed,
+     *         would hold the target before, or
+     *         {@code <target>: tree above 200000 entries or 64 levels or not readable, not pushed} for one whose tree
+     *         is above the bound of a tree, nothing pushed,
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that cannot be reached,
      *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a missing draft,
      *         {@link de.cuioss.git.document.core.GitOutcome#REJECTED} after the last attempt lost its lease (detail
@@ -649,8 +650,9 @@ public final class StoreWriter implements AutoCloseable {
      *         {@code main} is held after the fetch of an attempt ({@link #heldBranches()}, GDR-STORE-26), nothing
      *         written or pushed; {@link StoreOutcome#REFUSED} with the detail
      *         {@code refs/heads/main: outside the paths of its key or above 16 MiB, not pushed} for a version commit
-     *         the store would
-     *         hold {@code main} before, nothing pushed; {@link StoreOutcome#REFUSED} or
+     *         the store would hold {@code main} before, or
+     *         {@code refs/heads/main: tree above 200000 entries or 64 levels or not readable, not pushed} for one whose
+     *         tree is above the bound of a tree, nothing pushed; {@link StoreOutcome#REFUSED} or
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that refuses or cannot be reached, or
      *         {@link StoreOutcome#REFUSED} for a key of another type than Ed25519, nothing pushed; the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a missing working or collection branch,
@@ -809,7 +811,8 @@ public final class StoreWriter implements AutoCloseable {
      * {@code refs/fetched/heads/<branch>}, every Git tag and note mirrored, with the credentials of the technical user,
      * and every fetched branch, Git tag and note the remote deleted pruned; drafts and applied-draft references are
      * never pruned. Then every branch of the clone moves to its fetched tip, or is deleted when the remote deleted it,
-     * unless it is held before a commit outside the paths of its key (GDR-STORE-26, {@link #heldBranches()}): the
+     * unless it is held before a commit outside the paths of its key or with a tree above the bound (GDR-STORE-26,
+     * {@link #heldBranches()}): the
      * configured {@code signing.allowed-signers} is read again, and a held branch moves to its held tip only. The
      * fetch runs under the shared side of the clone's maintenance
      * lock and under its transport lock; after both were released, the moved references are handed to every
@@ -827,7 +830,9 @@ public final class StoreWriter implements AutoCloseable {
      *         listeners; or the passed-on Git outcome of the fetch, for example
      *         {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE} or
      *         {@link de.cuioss.git.document.core.GitOutcome#CREDENTIALS_INVALID}, or
-     *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} for a clone the hold cannot read
+     *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} for a clone the hold cannot read, or with the detail
+     *         {@code <branch>: hold: <class name>} or {@code <branch>: the held tip was not moved} for a branch the hold
+     *         could not read or move, the other branches having moved all the same
      */
     public StoreResult<List<String>> fetch() {
         return binaries.storeClone().schedules().fetch();
@@ -963,11 +968,11 @@ public final class StoreWriter implements AutoCloseable {
      *
      * <p>
      * A branch of the returned repository, {@code refs/heads/<branch>}, is moved by the writer only: a branch held
-     * before a commit outside the paths of its key (GDR-STORE-26) stays at its held tip, or is absent when no commit of
+     * before a commit outside the paths of its key or with a tree above the bound (GDR-STORE-26) stays at its held tip, or is absent when no commit of
      * it can be read, and the commits the remote holds beyond are below the clone-only
      * {@code refs/fetched/heads/<branch>}, which a component does not read ({@link #heldBranches()}). The hold is no
-     * verification of the commits: without a restricted key in {@code signing.allowed-signers} it checks none, and
-     * with one it still passes an unsigned commit, or one of an unknown or expired key, of at most 16 MiB. A component
+     * verification of the commits: without a restricted key in {@code signing.allowed-signers} it checks the tree of
+     * each fetched tip only, and with one it still passes an unsigned commit, or one of an unknown or expired key, of at most 16 MiB. A component
      * that needs verified commits verifies them ({@link VerifySignatures}).
      *
      * @return the opened bare clone
@@ -977,8 +982,15 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
-     * Returns the branches of the clone held before a commit outside the paths of its key (GDR-STORE-26), sorted by
-     * branch, as the last open or fetch of the writer left them. A branch is held when the configured
+     * Returns the branches of the clone held before a commit outside the paths of its key or with a tree above the bound
+     * (GDR-STORE-26), sorted by branch, as the last open or fetch of the writer left them.
+     * <p>
+     * A branch is held, whatever {@code signing.allowed-signers} says, when the tree of its fetched tip is above the
+     * bound of a tree ({@link de.cuioss.git.document.core.TreeBound}: 200,000 entries, 64 levels) or cannot be read. Any
+     * commit with a tree within the bound on top of it releases the hold, unless a restricted key signed the commit with
+     * that tree: then a commit of an unrestricted key has to bring back the whole tree the branch is held at.
+     * <p>
+     * A branch is also held when the configured
      * {@code signing.allowed-signers}, read on every open and fetch, restricts a key to paths and a commit signed with
      * that key, valid at its committer time, changes a path outside them, and no later commit signed with an
      * unrestricted key restores the files it changed outside its paths, as GDR-STORE-26 defines restored. While a key
@@ -997,7 +1009,8 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
-     * A branch of the clone held before a commit outside the paths of its key (GDR-STORE-26).
+     * A branch of the clone held before a commit outside the paths of its key or with a tree above the bound
+     * (GDR-STORE-26).
      *
      * @param branch            the full name of the branch, {@code refs/heads/<branch>}
      * @param heldCommitId      the full id of the commit the branch of the clone points at; {@code null} when no commit
@@ -1005,7 +1018,8 @@ public final class StoreWriter implements AutoCloseable {
      * @param offendingCommitId the full id of the oldest commit that changes a path outside the paths of its key, or
      *                          is above the size bound of {@link #heldBranches()}, and is not restored as seen from the
      *                          next commit of the first-parent chain after the held one; a commit further on may already
-     *                          restore it
+     *                          restore it; or the full id of the commit after the held one whose tree is above the
+     *                          bound or cannot be read
      * @since 0.1
      */
     public record HeldBranch(String branch, @Nullable String heldCommitId, String offendingCommitId) {

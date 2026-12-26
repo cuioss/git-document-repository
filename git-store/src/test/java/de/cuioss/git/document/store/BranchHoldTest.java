@@ -59,6 +59,7 @@ import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -69,7 +70,6 @@ import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
-import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -275,7 +275,7 @@ class BranchHoldTest {
     }
 
     /** Writes a raw commit onto a reference, forcing it, signed by the key or unsigned without one. */
-    private static ObjectId write(Repository repository, String ref, TestKeys.@Nullable Ed25519 key, byte[] payload)
+    static ObjectId write(Repository repository, String ref, TestKeys.@Nullable Ed25519 key, byte[] payload)
             throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             var id = inserter.insert(Constants.OBJ_COMMIT, key == null ? payload : withSignature(payload, key));
@@ -388,7 +388,7 @@ class BranchHoldTest {
         return changed;
     }
 
-    private static @Nullable ObjectId tip(Repository repository, String ref) throws IOException {
+    static @Nullable ObjectId tip(Repository repository, String ref) throws IOException {
         Ref found = repository.exactRef(ref);
         return found == null ? null : found.getObjectId();
     }
@@ -1740,6 +1740,83 @@ class BranchHoldTest {
         }
     }
 
+    @ParameterizedTest(name = "the key is listed: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-STORE-26: a pushed commit whose committer time cannot be read stops no open, fetch or save, and is unverified")
+    void unreadableCommitterTime(boolean listed, @Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        var history = history(repository, keys, paths);
+        var file = signersFile(keys.lines(paths));
+        var gitDir = temp.resolve(word() + ".git");
+        var branch = "refs/heads/" + word();
+        var key = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.MAIN)), "R-" + word()));
+        var author = persons.caller(word() + "P0");
+        var signer = listed ? keys.unrestricted() : TestKeys.ed25519();
+
+        try (var writer = value(open(remote, keys, file, gitDir))) {
+            var commit = new CommitBuilder();
+            commit.setTreeId(treeOf(repository, history.second()));
+            commit.setParentId(history.second());
+            commit.setAuthor(MalformedObjects.builtAt(word()));
+            commit.setCommitter(MalformedObjects.builtAt(word()));
+            commit.setMessage(word());
+            var pushed = write(repository, branch, signer, MalformedObjects.withCommitterOutOfRange(commit));
+
+            var fetched = writer.fetch();
+            value(writer.draft(author, key,
+                    List.of(new GitTreeEdit.Put(paths.inside(), word().getBytes(StandardCharsets.UTF_8))), word()));
+            var saved = writer.save(author, ATTESTATION, key, Map.of(), word());
+            var reported = value(SignatureVerification.verify(writer.repository(), branch,
+                    value(AllowedSigners.from(configuration(file)))));
+
+            assertAll(
+                    () -> assertTrue(fetched.isOk(), () -> "the fetch goes on: " + fetched.detail()),
+                    () -> assertInstanceOf(SaveResult.Saved.class, saved, () -> "another document is saved: " + saved),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "an unverified commit holds nothing"),
+                    () -> assertEquals(List.of(new SignatureVerification.UnverifiedCommit(pushed.name(), listed
+                            ? SignatureVerification.Reason.OUTSIDE_VALIDITY
+                            : SignatureVerification.Reason.UNKNOWN_KEY)), reported, "the commit is unverified"));
+        }
+        var reopened = open(remote, keys, file, gitDir);
+
+        assertTrue(reopened.isOk(), () -> "the clone opens again: " + reopened.detail());
+        value(reopened).close();
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a branch whose hold fails is named, and the branches after it are held")
+    void failingBranchIsNamed(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        var history = history(repository, keys, paths);
+        // a branch sorting before main
+        var failing = "refs/heads/a" + word();
+        commit(repository, failing, keys.unrestricted(), history.root(), history.first());
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            commit(repository, failing, keys.unrestricted(), history.inside(), history.first());
+            var third = commit(repository, StoreReferences.MAIN, keys.restricted(),
+                    files(history.inside(), paths.outside(), word()), history.second());
+            // a lock file of the branch makes its move fail
+            var lock = writer.repository().getDirectory().toPath().resolve(failing + ".lock");
+            Files.createFile(lock);
+            var failed = writer.fetch();
+            Files.delete(lock);
+            var held = writer.heldBranches();
+
+            var fetched = writer.fetch();
+
+            assertAll(
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), failed.outcome(), "it fails"),
+                    () -> assertEquals(failing + BranchHold.NOT_MOVED, failed.detail(), "naming the branch"),
+                    () -> assertEquals(heldMain(history.second(), third), held, "main was held all the same"),
+                    () -> assertTrue(fetched.isOk(), () -> "the next fetch moves the branch: " + fetched.detail()));
+        }
+    }
+
     @Test
     @DisplayName("GDR-STORE-26: after a hold that failed part way every commit is checked again")
     void recheckedAfterAFailedHold(@Remote LocalRemote remote) throws Exception {
@@ -1762,11 +1839,12 @@ class BranchHoldTest {
         try (var writer = value(open(remote, keys, file))) {
             var before = writer.heldBranches();
             Files.writeString(file, String.join("\n", looser) + "\n");
-            // a verifying signature on a commit without a committer line fails the check of its branch
-            write(repository, failing, keys.unrestricted(), ("tree " + treeOf(repository, history.second()).name()
-                    + "\nparent " + history.second().name() + "\nauthor a <> 1 +0000\n\nm\n")
-                    .getBytes(StandardCharsets.UTF_8));
+            // a lock file of the new branch makes its move fail
+            commit(repository, failing, keys.unrestricted(), history.inside(), history.second());
+            var lock = writer.repository().getDirectory().toPath().resolve(failing + ".lock");
+            Files.createFile(lock);
             var failed = writer.fetch();
+            Files.delete(lock);
             var movedByTheFailedHold = tip(writer.repository(), StoreReferences.MAIN);
             Files.writeString(file, String.join("\n", strict) + "\n");
             delete(repository, failing);
@@ -1777,8 +1855,8 @@ class BranchHoldTest {
                     () -> assertEquals(expected, before, "held under the first file"),
                     () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), failed.outcome(),
                             "the second hold fails"),
-                    () -> assertTrue(failed.detail().endsWith(": hold: CorruptObjectException"), failed::detail),
-                    () -> assertEquals(third, movedByTheFailedHold, "it released main before it failed"),
+                    () -> assertEquals(failing + BranchHold.NOT_MOVED, failed.detail(), "naming the branch"),
+                    () -> assertEquals(third, movedByTheFailedHold, "it released main all the same"),
                     () -> assertEquals(expected, writer.heldBranches(), "held again under the first file"),
                     () -> assertEquals(history.second(), tip(writer.repository(), StoreReferences.MAIN),
                             "the clone reads the second commit"));
@@ -1866,13 +1944,16 @@ class BranchHoldTest {
 
     @ParameterizedTest(name = "in the merge base: {0}")
     @ValueSource(booleans = {false, true})
-    @DisplayName("GDR-STORE-26: a tree that ends inside an entry ends the open with its result")
-    void truncatedTreeEndsOpenWithItsResult(boolean inTheMergeBase, @Remote LocalRemote remote) throws Exception {
+    @DisplayName("GDR-STORE-26: a commit whose changed files a truncated tree hides is offending, and the open succeeds")
+    void truncatedTreeHoldsItsBranch(boolean inTheMergeBase, @Remote LocalRemote remote) throws Exception {
         var keys = Keys.generate();
         var paths = Paths.generate();
         var history = history(remote.repository(), keys, paths);
         var file = signersFile(keys.lines(paths));
         var gitDir = temp.resolve(word() + ".git");
+
+        ObjectId offending;
+        ObjectId held;
 
         // no transport of JGit carries such a tree, so it is written into the clone, which the second open reads
         try (var writer = value(open(remote, keys, file, gitDir))) {
@@ -1882,18 +1963,19 @@ class BranchHoldTest {
                 var base = commitTree(clone, side(), null, truncatedTree(clone), history.second());
                 var left = commit(clone, side(), (TestKeys.Ed25519) null, Map.of(paths.inside(), word()), base);
                 var right = commit(clone, side(), (TestKeys.Ed25519) null, Map.of(paths.other(), word()), base);
-                commit(clone, fetched, keys.restricted(), Map.of(paths.outside(), word()), left, right);
+                offending = commit(clone, fetched, keys.restricted(), Map.of(paths.outside(), word()), left, right);
+                held = left;
             } else {
-                commitTree(clone, fetched, keys.restricted(), truncatedTree(clone), history.second());
+                offending = commitTree(clone, fetched, keys.restricted(), truncatedTree(clone), history.second());
+                held = history.second();
             }
+            // the second open takes the fetched reference as the tip only while the branch lies behind it
+            assertEquals(history.second(), tip(clone, StoreReferences.MAIN), "main lies behind the fetched tip");
         }
 
-        var opened = open(remote, keys, file, gitDir);
-
-        assertAll(
-                () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), opened.outcome(), "a failure"),
-                () -> assertTrue(opened.detail().endsWith(": hold: CorruptObjectException"), opened::detail),
-                () -> assertNull(opened.value(), "no writer"));
+        try (var writer = value(open(remote, keys, file, gitDir))) {
+            assertEquals(heldMain(held, offending), writer.heldBranches(), "held before the commit");
+        }
     }
 
     private static ObjectId treeOf(Repository repository, ObjectId commit) throws IOException {
@@ -2136,14 +2218,13 @@ class BranchHoldTest {
 
     /**
      * A tree too large to load ({@link #unloadableTree}, JGit 8.0.0 {@code LargeObjectException}) of an offending
-     * commit ends the check of the hold, on open and before a push, as the passed-on {@code FAILED} naming the
-     * {@link CorruptObjectException} the one reader of {@code git-core} converts it into; the hold keeps no conversion
-     * of its own.
+     * commit is no failure of the hold, on open and before a push: the commit is an offense on the whole tree, which the
+     * commit after it restores with the tree before it.
      */
     @ParameterizedTest(name = "before a push: {0}")
     @ValueSource(booleans = {false, true})
-    @DisplayName("GDR-STORE-26: a tree too large to load ends the check of the hold with its result, on open and before a push")
-    void unloadableTreeEndsTheCheckWithItsResult(boolean beforePush, @Remote LocalRemote remote) throws Exception {
+    @DisplayName("GDR-STORE-26: a commit whose tree is too large to load is restored by the tree before it, on open and before a push")
+    void unloadableTreeIsRestored(boolean beforePush, @Remote LocalRemote remote) throws Exception {
         var keys = Keys.generate();
         var paths = Paths.generate();
         var history = history(remote.repository(), keys, paths);
@@ -2168,10 +2249,9 @@ class BranchHoldTest {
                     : hold.open(new ArrayList<>());
 
             assertAll(
-                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), checked.outcome(), "a failure"),
-                    () -> assertEquals(alias + ": hold: CorruptObjectException", checked.detail(),
-                            "the detail names the converted exception"),
-                    () -> assertNull(checked.value(), "no value"));
+                    () -> assertTrue(checked.isOk(), () -> "no failure: " + checked.detail()),
+                    () -> assertEquals(beforePush ? Optional.empty() : Boolean.TRUE, checked.value(), "no refusal"),
+                    () -> assertEquals(List.of(), hold.heldBranches(), "the branch is not held"));
         }
     }
 }

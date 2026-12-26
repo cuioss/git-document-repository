@@ -91,7 +91,8 @@ import org.jspecify.annotations.Nullable;
  * written commit is checked by {@link BranchHold#beforePush}: a commit outside the paths the allowed signers list for
  * the store's own key, or one above {@link #BLOB_LIMIT} while a key is restricted, ends the save as
  * {@link StoreOutcome#REFUSED} with the detail
- * {@code <target>}{@value BranchHold#OUTSIDE_OWN_PATHS}, and a commit whose history the allowed signers, changed since the
+ * {@code <target>}{@value BranchHold#OUTSIDE_OWN_PATHS}, one whose tree is above the bound of a tree the same way, with
+ * and without a restricted key, with {@code <target>}{@value BranchHold#TREE_ABOVE_BOUND}, and a commit whose history the allowed signers, changed since the
  * last hold, would hold, with {@code <target>}{@value BranchHold#HELD_BEFORE}{@code <offending commit id>}; each with
  * nothing pushed, no reference moved and the draft kept, and a
  * configured allowed-signers file that cannot be read with the result of {@link AllowedSigners#from}. A blank message is
@@ -403,7 +404,8 @@ final class ExplicitSave {
      *         {@code <target>}{@value SaveAttempt#STEP_REFUSED}), {@link StoreOutcome#REFUSED} for a refusal of the
      *         signing key source, for a target branch held before a commit outside the paths of its key (detail
      *         {@code <target>}{@value BranchHold#HELD_BEFORE}{@code <commit id>}) and for a save commit outside the
-     *         paths of the store's own key (detail {@code <target>}{@value BranchHold#OUTSIDE_OWN_PATHS}),
+     *         paths of the store's own key (detail {@code <target>}{@value BranchHold#OUTSIDE_OWN_PATHS}) or with a tree
+     *         above the bound (detail {@code <target>}{@value BranchHold#TREE_ABOVE_BOUND}),
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that
      *         cannot be reached, {@link GitOutcome#NOT_FOUND} for a missing draft, the passed-on
      *         {@link GitOutcome#FAILED} for a step that threw an {@link java.io.UncheckedIOException} (every other

@@ -33,6 +33,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-1[GDR-FORMS-1].
 * For a workflow with stages (<<GDR-FORMS-5>>), that check must cover the document part, the applicable stages' parts
   and every split part of no stage. While an applicable stage is open, such a transition must be refused with the
   outcome stages open, naming them.
+* The match of a pattern of a schema must be bounded, in the length of the text and in the cost of the match. A text
+  that is too long or a match that is too costly must be a validation failure at the field, never a passed check.
 * The schema file must be plain JSON Schema, usable unchanged by an outside validator for its dialect; only the
   library checks link targets (<<GDR-FORMS-8>>).
 * The prefix `gdr-` is reserved for the library in a schema. A keyword or a value of `format` that starts with it and
@@ -47,6 +49,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-2[GDR-FORMS-2].
 == GDR-FORMS-3: Data Layout and Serialisation
 
 * Structured data must be stored as YAML, free text as AsciiDoc fragments in separate files.
+* A file that is no well-formed YAML must be refused as malformed, whatever it holds. The time to read a file must grow
+  with its length, not faster.
 * YAML must be written in the schema's key order with stable formatting
   (xref:git-store.adoc#GDR-STORE-11[GDR-STORE-11]).
 * A document and an entry of a numbered kind must each be stored as one directory with the same files; a split part

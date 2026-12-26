@@ -1127,6 +1127,30 @@ intact history read as without the file (`intactHistory`). Each refusal is prece
 without retained bodies fills the damaged commit from the file and does not raise. `CommitGraphRefusalTest` of
 `git-store` shows the same for the signature verification and the branch hold.
 
+[#tree-bound]
+*The Bound of a Tree.* A tree object may name one subtree under many names, and that one again, so a few small objects
+stand for more paths than any walk could visit. JGit 8.0.0 `TreeWalk` has no limit
+(link:{jgit-src}/treewalk/TreeWalk.java[`TreeWalk`]). `TreeBound` is the one bound of the libraries: 200,000 entries
+(`MAX_ENTRIES`), files and directories together, each counted for every path it lies at, on 64 levels (`MAX_LEVELS`).
+Both are constants (the owner's decision of 2026-12-26). A tree above the bound ends the read with a
+`TreeTooLargeException`, an `IOException` of its own.
+
+* `RepositoryReader.treeWalk(ObjectReader)` and `treeWalk(Repository)` give the one walk over trees. It counts each
+  entry it visits, one its filter leaves out and each directory included, and ends when it passes the bound. JGit asks
+  the filter once for every entry before it enters a directory, which is where the count sits. A walk over several
+  trees may visit the bound once for each of them. Every read of `RepositoryReader` over a tree uses it.
+* `TreeBound.require` and `exceededBy` measure a whole tree before an API of JGit reads it, or before a reference is
+  moved to its commit: the first parent's tree of `InCoreWriter`, the tips and the base of `InCoreMerger`, the
+  branches of `git-store`. They read each distinct tree object once, so a tree that contains itself many times costs
+  its few objects.
+* The bound covers the whole tree a read walks, also where the read keeps the entries below one path only. A read of
+  one path (`findMode`, `findEntry` and the other lookups) enters the directories on the way to it and is not bounded.
+* Outside it stay the trees JGit walks inside an API of its own: the note map of `GitNotes`, and the checkout, the
+  status and the staging of the package `worktrees`.
+
+`snapshot`, `history`, `changes` and `blame` of a repository above the bound, in-core writing on such a first parent and an in-core
+merge of such a tip are `FAILED`, detail `TreeTooLargeException` (`TreeBoundTest`).
+
 Reads that JGit makes inside an API the reader does not wrap stay outside it. Each keeps its own documented mapping of
 `LargeObjectException` to a result, and none is a conversion:
 
@@ -1177,6 +1201,8 @@ tree or, for a gitlink, a commit of another repository), empty when the tree hol
 |`findEntries(ObjectReader, AnyObjectId, Set<ByteBuffer>)` |What a tree holds at each of several paths, named by their
 bytes, in one walk that enters only the directories leading to one: the record `TreeEntries` with the files, the
 directories and the files the tree holds twice
+|`treeWalk(ObjectReader)`, `treeWalk(Repository)` |The one walk over trees, which ends above the bound of a tree
+(<<tree-bound>>); the caller runs it through `read`
 |`read(AnyObjectId, String, ObjectRead)` |Any other read, a tree walk among them, under the same conversion
 |===
 

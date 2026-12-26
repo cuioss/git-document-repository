@@ -439,15 +439,16 @@ class SignatureVerificationTest {
                 reference + ": CorruptObjectException"), result, "the commit of the mismatched header as a read failure");
     }
 
-    @Test
+    @ParameterizedTest(name = "the key is listed: {0}")
+    @ValueSource(booleans = {true, false})
     // JGit 8.0.0 RawParseUtils.parsePersonIdent hands the seconds of the committer line to Instant.ofEpochSecond, which
-    // throws DateTimeException beyond Instant.MAX; the committer is read only for a signature that verifies, at whose
-    // time the validity of the key is checked, and RepositoryReader.committer of git-core converts it into a
-    // CorruptObjectException
-    @DisplayName("GDR-STORE-14: a verifying signature on a commit whose committer time lies beyond Instant.MAX is FAILED")
-    void committerTimeOutOfRange(@Remote LocalRemote remote) throws Exception {
+    // throws DateTimeException beyond Instant.MAX; RepositoryReader.committer of git-core converts it into a
+    // CorruptObjectException. The committer is read only for a signature that verifies and whose key is listed
+    @DisplayName("GDR-STORE-14: a commit whose committer time lies beyond Instant.MAX is unverified, OUTSIDE_VALIDITY with a listed key, UNKNOWN_KEY with another")
+    void committerTimeOutOfRange(boolean listed, @Remote LocalRemote remote) throws Exception {
         var key = TestKeys.ed25519();
         var reference = "refs/heads/" + word();
+        ObjectId id;
         try (ObjectInserter inserter = remote.repository().newObjectInserter()) {
             var tree = new TreeFormatter();
             tree.append(word(), FileMode.REGULAR_FILE,
@@ -458,15 +459,17 @@ class SignatureVerificationTest {
             commit.setCommitter(MalformedObjects.builtAt(word()));
             commit.setMessage(word());
             byte[] payload = MalformedObjects.withCommitterOutOfRange(commit);
-            var id = inserter.insert(Constants.OBJ_COMMIT, withHeaders(payload, gpgsigHeader(sign(key, payload))));
+            id = inserter.insert(Constants.OBJ_COMMIT, withHeaders(payload, gpgsigHeader(sign(key, payload))));
             inserter.flush();
             setRef(remote.repository(), reference, id);
         }
 
-        var result = SignatureVerification.verify(remote.repository(), reference, allowed(line("", key)));
+        var signers = allowed(line("", listed ? key : TestKeys.ed25519()));
 
-        assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
-                reference + ": CorruptObjectException"), result, "the committer time out of range as a read failure");
+        var result = SignatureVerification.verify(remote.repository(), reference, signers);
+
+        assertEquals(StoreResult.ok(List.of(new UnverifiedCommit(id.name(),
+                listed ? Reason.OUTSIDE_VALIDITY : Reason.UNKNOWN_KEY))), result, "the commit is listed, nothing fails");
     }
 
     @Test

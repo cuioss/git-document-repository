@@ -140,6 +140,7 @@ final class MandatoryFields {
         }
         Map<?, ?> byPattern = keywords.get("patternProperties") instanceof Map<?, ?> map ? map : Map.of();
         List<Pattern> patterns = EvaluatedLocations.patterns(keywords);
+        MatchBudget budget = MatchBudget.current();
         @Nullable Object additional = keywords.get("additionalProperties");
         for (Map.Entry<?, ?> property : object.entrySet()) {
             if (!(property.getKey() instanceof String key)) {
@@ -148,7 +149,7 @@ final class MandatoryFields {
             Set<Object> enteredByKey = entered.computeIfAbsent(key, name -> FormSchema.identitySet());
             boolean selected = properties.containsKey(key);
             for (Pattern pattern : patterns) {
-                if (pattern.matcher(key).find()) {
+                if (budget.name(pattern, key, pointer) == MatchBudget.Match.FOUND) {
                     selected = true;
                     next.add(new Call(byPattern.get(pattern.pattern()), property.getValue(), child(pointer, key),
                             enteredByKey));
@@ -183,7 +184,7 @@ final class MandatoryFields {
         if (!(keywords.get("unevaluatedProperties") instanceof Map<?, ?> rest) || !schema.holdsRequired(rest)) {
             return;
         }
-        Set<String> evaluatedNames = evaluated.properties(keywords, object);
+        Set<String> evaluatedNames = evaluated.properties(keywords, object, pointer);
         for (Map.Entry<?, ?> property : object.entrySet()) {
             if (property.getKey() instanceof String key && !evaluatedNames.contains(key)) {
                 next.add(new Call(rest, property.getValue(), child(pointer, key), FormSchema.identitySet()));
@@ -214,7 +215,7 @@ final class MandatoryFields {
         if (!(keywords.get("unevaluatedItems") instanceof Map<?, ?> rest) || !schema.holdsRequired(rest)) {
             return;
         }
-        Set<Integer> evaluatedPositions = evaluated.items(keywords, items);
+        Set<Integer> evaluatedPositions = evaluated.items(keywords, items, pointer);
         for (int index = 0; index < items.size(); index++) {
             if (!evaluatedPositions.contains(index)) {
                 next.add(new Call(rest, items.get(index), pointer + "/" + index, FormSchema.identitySet()));
