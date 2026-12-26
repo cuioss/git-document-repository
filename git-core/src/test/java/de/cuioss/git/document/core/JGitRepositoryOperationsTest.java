@@ -138,7 +138,8 @@ class JGitRepositoryOperationsTest {
      * recognised set fails a test.
      */
     private static final List<String> LOST_RACE_WORDINGS = List.of("failed to lock", "incorrect old value provided",
-            "failed to update ref", "failed to update refs", "reference already exists", "reference does not exist");
+            "failed to update ref", "failed to update refs", "reference already exists", "reference does not exist",
+            "invalid old id sent", "already exists", "no such ref");
 
     /** The source of the lost-race parameterized test: every recognised wording. */
     static Stream<String> lostRaceWordings() {
@@ -1086,8 +1087,8 @@ class JGitRepositoryOperationsTest {
         @DisplayName("GDR-CORE-7: a leased push a remote refuses with a lost-race wording is LEASE_REFUSED, a plain one REJECTED")
         void lostRaceWordingOnRemote(String message, @Remote LocalRemote remote, @LocalRepository Repository client)
                 throws Exception {
-            // JGit 8.0.0 ReceivePack answers "failed to lock", native Git 2.56.1 receive-pack the next four and native
-            // Git 2.49.0 "failed to update ref" (sources at the constants of JGitRepositoryOperations); JGit 8.0.0
+            // JGit 8.0.0 ReceivePack answers "failed to lock" and the last three, native Git 2.56.1 receive-pack four
+            // and native Git 2.49.0 "failed to update ref" (sources at the constants of JGitRepositoryOperations); JGit 8.0.0
             // BasePackPushConnection.readStatusReport makes the rest of the line "ng <ref> <message>" the message of
             // REJECTED_OTHER_REASON
             var refused = refusedPushes(remote, client, ReceiveCommand.Result.REJECTED_OTHER_REASON, message);
@@ -1106,7 +1107,8 @@ class JGitRepositoryOperationsTest {
         @ValueSource(strings = {"protected branch", "pre-receive hook declined", "incorrect old value provided (x)",
                 "error: incorrect old value provided", "Incorrect old value provided", "failed to lock (x)",
                 "failed to update ref (x)", "Failed to update refs", "error: reference already exists",
-                "reference does not exist yet"})
+                "reference does not exist yet", "Invalid old id sent", "invalid old id sent: x", "Ref x already exists",
+                "no such ref: x"})
         @DisplayName("GDR-CORE-7: a leased push refused with another message stays REJECTED, compared as the whole message")
         void otherRefusalOfLeasedPush(String message, @Remote LocalRemote remote, @LocalRepository Repository client)
                 throws Exception {
@@ -1556,6 +1558,12 @@ class JGitRepositoryOperationsTest {
                             "no captured log record carries the query"));
         }
 
+        /** The provider of the caller behind the one the transport holds, which answers no question to trust. */
+        private static CredentialsProvider callerOf(CredentialsProvider held) {
+            return assertInstanceOf(JGitRepositoryOperations.CallCredentials.class, held,
+                    "the transport holds the credentials of the call").delegate();
+        }
+
         @Test
         @DisplayName("GDR-NFR-3: a fetch without credentials uses none, a fetch with credentials uses exactly them")
         void onlyCallerCredentials(@LocalRepository Repository client) throws Exception {
@@ -1571,7 +1579,7 @@ class JGitRepositoryOperationsTest {
                     () -> assertTrue(anonymous.credentials().isEmpty(),
                             "the process-wide provider is not used without caller credentials"),
                     () -> assertTrue(authenticated.connected(), "the authenticated fetch reached the transport"),
-                    () -> assertEquals(Optional.of(caller), authenticated.credentials(),
+                    () -> assertSame(caller, callerOf(authenticated.credentials().orElseThrow()),
                             "the caller's provider is used"));
         }
     }

@@ -194,11 +194,13 @@ class ReferenceFormatTest {
     @DisplayName("GDR-CORE-1: a config file in the git directory leaves the format of a new common directory at files")
     void commonDirectoryDecides(HostSetting setting) throws Exception {
         Path common = Files.createDirectory(temp.resolve(TestCommits.name() + ".common"));
-        installHost(setting, Map.of(Constants.GIT_COMMON_DIR_KEY, common.toString()));
+        installHost(setting);
         assertTrue(isReftable(createdByJGitAlone()), "the host setting takes effect on a repository JGit creates");
         Path root = temp.resolve(TestCommits.name());
         Path gitDir = root.resolve(Constants.DOT_GIT);
         Files.createDirectories(gitDir);
+        // the file by which a git directory names its common directory (JGit 8.0.0 FS.getCommonDir)
+        Files.writeString(gitDir.resolve("commondir"), common + "\n");
         // JGit 8.0.0 FileRepository reads the configuration of the common directory, so this file decides nothing
         Files.writeString(gitDir.resolve(Constants.CONFIG), "");
 

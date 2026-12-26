@@ -77,6 +77,15 @@ store.
 
 *Registration.* The optional `credentials` of `FetchInput`, `PushInput` or `CloneInput`.
 
+*What the provider is asked.* The transport asks for a user and a password. It never asks the provider to trust a
+certificate: JGit 8.0.0 `TransportHttp` would put that question, an informational message with
+`CredentialItem.YesNoType` items, to the provider of a transport whose TLS handshake failed at the certificate, and a
+yes would switch the check off and be written to a Git configuration. The operations answer every request that holds
+a yes/no item as not supported before it reaches the provider, so a provider that confirms whatever it is asked
+changes nothing, and a server whose certificate the JVM does not trust is `UNREACHABLE`
+(xref:design.adoc#certificate-check[Design, Certificate Check]). A provider is also not asked while the URL of the
+transport carries user information: that call is `REFUSED_BY_POLICY`.
+
 *Failure behaviour.* Credentials the remote refuses are `CREDENTIALS_INVALID`. No detail and no log message renders a
 credential (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
