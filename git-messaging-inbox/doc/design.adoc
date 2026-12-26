@@ -127,8 +127,10 @@ that throws after the push leaves `deliver` with its exception, and the message 
 implements `deliver(Delivery, DeliveryReceipt)` of `git-messaging`: when the `SaveReceipt` holds a commit as the
 call ends, it records the delivery as made. `Messaging.send` then reports the delivery in its `SendReceipt` beside
 the exception
-(xref:../../git-messaging/doc/design.adoc#GDR-MSG-5[design of GDR-MSG-5]), so an application that sends again what the
-receipt leaves open delivers no message twice.
+(xref:../../git-messaging/doc/design.adoc#GDR-MSG-5[design of GDR-MSG-5]), so an application can leave that delivery
+out when it sends again. A send knows nothing of an earlier one: what sending again several types can still deliver
+a second time is in
+xref:../../git-messaging/doc/usage.adoc#_read_what_a_send_delivered_also_when_a_channel_throws[Using `git-messaging`].
 
 *Limit.* A push whose connection breaks can end as `UNREACHABLE` or `FAILED` although the remote took it. The delivery
 is then reported as not made, and the message arrives with the next fetch.
@@ -335,7 +337,8 @@ signed root commit holding the open messages and nothing else. Ids, contents and
   is called again until it is `OK`.
 * *It compares what the new repository already holds.* Each inbox with a branch there must hold the open messages of
   its recipient in the old repository and no other file, by message id. This covers an inbox of the new repository
-  whose recipient has no open message in the old one. A difference refuses the whole call as `REFUSED`, with the detail
+  that holds a file while its recipient has no open message in the old one; an inbox there that holds no file is
+  accepted for such a recipient, since nothing is missing or wrong in it. A difference refuses the whole call as `REFUSED`, with the detail
   `target: an inbox holds other messages than the open ones of this repository`, before anything is written and
   naming no recipient. It means that the old repository was written to after an earlier call carried that inbox, or
   the new one by something else than this call: the

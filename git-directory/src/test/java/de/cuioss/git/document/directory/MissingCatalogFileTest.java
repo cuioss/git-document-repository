@@ -206,6 +206,26 @@ class MissingCatalogFileTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-1: a configured catalog that lacks its schema too is logged with its missing file or directory")
+    void shouldNameTheMissingSourceOfACatalogWithoutItsSchema(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.remove(TagFixtures.SCHEMA_FILE);
+        files.remove(TagFixtures.COMPANIES_FILE);
+        files.remove(STANDARDS + "/iso-27001.yaml");
+
+        try (var attached = attached(remote, files)) {
+            var missing = attached.catalogs().find(CatalogQuery.of(STANDARD));
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, missing.outcome(), "a search of the missing catalog"),
+                    () -> assertTrue(refused(TagFixtures.COMPANIES_FILE + ": missing file"),
+                            () -> "GIT_DIRECTORY-101 names the missing file and the rule: " + refusedFiles()),
+                    () -> assertTrue(refused(STANDARDS + ": missing directory"),
+                            () -> "GIT_DIRECTORY-101 names the missing directory and the rule: " + refusedFiles()));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-1: a built-in catalog without its file is an empty list, and so are a list file with entries: [] and a directory that holds only catalog.meta.yaml")
     void shouldReadACatalogWrittenEmptyAndABuiltInWithoutItsFileAsEmpty(@Remote LocalRemote remote) throws Exception {
         var files = files();

@@ -21,8 +21,8 @@ xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox
 * A recipient's branch must start empty and hold only that recipient's message files.
 * Every write must have a draft of its own, keyed by the recipient and a ULID.
 * A later send must not deliver the message of a delivery that was reported failed or unavailable.
-* A delivery that is saved must be reported to the sender as made, also when a listener or an index contributor of
-  the store throws after the save.
+* A delivery that is saved must be reported as made in the receipt of its send, also when a listener or an index
+  contributor of the store throws after the save.
 * The module must offer no storage SPI for the inbox.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],

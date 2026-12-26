@@ -50,10 +50,11 @@ import org.jspecify.annotations.Nullable;
  * empty, so the one save of an inbox is a signed root commit that holds its open messages and nothing else.
  * <p>
  * An inbox the new repository already holds is not written again. It is compared first: its files must be the open
- * messages of the same recipient, by message id, and an inbox of the new repository must have open messages here. A
- * difference refuses the call before anything is written, since the old repository was written to after an earlier
- * call carried that inbox: a later message would be missing in the new repository, a message done meanwhile would be
- * open there again, and the messages of a person erased meanwhile would be back.
+ * messages of the same recipient, by message id, so an inbox of the new repository that holds a file must have open
+ * messages here; one that holds no file is accepted for a recipient without an open message, since nothing is missing
+ * or wrong in it. A difference refuses the call before anything is written, since the old repository was written to
+ * after an earlier call carried that inbox: a later message would be missing in the new repository, a message done
+ * meanwhile would be open there again, and the messages of a person erased meanwhile would be back.
  */
 final class OpenMessages {
 
@@ -119,8 +120,8 @@ final class OpenMessages {
      * @param clone the clone of the target, after its fetch
      * @param open  the open messages by recipient
      * @return the recipients whose inbox the target holds with exactly their open messages;
-     *         {@link StoreOutcome#REFUSED} for an inbox that holds other files, also one whose recipient has no open
-     *         message; or the passed-on outcome of an inbox that cannot be read. No detail names a recipient
+     *         {@link StoreOutcome#REFUSED} for an inbox that holds other files, also one that holds a file while its
+     *         recipient has no open message; or the passed-on outcome of an inbox that cannot be read. No detail names a recipient
      */
     static StoreResult<Set<String>> carried(Repository clone, Map<String, List<InboxMessage>> open) {
         List<Ref> branches;

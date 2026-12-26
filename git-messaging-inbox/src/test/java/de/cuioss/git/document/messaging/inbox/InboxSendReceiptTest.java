@@ -88,7 +88,7 @@ class InboxSendReceiptTest {
 
     @Test
     @DisplayName("GDR-MSG-7: sending again what the receipt leaves open leaves one copy in each inbox")
-    void sendingAgainWhatTheReceiptLeavesOpenDeliversOnce(@Remote LocalRemote remote) throws Exception {
+    void sendingAgainWhatTheReceiptLeavesOpenDeliversOnce(@Remote LocalRemote remote) {
         var sending = new Sending();
         try (var instance = open(remote, temp, new TestClock(), CONFIGURATION);
              var _ = instance.writer().subscribe(branch(sending.first), sending.failingOnce())) {

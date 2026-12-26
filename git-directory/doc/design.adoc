@@ -218,7 +218,8 @@ directory `main` does not hold is unreadable, with the behaviour of a broken fil
 its absence is a wrong path or a deleted file, and reading it as empty would count every tag and link that names
 one of its entries as unknown. It is logged as `GIT_DIRECTORY-101` with the configured path and the rule
 `missing file`, or `missing directory` for a catalog of one file per entry whose directory holds neither an entry
-file nor `catalog.meta.yaml`. An empty catalog is written: a list file with `entries: []`, or a directory with its
+file nor `catalog.meta.yaml`. The source is looked for before the schema is read, so a catalog that lacks both is
+logged with its source. An empty catalog is written: a list file with `entries: []`, or a directory with its
 `catalog.meta.yaml` alone (`MissingCatalogFileTest`).
 
 *Unreadable files.* A
@@ -1685,7 +1686,7 @@ or not, bytes after `IEND`, the kept and the removed WebP chunks, a simple WebP 
 frame with a metadata chunk, the reserved JPEG markers removed and `DAC`, `DNL`, `DHP` and `EXP` kept),
 `ProfileImageDecodedTest` (a PNG and a JPEG that `javax.imageio` wrote decode to the same pixels before and after,
 also with an added part that holds a location text), `ProfileImageStoredTest` (through `saveImage`: a location text
-in a PNG chunk `caBX`, `zxIf`, `tXMP` or `meTa`, after `IEND`, or in a WebP chunk `C2PA` or `XMP ` is neither in the
+in a PNG chunk `caBX`, `zxIf`, `tXMP` or `meTa`, after `IEND`, or in a WebP chunk `C2PA` or `XMP\0` is neither in the
 file on `main` nor in the image as read),
 `ProfileImageWritesTest` (store, read,
 replace by another format, remove; the same image again and the removal of an absent image writing nothing; initials

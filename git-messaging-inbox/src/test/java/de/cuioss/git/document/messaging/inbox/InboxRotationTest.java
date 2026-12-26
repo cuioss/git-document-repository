@@ -187,7 +187,7 @@ class InboxRotationTest {
 
     @Test
     @DisplayName("GDR-INBOX-8: a resumed rotation is refused before it writes the inbox of another recipient")
-    void writesNothingWhenAnInboxDiffers(@Remote LocalRemote old, @Remote LocalRemote rotated) throws Exception {
+    void writesNothingWhenAnInboxDiffers(@Remote LocalRemote old, @Remote LocalRemote rotated) {
         try (var from = open(old, temp);var to = open(rotated, temp)) {
             var carried = delivered(from.inbox(), pseudonym());
             var first = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
@@ -220,8 +220,7 @@ class InboxRotationTest {
     @ParameterizedTest
     @MethodSource("spellingsOfOneRemote")
     @DisplayName("GDR-INBOX-8: a second writer over the remote of the inbox is no target, however its remote is spelled")
-    void refusesASecondWriterOverTheSameRemote(UnaryOperator<String> spelling, @Remote LocalRemote old)
-            throws Exception {
+    void refusesASecondWriterOverTheSameRemote(UnaryOperator<String> spelling, @Remote LocalRemote old) {
         try (var from = open(old, temp);var second = open(old, temp)) {
             var recipient = pseudonym();
             var message = delivered(from.inbox(), recipient);
