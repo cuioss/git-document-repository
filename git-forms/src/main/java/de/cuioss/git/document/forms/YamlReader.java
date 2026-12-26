@@ -205,7 +205,7 @@ final class YamlReader {
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(content))
                     .toString();
-        } catch (CharacterCodingException e) {
+        } catch (CharacterCodingException _) {
             return null;
         }
     }

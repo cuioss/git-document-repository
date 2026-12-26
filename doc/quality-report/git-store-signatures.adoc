@@ -88,7 +88,7 @@ Statements about stock tools were run with Git 2.56.1 and OpenSSH 8.9p1.
 
 *Severity:* high. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #261, a commit of a key that is not listed is `UNKNOWN_KEY` without a look at its time, one of a listed key with an unreadable time is `OUTSIDE_VALIDITY`, and a branch the hold cannot read ends the call as `FAILED` naming that branch only after every other branch was moved.
+*Fixed:* #262, a commit of a key that is not listed is `UNKNOWN_KEY` without a look at its time, one of a listed key with an unreadable time is `OUTSIDE_VALIDITY`, and a branch the hold cannot read ends the call as `FAILED` naming that branch only after every other branch was moved.
 
 *Where:* `store/SignatureVerification.java:532-537`, `store/BranchHold.java:418-458`; reached from `:222` (open) and `:287` (every fetch, also that of each save and finalize).
 

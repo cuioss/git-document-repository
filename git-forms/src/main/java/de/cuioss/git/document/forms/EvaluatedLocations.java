@@ -227,7 +227,7 @@ final class EvaluatedLocations {
             for (Object pattern : byPattern.keySet()) {
                 try {
                     patterns.add(Pattern.compile((String) pattern));
-                } catch (PatternSyntaxException e) {
+                } catch (PatternSyntaxException _) {
                     // left out; the pattern is part of the schema and is not quoted
                 }
             }

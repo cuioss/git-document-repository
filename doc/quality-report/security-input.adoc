@@ -122,7 +122,7 @@ Opening the index over three documents with a value of 1,000,000 letters took 2.
 
 *Severity:* high. *Category:* resource. *Verified:* reproduced.
 
-*Fixed:* #261, every tree walk ends above 200,000 entries or 64 levels with a failure of its own type, and a branch with such a tree is held, with and without a restricted key, while every other branch is indexed, searched, saved and finalized, also after a restart.
+*Fixed:* #262, every tree walk ends above 200,000 entries or 64 levels with a failure of its own type, and a branch with such a tree is held, with and without a restricted key, while every other branch is indexed, searched, saved and finalized, also after a restart.
 
 *Attacker:* a person who may push to any branch of a collection, or a partner with a restricted key. An ordinary user of the application cannot do it.
 

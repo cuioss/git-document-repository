@@ -191,7 +191,7 @@ final class DataNode implements JsonNode {
         try {
             requireDataModel(value);
             return false;
-        } catch (TooDeep e) {
+        } catch (TooDeep _) {
             return true;
         }
     }
