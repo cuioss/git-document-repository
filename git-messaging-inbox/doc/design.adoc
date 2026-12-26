@@ -337,15 +337,19 @@ signed root commit holding the open messages and nothing else. Ids, contents and
   its recipient in the old repository and no other file, by message id. This covers an inbox of the new repository
   whose recipient has no open message in the old one. A difference refuses the whole call as `REFUSED`, with the detail
   `target: an inbox holds other messages than the open ones of this repository`, before anything is written and
-  naming no recipient. It means that the old repository was written to after an earlier call carried that inbox: the
+  naming no recipient. It means that the old repository was written to after an earlier call carried that inbox, or
+  the new one by something else than this call: the
   new repository would miss a later message, hold a message done meanwhile as open, or hold the messages of a person
-  erased meanwhile. `OK` therefore says that the new repository holds every open message and no other one in an
+  erased meanwhile. The comparison is by message id; the content of a file the new repository already holds is not
+  read. `OK` therefore says that the new repository holds every open message and no other one in an
   inbox. A rotation resumed after such writes starts again with an empty new repository.
 * *It reads the new repository before it writes.* While the store of the new repository holds an inbox back, the call
   is `REFUSED` with the detail `target: the store holds a branch back`. An inbox there that cannot be read is the
   passed-on outcome of that read, with the detail `target: an inbox cannot be read`.
-* *The new repository is another one.* The writer of the inbox itself and a second writer whose clone has the same
-  remote URL are `MALFORMED`, with the detail `target: the repository of this inbox`.
+* *The new repository is another one.* The writer of the inbox itself and a second writer whose clone names the same
+  physical repository are `MALFORMED`, with the detail `target: the repository of this inbox`. The remotes of the
+  two clones are compared by `StoreRepository.physical()` of `git-store`, so another spelling of one remote, a path
+  for its `file` URL or a trailing separator, is the same repository.
 * *The caller is resolved by the directory of the target writer*, so the person entries are carried first.
 
 The rest of the rotation, the root commit of `main` and the new checkpoint chain, is not part of this module

@@ -55,7 +55,7 @@ In the paths below, `ProfileImage`, `CatalogSnapshot` and the other classes with
 
 *Severity:* medium. *Category:* security-claim. *Verified:* reproduced.
 
-*Fixed:* #250, a PNG and a WebP are stored with the chunks of an allowlist only (image, palette, transparency, colour and animation) and a JPEG with its defined table, frame and scan segments beside the application segments kept before, so a chunk the module does not know is dropped; GDR-DIR-17 names the kept parts. Left: a kept colour profile is kept whole, with the name and the description it carries.
+*Fixed:* #250, a PNG and a WebP are stored with the chunks of an allowlist only (image, palette, transparency, colour and animation) and a JPEG with its defined table, frame and scan segments beside the application segments kept before, so a chunk the module does not know is dropped; GDR-DIR-17 names the kept parts. Left: a kept part is kept unread, a colour profile with the name and the description it carries, so a file built for the purpose can still carry bytes inside one.
 
 *Where:* `ProfileImage.java:96`, `:99`, `:399-401`, `:775-777`; for JPEG `:613-619`.
 

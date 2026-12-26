@@ -56,7 +56,9 @@ Source: `de.cuioss.git.document.messaging.MessageChannel`.
   `deliver(Delivery, DeliveryReceipt)`. A channel whose delivery is followed by such code, a callback or a listener
   that may throw, overrides it and calls `receipt.recordMade()` as soon as the delivery is made. When the call then
   ends with an exception, `send` reports the delivery in the `SendReceipt`, so the application does not send it
-  again. Never record a delivery that was not made. A channel without such code keeps the default.
+  again. Never record a delivery that was not made. A channel without such code keeps the default. A channel that
+  wraps another one overrides it too and passes the receipt on: the default would call the wrapped
+  `deliver(Delivery)` and lose its record.
 * *Deliver once.* `send` calls a channel at most once per recipient and send, and never again after a failure. The
   channel attempts its delivery once as well: the application decides from the reports whether to send again.
 * *Be safe for concurrent calls* when the application sends from several threads.

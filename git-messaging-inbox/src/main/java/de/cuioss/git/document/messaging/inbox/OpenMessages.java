@@ -1,5 +1,5 @@
 /*
- * Copyright © 2026 CUI-OpenSource-Software (info@cuioss.de)
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -34,6 +34,7 @@ import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SaveResult;
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreRepository;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.tools.logging.CuiLogger;
@@ -167,20 +168,25 @@ final class OpenMessages {
     }
 
     /**
-     * Tells whether the clones of two writers have the same remote, by the URL of their {@code origin}.
+     * Tells whether the clones of two writers have the same remote: the URLs of their {@code origin} name one physical
+     * repository by the rule of the registry ({@link StoreRepository#physical()}), so two spellings of one remote, as
+     * a path and its {@code file} URL or a trailing {@code .git}, are the same.
      *
      * @param one   a writer
      * @param other another writer
-     * @return whether both clones name the same URL
+     * @return whether both clones name one physical repository
      */
     static boolean sharesRemote(StoreWriter one, StoreWriter other) {
-        @Nullable String remote = remote(one);
-        return remote != null && remote.equals(remote(other));
+        @Nullable String remote = physical(one);
+        return remote != null && remote.equals(physical(other));
     }
 
-    private static @Nullable String remote(StoreWriter writer) {
-        return writer.repository().getConfig().getString(ConfigConstants.CONFIG_REMOTE_SECTION,
+    /** The key of the physical repository the {@code origin} of a clone names, or {@code null} without one. */
+    private static @Nullable String physical(StoreWriter writer) {
+        @Nullable String url = writer.repository().getConfig().getString(ConfigConstants.CONFIG_REMOTE_SECTION,
                 Constants.DEFAULT_REMOTE_NAME, ConfigConstants.CONFIG_KEY_URL);
+        // only the remote takes part in the key; the other components of the entry are not read
+        return url == null ? null : new StoreRepository(writer.alias(), url, "", null).physical();
     }
 
     /**

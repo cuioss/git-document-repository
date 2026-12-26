@@ -171,7 +171,9 @@ class MissingCatalogFileTest {
                             "a person search naming a tag of the missing catalog"),
                     () -> assertEquals(UNREADABLE_CRITERION, personsByTag.detail(), "the position of the criterion"),
                     () -> assertEquals(StoreOutcome.UNAVAILABLE, missing.outcome(), "a search of the missing catalog"),
-                    () -> assertEquals(Catalogs.UNREADABLE, resolved.detail(), "a resolution in the missing catalog"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), resolved.outcome(),
+                            "a resolution in the missing catalog"),
+                    () -> assertEquals(Catalogs.UNREADABLE, resolved.detail(), "the detail of that resolution"),
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.UNAVAILABLE), written.outcome(),
                             "a write of the tags just read"),
                     () -> assertEquals("tags[0]: " + Catalogs.UNREADABLE, written.detail(),
@@ -194,7 +196,9 @@ class MissingCatalogFileTest {
 
             assertAll(
                     () -> assertEquals(StoreOutcome.UNAVAILABLE, missing.outcome(), "a search of the missing catalog"),
-                    () -> assertEquals(Catalogs.UNREADABLE, resolved.detail(), "a resolution in the missing catalog"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), resolved.outcome(),
+                            "a resolution in the missing catalog"),
+                    () -> assertEquals(Catalogs.UNREADABLE, resolved.detail(), "the detail of that resolution"),
                     () -> assertTrue(refused(STANDARDS + ": missing directory"),
                             () -> "GIT_DIRECTORY-101 names the missing directory and the rule: " + refusedFiles()));
         }

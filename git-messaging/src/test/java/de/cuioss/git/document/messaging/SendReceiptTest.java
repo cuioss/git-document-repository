@@ -96,9 +96,9 @@ class SendReceiptTest {
     private static final class RecordingChannel implements MessageChannel {
 
         private final String id;
-        private final @Nullable RuntimeException thrown;
+        private final @Nullable IllegalStateException thrown;
 
-        RecordingChannel(String id, @Nullable RuntimeException thrown) {
+        RecordingChannel(String id, @Nullable IllegalStateException thrown) {
             this.id = id;
             this.thrown = thrown;
         }

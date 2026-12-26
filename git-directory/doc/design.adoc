@@ -301,7 +301,8 @@ an entry, which the check refuses.
 a catalog file stored as a link serves no entry on `main`: it reads as a missing file. The view of the attempt lists a link among its blob ids, so
 each source of the check keeps a listed file only when `tipModes` or `modes` gives it as a regular or executable file.
 A draft that puts a catalog file as a link, valid content or not, therefore removes that file as the read of `main`
-sees it: its entries are missing from the produced tree and the save is refused, unless the tip served none. A link
+sees it. For a built-in catalog its entries are missing from the produced tree and the save is refused, unless the
+tip served none; a configured catalog is unreadable without its file, so the save is refused either way. A link
 already on the tip serves no entry either, so a save that replaces it with a regular file is judged on the produced
 tree alone. The modes come from one walk per directory and side, never from `mode(path)` per file, which walks the
 tree from its root for every path.
@@ -1610,8 +1611,12 @@ rebuilt frame and the metadata flags of `VP8X` follow the removal:
   the frame fixed, so a metadata chunk within a frame goes too. Dropped is every other chunk, `EXIF` and `XMP `
   among them; the `RIFF` size and the metadata flags of `VP8X` are fixed.
 
-A kept colour profile, the PNG chunk `iCCP`, the WebP chunk `ICCP` and the JPEG `APP2` segments, is kept whole, with
-the profile name and the description it carries: the module does not read a profile.
+*A kept part is kept unread.* The allowlist decides by the type of a part, not by what it holds: the module checks
+neither the length a format gives a kept part nor whether the image uses it, and it decodes no image data. A kept
+colour profile, the PNG chunk `iCCP`, the WebP chunk `ICCP` and the JPEG `APP2` segments, is kept whole, with the
+profile name and the description it carries. A file built for the purpose can therefore still carry bytes of its
+author's choice inside a kept part, such as a colour chunk longer than its format defines or bytes after the end of
+the compressed image data. Software that writes metadata uses parts of their own, which go.
 
 Only a JPEG keeps an orientation: the `eXIf` chunk of a PNG and the `EXIF` chunk of a WebP go whole, the orientation
 they may hold with them.

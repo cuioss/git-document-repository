@@ -197,7 +197,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         if (!read.isOk()) {
             return refusedToOpen(read);
         }
-        String configured = value(read).personsRepository();
+        @Nullable String configured = value(read).personsRepository();
         if (configured != null && !configured.equals(persons.alias())) {
             return refusedToOpen(StoreResult.of(StoreOutcome.MALFORMED, OTHER_REPOSITORY));
         }
@@ -619,8 +619,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * written again, so a call that ended early is repeated until it succeeds. Each such inbox is compared first: it
      * must hold the open messages of its recipient and no other file, by message id. A call that finds a difference is
      * refused before it writes anything, naming no recipient: the old repository was written to after an earlier call
-     * carried that inbox, so the new repository would miss a later message, hold a message done meanwhile as open, or
-     * hold the messages of a person erased meanwhile. A rotation resumed after such writes starts again with an empty
+     * carried that inbox, or the new one by something else than this call, so the new repository would miss a later
+     * message, hold a message done meanwhile as open, or hold the messages of a person erased meanwhile. The
+     * comparison is by message id; the content of a file the new repository already holds is not read. A rotation resumed after such writes starts again with an empty
      * new repository. {@link StoreOutcome#OK} therefore says that the new repository holds every open message and no
      * other one in an inbox.
      *
@@ -628,7 +629,8 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * @param attestation the attestation of the caller
      * @param target      the writer of the new repository
      * @return {@link StoreOutcome#OK} with the number of messages this call carried; {@link StoreOutcome#MALFORMED}
-     *         when {@code target} is the writer of this inbox or a writer whose clone has the same remote URL, or for a
+     *         when {@code target} is the writer of this inbox or a writer whose clone names the same physical
+     *         repository ({@link de.cuioss.git.document.store.StoreRepository#physical()}), or for a
      *         file that cannot be read as a message, since it may be an open one, nothing being written;
      *         {@link StoreOutcome#UNAVAILABLE} while the index does not hold every branch at its tip;
      *         {@link StoreOutcome#REFUSED} with the detail {@value #HELD} while the store holds an inbox back, with the
@@ -657,8 +659,17 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         if (isHeld(Inbox::isInbox)) {
             return StoreResult.of(StoreOutcome.REFUSED, HELD);
         }
+        StoreResult<Map<String, List<InboxMessage>>> open = openMessages(published.get());
+        return open.isOk() ? new OpenMessages(target).carry(caller, attestation, value(open)) : passOn(open);
+    }
+
+    /**
+     * Collects the open messages of every inbox, by recipient; an inbox without one has no entry. A file that cannot
+     * be read as a message refuses the whole, since it may be an open one.
+     */
+    private static StoreResult<Map<String, List<InboxMessage>>> openMessages(StoreIndex.View<Held> view) {
         Map<String, List<InboxMessage>> open = new TreeMap<>();
-        for (Map.Entry<String, Map<DocumentKey, Held>> inbox : inboxes(published.get()).entrySet()) {
+        for (Map.Entry<String, Map<DocumentKey, Held>> inbox : inboxes(view).entrySet()) {
             List<InboxMessage> messages = new ArrayList<>();
             for (Map.Entry<DocumentKey, Held> held : inbox.getValue().entrySet()) {
                 InboxMessage message = held.getValue().message();
@@ -673,7 +684,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
                 open.put(inbox.getKey(), messages);
             }
         }
-        return new OpenMessages(target).carry(caller, attestation, open);
+        return StoreResult.ok(open);
     }
 
     /** Resolves the caller of an operation of several steps, held to its pseudonym, and fetches the branches. */

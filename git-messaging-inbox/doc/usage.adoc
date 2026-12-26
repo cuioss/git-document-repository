@@ -155,12 +155,16 @@ delete the file first. Done messages stay behind.
 `OK` says that the new repository holds every open message and no other one in an inbox. A repeated call compares
 each inbox the new repository already holds with the open messages of the old one. It is `REFUSED`, with the detail
 `target: an inbox holds other messages than the open ones of this repository`, when they differ: the old repository
-was written to after an earlier call, by a delivery, a message marked done, a retention run or an erasure. A rotation
+was written to after an earlier call, by a delivery, a message marked done or an erasure, or the new repository was
+written to by something else than this call. A rotation
 that is resumed after such writes needs an empty target: create the new repository again, write the person entries
-and call `carryOpen` from the start. This holds for a rehearsal too.
+and call `carryOpen` from the start. This holds for a rehearsal too. So the new repository takes no write of its own
+before the call is `OK`. The comparison is by message id: the content of a file the new repository already holds
+is not read.
 Source: `InboxRotationTest.refusesAResumeAfterAWrite`.
 
-The target is another repository than the one of the inbox. A second writer over the same remote is `MALFORMED`.
+The target is another repository than the one of the inbox. A second writer over the same remote is `MALFORMED`,
+however its remote is spelled.
 Source: `InboxRotationTest.refusesASecondWriterOverTheSameRemote`.
 
 === List the tasks of a person
@@ -235,8 +239,8 @@ names an inbox, so the clone does not show its newest messages. `expire` has rem
 the offending commit as in xref:../../git-store/doc/usage.adoc#_restrict_a_signing_key_to_paths[Using `git-store`,
 Restrict a signing key to paths], then call again
 |`REFUSED`, `target: an inbox holds other messages than the open ones of this repository` |`carryOpen`: the old
-repository was written to after an earlier call carried an inbox |start the rotation again with an empty new
-repository
+repository was written to after an earlier call carried an inbox, or the new one by something else than this call
+|start the rotation again with an empty new repository
 |`REFUSED`, `target: the store holds a branch back` |`carryOpen`: `target.heldBranches()` names an inbox of the new
 repository |restore the paths of the offending commit there, then call again
 |passed-on outcome, `target: an inbox cannot be read` |`carryOpen`: an inbox of the new repository cannot be read

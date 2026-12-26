@@ -711,8 +711,9 @@ canvas, colour profile, alpha and animation. Of a JPEG it
 keeps the table, frame and scan segments, the JFIF segment without its thumbnail, the ICC profile and the Adobe
 colour segment before the first scan, and of its Exif only an
 orientation other than the normal one, in a segment it rebuilds; a PNG or WebP keeps no Exif, so no orientation
-either. An application that wants a PNG or WebP shown upright rotates it before the upload. A colour profile is
-kept whole, with the name and the description it carries
+either. An application that wants a PNG or WebP shown upright rotates it before the upload. A kept part is kept
+unread, a colour profile with the name and the description it carries, so a file built for the purpose can still
+carry bytes inside one
 (xref:design.adoc#GDR-DIR-17[Design, GDR-DIR-17]).
 `removeImage(author, attestation, pseudonym)` removes it. Both delete the image file of every accepted format the
 entry does not keep, and the file of a format written by hand that the entry names, such as `jpg`, but never the entry

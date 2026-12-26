@@ -184,8 +184,8 @@ The application and the operator observe:
   thumbnail, before the first scan the ICC profile and the Adobe colour segment, and of Exif only an orientation
   other than the normal one, in a segment the module rebuilds, so no GPS position, camera data or thumbnail stays
   (xref:../../git-directory/doc/design.adoc#GDR-DIR-17[`git-directory` Design, GDR-DIR-17]).
-  A kept colour profile is kept whole, with the name and the description it carries. What the picture shows is the
-  person's choice.
+  A kept part is kept unread, a colour profile with the name and the description it carries, so a file built for
+  the purpose can still carry bytes inside one. What the picture shows is the person's choice.
 * *An erased image stays in the history* like an erased entry, until the rotation of `persons`
   (<<_repositories_of_an_installation>>) and the deletion of the old repository remove it.
 * *A removed attached file stays in the history.* A file attached to a document

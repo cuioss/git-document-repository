@@ -116,9 +116,11 @@ class ProfileImagePartsTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    // C2PA in caBX, Exif in zxIf, XMP in tXMP and meTa, a private and a critical chunk PNG does not define, and the
-    // chunks of its sections 11.3.4 and 11.3.5, which hold no part of the image
-    @ValueSource(strings = {"caBX", "zxIf", "tXMP", "meTa", "prVt", "JHDR", "bKGD", "hIST", "pHYs", "sPLT", "tIME"})
+    // C2PA in caBX, Exif in zxIf, XMP in tXMP and meTa, a private and a critical chunk PNG does not define, the
+    // chunks of its sections 11.3.4 and 11.3.5, which hold no part of the image, and three types that differ from a
+    // kept one in case only, which are other chunks
+    @ValueSource(strings = {"caBX", "zxIf", "tXMP", "meTa", "prVt", "JHDR", "bKGD", "hIST", "pHYs", "sPLT", "tIME",
+            "plte", "iDAT", "Trns"})
     @DisplayName("GDR-DIR-17: a PNG chunk outside the kept ones is removed, before and after the image data")
     void shouldRemoveThePngChunk(String type) {
         int width = dimension();

@@ -82,7 +82,9 @@ import org.jspecify.annotations.Nullable;
  * normal orientation 1, without one, or with an Exif structure the reader cannot follow, the segment is dropped whole
  * and the image is kept. Every other Exif field, the thumbnail and the GPS position among them, goes with it.
  * <p>
- * A kept colour profile is kept whole, with the name and the description it carries.
+ * A kept part is kept unread: the allowlist decides by the type of a part, and neither its length nor its content is
+ * checked. A kept colour profile is kept whole, with the name and the description it carries, and a file built for the
+ * purpose can carry bytes of its author's choice inside a kept part.
  * <p>
  * Every refusal is a {@link StoreOutcome#MALFORMED} result whose detail names the rule, never a byte of the image; no
  * method throws for a content it reads.
@@ -117,14 +119,14 @@ final class ProfileImage {
     private static final Set<String> PNG_KEPT = Set.of("IHDR", "PLTE", "IDAT", "IEND", "tRNS", "cHRM", "gAMA", "iCCP",
             "sBIT", "sRGB", "cICP", "mDCV", "cLLI", "acTL", "fcTL", "fdAT");
 
+    /** The WebP chunk of an alpha channel. */
+    private static final String ALPH = "ALPH";
+
     /**
      * The chunks of an extended WebP that are kept after its {@code VP8X} beside the bitstreams and the frames: the
      * colour profile, the animation parameters and the alpha (RFC 9649, 2.7.1.4, 2.7.1.1 and 2.7.1.2).
      */
-    private static final Set<String> WEBP_KEPT = Set.of("ICCP", "ANIM", "ALPH");
-
-    /** The WebP chunk of an alpha channel. */
-    private static final String ALPH = "ALPH";
+    private static final Set<String> WEBP_KEPT = Set.of("ICCP", "ANIM", ALPH);
 
     /** The WebP chunk of an animation frame. */
     private static final String ANMF = "ANMF";

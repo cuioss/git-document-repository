@@ -1,5 +1,5 @@
 /*
- * Copyright © 2026 CUI-OpenSource-Software (info@cuioss.de)
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -145,7 +146,7 @@ class InboxSendReceiptTest {
             EasyMock.replay(directory);
             var opened = Messaging.open(CONFIGURATION, directory, List.of(inbox));
             assertTrue(opened.isOk(), () -> "the messaging opens: " + opened);
-            return java.util.Objects.requireNonNull(opened.value());
+            return Objects.requireNonNull(opened.value());
         }
     }
 }

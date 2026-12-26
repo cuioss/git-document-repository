@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 
@@ -197,18 +198,36 @@ class InboxRotationTest {
 
             assertAll(
                     () -> assertEquals(StoreResult.ok(1), first),
-                    () -> assertEquals(StoreOutcome.REFUSED, resumed.outcome()),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED,
+                            "target: an inbox holds other messages than the open ones of this repository"), resumed),
                     () -> assertEquals(List.of(branch(carried.recipient())),
                             references(rotated.repository(), "refs/heads/"), "no inbox is written beside the differing one"));
         }
     }
 
-    @Test
-    @DisplayName("GDR-INBOX-8: a second writer over the remote of the inbox is no target")
-    void refusesASecondWriterOverTheSameRemote(@Remote LocalRemote old) throws Exception {
+    static List<Named<UnaryOperator<String>>> spellingsOfOneRemote() {
+        return List.of(
+                Named.of("as the first writer registered it", UnaryOperator.identity()),
+                Named.of("as a path", InboxRotationTest::localPath),
+                Named.of("with a trailing separator", remote -> remote + "/"),
+                Named.of("in another case of its scheme", remote -> remote.replace("file:", "FILE:")));
+    }
+
+    private static String localPath(String remote) {
+        return remote.startsWith("file://") ? remote.substring("file://".length()) : remote;
+    }
+
+    @ParameterizedTest
+    @MethodSource("spellingsOfOneRemote")
+    @DisplayName("GDR-INBOX-8: a second writer over the remote of the inbox is no target, however its remote is spelled")
+    void refusesASecondWriterOverTheSameRemote(UnaryOperator<String> spelling, @Remote LocalRemote old)
+            throws Exception {
         try (var from = open(old, temp);var second = open(old, temp)) {
             var recipient = pseudonym();
             var message = delivered(from.inbox(), recipient);
+            // the clone of a writer registered with another spelling of the same remote
+            var spelled = spelling.apply(old.uri().toString());
+            second.writer().repository().getConfig().setString("remote", "origin", "url", spelled);
 
             var same = from.inbox().carryOpen(caller(pseudonym()), attestation(), second.writer());
 

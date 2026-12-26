@@ -84,8 +84,9 @@ import org.jspecify.annotations.Nullable;
  * type, and {@code internal} is an id like any other. Roles, teams and communication types hold no other key; an
  * application entry may hold further fields, and every
  * application entry is validated against the schema of its catalog with {@link SchemaValidator} of {@code git-forms},
- * the keyword {@code required} included; the id of an entry file must be its file name. A missing file or directory is
- * an empty catalog; a directory holds at most {@value #MAX_ENTRY_FILES} entry files. A file that breaks a rule, a
+ * the keyword {@code required} included; the id of an entry file must be its file name. A built-in catalog without its file
+ * is an empty catalog; a configured catalog whose file or directory is missing is unreadable, logged with the rule
+ * {@value #MISSING_FILE} or {@value #MISSING_DIRECTORY}; a directory holds at most {@value #MAX_ENTRY_FILES} entry files. A file that breaks a rule, a
  * duplicate id, a parent cycle, an entry that violates its schema, a {@code color} or {@code icon} of another syntax,
  * an invalid tag, a
  * key that is no language tag and an {@code order} that repeats an id or names no entry included, makes its catalog
