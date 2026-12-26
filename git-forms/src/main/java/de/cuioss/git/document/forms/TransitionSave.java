@@ -119,14 +119,9 @@ final class TransitionSave {
             return TransitionOutcomes.notPerformed(base);
         }
         // a new entry its repository allocates no number for ends here too (GDR-FORMS-24); the step asks every attempt
-        Optional<TransitionGuards.Refused> unallocated;
-        try {
-            unallocated = context.noAllocation(call.key());
-        } catch (ReadFailure e) {
-            return TransitionOutcomes.readFailed(e);
-        }
-        if (unallocated.isPresent()) {
-            return TransitionOutcomes.notPerformed(unallocated.get().result());
+        @Nullable Result unallocated = notAllocated(call.key());
+        if (unallocated != null) {
+            return unallocated;
         }
         DraftStaging.Drafted drafted = staging.draftWithState(call, draft);
         @Nullable Result ended = drafted.ended();
@@ -153,6 +148,32 @@ final class TransitionSave {
             case SaveResult.Conflicting(List<String> paths) -> notSaved(call, drafted, new Result.Conflicting(paths));
             case SaveResult.NotSaved notSaved -> notSaved(call, drafted, TransitionOutcomes.refused(step, notSaved));
         };
+    }
+
+    /**
+     * Refuses a new entry its repository allocates no number for (GDR-FORMS-24) before anything is written. A clone
+     * without the counter file of the repository may predate the first entry another instance saved there, which
+     * needs no earlier counter any more, so such a refusal is decided once more after a fetch; the step of the save
+     * asks again on every attempt.
+     *
+     * @param key the key of the call
+     * @return the result of a call that is not performed, or {@code null} for a repository that allocates the number
+     *         and for a key that is given none
+     */
+    private @Nullable Result notAllocated(DocumentKey key) {
+        try {
+            Optional<TransitionGuards.Refused> refused = context.noAllocation(key);
+            if (refused.isPresent() && context.needsEarlierCounter(key)) {
+                StoreResult<List<String>> fetched = writer.fetch();
+                if (!fetched.isOk()) {
+                    return TransitionOutcomes.passOn(fetched);
+                }
+                refused = context.noAllocation(key);
+            }
+            return refused.map(refusal -> TransitionOutcomes.notPerformed(refusal.<String>result())).orElse(null);
+        } catch (ReadFailure e) {
+            return TransitionOutcomes.readFailed(e);
+        }
     }
 
     /**

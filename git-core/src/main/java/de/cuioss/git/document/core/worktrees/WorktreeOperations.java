@@ -132,9 +132,10 @@ public interface WorktreeOperations {
      * <p>
      * A working tree that holds the repository of a submodule is not removed: one whose administration directory holds
      * {@code modules}, where git keeps the repositories of the submodules of a linked working tree, prunable or not,
-     * and one whose index holds a submodule whose directory holds a {@code .git} entry. A submodule at its recorded
-     * commit is clean whatever its other branches hold, so the removal would delete commits that exist nowhere else.
-     * The detail is {@code the working tree holds the repository of a submodule}.
+     * and one whose index holds a submodule whose directory holds a {@code .git} entry. An entry that is a symbolic
+     * link counts wherever it leads, also to a missing target. A submodule at its recorded commit is clean whatever its
+     * other branches hold, so the removal would delete commits that exist nowhere else. The detail is {@code the
+     * working tree holds the repository of a submodule}.
      * <p>
      * The caller guarantees exclusive use of the working tree from the call until it returns: the check that the
      * working tree is clean and its deletion cannot be made one atomic step, so a change written in between is deleted

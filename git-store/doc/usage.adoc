@@ -759,22 +759,26 @@ than its entry's as `MALFORMED`, `indexes[<n>]: a collection that does not lie b
 being the position of the entry among the repositories of the alias: such an index would show no document
 (`AliasDocumentsTest.Rollover#refusesAnIndexOfAnotherPath`). An index that was opened over the writer of another entry
 than the one it is given for is `MALFORMED`, `indexes[<n>]: an index of another repository than its entry`
-(`#refusesSwappedIndexes`); `StoreWriter.entry()` answers the entry a writer was opened for. `documents()` lists the documents per repository with the entry, whose `retention()` the
-operator reads, and the day `until` the next repository took over. Its `unread` names the directories the repository
-holds below the path of the entry, under a collection name the index was opened for no contributor of: content the
-keys do not show, to inspect before the repository is taken for empty. Such a directory is not always one of
-documents: the listing cannot tell a collection from another directory of that name form
-(`AliasDocumentsTest.Rollover#namesTheCollectionsNoContributorReads`). The keys are the documents the index holds: a
-contributor that leaves a document out (`IndexContributor.contribute` answering `null`), and an index opened for a
-collection with another kind than the writer of the repository uses, leave documents out of the keys, and `unread`
-does not name their collection. So empty keys and an empty `unread` prove an empty repository only for indexes that
-keep every document of the collections as the writer declares them. It deletes nothing. It is `UNAVAILABLE` while an
-index of the alias is stale or is refreshed during the listing, and `REFUSED` while a branch of the clone of a
-repository of the alias is behind its fetched tip, as a branch the store holds back is
-(`StoreWriter.heldBranches()`): the index shows nothing beyond a held commit, so the listing would leave documents
-out. Resolve the hold, fetch, and list again. The listing is as current as the last fetch of each clone. Two entries of one alias that
-name the same repository with different paths are listed apart; the repository can be deleted only when the retention
-of every entry in it has passed, for every alias (`StoreRepository.physical()` tells which entries share it).
+(`#refusesSwappedIndexes`); `StoreWriter.entry()` answers the entry a writer was opened for. An index that was opened
+for a collection with another kind than its writer declares is `MALFORMED`,
+`indexes[<n>]: a collection of another kind than the writer of its entry declares` (`#collectionOfAnotherKind`);
+the kind of a collection the writer does not declare is not compared.
+
+`documents()` lists the documents per repository with the entry, whose `retention()` the operator reads, and the day
+`until` the next repository took over. Its `unread` names the collections whose content the keys do not show, or not in
+full: inspect them before the repository is taken for empty. A collection is named when the index was opened for no
+contributor of its name (`AliasDocumentsTest.Rollover#namesTheCollectionsNoContributorReads`), and when a branch holds a
+file below its directory that belongs to none of the keys, such as a document its contributor leaves out
+(`#namesTheCollectionOfADocumentLeftOut`). The listing reads that from the branches of the clone. It does not name the
+documents left out, and a name is not always one of documents: the listing cannot tell a collection from another
+directory of that name form. Empty keys and an empty `unread` tell that no branch of the clone holds a document of the
+alias below the path of the entry. It deletes nothing. It is `UNAVAILABLE` while an index of the alias is stale or is
+refreshed during the listing, and `REFUSED` while a branch of the clone of a repository of the alias is behind its
+fetched tip, as a branch the store holds back is (`StoreWriter.heldBranches()`): the index shows nothing beyond a held
+commit, so the listing would leave documents out. Resolve the hold, fetch, and list again. The listing is as current as
+the last fetch of each clone. Two entries of one alias that name the same repository with different paths are listed
+apart; the repository can be deleted only when the retention of every entry in it has passed, for every alias
+(`StoreRepository.physical()` tells which entries share it).
 
 [#_search_persons]
 === Search persons

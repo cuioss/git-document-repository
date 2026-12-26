@@ -210,8 +210,9 @@ reached, so that the numbers of the later repository continue after it
 allocated none before the later repository. The counter it answers must no longer move: the library's own reading answers a closed
 repository only (`RunningNumbers.close`), an implementation of the application answers for that itself. It is asked
 only while the collection branch of the later repository has no counter file:
-before the draft of such a transition is written, and on every attempt of its save, inside the per-attempt step and
-under the store's save locks. It must not call the writer of that save.
+before the draft of a transition that allocates a number is written, and on every attempt of its save, inside the
+per-attempt step and under the store's save locks. `RunningNumbers.close` asks it the same way, on every attempt of its
+save, for a repository without a counter file. It must not call the writer of that save.
 
 *How to implement.* `RunningNumbers.earlier(clone, kind)` is the implementation over the bare clone of the earlier
 repository and the kind at the path of its entry. An application whose earlier numbers lie elsewhere answers them

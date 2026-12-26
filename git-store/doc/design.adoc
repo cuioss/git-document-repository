@@ -3639,7 +3639,11 @@ reads a directory that writer never writes: it would show no document, and the l
 An index that was opened over the writer of another entry than the one it is given for is refused the same way,
 `indexes[<n>]: an index of another repository than its entry`: two repositories of an alias may keep it at one path,
 and the listing would name the documents of one with the retention of the other. The index holds the entry of its
-writer (`StoreWriter.entry()`).
+writer (`StoreWriter.entry()`). An index that was opened for a collection with another kind than the writer of the
+entry declares (the `collections` of `StoreWriter.open`) is refused as well,
+`indexes[<n>]: a collection of another kind than the writer of its entry declares`: the kind decides on which branches
+a document lies, so the index reads other branches than the writer writes. A collection the writer does not declare
+has no kind to compare with; the listing below finds its documents.
 
 * `locate(collection, id)` answers the entry whose index holds the document, on its working branch or on `main`, the
   oldest first, and empty for a document none holds, for an unknown collection and for an id of another form. It reads
@@ -3649,11 +3653,9 @@ writer (`StoreWriter.entry()`).
 * `documents()` is the listing for the retention: one `RepositoryDocuments` per entry, oldest first, with the entry,
   which holds the retention period, the day `until` the next entry took over (`null` for the last one), the keys
   of its documents in key order and, in `unread`, the names of the collections whose documents the listing does not
-  hold. A name is in `unread` when it is a collection name, the index was opened for no collection of that name, and
-  the directory `<path>/<name>` below the path of the entry lies at the tip of `main` or at the tip of a branch of
-  that name, `refs/heads/<name>` or `refs/heads/<name>/...` (package-private `StoreIndex.unreadCollections`, read
-  through `RepositoryReader`). The repository then holds content the keys do not show, and its retention is not
-  decided by the keys alone. The branch of a collection of another alias of the same repository holds no such
+  hold or not in full (package-private `UnreadCollections`, read through `RepositoryReader`). The repository then holds
+  content the keys do not show, and its retention is not decided by the keys alone. _What the listing names_, below,
+  has the rule. The branch of a collection of another alias of the same repository holds no such
   directory and is not named; the listing of that alias names it. It is `UNAVAILABLE`, `documents: an index of the alias is stale`, while an index is
   stale (<<GDR-STORE-7>>) or publishes a refresh between the two reads the listing compares, and `REFUSED`,
   `documents: a branch of the alias is behind its fetched tip`, while a branch of the clone of an entry differs from
@@ -3667,23 +3669,44 @@ writer (`StoreWriter.entry()`).
   as a whole, so two entries that share one repository (`StoreRepository.physical()`) are listed apart and deleted
   together, once the retention of each has passed.
 
-*What the listing names and what it leaves.* The unread collections are read from the tips of the branches of the
-clone, `main` included, as the last fetch left them: a directory below the path of the entry that is no collection
-of the application is named as well, since nothing in a repository tells the two apart. A directory whose name is no
-collection name is not named. Which collections an application reads is its own to decide: the listing names what
-it leaves unread and refuses nothing for it.
+*What the listing names.* The listing compares its keys with what the branches of the clone hold, `main` included, as
+the last fetch left them, and does not ask a contributor. A branch the index holds is read at the commit of the view
+the keys come from, every other one at its tip. A collection name is in `unread` in two cases:
 
-The keys are those of the documents the indexes hold. A contributor that leaves a document out
-(`IndexContributor.contribute` answering `null`) leaves it out of the keys, and an index opened for a collection
-with another kind than the writer of the repository uses reads other branches than the writer writes; the collection
-is one the index was opened for, so `unread` does not name it. Empty keys and an empty `unread` therefore tell that
-a repository holds no document only for indexes that keep every document of the collections as the writer declares
-them, which the listing does not check.
+* The index was opened for no collection of that name, and the directory `<path>/<name>` below the path of the entry
+  lies on `main` or on a branch of that name, `refs/heads/<name>` or `refs/heads/<name>/...`.
+* The index was opened for the collection, and a branch holds a file below its directory that belongs to no document
+  of the keys. That is a document its contributor leaves out (`IndexContributor.contribute` answering `null`, as the
+  one of `git-forms` does for a directory without `document.yaml`), a document on a branch or with an id the kind the
+  index was opened for does not reach, or a file that is no document.
+
+The kind of the index is not trusted for the second case: `main` and the branch `refs/heads/<name>` are read for every
+document of the collection. A branch `refs/heads/<name>/<rest>` is read for the content it is named after: the file
+`<rest>`, the file `<rest>.<suffix>` and the files below `<rest>/`. Whatever else such a branch holds is the state of
+`main` it started at, and `main` is read itself. A file whose first segment below the directory of the collection starts
+with a dot, such as the counter file and the closing record of a numbered collection, is no document and names nothing.
+
+Empty keys and an empty `unread` therefore tell that no branch of the clone holds a document of the path convention
+(<<GDR-STORE-2>>) below the path of the entry. The listing names the collection and not the documents, so one stray file
+does not keep the operator from the documents of the other repositories (owner's decision of 2026-12-26). It names more
+than documents: a directory that is no collection of the application, and a file of no document within one, are named as
+well, since nothing in a repository tells them apart. A directory whose name is no collection name is not named.
+
+*Cost.* The comparison reads trees and no blob, each on the bounded walk of `RepositoryReader.treeWalk`
+(xref:../../git-core/doc/design.adoc#tree-bound[design of `git-core`, The Bound of a Tree]); a tree above the bound
+ends the listing as `UNAVAILABLE`. It reads the tree of `main` once per collection of the index and once for the
+others, each collection branch and each branch of a readable key once, and a working branch only while its document is
+not among the keys. Once a collection is named, no further branch of it is read. Measured with 3,000 documents of three
+files on `main`, each with a working branch, a listing took 45 to 63 ms, also with one document left out; with 1,000
+documents it took 13 to 30 ms (a local clone, on the build machine, 2026-12-27).
 
 Tests: `LogicalAliasTest.Rollover`, `AliasDocumentsTest.Rollover` (a new document lands in the later repository, the
 earlier one stays readable, both are located, the listing names the documents per repository,
 `namesTheCollectionsNoContributorReads`, `namesNoCollectionOfAnotherAlias`, `namesTheUnreadCollectionsOfTheRoot`,
-`unreadableBranch`, `refusesAnIndexOfAnotherPath`, `refusesSwappedIndexes`).
+`namesTheCollectionOfADocumentLeftOut`, `namesNoCollectionForItsCounter`,
+`namesNoCollectionWithoutContentOfItsOwn`, `unreadableBranch`,
+`refusesAnIndexOfAnotherPath`, `refusesSwappedIndexes`, `collectionOfAnotherKind`); in `git-forms`
+`AliasRolloverTest.listingOfADirectoryWithoutItsDocument`.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-store`

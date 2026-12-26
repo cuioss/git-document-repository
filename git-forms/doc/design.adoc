@@ -3638,12 +3638,13 @@ the counter that repository was closed at (below). A transition asks it only whi
 own repository has no counter file, so only until the first entry of the later repository is saved; that save writes
 the counter, advanced by one, in the same commit as the entry. `Earlier` is a functional interface, so an application
 may answer the counter from another source. It is called before the draft of a transition is written and inside the
-per-attempt step of its save, and must not call the writer of that save.
+per-attempt step of its save, and must not call the writer of that save. `RunningNumbers.close` asks it too, inside
+the per-attempt step of its save, for a repository without a counter file.
 
 For an alias that rolled over more than once, the closing record of the latest closed repository answers for every
 repository before it: a repository that allocated no number is closed at the counter its definition continues, so
 the definition of the third repository continues the second one alone. `RunningNumbers.highest(readings)` answers the
-highest of several readings, for repositories that were closed with a definition that continued none.
+highest of several readings, for an application whose definition continues more than one of them.
 
 *What the library refuses.* An entry saved in the earlier repository after the later one allocated would receive a
 number the later repository also assigns. Two checks keep that from happening. Each is made with one rule
@@ -3651,8 +3652,12 @@ number the later repository also assigns. Two checks keep that from happening. E
 transition writes its draft, from the tip of the collection branch in the clone
 (`TransitionContext.noAllocation`), so that a refused transition writes nothing; and on every attempt of its save,
 from the tip the attempt commits on, so that an allocation a clone behind its remote let through is refused before
-anything is pushed. A transition refused on an attempt leaves its draft as every transition does whose save is
-refused, and the repository as it was.
+anything is pushed. One refusal of the first place is decided once more after a fetch: a clone of the later repository
+that holds no counter file may predate the first entry another instance saved there, and from that entry on the number
+needs no earlier counter. So an instance that cannot read the earlier counter, or was given none, is refused only when
+the fetched clone still holds no counter file; a fetch that fails ends the transition with its outcome, nothing written.
+A transition refused on an attempt leaves its draft as every transition does whose save is refused, and the repository
+as it was.
 
 [cols="2,3,3",options="header"]
 |===
@@ -3667,7 +3672,7 @@ repository from the day of the rollover on, the later one before it.
 | The closing record. `RunningNumbers.close(writer, definition, caller, attestation)` writes the file
 `<collection>/.closed` onto the collection branch of the earlier repository, in one save commit whose step reads on
 every attempt the counter the alias reached there: the counter file of the tip, without one the counter the
-definition continues, and 0 with neither.
+definition continues, and 0 for the first repository of the alias by the registry of the definition.
 | Every allocation in a repository whose tip holds the file, whichever instance makes it: one with the wiring from
 before the rollover, without the registry, included.
 | The passed-on `REFUSED`, `<counter path>: closed, a later repository of the alias continues the numbers`
@@ -3690,6 +3695,10 @@ and refuses what that wiring refuses:
 * A definition given the registry is not closed while its repository is the one `RepositoryRegistry.current`
   answers: the passed-on `REFUSED`, `counter: the repository takes the new entries of its alias`, checked before
   anything is written.
+* A repository without a counter file whose definition was given neither the registry nor an earlier counter is not
+  closed: the passed-on `MALFORMED`, `<counter path>: missing file, and the definition has neither the registry nor an
+  earlier counter`. Whether an earlier repository gave numbers is not known there, and a closing record of 0, which is
+  final, would let the next repository give them a second time.
 * A repository without a counter file whose definition was given the registry, has an earlier entry and continues no
   counter is not closed at 0: the passed-on `MALFORMED` with the detail of the first entry above. A reading of the
   earlier counter that answers none ends the call as it ends a first entry.
@@ -3705,7 +3714,10 @@ and attached files, and their versions: none of them reads or writes the counter
 arguments when it is called: a per-document kind, an entry of another alias or path than the kind's and an entry the
 registry does not hold are an `IllegalArgumentException`, as is a writer that was opened for another entry than that
 one (`StoreWriter.entry()`), passed to `DocumentTransitions` or to `RunningNumbers.close` with it. Two repositories
-of an alias at one path are told apart that way.
+of an alias at one path are told apart that way. `RunningNumbers.close` throws the same exception, with or without the
+registry, for a kind that lies at another path than the entry of the writer, as one that was not placed with
+`Kind.at` does: its record would lie where no transition of the repository looks for it, and the counter would stay
+open.
 
 *What stays the application's.*
 
@@ -3762,7 +3774,9 @@ Tests: `AliasRolloverTest` (`numbersContinueAcrossARollover`, `numbersContinueAc
 `earlierRepositoryAllocatesNoNumberAfterTheLaterOne`, `earlierCounterOfACloneNotFetched`,
 `registryDecidesWhichRepositoryAllocates`, `definitionWithinAnotherEntry`,
 `definitionWithinTheOtherRepositoryOfThePath`, `closingIsRepeatable`, `closingTheCurrentRepository`,
-`closingThatWritesNothing`, `closingDraftThatIsNotDiscarded`, `closingDefaults`, `closingAnUnreadableCounter`,
+`closingThatWritesNothing`, `closingDraftThatIsNotDiscarded`, `closingDefaults`, `closingWithoutAKnownCounter`,
+`noNumberTwiceWhateverClosesTheSecond`, `closingWithAKindOfAnotherPath`, `closingAcrossTheDayOfTheRollover`,
+`transitionAcrossTheDayOfTheRollover`, `clonePredatesTheFirstEntry`, `firstEntryWithoutTheRemote`, `closingAnUnreadableCounter`,
 `unreadableEarlierCounter`, `highestEarlierCounter`).
 
 [#GDR-GEN-1]
