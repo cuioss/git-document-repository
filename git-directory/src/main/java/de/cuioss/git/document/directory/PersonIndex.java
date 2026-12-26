@@ -206,7 +206,7 @@ final class PersonIndex {
     private final Map<String, Entry> members;
 
     /** What the read made of {@value #ERASURES}; what a later read reuses while the file is unchanged. */
-    private final Erasures erasures;
+    private final Erasures erased;
     private final Map<Membership, Set<String>> holders;
 
     /** The pseudonyms of the current entries that store a tag, by the tag as stored. */
@@ -225,12 +225,12 @@ final class PersonIndex {
     private final @Nullable String erasuresBlobId;
 
     private PersonIndex(@Nullable String commitId, Map<String, String> pseudonymBySubjectHash,
-            Map<String, Entry> members, Erasures erasures, Map<String, Parsed> parsed,
+            Map<String, Entry> members, Erasures erased, Map<String, Parsed> parsed,
             @Nullable String erasuresBlobId) {
         this.commitId = commitId;
         this.pseudonymBySubjectHash = Map.copyOf(pseudonymBySubjectHash);
         this.members = Map.copyOf(members);
-        this.erasures = erasures;
+        this.erased = erased;
         this.parsed = Map.copyOf(parsed);
         this.erasuresBlobId = erasuresBlobId;
         Map<Membership, Set<String>> byMembership = new HashMap<>();
@@ -292,9 +292,9 @@ final class PersonIndex {
         String erasuresBlobId = tip.blobId(ERASURES);
         // without a blob id the tip holds no file there, which is cheap to tell and is told on every read: the path
         // may hold nothing, or an entry that is no file
-        Erasures erasures = erasuresBlobId != null && previous != null
-                && erasuresBlobId.equals(previous.erasuresBlobId) ? previous.erasures : erasures(tip, alias);
-        return StoreResult.ok(new PersonIndex(tip.commitId(), bySubjectHash, members, erasures, parsed,
+        Erasures erased = erasuresBlobId != null && previous != null
+                && erasuresBlobId.equals(previous.erasuresBlobId) ? previous.erased : readErasures(tip, alias);
+        return StoreResult.ok(new PersonIndex(tip.commitId(), bySubjectHash, members, erased, parsed,
                 erasuresBlobId));
     }
 
@@ -362,14 +362,14 @@ final class PersonIndex {
 
     /**
      * Reads {@value #ERASURES} item by item. An item that breaks a rule is logged and left out, and the read records
-     * {@link #ERASURE_ITEM_UNREADABLE}. A further item of a pseudonym an earlier item records is logged and left out
-     * as well; it hides no pseudonym, so the read records no rule for it. A file that is no sequence of items is logged
-     * and gives no former member: it records {@link #ERASURES_UNREADABLE}, unless it holds no content at all, as
-     * {@link #recordsNobody(byte[])} tells, which records nobody. A symbolic link, a submodule or a directory at the
-     * path is no file the read takes and is logged and recorded the same way; only a tip that holds nothing there
-     * records nobody without a log.
+     * {@link #ERASURE_ITEM_UNREADABLE}. A further item that breaks no other rule and names a pseudonym an earlier
+     * item records is logged and left out as well; it hides no pseudonym, so the read records no rule for it. A file
+     * that is no sequence of items is logged and gives no former member: it records {@link #ERASURES_UNREADABLE},
+     * unless it holds no content at all, as {@link #recordsNobody(byte[])} tells, which records nobody. A symbolic
+     * link, a submodule or a directory at the path is no file the read takes and is logged and recorded the same way;
+     * only a tip that holds nothing there records nobody without a log.
      */
-    private static Erasures erasures(MainTip tip, String alias) throws IOException {
+    private static Erasures readErasures(MainTip tip, String alias) throws IOException {
         if (!tip.has(ERASURES)) {
             if (!tip.holdsNoFileAt(ERASURES)) {
                 return Erasures.NONE;
@@ -679,7 +679,7 @@ final class PersonIndex {
      * @return the number
      */
     int erasedCount() {
-        return erasures.formerMembers().size();
+        return erased.formerMembers().size();
     }
 
     /**
@@ -690,7 +690,7 @@ final class PersonIndex {
      *         of it read
      */
     Optional<String> brokenErasuresRule() {
-        return Optional.ofNullable(erasures.brokenRule());
+        return Optional.ofNullable(erased.brokenRule());
     }
 
     /**
@@ -727,7 +727,7 @@ final class PersonIndex {
         if (member != null) {
             return Optional.of(member.member());
         }
-        return Optional.ofNullable(erasures.formerMembers().get(pseudonym));
+        return Optional.ofNullable(erased.formerMembers().get(pseudonym));
     }
 
     /**
@@ -850,7 +850,7 @@ final class PersonIndex {
     @Override
     public String toString() {
         return "PersonIndex[commitId=" + commitId + ", entries=" + members.size() + ", erased="
-                + erasures.formerMembers().size() + "]";
+                + erased.formerMembers().size() + "]";
     }
 
     /**

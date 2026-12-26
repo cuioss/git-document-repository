@@ -167,7 +167,9 @@ The application and the operator observe:
    repository joins the two pseudonyms, and with them what the person did before and after the erasure, until the
    rotation of `persons` and the deletion of the old repository, its clones and its backups
    (<<_repositories_of_an_installation>>).
-** A reader of a content repository alone sees no link: it holds pseudonyms and no hash.
+** A reader of a content repository alone sees no link, when it never held person entries: it holds pseudonyms and no
+   hash. Where the person entries lie in the directory's repository, the default without
+   `directory.persons.repository`, every reader of that repository sees the link.
 
 +
 The operator tells a person who asks for erasure what the erasure does not remove, and agrees with the data

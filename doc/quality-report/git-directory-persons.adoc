@@ -149,7 +149,7 @@ while `erasures.yaml` or one of its items does not read. Otherwise state the lim
 
 *Severity:* medium. *Category:* security-claim. *Verified:* reproduced.
 
-*Fixed:* #259, the documents and the Javadoc of `git-directory` and the two concepts state that the pseudonym itself reveals no link, that the history of the persons' repository links both through the subject hash until a rotation and the deletion of the old repository, its clones and backups, and that a reader of a content repository alone sees none. What is left: `doc/requirements/git-store.adoc` (GDR-STORE-19, "a new, unlinked pseudonym") and the Javadoc of `PersonDirectory` in `git-store` still state it without that bound.
+*Fixed:* #259, the documents and the Javadoc of `git-directory` and the two concepts state that the pseudonym itself reveals no link, that the history of the persons' repository links both through the subject hash until a rotation and the deletion of the old repository, its clones and backups, and that a reader of a content repository that never held person entries sees none. What is left: `doc/requirements/git-store.adoc` (GDR-STORE-19, "a new, unlinked pseudonym") and the Javadoc of `PersonDirectory` in `git-store` still state it without that bound.
 
 *Where:* `GitPersonDirectory.java:1402-1403, 3123-3124, 3254-3255`; `git-directory/doc/design.adoc:484-485, 803-804`;
 `git-directory/doc/usage.adoc:480`; `git-directory/doc/extending.adoc:137-138`;

@@ -1030,8 +1030,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      * of the reading, the directory cannot tell whether a pseudonym without an entry was erased. It then answers the
      * members and the former members of the items that read, and every other pseudonym as
      * {@link StoreOutcome#UNAVAILABLE}, which says nothing about the pseudonym, instead of the passed-on
-     * {@link GitOutcome#NOT_FOUND}, which says that it has no entry. A further item of a pseudonym an earlier item
-     * records hides no pseudonym and changes no answer.
+     * {@link GitOutcome#NOT_FOUND}, which says that it has no entry. A further item that breaks no other
+     * rule and names a pseudonym an earlier item records hides no pseudonym and changes no answer.
      *
      * @param pseudonym the pseudonym
      * @return {@link StoreOutcome#OK} with the entry; {@link StoreOutcome#MALFORMED} with the detail
@@ -3123,16 +3123,16 @@ public final class GitPersonDirectory implements PersonDirectory {
      * today and the memberships the entry held, possibly none, to {@code erasures.yaml} in one commit on {@code main},
      * authored by the administrator; the commit message names the pseudonym only. Afterwards the pseudonym resolves to
      * the former member, and the pair of a bound entry gets a new pseudonym. The pseudonym itself reveals no link to
-     * the erased one, and a reader of a content repository alone sees none. The history keeps the earlier versions of
-     * the entry; it is never rewritten. The subject hash depends on the authority and the subject only, so the erased
-     * entry in that history and the new entry of the same pair carry the same line {@code subject-hash}: the history
-     * of the persons' repository links the two pseudonyms through it until that repository is rotated and the old
-     * repository, its clones and its backups are deleted. Every further entry that holds the subject
-     * hash of a bound entry on the tip of an attempt, a duplicate a manual edit, a merge or a restore left, is erased
-     * in the same commit: every file named after its pseudonym is deleted and its item, after that of the entry, is
-     * appended as well, so the person stays bound through no entry; each of these pseudonyms resolves to its former
-     * member afterwards. An {@code erasures.yaml} larger than the reading reads, also one beyond the store's read limit,
-     * refuses the erasure before its content is read.
+     * the erased one, and a reader of a repository that holds no person entries and never did sees none. The history
+     * keeps the earlier versions of the entry; it is never rewritten. The subject hash depends on the authority and the
+     * subject only, so the erased entry in that history and the new entry of the same pair carry the same line
+     * {@code subject-hash}: the history of the persons' repository links the two pseudonyms through it until that
+     * repository is rotated and the old repository, its clones and its backups are deleted. Every further entry that
+     * holds the subject hash of a bound entry on the tip of an attempt, a duplicate a manual edit, a merge or a restore
+     * left, is erased in the same commit: every file named after its pseudonym is deleted and its item, after that of
+     * the entry, is appended as well, so the person stays bound through no entry; each of these pseudonyms resolves to
+     * its former member afterwards. An {@code erasures.yaml} larger than the reading reads, also one beyond the store's
+     * read limit, refuses the erasure before its content is read.
      *
      * @param pseudonym     the pseudonym of the entry, bound or unbound
      * @param administrator the administrator who erases, whose pseudonym the writer resolves through its person

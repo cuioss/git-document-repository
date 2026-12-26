@@ -606,8 +606,10 @@ What the operator does instead:
 . *With the module: erase and prefill.* `erase` the entry, `saveUnbound` a new one with the right memberships, and
   let the person bind it at the next login (<<_erasure>>, <<_first_login>>). The person then has a new pseudonym: the
   erased one resolves as a former member with the memberships the entry held at the erasure, in every document that
-  names it, and the person's
-  inbox lies under the erased pseudonym until the application erases it.
+  names it, and the person's inbox lies under the erased pseudonym until the application erases it. The administrator
+  must be another person: whoever erases their own entry authors no write until a first login of their own gives them
+  a new one. An installation with a single administrator needs a second one with a bound entry for this way, or takes
+  the next one.
 . *Outside the module: a commit on `main` of the persons' repository* that changes `memberships` in
   `persons/<pseudonym>.yaml`. The pseudonym, the binding and the confirmation stay; every instance reads the change
   with its next fetch (the same test). The module does not write this commit; it reads the file as it reads every
@@ -643,7 +645,9 @@ What links the new pseudonym to the erased one:
   its clones and its backups are deleted
   (xref:../../doc/concepts/data-protection.adoc#_repositories_of_an_installation[Data Protection, Repositories of an
   Installation]).
-* A reader of a content repository alone sees no link: it holds pseudonyms and no subject hash.
+* A reader of a content repository alone sees no link, when it never held person entries: it holds pseudonyms and no
+  subject hash. Without `directory.persons.repository` the person entries lie in `directory.repository`, and every
+  reader of that repository sees the link.
 
 So keep the circle of readers of the persons' repository small, and do not promise a person that an erasure
 separates the old pseudonym from the new one for those readers.

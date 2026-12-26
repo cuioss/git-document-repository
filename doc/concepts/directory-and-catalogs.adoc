@@ -660,7 +660,8 @@ cannot change a team]):
 
 * *Erase and prefill.* An administrator erases the entry and prefills a new one with the right memberships, which the
   person binds at the next login (<<_first_login>>). The person receives a new pseudonym; the erased one resolves to
-  a former member with the memberships the entry held at the erasure.
+  a former member with the memberships the entry held at the erasure. The administrator is another person than the one
+  erased, since an erased author writes nothing until a new first login.
 * *A commit on `main` of the persons' repository, outside the libraries,* that changes the memberships in the entry
   file. The pseudonym stays, and every instance reads the change with its next fetch. The commit is the operator's:
   the libraries do not write it. They read its entry file as every other one, and `VerifySignatures` checks its

@@ -721,8 +721,8 @@ members excluded (`PersonResolutionTest`).
 
 * An item that breaks a rule is left out and logged with the path, its position and the rule (`GIT_DIRECTORY-100`);
   every other item stays a former member.
-* Of two items with one pseudonym the first holds it. The second is left out and logged the same way. It hides no
-  pseudonym, so it changes no answer.
+* Of two items with one pseudonym that break no other rule the first holds it. The second is left out and logged the
+  same way. It hides no pseudonym, so it changes no answer.
 * A file that is no sequence at its root, no YAML or too large is logged (`GIT_DIRECTORY-101`) and gives no former
   member. A file that holds only blank lines, comments, directives and document start markers is logged the same way
   and records nobody, as the save step of `create` reads it (<<pseudonyms>>).
@@ -867,8 +867,9 @@ What links the new pseudonym to the erased one:
   and its backups are deleted
   (xref:../../doc/concepts/data-protection.adoc#_repositories_of_an_installation[Data Protection, Repositories of an
   Installation]).
-* *A reader of a content repository alone sees no link.* A repository without person entries holds pseudonyms and no
-  subject hash.
+* *A reader of a content repository alone sees no link, when it never held person entries.* Such a repository holds
+  pseudonyms and no subject hash. Without `directory.persons.repository` the person entries lie in
+  `directory.repository`, and every reader of that repository sees the link.
 
 An erased image stays in the history like the erased entry
 (xref:../../doc/concepts/data-protection.adoc#_erasing_a_person[Data Protection, Erasing a Person]).
