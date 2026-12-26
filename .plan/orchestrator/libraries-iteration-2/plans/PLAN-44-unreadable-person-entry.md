@@ -100,9 +100,9 @@ the same files; the claims below are read after it. Every place is found again b
 ## Claim Labels
 
 - OBSERVED: `PersonIndex` answers an entry it cannot read as empty (`PersonIndex.java:310-324`) and registers a subject hash only for an entry that reads (`:282-289`), at `0e8a3cf7`.
-  - verdict: corroborated | checked_at: 0e8a3cf7 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: read at 0e8a3cf7: PersonIndex.java:310-324, :282-289
+  - verdict: corroborated | checked_at: 23bd5ef4 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: git-directory unchanged since 0e8a3cf7: PersonIndex.java:310-324, :282-289
 - OBSERVED: `DirectoryYaml` catches only the exceptions of the YAML library and its own (`DirectoryYaml.java:139-145`), at `0e8a3cf7`.
-  - verdict: corroborated | checked_at: 0e8a3cf7 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: read at 0e8a3cf7: DirectoryYaml.java:128-145
+  - verdict: corroborated | checked_at: 23bd5ef4 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: git-directory unchanged since 0e8a3cf7: DirectoryYaml.java:128-145
 - HYPOTHESIS: the subject hash of an entry that breaks another rule can be read from its file; the run confirms it for each rule an entry can break.
   - verdict: unverifiable | checked_at: 0e8a3cf7 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: the run confirms it per rule
 

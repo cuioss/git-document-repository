@@ -2,10 +2,10 @@
   "id": "PLAN-42",
   "slug": "release-of-a-crashed-addition",
   "workstream": "WS-08",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "rb-42-release-of-a-crashed-addition",
-  "pr": "",
-  "landing": "",
+  "pr": "#260",
+  "landing": "landings/PLAN-42.md",
   "seq": 42
 }

@@ -109,7 +109,7 @@ again, and it deletes no repository that `worktreeRemove` would refuse to delete
 - OBSERVED: `AbandonedAddition.remove` checks `modules` in each administration directory and no submodule of the index (`AbandonedAddition.java:121-137`), while `worktreeRemove` calls `holdsSubmoduleRepository` (`JGitWorktreeOperations.java:948`), at `5e1fbbf2`.
   - verdict: corroborated | checked_at: 5e1fbbf2 | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at 5e1fbbf2: AbandonedAddition.java:121-137; JGitWorktreeOperations.java:948, :967-976
 - HYPOTHESIS: the index of an unfinished working tree can be read for the submodule rule without opening it as a repository in a way the lock `initializing` or a missing `HEAD` prevents; confirm in the source of JGit 8.0.0 and by the test.
-  - verdict: unverifiable | checked_at: 5e1fbbf2 | by: libraries-iteration-2/next | rescoped: n/a | evidence: no JGit 8.0.0 source on the machine; the run and its test settle it
+  - verdict: corroborated | checked_at: 23bd5ef4 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: JGitWorktreeOperations.java:988 reads admin/index with DirCache.read; CrashedAdditionTest.java:1092 on a locked tree
 
 ## Expected Surface
 
