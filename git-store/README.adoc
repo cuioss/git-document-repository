@@ -112,10 +112,14 @@ ended it
 |`CommitListener` |A listener of the new commits of one branch
 |`Codec` |Converts a value to the content of a file and back; implemented above `git-store`
 |`StoreReferences` |The reference layout: branches, drafts, uploads, versions and checkpoint tags, notes
+|`VersionTags` |The one rule of what a version is: the Git tags that point at their version commit on `main`, and
+the tags of that name form that are none
 |`StoreResult`, `StoreOutcome` |The result of an operation; the closed list of outcomes
 |`AllowedSigners` |The keys a signature verification trusts, each optionally restricted to paths
-|`SignatureVerification` |Lists the commits without a signature valid at their committer time
-|`AnchorVerification` |Checks the checkpoints, versions and stored proofs of one anchor provider
+|`SignatureVerification` |Lists the commits without a signature valid at their committer time, the sources of
+version commits included, and the sources that are missing
+|`AnchorVerification` |Checks the checkpoints, versions and stored proofs of one anchor provider, and lists every
+tag of the name of a version that is none
 |`VerifySignatures`, `VerifyAnchors` |The CI main classes of the two verifications
 |`GitStoreLogMessages` |The log records of the module
 |===

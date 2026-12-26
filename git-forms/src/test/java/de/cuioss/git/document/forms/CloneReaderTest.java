@@ -54,8 +54,10 @@ import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TreeFormatter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -118,6 +120,26 @@ class CloneReaderTest {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             ObjectId id = inserter.insert(Constants.OBJ_BLOB, content.getBytes(StandardCharsets.UTF_8));
             inserter.flush();
+            return id;
+        }
+    }
+
+    /** Writes a version by hand: a commit on {@code main} with the subject of the version, and its tag. */
+    private static ObjectId version(Repository repository, DocumentKey key, int number) throws IOException {
+        Ref main = repository.exactRef(StoreReferences.MAIN);
+        ObjectId[] parents = main == null ? new ObjectId[0] : new ObjectId[]{main.getObjectId()};
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var commit = new CommitBuilder();
+            var ident = new PersonIdent("test", "");
+            commit.setTreeId(inserter.insert(new TreeFormatter()));
+            commit.setParentIds(parents);
+            commit.setAuthor(ident);
+            commit.setCommitter(ident);
+            commit.setMessage("Finalize " + key.collection().name() + "/" + key.id() + " v" + number + "\n");
+            ObjectId id = inserter.insert(commit);
+            inserter.flush();
+            point(repository, StoreReferences.MAIN, id);
+            point(repository, StoreReferences.version(key, number), id);
             return id;
         }
     }
@@ -219,12 +241,10 @@ class CloneReaderTest {
     void tipAndVersionTargets(@InMemory Repository repository) throws Exception {
         var key = new DocumentKey(new DocumentCollection(word(), DocumentCollection.Kind.PER_DOCUMENT), Ulid.next());
         var other = new DocumentKey(key.collection(), Ulid.next());
-        var first = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
-        var second = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
+        var first = version(repository, key, 1);
+        version(repository, other, 1);
+        var second = version(repository, key, 2);
         point(repository, StoreReferences.target(key), second);
-        point(repository, StoreReferences.version(key, 1), first);
-        point(repository, StoreReferences.version(key, 2), second);
-        point(repository, StoreReferences.version(other, 1), first);
         point(repository, StoreReferences.versions(key) + "latest", second);
 
         var reader = new CloneReader(repository);
@@ -241,11 +261,9 @@ class CloneReaderTest {
     void latestVersionTarget(@InMemory Repository repository) throws Exception {
         var key = new DocumentKey(new DocumentCollection(word(), DocumentCollection.Kind.NUMBERED), "R-001");
         var other = new DocumentKey(key.collection(), "R-002");
-        var second = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
-        var tenth = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
-        point(repository, StoreReferences.version(key, 2), second);
-        point(repository, StoreReferences.version(key, 10), tenth);
-        point(repository, StoreReferences.version(other, 11), second);
+        version(repository, key, 2);
+        var tenth = version(repository, key, 10);
+        version(repository, other, 11);
 
         var reader = new CloneReader(repository);
 

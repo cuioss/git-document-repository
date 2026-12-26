@@ -76,7 +76,9 @@ Two kinds of subject are anchored, not every commit
 (xref:../requirements/git-store.adoc#GDR-STORE-16[GDR-STORE-16]):
 
 * *Versions*: the commit of every version, once it exists, unless `anchor.versions` is `false`; the states
-  auditors ask for.
+  auditors ask for. A Git tag that has the name of a version and does not point at the version commit of that document
+  and number on `main` is none: it is not anchored, and the anchor verification reports it
+  (xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]).
 * *Checkpoints*: when `anchor.checkpoint-interval` (default one day) has passed and something changed, a commit
   listing every pushed reference with its object id, chained to the previous one and tagged
   `refs/tags/checkpoints/<n>`. Its list leaves out the checkpoint tags and the anchor notes. One proof for a
@@ -129,6 +131,10 @@ and its backup.
 
 === Detecting a Removed State
 
+The operator protects the version tags, the checkpoint tags and the anchor notes on the Git server, so that only the
+technical user writes them
+(xref:../../git-store/doc/usage.adoc#_protect_the_references_on_the_git_server[Using `git-store`, Protect the
+references on the Git server]). That does not bind the administrator of the server.
 Detecting a removed state needs a *copy outside the administrator's control*: a rewriting push can delete the matching
 notes and checkpoint tags, and the rewritten repository then shows no gap. Such copies:
 

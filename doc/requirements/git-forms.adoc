@@ -104,6 +104,10 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
 * A finalize whose save succeeded and whose version was not created must be completed by performing the same
   transition again, and by no other transition: the commit that entered the state must name the performed
   transition.
+* A finalize must count as complete when a version (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]) holds the commit
+  that entered the state. A completed finalize must not be performed again: after a save within the finalized state, a
+  stage operation or a transition that stays there, the same transition must be refused with the outcome transition
+  refused and no version written. A finalize that failed must stay resumable.
 * The library must answer, for a document and a user, the transitions the workflow allows from the document's current
   state, each with its id, the state it enters, its right, whether it requires identity verification, whether it
   finalizes, whether the user holds its right and whether a rule on its performer excludes the user
@@ -206,6 +210,9 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-8[GDR-FORMS-8].
   save, from the collection branch's counter file changed in the same commit. It names the entry's directory, versions and link
   target.
 * Concurrently created documents must never receive the same running number.
+* A key of a numbered kind that is no key of a new entry and names no entry must be refused, on every attempt of a
+  save: neither the tip of the collection branch nor `main` holds a file of its directory, below the path of the
+  alias (<<GDR-FORMS-23>>). Nothing must be written, and the counter must stay as it is.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-9[GDR-FORMS-9].
 
@@ -413,6 +420,12 @@ of a save that records nothing the owner's decision of 2026-12-24.
   changes nothing, since no commit would then name its performer. The same transition with a change must be performed.
 * A check must report every version in the history of a repository whose performer its workflow's rule names, and run
   from CI without the application. It must read only the workflows that declare the rule.
+* What a version is must be decided by the rule of the store (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]), for the
+  transition and for the check alike: a Git tag that has the name of a version and is none must end no range of
+  commits the rule reads.
+* The check must report every such tag of the kinds it checks, and every version it could not check because its
+  version commit holds no file of the document at the path of the run. Either must end the run with the exit code of
+  a version that breaks the rule.
 * The check applies the workflow as it is configured when it runs. It must take the commit from which the rule holds
   and leave out the versions up to it; without one it must check the whole history.
 * No outcome, detail or line of the check may name a person (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).

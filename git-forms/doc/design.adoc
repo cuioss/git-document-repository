@@ -1259,8 +1259,9 @@ is the current state (`Workflow.transition(id)` finds it by id alone):
   written. A refusal of one of the three ends the call as on every perform.
 . The writer fetches (`StoreWriter.fetch`, a failed fetch passed on). The clone then mirrors the remote's branches and
   versions and holds no local version reference of a failed finalize attempt the remote never accepted.
-. The transition is resumed when the clone shows its finalize not complete and its saved state entered through that
-  transition.
+. The transition is resumed when its saved state entered through that transition and the clone shows its finalize
+  not complete: no version holds the tip, and no version holds the commit that entered the state
+  (<<complete-finalize>>).
 . On that clone the reviewed commit of the call (<<GDR-FORMS-19>>) and the persons its performer must differ from
   (<<GDR-FORMS-20>>) are checked; a refusal ends the call with nothing written.
 
@@ -1284,7 +1285,20 @@ A file version whose state cannot be read, the tip's included, or an unreadable 
 call with that outcome passed on. Nothing is resumed without a target branch, without the `document.yaml` of the
 document or entry on its tip, or when that readable file's `gdr.state` is not the transition's `to`.
 
-Completeness is decided per kind of key:
+[[complete-finalize]]*A complete finalize.* A finalize is complete when a version
+(xref:../../git-store/doc/design.adoc#what-a-version-is[design of GDR-STORE-6, What a version is]) holds the commit
+that entered the state, the entering commit above (`TransitionContext.finalizeComplete`). A save within the finalized
+state, a stage operation or a transition that stays there, moves the tip and leaves the entering commit where it is.
+The finalize stays complete then, and the transition performed again is not resumed: it ends as `TRANSITION_REFUSED`,
+in a frozen state as `DOCUMENT_FROZEN`, and no version is written. So nobody finalizes a second version past the
+rules of the transition by saving in the finalized state. A finalize that failed wrote no version that holds its
+entering commit and stays resumable (`VersionRulesTest#completedFinalizeIsNotRepeated` for a stage operation and a
+transition that stays in the state, of a document, and for such a transition of a numbered entry, whose kind has no
+stages; the tests of `DocumentTransitionsFinalizeRetryTest` for the resumed finalize).
+
+A version holds a commit per kind of key, for the tip and for the entering commit alike. The tip is asked first, and
+of a numbered key only its highest version is asked for the tip; every version of the key is asked for the entering
+commit:
 
 * *Per-document key*, by commit ancestry: the finalize is complete when a version of the key points at a commit with
   the working branch's tip in its history (`RevWalk.isMergedInto` of JGit 8.0.0). The store writes a version commit
@@ -1301,12 +1315,15 @@ Completeness is decided per kind of key:
   commit of the tip's history that changed a file of the entry's directory (`RepositoryReader.history` of
   `git-core`) is in the
   history of the commit the trailer of the key's highest version names (`TransitionContext.versionHolds`, the rule a
-  finalize also applies to a version the store completed). Older versions are ignored. So a save of
+  finalize also applies to a version the store completed). For the tip, older versions are ignored. So a save of
   another entry never leads to a second version, and an entry whose cycle returns to data byte-identical to the highest
   version, but whose finalize failed, is resumed and finalized as the next version. Only a version commit without the
   trailer falls back to the file: its finalize counts as complete when its `document.yaml` equals, byte for byte,
-  the one on the tip. The store writes the trailer on every version commit it creates, so the test of this fallback
-  writes the version commit itself (`DocumentTransitionsFinalizeRetryTest`).
+  the one on the tip. This holds for the highest version only: an earlier version without the trailer and with the
+  same bytes says nothing about a later save, so its entry is still resumed. The store writes the trailer on every
+  version commit it creates, so the test of this fallback
+  writes the version commit itself, on `main` with the subject of the version
+  (`DocumentTransitionsFinalizeRetryTest#versionWithoutSourceComparedByBytes`).
 
 The resumed path saves nothing and so runs no step. It first applies the finalize-time checks to the tip's data: the
 `document.yaml` on the tip, as it is, joined with its parts through the step's data path, validated, its
@@ -1779,21 +1796,32 @@ The restore does not overwrite a write it sees:
 * A draft whose tip lacks that commit in its history started elsewhere: the author wrote it again after a save deleted
   the draft. It is left as it is, and a draft that no longer exists is not written again.
 
-Check and write of the restore are not atomic, because the store has no compare-and-swap on a draft. A draft write of
-the author landing between them is not detected and is overwritten. The restore is best effort, a draft write like any
-other: a failed read or write leaves the draft as it is, and the operation's result is reported either way. An
+The restore is written only onto the tip of the draft it read: it reads the tip once, compares the paths at that
+commit and writes with `StoreWriter.restoreDraft`
+(xref:../../git-store/doc/design.adoc#restore-draft[design of GDR-STORE-3, Taking back staged changes]), which makes
+the restoring commit the child of that tip or writes nothing. A draft write of the author that lands in between, an
+autosave for example, is therefore neither overwritten nor taken for a part of what is taken back: the draft stays as
+that write left it, the restore is `FAILED`, and the next save publishes the write
+(`StageOperationsTest#autosaveBeforeTheRestoringWriteIsPublishedLater`). The restore is best effort: a failed read or
+write leaves the draft as it is, and the operation's result is reported either way. An
 operation that ends before its draft is written writes nothing, for example when its draft part cannot be decoded
 (the passed-on `MALFORMED` naming the part file). So a refused operation leaves behind no completion that would
 refuse the author's next save or stage operation. The exceptions: the restore failed, or a later write of the author
 changed the part, which then holds what that write left.
 
 A save that ends as `UNREACHABLE` or `FAILED` may have published what the operation staged. A restore on top of it
-would then be a change of the author, and the next save would revert the published completion. So the restoring commit
-counts as applied in place of the operation's (`AppliedDrafts.takeBack`,
-xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]): a published completion stays, and of an
-unpublished one nothing is left. When the author wrote the draft again meanwhile, the restoring commit cannot count so,
-because it follows a write nobody published. The draft is then left with what the operation staged, reported as `FAILED`
-(`StageOperationsTest.unacknowledgedCompleteIsNotReverted`).
+would then be a change of the author, and the next save would revert the published completion. What such a save
+applied is the draft commit the operation wrote, or a later one that carries it when the author wrote the draft
+before the save read it (`AppliedDrafts.unsettled`, read through `CloneReader.unsettled`). So the restoring commit
+counts as applied in place of the applied commit: the store moves the record of the save before it moves the draft
+(xref:../../git-store/doc/design.adoc#restore-draft[design of GDR-STORE-3, Taking back staged changes]). A published
+completion stays, and of an unpublished one nothing is left
+(`StageOperationsTest.unacknowledgedCompleteIsNotReverted`; with an autosave between the draft write of the operation
+and the save's read of the draft, `StageOperationsTest#autosaveBeforeTheSaveReadKeepsThePublishedComplete`). When the
+tip of the draft is another commit than the save applied, because the author wrote the draft after the save read it,
+the restoring commit cannot count so: it would follow a write nobody published. The draft is then left as it is,
+reported as `FAILED`. A record that cannot be written leaves the draft as it is too, `FAILED`, so nothing published
+is reverted (`StageOperationsTest#restoreWithoutItsRecordRevertsNothing`).
 
 `TransitionSave.notSaved` logs what the restore did when it is incomplete: a restore that put nothing back because the
 clone could not be read, the draft write failed or the draft of an unacknowledged save was written again (`FAILED`), or that put back only the paths no later write changed
@@ -2244,6 +2272,17 @@ committed, for a counter that:
 * needs more digits than the numbering has;
 * is behind its entries: the tip already holds a file in the next number's directory
   (`<collection>/.counter: behind the entries of the collection`).
+
+*A key that names no entry.* A new entry is saved under the ULID of its draft and receives its number from the
+counter. A key of a numbered kind that is no ULID names an entry that exists. One whose directory neither the tip of
+the collection branch nor `main` holds, below the path of the alias (<<GDR-FORMS-23>>), is refused as the passed-on
+`NOT_FOUND`, detail `key: names no entry of the kind`, which names no key: a save under it would create an entry
+beside the counter, under a number the counter gives out again or under no number at all. `TransitionRunner` refuses
+it before anything is written, a draft included; the clone may be behind the remote, where another instance saved the
+entry, so a key the clone does not know is looked up once more after a fetch. The step of the save asks again on
+every attempt, against the tip the attempt commits on (`TransitionGuards.unknownEntry`). The counter stays as it is:
+the next new entry takes the next number (`VersionRulesTest#keyWithoutAnEntryIsRefused`, with `R-002` and `foo` in a
+collection without such entries, with and without a path of the alias).
 
 After that save the transition continues under the number's key. A `finalize` finalizes the entry under it, its versions
 stored as the Git tags `refs/tags/<collection>/<number>/v<n>`. `DocumentTransitions.Result.Performed` carries the component `key`: the
@@ -3151,7 +3190,12 @@ default (the owner's decision of 2026-12-08).
 *The commits.* The rule reads the commits of the document or entry since its last version (`VersionHistory`): the
 commits in the history of the tip that changed a file of its directory and that the highest version of its key does
 not hold. The highest version holds a commit that is in the history of its version commit or of the commit its trailer
-`Source-Commit` names. The trailer is read through `CloneReader.trailerIds`: a value that is no full commit id is a
+`Source-Commit` names. What a version is the store decides (`VersionTags`,
+xref:../../git-store/doc/design.adoc#what-a-version-is[design of GDR-STORE-6, What a version is]): a Git tag that has
+the name of a version and does not point at the version commit of that document and number on `main`, one pushed
+onto the submit commit for example, is none and ends no such range. The submitter's approval after it is
+`SAME_PERSON`, with `editors` as well, for a document and for a numbered entry (`ForeignVersionTagTest`). The trailer
+is read through `CloneReader.trailerIds`: a value that is no full commit id is a
 read failure (`CloneReader.ReadFailure` with a `CorruptObjectException`), never an id passed on to JGit. A key
 without a version has every such commit. The history is walked from the tip with the
 commits the version holds marked uninteresting (`CloneReader.changedOutside`), so a commit outside the version is
@@ -3220,7 +3264,8 @@ java ... de.cuioss.git.document.forms.VerifyFourEyes [--path <path>] [--since <c
 The three arguments are those of `ListDocuments` (<<GDR-FORMS-16>>), read the same way. Of the kinds of the alias,
 only those whose workflow declares `distinct-from` on a transition are read.
 
-*What it checks.* A version is a reference `refs/tags/<collection>/<id>/v<n>`. Its version commit names the
+*What it checks.* A version is a reference `refs/tags/<collection>/<id>/v<n>` that points at the version commit of
+that document and number on `main`, by the rule of the store (`VersionTags`). Its version commit names the
 transition that finalized it (`Transition`) and its performer (`Actor`). The rule of that transition, as the workflow
 of the configuration directory declares it, is applied to the commits that changed the directory of the document or
 entry between the version before and the commit the version finalized (`Source-Commit`): the commits
@@ -3247,17 +3292,33 @@ finalized through `StoreWriter` directly, or under a transition that was since r
 
 | standard error: `<reference> <version commit> not checked: names no performer`
 | The version commit carries no `Actor` trailer.
+
+| standard error: `<reference> <version commit> not checked: the version commit holds no file of the document at the
+path of the run`
+| The version commit holds no directory of the document or entry at the path of the run: the alias lies below
+another path than `--path` names. A run without the option, or with another path, on an alias that has one prints
+every version this way, and after a rollover to a further path in one repository the versions of the other path are
+the ones printed, apart from the ones checked.
+
+| standard output: `<reference> <object id> NOT_A_VERSION`
+| A reference of the collection of a checked kind has the name of a version and is none: no finalize wrote it, and
+the rule was applied to nothing behind it. The object id is that of the object the tag points at, `-` for a
+reference without an object.
 |===
 
 No line names a person. A version commit that names a transition without `distinct-from` is checked for nothing and
-printed nowhere.
+printed nowhere. The last two lines end the run with the exit code `1`, so no run passes over a version it never
+read or a tag nobody finalized.
 
 [cols="1,4",options="header"]
 |===
 | Exit code | When
 
-| `0` | No checked version breaks the rule; versions that are not checked do not change the code.
-| `1` | At least one version is printed on standard output.
+| `0` | No checked version breaks the rule, every version holds its directory at the path of the run and every
+reference of the name of a version is one. A version that names no transition of the workflow or no performer does
+not change the code.
+| `1` | At least one version breaks the rule, holds no file of its document at the path of the run, or a reference of
+the name of a version is none.
 | `2` | A usage error; an argument that is no valid path; a configuration the module refuses; an alias without a kind;
 a `--since` that is not the full id of a commit the repository holds (`MALFORMED since: not the full id of a commit of
 the repository`); a repository that cannot be opened; a read failure, of the history included
@@ -3274,7 +3335,11 @@ a workflow without the key, the refusals of the file. `VerifyFourEyesTest` for t
 and a numbered kind finalized under a workflow without the rule and judged by one with it, `--since`, a workflow
 without the rule, content in the commit of the transition itself, a kind without the rule whose schema is missing,
 version commits that are not checked, the usage errors and the exit codes, and the files of the
-repository unchanged by a run.
+repository unchanged by a run. `ForeignVersionTagTest` for a version tag pushed onto the submit commit, of a document
+and of a numbered entry on an alias with a path: the tag is `NOT_A_VERSION`, and stays the only line after the
+reviewer's approval. `VersionRulesTest#versionsOfAnotherPathAreReported` for an alias with a path that holds a
+version breaking the rule: a run without `--path` and one with another path print the version as not checked and
+exit `1`, the run with the path of the alias prints `SAME_PERSON`.
 
 [#GDR-FORMS-21]
 == GDR-FORMS-21: Personal Data Marked in a Schema
@@ -3477,7 +3542,10 @@ The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` load the k
 option `--path <path>` names the path of the alias inside the repository they read (package-private `PathOption`);
 without it they read the alias at the root. A value that is no path of a registry entry ends the run with the exit
 code 2 and the line `MALFORMED path: not a path of a registry entry`, which does not carry the value. A run without
-the option on an alias that has a path finds no document and reports none: the caller names the path of the entry.
+the option on an alias that has a path finds no document: the caller names the path of the entry. `ListDocuments`
+then lists none. `VerifyFourEyes` reports every version whose version commit holds no directory of its document at
+the path of the run and exits `1`, so a run with no path or a wrong one never passes as clean (<<GDR-FORMS-20>>,
+`VersionRulesTest#versionsOfAnotherPathAreReported`).
 
 Tests: `AliasRolloverTest.layoutBelowThePath`, `KindConfigurationTest` (`twoAliasesTwoCollectionsLoad`,
 `twoAliasesOneCollectionRefused`).

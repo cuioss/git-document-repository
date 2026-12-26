@@ -77,7 +77,8 @@ merge, or a numbered entry whose paths `main` changed since the previous version
   such as an annotated Git tag
 * save after the last attempt; at once, a save or finalize whose push the remote refuses permanently
 |`LEASE_REFUSED` |lease refused |leased push that lost a race on the remote reference, seen in the advertisement or
-reported with a recognised text, compared whole: `failed to lock` (JGit); `incorrect old value
+reported with a recognised text, compared whole: `failed to lock`, `invalid old id sent`, `already exists`,
+`no such ref` (JGit 8.0.0); `incorrect old value
 provided`, `failed to update refs`, `reference already exists`, `reference does not exist` (Git 2.56.1); `failed to
 update ref` (Git 2.49.0). A stale lock on the remote is reported the same way
 (xref:git-core.adoc#GDR-CORE-7[GDR-CORE-7]). The store retries, then reports rejected
@@ -93,6 +94,11 @@ the draft
 ** notes reference (notes)
 ** reference name for compare-and-swap and compare-and-delete (JGit's `Repository.isValidRefName`, before any file is
    touched)
+* a fetch, a push or the fetch of a clone or of one commit whose transport URL carries user information after the
+  rewrites of the configuration; the detail ends `user information in the URL of the transport` and names the URL
+  without it (xref:git-core.adoc#GDR-CORE-2[GDR-CORE-2])
+* a push whose `remoteRef` is no valid reference name below `refs/`; detail
+  `remoteRef: not a valid reference name below refs/` (xref:git-core.adoc#GDR-CORE-7[GDR-CORE-7])
 * a bare clone whose URL cannot be stored without its user information, also under a local-only policy; detail
   `not a URL` (xref:git-core.adoc#GDR-CORE-3[GDR-CORE-3]). This includes an upper-case scheme followed by `//` and a
   value starting with `//`, the POSIX and UNC form `//server/share/repo.git`, not accepted by the owner's decision

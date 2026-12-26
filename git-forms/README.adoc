@@ -74,7 +74,7 @@ xref:doc/usage.adoc#_setup[Using `git-forms`, Setup].
 |`VerifyOutput` |The CI main class of the output check
 |`ListDocuments` |The main class that lists the documents and entries of a repository
 |`VerifyFourEyes` |The CI main class that reports the versions whose performer the `distinct-from` rule of the
-workflow names
+workflow names, the tags of the name of a version that are none and the versions it could not check
 |`Workflow` |States, transitions, deadlines and stages of one workflow file, with its frozen states and its state of
 `reopen-on-save`; the default workflow
 |`Transition` |One transition of a workflow, with the performers it must be distinct from (`Transition.Distinct`)

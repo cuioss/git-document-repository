@@ -57,6 +57,8 @@ In the paths below, classes without a path lie in `git-forms/src/main/java/de/cu
 
 *Severity:* high. *Category:* correctness. *Verified:* reproduced.
 
+*Fixed:* #249, a key of a numbered kind that is no ULID and whose directory neither the tip of the collection branch nor `main` holds is refused as the passed-on `NOT_FOUND` (`key: names no entry of the kind`) before anything is written and on every attempt of the save, so the counter goes on; the three tests create their entries under the key of a draft.
+
 *Where:* `TransitionContext.java:190-198, 573-580`; `TransitionStep.java:325-328, 714-719`.
 
 *Claimed:* "An entry of a numbered kind must receive a readable running number (prefix and zero-padded counter) on its first
@@ -95,6 +97,8 @@ check that the entry exists.
 === FORMS-A-9: A completed finalize is performed again after a save in its state, past the four-eyes rule
 
 *Severity:* high. *Category:* correctness. *Verified:* reproduced.
+
+*Fixed:* #249, a finalize is complete when a version holds the commit that entered the state, so after a stage operation or a transition that stays in the finalized state the same transition is `TRANSITION_REFUSED` and writes no version, while a finalize that failed is still resumed.
 
 *Where:* `TransitionContext.java:337-360, 383-408`; `TransitionRunner.java:489-531`.
 

@@ -247,6 +247,18 @@ A draft write that rewrites a file from what it read passes the blob id it read:
 as absent. When the file changed meanwhile, the write ends as the passed-on `CONFLICT` with the detail
 `Binaries.CHANGED_SINCE_READ` and nothing is written; read again and write again (`ExpectedDraftTest`).
 
+A caller that staged changes in a draft for an operation it then did not perform takes them back with
+`writer.restoreDraft(caller, key, edits, stagedDraftCommit, expectedDraftCommit, message)`, where `stagedDraftCommit`
+is the draft commit that staged the changes and `expectedDraftCommit` the draft commit it read as the tip, the staged
+one or a later one. The restoring commit is written only onto that commit: a draft written since, by an
+autosave for example, is left as it is and the call ends as the passed-on `CONFLICT`
+(`<draft reference>: written since it was read`). When a save applied the expected commit and lost the answer of its
+push, the restoring commit counts as applied in its place, so the next save does not take back what was published.
+When such a save applied another commit that holds the staged one, the call ends as the passed-on `CONFLICT`
+(`<draft reference>: a save that may be published applied another commit`). A
+record that cannot be written ends the call as the passed-on `FAILED` with the draft unchanged (Javadoc of
+`StoreWriter.restoreDraft`; `StageOperationsTest` of `git-forms` runs it through a stage operation).
+
 * *Upload.* The length is declared before the first byte. A length above `store.binaries.max-size` is refused unread;
   a stream shorter or longer than declared is refused. The caller closes its stream.
 * *Handle.* A `BinaryRef` is accepted once, by the writer that issued it, in `Binaries.draft`, `Binaries.newDraft` or
@@ -418,9 +430,16 @@ missing version (`FinalizeVersionTest.Pushes#incompleteThenRepeatCreatesOnlyTheR
 the next section.
 
 A version reference the remote already holds at another commit is not repaired that way. The store never moves or
-deletes a version on the remote. A repeated finalize takes the next number, one more than the highest version of the
-document, that reference included, so it never completes the refused version (`DocumentFinalization`). The operator
-of the remote decides what the conflicting reference means.
+deletes a version on the remote. Such a reference is no version: a Git tag `refs/tags/<collection>/<id>/v<n>` is a
+version only when it points at the version commit of that document and number on `main` (`VersionTags`,
+xref:design.adoc#what-a-version-is[Design, What a version is]). A repeated finalize takes the lowest number above the
+highest version whose tag name is free, so it never completes the refused version and no pushed tag blocks it
+(`ForeignVersionTagTest` of `git-forms`). `VerifyAnchors` reports the reference
+(<<_protect_the_references_on_the_git_server>>); the operator of the remote decides what it means.
+
+`VersionTags.of(repository, key)` answers the versions of a document and the references of that name form that are
+none (`versions()`, `foreign()`, `latest()`, `nextNumber()`); `ofCollection` and `read` answer a collection and the
+whole repository. An application lists versions through it, never by the reference names alone.
 
 `FinalizeVersionTest.Outcomes#refusedReferenceAtAnotherCommitIsIncomplete` shows the `INCOMPLETE` outcome and the
 unmoved remote reference. No test finalizes a second time; that statement rests on `DocumentFinalization` alone.
@@ -606,9 +625,10 @@ with `valid-before` and adding a line with `paths`: the committer time is set by
 a commit into the old period, which holds nothing and even repairs the holder's own offending commit. Changing the line
 in place instead holds the branches before every earlier commit of that key outside the paths.
 
-*The hold covers branches only.* A Git tag, a version tag included, is fetched into the clone as the remote holds it:
-a tag pushed at an offending commit is read as it is
-(xref:design.adoc#GDR-STORE-26[GDR-STORE-26]).
+*The hold covers branches only.* A Git tag is fetched into the clone as the remote holds it: a tag pushed at an
+offending commit is read as it is (xref:design.adoc#GDR-STORE-26[GDR-STORE-26]). A tag of the name of a version is a
+version only on its version commit on `main`; any other is none and is reported
+(<<_protect_the_references_on_the_git_server>>).
 
 [#_listen_to_new_commits]
 === Listen to new commits
@@ -755,6 +775,56 @@ A search is a result, never an exception:
 What the provider `git` matches, its bound of the text and its tag catalogs:
 xref:../../git-directory/doc/usage.adoc#_search_persons[Using `git-directory`, Search persons].
 
+=== Protect the references on the Git server
+
+The store writes every pushed reference as the technical user and never moves or deletes a version or a checkpoint.
+The Git server must refuse the same to everyone else
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6],
+xref:../../doc/requirements/git-store.adoc#GDR-STORE-16[GDR-STORE-16],
+xref:../../doc/requirements/git-store.adoc#GDR-STORE-17[GDR-STORE-17]). The operator configures it on the server; the
+library cannot.
+
+[cols="2,3,3"]
+|===
+|References |What the server must allow |What a check reports when it is not done
+
+|`refs/heads/main`
+|Only the technical user pushes; nobody force-pushes or deletes.
+|`VerifyAnchors`: `REFERENCE_UNREACHABLE` for a `main` rewritten behind a checkpoint. `VerifySignatures` of `main`:
+every commit without a valid signature.
+
+|The version tags `refs/tags/<collection>/<id>/v<n>`
+|Only the technical user creates one; nobody moves or deletes one.
+|`VerifyAnchors`: `NOT_A_VERSION <object id> <tag>` for a tag that does not point at the version commit of that
+document and number on `main`, `GIT_TAG_RETARGETED` for a moved tag a checkpoint lists. `VerifyFourEyes` of
+`git-forms`: `<tag> <object id> NOT_A_VERSION`.
+
+|The checkpoint tags `refs/tags/checkpoints/<n>`
+|Only the technical user creates one; nobody moves or deletes one.
+|`VerifyAnchors`: `CHECKPOINT_MISSING`, `CHECKPOINT_CHAIN_BROKEN`, `CHECKPOINT_DUPLICATE` or
+`CHECKPOINT_UNREADABLE`.
+
+|The anchor notes `refs/notes/anchors/<provider>`
+|Only the technical user pushes; nobody force-pushes or deletes.
+|`VerifyAnchors`: `NO_PROOF` for a subject whose note is gone, `PROOF_REJECTED` for a proof that no longer verifies
+in its chain.
+
+|The working, collection and per-key branches `refs/heads/<collection>...`
+|Only the technical user pushes; nobody force-pushes.
+|`VerifyAnchors`: `REFERENCE_UNREACHABLE` for a branch rewritten behind a checkpoint. `VerifySignatures` of `main`:
+`SOURCE_MISSING` for the source commit of a version that the repository no longer holds, and the reason of every
+source commit without a valid signature, `UNSIGNED` for one without a signature.
+|===
+
+Where a server cannot protect one of these references, notes for example, the checks above run from CI on every
+change of the repository, and a copy outside the server shows what was removed (below).
+
+A tag that is no version changes nothing the library decides: it ends no range of commits a rule reads, it is not
+anchored, and the next finalize takes the next free number. The checks report it so that the operator finds who may
+push tags. What stays outside every check of this repository is a server whose administrator rewrites the references
+together with the tags and notes; a copy outside that administrator's control closes it
+(xref:../../doc/concepts/evidence-and-companion-stores.adoc[Evidence and Companion Stores]).
+
 === Verify signatures and anchors from CI
 
 [source]
@@ -766,6 +836,18 @@ java ... de.cuioss.git.document.store.VerifyAnchors <git-dir> <anchor-allowed-si
 Source: the Javadoc of `VerifySignatures` and `VerifyAnchors`; tests: `VerifySignaturesTest` and
 `VerifyAnchorsTest`. Both exit `0` without a finding, `1` with one, and `2` for a usage error or another non-success.
 The allowed-signers file must come from the trusted CI configuration, never from the checkout under verification.
+
+`VerifySignatures` prints `<commit id> <reason>` per finding. It follows a version to its source: every commit a
+checked commit names in its trailer `Source-Commit` is checked like a parent, with the commits behind it, so a run
+over `refs/heads/main` also checks the saves behind the version of a numbered entry, which no parent of `main`
+reaches. A named commit the repository does not hold is the line `<commit id> SOURCE_MISSING`
+(`VerifySignaturesTest#sourceOfAVersionIsChecked`). The saves a version does not hold yet, on a working or collection
+branch, are reached only from that branch: name it as a further `<reference>` to verify them before they are
+finalized.
+
+`VerifyAnchors` prints `<kind> <subject>` per finding, followed by the reference or the outcome where the finding
+has one. A Git tag that has the name of a version and is none is the line `NOT_A_VERSION <object id> <tag>`
+(`ForeignVersionTagTest` of `git-forms`, `AnchorVerificationTest#versionReferenceOnBlobIsReported`).
 
 Inside an application, `SignatureVerification.verify` and `AnchorVerification.verifyAnchors` return the same results.
 An unreadable repository, also one holding a commit JGit cannot parse, is the passed-on `FAILED` naming the exception

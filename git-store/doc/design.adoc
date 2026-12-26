@@ -490,10 +490,45 @@ commit (_Nothing left to change_) publishes nothing and writes no record; when i
 write the applied-draft reference, it ends as `FAILED` too.
 
 The rule is `AppliedDrafts`, public because `git-forms` counts the changes of a draft from the same commit
-(xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]). A caller that takes back what a save applied
-without an acknowledgment (`isUnsettled`) writes a draft commit with the earlier content and names it with `takeBack`.
-The record then names that commit: a published save is not reverted by the next one, and of an unpublished one nothing
-is left.
+(xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]).
+
+[[restore-draft]]*Taking back staged changes.* A caller that staged changes in a draft for an operation that was then
+not performed puts back what the draft held with `StoreWriter.restoreDraft(caller, key, edits, stagedDraftCommit,
+expectedDraftCommit, message)`: the draft commit that staged the changes, and the draft commit the caller read as the
+tip, the staged one or a later one. It writes the next draft commit only onto the draft commit the caller read:
+
+* The call holds the shared maintenance side and the lock of the draft, so it waits for a save of the draft that
+  runs, and no save writes or deletes a record meanwhile. A draft write takes no such lock, so the draft reference
+  moves by compare-and-swap.
+* A draft that does not exist, or whose tip is another commit, is the passed-on `CONFLICT`, detail
+  `<draft reference>: written since it was read`, nothing written. So no write of the author, an autosave for example,
+  is taken for a change that is taken back.
+* A save may have applied the expected commit without learning whether the remote took its push: its record, written
+  before the push, is left. `AppliedDrafts.unsettled(repository, draftRef, draftCommit)` lists the draft commits such
+  saves applied that are the given commit or descend from it, since a save reads the draft when it starts and applies
+  what the author wrote until then. The restore moves every record that names the expected commit to the new commit
+  before it moves the draft. The record then names the restoring commit: a published save is not reverted by the next
+  one, and of an unpublished one nothing is left.
+* A save that applied the staged commit, or a later one, but not the expected one makes the call the passed-on
+  `CONFLICT`, detail `<draft reference>: a save that may be published applied another commit`, nothing written: a
+  restoring commit on top of a draft write that save did not apply cannot count in its place. This is decided under
+  the lock of the draft, so a save that ends while the call waits is seen (`AppliedDraftTest`).
+* A record that cannot be written is the passed-on `FAILED` and leaves the draft where it is. A draft that moved
+  between the records and its own compare-and-swap is the `CONFLICT` above. Both set the records back
+  (`AppliedDrafts.giveBack`), so the draft never holds a restore that no record covers.
+* A process that ends between the records and the draft, and a setting back that fails, leave a record on a restoring
+  commit the draft does not hold. Its one parent is the commit the save applied, so `AppliedDrafts` reads such a
+  record as naming that parent, for every reader of the records (`AppliedDrafts.records`): the changes of the draft
+  count from the applied commit, the next save applies nothing again and still runs its step, and a later restore
+  moves the record with the others (`AppliedDraftTest#recordOfAnEndedRestore`, `#stepAfterAnEndedRestore`). The parent
+  counts only as a commit of the draft. The first commit of a draft starts at the target branch, so the parent of a
+  record that a deleted draft left is in the history of the record's own save commit: such a record counts for
+  nothing in a draft written anew (`AppliedDraftTest#recordOfADeletedDraft`).
+* The edits and the pseudonym are checked as for a draft write: a put by blob id and a path outside the key are
+  `MALFORMED`.
+
+`DraftReferences.restore` is the write; `git-forms` calls it for a stage operation that was not performed
+(xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[GDR-FORMS-3]).
 
 Limit: a target branch the remote deleted or rewrote after the save no longer holds the save commit. A record of that
 save then counts as not published, and the draft's changes are applied again: the clone cannot tell it from a push that
@@ -509,7 +544,8 @@ fails with it.
 
 Tests (`AppliedDraftTest`): `deletionIsNotAppliedAgain` (a file the draft once deleted and another writer wrote later
 stays, with and without an older applied-draft reference), `nothingAppliedWhileTheReferenceIsOutOfDate`,
-`lostAcknowledgment`, `unpublishedSaveIsAppliedLater`, `takenBackCommit`, `takeBackOfALockedRecordFails`,
+`lostAcknowledgment`, `unpublishedSaveIsAppliedLater`, `takenBackCommit`, `takeBackOfALockedRecordFails`
+(the record rule of the restore),
 `unrecordedSavePushesNothing`,
 `unchangedSaveIsNotSavedWithoutItsRecord`, `discardDeletesTheRecords`.
 
@@ -761,9 +797,10 @@ naming neither value nor path. Nothing is fetched, written or pushed.
 
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6].
 
-The store merges every finalize itself and stores the result as a version. `main` is protected on the Git server as
-xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6] requires; a refused push of `main` returns
-rejected. The version commit carries the finalizing user's identity trailers (<<GDR-STORE-13>>), so it names the
+The store merges every finalize itself and stores the result as a version. `main` and the version tags are protected
+on the Git server as xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6] requires
+(xref:usage.adoc#_protect_the_references_on_the_git_server[Usage, Protect the References on the Git Server]); a
+refused push of `main` returns rejected. The version commit carries the finalizing user's identity trailers (<<GDR-STORE-13>>), so it names the
 approver.
 
 `StoreWriter.finalizeVersion(caller, attestation, key)` and the pinned
@@ -783,9 +820,10 @@ working or collection branch and the document's versions once. A missing branch 
 
 *Building the version commit:*
 
-* *Number and message.* A version is stored as the Git tag `refs/tags/<collection>/<id>/v<n>`. `n` is one more than
-  the highest `v<k>` below `refs/tags/<collection>/<id>/` (`k` without leading zero, at most 999999999), so the first
-  is `v1`. The message is always `Finalize <collection>/<id> v<n>` and the identity trailers, the last of them
+* *Number and message.* A version is stored as the Git tag `refs/tags/<collection>/<id>/v<n>` (`n` without leading
+  zero, at most 999999999). `n` is the lowest number above the document's highest version (<<what-a-version-is>>)
+  whose tag name is free, so the first is `v1`, and a tag of the name form that is no version takes its own name only
+  and blocks no finalize. The message is always `Finalize <collection>/<id> v<n>` and the identity trailers, the last of them
   `Source-Commit` with the full id of the finalized source commit (<<GDR-STORE-13>>); the caller passes none.
 * *Version bound.* `StoreReferences.MAX_VERSION_NUMBER` is 999999999, the highest number a version reference carries.
   A finalize whose `n` would exceed it is `REFUSED`, detail `version: the highest version number 999999999 is reached`,
@@ -799,7 +837,11 @@ working or collection branch and the document's versions once. A missing branch 
 * *Numbered.* Only the entry's paths go from the collection branch onto `main`, the only parent: new or differing
   entry files are put, those the collection branch lacks deleted. Other entries and the counter file stay as on `main`.
 * *Numbered conflict check.* Before anything is read or written, every path the copy would change is compared, by raw
-  mode and object id, between `main` and the commit of `v<n-1>` (an empty tree for `v1`). The raw mode is the one the
+  mode and object id, between `main` and the commit of the latest version (an empty tree before the first). A
+  finalize whose version reference was not pushed leaves its version commit on `main`; when another Git tag then takes
+  that name, the next finalize takes a later number and compares with that version commit instead, found on the
+  first-parent chain of `main` after the latest version by the subject of a finalize of the entry and the shape of a
+  version commit (`FinalizeVersionTest#numberedFinalizeAfterItsNameWasTaken`). The raw mode is the one the
   tree holds, read through `RepositoryReader.findRawMode` of `git-core`, not the canonical `FileMode` of `findMode`,
   which reads `100666` as `100644`; so a change of only the permission bits of a path on `main` is a change too
   (`FinalizeVersionTest`, `numberedEntryModeOnlyChangedOnMainConflicts`). A path `main` changed since, by a save onto
@@ -872,8 +914,44 @@ numbered version commit looks like a save of the entry; this refusal keeps such 
 `Version.newerSaveExists` of a repair tells whether the branch moved on since the finalized commit: per-document, its
 tip is no longer the merged parent; numbered, an entry path differs between version commit and tip. The version then
 lacks the latest saved state; the caller may finalize again. A repair's `Version` names the repaired commit and `v<n>`,
-also when pinned. A version reference the remote holds at another commit (*Refused version*) is not repaired: the next
-number is one more than the highest version, which includes it.
+also when pinned. A version reference the remote holds at another commit (*Refused version*) is not repaired. It is
+no version (<<what-a-version-is>>): the next finalize takes the lowest free number above the highest version.
+
+[[what-a-version-is]]*What a version is.* A reference `refs/tags/<collection>/<id>/v<n>` is a version exactly when it
+points at the version commit of that document and number on `main`: a commit on the first-parent chain of
+`refs/heads/main` whose first paragraph is `Finalize <collection>/<id> v<n>`. An annotated tag is peeled to what it
+tags. A commit of `main` may carry tags of other names; only the one its subject names is its version. Only a finalize writes such a commit: every version commit lands on `main` as its new tip, and a save onto
+`main` refuses that subject (above). Every other reference of that name form is foreign: a tag another writer pushed,
+onto a save commit, the version commit of another document or number, a blob, a commit outside `main`, an object the
+repository lacks or one JGit cannot parse for example. A foreign tag
+
+* gives the next finalize no number but its taken name;
+* bounds no rule that reads the versions, such as the performers since the last version
+  (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20]);
+* is not anchored (<<GDR-STORE-16>>);
+* is reported by `VerifyAnchors` (<<GDR-STORE-17>>) and by `VerifyFourEyes` of `git-forms`.
+
+The rule is held once, in the public `VersionTags`: `read(repository)`, `ofCollection(repository, collection)` and
+`of(repository, key)` answer `versions()` and `foreign()`, `latest()` and `nextNumber()`. The finalize, the anchoring,
+the anchor verification and `git-forms` read the versions through it. It reads the tags of the repository it is
+given, so a clone answers for what it has fetched. One tag never ends the reading of the others: the tags are read
+through `RepositoryReader`, and an object that is missing or cannot be parsed, also the object of an annotated tag
+that names it with another type than it has, makes its tag foreign. Each tag is read
+on a walk of its own, because JGit 8.0.0 `RevCommit.parseCanonical` enters the tree id of a commit into the pool of
+its walk before it reads the parents: a commit that cannot be parsed would leave an object of the wrong type under
+that id for the next read (`VersionTagsTest`).
+
+While `main` is held (<<GDR-STORE-26>>) the store's own `main` is behind the fetched one, and a version above the
+held tip is foreign for every reader of the clone but the anchoring, which reads the versions on the chain of
+`refs/fetched/heads/main` as well.
+
+Limit: the chain is the first-parent chain, because a save commit of a working branch reaches `main` through the
+second parent of a version commit and must not count. A merge pushed onto `main` that has the earlier tip of `main` as
+its second parent therefore takes the versions before it off the chain: they are reported as foreign by both checks,
+and nothing is deleted. `main` is written by the technical user only (above), whose finalizes and saves keep the tip
+as the first parent (`VersionTagsTest#secondParentIsNotMain`). `ForeignVersionTagTest` of `git-forms` pushes a
+version tag onto a save commit of a document and of a numbered entry: the next finalize takes `v2`, with its tag at
+the tip of `main`.
 
 *Pinned finalize.* The pinned form finalizes a commit, the full id a `SaveResult.Saved` returns; the three-argument
 form finalizes the branch tip each attempt finds. Locks cover one attempt of one process only. Without a pin, another
@@ -1761,8 +1839,20 @@ reference, whose name may carry a document id.
 * *Valid commit.* Its `gpgsig` decodes and verifies over the commit without that header in the namespace `git`, its
   key is listed for commits with a validity including the committer time, and, checked last, a key restricted to paths
   changed no path outside them. The reasons in the order of the checks: `UNSIGNED`, `NOT_SSH`, `MALFORMED`, `INVALID`,
-  then `UNKNOWN_KEY` or `OUTSIDE_VALIDITY`, and last `OUTSIDE_PATHS` (<<GDR-STORE-26>>). The closed enum
+  then `UNKNOWN_KEY` or `OUTSIDE_VALIDITY`, and last `OUTSIDE_PATHS` (<<GDR-STORE-26>>); `SOURCE_MISSING` is the
+  reason of a source that cannot be checked (below). The closed enum
   `SignatureVerification.Reason` is the authoritative, documented list of reasons.
+* *The source of a version.* A version commit names the commit it was made from in its trailer `Source-Commit`
+  (<<GDR-STORE-13>>), and the version of a numbered entry has only `main` as its parent, so no parent leads to the
+  saves of the entry. Every commit a walked commit names in that trailer is therefore checked like a parent, with the
+  commits behind it, each commit once. The trailer is read from the message of every walked commit within the blob
+  bound, whoever wrote it, from the same bounded read as the check of the commit and not through the walk, which
+  loads at most 5 MiB of an object the repository streams
+  (`SignatureVerificationOversizedTest#sourceOfAStreamedCommitIsFollowed`). A named commit the repository does not hold, an object that is no commit and a value that
+  is no full object id are `SOURCE_MISSING`, listed under the id the trailer names, or under the id of the commit
+  that carries the trailer when the value is no full id. So a source that was removed never passes as verified
+  (`VerifySignaturesTest#sourceOfAVersionIsChecked`: an unsigned commit behind the version of a numbered entry is
+  `UNSIGNED` in a run over `main`, and a source that is gone `SOURCE_MISSING`).
 * *No start boundary.* A commit without `gpgsig` (from before signing, or another tool) is `UNSIGNED`;
   `VerifySignatures` exits `1`, and no option skips it.
 * *Header form.* The armor markers `-----BEGIN SSH SIGNATURE-----` and `-----END SSH SIGNATURE-----` each stand on
@@ -1816,7 +1906,8 @@ ended is anchored with a time the signer does not control. A backdated commit is
 
 *CI.* The public main class `VerifySignatures <git-dir> <allowed-signers> <reference>...` runs without the
 application. It opens the repository read-only on `RefusingFS`, prints `<commit id> <reason>` per unverified commit
-and writes UTF-8 to standard output and error. It exits `0` when every commit is valid and `1` when one is not. It
+and writes UTF-8 to standard output and error. It exits `0` when every commit is valid and `1` when one is not or a
+source is missing. It
 exits `2` for a usage error, an argument that is no valid path (`MALFORMED arguments: not a valid path`, naming none),
 a repository it cannot open (`NOT_A_REPOSITORY git-dir: not a repository`), or another non-success such as a shallow
 history, printed as `<outcome> <detail>`.
@@ -1918,6 +2009,14 @@ type and logged at DEBUG: the index keeps its entries and is marked stale, the d
 exception propagates (<<failure-analysis>>). Holding the repository open until delivery ended was rejected, since a
 close would then wait for a listener. A caller ends its operations and schedules (`FetchSchedule`, `AnchorSchedule`)
 before closing.
+
+*Versions as subjects.* The version commits the anchoring anchors are those of the versions by the one rule
+(<<what-a-version-is>>, `VersionTags.read`). A Git tag that has the name of a version and is none, on a save commit, a
+blob or a tree for example, is no subject: no proof is requested for it, so content nobody finalized gets no proof of
+time as a version; the verification reports the tag (<<GDR-STORE-17>>,
+`AnchorVerificationTest#versionReferenceOnBlobIsReported`, `ForeignVersionTagTest` of `git-forms`). The
+checkpoint tags and the anchor notes are protected on the Git server as the requirement says
+(xref:usage.adoc#_protect_the_references_on_the_git_server[Usage, Protect the References on the Git Server]).
 
 *Chain check.* The anchor verification (<<GDR-STORE-17>>) checks the checkpoint chain:
 
@@ -2108,8 +2207,10 @@ aims to keep every class below the dependency threshold of Sonar's `java:S6539` 
   an `AnchorVerification.Report`: the numbers of checkpoints, subjects and proofs, and the findings, logged as
   `GIT_STORE-10` with the counts only. A shallow repository (JGit 8.0.0 `ObjectDatabase.getShallowCommits`) is
   `INCOMPLETE` (`anchors: history is shallow`); a read failure is the passed-on `FAILED` naming the exception class.
-* *Subjects.* Every version on a commit is a subject; the due check skips one on a blob or tree. The verification
-  reads no configuration, so with `anchor.versions` set to `false` it reports a `NO_PROOF` per version, which a CI run
+* *Subjects.* Every version (<<what-a-version-is>>) is a subject. A Git tag that has the name of a version and is
+  none is no subject, as the due check anchors none, and is the finding `NOT_A_VERSION`. A version reference or a
+  checkpoint tag that points at a missing object ends the verification as a failure, never as a clean report. The
+  verification reads no configuration, so with `anchor.versions` set to `false` it reports a `NO_PROOF` per version, which a CI run
   that knows the setting filters (a recorded limit).
 
 The closed enum `AnchorVerification.Kind` is the authoritative list of finding kinds. These need an explanation:
@@ -2128,12 +2229,15 @@ order in which the notes commits added them along their first parents), with the
 8.0.0 `RevWalk.isMergedInto`) or no longer exists. Decided once per verification for a (reference, object id) pair
 that several checkpoints list unchanged.
 |`GIT_TAG_RETARGETED` |a listed Git tag, a version or a checkpoint tag, that no longer points at the listed id
+|`NOT_A_VERSION` |a Git tag `refs/tags/<collection>/<id>/v<n>` that does not point at the version commit of that
+document and number on `main`. The subject is the id of the object it points at, the reference the tag.
 |checkpoint chain kinds |defined in <<GDR-STORE-16>>
 |===
 
 *CI.* The public main class `VerifyAnchors <git-dir> <anchor-allowed-signers>` verifies the provider `signed`. It
 opens the repository read-only on `RefusingFS` and prints `<kind> <subject>` per finding, followed by the listed
-reference or the outcome where the finding has one. Exit codes and conventions are those of `VerifySignatures`
+reference or the outcome where the finding has one; a tag that is no version is the line
+`NOT_A_VERSION <object id> <tag>`. Exit codes and conventions are those of `VerifySignatures`
 (<<GDR-STORE-14>>): `0` without a finding, `1` with one, `2` for any other failure; UTF-8 output; no path, key or
 principal printed; the allowed-signers file from the trusted CI configuration, read as a file of anchor keys, so a line
 with `paths` exits `2` as `MALFORMED` (<<GDR-STORE-26>>). The checkpoint and notes commits verify
@@ -2571,8 +2675,9 @@ specification, the first configured one with a destination whose source equals t
 branch it holds as well as every reference, so the hold of such a branch is released.
 
 *Branches only.* The Git tags are fetched straight into the clone. A tag under `refs/tags/` pushed at an offending
-commit, a version tag included, is neither checked nor held: its readers read it, and it is anchored like any
-version. Anyone who may push can likewise tag an unsigned commit.
+commit is neither checked nor held: its readers read it. A tag of the name of a version there is no version
+(<<what-a-version-is>>): no rule reads it as one, it is not anchored, and `VerifyAnchors` reports it. Anyone who may
+push can likewise tag an unsigned commit, which is why the tags are protected on the Git server.
 
 *When the hold checks.* The allowed signers are read from `signing.allowed-signers` on every open and every fetch,
 never from the repository.
@@ -2719,8 +2824,9 @@ check judges the commit's whole history with the new file, as a hold on open doe
 refused the same way, with the detail `<target branch>: held before <offending commit id>`, and nothing pushed; the
 next fetch then holds the branch.
 
-*Checkpoints.* While any branch is held, a due check creates no new checkpoint; versions are still anchored, and the
-due checkpoint is created by the first due check after every hold is released (<<GDR-STORE-16>>, owner's decision q6).
+*Checkpoints.* While any branch is held, a due check creates no new checkpoint; versions are still anchored, also
+those above the commit `main` is held before, which the anchoring finds on the chain of the fetched `main`
+(`VersionTags.read(repository, main)`), and the due checkpoint is created by the first due check after every hold is released (<<GDR-STORE-16>>, owner's decision q6).
 
 *Log records.* A new or changed hold is logged once as `GIT_STORE-115` (WARN) with the alias, the held commit
 (`none` for an absent branch) and the offending commit; a release as `GIT_STORE-11` (INFO) with the alias, the
@@ -2790,8 +2896,8 @@ pair.
 * `BranchHoldCostTest`: counted by the commits read and verified, a fetch onto a branch that stays held judges its new
   commits only, and so do the check before a push and a fetch of a rewritten branch; the check of a merge, with and
   without a merge base, adds no object to the clone.
-* `AnchorEngineTest` (nested class `Held`): no checkpoint while a branch is held, the version anchored, the checkpoint
-  created after the release.
+* `AnchorEngineTest` (nested class `Held`): no checkpoint while a branch is held, the version anchored, also one
+  above a held `main`, the checkpoint created after the release.
 * `StoreReferencesTest`: the namespace and its specifications; `PUSH_REF_SPECS` never carry `refs/fetched/`.
 * `GitStoreLogMessagesTest`: the two log records.
 
@@ -3207,7 +3313,8 @@ retries later.
 *Open.* `Binaries.open(key, path, at)` reads under the shared side of the maintenance lock.
 
 * `at` is a full commit id, `StoreReferences.target(key)` for the tip or a version reference of the document, matched
-  whole by `StoreReferences.versionNumber`. Any other form is `MALFORMED`, detail
+  whole by `StoreReferences.versionNumber`. A version reference is opened at its version commit; a tag of that name
+  that is no version (<<what-a-version-is,What a version is>>) is the passed-on `NOT_FOUND`. Any other form is `MALFORMED`, detail
   `at: not a commit, the target branch or a version of the document`, before a reference is read. The same holds for a
   name below `StoreReferences.versions(key)` with another last segment, a further segment or a `..` segment. JGit
   8.0.0 `RefDirectory` reads a loose reference as a file below the git directory without refusing `..`. A prefix match

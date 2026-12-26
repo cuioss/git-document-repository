@@ -81,15 +81,15 @@ These findings are of severity high. Each was reproduced by a test that asserts 
 
 |A pushed version tag switches the four-eyes rule off, and every check of CI stays clean.
 |A right to push tags
-|xref:security-integrity.adoc#SEC-B-1[SEC-B-1]
+|xref:security-integrity.adoc#SEC-B-1[SEC-B-1], fixed in #249
 
 |A completed finalize is performed again after a save, past the four-eyes rule.
 |A workflow that allows a save in a finalized state, and a rule without `editors`
-|xref:git-forms-workflow.adoc#FORMS-A-9[FORMS-A-9]
+|xref:git-forms-workflow.adoc#FORMS-A-9[FORMS-A-9], fixed in #249
 
 |The version of a numbered entry hides an unsigned change, and `main` verifies clean.
 |A right to push to a collection branch; a reviewer approves the entry
-|xref:security-integrity.adoc#SEC-B-3[SEC-B-3]
+|xref:security-integrity.adoc#SEC-B-3[SEC-B-3], fixed in #249
 
 |A small push whose tree contains itself many times stops the application, also after a restart.
 |A right to push to any branch
@@ -113,7 +113,7 @@ These findings are of severity high. Each was reproduced by a test that asserts 
 
 |A key with a number nobody allocated creates an entry and later blocks the collection.
 |An application that passes a key on unchecked
-|xref:git-forms-workflow.adoc#FORMS-A-1[FORMS-A-1]
+|xref:git-forms-workflow.adoc#FORMS-A-1[FORMS-A-1], fixed in #249
 
 |An unreadable entry of a bound person counts as no entry, so the person gets a second pseudonym.
 |One damaged entry file

@@ -919,6 +919,11 @@ Source: `RunningNumbersTest#numberPadded`. A new entry of a numbered kind is dra
 `Result.Performed.key()` then holds the key of the number, which the caller uses from then on. That save moves every
 file of the draft's directory `<collection>/<ulid>/` to `<collection>/<number>/`.
 
+A key of a numbered kind that is no such ULID names an entry that exists. One that names none, such as a number the
+counter has not given out, is refused as the passed-on `NOT_FOUND` with the detail `key: names no entry of the kind`:
+nothing is written, no draft either, and the counter goes on (`VersionRulesTest#keyWithoutAnEntryIsRefused`). An
+entry exists when the collection branch or `main` holds a file of its directory.
+
 After a rollover of the alias, the numbers continue in the later repository when its definition is given the counter
 of the earlier one:
 
@@ -1001,7 +1006,9 @@ kind, so it does not compare the recorded kind.
 
 `DocumentTransitions` refuses a transition whose `distinct-from` names its performer. `VerifyFourEyes` reports the
 versions in a repository that break the rule nevertheless, such as one finalized before the rule was declared or
-through `StoreWriter` under a transition's id. It runs beside `VerifySignatures` of `git-store`:
+through `StoreWriter` under a transition's id. A version is a Git tag that points at the version commit of its
+document and number on `main` (`VersionTags` of `git-store`); a tag of that name anywhere else is none, ends no range
+of commits the rule reads, and is reported. It runs beside `VerifySignatures` of `git-store`:
 
 [source,text]
 ----
@@ -1011,8 +1018,15 @@ java ... de.cuioss.git.document.forms.VerifyFourEyes [--path <path>] [--since <c
 Source: the Javadoc of `VerifyFourEyes` (xref:design.adoc#GDR-FORMS-20[`git-forms` Design, GDR-FORMS-20]). The
 arguments are those of `ListDocuments` (<<inspecting>>). Exit codes:
 
-* `0`: no checked version breaks the rule;
-* `1`: at least one does, each as one line `<reference> <version commit> SAME_PERSON <transition>` on standard output;
+* `0`: no checked version breaks the rule, and the run read every version;
+* `1`: at least one version breaks the rule, each as one line `<reference> <version commit> SAME_PERSON <transition>`
+  on standard output; or the run left something unread:
+** a tag of the name of a version that is none, one line `<reference> <object id> NOT_A_VERSION` on standard output
+   (`ForeignVersionTagTest`);
+** a version whose version commit holds no file of its document at the path of the run, one line
+   `<reference> <version commit> not checked: the version commit holds no file of the document at the path of the run`
+   on standard error: the alias lies below another path than `--path` names
+   (`VersionRulesTest#versionsOfAnotherPathAreReported`);
 * `2`: every other failure.
 
 A version whose version commit names no transition of the workflow, or no performer, has no rule to apply: it is
@@ -1153,7 +1167,10 @@ the transition with an edit, or give a sign-off without edits a state of its own
 |`SAVED_NOT_FINALIZED` |The save succeeded, but the finalize only completed an earlier finalize, whose version holds
 an earlier save: for a numbered entry also when that save has the same data.
 |The saved state stays on the working or collection branch; perform the same transition again to finalize it. A new
-numbered entry is performed under `Result.NotPerformed.allocatedKey()`, which allocates no second number.
+numbered entry is performed under `Result.NotPerformed.allocatedKey()`, which allocates no second number. Only a
+finalize that is not complete is performed again: once a version holds the commit that entered the state, the same
+transition is `TRANSITION_REFUSED`, also after a stage operation or a transition that stays in the finalized state
+moved the tip (`VersionRulesTest#completedFinalizeIsNotRepeated`).
 |`STAGES_OPEN` |An applicable stage is open when a transition leaves the initial state or finalizes, or a predecessor
 is open on `complete`.
 |Nothing saved. The detail names the open stages (`stages: open: <name>, <name>`); complete them, perform again.
@@ -1254,7 +1271,8 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   (xref:design.adoc#GDR-FORMS-24[Design, GDR-FORMS-24]).
 * The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` load the kinds without the registry, and so
   without the path of an alias: give the path of the entry with the first option `--path <path>`. Without it they
-  read the alias at the root, and for an alias with a path they find no document and report none.
+  read the alias at the root, and for an alias with a path `ListDocuments` finds no document and reports none.
+  `VerifyFourEyes` reports every version it finds no directory of at the path of the run and exits `1`.
 * The rules of a workflow for every writer (frozen state, reopen on save, reviewed commit, distinct performers) hold
   for `DocumentTransitions` and `Attachments`; a save through `StoreWriter` directly is not checked.
 * A call accepts changes only to files in the directory of the document or entry it names. An edit, or a file the
@@ -1274,7 +1292,8 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 == Known gaps
 
 * The restore of the draft after a stage operation that saved nothing, or after a transition that overtook an autosave,
-  is best effort and not atomic. A draft write that lands between its check and its write is overwritten. A restore of
+  is best effort. It is written only onto the draft commit it read: a draft write that lands meanwhile stays, and the
+  restore is then not made, so the draft keeps what the call staged beside that write. A restore of
   a transition that saved nothing is logged as WARN `GIT_FORMS-100` when it failed or put back only some paths. A
   skipped restore is not logged: the directory answers another pseudonym, the draft is gone or started from another
   commit, or later writes changed every path. A restore after a step or a save that threw is not logged either.

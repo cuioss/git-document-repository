@@ -47,9 +47,18 @@ Package `de.cuioss.git.document.core`, copied from `pm-provider-git`: `RefusingF
 `RemotePolicy`, `GitIdentity`, `GitResult` with `GitOutcome`, and `RepositoryOperations` with
 `JGitRepositoryOperations` (open, init, clone, log, fetch, leased push, cache repository, `readFile` of any git
 directory bounded at 16 MiB). `fetchCommit` takes optional credentials per call, sent over `https` and to the host of
-the URL only: another scheme with credentials and a redirect to another host are `REFUSED_BY_POLICY`.
+the URL only: another scheme with credentials and a redirect to another host are `REFUSED_BY_POLICY`. A commit is
+answered from the cache only with its pin `refs/pinned/<id>`, the sign of a complete fetch, and is fetched again
+without it; the fetch brings the history along and bounds no volume. A transport whose URL carries user information,
+also added through `insteadOf`, is `REFUSED_BY_POLICY` before it connects in `fetch`, `push`, a clone and
+`fetchCommit`. Every HTTPS connection verifies the certificate of its server: `http.sslVerify` is ignored and the
+credentials provider is never asked to trust one (`CallCredentials`). `init`, a clone and a cache read no Git variable
+of the environment that names a directory, and a configuration JGit cannot use ends `init`, `cloneIfMissing`,
+`initCache`, `fetchCommit` and `readFile` as `FAILED`; `readFile` checks its path with `isRepositoryPath` before it
+opens the repository.
 A leased push is `LEASE_REFUSED` when the advertised reference differs from the lease or the refusal is worded as in
-`LOST_RACE_MESSAGES`; any other refusal is `REJECTED`. A fetch with an explicit destination outside `refs/` or of no
+`LOST_RACE_MESSAGES`; any other refusal is `REJECTED`. A push whose `remoteRef` is no valid reference name below
+`refs/` is `REFUSED_BY_POLICY` before the transport. A fetch with an explicit destination outside `refs/` or of no
 valid reference name is `REFUSED_BY_POLICY` before the transport, and every repository the operations create has the
 `files` reference format whatever the host sets. In core: `InCoreWriter`, `ReferenceUpdater` (compare-and-swap),
 `InCoreMerger`, `RepositoryReader`, `GitNotes`. `RepositoryReader` is the one reader of the commits, objects, blobs and
@@ -119,13 +128,20 @@ its value; a stale or unreadable source is `UNAVAILABLE`); `TagCriteria` (`allOf
 (name, carriers, cardinality) are its tag parts. A `PersonEntry.Member` carries contacts,
 initials, an image reference and tags. With `Caller.expecting` a pseudonym, an operation of several
 writes refuses a write the directory answers differently for (`CONFLICT`, `Caller.IDENTITY_CHANGED`). Save and
-version commits are SSH-signed and carry an `Attestation`'s trailers, a version commit also `Source-Commit`; `VerifySignatures` checks them in CI. A key of
+version commits are SSH-signed and carry an `Attestation`'s trailers, a version commit also `Source-Commit`; `VerifySignatures` checks them in CI
+and follows `Source-Commit` to the commits a version was made from, a named commit the repository lacks being
+`SOURCE_MISSING`. `VersionTags` is the one rule of what a version is (GDR-STORE-6): a tag
+`refs/tags/<collection>/<id>/v<n>` that points at the version commit of that document and number on `main`; every other
+tag of that name form is foreign, gives the next finalize no number but its taken name (the next number is the lowest
+free one above the highest version), is not anchored and is reported by `VerifyAnchors` (`NOT_A_VERSION`). A key of
 `signing.allowed-signers` may be restricted with `paths`; a commit outside them is `OUTSIDE_PATHS`, and the
 package-private `BranchHold` holds its branch before it on every open and fetch (`heldBranches()`), refusing saves and
 finalizes onto it; while a key is restricted it holds a commit above 16 MiB the same way. It keeps one state per judged
 commit (package-private `HoldStates`) and verifies only commits without one, until the listed lines change. A save
 records the draft commit it applies before its push (clone-only `refs/applying/`), so no later save applies it again;
-`AppliedDrafts` is the one rule that reads the applied commit, also for `git-forms`. Binaries, reached through
+`AppliedDrafts` is the one rule that reads the applied commit, also for `git-forms`. `StoreWriter.restoreDraft` writes
+a draft commit that takes back staged changes only onto the draft commit its caller read (`CONFLICT` otherwise) and
+moves the record of an unsettled save before the draft, so no save takes back what was published. Binaries, reached through
 `writer.binaries()` (`Binaries`): `upload` streams content of a declared length into the clone under the clone-only
 `refs/uploads/<ulid>` and returns a `BinaryRef`, which its `draft` or `newDraft` or a save step consumes once; a `draft`
 given expected blob ids writes only onto the files its caller read (`CONFLICT` otherwise, nothing written); `open` returns a
@@ -244,14 +260,20 @@ document (GDR-FORMS-18); `Change.reviewed(commitId)` binds a call to the commit 
 performers may not perform it (`SAME_PERSON`, GDR-FORMS-20), a listed transition on `save` that changes nothing is
 refused (`NOTHING_RECORDED`), and the main class
 `VerifyFourEyes [--path <path>] [--since <commit>] <git-dir> <configuration-dir> <alias>` reports the versions that break it, by the
-workflow as configured when it runs. A call accepts changes only to files in the directory of the document or entry it
+workflow as configured when it runs; it also reports every tag of the name of a version that is none (`NOT_A_VERSION`)
+and every version whose version commit holds no file of its document at the path of the run, and exits `1` for each.
+What a version is, the rule and the check read from `VersionTags` of `git-store`. A call accepts changes only to files in the directory of the document or entry it
 names: an edit or a changed draft file outside it is `MALFORMED` naming no path, checked before anything is written and on
 every attempt of a save (package-private `OwnFiles`, GDR-FORMS-22). A deadline may be `field` with `offset` and carry `met-by`, each naming a
 top-level property or, with a JSON Pointer, a field at any depth, also in a part (package-private `DataField`); an earlier
 version that cannot be decoded neither ends nor dates the time in a state;
 `Deadlines.statuses` computes `OPEN`, `MET` or `MISSED` over the library index entry (GDR-FORMS-6); the documents
 with a due deadline are a search. A finalize left unfinished is resumed only by
-the transition its entering commit names in the trailer `Transition`. `DocumentTransitions` runs a transition or a
+the transition its entering commit names in the trailer `Transition`; a finalize is complete when a version holds
+that entering commit, and a completed one is not performed again after a save within the finalized state
+(`TRANSITION_REFUSED`). A key of a numbered kind that is no ULID and names no entry, neither on the tip of the
+collection branch nor on `main`, is refused as the passed-on `NOT_FOUND` before anything is written and on every attempt
+(GDR-FORMS-9). `DocumentTransitions` runs a transition or a
 stage operation over `StoreWriter`, on a `Definition` built by `Definition.of`, which returns a stage that does not
 match the schema or the template as `MALFORMED`; its `possible(caller, key)` answers the transitions of the current
 state with whether the caller holds their rights (`PossibleTransitions`), and its save and version commits carry the

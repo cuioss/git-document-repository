@@ -105,7 +105,8 @@ final class TransitionRunner {
      * {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED}, and the verifier is not called. Whether the
      * attestation carries every key of {@code commit.required-trailers} is checked by the store on the save, since the
      * writer exposes no configuration. An edit outside the directory of the document or entry ends the transition next
-     * ({@link OwnFiles}), before anything is read.
+     * ({@link OwnFiles}), before anything is read, and then a key of a numbered kind that names no entry
+     * ({@link TransitionGuards#unknownEntry}, GDR-FORMS-9), before anything is written.
      *
      * @param caller      the caller
      * @param attestation what the caller attests about themselves
@@ -132,6 +133,10 @@ final class TransitionRunner {
         if (foreign.isPresent()) {
             return report(NO_MECHANISM, TransitionOutcomes.notPerformed(foreign.get().result()));
         }
+        @Nullable Result unknown = unknownEntry(key);
+        if (unknown != null) {
+            return report(NO_MECHANISM, unknown);
+        }
         // every write of the transition expects the pseudonym resolved here, so a binding published meanwhile ends it
         var invocation = new Invocation(caller.expecting(pseudonym), pseudonym, attestation,
                 Objects.requireNonNull(frozen.value()), key);
@@ -154,6 +159,31 @@ final class TransitionRunner {
             case Ended(String mechanism, Result ended) -> report(mechanism, ended);
             case Allowed allowed -> run(invocation, change, documentPath, allowed, receipt);
         };
+    }
+
+    /**
+     * Refuses a key of a numbered kind that names no entry (GDR-FORMS-9) before anything is written. The clone may be
+     * behind the remote, where another instance saved the entry, so a key the clone does not know is looked up once
+     * more after a fetch; the step of the save asks again on every attempt.
+     *
+     * @param key the key of the call
+     * @return the result of a call that is not performed, or {@code null} for a key that names an entry, the ULID of
+     *         a draft or a per-document kind
+     */
+    private @Nullable Result unknownEntry(DocumentKey key) {
+        try {
+            if (context.unknownEntry(key).isEmpty()) {
+                return null;
+            }
+            StoreResult<List<String>> fetched = writer.fetch();
+            if (!fetched.isOk()) {
+                return TransitionOutcomes.passOn(fetched);
+            }
+            return context.unknownEntry(key)
+                    .map(refused -> TransitionOutcomes.notPerformed(refused.<String>result())).orElse(null);
+        } catch (ReadFailure e) {
+            return TransitionOutcomes.readFailed(e);
+        }
     }
 
     /**
@@ -502,7 +532,8 @@ final class TransitionRunner {
      * @return {@link Allowed} with the finalize transition, the tip without a version and whether it was verified;
      *         otherwise {@link Ended} with the lookup failure, or {@link FormsOutcome#DOCUMENT_FROZEN} in a frozen
      *         state, when no finalize transition of that id leads to the
-     *         state, no tip without a version exists or its state was not entered through that transition, the refusal
+     *         state, no tip without a version exists, its state was not entered through that transition or a version
+     *         holds the commit that entered it, the refusal
      *         of the access check, of the draft or of the verification, the passed-on failure of the fetch or of the history, the failed state read of the file of
      *         the tip or of an older revision of it ({@link TransitionStep#readState}), checked before the entering of
      *         the state, the refusal of a rule of {@link TransitionGuards}, or the read failure of the clone
@@ -583,7 +614,9 @@ final class TransitionRunner {
 
     /**
      * Locates what a resumed finalize finalizes on the fetched clone: the tip no version holds, the commit that
-     * entered its state through the transition, and the rules of {@link TransitionGuards} on them.
+     * entered its state through the transition, which no version may hold either
+     * ({@link TransitionContext#finalizeComplete}: a completed finalize is not performed again after a save within the
+     * finalized state), and the rules of {@link TransitionGuards} on them.
      *
      * @param caller     the caller, its pseudonym and the key of the call
      * @param reviewed   the reviewed commit of the call, or {@code null}
@@ -613,6 +646,13 @@ final class TransitionRunner {
         }
         Optional<String> entering = Objects.requireNonNull(entered.value());
         if (entering.isEmpty()) {
+            return new Ended(notResumed);
+        }
+        FormsResult<Boolean> complete = context.finalizeComplete(key, entering.get());
+        if (!complete.isOk()) {
+            return new Ended(TransitionOutcomes.notPerformed(complete));
+        }
+        if (Boolean.TRUE.equals(complete.value())) {
             return new Ended(notResumed);
         }
         Optional<TransitionGuards.Refused> barred = reviewed == null ? Optional.empty()

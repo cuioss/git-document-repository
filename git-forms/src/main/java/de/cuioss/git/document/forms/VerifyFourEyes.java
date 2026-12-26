@@ -37,6 +37,8 @@ import de.cuioss.git.document.forms.ListDocuments.Configured;
 import de.cuioss.git.document.forms.VersionHistory.Saved;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.VersionTags;
+import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
 
@@ -56,8 +58,9 @@ import org.jspecify.annotations.Nullable;
  * index file.
  * <p>
  * The check reads the versions of every kind whose workflow declares {@code distinct-from} on a transition. The
- * workflow of every kind of the alias is read; of a kind without the rule neither the schema nor a version is. A version is a reference {@code refs/tags/<collection>/<id>/v<n>}
- * ({@link StoreReferences#isVersionReference(String)}). Its version commit names the transition that finalized it in
+ * workflow of every kind of the alias is read; of a kind without the rule neither the schema nor a version is. A
+ * version is a reference {@code refs/tags/<collection>/<id>/v<n>} that points at the version commit of that document
+ * and number on {@code main} ({@link VersionTags}). Its version commit names the transition that finalized it in
  * the trailer {@value Attestation#TRANSITION} and its performer in the trailer {@value VersionHistory#ACTOR}. The
  * rule is applied to the commits that changed the directory of the document or entry between the version before and
  * the commit the version finalized, the same commits {@link DocumentTransitions} reads when the transition is
@@ -79,9 +82,22 @@ import org.jspecify.annotations.Nullable;
  * {@code <reference> <version commit> SAME_PERSON <transition>}, one line each, kinds in the order of the
  * configuration, documents and entries in the order of their ids, versions in the order of their numbers. A version
  * whose version commit names no transition of the workflow, or no performer, cannot be checked and is printed on
- * standard error as {@code <reference> <version commit> not checked: <reason>}; it does not change the exit code. No
- * line names a person (GDR-NFR-3). The exit code is {@value #DISTINCT} when no checked version breaks the rule,
- * {@value #SAME_PERSON} when one does, and {@value #FAILED} for a usage error, a configuration the library does not
+ * standard error as {@code <reference> <version commit> not checked: <reason>}; it does not change the exit code.
+ * <p>
+ * Two things the run did not check are reported and end it with {@value #SAME_PERSON}, so no run passes over a
+ * version it never read. A version whose version commit holds no directory of its document or entry at the path of the
+ * run is printed on standard error as {@code <reference> <version commit> }{@value #NO_DIRECTORY}: the alias lies
+ * below another path than {@code --path} names, so a run without the option, or with another path, on an alias that
+ * has one reports every version, and after a rollover to a further path in one repository the versions of the other
+ * path are the ones reported. A reference of the collection of a checked kind that has the name of a version and is
+ * none, a tag pushed onto a save commit for example, is printed on standard output as
+ * {@code <reference> <object id> }{@value #NOT_A_VERSION}: no finalize wrote it, and the rule was applied to nothing
+ * behind it.
+ * <p>
+ * No
+ * line names a person (GDR-NFR-3). The exit code is {@value #DISTINCT} when no checked version breaks the rule and
+ * nothing is left unchecked in one of these two ways,
+ * {@value #SAME_PERSON} otherwise, and {@value #FAILED} for a usage error, a configuration the library does not
  * accept, an alias without a kind, a {@value #SINCE} that is not the full id of a commit of the repository, a
  * directory that holds no repository and a read failure, each with one line on standard error. Standard output and
  * standard error are written in UTF-8 and flushed per line.
@@ -93,7 +109,10 @@ public final class VerifyFourEyes {
     /** The exit code of a check in which no checked version breaks the rule. */
     public static final int DISTINCT = 0;
 
-    /** The exit code of a check that found a version whose performer the rule names. */
+    /**
+     * The exit code of a check that found a version whose performer the rule names, a version it could not read at the
+     * path of the run, or a reference that has the name of a version and is none.
+     */
     public static final int SAME_PERSON = 1;
 
     /** The exit code of a usage error or a non-success. */
@@ -110,6 +129,16 @@ public final class VerifyFourEyes {
 
     /** The reason of a version commit that names no transition of the workflow. */
     static final String NO_TRANSITION = "not checked: names no transition of the workflow";
+
+    /**
+     * The reason of a version whose version commit holds no directory of its document or entry at the path of the
+     * run: the run read the alias at another path than the one its documents lie below.
+     */
+    static final String NO_DIRECTORY = "not checked: the version commit holds no file of the document at the path of"
+            + " the run";
+
+    /** What is printed for a reference that has the name of a version and is none. */
+    static final String NOT_A_VERSION = "NOT_A_VERSION";
 
     /** The reason of a version commit that names no performer. */
     static final String NO_PERFORMER = "not checked: names no performer";
@@ -140,8 +169,9 @@ public final class VerifyFourEyes {
      * @param out  where every version that breaks the rule is printed, one line each
      * @param err  where a usage error, a non-success and every version that cannot be checked is printed, one line
      *             each
-     * @return {@value #DISTINCT} when no checked version breaks the rule, {@value #SAME_PERSON} when one does,
-     *         {@value #FAILED} for a usage error or a non-success
+     * @return {@value #DISTINCT} when no checked version breaks the rule and every version was read at the path of the
+     *         run, {@value #SAME_PERSON} when one breaks it, one was not read there or a reference with the name of a
+     *         version is none, {@value #FAILED} for a usage error or a non-success
      * @throws NullPointerException if an argument is {@code null}
      */
     public static int run(String[] args, PrintStream out, PrintStream err) {
@@ -219,6 +249,7 @@ public final class VerifyFourEyes {
         private final PrintStream out;
         private final PrintStream err;
         private boolean samePerson;
+        private boolean unchecked;
 
         Check(Source source, PrintStream out, PrintStream err) {
             this.source = source;
@@ -239,10 +270,30 @@ public final class VerifyFourEyes {
                 var rules = new TransitionGuards(configured.workflow(), source.history(), source.files(), layout,
                         kind.isNumbered(), kind.template() != null);
                 for (Version version : versions(kind, layout)) {
-                    check(rules, configured.workflow(), version);
+                    if (source.files().isDirectoryAt(version.commitId(), version.directory())) {
+                        check(rules, configured.workflow(), version);
+                    } else {
+                        unchecked = true;
+                        err.println(VerifyOutput.printable(version.reference() + " " + version.commitId() + " "
+                                + NO_DIRECTORY));
+                    }
                 }
+                foreign(kind);
             }
-            return samePerson ? SAME_PERSON : DISTINCT;
+            return samePerson || unchecked ? SAME_PERSON : DISTINCT;
+        }
+
+        /**
+         * Reports every reference of the collection of a kind that has the name of a version and is none
+         * ({@link VersionTags}): the rule was applied to no commit behind it.
+         */
+        private void foreign(Kind kind) {
+            for (VersionTags.ForeignTag tag : source.files().foreignVersions(kind.collection())) {
+                unchecked = true;
+                @Nullable ObjectId target = tag.target();
+                out.println(VerifyOutput.printable(tag.reference() + " " + (target == null ? "-" : target.name()) + " "
+                        + NOT_A_VERSION));
+            }
         }
 
         /**
@@ -255,10 +306,14 @@ public final class VerifyFourEyes {
             for (Map.Entry<String, TreeMap<Integer, String>> stored : source.files().versions(kind.collection())
                     .entrySet()) {
                 FormsResult<String> directory = layout.directory(stored.getKey());
+                String prefix = StoreReferences.GIT_TAGS + kind.collection() + "/" + stored.getKey() + "/v";
                 if (!directory.isOk()) {
+                    // an id that names no directory of the kind: none of its versions is checked
+                    unchecked = true;
+                    stored.getValue().forEach((number, commitId) -> err.println(VerifyOutput.printable(
+                            prefix + number + " " + commitId + " " + NO_DIRECTORY)));
                     continue;
                 }
-                String prefix = StoreReferences.GIT_TAGS + kind.collection() + "/" + stored.getKey() + "/v";
                 @Nullable String before = null;
                 for (Map.Entry<Integer, String> numbered : stored.getValue().entrySet()) {
                     String commitId = numbered.getValue();

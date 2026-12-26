@@ -258,6 +258,47 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
+     * Writes a draft commit that takes back changes of the caller's draft, only onto the draft commit the caller of
+     * this method read (GDR-STORE-3): the next commit of the draft, with that commit as its only parent. It is for a
+     * caller that staged changes in the draft for an operation that was then not performed, and puts back what the
+     * draft held before.
+     * <p>
+     * A draft whose tip is another commit, written since it was read, is left as it is and the call is a
+     * {@link GitOutcome#CONFLICT}: no write of the author is taken for a change that is taken back. When a save
+     * applied the expected commit without learning whether the remote took its push ({@link AppliedDrafts#unsettled}),
+     * the new commit counts as applied in its place, so a save that turns out to be published is not reverted by the
+     * next one. The record of that save is moved before the draft is: a record that cannot be written leaves the
+     * draft as it is, so nothing that may be published is taken back without its record. A save that applied the
+     * staged commit, or a later one, but not the expected one makes the call a {@code CONFLICT} too: a restore on
+     * top of a draft write that save did not apply cannot count in its place. The call waits for a save of the
+     * draft that runs, and decides all of this after it.
+     * <p>
+     * The pseudonym is resolved first through the active {@link PersonDirectory} ({@link #pseudonym(Caller)}); a
+     * non-success of the directory is returned passed on, with nothing read or written.
+     *
+     * @param caller              the caller, whose pseudonym names the draft reference and the commit's author
+     * @param key                 the document or entry
+     * @param edits               the edits that take the changes back, applied onto the tree of the expected commit
+     * @param stagedDraftCommit   the full id of the draft commit that staged the changes the edits take back: the
+     *                            expected commit or one in its history
+     * @param expectedDraftCommit the full id of the draft commit the caller read as the tip of the draft
+     * @param message             the commit message
+     * @return {@link StoreOutcome#OK} with the full id of the new draft commit; the non-success of the directory; the
+     *         passed-on {@link GitOutcome#CONFLICT} when the draft does not exist, its tip is another commit or an
+     *         unsettled save applied another commit that holds the staged one, with nothing written; the passed-on
+     *         {@link GitOutcome#FAILED} when a record or the commit cannot be written, the draft left as it is; and
+     *         the non-successes of {@link #draft(Caller, DocumentKey, List, String)} for the pseudonym and the edits
+     * @throws NullPointerException     if an argument is {@code null}; an exception of the directory propagates
+     *                                  unchanged
+     * @throws IllegalArgumentException if a commit id is no full object id
+     */
+    public StoreResult<String> restoreDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
+            String stagedDraftCommit, String expectedDraftCommit, String message) {
+        return binaries.storeClone().authored().restoreDraft(caller, key, edits,
+                DraftReferences.Restored.of(stagedDraftCommit, expectedDraftCommit), message);
+    }
+
+    /**
      * Writes the first intermediate save of a document: {@link #draft} only where the caller holds no draft of it. An
      * existing draft, also one another writer publishes during this call, is kept as it is and nothing is written, so
      * none of its edits is replaced (GDR-STORE-2). A caller that must not add onto a draft it has not seen uses this

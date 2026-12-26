@@ -16,7 +16,9 @@
 package de.cuioss.git.document.store;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -26,6 +28,7 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.jspecify.annotations.Nullable;
 
@@ -37,7 +40,13 @@ import org.jspecify.annotations.Nullable;
  * applied while a newer draft was kept. A reference below {@code refs/applying/}, written before the push under the id of
  * the save commit, names the draft commit that save applies; it counts once the target branch holds the save commit, and
  * stays only when the save could not settle the draft. A record counts for a draft only when the draft descends from
- * the commit it names, so a draft written anew after a discard is never taken for an applied one.
+ * the commit it names, so a draft written anew after a discard is never taken for an applied one. One exception: a
+ * restore moves a record onto the restoring commit before it moves the draft ({@link #takeBack}); when the process
+ * ends in between, the record names a commit the draft does not hold, whose one parent is the commit the save
+ * applied. Such a record counts as naming that parent, so nothing a save published is applied again; every reader
+ * of the records receives them read this way ({@link #records}). The parent counts only as a commit of the draft:
+ * one in the history of the record's own save commit is a commit of the target branch, the start of a draft that
+ * was deleted, and the record then counts for nothing.
  */
 public final class AppliedDrafts {
 
@@ -64,25 +73,53 @@ public final class AppliedDrafts {
     }
 
     /**
-     * Tells whether a save applied a draft commit without learning whether the remote took its push: the record written
-     * before the push is left. Every other save deleted it, so for them the answer is {@code false}.
+     * Tells whether a save applied a draft commit, or a later commit of the draft that has it in its history, without
+     * learning whether the remote took its push: the record written before the push is left. Every other save deleted
+     * it, so for them the answer is {@code false}.
      *
      * @param repository  the clone of the store
      * @param draftRef    the full name of the draft reference
      * @param draftCommit the full id of the draft commit
-     * @return whether the save commit may be on the target branch
-     * @throws IOException              if the references cannot be read
+     * @return whether a save commit that carries the draft commit may be on the target branch
+     * @throws IOException              if the references or a commit cannot be read
      * @throws IllegalArgumentException if {@code draftRef} is no draft reference or {@code draftCommit} no full id
      */
     public static boolean isUnsettled(Repository repository, String draftRef, String draftCommit) throws IOException {
-        return records(repository, draftRef).applying().containsValue(ObjectId.fromString(draftCommit));
+        return !unsettled(repository, draftRef, draftCommit).isEmpty();
+    }
+
+    /**
+     * The draft commits the unsettled saves of a draft applied that carry a given draft commit: of the records written
+     * before a push and left, those whose draft commit is the given one or descends from it. A save reads the draft
+     * when it starts, so the commit it applied is the given one, or a later one when the author wrote the draft
+     * between the write of that commit and the save.
+     *
+     * @param repository  the clone of the store
+     * @param draftRef    the full name of the draft reference
+     * @param draftCommit the full id of a draft commit
+     * @return the full ids of the applied draft commits, each once; empty when no unsettled save carries the commit
+     * @throws IOException              if the references or a commit cannot be read
+     * @throws IllegalArgumentException if {@code draftRef} is no draft reference or {@code draftCommit} no full id
+     */
+    public static List<String> unsettled(Repository repository, String draftRef, String draftCommit)
+            throws IOException {
+        ObjectId carried = ObjectId.fromString(draftCommit);
+        List<String> applied = new ArrayList<>();
+        for (ObjectId recorded : records(repository, draftRef).applying().values()) {
+            if (!applied.contains(recorded.name()) && repository.getObjectDatabase().has(recorded)
+                    && descends(repository, recorded, carried)) {
+                applied.add(recorded.name());
+            }
+        }
+        return List.copyOf(applied);
     }
 
     /**
      * Lets the draft commit that takes back an unsettled one ({@link #isUnsettled}) count as applied in its place. When
      * the save turns out to be published, the changes of the draft count from the commit that takes it back, so the next
      * save does not revert what was published; when it was not, the record counts for nothing and the draft holds no
-     * change of the commit taken back.
+     * change of the commit taken back. The store moves the records before it moves the draft onto the commit that takes
+     * back ({@link StoreWriter#restoreDraft}), so no draft holds a restore that no record covers.
      *
      * @param repository  the clone of the store
      * @param draftRef    the full name of the draft reference
@@ -91,24 +128,81 @@ public final class AppliedDrafts {
      * @throws IOException              if a record cannot be read or written
      * @throws IllegalArgumentException if {@code draftRef} is no draft reference or an id no full id
      */
-    public static void takeBack(Repository repository, String draftRef, String draftCommit, String takenBack)
+    static void takeBack(Repository repository, String draftRef, String draftCommit, String takenBack)
             throws IOException {
-        ObjectId unsettled = ObjectId.fromString(draftCommit);
+        move(repository, draftRef, ObjectId.fromString(draftCommit), ObjectId.fromString(takenBack), false);
+    }
+
+    /**
+     * Sets the records {@link #takeBack} moved back to the draft commit they named, after the draft was not moved onto
+     * the commit that takes it back.
+     *
+     * @param repository  the clone of the store
+     * @param draftRef    the full name of the draft reference
+     * @param draftCommit the full id of the unsettled draft commit
+     * @param takenBack   the full id of the commit the records were moved to
+     * @throws IOException if a record cannot be read or written
+     */
+    static void giveBack(Repository repository, String draftRef, String draftCommit, String takenBack)
+            throws IOException {
+        move(repository, draftRef, ObjectId.fromString(takenBack), ObjectId.fromString(draftCommit), true);
+    }
+
+    /**
+     * Moves every record of a draft that names one commit to another one, by compare-and-swap. A record an ended
+     * restore left on a commit the draft does not hold counts as naming the parent of that commit
+     * ({@link #meant}) and is moved with the others.
+     */
+    private static void move(Repository repository, String draftRef, ObjectId from, ObjectId to, boolean back)
+            throws IOException {
         String prefix = StoreReferences.applyingPrefix(draftRef);
-        for (Map.Entry<ObjectId, ObjectId> save : records(repository, draftRef).applying().entrySet()) {
-            if (save.getValue().equals(unsettled)) {
+        @Nullable ObjectId draft = back ? null : tip(repository, draftRef);
+        for (Map.Entry<ObjectId, ObjectId> save : written(repository, draftRef).entrySet()) {
+            ObjectId written = save.getValue();
+            boolean left = draft != null && !written.equals(from)
+                    && from.equals(meant(repository, draft, save.getKey(), written));
+            if (written.equals(from) || left) {
                 String name = prefix + save.getKey().name();
                 RefUpdate update = repository.updateRef(name);
-                update.setExpectedOldObjectId(unsettled);
-                update.setNewObjectId(ObjectId.fromString(takenBack));
+                update.setExpectedOldObjectId(written);
+                update.setNewObjectId(to);
+                update.setForceUpdate(back || left);
                 update.disableRefLog();
                 RefUpdate.Result result = RepositoryReader.update(repository, update);
+                boolean moved = result == RefUpdate.Result.FAST_FORWARD || result == RefUpdate.Result.FORCED;
                 // a record another save deleted meanwhile needs no change: that save settled the draft
-                if (result != RefUpdate.Result.FAST_FORWARD && unsettled.equals(tip(repository, name))) {
+                if (!moved && written.equals(tip(repository, name))) {
                     throw new IOException("a record of a save was not written: " + result);
                 }
             }
         }
+    }
+
+    /**
+     * The draft commit a record counts for: the commit it names, or the one parent of that commit when the draft
+     * holds the parent only, which is how a restore that ended between its records and its draft leaves a record
+     * ({@link #takeBack}). The parent must be a commit of the draft: the first commit of a draft starts at the target
+     * branch, so the parent of a record that a deleted draft left is in the history of the record's save commit, and
+     * such a record is returned as written, which a draft written anew does not descend from.
+     *
+     * @param save    the save commit the record is named after
+     * @param written the commit the record names
+     */
+    private static ObjectId meant(Repository repository, ObjectId draft, ObjectId save, ObjectId written)
+            throws IOException {
+        if (!repository.getObjectDatabase().has(written) || descends(repository, draft, written)) {
+            return written;
+        }
+        ObjectId parent;
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            RevCommit commit = RepositoryReader.parseCommit(walk, written);
+            if (commit.getParentCount() != 1) {
+                return written;
+            }
+            parent = commit.getParent(0).copy();
+        }
+        boolean ofTheTarget = !repository.getObjectDatabase().has(save) || descends(repository, save, parent);
+        return !ofTheTarget && descends(repository, draft, parent) ? parent : written;
     }
 
     /**
@@ -122,7 +216,8 @@ public final class AppliedDrafts {
 
     /**
      * Reads what the saves of a draft recorded. A reference whose last segment is no full object id was not written by
-     * the store and is left out.
+     * the store and is left out. A record an ended restore left on a commit the draft does not hold is answered with
+     * the commit it counts for ({@link #meant}).
      *
      * @param repository the clone
      * @param draftRef   the full name of the draft reference
@@ -130,6 +225,17 @@ public final class AppliedDrafts {
      * @throws IOException if the references cannot be read
      */
     static Records records(Repository repository, String draftRef) throws IOException {
+        @Nullable ObjectId draft = tip(repository, draftRef);
+        Map<ObjectId, ObjectId> applying = new LinkedHashMap<>();
+        for (Map.Entry<ObjectId, ObjectId> save : written(repository, draftRef).entrySet()) {
+            applying.put(save.getKey(), draft == null ? save.getValue()
+                    : meant(repository, draft, save.getKey(), save.getValue()));
+        }
+        return new Records(tip(repository, StoreReferences.applied(draftRef)), applying);
+    }
+
+    /** The records as the references hold them: the commit each names, by the id of its save commit. */
+    private static Map<ObjectId, ObjectId> written(Repository repository, String draftRef) throws IOException {
         String prefix = StoreReferences.applyingPrefix(draftRef);
         Map<ObjectId, ObjectId> applying = new LinkedHashMap<>();
         for (Ref ref : repository.getRefDatabase().getRefsByPrefix(prefix)) {
@@ -139,7 +245,7 @@ public final class AppliedDrafts {
                 applying.put(ObjectId.fromString(save), applied);
             }
         }
-        return new Records(tip(repository, StoreReferences.applied(draftRef)), applying);
+        return applying;
     }
 
     /**

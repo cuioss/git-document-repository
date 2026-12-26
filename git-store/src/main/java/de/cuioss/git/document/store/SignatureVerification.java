@@ -26,10 +26,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -37,6 +39,7 @@ import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.LargeObjectException;
+import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
@@ -80,14 +83,22 @@ import org.jspecify.annotations.Nullable;
  * the boundary cannot be checked. The shallow commits are read again after the walk; a boundary that changed while the
  * walk ran is {@link StoreOutcome#INCOMPLETE} as well.
  * <p>
+ * The walk follows a version to its source (GDR-STORE-14): a version commit names the commit it was made from in its
+ * trailer {@value IdentityTrailers#SOURCE_COMMIT}, and the version of a numbered entry has only {@code main} as its
+ * parent, so no parent leads to that commit. Every commit a walked commit names in that trailer is checked like a
+ * parent, with the commits behind it; a named commit the repository does not hold is listed as
+ * {@link Reason#SOURCE_MISSING}, so a source that was removed never passes as verified. The trailer is read from the
+ * message of every walked commit within {@link ExplicitSave#BLOB_LIMIT}, whoever wrote it.
+ * <p>
  * A commit with more than one {@code gpgsig} header is {@link Reason#INVALID}: Git verifies the first and removes every
  * one from the signed payload, so a second header would travel along unverified.
  * <p>
  * The verification walks the history itself, newest commit time first like {@code RevWalk}, and reads every commit
- * once: its size is asked first ({@link ObjectReader#getObjectSize}, the object header only in JGit 8.0.0), a commit
+ * for its check once: its size is asked first ({@link ObjectReader#getObjectSize}, the object header only in JGit 8.0.0), a commit
  * within {@link ExplicitSave#BLOB_LIMIT} is read bounded, parsed ({@code RevCommit.parse}), checked, and its body,
  * which that parse keeps in the pool of the walk, is released ({@code RevCommit.disposeBody}), so no commit body is
- * retained beyond its check and no commit above that limit is parsed. The walk itself still keeps one
+ * retained beyond its check and no commit above that limit is parsed. The message is read once more for the trailer
+ * and released again. The walk itself still keeps one
  * {@code RevCommit} per visited commit in its pool, with its id, parents and commit time, so the memory of the
  * verification grows with the number of commits of the history, not with the size of their bodies, and the list of
  * failures grows with the number of failing commits. A larger commit is {@link Reason#MALFORMED}: its header is read as
@@ -130,6 +141,9 @@ public final class SignatureVerification {
     /** The header line of a commit before the id of one of its parents. */
     private static final String PARENT = "parent ";
 
+    /** The form of a full object id as a trailer carries it. */
+    private static final Pattern FULL_ID = Pattern.compile("[0-9a-f]{40}");
+
     /** The detail, after the reference, of a history that reaches a shallow boundary. */
     static final String SHALLOW = "history is shallow";
 
@@ -164,7 +178,13 @@ public final class SignatureVerification {
          * The key of a verifying signature is valid at the committer time, but restricted to paths, and the commit
          * changes a path outside them (GDR-STORE-26).
          */
-        OUTSIDE_PATHS
+        OUTSIDE_PATHS,
+        /**
+         * A commit names, in its trailer {@value IdentityTrailers#SOURCE_COMMIT}, a commit the verification cannot
+         * check: the repository holds no commit of that id. It is listed under the id the trailer names, or under the
+         * id of the commit that carries the trailer when the value is no full object id.
+         */
+        SOURCE_MISSING
     }
 
     /**
@@ -200,7 +220,8 @@ public final class SignatureVerification {
      * @param reference      the full name of the reference, for example {@code refs/heads/main}
      * @param allowedSigners the trusted keys
      * @return {@link StoreOutcome#OK} with the commits without a valid signature in the order of the walk, newest
-     *         first, empty when every commit is valid; {@link StoreOutcome#INCOMPLETE} with
+     *         first, and the sources that are missing ({@link Reason#SOURCE_MISSING}), empty when every commit is
+     *         valid; {@link StoreOutcome#INCOMPLETE} with
      *         {@code <reference>: history is shallow} when the walk reaches a shallow commit, whose parents the
      *         repository lacks, so that no commit beyond the boundary can pass unchecked, or with
      *         {@code <reference>: shallow boundary changed} when the shallow commits read again after the walk differ
@@ -225,7 +246,8 @@ public final class SignatureVerification {
                         reference + ": not found");
             }
             Set<ObjectId> shallow = Set.copyOf(repository.getObjectDatabase().getShallowCommits());
-            List<UnverifiedCommit> unverified = new ArrayList<>();
+            // in the order found; a source several commits name is listed once
+            Set<UnverifiedCommit> unverified = new LinkedHashSet<>();
             int commits = 0;
             try (RevWalk walk = walk(repository)) {
                 ObjectReader reader = walk.getObjectReader();
@@ -246,7 +268,9 @@ public final class SignatureVerification {
                     if (reason != null) {
                         unverified.add(new UnverifiedCommit(commit.id().name(), reason));
                     }
-                    for (ObjectId parent : commit.parents()) {
+                    List<ObjectId> behind = new ArrayList<>(commit.parents());
+                    behind.addAll(sourceCommits(walk, commit.id(), unverified));
+                    for (ObjectId parent : behind) {
                         if (seen.add(parent)) {
                             queue.add(new Walked(check(walk, parent, allowedSigners), sequence++));
                         }
@@ -428,6 +452,65 @@ public final class SignatureVerification {
                     verdict.unrestricted());
         } finally {
             commit.disposeBody();
+        }
+    }
+
+    /**
+     * The commits the trailer {@value IdentityTrailers#SOURCE_COMMIT} of a commit names: the commits a version commit
+     * was made from, which a version of a numbered entry does not reach by a parent. A value that names no commit of
+     * the repository is added to the missing sources, once however many commits name it.
+     */
+    private static List<ObjectId> sourceCommits(RevWalk walk, ObjectId id, Set<UnverifiedCommit> missing)
+            throws IOException {
+        List<ObjectId> named = new ArrayList<>();
+        for (String source : sources(walk, id)) {
+            @Nullable ObjectId commit = sourceCommit(walk.getObjectReader(), source);
+            if (commit == null) {
+                missing.add(new UnverifiedCommit(FULL_ID.matcher(source).matches() ? source : id.name(),
+                        Reason.SOURCE_MISSING));
+            } else {
+                named.add(commit);
+            }
+        }
+        return named;
+    }
+
+    /**
+     * The values of the trailer {@value IdentityTrailers#SOURCE_COMMIT} of a commit, each once. A commit above
+     * {@link ExplicitSave#BLOB_LIMIT}, whose message is never read, and an annotated tag name none.
+     */
+    private static List<String> sources(RevWalk walk, ObjectId id) throws IOException {
+        ObjectReader reader = walk.getObjectReader();
+        ObjectLoader loader = reader.open(id);
+        if (loader.getType() != Constants.OBJ_COMMIT || loader.getSize() > ExplicitSave.BLOB_LIMIT) {
+            return List.of();
+        }
+        // the same bounded read as the check of the commit: JGit 8.0.0 RevWalk.parseBody and parseAny open an object
+        // through getCachedBytes, which refuses one above core.streamFileThreshold however small the bound here is
+        byte[] raw = RepositoryReader.read(id, COMMIT, () -> loader.getBytes(ExplicitSave.BLOB_LIMIT));
+        RevCommit read = RepositoryReader.parseRaw(walk, id, raw);
+        try {
+            return RepositoryReader.read(read, COMMIT,
+                    () -> read.getFooterLines(IdentityTrailers.SOURCE_COMMIT).stream().distinct().toList());
+        } finally {
+            read.disposeBody();
+        }
+    }
+
+    /**
+     * The commit a value of the trailer {@value IdentityTrailers#SOURCE_COMMIT} names; {@code null} for a value that
+     * is no full object id, for an object the repository lacks and for one that is no commit.
+     */
+    private static @Nullable ObjectId sourceCommit(ObjectReader reader, String source) throws IOException {
+        if (!FULL_ID.matcher(source).matches()) {
+            return null;
+        }
+        ObjectId id = ObjectId.fromString(source);
+        try {
+            return RepositoryReader.read(id, COMMIT,
+                    () -> reader.open(id, ObjectReader.OBJ_ANY).getType()) == Constants.OBJ_COMMIT ? id : null;
+        } catch (MissingObjectException _) {
+            return null;
         }
     }
 

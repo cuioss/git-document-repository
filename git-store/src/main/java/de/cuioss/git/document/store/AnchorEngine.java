@@ -463,27 +463,51 @@ final class AnchorEngine {
     }
 
     /**
-     * The subjects of the anchoring with their commit time: the commit of every version unless
-     * {@code anchor.versions} is {@code false}, and every checkpoint. A Git tag that points at no commit is no subject.
+     * The subjects of the anchoring with their commit time: the commit of every version ({@link VersionTags}) unless
+     * {@code anchor.versions} is {@code false}, and every checkpoint. A Git tag of the name form of a version that is
+     * none is no subject, and neither is a checkpoint tag that points at no commit. The versions are read on the
+     * chain of {@code main} and on that of the fetched {@code main} ({@link StoreReferences#fetched}): while
+     * {@code main} is held the store's own one is behind, and a version above it is anchored all the same
+     * (GDR-STORE-26).
      */
     private Map<ObjectId, Instant> subjects() throws IOException {
         Map<ObjectId, Instant> subjects = new LinkedHashMap<>();
         Repository repository = clone.repository();
         try (RevWalk walk = RepositoryReader.walk(repository)) {
-            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.GIT_TAGS)) {
-                boolean subject = StoreReferences.checkpointNumber(ref.getName()).isPresent()
-                        || configuration.versions() && StoreReferences.isVersionReference(ref.getName());
+            List<ObjectId> targets = new ArrayList<>();
+            if (configuration.versions()) {
+                targets.addAll(versionCommits(repository));
+            }
+            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.CHECKPOINTS)) {
                 @Nullable ObjectId target = ref.getObjectId();
-                if (subject && target != null) {
-                    Optional<RevCommit> commit = commit(walk, target);
-                    if (commit.isPresent()) {
-                        subjects.put(commit.get().copy(),
-                                RepositoryReader.committer(commit.get()).getWhenAsInstant());
-                    }
+                if (StoreReferences.checkpointNumber(ref.getName()).isPresent() && target != null) {
+                    targets.add(target);
+                }
+            }
+            for (ObjectId target : targets) {
+                Optional<RevCommit> commit = commit(walk, target);
+                if (commit.isPresent()) {
+                    subjects.put(commit.get().copy(), RepositoryReader.committer(commit.get()).getWhenAsInstant());
                 }
             }
         }
         return subjects;
+    }
+
+    /**
+     * The version commits on the chain of {@code main} and, when the fetched {@code main} is another commit, on its
+     * chain too.
+     */
+    private static List<ObjectId> versionCommits(Repository repository) throws IOException {
+        List<VersionTags.VersionTag> versions = new ArrayList<>(VersionTags.read(repository).versions());
+        String fetched = StoreReferences.fetched(StoreReferences.MAIN);
+        @Nullable Ref fetchedMain = repository.exactRef(fetched);
+        @Nullable Ref main = repository.exactRef(StoreReferences.MAIN);
+        if (fetchedMain != null
+                && (main == null || !Objects.equals(main.getObjectId(), fetchedMain.getObjectId()))) {
+            versions.addAll(VersionTags.read(repository, fetched).versions());
+        }
+        return versions.stream().map(VersionTags.VersionTag::commit).toList();
     }
 
     /**
