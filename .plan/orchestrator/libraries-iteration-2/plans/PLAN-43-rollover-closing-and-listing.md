@@ -107,13 +107,13 @@ refused.
 ## Claim Labels
 
 - OBSERVED: `RunningNumbers.reached` answers 0 without a counter file, an earlier counter and the registry (`RunningNumbers.java:304-306`), and `Closing.apply` writes that counter (`:475-492`), at `2f05c866`.
-  - verdict: corroborated | checked_at: 2f05c866 | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at 2f05c866: RunningNumbers.java:302-306, :475-492
+  - verdict: corroborated | checked_at: 458e3c72 | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at 458e3c72: RunningNumbers.java unchanged since 2f05c866 (:302-306, :475-492)
 - OBSERVED: the contributor of a kind answers `null` for a document without its document file (`DocumentEntries.java:110-118`), and `StoreIndex.isUnread` checks the name of a collection and not its kind (`StoreIndex.java:485-489`), at `2f05c866`.
-  - verdict: corroborated | checked_at: 2f05c866 | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at 2f05c866: DocumentEntries.java:110-118, StoreIndex.java:486-490
+  - verdict: corroborated | checked_at: 458e3c72 | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at 458e3c72: DocumentEntries.java:110-118 unchanged, StoreIndex.java:486-490 checks name and path only
 - OBSERVED: the check before the draft reads the clone without a fetch (`TransitionContext.java:204-216`), at `2f05c866`.
-  - verdict: corroborated | checked_at: 2f05c866 | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at 2f05c866: TransitionContext.java:204-216
+  - verdict: corroborated | checked_at: 458e3c72 | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at 458e3c72: TransitionContext.java:202-213 unchanged, reads the clone without a fetch
 - HYPOTHESIS: the tips can be compared with the keys within the bound of PLAN-35 in a time an operator accepts for a listing; measure it.
-  - verdict: unverifiable | checked_at: 2f05c866 | by: libraries-iteration-2/next | rescoped: n/a | evidence: a measurement the run makes
+  - verdict: unverifiable | checked_at: 458e3c72 | by: libraries-iteration-2/next | rescoped: n/a | evidence: a measurement the run makes; the bounded walk of PLAN-35 is on main (RepositoryReader.treeWalk)
 
 ## Expected Surface
 
