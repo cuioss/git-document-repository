@@ -57,7 +57,7 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * When the alias of a numbered kind rolls over to a further repository (GDR-FORMS-24), the numbers continue there and
  * the earlier repository allocates none any more. {@link #close} writes the file {@code <collection>/.closed} with
- * the counter the earlier repository reached onto its collection branch: every attempt of a save that would allocate
+ * the counter the alias reached there onto its collection branch: every attempt of a save that would allocate
  * a number there is refused once its tip holds that file, whichever instance makes it, and
  * {@link #earlier(Repository, Kind)} answers the counter of a closed repository only, so the later repository
  * continues after a counter that no longer moves. The entries the earlier repository holds keep their saves,
@@ -515,7 +515,8 @@ public final class RunningNumbers {
 
     /**
      * The highest of the counters several earlier repositories of an alias reached (GDR-FORMS-24): the reading for an
-     * alias that rolled over more than once, whose latest earlier repository may hold no entry of the kind.
+     * alias that rolled over more than once and whose earlier repositories were closed with a definition that
+     * continued none, so that the closing record of the latest one does not answer for those before it.
      *
      * @param counters the readings of the earlier repositories, in any order
      * @return a reading that answers the highest counter, 0 for no reading, and the first result that is no valid
@@ -552,8 +553,9 @@ public final class RunningNumbers {
         /**
          * Reads the counter.
          *
-         * @return {@link FormsOutcome#OK} with the counter, not negative, 0 when the earlier repository allocated no
-         *         number; any other result refuses the save that asked, with its outcome and detail. An
+         * @return {@link FormsOutcome#OK} with the counter, not negative, 0 when the alias allocated no number
+         *         before the later repository; any other result refuses the save or the closing that asked, with its
+         *         outcome and a detail that names the counter path and the rule, never the detail of this result. An
          *         implementation is called inside the per-attempt step of a save, so it must not call the writer of
          *         that save; an exception it throws leaves the save
          */
