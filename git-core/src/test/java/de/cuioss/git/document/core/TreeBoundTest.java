@@ -92,6 +92,19 @@ class TreeBoundTest {
     }
 
     @Test
+    @DisplayName("GDR-CORE-9: the history of a path beside a directory above the bound is read, since it does not enter it")
+    void historyOfAPath(@InMemory Repository repository) throws Exception {
+        var root = emptyRoot(repository);
+        var above = MalformedObjects.commit(repository,
+                directory(repository, MalformedObjects.repeatingTree(repository, FANOUT, TOO_MANY)),
+                TestCommits.name(), root);
+
+        var history = reader.history(repository, above.name(), "no-such-name", 1);
+
+        assertEquals(GitResult.ok(List.of()), history, "no commit changed the path");
+    }
+
+    @Test
     @DisplayName("GDR-CORE-9: a file on the 64th level is read, one on the 65th is above the bound")
     void levels(@InMemory Repository repository) throws Exception {
         var within = reader.snapshot(repository, repeating(repository, 1, 64).name());

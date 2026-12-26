@@ -266,6 +266,81 @@ class OversizedTreeTest {
         }
     }
 
+    /** Writes a tree of one file and, beside it, a directory. */
+    private static ObjectId beside(Repository repository, String content, ObjectId directory) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var tree = new TreeFormatter();
+            tree.append("a", FileMode.REGULAR_FILE,
+                    inserter.insert(Constants.OBJ_BLOB, content.getBytes(StandardCharsets.UTF_8)));
+            tree.append("z", FileMode.TREE, directory);
+            var id = inserter.insert(tree);
+            inserter.flush();
+            return id;
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: the tree a branch is held at releases it, also after a further offense on top of the tree above the bound")
+    void stackedOffensesReleasedByTheHeldTree(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var signers = signers(Setup.RESTRICTED_KEY, keys, Paths.generate());
+        var bare = remote.repository();
+        var tree = beside(bare, word(), MalformedObjects.repeatingTree(bare, 1, 1));
+        var large = repeating(bare);
+        var first = BranchHoldTest.commitTree(bare, StoreReferences.MAIN, keys.unrestricted(), tree);
+        var above = BranchHoldTest.commitTree(bare, StoreReferences.MAIN, keys.restricted(),
+                beside(bare, word(), large), first);
+        var further = BranchHoldTest.commitTree(bare, StoreReferences.MAIN, keys.restricted(),
+                beside(bare, word(), large), above);
+
+        try (var writer = open(remote, keys, signers, temp.resolve(word() + ".git"))) {
+            var opened = writer.heldBranches();
+            var unsigned = BranchHoldTest.commitTree(bare, StoreReferences.MAIN, null, tree, further);
+            value(writer.fetch());
+            var afterUnsigned = writer.heldBranches();
+            var restored = BranchHoldTest.commitTree(bare, StoreReferences.MAIN, keys.unrestricted(), tree, unsigned);
+
+            value(writer.fetch());
+
+            var held = List.of(new StoreWriter.HeldBranch(StoreReferences.MAIN, first.name(), above.name()));
+            assertAll(
+                    () -> assertEquals(held, opened, "held at the open"),
+                    () -> assertEquals(held, afterUnsigned, "an unsigned commit with the tree does not release it"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "one of an unrestricted key does"),
+                    () -> assertEquals(restored, BranchHoldTest.tip(writer.repository(), StoreReferences.MAIN),
+                            "the branch moves on"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: the tree a branch is held at releases it, also when a merge brought the tree above the bound")
+    void mergedOffenseReleasedByTheHeldTree(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var signers = signers(Setup.RESTRICTED_KEY, keys, Paths.generate());
+        var bare = remote.repository();
+        var side = "refs/heads/" + word();
+        var files = Map.of(word(), word());
+        var root = BranchHoldTest.commit(bare, side, keys.unrestricted(), Map.of(word(), word()));
+        var main = BranchHoldTest.commit(bare, StoreReferences.MAIN, keys.unrestricted(), files, root);
+        var above = BranchHoldTest.commitTree(bare, side, keys.restricted(), repeating(bare), root);
+        var merge = BranchHoldTest.commit(bare, StoreReferences.MAIN, keys.unrestricted(), Map.of(word(), word()),
+                main, above);
+
+        try (var writer = open(remote, keys, signers, temp.resolve(word() + ".git"))) {
+            var opened = byBranch(writer).get(StoreReferences.MAIN);
+            var restored = BranchHoldTest.commit(bare, StoreReferences.MAIN, keys.unrestricted(), files, merge);
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(new StoreWriter.HeldBranch(StoreReferences.MAIN, main.name(), above.name()),
+                            opened, "held at the open"),
+                    () -> assertEquals(Set.of(side), byBranch(writer).keySet(), "the side branch stays held"),
+                    () -> assertEquals(restored, BranchHoldTest.tip(writer.repository(), StoreReferences.MAIN),
+                            "the branch moves on"));
+        }
+    }
+
     private static Map<String, StoreWriter.HeldBranch> byBranch(StoreWriter writer) {
         return writer.heldBranches().stream()
                 .collect(Collectors.toMap(StoreWriter.HeldBranch::branch, held -> held));
