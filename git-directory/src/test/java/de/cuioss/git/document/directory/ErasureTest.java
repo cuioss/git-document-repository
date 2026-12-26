@@ -447,8 +447,17 @@ class ErasureTest {
         return contents;
     }
 
+    /** The subject hash an entry file of a commit holds, without the quotes the module writes it in. */
+    private static String subjectHashOf(Repository repository, ObjectId commitId, String path) throws IOException {
+        String key = PersonIndex.SUBJECT_HASH + ":";
+        String content = new String(repository.open(blobOf(repository, commitId, path)).getBytes(), UTF_8);
+        return content.lines().filter(line -> line.startsWith(key))
+                .map(line -> line.substring(key.length()).replace("\"", "").strip()).findFirst()
+                .orElseThrow(() -> new AssertionError("the entry holds a subject hash"));
+    }
+
     @Test
-    @DisplayName("GDR-DIR-6: after the erasure the same authority and subject get a new, unlinked pseudonym only through a login")
+    @DisplayName("GDR-DIR-6: after the erasure the same authority and subject get a new pseudonym only through a login; the history of main links both through the subject hash")
     void shouldGiveNewPseudonymAfterErasure(@Remote LocalRemote remote) throws Exception {
         String erased = new Pseudonyms().next();
         String subject = word();
@@ -459,6 +468,7 @@ class ErasureTest {
         try {
             var persons = attached(remote, alias, opened);
             var loginBefore = persons.login(AUTHORITY, subject);
+            ObjectId beforeErasure = mainCommit(remote.repository()).getId();
 
             value(persons.erase(erased, administrator(persons), attestation()));
             var beforeLogin = persons.pseudonym(AUTHORITY, subject);
@@ -480,7 +490,13 @@ class ErasureTest {
                     () -> assertEquals(next, value(persons.pseudonym(AUTHORITY, subject)),
                             "the pair resolves to its new entry"),
                     () -> assertEquals(new PersonEntry.FormerMember(erased, MEMBERSHIPS), value(persons.entry(erased)),
-                            "the erased pseudonym stays a former member, unlinked to the new one"));
+                            "the erased pseudonym stays a former member, under another pseudonym than the new entry"),
+                    () -> assertEquals(hash(subject), subjectHashOf(remote.repository(), beforeErasure, path(erased)),
+                            "the history keeps the erased entry with the subject hash of the pair"),
+                    () -> assertEquals(hash(subject),
+                            subjectHashOf(remote.repository(), mainCommit(remote.repository()), path(next)),
+                            "the new entry on main carries the same subject hash, which links the two pseudonyms "
+                                    + "for a reader of this repository"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }

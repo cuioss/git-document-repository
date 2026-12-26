@@ -630,19 +630,42 @@ contacts are maintained there.
 
 === Staying Current
 
-Self-entered data age as teams change. Two measures counter this:
+Self-entered data age as teams change. Two measures reduce this, and neither changes the team of a bound entry:
 
 * *Groups from the login.* Known groups or departments, from the login or an organisation directory, prefill the
-  form. SCIM 2.0 defines a `Group` resource and the enterprise user's `department` attribute
+  form of a first login. SCIM 2.0 defines a `Group` resource and the enterprise user's `department` attribute
   (link:https://www.rfc-editor.org/rfc/rfc7643#section-4.2[RFC 7643, sections 4.2 and 4.3]); Microsoft Entra ID, for
   example, provisions users and groups to an application's SCIM endpoint
   (link:https://learn.microsoft.com/en-us/entra/identity/app-provisioning/use-scim-to-provision-users-and-groups[Microsoft
   Entra ID: SCIM provisioning]).
-* *Periodic confirmation*, "Is your team still right?": the person search of the default provider lists bound entries
-  confirmed longer ago than the configured interval, for example a year (<<_search>>). The provider records
+* *Periodic confirmation*, "Is your entry still right?": the person search of the default provider lists bound
+  entries confirmed longer ago than the configured interval, for example a year (<<_search>>). The provider records
   confirmations, each of which may also replace the contacts and the tags
   (xref:../requirements/git-directory.adoc#GDR-DIR-5[GDR-DIR-5]). Asking again after a reorganisation is the
   application's call.
+
+*A confirmation cannot change a team.* No write changes the name or the memberships of a bound entry
+(xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]), a confirmation included: the person can state that
+the team is wrong, and the default provider has no call that records it. Until an operator acts, the entry holds the
+team it was bound with:
+
+* the person search answers the person for the role in the team left, and not for the one joined (<<_search>>);
+* a document waiting for that role is a task of the person, and a request to finalize goes to the person
+  (xref:messaging.adoc#_tasks_from_workflows[Messaging, Tasks from Workflows]);
+* a document naming the pseudonym shows the memberships of the entry.
+
+An operator has two ways, each with its price
+(xref:../../git-directory/doc/usage.adoc#_a_confirmation_cannot_change_a_team[`git-directory` Usage, A confirmation
+cannot change a team]):
+
+* *Erase and prefill.* An administrator erases the entry and prefills a new one with the right memberships, which the
+  person binds at the next login (<<_first_login>>). The person receives a new pseudonym; the erased one resolves to
+  a former member with the memberships the entry held at the erasure. The administrator is another person than the one
+  erased, since an erased author writes nothing until a new first login.
+* *A commit on `main` of the persons' repository, outside the libraries,* that changes the memberships in the entry
+  file. The pseudonym stays, and every instance reads the change with its next fetch. The commit is the operator's:
+  the libraries do not write it. They read its entry file as every other one, and `VerifySignatures` checks its
+  signature as that of every commit.
 
 == What It Means for the Architecture
 
