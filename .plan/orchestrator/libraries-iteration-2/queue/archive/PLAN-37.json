@@ -2,10 +2,10 @@
   "id": "PLAN-37",
   "slug": "rollover-guarantees",
   "workstream": "WS-08",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "rb-37-rollover-guarantees",
-  "pr": "",
-  "landing": "",
+  "pr": "#256",
+  "landing": "landings/PLAN-37.md",
   "seq": 37
 }
