@@ -391,8 +391,8 @@ the step to the save; a save without it, and a commit made outside the libraries
   recorded there. A pseudonym without an entry is the passed-on `NOT_FOUND`. While `erasures.yaml` or one of its items
   does not read, it is `UNAVAILABLE` instead, with `erasures.yaml: does not read as a sequence of at most 1048576 bytes`
   or `erasures.yaml: holds an item that does not read`: the directory cannot tell whether the pseudonym was erased, so
-  it does not answer that it has no entry. Members and the former members of the readable items are answered as
-  before (`UnreadableErasuresTest`). Show such a pseudonym as unknown for now, not as a person who never existed, and
+  it does not answer that it has no entry. Members and the former members of the readable items are still answered
+  (`UnreadableErasuresTest`). Show such a pseudonym as unknown for now, not as a person who never existed, and
   repair the file.
 * `find(query)` returns the members a `PersonQuery` matches (<<_search_persons>>); the holders of a role in a team are
   `find(PersonQuery.anyMembership(Set.of(new Membership(team, role))))` (`DirectoryFixtures.holdersOf`).
@@ -605,7 +605,8 @@ What the operator does instead:
 
 . *With the module: erase and prefill.* `erase` the entry, `saveUnbound` a new one with the right memberships, and
   let the person bind it at the next login (<<_erasure>>, <<_first_login>>). The person then has a new pseudonym: the
-  erased one resolves as a former member with the memberships left, in every document that names it, and the person's
+  erased one resolves as a former member with the memberships the entry held at the erasure, in every document that
+  names it, and the person's
   inbox lies under the erased pseudonym until the application erases it.
 . *Outside the module: a commit on `main` of the persons' repository* that changes `memberships` in
   `persons/<pseudonym>.yaml`. The pseudonym, the binding and the confirmation stay; every instance reads the change
@@ -842,7 +843,9 @@ names a person's name, a subject or a subject hash.
 |`NOT_BINDABLE` |`bind`: the chosen entry cannot be bound to the pair. `create`: the drawn pseudonym names an existing
 entry file (xref:design.adoc#pseudonyms[Design, Pseudonyms]).
 |passed-on `UNAVAILABLE` |Not attached, not configured, or stale after a failed read of `main`; answered before any
-check of the input. Also a write with contacts while the catalogs are detached or stale.
+check of the input. Also a write with contacts while the catalogs are detached or stale. `entry`: a pseudonym without
+an entry while `erasures.yaml` or one of its items does not read, answered after the check of the pseudonym's form
+(<<_resolve_persons>>).
 |passed-on `REFUSED` |A refusal of the module, such as a ceiling reached, the edit of a bound entry
 (`entry: bound`), taken initials (`initials: taken`) or a pair without an entry
 (`pseudonym: the pair has no entry`); the detail names the rule.

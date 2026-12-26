@@ -68,8 +68,10 @@ import org.jspecify.annotations.Nullable;
  * @param commitId   the full id of the tip commit, or {@code null} when the clone has no {@code main}
  * @param files      the blob id of every regular and executable file of the tip the scope took, by its
  *                   repository-relative path
+ * @param occupied   the paths of the single files of the scope at which the tip holds an entry that is no regular or
+ *                   executable file: a symbolic link, a submodule or a directory
  */
-record MainTip(Repository repository, @Nullable String commitId, Map<String, String> files)
+record MainTip(Repository repository, @Nullable String commitId, Map<String, String> files, Set<String> occupied)
         implements CatalogSnapshot.Source {
 
     /** The full name of the branch read. */
@@ -81,6 +83,11 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
     MainTip {
         Objects.requireNonNull(repository, "repository");
         files = Collections.unmodifiableMap(new LinkedHashMap<>(files));
+        occupied = Set.copyOf(occupied);
+    }
+
+    /** What the walk of a scope found: the files it took, and the single files of the scope that are no file. */
+    private record Walked(Map<String, String> files, Set<String> occupied) {
     }
 
     /**
@@ -141,12 +148,12 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
             Ref main = repository.exactRef(MAIN);
             @Nullable ObjectId commitId = main == null ? null : main.getObjectId();
             if (commitId == null) {
-                return StoreResult.ok(new MainTip(repository, null, Map.of()));
+                return StoreResult.ok(new MainTip(repository, null, Map.of(), Set.of()));
             }
             try (ObjectReader reader = repository.newObjectReader(); RevWalk commits = RepositoryReader.walk(reader)) {
                 RevTree tree = RepositoryReader.parseCommit(commits, commitId).getTree();
-                Map<String, String> files = RepositoryReader.read(tree, "tree", () -> walk(reader, tree, scope));
-                return StoreResult.ok(new MainTip(repository, commitId.name(), files));
+                Walked walked = RepositoryReader.read(tree, "tree", () -> walk(reader, tree, scope));
+                return StoreResult.ok(new MainTip(repository, commitId.name(), walked.files(), walked.occupied()));
             }
         } catch (IOException e) {
             return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, MAIN + ": " + e.getClass().getSimpleName()));
@@ -155,15 +162,18 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
 
     /**
      * Walks the scope of a tree: enters the directories of the scope and those on the way to its paths only, takes a
-     * single file of the scope and, per directory of the scope, its direct entry files up to one beyond the bound. The
-     * calls are those of JGit 8.0.0: {@code TreeWalk.setFilter} with {@code PathFilterGroup.createFromStrings}, and in a
-     * walk that is not recursive {@code TreeWalk.isSubtree} and {@code TreeWalk.enterSubtree}.
+     * single file of the scope and, per directory of the scope, its direct entry files up to one beyond the bound. An
+     * entry that is no regular or executable file is taken as no file; where it lies at the path of a single file of
+     * the scope, the walk records the path. The calls are those of JGit 8.0.0: {@code TreeWalk.setFilter} with
+     * {@code PathFilterGroup.createFromStrings}, and in a walk that is not recursive {@code TreeWalk.isSubtree} and
+     * {@code TreeWalk.enterSubtree}.
      *
-     * @return the blob id of every file taken, by path, in the order of the walk
+     * @return the blob id of every file taken, by path, in the order of the walk, and the recorded paths
      * @throws IOException if a tree cannot be read
      */
-    private static Map<String, String> walk(ObjectReader reader, RevTree tree, Scope scope) throws IOException {
+    private static Walked walk(ObjectReader reader, RevTree tree, Scope scope) throws IOException {
         Map<String, String> files = new LinkedHashMap<>();
+        Set<String> occupied = new TreeSet<>();
         Map<String, Integer> taken = new HashMap<>();
         try (TreeWalk walk = new TreeWalk(reader)) {
             walk.addTree(tree);
@@ -171,18 +181,30 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
             walk.setFilter(PathFilterGroup.createFromStrings(scope.paths()));
             while (walk.next()) {
                 String path = walk.getPathString();
-                if (!walk.isSubtree()) {
-                    FileMode mode = walk.getFileMode(0);
-                    if ((FileMode.REGULAR_FILE.equals(mode) || FileMode.EXECUTABLE_FILE.equals(mode))
-                            && takes(scope, path, taken)) {
+                if (isFile(walk)) {
+                    if (takes(scope, path, taken)) {
                         files.put(path, walk.getObjectId(0).name());
                     }
-                } else if (scope.enters(path)) {
-                    walk.enterSubtree();
+                } else {
+                    if (scope.files().contains(path)) {
+                        occupied.add(path);
+                    }
+                    if (walk.isSubtree() && scope.enters(path)) {
+                        walk.enterSubtree();
+                    }
                 }
             }
         }
-        return files;
+        return new Walked(files, occupied);
+    }
+
+    /** Whether the entry the walk stands at is a regular or an executable file. */
+    private static boolean isFile(TreeWalk walk) {
+        if (walk.isSubtree()) {
+            return false;
+        }
+        FileMode mode = walk.getFileMode(0);
+        return FileMode.REGULAR_FILE.equals(mode) || FileMode.EXECUTABLE_FILE.equals(mode);
     }
 
     /**
@@ -268,6 +290,17 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
      */
     boolean has(String path) {
         return files.containsKey(path);
+    }
+
+    /**
+     * Tells whether the tip holds, at the path of a single file of the scope, an entry that is no file. Such a path
+     * is not missing: what lies there cannot be read as the file.
+     *
+     * @param path the repository-relative path of a single file of the scope
+     * @return whether a symbolic link, a submodule or a directory lies there
+     */
+    boolean holdsNoFileAt(String path) {
+        return occupied.contains(path);
     }
 
     /**

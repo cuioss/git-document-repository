@@ -1058,7 +1058,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         Optional<PersonEntry> entry = published.entry(pseudonym);
         if (entry.isEmpty()) {
             // an unreadable list of erasures may record the pseudonym, so no entry is not known to be the answer
-            return published.erasuresUnreadable()
+            return published.brokenErasuresRule()
                     .map(rule -> StoreResult.<PersonEntry>of(StoreOutcome.UNAVAILABLE, rule))
                     .orElseGet(() -> StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, NO_ENTRY)));
         }

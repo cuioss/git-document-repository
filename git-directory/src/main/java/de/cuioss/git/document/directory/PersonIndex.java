@@ -108,6 +108,9 @@ final class PersonIndex {
      */
     static final String ERASURE_ITEM_UNREADABLE = ERASURES + ": holds an item that does not read";
 
+    /** The rule logged for {@value #ERASURES} when the tip holds a link or a directory at its path, not a file. */
+    static final String NOT_A_FILE = "not a regular file";
+
     /** What the log names for an entry file whose name is no pseudonym, in place of its path. */
     static final String UNNAMED_ENTRY = PERSONS + "(file name is no pseudonym)";
 
@@ -285,9 +288,10 @@ final class PersonIndex {
             }
         }
         String erasuresBlobId = tip.blobId(ERASURES);
-        Erasures erasures = previous != null && Objects.equals(previous.erasuresBlobId, erasuresBlobId)
-                ? previous.erasures
-                : erasures(tip, alias);
+        // without a blob id the tip holds no file there, which is cheap to tell and is told on every read: the path
+        // may hold nothing, or an entry that is no file
+        Erasures erasures = erasuresBlobId != null && previous != null
+                && erasuresBlobId.equals(previous.erasuresBlobId) ? previous.erasures : erasures(tip, alias);
         return StoreResult.ok(new PersonIndex(tip.commitId(), bySubjectHash, members, erasures, parsed,
                 erasuresBlobId));
     }
@@ -341,10 +345,10 @@ final class PersonIndex {
      * could tell, and whether a further pseudonym was erased cannot be told.
      *
      * @param formerMembers the former members by pseudonym
-     * @param unreadable    {@link #ERASURES_UNREADABLE} or {@link #ERASURE_ITEM_UNREADABLE}, or {@code null} when the
+     * @param brokenRule    {@link #ERASURES_UNREADABLE} or {@link #ERASURE_ITEM_UNREADABLE}, or {@code null} when the
      *                      file and every item of it read
      */
-    private record Erasures(Map<String, PersonEntry.FormerMember> formerMembers, @Nullable String unreadable) {
+    private record Erasures(Map<String, PersonEntry.FormerMember> formerMembers, @Nullable String brokenRule) {
 
         /** What a tip without the file records: nobody, and nothing that does not read. */
         static final Erasures NONE = new Erasures(Map.of(), null);
@@ -359,11 +363,17 @@ final class PersonIndex {
      * {@link #ERASURE_ITEM_UNREADABLE}. A further item of a pseudonym an earlier item records is logged and left out
      * as well; it hides no pseudonym, so the read records no rule for it. A file that is no sequence of items is logged
      * and gives no former member: it records {@link #ERASURES_UNREADABLE}, unless it holds no content at all, as
-     * {@link #recordsNobody(byte[])} tells, which records nobody.
+     * {@link #recordsNobody(byte[])} tells, which records nobody. A symbolic link, a submodule or a directory at the
+     * path is no file the read takes and is logged and recorded the same way; only a tip that holds nothing there
+     * records nobody without a log.
      */
     private static Erasures erasures(MainTip tip, String alias) throws IOException {
         if (!tip.has(ERASURES)) {
-            return Erasures.NONE;
+            if (!tip.holdsNoFileAt(ERASURES)) {
+                return Erasures.NONE;
+            }
+            LOGGER.warn(GitDirectoryLogMessages.WARN.FILE_REFUSED, alias, ERASURES, NOT_A_FILE);
+            return new Erasures(Map.of(), ERASURES_UNREADABLE);
         }
         byte @Nullable [] content = tip.content(ERASURES).orElse(null);
         List<?> items;
@@ -378,7 +388,7 @@ final class PersonIndex {
                     : new Erasures(Map.of(), ERASURES_UNREADABLE);
         }
         Map<String, PersonEntry.FormerMember> formerMembers = new TreeMap<>();
-        @Nullable String unreadable = null;
+        @Nullable String brokenRule = null;
         for (int index = 0; index < items.size(); index++) {
             try {
                 PersonEntry.FormerMember formerMember = erasure(items.get(index), "[" + index + "]");
@@ -388,10 +398,10 @@ final class PersonIndex {
                 }
             } catch (Refused refused) {
                 LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, ERASURES, refused.getMessage());
-                unreadable = ERASURE_ITEM_UNREADABLE;
+                brokenRule = ERASURE_ITEM_UNREADABLE;
             }
         }
-        return new Erasures(formerMembers, unreadable);
+        return new Erasures(formerMembers, brokenRule);
     }
 
     /** Checks one item of {@value #ERASURES} and builds its former member. */
@@ -564,8 +574,8 @@ final class PersonIndex {
      * that must not write an entry under an erased pseudonym. An item records the pseudonym when it is a mapping whose
      * {@code pseudonym} is that pseudonym, also an item the reading leaves out for another rule, so an erasure is never
      * undone by a broken date. A file that holds only blank lines, comments, directives and document start markers
-     * records none. Any other file that the reading reads as empty, larger than {@value DirectoryYaml#MAX_FILE_BYTES}
-     * bytes, no YAML or no sequence at its root, is {@link Erasure#UNREADABLE}.
+     * records none. Any other file that gives the reading no former member, larger than
+     * {@value DirectoryYaml#MAX_FILE_BYTES} bytes, no YAML or no sequence at its root, is {@link Erasure#UNREADABLE}.
      *
      * @param content   the content of {@value #ERASURES}
      * @param pseudonym the pseudonym
@@ -676,8 +686,8 @@ final class PersonIndex {
      * @return {@link #ERASURES_UNREADABLE} or {@link #ERASURE_ITEM_UNREADABLE}, or empty when the file and every item
      *         of it read
      */
-    Optional<String> erasuresUnreadable() {
-        return Optional.ofNullable(erasures.unreadable());
+    Optional<String> brokenErasuresRule() {
+        return Optional.ofNullable(erasures.brokenRule());
     }
 
     /**
@@ -706,7 +716,7 @@ final class PersonIndex {
      * previous index returned.
      *
      * @param pseudonym the pseudonym
-     * @return the entry, or empty when the pseudonym has neither; while {@link #erasuresUnreadable()} names a rule,
+     * @return the entry, or empty when the pseudonym has neither; while {@link #brokenErasuresRule()} names a rule,
      *         empty says only that the pseudonym has no current entry
      */
     Optional<PersonEntry> entry(String pseudonym) {

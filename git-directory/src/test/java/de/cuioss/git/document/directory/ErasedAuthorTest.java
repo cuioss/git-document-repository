@@ -79,7 +79,7 @@ class ErasedAuthorTest {
     /** The administrator who erases the other one. */
     private final DirectoryFixtures.SeededAdministrator erasing = DirectoryFixtures.SeededAdministrator.of(AUTHORITY);
 
-    /** The writes that took an author without an entry on the tip. */
+    /** The writes of an existing or a prefilled entry the finding names, each by an author. */
     enum AuthoredWrite {
 
         ERASE {

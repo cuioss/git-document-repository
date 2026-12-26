@@ -18,8 +18,10 @@ package de.cuioss.git.document.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
 import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.changingMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitBytesOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.filesOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
@@ -29,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Objects;
@@ -57,7 +60,7 @@ import org.junit.jupiter.api.io.TempDir;
  * GDR-DIR-4 and GDR-STORE-19: while {@code erasures.yaml} or one of its items does not read, the directory cannot tell
  * whether a pseudonym without an entry was erased, so {@code entry} answers it as {@code UNAVAILABLE}, which says
  * nothing about the pseudonym, and not as the passed-on {@code NOT_FOUND}, which says that it has no entry. The
- * members and the items that read are answered as before, and no detail names a pseudonym (GDR-NFR-3).
+ * members and the items that read are still answered, and no detail names a pseudonym (GDR-NFR-3).
  */
 @EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.INFO)
@@ -119,6 +122,14 @@ class UnreadableErasuresTest {
         /** Moves {@code main} of the remote by one commit that changes its files, and lets the directory read it. */
         void publish(LocalRemote remote, Consumer<Map<String, byte[]>> edit) {
             changingMain(remote.repository(), edit, new AtomicReference<>()).run();
+            value(opened.writer().fetch());
+        }
+
+        /** Moves {@code main} of the remote by one commit that puts a symbolic link at a path, and lets it be read. */
+        void publishLink(LocalRemote remote, String path, String target) throws IOException {
+            Map<String, byte[]> files = filesOnMain(remote.repository());
+            files.put(path, target.getBytes(UTF_8));
+            commitBytesOnMain(remote.repository(), files, Set.of(path));
             value(opened.writer().fetch());
         }
 
@@ -239,6 +250,41 @@ class UnreadableErasuresTest {
                     () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), repaired.outcome(),
                             "a pseudonym without an entry is NOT_FOUND once the file reads"),
                     () -> assertEquals(GitPersonDirectory.NO_ENTRY, repaired.detail(), "with its detail"),
+                    () -> assertEquals(new PersonEntry.FormerMember(erased, Set.of()), value(formerMember),
+                            "and the erased pseudonym is a former member"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-4: an erasures.yaml that is a symbolic link is no file the read takes, so a pseudonym without an entry is UNAVAILABLE until a file lies there")
+    void shouldAnswerUnavailableWhileErasuresAreNoFile(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String erased = pseudonyms.next();
+        String unknown = pseudonyms.next();
+        commitOnMain(remote.repository(), seeded.with(new TreeMap<>()));
+
+        try (var attached = attached(remote)) {
+            var persons = attached.persons();
+            var withoutFile = persons.entry(unknown);
+
+            attached.publishLink(remote, PersonIndex.ERASURES, "elsewhere.yaml");
+            var overLink = persons.entry(unknown);
+            var member = persons.entry(seeded.pseudonym());
+
+            attached.publish(remote, tip -> tip.put(PersonIndex.ERASURES, item(erased).getBytes(UTF_8)));
+            var overFile = persons.entry(unknown);
+            var formerMember = persons.entry(erased);
+
+            assertAll(
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), withoutFile.outcome(),
+                            "without the file nobody is erased"),
+                    () -> assertSaysNothing(overLink, GitPersonDirectory.ERASURES_UNREADABLE_DETAIL,
+                            "a symbolic link at the path"),
+                    () -> assertEquals(seeded.pseudonym(), value(member).pseudonym(), "a member is still answered"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "the file " + PersonIndex.ERASURES + ": " + PersonIndex.NOT_A_FILE),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), overFile.outcome(),
+                            "a pseudonym without an entry is NOT_FOUND once a file that reads lies there"),
                     () -> assertEquals(new PersonEntry.FormerMember(erased, Set.of()), value(formerMember),
                             "and the erased pseudonym is a former member"));
         }

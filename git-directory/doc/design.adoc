@@ -742,14 +742,20 @@ says nothing about the pseudonym:
 |no sequence at its root, no YAML or too large
 |`UNAVAILABLE`, `erasures.yaml: does not read as a sequence of at most 1048576 bytes`
 
+|a symbolic link, a submodule or a directory at the path, which the read of `main` takes as no file
+(`MainTip.holdsNoFileAt`); logged with the rule `not a regular file`
+|`UNAVAILABLE`, the same detail
+
 |a sequence with an item that breaks a rule
 |`UNAVAILABLE`, `erasures.yaml: holds an item that does not read`, also for the pseudonym of that item
 |===
 
-The members, bound and unbound, and the former members of the items that read are answered as before, and so are the
-person search and the writes. The detail names the rule and no pseudonym; the log record of the item names its
-position. The index keeps what it made of the file with the file's blob id, also that it does not read, so the answer
-holds over every commit that leaves the file as it is and ends with the commit that repairs it
+The members, bound and unbound, and the former members of the items that read are answered as they are while the
+file reads, and so is the person search. Of the writes, `create` and `erase` are refused while the file is no
+sequence (<<pseudonyms>>, <<GDR-DIR-6>>). The detail names the rule and no pseudonym; the log record of the item names
+its position. The index keeps what it made of the file with the file's blob id, also that it does not read, so the answer
+holds over every commit that leaves the file as it is and ends with the commit that repairs it. A path without a
+file has no blob id and is looked at on every read
 (`UnreadableErasuresTest`, `PersonResolutionTest`).
 
 [#GDR-DIR-5]
@@ -848,7 +854,8 @@ above apply to all items together.
 
 `erase` answers `OK` with the pseudonym it was called with. Each erased pseudonym then resolves to its own former
 member; no detail, log or commit message names a name, a subject or a subject hash. The pair of a bound entry gets a
-new pseudonym at its next login (<<pseudonyms>>).
+new pseudonym at its next login (<<pseudonyms>>). An erased pseudonym authors no further write of the person
+directory, also on an instance that has not fetched the erasure: <<GDR-DIR-7>> has the check of the author.
 
 What links the new pseudonym to the erased one:
 
@@ -899,8 +906,10 @@ written (`PrefilledEntryTest`).
   the save and on the tip of every attempt, else `REFUSED` with `author: names no bound entry`, nothing written. This
   refuses the pseudonym of an unbound entry, which authors no save before its binding
   (`PrefilledEntryTest#shouldRefuseUnboundPseudonymAsAuthor`). It also refuses an author whose entry another instance
-  erased or removed while this one has not fetched: `main` holds no commit authored by a former member after that
-  member's erasure (`ErasedAuthorTest`).
+  erased or removed while this one has not fetched: no write of the person directory is authored by a former member
+  after that member's erasure (`ErasedAuthorTest`). The check is the person directory's own. A save of another
+  writer, of a document, a catalog or an inbox, takes its author from `pseudonym`, which answers from the index of
+  its instance, so an instance that has not fetched the erasure still authors such a save under the erased pseudonym.
 
 A `#` inside a quoted team, role or name is no comment, so an entry `saveUnbound` wrote stays editable by `save` and
 bindable by a first login. A bind keeps the initials and the image of the prefilled entry and replaces its contacts
