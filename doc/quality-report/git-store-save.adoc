@@ -204,7 +204,7 @@ The requirement and the `@param` (`store/StoreWriter.java:370-371`) read wider.
 
 *Severity:* medium. *Category:* security claim. *Verified:* reproduced.
 
-*Fixed:* #255, a save refuses the finalize subject of any document on every branch (`MALFORMED`, `message: finalize subject`), so no save commit that later lies on `main` carries a subject a finalize could take for its version.
+*Fixed:* #256, a save refuses the finalize subject of any document on every branch (`MALFORMED`, `message: finalize subject`), so no save commit that later lies on `main` carries a subject a finalize could take for its version.
 
 *Where:* `store/SaveMessage.java:76-79`; `store/DocumentFinalization.java:577-583`, `:801-815`, `:867-873`.
 
