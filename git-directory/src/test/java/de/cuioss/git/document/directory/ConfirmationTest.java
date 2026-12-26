@@ -23,6 +23,7 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.dueForConfirmation;
 import static de.cuioss.git.document.directory.DirectoryFixtures.email;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.holdersOf;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.phone;
@@ -255,6 +256,49 @@ class ConfirmationTest {
                     () -> assertEquals(List.of(), value(dueForConfirmation(persons)), "no longer due"),
                     () -> assertEquals(List.of(due), mainCommit(remote.repository()).getFooterLines("Actor"),
                             "the Actor of the confirmation"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5, GDR-DIR-2: a confirmation keeps the memberships, so the search answers the person for the confirmed team until a commit on main changes the entry")
+    void shouldKeepMembershipsOverConfirmationUntilCommitChangesThem(@Remote LocalRemote remote) throws Exception {
+        String due = new Pseudonyms().next();
+        String subject = word();
+        String role = "catalogs/role/security-champion";
+        String left = "catalogs/team/payments";
+        String joined = "catalogs/team/platform";
+        String entry = "subject-hash: " + value(SubjectHash.of(AUTHORITY, subject)) + "\nconfirmed: "
+                + TODAY.minusYears(2) + "\nname: " + word() + "\nmemberships:\n  - team: " + left + "\n    role: "
+                + role + "\nsince: 2020-01-01\n";
+        commitOnMain(remote.repository(), Map.of(path(due), entry));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+            value(persons.confirm(due, caller(subject), attestation()));
+            var leftAfterConfirmation = value(holdersOf(persons, left, role));
+            var joinedAfterConfirmation = value(holdersOf(persons, joined, role));
+            String confirmedFile = fileOnMain(remote.repository(), path(due)).orElse("");
+
+            commitOnMain(remote.repository(), Map.of(path(due), confirmedFile.replace(left, joined)));
+            value(opened.getFirst().writer().fetch());
+
+            assertAll(
+                    () -> assertTrue(confirmedFile.contains("team: " + left), "the confirmation keeps the team"),
+                    () -> assertEquals(List.of(due), leftAfterConfirmation,
+                            "the search answers the person for the confirmed team"),
+                    () -> assertEquals(List.of(), joinedAfterConfirmation, "and for no other one"),
+                    () -> assertEquals(List.of(), value(holdersOf(persons, left, role)),
+                            "after the commit the person no longer holds the role in the team left"),
+                    () -> assertEquals(List.of(due), value(holdersOf(persons, joined, role)),
+                            "and holds it in the team joined, under the same pseudonym"),
+                    () -> assertEquals(due, value(persons.pseudonym(AUTHORITY, subject)),
+                            "the pair still resolves to the entry"),
+                    () -> assertEquals(List.of(), value(dueForConfirmation(persons)),
+                            "the confirmation of the entry stays recorded"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }

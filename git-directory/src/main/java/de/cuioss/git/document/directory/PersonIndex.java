@@ -95,6 +95,19 @@ final class PersonIndex {
     /** The list of the erased pseudonyms. */
     static final String ERASURES = "erasures.yaml";
 
+    /**
+     * The rule {@value #ERASURES} breaks when it does not read as a sequence, so that whether it records a pseudonym
+     * cannot be told; it names no value.
+     */
+    static final String ERASURES_UNREADABLE = ERASURES + ": does not read as a sequence of at most "
+            + DirectoryYaml.MAX_FILE_BYTES + " bytes";
+
+    /**
+     * The rule {@value #ERASURES} breaks when it reads as a sequence and one of its items does not read, so that
+     * whether that item records a pseudonym cannot be told; it names no position and no value.
+     */
+    static final String ERASURE_ITEM_UNREADABLE = ERASURES + ": holds an item that does not read";
+
     /** What the log names for an entry file whose name is no pseudonym, in place of its path. */
     static final String UNNAMED_ENTRY = PERSONS + "(file name is no pseudonym)";
 
@@ -186,7 +199,9 @@ final class PersonIndex {
     private final @Nullable String commitId;
     private final Map<String, String> pseudonymBySubjectHash;
     private final Map<String, Entry> members;
-    private final Map<String, PersonEntry.FormerMember> formerMembers;
+
+    /** What the read made of {@value #ERASURES}; what a later read reuses while the file is unchanged. */
+    private final Erasures erasures;
     private final Map<Membership, Set<String>> holders;
 
     /** The pseudonyms of the current entries that store a tag, by the tag as stored. */
@@ -205,12 +220,12 @@ final class PersonIndex {
     private final @Nullable String erasuresBlobId;
 
     private PersonIndex(@Nullable String commitId, Map<String, String> pseudonymBySubjectHash,
-            Map<String, Entry> members, Map<String, PersonEntry.FormerMember> formerMembers,
-            Map<String, Parsed> parsed, @Nullable String erasuresBlobId) {
+            Map<String, Entry> members, Erasures erasures, Map<String, Parsed> parsed,
+            @Nullable String erasuresBlobId) {
         this.commitId = commitId;
         this.pseudonymBySubjectHash = Map.copyOf(pseudonymBySubjectHash);
         this.members = Map.copyOf(members);
-        this.formerMembers = Map.copyOf(formerMembers);
+        this.erasures = erasures;
         this.parsed = Map.copyOf(parsed);
         this.erasuresBlobId = erasuresBlobId;
         Map<Membership, Set<String>> byMembership = new HashMap<>();
@@ -270,10 +285,10 @@ final class PersonIndex {
             }
         }
         String erasuresBlobId = tip.blobId(ERASURES);
-        Map<String, PersonEntry.FormerMember> formerMembers = previous != null
-                && Objects.equals(previous.erasuresBlobId, erasuresBlobId) ? previous.formerMembers
+        Erasures erasures = previous != null && Objects.equals(previous.erasuresBlobId, erasuresBlobId)
+                ? previous.erasures
                 : erasures(tip, alias);
-        return StoreResult.ok(new PersonIndex(tip.commitId(), bySubjectHash, members, formerMembers, parsed,
+        return StoreResult.ok(new PersonIndex(tip.commitId(), bySubjectHash, members, erasures, parsed,
                 erasuresBlobId));
     }
 
@@ -321,35 +336,62 @@ final class PersonIndex {
     }
 
     /**
-     * Reads {@value #ERASURES} item by item: an item that breaks a rule is logged and left out; a file that is no
-     * sequence of items is logged and read as empty.
+     * What the read made of {@value #ERASURES}: the former members its readable items record, and the rule the file
+     * breaks when it or one of its items does not read. While it breaks one, the former members are those the read
+     * could tell, and whether a further pseudonym was erased cannot be told.
+     *
+     * @param formerMembers the former members by pseudonym
+     * @param unreadable    {@link #ERASURES_UNREADABLE} or {@link #ERASURE_ITEM_UNREADABLE}, or {@code null} when the
+     *                      file and every item of it read
      */
-    private static Map<String, PersonEntry.FormerMember> erasures(MainTip tip, String alias) throws IOException {
-        if (!tip.has(ERASURES)) {
-            return Map.of();
+    private record Erasures(Map<String, PersonEntry.FormerMember> formerMembers, @Nullable String unreadable) {
+
+        /** What a tip without the file records: nobody, and nothing that does not read. */
+        static final Erasures NONE = new Erasures(Map.of(), null);
+
+        Erasures {
+            formerMembers = Map.copyOf(formerMembers);
         }
+    }
+
+    /**
+     * Reads {@value #ERASURES} item by item. An item that breaks a rule is logged and left out, and the read records
+     * {@link #ERASURE_ITEM_UNREADABLE}. A further item of a pseudonym an earlier item records is logged and left out
+     * as well; it hides no pseudonym, so the read records no rule for it. A file that is no sequence of items is logged
+     * and gives no former member: it records {@link #ERASURES_UNREADABLE}, unless it holds no content at all, as
+     * {@link #recordsNobody(byte[])} tells, which records nobody.
+     */
+    private static Erasures erasures(MainTip tip, String alias) throws IOException {
+        if (!tip.has(ERASURES)) {
+            return Erasures.NONE;
+        }
+        byte @Nullable [] content = tip.content(ERASURES).orElse(null);
         List<?> items;
         try {
-            if (!(yaml(tip, ERASURES) instanceof List<?> sequence)) {
+            if (!(yaml(content) instanceof List<?> sequence)) {
                 throw new Refused(ROOT + ": not a sequence");
             }
             items = sequence;
         } catch (Refused refused) {
             LOGGER.warn(GitDirectoryLogMessages.WARN.FILE_REFUSED, alias, ERASURES, refused.getMessage());
-            return Map.of();
+            return content != null && recordsNobody(content) ? Erasures.NONE
+                    : new Erasures(Map.of(), ERASURES_UNREADABLE);
         }
         Map<String, PersonEntry.FormerMember> formerMembers = new TreeMap<>();
+        @Nullable String unreadable = null;
         for (int index = 0; index < items.size(); index++) {
             try {
                 PersonEntry.FormerMember formerMember = erasure(items.get(index), "[" + index + "]");
                 if (formerMembers.putIfAbsent(formerMember.pseudonym(), formerMember) != null) {
-                    throw new Refused("[" + index + "]." + PSEUDONYM + ": duplicate pseudonym");
+                    LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, ERASURES,
+                            "[" + index + "]." + PSEUDONYM + ": duplicate pseudonym");
                 }
             } catch (Refused refused) {
                 LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, ERASURES, refused.getMessage());
+                unreadable = ERASURE_ITEM_UNREADABLE;
             }
         }
-        return formerMembers;
+        return new Erasures(formerMembers, unreadable);
     }
 
     /** Checks one item of {@value #ERASURES} and builds its former member. */
@@ -536,9 +578,15 @@ final class PersonIndex {
                     .anyMatch(item -> item instanceof Map<?, ?> keys && pseudonym.equals(keys.get(PSEUDONYM)));
             return recorded ? Erasure.RECORDED : Erasure.NOT_RECORDED;
         }
-        return content.length <= DirectoryYaml.MAX_FILE_BYTES && PersonYaml.holdsNoContent(content)
-                ? Erasure.NOT_RECORDED
-                : Erasure.UNREADABLE;
+        return recordsNobody(content) ? Erasure.NOT_RECORDED : Erasure.UNREADABLE;
+    }
+
+    /**
+     * Tells whether a content of {@value #ERASURES} that is no sequence records nobody: it is within the bound of the
+     * reading and holds only blank lines, comments, directives and document start markers.
+     */
+    private static boolean recordsNobody(byte[] content) {
+        return content.length <= DirectoryYaml.MAX_FILE_BYTES && PersonYaml.holdsNoContent(content);
     }
 
     /** Checks a required ISO 8601 calendar date and returns it. */
@@ -578,11 +626,15 @@ final class PersonIndex {
 
     /** Reads the YAML of a file of the tip, bounded. */
     private static Object yaml(MainTip tip, String path) throws IOException {
-        Optional<byte[]> content = tip.content(path);
-        if (content.isEmpty()) {
+        return yaml(tip.content(path).orElse(null));
+    }
+
+    /** Reads the YAML of a content the tip gave; {@code null} is a file larger than the tip reads. */
+    private static Object yaml(byte @Nullable [] content) {
+        if (content == null) {
             throw new Refused("larger than " + DirectoryYaml.MAX_FILE_BYTES + " bytes");
         }
-        StoreResult<Object> read = DirectoryYaml.read(content.get());
+        StoreResult<Object> read = DirectoryYaml.read(content);
         if (!read.isOk()) {
             throw new Refused(Objects.requireNonNull(read.detail()));
         }
@@ -614,7 +666,18 @@ final class PersonIndex {
      * @return the number
      */
     int erasedCount() {
-        return formerMembers.size();
+        return erasures.formerMembers().size();
+    }
+
+    /**
+     * Returns the rule {@value #ERASURES} breaks while it or one of its items does not read. While it breaks one, a
+     * pseudonym for which {@link #entry(String)} is empty may have been erased: the index cannot tell.
+     *
+     * @return {@link #ERASURES_UNREADABLE} or {@link #ERASURE_ITEM_UNREADABLE}, or empty when the file and every item
+     *         of it read
+     */
+    Optional<String> erasuresUnreadable() {
+        return Optional.ofNullable(erasures.unreadable());
     }
 
     /**
@@ -643,14 +706,15 @@ final class PersonIndex {
      * previous index returned.
      *
      * @param pseudonym the pseudonym
-     * @return the entry, or empty when the pseudonym has neither
+     * @return the entry, or empty when the pseudonym has neither; while {@link #erasuresUnreadable()} names a rule,
+     *         empty says only that the pseudonym has no current entry
      */
     Optional<PersonEntry> entry(String pseudonym) {
         Entry member = members.get(pseudonym);
         if (member != null) {
             return Optional.of(member.member());
         }
-        return Optional.ofNullable(formerMembers.get(pseudonym));
+        return Optional.ofNullable(erasures.formerMembers().get(pseudonym));
     }
 
     /**
@@ -772,8 +836,8 @@ final class PersonIndex {
      */
     @Override
     public String toString() {
-        return "PersonIndex[commitId=" + commitId + ", entries=" + members.size() + ", erased=" + formerMembers.size()
-                + "]";
+        return "PersonIndex[commitId=" + commitId + ", entries=" + members.size() + ", erased="
+                + erasures.formerMembers().size() + "]";
     }
 
     /**

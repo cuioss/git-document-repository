@@ -343,7 +343,13 @@ takes none, `bind` keeps them, a write without tags leaves the field as stored; 
 whose catalog cannot be read is returned unchecked; an erasure drops them. No detail, log line or commit message
 carries a tag of a person or the text of a query. Its
 `pseudonym` refuses a pair without an entry on every thread, also during its first login, except to the save of that
-pair's own `create` or `bind` on its thread, so a new user writes nothing before `create` or `bind`. A write discards
+pair's own `create` or `bind` on its thread, so a new user writes nothing before `create` or `bind`. While
+`erasures.yaml` or one of its items does not read, `entry` of a pseudonym without an entry is `UNAVAILABLE` with a
+detail naming the rule (`ERASURES_UNREADABLE_DETAIL`, `ERASURE_ITEM_UNREADABLE_DETAIL`), the members and the former
+members of the readable items still answered. Every attested write other than a first login, `erase`, `saveUnbound`,
+`save` and every `confirm` included, refuses an author whose pseudonym names no bound entry (`REFUSED`,
+`AUTHOR_NOT_BOUND_DETAIL`), before the save and on the tip of every attempt, so an erased author writes nothing on an
+instance that has not fetched the erasure. A write discards
 the draft a failed write of the same entry and author left, so it commits only its own changes. Both are built by `from` from the shared configuration (read by the package-private
 `DirectoryConfiguration`) and attached to a writer, the person directory with the `Catalogs` it reads the
 communication types from. They answer from memory and reread

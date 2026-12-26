@@ -388,7 +388,12 @@ the step to the save; a save without it, and a commit made outside the libraries
   hash, the SHA-256 over authority, a line feed and subject (xref:design.adoc#pseudonyms[Design, Pseudonyms]).
 * `entry(pseudonym)` returns a `PersonEntry`: a member with name, memberships, contacts, initials, the reference
   of its image and its tags, or, for a pseudonym listed in `erasures.yaml`, a former member with the memberships
-  recorded there. A pseudonym without an entry is the passed-on `NOT_FOUND`.
+  recorded there. A pseudonym without an entry is the passed-on `NOT_FOUND`. While `erasures.yaml` or one of its items
+  does not read, it is `UNAVAILABLE` instead, with `erasures.yaml: does not read as a sequence of at most 1048576 bytes`
+  or `erasures.yaml: holds an item that does not read`: the directory cannot tell whether the pseudonym was erased, so
+  it does not answer that it has no entry. Members and the former members of the readable items are answered as
+  before (`UnreadableErasuresTest`). Show such a pseudonym as unknown for now, not as a person who never existed, and
+  repair the file.
 * `find(query)` returns the members a `PersonQuery` matches (<<_search_persons>>); the holders of a role in a team are
   `find(PersonQuery.anyMembership(Set.of(new Membership(team, role))))` (`DirectoryFixtures.holdersOf`).
 * `image(pseudonym)` returns the profile image as a `BinaryContent` stream (<<_set_the_profile_image>>).
@@ -488,9 +493,10 @@ pseudonym of that entry. When an erasure of the pseudonym `create` would write w
 `REFUSED` with `pseudonym: erased` and writes nothing, so an erased pseudonym never gets an entry again. That refusal
 also drops the held pseudonym: until the next `login` of the pair, `create` is `REFUSED` with
 `pseudonym: no entry and no login in progress`, so no entry of the person is written under the erased pseudonym. To
-continue the first login, call `login` again, which holds a new pseudonym that nothing links to the erased one, and
-then `create` or `bind` (`FirstLoginTest#shouldDropErasedPseudonymAfterRefusedCreate`); no `drop` is needed. Every
-other refusal of `create` keeps the held pseudonym.
+continue the first login, call `login` again, which holds a new pseudonym, and then `create` or `bind`
+(`FirstLoginTest#shouldDropErasedPseudonymAfterRefusedCreate`); no `drop` is needed. The new pseudonym itself reveals
+no link to the erased one; <<_erasure>> states what the history of the persons' repository links. Every other refusal
+of `create` keeps the held pseudonym.
 
 While `erasures.yaml` of the tip does not read as a sequence, `create` cannot tell whether the held pseudonym is
 erased: it is `MALFORMED` with `erasures.yaml: does not read as a sequence of at most 1048576 bytes`, keeps the held
@@ -529,8 +535,10 @@ Source: `FirstLoginTest#shouldBindPrefilledEntryWithHashInQuotedMembership`, whe
 `DirectoryFixtures` logs a new pair in and creates its entry, so the administrator is a `Caller` bound to an entry.
 The administrator argument is the `Caller` the application authenticated; the writer resolves its pseudonym through
 the directory, so an administrator without an entry is refused with the directory's outcome, nothing written. An
-application passes the caller of the administrator's own entry, which must be bound (else `REFUSED`,
-`author: names an unbound entry`). The bound entry keeps the initials of the prefilled one.
+application passes the caller of the administrator's own entry, which must be bound, in the index of this instance
+and on the tip the save lands on (else `REFUSED`, `author: names no bound entry`, nothing written). So an
+administrator whose entry another instance erased writes nothing here, also before this instance fetched the erasure
+(`ErasedAuthorTest`). The bound entry keeps the initials of the prefilled one.
 
 === Periodic confirmation
 
@@ -570,8 +578,43 @@ values in another form, such as unquoted. A confirmation with
 changed contacts writes its commit on that day as well, and an entry written by hand without initials gets them, which
 is then a commit too. Its attestation is checked all the same: one without a required trailer is `MALFORMED`.
 
+The author of a confirmation, the person or an administrator, must name a bound entry, as for every write of an entry
+(`REFUSED`, `author: names no bound entry`).
+
 Without the interval, `confirmationDueBefore()` is empty and no entry is due. The module schedules nothing: the
 application decides when to list and how to ask.
+
+==== A confirmation cannot change a team
+
+A confirmation records the date and may replace the contacts and the tags. It never changes the name or the
+memberships: those of a bound entry change by no write of the module
+(xref:../../doc/requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]). So do not ask "Is your team still right?" as
+a question the person can answer with a change. Ask the person to confirm what the entry holds, and give the answer
+"no" a way to the operator.
+
+Until the operator acts, the entry holds the team it was bound with, confirmed or not
+(`ConfirmationTest#shouldKeepMembershipsOverConfirmationUntilCommitChangesThem`):
+
+* the person search returns the person for the role in that team and not for the new one (<<_search_persons>>);
+* `WorkflowTasks` of `git-messaging-inbox` lists the documents waiting for that role as tasks of the person, and
+  `holders` names the person as a recipient of a request to finalize
+  (xref:../../git-messaging-inbox/doc/usage.adoc[`git-messaging-inbox` Usage]);
+* documents that name the pseudonym show the person with the memberships of the entry.
+
+What the operator does instead:
+
+. *With the module: erase and prefill.* `erase` the entry, `saveUnbound` a new one with the right memberships, and
+  let the person bind it at the next login (<<_erasure>>, <<_first_login>>). The person then has a new pseudonym: the
+  erased one resolves as a former member with the memberships left, in every document that names it, and the person's
+  inbox lies under the erased pseudonym until the application erases it.
+. *Outside the module: a commit on `main` of the persons' repository* that changes `memberships` in
+  `persons/<pseudonym>.yaml`. The pseudonym, the binding and the confirmation stay; every instance reads the change
+  with its next fetch (the same test). The module does not write this commit; it reads the file as it reads every
+  entry file. The commit needs the right to push to `main`, which the protection of
+  xref:../../doc/requirements/git-directory.adoc#GDR-DIR-8[GDR-DIR-8] gives to the technical user only, and a
+  signature of a listed key where the installation verifies signatures: `VerifySignatures` reports every other commit
+  (xref:../../git-store/doc/usage.adoc#_verify_signatures_and_anchors_from_ci[`git-store` Usage, Verify signatures and
+  anchors from CI]).
 
 === Erasure
 
@@ -589,6 +632,20 @@ Source: `ErasureTest#shouldEraseInOneCommit`; `administrator` is a `Caller` as f
 and receives a new pseudonym (`ErasureTest#shouldGiveNewPseudonymAfterErasure`). The erased contacts and image stay
 in the history of the persons' repository, as the erased entry does
 (xref:../../doc/concepts/data-protection.adoc#_erasing_a_person[Data Protection, Erasing a Person]).
+
+What links the new pseudonym to the erased one:
+
+* The pseudonym itself reveals no link: it is random and derived from nothing.
+* The history of the persons' repository links both. The erased entry stays there with its line `subject-hash`, and
+  the new entry of the same person carries the same hash, since the hash depends on authority and subject only.
+  Whoever may read that repository joins the two pseudonyms, until the repository is rotated and the old repository,
+  its clones and its backups are deleted
+  (xref:../../doc/concepts/data-protection.adoc#_repositories_of_an_installation[Data Protection, Repositories of an
+  Installation]).
+* A reader of a content repository alone sees no link: it holds pseudonyms and no subject hash.
+
+So keep the circle of readers of the persons' repository small, and do not promise a person that an erasure
+separates the old pseudonym from the new one for those readers.
 
 [[_set_contacts]]
 === Set contacts

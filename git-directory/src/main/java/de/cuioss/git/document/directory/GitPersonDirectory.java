@@ -224,9 +224,6 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The detail of a change of a prefilled entry that is bound. */
     static final String ENTRY_BOUND_DETAIL = "entry: bound";
 
-    /** The detail of an administrator whose pseudonym names an unbound entry. */
-    static final String AUTHOR_UNBOUND_DETAIL = "author: names an unbound entry";
-
     /** The detail of a new pseudonym under which the tip holds an entry already. */
     static final String ENTRY_EXISTS_DETAIL = "pseudonym: entry exists";
 
@@ -248,10 +245,16 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * The detail of a new entry while {@code erasures.yaml} on the tip does not read as a sequence, so that whether it
-     * records the pseudonym of the entry cannot be told; it names no value.
+     * records the pseudonym of the entry cannot be told, and of {@link #entry(String)} for a pseudonym without an
+     * entry while the file of the published tip does not read so; it names no value.
      */
-    static final String ERASURES_UNREADABLE_DETAIL = PersonIndex.ERASURES + ": does not read as a sequence of at most "
-            + DirectoryYaml.MAX_FILE_BYTES + BYTES;
+    static final String ERASURES_UNREADABLE_DETAIL = PersonIndex.ERASURES_UNREADABLE;
+
+    /**
+     * The detail of {@link #entry(String)} for a pseudonym without an entry while an item of {@code erasures.yaml}
+     * breaks a rule of the reading, so that whether the pseudonym was erased cannot be told; it names no value.
+     */
+    static final String ERASURE_ITEM_UNREADABLE_DETAIL = PersonIndex.ERASURE_ITEM_UNREADABLE;
 
     /**
      * The detail of a new entry that would bring the entry files on the tip above the most the reading takes, so that
@@ -1022,12 +1025,22 @@ public final class GitPersonDirectory implements PersonDirectory {
      * memberships {@code erasures.yaml} records. A member holds the tags of the person (GDR-DIR-12): those the entry
      * stores without every invalid one, which is neither returned nor matched by {@link #find(PersonQuery)}; while
      * the catalogs are stale or the tag catalog of a stored tag is unreadable, that tag is returned unchecked.
+     * <p>
+     * While {@code erasures.yaml} of the published tip does not read as a sequence, or one of its items breaks a rule
+     * of the reading, the directory cannot tell whether a pseudonym without an entry was erased. It then answers the
+     * members and the former members of the items that read, and every other pseudonym as
+     * {@link StoreOutcome#UNAVAILABLE}, which says nothing about the pseudonym, instead of the passed-on
+     * {@link GitOutcome#NOT_FOUND}, which says that it has no entry. A further item of a pseudonym an earlier item
+     * records hides no pseudonym and changes no answer.
      *
      * @param pseudonym the pseudonym
      * @return {@link StoreOutcome#OK} with the entry; {@link StoreOutcome#MALFORMED} with the detail
-     *         {@value #NOT_A_PSEUDONYM}; the passed-on {@link GitOutcome#NOT_FOUND} with the detail {@value #NO_ENTRY};
+     *         {@value #NOT_A_PSEUDONYM}; the passed-on {@link GitOutcome#NOT_FOUND} with the detail {@value #NO_ENTRY}
+     *         for a pseudonym that has no entry and that no item of a readable {@code erasures.yaml} records;
      *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before
-     *         {@link #attach(StoreWriter, Repository, Catalogs)}, or with the detail {@value #STALE} after a failed read
+     *         {@link #attach(StoreWriter, Repository, Catalogs)}, with the detail {@value #STALE} after a failed read,
+     *         or, for a pseudonym without an entry, with the detail {@value #ERASURES_UNREADABLE_DETAIL} or
+     *         {@value #ERASURE_ITEM_UNREADABLE_DETAIL} while the file or an item of it does not read
      * @throws NullPointerException if {@code pseudonym} is {@code null}
      */
     @Override
@@ -1041,9 +1054,13 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (!Pseudonyms.isValid(pseudonym)) {
             return StoreResult.of(StoreOutcome.MALFORMED, NOT_A_PSEUDONYM);
         }
-        Optional<PersonEntry> entry = Objects.requireNonNull(current).index().entry(pseudonym);
+        PersonIndex published = Objects.requireNonNull(current).index();
+        Optional<PersonEntry> entry = published.entry(pseudonym);
         if (entry.isEmpty()) {
-            return StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, NO_ENTRY));
+            // an unreadable list of erasures may record the pseudonym, so no entry is not known to be the answer
+            return published.erasuresUnreadable()
+                    .map(rule -> StoreResult.<PersonEntry>of(StoreOutcome.UNAVAILABLE, rule))
+                    .orElseGet(() -> StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, NO_ENTRY)));
         }
         if (entry.get() instanceof PersonEntry.Member member) {
             return StoreResult.ok(holding(member, catalogs()));
@@ -1405,9 +1422,10 @@ public final class GitPersonDirectory implements PersonDirectory {
      * {@code erasures.yaml} on the tip of an attempt records the pseudonym, an erasure published meanwhile, nothing is
      * written either, so an erased pseudonym never gets an entry again, and the held pseudonym is dropped: a create of
      * the pair is refused with {@value #NO_LOGIN} until its next {@link #login(String, String)} holds a new pseudonym,
-     * which nothing links to the erased one. While {@code erasures.yaml} on the tip of an attempt does not read as a
-     * sequence, nothing is written and the held pseudonym is kept, so a create after an operator has repaired the file
-     * saves under it. A new entry file is
+     * which itself reveals no link to the erased one; what the history of the persons' repository links is stated at
+     * {@link #erase(String, Caller, Attestation)}. While {@code erasures.yaml} on the tip of an attempt does not read
+     * as a sequence, nothing is written and the held pseudonym is kept, so a create after an operator has repaired the
+     * file saves under it. A new entry file is
      * refused when the tip of an attempt holds {@value PersonIndex#MAX_ENTRY_FILES} entry files already, since every
      * read of the directory would fail with one more; it may take the last of them.
      * <p>
@@ -1935,8 +1953,9 @@ public final class GitPersonDirectory implements PersonDirectory {
      * already, since every read of the directory would fail with one more; it may take the last of them.
      *
      * @param administrator the administrator who saves the entry, whose pseudonym the writer resolves through its
-     *                      person directory; a pseudonym that names an unbound entry is refused, since that pseudonym
-     *                      authors no save before its binding
+     *                      person directory; it must name a bound entry, before the save and on the tip of every
+     *                      attempt, so neither the pseudonym of an unbound entry, which authors no save before its
+     *                      binding, nor that of an entry erased meanwhile authors the save
      * @param attestation   what the application attests about the administrator
      * @param name          the name of the person, non-blank
      * @param memberships   the memberships, at least one
@@ -1947,8 +1966,9 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         detail {@value #BLANK_NAME}, {@value #NO_MEMBERSHIP}, {@value #BLANK_MEMBERSHIP},
      *         {@value #ENTRY_TOO_LARGE} or {@value #CONTACTS_REFUSED_DETAIL}, or with the detail of a contact
      *         {@link Contacts} refuses; the passed-on
-     *         {@link StoreOutcome#REFUSED} with the detail {@value #AUTHOR_UNBOUND_DETAIL}, or with
-     *         {@value #TOO_MANY_ENTRIES_DETAIL}, nothing written; the passed-on
+     *         {@link StoreOutcome#REFUSED} with the detail {@value #AUTHOR_NOT_BOUND_DETAIL} for an administrator
+     *         whose pseudonym names no bound entry, or with {@value #TOO_MANY_ENTRIES_DETAIL}, nothing written; the
+     *         passed-on
      *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale, the directory or, for contacts, the
      *         catalogs; or the passed-on outcome of a save that failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
@@ -2013,8 +2033,8 @@ public final class GitPersonDirectory implements PersonDirectory {
                 return DirectoryResult.passOn(resolved);
             }
             String author = Objects.requireNonNull(resolved.value());
-            if (namesUnbound(Objects.requireNonNull(current).index(), author)) {
-                return prefillRefused(PersonSave.Reason.AUTHOR_UNBOUND);
+            if (!namesBound(Objects.requireNonNull(current).index(), author)) {
+                return prefillRefused(PersonSave.Reason.AUTHOR_NOT_BOUND);
             }
             String pseudonym = newPseudonym.get();
             String path = PersonSave.path(pseudonym);
@@ -2027,8 +2047,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             PersonSave.Result result = saved("saveUnbound", administrator.expecting(author), pseudonym,
                     List.of(new GitTreeEdit.Put(path, content)), attestation, tip -> {
-                        if (namesUnbound(tip, author)) {
-                            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
+                        if (!namesBound(tip, author)) {
+                            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
                         }
                         if (tip.content(path).isPresent()) {
                             return new PersonSave.Refuse(PersonSave.Reason.ENTRY_EXISTS, null);
@@ -2060,7 +2080,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      * contacts change through {@link #saveContacts(Caller, Attestation, String, List)}.
      *
      * @param administrator the administrator who changes the entry, whose pseudonym the writer resolves through its
-     *                      person directory; a pseudonym that names an unbound entry is refused
+     *                      person directory; it must name a bound entry, before the save and on the tip of every
+     *                      attempt
      * @param attestation   what the application attests about the administrator
      * @param entry         the entry with its pseudonym, the new name, non-blank, the new memberships, at least one,
      *                      the new contacts, possibly none, and the new tags, possibly none; its initials and image
@@ -2070,8 +2091,9 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         non-success of the resolution of the
      *         administrator's pseudonym, nothing written; the passed-on {@link StoreOutcome#REFUSED} with the
      *         detail {@value #ENTRY_BOUND_DETAIL} for an entry that is bound, before the save or meanwhile, with
-     *         {@value #AUTHOR_UNBOUND_DETAIL}, or with {@value #ENTRY_NOT_EDITABLE_DETAIL}, nothing written and the
-     *         entry kept as it is; the passed-on {@link GitOutcome#NOT_FOUND} with the detail {@value #NO_ENTRY};
+     *         {@value #AUTHOR_NOT_BOUND_DETAIL} for an administrator whose pseudonym names no bound entry, or with
+     *         {@value #ENTRY_NOT_EDITABLE_DETAIL}, nothing written and the entry kept as it is; the passed-on
+     *         {@link GitOutcome#NOT_FOUND} with the detail {@value #NO_ENTRY};
      *         the passed-on {@link StoreOutcome#MALFORMED} with the detail {@value #NOT_A_PSEUDONYM},
      *         {@value #BLANK_NAME}, {@value #NO_MEMBERSHIP}, {@value #BLANK_MEMBERSHIP}, {@value #ENTRY_TOO_LARGE} or
      *         {@value #CONTACTS_REFUSED_DETAIL} or {@value #TAGS_REFUSED_DETAIL}, or with the detail of a contact
@@ -2106,8 +2128,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             String author = Objects.requireNonNull(resolved.value());
             PersonIndex published = Objects.requireNonNull(current).index();
-            if (namesUnbound(published, author)) {
-                return prefillRefused(PersonSave.Reason.AUTHOR_UNBOUND);
+            if (!namesBound(published, author)) {
+                return prefillRefused(PersonSave.Reason.AUTHOR_NOT_BOUND);
             }
             Optional<PersonIndex.Entry> before = published.member(pseudonym);
             if (before.isEmpty()) {
@@ -2149,7 +2171,7 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * The decision of the administrator's change of an unbound entry on one attempt: the author's pseudonym must name
-     * no unbound entry, the entry must exist on the tip and be unbound, and the contacts must pass the check against
+     * a bound entry, the entry must exist on the tip and be unbound, and the contacts must pass the check against
      * the communication types; then the name, the memberships and the contacts are written into the entry file,
      * keeping every other line of it, with the initials the save assigns to an entry that holds none.
      *
@@ -2157,8 +2179,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     private PersonSave.Decision prefilledOnTip(PersonSave.TipView tip, String pseudonym, String author,
             Catalogs source, Entered entered, AtomicReference<PersonEntry.Member> written) {
-        if (namesUnbound(tip, author)) {
-            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
+        if (!namesBound(tip, author)) {
+            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
         }
         String path = PersonSave.path(pseudonym);
         Optional<byte[]> file = tip.content(path);
@@ -2206,23 +2228,11 @@ public final class GitPersonDirectory implements PersonDirectory {
         return target.pseudonym(caller);
     }
 
-    /** Tells whether the pseudonym of an author names an unbound entry of the published index. */
-    private static boolean namesUnbound(PersonIndex index, String author) {
-        return index.member(author).map(found -> !found.bound()).orElse(false);
-    }
-
-    /** Tells whether the pseudonym of an author names an unbound entry on the tip of an attempt. */
-    private static boolean namesUnbound(PersonSave.TipView tip, String author) {
-        return Pseudonyms.isValid(author) && tip.entry(author).map(found -> !found.bound()).orElse(false);
-    }
-
     /** Maps the reason an administrative write, a prefilled entry, a confirmation or an erasure, is refused. */
     private static <V> DirectoryResult<V> prefillRefused(PersonSave.Reason reason) {
         return switch (reason) {
             case ENTRY_MISSING -> DirectoryResult.passOn(StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND,
                     NO_ENTRY)));
-            case AUTHOR_UNBOUND -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED,
-                    AUTHOR_UNBOUND_DETAIL));
             case ENTRY_EXISTS -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, ENTRY_EXISTS_DETAIL));
             case PSEUDONYM_ERASED -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, ERASED_DETAIL));
             case ENTRY_UNBOUND -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, NOT_BOUND_DETAIL));
@@ -2255,20 +2265,22 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Confirms a bound entry (GDR-DIR-5): sets its {@code confirmed} to today in one commit on {@code main}, keeping
-     * every other line of the file. The step checks the entry on the tip of every attempt: it must exist and be bound,
+     * every other line of the file. The author's pseudonym must name a bound entry, before the save and on the tip of
+     * every attempt, so an author whose entry was erased or removed on {@code main} confirms nothing. The step checks
+     * the entry on the tip of every attempt: it must exist and be bound,
      * the confirmed file must stay within the bound of the reading, {@value DirectoryYaml#MAX_FILE_BYTES} bytes, and a
      * file that can neither be edited line by line nor be rewritten in the canonical form without dropping a further
      * key or a comment is refused rather than rewritten.
      *
      * @param pseudonym   the pseudonym of the bound entry
      * @param author      the caller of the commit, the person who confirms or an administrator, whose pseudonym the
-     *                    writer resolves through its person directory
+     *                    writer resolves through its person directory and must name a bound entry
      * @param attestation what the application attests about the author
      * @return {@link DirectoryOutcome#OK} with the pseudonym; the passed-on non-success of the resolution of the
      *         author's pseudonym, nothing written; the passed-on {@link GitOutcome#NOT_FOUND} with the detail
      *         {@value #NO_ENTRY} for a missing entry; the passed-on {@link StoreOutcome#REFUSED} with the detail
-     *         {@value #NOT_BOUND_DETAIL} for an unbound entry, {@value #AUTHOR_UNBOUND_DETAIL}, or
-     *         {@value #ENTRY_NOT_EDITABLE_DETAIL}, nothing written; the passed-on
+     *         {@value #NOT_BOUND_DETAIL} for an unbound entry, {@value #AUTHOR_NOT_BOUND_DETAIL} for an author whose
+     *         pseudonym names no bound entry, or {@value #ENTRY_NOT_EDITABLE_DETAIL}, nothing written; the passed-on
      *         {@link StoreOutcome#MALFORMED} with the detail {@value #NOT_A_PSEUDONYM}, or with
      *         {@value #ENTRY_TOO_LARGE} for a confirmed file the reading would leave out, nothing written; the passed-on
      *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save that
@@ -2286,18 +2298,16 @@ public final class GitPersonDirectory implements PersonDirectory {
      * Confirms a bound entry together with its contacts (GDR-DIR-5): sets its {@code confirmed} to today and its
      * {@code contacts} to the confirmed ones in one commit on {@code main}, keeping every other line of the file, so
      * the periodic confirmation covers the contacts as well. It checks as
-     * {@link #confirm(String, Caller, Attestation)} does, and, as {@link #saveContacts} does, the author's pseudonym
-     * must name a bound entry, before the save and on the tip of every attempt, so an author whose entry was erased or
-     * removed on {@code main} changes no contacts; the contacts must pass the check against the communication types
-     * before the save and on the tip of every attempt, those the entry holds counting as kept.
+     * {@link #confirm(String, Caller, Attestation)} does, the author's pseudonym included; the contacts must pass the
+     * check against the communication types before the save and on the tip of every attempt, those the entry holds
+     * counting as kept.
      *
      * @param pseudonym   the pseudonym of the bound entry
      * @param author      the caller of the commit, the person who confirms or an administrator, whose pseudonym the
      *                    writer resolves through its person directory
      * @param attestation what the application attests about the author
      * @param contacts    the confirmed contacts, possibly none, which replace those of the entry
-     * @return as {@link #confirm(String, Caller, Attestation)}; and the passed-on {@link StoreOutcome#REFUSED} with
-     *         the detail {@value #AUTHOR_NOT_BOUND_DETAIL} for an author whose pseudonym names no bound entry, the
+     * @return as {@link #confirm(String, Caller, Attestation)}; and the
      *         passed-on {@link StoreOutcome#MALFORMED} with the detail {@value #CONTACTS_REFUSED_DETAIL} or with the
      *         detail of a contact {@link Contacts} refuses, or the passed-on {@link StoreOutcome#UNAVAILABLE} while the
      *         directory or the catalogs are detached or stale, nothing written
@@ -2352,11 +2362,6 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     private record Confirmed(@Nullable List<PersonEntry.Contact> contacts, @Nullable List<String> tags) {
 
-        /** Tells whether the confirmation changes a value of the entry, which only a bound author may. */
-        boolean changes() {
-            return contacts != null || tags != null;
-        }
-
         /** Returns the keys the confirmation writes. */
         Set<PersonYaml.Key> keys() {
             Set<PersonYaml.Key> keys = EnumSet.of(PersonYaml.Key.CONFIRMED);
@@ -2398,12 +2403,6 @@ public final class GitPersonDirectory implements PersonDirectory {
             PersonIndex.Entry before = Objects.requireNonNull(found.value());
             if (!before.bound()) {
                 return prefillRefused(PersonSave.Reason.ENTRY_UNBOUND);
-            }
-            if (given.changes()) {
-                PersonIndex published = index();
-                if (published == null || !namesBound(published, authorPseudonym)) {
-                    return prefillRefused(PersonSave.Reason.AUTHOR_NOT_BOUND);
-                }
             }
             Catalogs source = catalogs();
             StoreResult<Confirmed> checked = checkedConfirmation(source, given, before.member());
@@ -2450,22 +2449,19 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * The decision of a confirmation on one attempt: with contacts or tags the author's pseudonym must name a bound
-     * entry, it must name no unbound entry, and the entry must exist on the tip and be bound; then {@code confirmed}
-     * is set to today. With contacts they must pass the check against the communication types, and with tags they
-     * must pass the check against the tag catalogs, those the entry holds on the tip counting as kept; they are
-     * written with the date, keeping every other line of the file.
+     * The decision of a confirmation on one attempt: the author's pseudonym must name a bound entry, with or without
+     * contacts and tags, and the entry must exist on the tip and be bound; then {@code confirmed} is set to today.
+     * With contacts they must pass the check against the communication types, and with tags they must pass the check
+     * against the tag catalogs, those the entry holds on the tip counting as kept; they are written with the date,
+     * keeping every other line of the file.
      *
      * @param written what the confirmation writes beside the date: the contacts and the tags, each {@code null} to
      *                keep those of the entry
      */
     private PersonSave.Decision confirmedOnTip(PersonSave.TipView tip, String pseudonym, String author,
             Catalogs source, LocalDate today, Confirmed written) {
-        if (written.changes() && !namesBound(tip, author)) {
+        if (!namesBound(tip, author)) {
             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
-        }
-        if (namesUnbound(tip, author)) {
-            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
         }
         String path = PersonSave.path(pseudonym);
         Optional<byte[]> file = tip.content(path);
@@ -2604,7 +2600,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @return {@link DirectoryOutcome#OK} with the pseudonym; the passed-on non-success of the resolution of the
      *         author's pseudonym, nothing written; the passed-on {@link GitOutcome#NOT_FOUND} with the detail
      *         {@value #NO_ENTRY} for a missing entry; the passed-on {@link StoreOutcome#REFUSED} with the detail
-     *         {@value #NOT_BOUND_DETAIL} for an unbound entry, {@value #AUTHOR_UNBOUND_DETAIL},
+     *         {@value #NOT_BOUND_DETAIL} for an unbound entry,
      *         {@value #AUTHOR_NOT_BOUND_DETAIL} for an author whose pseudonym names no bound entry, or
      *         {@value #ENTRY_NOT_EDITABLE_DETAIL}, nothing written; the passed-on {@link StoreOutcome#MALFORMED} with
      *         the detail {@value #NOT_A_PSEUDONYM} or {@value #ENTRY_TOO_LARGE}, with {@code tags[<index>]: } and the
@@ -2710,7 +2706,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         written; the passed-on non-success of the resolution of the author's pseudonym, nothing written; the
      *         passed-on {@link GitOutcome#NOT_FOUND} with the detail {@value #NO_ENTRY} for a missing entry; the
      *         passed-on {@link StoreOutcome#REFUSED} with the detail {@value #INITIALS_TAKEN_DETAIL} for initials
-     *         another current member holds, before the save or meanwhile, {@value #AUTHOR_UNBOUND_DETAIL},
+     *         another current member holds, before the save or meanwhile,
      *         {@value #AUTHOR_NOT_BOUND_DETAIL} or {@value #ENTRY_NOT_EDITABLE_DETAIL}, nothing written; the passed-on
      *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save that
      *         failed or conflicted
@@ -2826,7 +2822,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         {@value #ENTRY_TOO_LARGE}, nothing uploaded or written; the passed-on non-success of the resolution of the
      *         author's pseudonym, nothing written; the passed-on {@link GitOutcome#NOT_FOUND} with the detail
      *         {@value #NO_ENTRY} for a missing entry; the passed-on {@link StoreOutcome#REFUSED} with the detail
-     *         {@value #AUTHOR_UNBOUND_DETAIL}, {@value #AUTHOR_NOT_BOUND_DETAIL} or {@value #ENTRY_NOT_EDITABLE_DETAIL},
+     *         {@value #AUTHOR_NOT_BOUND_DETAIL} or {@value #ENTRY_NOT_EDITABLE_DETAIL},
      *         nothing written; the passed-on non-success of the upload; the passed-on {@link StoreOutcome#UNAVAILABLE}
      *         before the attach or while stale; the passed-on {@link GitOutcome#FAILED} for an I/O failure of the
      *         stream, naming the class of the exception only; or the passed-on outcome of a save that failed or
@@ -2901,7 +2897,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @return {@link DirectoryOutcome#OK} with the pseudonym; the passed-on non-success of the resolution of the
      *         author's pseudonym, nothing written; the passed-on {@link GitOutcome#NOT_FOUND} with the detail
      *         {@value #NO_ENTRY} for a missing entry; the passed-on {@link StoreOutcome#REFUSED} with the detail
-     *         {@value #AUTHOR_UNBOUND_DETAIL}, {@value #AUTHOR_NOT_BOUND_DETAIL} or {@value #ENTRY_NOT_EDITABLE_DETAIL},
+     *         {@value #AUTHOR_NOT_BOUND_DETAIL} or {@value #ENTRY_NOT_EDITABLE_DETAIL},
      *         nothing written; the passed-on {@link StoreOutcome#MALFORMED} with the detail {@value #NOT_A_PSEUDONYM}
      *         or {@value #ENTRY_TOO_LARGE}, nothing written; the passed-on {@link StoreOutcome#UNAVAILABLE} before the
      *         attach or while stale; or the passed-on outcome of a save that failed or conflicted
@@ -3126,8 +3122,12 @@ public final class GitPersonDirectory implements PersonDirectory {
      * the pseudonym,
      * today and the memberships the entry held, possibly none, to {@code erasures.yaml} in one commit on {@code main},
      * authored by the administrator; the commit message names the pseudonym only. Afterwards the pseudonym resolves to
-     * the former member, and the pair of a bound entry gets a new pseudonym that nothing links to the erased one. The
-     * history keeps the earlier versions of the entry; it is never rewritten. Every further entry that holds the subject
+     * the former member, and the pair of a bound entry gets a new pseudonym. The pseudonym itself reveals no link to
+     * the erased one, and a reader of a content repository alone sees none. The history keeps the earlier versions of
+     * the entry; it is never rewritten. The subject hash depends on the authority and the subject only, so the erased
+     * entry in that history and the new entry of the same pair carry the same line {@code subject-hash}: the history
+     * of the persons' repository links the two pseudonyms through it until that repository is rotated and the old
+     * repository, its clones and its backups are deleted. Every further entry that holds the subject
      * hash of a bound entry on the tip of an attempt, a duplicate a manual edit, a merge or a restore left, is erased
      * in the same commit: every file named after its pseudonym is deleted and its item, after that of the entry, is
      * appended as well, so the person stays bound through no entry; each of these pseudonyms resolves to its former
@@ -3136,7 +3136,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      *
      * @param pseudonym     the pseudonym of the entry, bound or unbound
      * @param administrator the administrator who erases, whose pseudonym the writer resolves through its person
-     *                      directory; a pseudonym that names an unbound entry is refused
+     *                      directory; it must name a bound entry, before the save and on the tip of every attempt, so
+     *                      an administrator erased meanwhile erases nobody
      * @param attestation   what the application attests about the administrator
      * @return {@link DirectoryOutcome#OK} with the given pseudonym, also when further entries were erased with it; the
      *         passed-on non-success of the resolution of the administrator's pseudonym, nothing written; the
@@ -3144,7 +3145,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         {@value #NO_ENTRY} for an entry that is missing, before the save or deleted meanwhile; the passed-on
      *         {@link StoreOutcome#MALFORMED} with the detail {@value #ERASURES_DETAIL} or
      *         {@value #NOT_A_PSEUDONYM}; the passed-on {@link StoreOutcome#REFUSED} with the detail
-     *         {@value #AUTHOR_UNBOUND_DETAIL}, or with {@value #ERASURES_FULL_DETAIL} when {@code erasures.yaml} is or
+     *         {@value #AUTHOR_NOT_BOUND_DETAIL} for an administrator whose pseudonym names no bound entry, or with
+     *         {@value #ERASURES_FULL_DETAIL} when {@code erasures.yaml} is or
      *         with the items would be larger than the reading reads, so the stored file stays readable; the passed-on
      *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save
      *         that failed or conflicted
@@ -3170,8 +3172,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             edits.addAll(imageDeletes(pseudonym, null));
             PersonSave.Result result = saved("erase", administrator.expecting(author), pseudonym, edits, attestation,
                     tip -> {
-                        if (namesUnbound(tip, author)) {
-                            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
+                        if (!namesBound(tip, author)) {
+                            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
                         }
                         Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
                         if (onTip.isEmpty()) {
@@ -3231,8 +3233,8 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * The checks every administrative write of an existing entry shares: attached and not stale, a pseudonym of the
-     * form, an author whose pseudonym names no unbound entry, and the entry in the published index.
+     * The checks every attested write of an existing entry shares: attached and not stale, a pseudonym of the form, an
+     * author whose pseudonym names a bound entry, and the entry in the published index.
      *
      * @return {@link StoreOutcome#OK} with the entry, or the refusal
      */
@@ -3246,8 +3248,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             return StoreResult.of(StoreOutcome.MALFORMED, NOT_A_PSEUDONYM);
         }
         PersonIndex published = Objects.requireNonNull(current).index();
-        if (namesUnbound(published, author)) {
-            return StoreResult.of(StoreOutcome.REFUSED, AUTHOR_UNBOUND_DETAIL);
+        if (!namesBound(published, author)) {
+            return StoreResult.of(StoreOutcome.REFUSED, AUTHOR_NOT_BOUND_DETAIL);
         }
         return published.member(pseudonym).map(StoreResult::ok)
                 .orElseGet(() -> StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, NO_ENTRY)));
@@ -3257,7 +3259,9 @@ public final class GitPersonDirectory implements PersonDirectory {
      * Saves the edits of a first login through the attached writer and maps the result: the pseudonym held for the
      * subject hash is dropped after a save, and so is the held pseudonym of a save refused because
      * {@code erasures.yaml} records it, with {@code remove(key, value)}, so the pair is no longer answered an erased
-     * pseudonym and its next {@link #login(String, String)} holds a new one that nothing links to it (GDR-DIR-6).
+     * pseudonym and its next {@link #login(String, String)} holds a new one, which itself reveals no link to it
+     * (GDR-DIR-6); the subject hash in the history of the persons' repository links the two, as
+     * {@link #erase(String, Caller, Attestation)} states.
      */
     private DirectoryResult<String> written(String operation, Caller caller, String subjectHash, String pseudonym,
             List<GitTreeEdit> edits, Attestation attestation, PersonSave.Check check) {
@@ -3355,7 +3359,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             case ENTRY_BOUND, NO_MATCHING_MEMBERSHIP ->
                 DirectoryResult.of(DirectoryOutcome.NOT_BINDABLE, NOT_BINDABLE_DETAIL);
-            case ENTRY_MISSING, ENTRY_EXISTS, PSEUDONYM_ERASED, AUTHOR_UNBOUND, ENTRY_UNBOUND, ENTRY_TOO_LARGE,
+            case ENTRY_MISSING, ENTRY_EXISTS, PSEUDONYM_ERASED, ENTRY_UNBOUND, ENTRY_TOO_LARGE,
                 ENTRY_NOT_EDITABLE, TOO_MANY_ENTRIES, ERASURES_NOT_A_SEQUENCE, ERASURES_TOO_LARGE,
                 ERASURES_UNREADABLE, CONTACTS_REFUSED, CONTACTS_UNAVAILABLE, TAGS_REFUSED, TAGS_UNAVAILABLE,
                 AUTHOR_NOT_BOUND, INITIALS_TAKEN ->
