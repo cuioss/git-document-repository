@@ -704,10 +704,11 @@ public final class DocumentTransitions {
          * allocated there continues after the counter the earlier repository reached. The counter is read once per
          * attempt of a save that finds no counter file in its own repository; from the first allocation on, the
          * counter file of the later repository decides, also for an instance whose clone does not hold it yet: a
-         * transition that is refused for this counter fetches and is decided again. {@link RunningNumbers#earlier(Repository, Kind)} answers the
-         * counter of an earlier repository only once it is closed ({@link RunningNumbers#close}), so the first
-         * allocation of the later repository is refused until then. A repository that is closed before it allocated
-         * a number is closed at that counter, so the repository after it continues the numbers of the alias.
+         * transition that is refused for this counter fetches and is decided again. {@link
+         * RunningNumbers#earlier(Repository, Kind)} answers the counter of an earlier repository only once it is closed
+         * ({@link RunningNumbers#close}), so the first allocation of the later repository is refused until then. A
+         * repository that is closed before it allocated a number is closed at that counter, so the repository after it
+         * continues the numbers of the alias.
          *
          * @param earlier the counter of the earlier repository of the alias, such as
          *                {@link RunningNumbers#earlier(Repository, Kind)}

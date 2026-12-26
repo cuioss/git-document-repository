@@ -3655,8 +3655,9 @@ has no kind to compare with; the listing below finds its documents.
   of its documents in key order and, in `unread`, the names of the collections whose documents the listing does not
   hold or not in full (package-private `UnreadCollections`, read through `RepositoryReader`). The repository then holds
   content the keys do not show, and its retention is not decided by the keys alone. _What the listing names_, below,
-  has the rule. The branch of a collection of another alias of the same repository holds no such
-  directory and is not named; the listing of that alias names it. It is `UNAVAILABLE`, `documents: an index of the alias is stale`, while an index is
+  has the rule. The branch of a collection of another alias of the same repository holds no such directory and is not
+  named; the listing of that alias names it. It is `UNAVAILABLE`, `documents: an index of the alias is stale`, while an
+  index is
   stale (<<GDR-STORE-7>>) or publishes a refresh between the two reads the listing compares, and `REFUSED`,
   `documents: a branch of the alias is behind its fetched tip`, while a branch of the clone of an entry differs from
   `refs/fetched/heads/<branch>`: a branch equals its fetched tip after every fetch and every accepted push unless the

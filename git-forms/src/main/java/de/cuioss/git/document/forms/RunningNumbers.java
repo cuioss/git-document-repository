@@ -225,10 +225,11 @@ public final class RunningNumbers {
      *         repository and continues none, and with the detail {@code <counter path>: missing file, and the
      *         definition has neither the registry nor an earlier counter} for one whose definition was given
      *         neither, and with the detail {@code <counter path>: behind the entries of the collection} for a counter
-     *         whose next number an entry of the repository has; the outcome of a reading of the earlier counter that answers none,
-     *         with the detail {@code <counter path>: the counter of the earlier repository of the alias cannot be
-     *         read}; the passed-on result of the draft or the save that did not write the commit, an unknown caller
-     *         or an unreachable remote for example; the result of a read failure for a clone that cannot be read.
+     *         whose next number an entry of the repository has; the outcome of a reading of the earlier counter that
+     *         answers none, with the detail {@code <counter path>: the counter of the earlier repository of the alias
+     *         cannot be read}; the passed-on result of the draft or the save that did not write the commit, an unknown
+     *         caller or an unreachable remote for example; the result of a read failure for a clone that cannot be
+     *         read.
      *         No commit is written unless the result is {@link FormsOutcome#OK}, with one exception: a push the
      *         remote accepted and did not acknowledge ends as the passed-on result of the save, and the next call
      *         answers the closing record
