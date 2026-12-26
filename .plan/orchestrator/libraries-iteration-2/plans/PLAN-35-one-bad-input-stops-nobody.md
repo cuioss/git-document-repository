@@ -94,15 +94,15 @@ After this plan the damage stays with the object that causes it.
 ## Claim Labels
 
 - OBSERVED: the committer time is read before the key is looked up (`SignatureVerification.java:535-537`), at `c0b2d9b7`.
-  - verdict: corroborated | checked_at: aa9d3b97 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: read at aa9d3b97: SignatureVerification.java:618-620, the committer is read and its time passed to checkCommit, which looks the key up; #249 moved the lines from :535-537
+  - verdict: corroborated | checked_at: 05207009 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: SignatureVerification.java:618-620 (unchanged from aa9d3b97 to 05207009: #250 does not touch the file)
 - OBSERVED: `YamlReader` catches only the exceptions of the YAML library and its own (`YamlReader.java:172-177`), and `DirectoryYaml` the same
   (:139-143), at `c0b2d9b7`.
-  - verdict: corroborated | checked_at: aa9d3b97 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: YamlReader.java:172-177; DirectoryYaml.java:139-143 (unchanged from 72bf8038 to aa9d3b97: #248 touches git-core only, #249 does not touch the file)
+  - verdict: corroborated | checked_at: 05207009 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: YamlReader.java:172-177; DirectoryYaml.java:139-143 (unchanged from aa9d3b97 to 05207009: #250 does not touch the file)
 - OBSERVED: `PersonIndex` answers an entry it cannot read as empty (`PersonIndex.java:301`), at `c0b2d9b7`.
-  - verdict: corroborated | checked_at: aa9d3b97 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: PersonIndex.java:297-301 (unchanged from 72bf8038 to aa9d3b97: #248 touches git-core only, #249 does not touch the file)
+  - verdict: corroborated | checked_at: 05207009 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: PersonIndex.java:297-301 (unchanged from aa9d3b97 to 05207009: #250 does not touch the file)
 - HYPOTHESIS: the JSON Schema validator takes an own evaluator of `pattern` through `ValidatorFactory.withEvaluatorFactory`; confirm in the
   version the module uses.
-  - verdict: unverifiable | checked_at: aa9d3b97 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: a question about the validator library the run settles (no source of the validator changed from 72bf8038 to aa9d3b97)
+  - verdict: unverifiable | checked_at: 05207009 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: a question about the validator library the run settles (unchanged from aa9d3b97 to 05207009: #250 does not touch the file)
 
 ## Expected Surface
 

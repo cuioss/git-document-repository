@@ -46,9 +46,16 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   orchestrator's rating (the leaf: minor), both appended to PLAN-37 on the operator's word; four minors in the record.
 - **PLAN-38 shipped 2026-12-26** (#248 `09794847`, landings/PLAN-38.md): the ten medium findings of `git-core-transport.adoc`
   are fixed and marked; no blocker, no major, nine minors in the record. The rows of CORE-A-7 and CORE-A-8 in
-  `doc/quality-report/README.adoc` (:254, :275) are still to mark, with the rows of PLAN-39, in a plan staged after PLAN-39.
+  `doc/quality-report/README.adoc` (:254, :275) are marked by PLAN-40, deliverable 6, with the rows of PLAN-39.
+- **PLAN-39 shipped 2026-12-26** (#250 `05207009`, landings/PLAN-39.md): MSG-1 to MSG-3, DIR-B-1, DIR-B-4, DIR-B-12 and TS-3
+  are fixed and marked, the low DIR-B-2 with them; no blocker, no major, four minors in the record. The lane changed the
+  channel SPI (`MessageChannel.deliver(Delivery, DeliveryReceipt)`, `DeliveryReceipt`) without asking the owner (m1).
+- **PLAN-40 staged 2026-12-26** (the eight medium findings of `git-core-worktrees.adoc`, 6 deliverables): `git-core`
+  worktrees and `git-testing` only; it also corrects `git-core/doc/usage.adoc:534-535`, marks the README rows of #248 and
+  #250 and completes the `*Fixed:*` line of CORE-A-8. Beside PLAN-37 it shares `AGENTS.md` alone; never beside PLAN-35
+  (7 paths). One question to the owner is written into deliverable 3 (what `releaseBranchReservation` may delete).
 - **PLAN-37 holds five deliverables since 2026-12-26**: M1 and M2 of landings/PLAN-24.md, the documents, and M1 and M2 of
-  landings/PLAN-34.md. Emitted 2026-12-26 beside PLAN-39 (disjoint but for `AGENTS.md`). **It runs since 2026-12-26** (lane `rb-37-rollover-guarantees`). PLAN-35 waits for PLAN-39 and PLAN-37.
+  landings/PLAN-34.md. Emitted 2026-12-26 beside PLAN-39 (disjoint but for `AGENTS.md`). **It runs since 2026-12-26** (lane `rb-37-rollover-guarantees`). PLAN-35 waits for PLAN-37 and PLAN-40.
   TS-1 (`AnchorVerification`, `git-timestamp.adoc`) can be planned now that PLAN-34 has landed.
 - **PLAN-24 shipped 2026-12-25** (#236 `a865e7b9` and #242 `3bba92e3`, landings/PLAN-24.md): logical aliases, the path form of a
   link, the rollover; the owner answered the four questions. No blocker, three majors (M1, M2, M3) under Open Defects, four minors
@@ -594,12 +601,12 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
 - **The same report: one tree, commit, file or value stops or delays everybody**, and an unreadable person entry gives a second pseudonym.
   [decided 2026-12-25, handle-open (3): stays, owned by PLAN-35 (staged); see Decisions]
   [keep: open_item — retire when PLAN-35 ships]
-- **78 medium findings of the report have no plan yet** (operator, 2026-12-25: after the high ones); the ten of
-  `git-core-transport.adoc` are fixed by #248 (PLAN-38), PLAN-39 carries seven of `git-messaging.adoc`, `git-directory-catalogs.adoc` and `git-timestamp.adoc`.
+- **61 medium findings of the report are neither fixed nor carried by the two plans named here** (78 on 2026-12-25; operator: after the high ones): the ten of
+  `git-core-transport.adoc` are fixed by #248 (PLAN-38), seven of `git-messaging.adoc`, `git-directory-catalogs.adoc` and `git-timestamp.adoc` by #250 (PLAN-39); of the 61, PLAN-40 carries the eight of `git-core-worktrees.adoc`.
   [decided 2026-12-25, handle-open (5): stays; the next group is staged on the operator's word when a slot is free; see Decisions]
   [keep: open_item — retire when they are planned]
 - **Landing records are incomplete:** the `/land-spec` runs send `total_tokens` unknown by design, and `review-gate` counts 0 review-body
-  findings where the runs handled some (#227: 7, #229: 3, #234: 4, #236 and #242: 13, #243: 3, #248: 2, #249: 2). For #236, #242, #248 and #249 the Sonar count was
+  findings where the runs handled some (#227: 7, #229: 3, #234: 4, #236 and #242: 13, #243: 3, #248: 2, #249: 2, #250: 2). For #236, #242, #248, #249 and #250 the Sonar count was
   not re-verified either: the read is `undecidable` after a merge. plan-marshall's to fix; reconcile by re-reading `review-gate` and the PR.
   [decided 2026-12-25, handle-open (6): stays, plan-marshall's to fix; see Decisions]
   [keep: open_item — recurs for every landing until the lane and the gate record them]
