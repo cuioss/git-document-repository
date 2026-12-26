@@ -94,8 +94,10 @@ final class TransitionSave {
     }
 
     /**
-     * The save of a transition on {@code save} or {@code finalize}: the base of the merge, the draft with the state,
-     * the save with the step, the verification of an unchanged save, and for {@code finalize} the finalize after it.
+     * The save of a transition on {@code save} or {@code finalize}: the base of the merge, the check that the
+     * repository allocates the number of a new entry ({@link TransitionContext#noAllocation}), the draft with the
+     * state, the save with the step, the verification of an unchanged save, and for {@code finalize} the finalize
+     * after it.
      * The save, the second save of an unchanged save whose output is stale ({@link UnchangedSave#verifySaved}) and the
      * finalize record what they wrote before their events are emitted: the save in the receipt of the transition, the
      * other two in receipts of their own, which {@link #takeOver} carries over.
@@ -115,6 +117,16 @@ final class TransitionSave {
         }
         if (!base.isOk()) {
             return TransitionOutcomes.notPerformed(base);
+        }
+        // a new entry its repository allocates no number for ends here too (GDR-FORMS-24); the step asks every attempt
+        Optional<TransitionGuards.Refused> unallocated;
+        try {
+            unallocated = context.noAllocation(call.key());
+        } catch (ReadFailure e) {
+            return TransitionOutcomes.readFailed(e);
+        }
+        if (unallocated.isPresent()) {
+            return TransitionOutcomes.notPerformed(unallocated.get().result());
         }
         DraftStaging.Drafted drafted = staging.draftWithState(call, draft);
         @Nullable Result ended = drafted.ended();

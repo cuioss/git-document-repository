@@ -267,7 +267,7 @@ final class CloneOpening {
                         uploads),
                 schedules::triggerDueCheck, configuration.commit().requiredTrailers());
         var authored = AuthoredWrites.over(writes, providers.persons());
-        var opened = new StoreClone(bareClone, events, listeners,
+        var opened = new StoreClone(storeRepository, bareClone, events, listeners,
                 new StoreClone.Parts(writes, authored, schedules, hold));
         publish(guard, events, moved, opened);
         return StoreResult.ok(opened);

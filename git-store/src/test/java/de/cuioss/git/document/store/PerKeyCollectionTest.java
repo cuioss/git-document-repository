@@ -311,6 +311,28 @@ class PerKeyCollectionTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-6, GDR-STORE-29: a save whose message is the finalize subject of its own key is "
+                + "MALFORMED and writes nothing")
+        void refusesItsOwnFinalizeSubject(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN, Map.of(word() + ".txt", content()));
+            var key = key(perKey(), readable());
+            var caller = persons.caller(readable());
+
+            try (var writer = open(remote)) {
+                value(writer.draft(caller, key, put(key, content()), word()));
+
+                var refused = writer.save(caller, ATTESTATION, key, Map.of(),
+                        "Finalize " + key.collection().name() + "/" + key.id() + " v1");
+
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.MALFORMED,
+                                ExplicitSave.FINALIZE_SUBJECT), refused),
+                        () -> assertNull(remote.repository().exactRef(StoreReferences.target(key)),
+                                "no branch of the key is written"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-29: two files of one author under one key have two drafts, and a save carries one")
         void oneDraftPerFile(@Remote LocalRemote remote) throws Exception {
             var collection = perKey();

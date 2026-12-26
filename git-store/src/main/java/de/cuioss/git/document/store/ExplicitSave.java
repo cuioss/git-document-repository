@@ -97,10 +97,10 @@ import org.jspecify.annotations.Nullable;
  * configured allowed-signers file that cannot be read with the result of {@link AllowedSigners#from}. A blank message is
  * replaced by the subject {@code Save <collection>/<id>} ({@link #defaultSubject}), so the trailers never become the
  * subject; a message whose first paragraph is the subject of a finalize of the document
- * ({@link DocumentFinalization#isFinalizeSubject}), and on a save onto {@code main}, where every version commit lands,
- * one with the form of a finalize subject of any document ({@link DocumentFinalization#isAnyFinalizeSubject}), is
+ * ({@link DocumentFinalization#isFinalizeSubject}) or has the form of a finalize subject of any document
+ * ({@link DocumentFinalization#isAnyFinalizeSubject}), onto whichever branch, is
  * {@link StoreOutcome#MALFORMED} with the detail {@value #FINALIZE_SUBJECT}, so the recovery of a finalize never takes
- * a save commit for a version commit. A message with a line that starts with {@code ---}, which
+ * a save commit for a version commit and no save commit that reaches the chain of {@code main} carries such a subject. A message with a line that starts with {@code ---}, which
  * {@code git interpret-trailers} reads as the end of the message, is {@link StoreOutcome#MALFORMED} with the detail
  * {@value IdentityTrailers#MESSAGE_DIVIDER} ({@link IdentityTrailers#checkMessage}), before anything is read or
  * written. The signing is prepared
@@ -209,7 +209,7 @@ final class ExplicitSave {
     /** The detail of an expected blob id that is no full object id. */
     static final String INVALID_EXPECTED_BLOB_ID = "expectedBlobIds: not a full object id";
 
-    /** The detail of a save whose message carries the subject of a finalize of its document. */
+    /** The detail of a save whose message carries the subject of a finalize of any document. */
     static final String FINALIZE_SUBJECT = SaveMessage.FINALIZE_SUBJECT;
 
     /** The detail of a save of a draft that holds a gitlink; it names the class of the path, never the path. */
@@ -396,7 +396,7 @@ final class ExplicitSave {
      *         with every path whose blob on the fetched tip differs from its expected id; {@link SaveResult.NotSaved}
      *         with {@link StoreOutcome#MALFORMED} for an invalid pseudonym, an expected blob id that is no full object
      *         id (detail {@code expectedBlobIds: not a full object id}, never the value), a finalize subject as the
-     *         message (of the document, and onto {@code main} of any document), a message with a line that starts with
+     *         message (of any document, onto whichever branch), a message with a line that starts with
      *         {@code ---} (detail {@value IdentityTrailers#MESSAGE_DIVIDER}, never the message), or a draft that holds
      *         a gitlink among its changed paths (detail {@value #GITLINK}),
      *         the outcome a refusal of the step carries ({@link StoreOutcome#REFUSED} by default, detail
@@ -435,7 +435,7 @@ final class ExplicitSave {
         if (!draftRef.isOk()) {
             return report(target, SaveResult.NotSaved.of(draftRef));
         }
-        var composed = message.compose(author.pseudonym(), key, target);
+        var composed = message.compose(author.pseudonym(), key);
         if (!composed.isOk()) {
             return report(target, SaveResult.NotSaved.of(composed));
         }

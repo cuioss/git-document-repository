@@ -119,6 +119,15 @@ final class TransitionStep implements SaveStep {
 
     private static final CounterCodec COUNTER = new CounterCodec();
 
+    /** The rule of an allocation in a repository that is not the one its alias writes new documents to. */
+    static final String NOT_CURRENT = ": the alias takes its new entries in another repository";
+
+    /** The rule of an allocation in a repository whose running numbers are closed. */
+    static final String CLOSED = ": closed, a later repository of the alias continues the numbers";
+
+    /** The rule of a first allocation in a later repository of an alias that was given no earlier counter. */
+    static final String NO_EARLIER = ": the alias has an earlier repository and the definition continues no counter";
+
     private static final String NAME_SEGMENT = "a key is a name segment";
 
     /** The detail of a refusal a catalog resolver passed on without one. */
@@ -313,28 +322,17 @@ final class TransitionStep implements SaveStep {
      * formatted; the merged file is written into the directory of that number, every other
      * file of the directory of the ULID draft key is moved there, the file of the ULID draft key is deleted, and the
      * advanced counter is written, all in the one save commit. A
-     * re-applied attempt reads the counter of its new tip again.
+     * re-applied attempt reads the counter of its new tip again. An attempt in a repository that takes no new entry of
+     * its alias allocates nothing ({@link #reached}).
      */
     private Outcome allocate(Attempt attempt, Allocation numbering, byte[] content) {
         String counterPath = numbering.layout().counter();
-        long counter = 0;
-        Optional<byte[]> counterContent = attempt.tipContent(counterPath);
-        if (counterContent.isPresent()) {
-            StoreResult<Long> decoded = COUNTER.decode(counterContent.get());
-            if (!decoded.isOk()) {
-                return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
-                        Objects.requireNonNull(decoded.detail()), null);
-            }
-            counter = Objects.requireNonNull(decoded.value());
-        } else {
-            RunningNumbers.@Nullable Earlier source = numbering.earlier();
-            FormsResult<Long> reached = source == null ? FormsResult.ok(0L) : source.counter();
-            counter = earlierCounter(reached);
-            if (counter < 0) {
-                return refuse(earlierRefusal(reached),
-                        counterPath + ": the counter of the earlier repository of the alias cannot be read", null);
-            }
+        FormsResult<Long> reached = reached(RunningNumbers.Tip.of(attempt), numbering);
+        @Nullable Long read = reached.value();
+        if (!reached.isOk() || read == null) {
+            return refuse(reached.outcome(), Objects.requireNonNull(reached.detail()), null);
         }
+        long counter = read;
         if (counter == Long.MAX_VALUE) {
             return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED), counterPath + ": exhausted", null);
         }
@@ -370,15 +368,37 @@ final class TransitionStep implements SaveStep {
         return outcome;
     }
 
-    /** The counter a reading of an earlier repository answers, or a negative number when it answers none. */
-    private static long earlierCounter(FormsResult<Long> reached) {
-        @Nullable Long earlier = reached.value();
-        return reached.isOk() && earlier != null && earlier >= 0 ? earlier : -1;
+    /**
+     * The counter an allocation continues after, or what refuses it (GDR-FORMS-24), decided from a tip of the
+     * collection branch: the tip of the clone before the draft of the transition is written
+     * ({@link TransitionContext#noAllocation}), and the tip of every attempt of the save. A repository that is not
+     * the one its alias writes new documents to, by the registry the definition was given, and one whose tip holds
+     * the closing record ({@link RunningNumbers#close}) allocate nothing; a directory at the path of the closing
+     * record or of the counter is no missing file and allocates nothing either; a later repository of the alias
+     * without a counter of its own continues after the earlier one and is refused without it.
+     *
+     * @param tip       the tip of the collection branch
+     * @param numbering what the allocation needs
+     * @return the counter, or the refusal with a detail that names the counter and the rule
+     */
+    static FormsResult<Long> reached(RunningNumbers.Tip tip, Allocation numbering) {
+        String counterPath = numbering.layout().counter();
+        RunningNumbers.@Nullable Rollover rollover = numbering.rollover();
+        if (rollover != null && !rollover.takesNewEntries()) {
+            return refused(StoreOutcome.REFUSED, counterPath + NOT_CURRENT);
+        }
+        String closedPath = numbering.layout().closed();
+        if (tip.content(closedPath).isPresent()) {
+            return refused(StoreOutcome.REFUSED, counterPath + CLOSED);
+        }
+        if (tip.isDirectory(closedPath)) {
+            return refused(StoreOutcome.MALFORMED, RunningNumbers.NO_CLOSING_RECORD);
+        }
+        return RunningNumbers.reached(tip, counterPath, numbering.earlier(), rollover);
     }
 
-    /** The outcome of a save whose earlier counter cannot be read: that of the reading, or malformed for a success. */
-    private static FormsResult.Outcome earlierRefusal(FormsResult<Long> reached) {
-        return reached.isOk() ? new FormsResult.PassedOn(StoreOutcome.MALFORMED) : reached.outcome();
+    private static FormsResult<Long> refused(StoreOutcome outcome, String detail) {
+        return FormsResult.passOn(StoreResult.of(outcome, detail));
     }
 
     /**
@@ -798,8 +818,11 @@ final class TransitionStep implements SaveStep {
      * @param numbering the numbering of the kind
      * @param earlier   the counter of an earlier repository of the alias, which a repository without a counter file
      *                  continues after (GDR-FORMS-24); {@code null} for an alias without one
+     * @param rollover  the registry and the entry of the repository, which allocates only while it is the one its
+     *                  alias writes new documents to (GDR-FORMS-24); {@code null} for a definition given no registry
      */
-    record Allocation(DocumentLayout layout, Numbering numbering, RunningNumbers.@Nullable Earlier earlier) {
+    record Allocation(DocumentLayout layout, Numbering numbering, RunningNumbers.@Nullable Earlier earlier,
+    RunningNumbers.@Nullable Rollover rollover) {
     }
 
     /**

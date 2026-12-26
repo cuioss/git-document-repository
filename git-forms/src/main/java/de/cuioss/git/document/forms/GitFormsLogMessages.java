@@ -99,5 +99,16 @@ public final class GitFormsLogMessages {
                 .prefix(PREFIX)
                 .identifier(100)
                 .build();
+
+        /**
+         * The draft of a closing of running numbers that was not saved could not be discarded (GDR-FORMS-24): the name
+         * of the outcome of the discard; never a path, a pseudonym or a value. The draft stays unused in the clone
+         * until the draft expiry deletes it.
+         */
+        public static final LogRecord CLOSING_DRAFT_KEPT = LogRecordModel.builder()
+                .template("Did not discard the draft of a closing of running numbers that was not saved: %s")
+                .prefix(PREFIX)
+                .identifier(101)
+                .build();
     }
 }

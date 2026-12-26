@@ -126,7 +126,8 @@ class DocumentLayoutTest {
                             layout.narrative(number, fragment), "a free-text fragment of the entry"),
                     () -> assertEquals(FormsResult.ok(collection + "/" + number + "/report.adoc"),
                             layout.output(number), "the generated output of the entry"),
-                    () -> assertEquals(collection + "/.counter", layout.counter(), "the counter file"));
+                    () -> assertEquals(collection + "/.counter", layout.counter(), "the counter file"),
+                    () -> assertEquals(collection + "/.closed", layout.closed(), "the closing record"));
         }
 
         @Test
@@ -204,7 +205,11 @@ class DocumentLayoutTest {
         void counterOfANumberedKindOnly() {
             var perDocument = layout(perDocument(name()));
 
-            assertThrows(IllegalStateException.class, perDocument::counter, "a per-document kind has no counter");
+            assertAll(
+                    () -> assertThrows(IllegalStateException.class, perDocument::counter,
+                            "a per-document kind has no counter"),
+                    () -> assertThrows(IllegalStateException.class, perDocument::closed,
+                            "and no closing record"));
         }
 
         @Test

@@ -194,6 +194,17 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
+     * Returns the entry of the registry this writer was opened for (GDR-STORE-31): the one that tells two repositories
+     * of an alias apart, which {@link #alias()} and {@link #path()} do not when the alias rolled over to another
+     * repository at the same path.
+     *
+     * @return the entry given to {@link #open}
+     */
+    public StoreRepository entry() {
+        return binaries.storeClone().entry();
+    }
+
+    /**
      * Returns the path of the alias inside the repository this writer writes to (GDR-STORE-30): every declared
      * collection lies below it.
      *
@@ -402,8 +413,8 @@ public final class StoreWriter implements AutoCloseable {
      * The save commit is signed through the active signing key source (GDR-STORE-12) and its message is the given
      * message followed by the trailer {@code Actor} with the author's pseudonym and the trailers of the attestation
      * (GDR-STORE-13); a blank message is replaced by the subject {@code Save <collection>/<id>}, and a message whose first paragraph is the
-     * subject of a finalize of the document ({@code Finalize <collection>/<id> v<n>}) is
-     * {@link StoreOutcome#MALFORMED}. The public key is fetched once, by the first attempt that writes a commit, so a
+     * subject of a finalize of any document ({@code Finalize <collection>/<id> v<n>}) is
+     * {@link StoreOutcome#MALFORMED}, whichever branch the save writes to. The public key is fetched once, by the first attempt that writes a commit, so a
      * save that writes none, a draft without changes included, never asks the source. A source that refuses or cannot be reached, and a
      * signature that fails, end the save with no save commit written or pushed; the fetch that attempt ran before may
      * still have updated the clone, a moved remote target included, and those references are emitted to the index and
