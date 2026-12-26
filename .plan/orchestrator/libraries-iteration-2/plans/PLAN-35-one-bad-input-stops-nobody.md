@@ -9,9 +9,10 @@ workstream: WS-08
 
 ## Objective
 
-Six findings of severity high of the quality report (reviewed at `7169aa74`): a tree, a commit, a file or a value of one person ends or
-holds up the work of everybody, partly also after a restart, and one unreadable person entry gives its person a second pseudonym.
-After this plan the damage stays with the object that causes it.
+Five findings of severity high of the quality report (reviewed at `7169aa74`): a tree, a commit, a file or a value of one person ends or
+holds up the work of everybody, partly also after a restart. After this plan the damage stays with the object that causes it, in
+`git-core`, `git-store` and `git-forms`. The part of `git-directory` was split off on 2026-12-26 (operator): the unreadable person
+entry (DIR-A-1) and the same reader in `DirectoryYaml` are PLAN-44, because PLAN-41 changes that module.
 
 ## Deliverables
 
@@ -28,9 +29,10 @@ After this plan the damage stays with the object that causes it.
    and names the one that failed.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
-3. **The YAML readers end in a result and in linear time** (FORMS-B-1, NEW-FORMS-B-1). `YamlReader` and `DirectoryYaml` catch the
-   `NumberFormatException` of the YAML library by its type and answer `MALFORMED`, and both set a larger read buffer, since the default
-   makes the time grow with the square of a value's length.
+3. **The YAML reader of `git-forms` ends in a result and in linear time** (FORMS-B-1, NEW-FORMS-B-1). `YamlReader` catches the
+   `NumberFormatException` of the YAML library by its type and answers `MALFORMED`, and sets a larger read buffer, since the default
+   makes the time grow with the square of a value's length. `DirectoryYaml` of `git-directory` holds the same code and is not changed
+   here (PLAN-44).
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
 4. **A `pattern` has a budget** (FORMS-B-2). The validator gets an evaluator of `pattern` that counts the reads of a match, as `Contacts`
@@ -38,12 +40,8 @@ After this plan the damage stays with the object that causes it.
    matches of property names follow the same rule.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
-5. **An unreadable person entry is not "no entry"** (DIR-A-1). `PersonIndex` leaves such an entry out (:301), so its person gets a second
-   pseudonym, and an erasure leaves the old file. `login`, `create`, `bind` and `erase` of the pair whose subject hash the file holds are
-   refused as `MALFORMED` until it is repaired; a broken entry of another person still blocks nobody.
-   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
-   - Persona: implementer
-6. **Documents.** Requirements, designs, the limits in the guides, `AGENTS.md` and the quality report.
+5. **Documents.** Requirements, designs, the limits in the guides, `AGENTS.md` and the quality report. The `*Fixed:*` lines of FORMS-B-1
+   and NEW-FORMS-B-1 say what is left: the YAML reader of `git-directory` (`DirectoryYaml`).
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
 
@@ -55,6 +53,12 @@ After this plan the damage stays with the object that causes it.
   Most_ names the pull request too. A finding fixed in part says what is left. No other finding is marked.
 - Only the findings named here are fixed. A finding of severity low is fixed when this plan rewrites the very same place anyway;
   every other one stays for a later plan (operator, 2026-12-25).
+- **No source, test or document below `git-directory/`, `git-timestamp/`, `git-messaging/` or `git-messaging-inbox/` is changed, nor
+  the package `worktrees` of `git-core`, `doc/requirements/git-directory.adoc` or `doc/quality-report/git-directory-persons.adoc`**:
+  PLAN-41 (`git-directory`) and PLAN-42 (worktrees of `git-core`) run beside this plan. In `git-core/doc/` and
+  `doc/requirements/git-core.adoc` only the text on reading a repository is changed, never the text on working trees; in
+  `doc/quality-report/README.adoc` only the places of the findings named here. A conflict in a shared document is resolved by keeping
+  both changes.
 - Each fix starts with a test that asserts the right behaviour and fails before the fix. The review's own tests are not in the
   repository; the evidence of each finding says what they did.
 - **GDR-NFR-3 is the measure:** a detail names a position, a key or a rule, never a value or a path of a document.
@@ -84,25 +88,24 @@ After this plan the damage stays with the object that causes it.
   other documents stay searchable and can be saved, also after a restart.
 - A test pushes a commit with an unreadable committer time, signed with an unlisted key, while a key is restricted: `open`, `fetch` and
   `save` of other documents succeed; with a listed key the commit is reported as unverified.
-- Tests decode both refused inputs of FORMS-B-1 in both readers as `MALFORMED`; a value of 3,000,000 letters is read in time that
+- Tests decode both refused inputs of FORMS-B-1 with `YamlReader` as `MALFORMED`; a value of 3,000,000 letters is read in time that
   grows with its length, shown by counts or by a generous ratio and not by a fixed time.
 - A test validates a long text under an unanchored pattern and one under a repeated group: both end as a violation at the field.
-- A test logs in, creates, binds and erases the person of an unreadable entry: each is `MALFORMED`, and no second entry exists.
+- `git diff --stat origin/main` names no file below `git-directory/`, `git-timestamp/`, `git-messaging/`, `git-messaging-inbox/` or the
+  package `worktrees` of `git-core`.
 - `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
 
 ## Claim Labels
 
 - OBSERVED: the committer time is read before the key is looked up (`SignatureVerification.java:535-537`), at `c0b2d9b7`.
-  - verdict: corroborated | checked_at: 5e1fbbf2 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: SignatureVerification.java:618-620 (unchanged from 05207009 to 5e1fbbf2: #253, #254 and #255 do not touch the file)
-- OBSERVED: `YamlReader` catches only the exceptions of the YAML library and its own (`YamlReader.java:172-177`), and `DirectoryYaml` the same
-  (:139-143), at `c0b2d9b7`.
-  - verdict: corroborated | checked_at: 5e1fbbf2 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: YamlReader.java:172-177; DirectoryYaml.java:139-143 (unchanged from 05207009 to 5e1fbbf2: #253, #254 and #255 do not touch the file)
-- OBSERVED: `PersonIndex` answers an entry it cannot read as empty (`PersonIndex.java:301`), at `c0b2d9b7`.
-  - verdict: corroborated | checked_at: 5e1fbbf2 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: PersonIndex.java:297-301 (unchanged from 05207009 to 5e1fbbf2: #253, #254 and #255 do not touch the file)
+  - verdict: corroborated | checked_at: 2f05c866 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: read at 2f05c866: SignatureVerification.java:618-620
+- OBSERVED: `YamlReader` catches only the exceptions of the YAML library and its own (`YamlReader.java:172-177`), at
+  `c0b2d9b7`.
+  - verdict: corroborated | checked_at: 2f05c866 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: read at 2f05c866: YamlReader.java:168-180, three catches: Refusal, MarkedYamlEngineException, YamlEngineException
 - HYPOTHESIS: the JSON Schema validator takes an own evaluator of `pattern` through `ValidatorFactory.withEvaluatorFactory`; confirm in the
   version the module uses.
-  - verdict: unverifiable | checked_at: 5e1fbbf2 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: a question about the validator library the run settles (unchanged from 05207009 to 5e1fbbf2: #253, #254 and #255 do not touch the file)
+  - verdict: unverifiable | checked_at: 2f05c866 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: a question about the validator library the run settles
 
 ## Expected Surface
 
@@ -112,15 +115,15 @@ After this plan the damage stays with the object that causes it.
 - OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/`
 - OBSERVED: `git-forms/src/main/java/de/cuioss/git/document/forms/`
 - OBSERVED: `git-forms/src/test/java/de/cuioss/git/document/forms/`
-- OBSERVED: `git-directory/src/main/java/de/cuioss/git/document/directory/`
-- OBSERVED: `git-directory/src/test/java/de/cuioss/git/document/directory/`
-- OBSERVED: `git-core/doc/`
+- OBSERVED: `git-core/doc/design.adoc`
+- OBSERVED: `git-core/doc/usage.adoc`
 - OBSERVED: `git-store/doc/`
 - OBSERVED: `git-forms/doc/`
-- OBSERVED: `git-directory/doc/`
-- OBSERVED: `doc/requirements/`
+- OBSERVED: `doc/requirements/general.adoc`
+- OBSERVED: `doc/requirements/git-core.adoc`
+- OBSERVED: `doc/requirements/git-store.adoc`
+- OBSERVED: `doc/requirements/git-forms.adoc`
 - OBSERVED: `doc/quality-report/README.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
-- OBSERVED: `doc/quality-report/git-directory-persons.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
 - OBSERVED: `doc/quality-report/git-forms-schema.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
 - OBSERVED: `doc/quality-report/git-store-signatures.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
 - OBSERVED: `doc/quality-report/security-boundary.adoc` (cleanup 2026-12-25: the files that hold the findings named here)
@@ -131,9 +134,12 @@ After this plan the damage stays with the object that causes it.
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-34
-- Overlaps with: PLAN-24 and PLAN-34; never beside them.
-- At the cap of six deliverables: each is small and closes one cause; split off deliverable 1 if the owner's answer makes it large.
+- Depends on: PLAN-34, PLAN-37
+- May run beside PLAN-41 (shares `AGENTS.md` and `doc/quality-report/README.adoc`) and PLAN-42 (shares `AGENTS.md`,
+  `doc/requirements/git-core.adoc`, `git-core/doc/design.adoc` and `git-core/doc/usage.adoc`, in other sections); accepted by the
+  operator on 2026-12-26.
+- PLAN-43 and PLAN-44 follow it.
+- Five deliverables since the split; split off deliverable 1 if the owner's answer makes it large.
 
 ## Re-grounding at `3bba92e3` (cleanup, 2026-12-25)
 
@@ -145,6 +151,22 @@ point below, the point below applies.
 2. `AliasDocuments` (GDR-STORE-31) lists from the indexes and walks no tree itself; `CloneReader.isDirectory` and
    `RunningNumbers.earlier` look up one path. None of them is a user of the walk.
 3. The surface names the files of `doc/quality-report/` that hold the findings, not the directory.
+
+## Re-grounding at `2f05c866` (cleanup, 2026-12-26)
+
+After #248 to #256. The files the claims cite are unchanged; the member names below hold, the line numbers in the deliverables are
+those of the review and have moved.
+
+1. Deliverable 2: `SignatureVerification` reads the committer before `allowedSigners.checkCommit` (:618-620); `BranchHold.holdAll`
+   (:390) returns at the first branch whose `hold` fails and catches an `IOException` once around all branches.
+2. #256 added a walk to `StoreIndex` (`directoriesBelow`, :498-524, for `RepositoryDocuments.unread`). It enters only the
+   directories on the way to the path of the alias, so a subtree named many times does not multiply it. Decide whether it takes the
+   bounded walk too, and say so in the design.
+3. `VersionTags` and the anchor verification read trees since #249 (`AnchorVerification`, `DocumentFinalization`): look at every
+   `TreeWalk` of the main sources of `git-store` and `git-forms` and name in the pull request each one that stays unbounded and why.
+
+4. `MainTip` of `git-directory` enters only the directories of its scope, so a subtree named many times does not multiply its walk
+   (`MainTip.java:166-187`); it is no user of the bounded walk.
 
 ## Hand-Off Command
 
