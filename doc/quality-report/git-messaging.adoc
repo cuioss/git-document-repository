@@ -83,6 +83,8 @@ Paths are relative to the repository. `M/` stands for `git-messaging/src/main/ja
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
 
+*Fixed:* #250, the inbox saves a delivery with a `SaveReceipt` and records it as made in the `DeliveryReceipt` of `MessageChannel.deliver(Delivery, DeliveryReceipt)`, so the `SendReceipt` reports the saved delivery beside the exception of the listener, and sending again what the receipt leaves open leaves one copy in each inbox. Left: a send without a `SendReceipt` cannot tell, which both usage guides and the listener row of `git-messaging-inbox/doc/extending.adoc` state.
+
 *Where:* `I/InboxWrites.java:95-97`, `I/Inbox.java:259-261`, `M/Dispatch.java:170-172`.
 
 *Claimed:* `git-messaging/doc/design.adoc:222`: "The `SendReceipt` holds what was delivered before it."
@@ -114,6 +116,8 @@ At least state the case in `SendReceipt`, in both `usage.adoc` and at the listen
 === MSG-2: `carryOpen` answers `OK` although open messages were not carried into the new repository
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Fixed:* #250, `carryOpen` compares every inbox the new repository already holds with the open messages of its recipient by message id and is `REFUSED`, naming no recipient and writing nothing, when they differ, and a second writer over the remote of the inbox is `MALFORMED`; the usage guide says that a rotation resumed after further writes needs an empty target.
 
 *Where:* `I/OpenMessages.java:77-79`, `:89`; `I/Inbox.java:568`.
 
@@ -151,6 +155,8 @@ Say in `usage.adoc` that a rotation resumed after further writes needs an empty 
 === MSG-3: `Inbox.open` accepts the writer of a repository that is not the configured `persons` repository
 
 *Severity:* medium. *Category:* security claim. *Verified:* reproduced.
+
+*Fixed:* #250, `Inbox.open` refuses a writer whose alias is not the one `directory.persons.repository` names, by default `directory.repository`, as `MALFORMED`. Left: a configuration with neither key names no repository, so the choice stays the application's and a wrong one goes unnoticed, which the Javadoc and the usage guide say.
 
 *Where:* `I/Inbox.java:164-186`.
 

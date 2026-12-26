@@ -14,11 +14,15 @@ xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox
 
 * The inbox must be kept in the `persons` repository, the one `directory.persons.repository` names, by default
   `directory.repository`, one branch per recipient, keyed by the recipient's pseudonym.
+* An inbox must not open over the writer of another repository than the one the configuration names: `MALFORMED`.
+  Where the configuration names none, the choice must be the application's.
 * Each message must be one file, keyed by a ULID.
 * A delivery to `INTERNAL` must be a signed save carrying the sender's attestation.
 * A recipient's branch must start empty and hold only that recipient's message files.
 * Every write must have a draft of its own, keyed by the recipient and a ULID.
 * A later send must not deliver the message of a delivery that was reported failed or unavailable.
+* A delivery that is saved must be reported to the sender as made, also when a listener or an index contributor of
+  the store throws after the save.
 * The module must offer no storage SPI for the inbox.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
@@ -121,6 +125,10 @@ Design: xref:../../git-messaging-inbox/doc/design.adoc#GDR-INBOX-7[GDR-INBOX-7].
 * Each recipient's branch with an open message must become one signed root commit holding its open messages.
 * It must not carry a done message, even one within its retention. This is an exception to the current files that
   xref:general.adoc#GDR-GEN-8[GDR-GEN-8] names.
+* A repeated call must succeed only when every inbox the new repository holds has the open messages of its recipient
+  and no other file, compared by message id. A difference must be refused before anything is written, naming no
+  recipient.
+* The repository of the inbox itself must be refused as the new repository, also through a second writer.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D12 and D32, and

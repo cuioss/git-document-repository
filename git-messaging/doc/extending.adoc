@@ -25,13 +25,18 @@ finds; mapped by `messaging.channels` |`Messaging.send`, once per recipient the 
 
 === A channel
 
-*Contract.* `MessageChannel` has two methods:
+*Contract.* `MessageChannel` has two methods to implement and one with a default:
 
 [source,java]
 ----
 String id();
 
 ChannelResult deliver(Delivery delivery);
+
+default ChannelResult deliver(Delivery delivery, DeliveryReceipt receipt) {
+    Objects.requireNonNull(receipt, "receipt");
+    return deliver(delivery);
+}
 ----
 
 Source: `de.cuioss.git.document.messaging.MessageChannel`.
@@ -47,6 +52,11 @@ Source: `de.cuioss.git.document.messaging.MessageChannel`.
 * *Keep content out of the detail.* A detail names a rule or a state, such as `server: refused the message`. It never
   holds a subject, a text, an address or a name (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The
   same holds for every log line and every exception message of the channel.
+* *Record a delivery that is made before code you do not control runs.* `send` calls
+  `deliver(Delivery, DeliveryReceipt)`. A channel whose delivery is followed by such code, a callback or a listener
+  that may throw, overrides it and calls `receipt.recordMade()` as soon as the delivery is made. When the call then
+  ends with an exception, `send` reports the delivery in the `SendReceipt`, so the application does not send it
+  again. Never record a delivery that was not made. A channel without such code keeps the default.
 * *Deliver once.* `send` calls a channel at most once per recipient and send, and never again after a failure. The
   channel attempts its delivery once as well: the application decides from the reports whether to send again.
 * *Be safe for concurrent calls* when the application sends from several threads.
@@ -122,7 +132,7 @@ constructor without parameters. The tests register `LoadedChannel` this way
 
 * an exception from `id()` leaves `Messaging.open`;
 * an exception from `deliver` leaves `Messaging.send` unchanged, and the recipients after it receive nothing. A
-  `SendReceipt` holds the reports known by then
+  `SendReceipt` holds the reports known by then, and the delivery of that call when the channel recorded it as made
   (xref:usage.adoc#_read_what_a_send_delivered_also_when_a_channel_throws[Using `git-messaging`]);
 * a provider `ServiceLoader` cannot instantiate refuses the opening as `MALFORMED`. Its exception is not logged, since
   its message may name a credential.

@@ -65,6 +65,13 @@ the recipient:
 
 The application passes the writer of the `persons` repository to `Inbox.open`. There is no storage SPI.
 
+`Inbox.open` reads `directory.persons.repository`, by default `directory.repository`, and binds the inbox to the
+repository it names: a writer with another alias is `MALFORMED`, with the detail
+`directory.persons.repository: another repository`. Subjects and texts would otherwise lie in the history of a
+repository with a wider circle of readers that is never rotated. A key that is no alias is `MALFORMED` naming the
+key. A configuration with neither key names no repository, as that of an application without the person directory
+`git`: the choice of the writer is then the application's alone, and nothing checks it.
+
 `Inbox.open` is `REFUSED` while the repository holds the branch `refs/heads/inbox`, which a numbered collection named
 `inbox` uses: Git cannot keep a branch below it.
 
@@ -115,11 +122,21 @@ own:
 A later write therefore never carries the content of an earlier one, whether or not the discard succeeded. A discard
 that fails is logged as `GIT_MESSAGING_INBOX-101`, and the draft expiry of the store deletes the draft.
 
+The save of a delivery takes a `SaveReceipt` of `git-store`. A commit listener or an index contributor of the writer
+that throws after the push leaves `deliver` with its exception, and the message is saved all the same. `Inbox`
+implements `deliver(Delivery, DeliveryReceipt)` of `git-messaging`: when the `SaveReceipt` holds a commit as the
+call ends, it records the delivery as made. `Messaging.send` then reports the delivery in its `SendReceipt` beside
+the exception
+(xref:../../git-messaging/doc/design.adoc#GDR-MSG-5[design of GDR-MSG-5]), so an application that sends again what the
+receipt leaves open delivers no message twice.
+
 *Limit.* A push whose connection breaks can end as `UNREACHABLE` or `FAILED` although the remote took it. The delivery
 is then reported as not made, and the message arrives with the next fetch.
 
 Tests: `InboxDeliveryTest` (commit, layout, content, concurrent senders, refusals, a failed delivery followed by
-another, the channel in a `Messaging`) and `MessageFileTest`.
+another, the channel in a `Messaging`), `InboxSendReceiptTest` (a listener that throws after the save: the report in
+the `SendReceipt`, one copy in each inbox after sending again), `InboxOpenTest` (the writer of another repository, a
+repository key of another shape, a configuration without the keys) and `MessageFileTest`.
 
 [#GDR-INBOX-2]
 == GDR-INBOX-2: Reading the Inbox
@@ -314,8 +331,21 @@ signed root commit holding the open messages and nothing else. Ids, contents and
   whole call as `MALFORMED`, naming the id.
 * *It writes nothing while the store holds an inbox back.* The clone would show a part of the messages only, so the call
   is `REFUSED`.
-* *It can be repeated.* An inbox that has a branch in the new repository is left as it is. A call that ended early is
-  called again until it is `OK`.
+* *It can be repeated.* An inbox that has a branch in the new repository is not written again. A call that ended early
+  is called again until it is `OK`.
+* *It compares what the new repository already holds.* Each inbox with a branch there must hold the open messages of
+  its recipient in the old repository and no other file, by message id. This covers an inbox of the new repository
+  whose recipient has no open message in the old one. A difference refuses the whole call as `REFUSED`, with the detail
+  `target: an inbox holds other messages than the open ones of this repository`, before anything is written and
+  naming no recipient. It means that the old repository was written to after an earlier call carried that inbox: the
+  new repository would miss a later message, hold a message done meanwhile as open, or hold the messages of a person
+  erased meanwhile. `OK` therefore says that the new repository holds every open message and no other one in an
+  inbox. A rotation resumed after such writes starts again with an empty new repository.
+* *It reads the new repository before it writes.* While the store of the new repository holds an inbox back, the call
+  is `REFUSED` with the detail `target: the store holds a branch back`. An inbox there that cannot be read is the
+  passed-on outcome of that read, with the detail `target: an inbox cannot be read`.
+* *The new repository is another one.* The writer of the inbox itself and a second writer whose clone has the same
+  remote URL are `MALFORMED`, with the detail `target: the repository of this inbox`.
 * *The caller is resolved by the directory of the target writer*, so the person entries are carried first.
 
 The rest of the rotation, the root commit of `main` and the new checkpoint chain, is not part of this module
@@ -416,6 +446,8 @@ What propagates, and to whom:
 * *An exception of the application's code.* One of the `Attestation`, the person directory, the signing key source, an
   index contributor or a commit listener leaves the operation unchanged. After the last two the save is made all the
   same (xref:../../git-store/doc/usage.adoc#_read_what_a_save_or_finalize_wrote_also_when_it_throws[Using
-  `git-store`]).
+  `git-store`]). For a delivery, `Messaging.send` reports that save in its `SendReceipt` (<<GDR-INBOX-1>>). `markDone`,
+  `expire`, `erase` and `carryOpen` give no such report: each decides from the files at the tip, so the application
+  calls it again.
 
 The module suppresses no warning.

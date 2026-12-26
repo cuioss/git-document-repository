@@ -152,6 +152,13 @@ The root of a list file is a mapping: the sequence `entries` and, optionally, th
 the texts per language `names` and `descriptions`, and `order`. A root sequence is refused. A catalog of one file per
 entry keeps the same keys, without `entries`, in the file `catalog.meta.yaml` of its directory.
 
+Every catalog `directory.catalogs` names needs its file or directory on `main`. A missing one makes the catalog
+unreadable, as a broken file does, and is logged as `GIT_DIRECTORY-101` with the rule `missing file` or
+`missing directory`: a wrong path in the configuration is then seen at once, and no tag or link that names an entry
+of the catalog is taken for unknown. Write an empty catalog as a list file with `entries: []`, or as a directory that
+holds `catalog.meta.yaml` alone. The built-in catalogs `role`, `team` and `communication-type` are empty without a
+file. Source: `MissingCatalogFileTest`.
+
 [source,yaml]
 ----
 # catalog/companies.yaml
@@ -347,7 +354,9 @@ Source: `CatalogCheckTest`, which saves catalog drafts through a real `StoreWrit
 The save ends as `MALFORMED`, with nothing pushed and the draft kept, when the produced catalogs would be unreadable
 (a duplicate id, an unknown team `parent`, a cycle of parents, a schema violation and every other rule of the read),
 when the read would leave out an entry (an `id` or `name` that YAML reads as no string), or when an entry of the tip is
-missing: retire an entry with `retired: true`, never delete it. An invalid tag of an entry is such a rule of the read
+missing: retire an entry with `retired: true`, never delete it. A save that deletes the list file of a configured
+catalog, or the last file of its directory, is refused the same way, since the catalog would be unreadable
+(`CatalogCheckTest#shouldRefuseDeletedCatalogFiles`). An invalid tag of an entry is such a rule of the read
 (<<_tag_catalog_entries>>), so a save that gives an entry a tag naming no entry of its tag catalog is refused
 (`CatalogCheckTest#shouldRefuseUnknownTag`). The check refuses whatever the draft changes, so a
 save on a tip whose catalogs are already broken passes only when it repairs them.
@@ -694,10 +703,16 @@ A tag of a person is personal data: no detail, log record or commit message carr
 at most 4096 pixels wide and high, given as a stream of the declared length, for a bound or an unbound entry. The
 module strips its metadata before storing, replaces an image of another format and returns the reference
 `PersonEntry.Image(format, id)`; the same image again writes no commit on an entry that holds initials and has no
-further image file beside it, however its entry file is written. Of a JPEG it
-keeps the JFIF segment without its thumbnail, the ICC profile and the Adobe colour segment before the first scan, and of its Exif only an
+further image file beside it, however its entry file is written. The stored image holds the parts the module
+names and no other, so a part its format does not define, and every byte after the end of the image, goes as
+well. A PNG keeps the chunks of its image, palette, transparency, colour and animation; it loses its text chunks,
+`eXIf`, `bKGD`, `pHYs`, `hIST`, `sPLT` and `tIME`. A WebP keeps its bitstream, and in the extended format its
+canvas, colour profile, alpha and animation. Of a JPEG it
+keeps the table, frame and scan segments, the JFIF segment without its thumbnail, the ICC profile and the Adobe
+colour segment before the first scan, and of its Exif only an
 orientation other than the normal one, in a segment it rebuilds; a PNG or WebP keeps no Exif, so no orientation
-either. An application that wants a PNG or WebP shown upright rotates it before the upload
+either. An application that wants a PNG or WebP shown upright rotates it before the upload. A colour profile is
+kept whole, with the name and the description it carries
 (xref:design.adoc#GDR-DIR-17[Design, GDR-DIR-17]).
 `removeImage(author, attestation, pseudonym)` removes it. Both delete the image file of every accepted format the
 entry does not keep, and the file of a format written by hand that the entry names, such as `jpg`, but never the entry

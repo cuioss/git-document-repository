@@ -114,6 +114,8 @@ The fix belongs to `git-store`. It also serves STORE-E-3, the finding there abou
 
 *Severity:* medium. *Category:* test. *Verified:* by reading; the rule itself was run and works.
 
+*Fixed:* #250, `Rfc3161VerifyTest` holds three cases, a token without a signing certificate attribute and one with an empty list of identifiers in either version, each refused with the detail of the unknown signer, and the rule list of `git-timestamp/doc/design.adoc` names the rule.
+
 *Where:* `timestamp/TimeStampTokens.java:398-400`, `:431-444`, `:1135-1137`.
 
 *Claimed:* "one test per rule, each failing when its rule is removed" (`git-timestamp/doc/design.adoc:550`). The list after it does not name this rule.

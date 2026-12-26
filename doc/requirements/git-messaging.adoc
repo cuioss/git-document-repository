@@ -90,6 +90,8 @@ Design: xref:../../git-messaging/doc/design.adoc#GDR-MSG-4[GDR-MSG-4].
 * An expected failure of a channel must be returned as an outcome, not thrown: `FAILED`, `UNAVAILABLE` or a store
   outcome the channel passes on.
 * A requested type without a mapped channel must be reported as `NO_CHANNEL`.
+* A channel must be able to record that its delivery is made before it runs code that may throw. A send that such an
+  exception leaves must report that delivery to its caller beside the exception.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D1, D5, D22 and D27.

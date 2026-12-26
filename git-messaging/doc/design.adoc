@@ -216,8 +216,10 @@ Requirement: xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-5[GDR-MSG-5]
 
 === The SPI
 
-`MessageChannel` has two methods: `id()`, the id the mapping names, and `deliver(Delivery)`, which returns a
-`ChannelResult`. Its contract, for an implementation: xref:extending.adoc[Extending `git-messaging`].
+`MessageChannel` has two methods to implement: `id()`, the id the mapping names, and `deliver(Delivery)`, which
+returns a `ChannelResult`. `send` calls a third one, `deliver(Delivery, DeliveryReceipt)`, whose default calls
+`deliver(Delivery)` and records nothing. Its contract, for an implementation:
+xref:extending.adoc[Extending `git-messaging`].
 
 * *An expected failure is a result.* `ChannelResult` allows `DELIVERED`, `FAILED`, `UNAVAILABLE` and a non-success
   store outcome passed on. Its constructor refuses every other constant of `MessagingOutcome`.
@@ -225,6 +227,12 @@ Requirement: xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-5[GDR-MSG-5]
   else by contract.
 * *`send` catches nothing.* An exception of a channel is a defect of that channel and reaches the caller of `send`
   unchanged. The `SendReceipt` holds what was delivered before it (<<GDR-MSG-7>>).
+* *A channel may throw after its delivery is made.* It then runs code it does not control after the delivery, as the
+  `Inbox` runs the listeners of the store after its save. Such a channel overrides
+  `deliver(Delivery, DeliveryReceipt)` and calls `DeliveryReceipt.recordMade()` once the delivery is made. `Dispatch`
+  reads the `DeliveryReceipt` only when the call ends with an exception: a delivery recorded as made is then reported
+  in the `SendReceipt` as `DELIVERED`, or as `DELIVERED_BY_FALLBACK` for a fallback, and the exception propagates
+  unchanged. For a call that returns, the `ChannelResult` alone decides the report.
 * *A channel is called at most once per recipient and send*, and never again for a failure.
 
 === The configuration
@@ -271,7 +279,9 @@ not fall back.
 
 Tests: `MessagingConfigurationTest` (every key and refusal), `MessagingOpenTest` (selection among explicit candidates;
 loading through `ServiceLoader` with the test channels `LoadedChannel` and `FailingChannel`), `MessagingResultTest`
-(the outcomes of a channel), `SendReceiptTest` (an exception of a channel propagates unchanged).
+(the outcomes of a channel), `SendReceiptTest` (an exception of a channel propagates unchanged; a delivery made
+before it is reported, directly and by fallback; a returned result stands whatever the `DeliveryReceipt` says; the
+default overload records nothing).
 
 [#GDR-MSG-6]
 == GDR-MSG-6: Address Resolution and Fallback
@@ -359,7 +369,8 @@ has one
 
 `SendReceipt` holds the reports of a send in the order their outcomes became known, which differs from the order of
 the result when a type falls back. Every send empties it first. It is the only way to learn what was delivered when
-a channel or the directory throws.
+a channel or the directory throws. The delivery of the channel that threw is in it when that channel recorded it as
+made (<<GDR-MSG-5>>); without that record the receipt holds no report of it, and whether it was made is unknown.
 
 Tests: `MessagingResultTest` (the list of successes, each invariant), `SendReceiptTest` (the receipt after an
 exception of a channel, its order, its emptying), `MessagingSendTest` (one report per recipient and type, each named
