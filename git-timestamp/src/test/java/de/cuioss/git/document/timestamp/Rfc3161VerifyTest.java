@@ -43,6 +43,7 @@ import java.util.Properties;
 import java.util.logging.LogRecord;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
@@ -60,6 +61,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * GDR-TSA-2: the provider {@code rfc3161} verifies a stored token against the object id and {@code timestamp.trust},
@@ -494,6 +498,35 @@ class Rfc3161VerifyTest {
                         "the two attributes name different certificates"),
                 () -> assertEquals(TimeStampTokens.ATTRIBUTES_MISMATCH, twoV2Result.detail(),
                         "signingCertificateV2 twice"));
+    }
+
+    /** A signing certificate attribute of a type whose list of certificate identifiers is empty. */
+    private static byte[] signingCertificateNamingNone(String type) {
+        return Der.sequence(Der.oid(type), Der.setOf(Der.sequence(Der.sequence())));
+    }
+
+    static Stream<Arguments> attributesNamingNoSigner() {
+        return Stream.of(
+                Arguments.of("no signing certificate attribute", List.of()),
+                Arguments.of("signingCertificate with an empty list",
+                        List.of(signingCertificateNamingNone(TestTimestampAuthority.SIGNING_CERTIFICATE))),
+                Arguments.of("signingCertificateV2 with an empty list",
+                        List.of(signingCertificateNamingNone(TestTimestampAuthority.SIGNING_CERTIFICATE_V2))));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("attributesNamingNoSigner")
+    // the control is the token of shouldEvaluateBothSigningCertificateAttributes that carries signingCertificate
+    // alone: the same signer and the same carried certificate, and it verifies
+    @DisplayName("GDR-TSA-2: a token whose signed attributes name no signer certificate is SIGNATURE_INVALID (RFC 3161, 2.4.2; RFC 5816, 2.2.1)")
+    void shouldRejectTokenNamingNoSignerCertificate(String attributes, List<byte[]> ess) throws Exception {
+        var subject = subject();
+        byte[] token = TestTimestampAuthority.token(signer, tstInfo(subject), ess,
+                List.of(TestTimestampAuthority.certificatesField(signer)));
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.SIGNER_UNKNOWN, result);
     }
 
     @Test
