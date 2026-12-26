@@ -164,7 +164,7 @@ class VersionRulesTest {
     @ValueSource(booleans = {false, true})
     @DisplayName("GDR-FORMS-9: a first transition under a key that is no entry of the numbered kind is refused,"
             + " nothing is written and the counter goes on")
-    void keyWithoutAnEntryIsRefused(boolean withPath, @Remote LocalRemote remote) throws Exception {
+    void keyWithoutAnEntryIsRefused(boolean withPath, @Remote LocalRemote remote) {
         seedMain(remote);
         Kind kind = DocumentTransitionsTest.numbered().at(withPath ? PATH : "");
         var caller = TestPersons.caller("p-author");
@@ -203,7 +203,7 @@ class VersionRulesTest {
     @ValueSource(booleans = {false, true})
     @DisplayName("GDR-FORMS-20: a run without the path of the alias or with another one reports the versions it"
             + " could not check and exits 1")
-    void versionsOfAnotherPathAreReported(boolean numbered, @Remote LocalRemote remote) throws Exception {
+    void versionsOfAnotherPathAreReported(boolean numbered, @Remote LocalRemote remote) {
         seedMain(remote);
         Kind kind = PlacedFixtures.placed(numbered);
         String ruled = PlacedFixtures.configuration(temp, "ruled", kind, FourEyesTest.DISTINCT);

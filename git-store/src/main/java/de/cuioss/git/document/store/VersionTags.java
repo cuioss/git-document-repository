@@ -247,10 +247,11 @@ public final class VersionTags {
             throws IOException {
         Set<ObjectId> found = new HashSet<>();
         @Nullable Ref main = repository.exactRef(StoreReferences.MAIN);
-        if (wanted.isEmpty() || main == null || main.getObjectId() == null) {
+        @Nullable ObjectId tip = main == null ? null : main.getObjectId();
+        if (wanted.isEmpty() || tip == null) {
             return found;
         }
-        @Nullable RevCommit commit = RepositoryReader.parseCommit(walk, main.getObjectId());
+        @Nullable RevCommit commit = RepositoryReader.parseCommit(walk, tip);
         while (commit != null && found.size() < wanted.size()) {
             if (wanted.contains(commit)) {
                 found.add(commit.copy());
