@@ -823,10 +823,10 @@ class PrefilledEntryTest {
                     () -> assertEquals(pseudonym, resolved, "the author resolves to the unbound entry's pseudonym"),
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), newEntry.outcome(),
                             "no new entry"),
-                    () -> assertEquals(GitPersonDirectory.AUTHOR_UNBOUND_DETAIL, newEntry.detail(), "the detail"),
+                    () -> assertEquals(GitPersonDirectory.AUTHOR_NOT_BOUND_DETAIL, newEntry.detail(), "the detail"),
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), change.outcome(),
                             "no change"),
-                    () -> assertEquals(GitPersonDirectory.AUTHOR_UNBOUND_DETAIL, change.detail(),
+                    () -> assertEquals(GitPersonDirectory.AUTHOR_NOT_BOUND_DETAIL, change.detail(),
                             "the detail of the change"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"));
         }

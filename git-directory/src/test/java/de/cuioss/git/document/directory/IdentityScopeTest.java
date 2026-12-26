@@ -254,18 +254,23 @@ class IdentityScopeTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-7, GDR-STORE-19: an administrative write whose administrator the directory answers differently after the check of the unbound entry is the store's identity conflict")
+    // the check of every write requires an administrator whose pseudonym names a bound entry, so the first pseudonym
+    // the scripted directory answers is that of the administrator's bound entry; the second one names no entry
+    @DisplayName("GDR-DIR-7, GDR-STORE-19: an administrative write whose administrator the directory answers differently after the check of the bound author is the store's identity conflict")
     void administrativeWritesStayUnderTheCheckedPseudonym(@Remote LocalRemote remote) throws Exception {
         String bound = new Pseudonyms().next();
         String unbound = new Pseudonyms().next();
+        String checked = new Pseudonyms().next();
         String memberships = "\nmemberships:\n  - team: catalogs/team/payments\n    role: catalogs/role/security-champion\n";
         var tip = commitOnMain(remote.repository(), Map.of(
                 path(bound), "subject-hash: " + hash(word()) + "\nconfirmed: 2026-11-18\nname: " + word()
                 + memberships + "since: 2026-11-17\n",
+                path(checked), "subject-hash: " + hash(word()) + "\nconfirmed: 2026-11-18\nname: " + word()
+                + memberships + "since: 2026-11-17\n",
                 path(unbound), "name: " + word() + memberships + "since: 2026-11-17\n"));
         var alias = word();
         var persons = directoryOf(alias);
-        var scripted = new Scripted(new Pseudonyms().next(), new Pseudonyms().next());
+        var scripted = new Scripted(checked, new Pseudonyms().next());
         var opened = openPersons(remote, alias, tree(directory(alias), SCRIPTED_ID), temp, scripted);
 
         try (opened) {

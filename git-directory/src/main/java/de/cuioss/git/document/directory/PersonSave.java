@@ -130,9 +130,6 @@ final class PersonSave {
         /** {@code erasures.yaml} on the tip records the pseudonym of a new entry, which is never written again. */
         PSEUDONYM_ERASED,
 
-        /** The pseudonym of the author names an unbound entry on the tip, which authors no save before its binding. */
-        AUTHOR_UNBOUND,
-
         /** The entry to confirm, or whose contacts to change, is unbound on the tip. */
         ENTRY_UNBOUND,
 

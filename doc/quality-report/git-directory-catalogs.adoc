@@ -110,7 +110,7 @@ animation. For a JPEG, keep only the defined table, frame and scan segments. Nam
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #250, a configured catalog whose file or directory is missing is unreadable, with the behaviour of a broken file, and logged as `GIT_DIRECTORY-101` with the rule `missing file` or `missing directory`; the built-in catalogs stay empty without a file, and an empty catalog is written `entries: []`.
+*Fixed:* #250, a configured catalog whose file or directory is missing is unreadable, with the behaviour of a broken file, and logged as `GIT_DIRECTORY-101` with the rule `missing file` or `missing directory`; the built-in catalogs stay empty without a file, and an empty catalog is written `entries: []`. What is left: `GIT_DIRECTORY-1` counts a catalog whose file is missing as loaded, as it counts one with a broken file (`CatalogSnapshot.catalogCount`).
 
 *Where:* `CatalogSnapshot.java:919-922`; the effects in `TagReferences.java:106-109`, `PersonTags.java:114-133` and
 `CatalogSnapshot.java:899-911`.

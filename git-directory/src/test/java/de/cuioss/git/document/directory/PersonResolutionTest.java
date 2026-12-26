@@ -35,8 +35,11 @@ import java.util.Set;
 import java.util.TreeMap;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -50,7 +53,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * GDR-DIR-4: a pseudonym resolves to its entry, bound or unbound, or to a former member with the memberships of
- * {@code erasures.yaml}; a role in a team resolves to the pseudonyms holding it.
+ * {@code erasures.yaml}; a role in a team resolves to the pseudonyms holding it. While the file or one of its items
+ * does not read, a pseudonym without an entry is {@code UNAVAILABLE}; {@link UnreadableErasuresTest} holds the cases of
+ * a file that stops reading on a running directory.
  */
 @EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.INFO)
@@ -158,7 +163,7 @@ class PersonResolutionTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-4: a malformed item of erasures.yaml is left out alone and logged with its position")
+    @DisplayName("GDR-DIR-4: a malformed item of erasures.yaml is left out alone and logged with its position, and its pseudonym is UNAVAILABLE")
     void shouldSkipMalformedErasureItem(@Remote LocalRemote remote) throws Exception {
         var files = files();
         files.put(PersonIndex.ERASURES, "- pseudonym: " + ERASED + "\n  date: yesterday\n  memberships: []\n");
@@ -170,8 +175,10 @@ class PersonResolutionTest {
             value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             assertAll(
-                    () -> assertEquals(GitPersonDirectory.NO_ENTRY, persons.entry(ERASED).detail(),
-                            "the pseudonym of the malformed item is unknown"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, persons.entry(ERASED).outcome(),
+                            "whether the pseudonym of the malformed item was erased cannot be told"),
+                    () -> assertEquals(GitPersonDirectory.ERASURE_ITEM_UNREADABLE_DETAIL,
+                            persons.entry(ERASED).detail(), "the detail names the rule"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                             "GIT_DIRECTORY-100: Skipped the entry " + PersonIndex.ERASURES + ": [0].date"));
         }
@@ -200,14 +207,42 @@ class PersonResolutionTest {
                             "the first item of a duplicate pseudonym holds it"),
                     () -> assertEquals(new PersonEntry.FormerMember(third, Set.of()), value(persons.entry(third)),
                             "an item after the skipped ones stays a former member"),
-                    () -> assertEquals(GitPersonDirectory.NO_ENTRY, persons.entry(second).detail(),
-                            "the malformed item is left out"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, persons.entry(second).outcome(),
+                            "the malformed item is left out, so its pseudonym is not known to have no entry"),
+                    () -> assertEquals(GitPersonDirectory.ERASURE_ITEM_UNREADABLE_DETAIL,
+                            persons.entry(second).detail(), "the detail names the rule"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                             "GIT_DIRECTORY-100: Skipped the entry " + PersonIndex.ERASURES + ": [1].date"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                             "GIT_DIRECTORY-100: Skipped the entry " + PersonIndex.ERASURES
                                     + ": [2].pseudonym: duplicate pseudonym"),
                     () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-101"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-4: a second item of a pseudonym is skipped and hides nobody, so a pseudonym without an entry stays NOT_FOUND")
+    void shouldKeepNotFoundBesideDuplicateErasureItem(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put(PersonIndex.ERASURES, "- pseudonym: " + ERASED + "\n  date: 2026-11-17\n  memberships: []\n"
+                + "- pseudonym: " + ERASED + "\n  date: 2026-11-18\n  memberships: []\n");
+        var alias = word();
+        var persons = configured(remote, files, alias);
+
+        try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                     List.of(persons))) {
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
+            var withoutEntry = persons.entry("p-00000000000000000000000005");
+
+            assertAll(
+                    () -> assertEquals(new PersonEntry.FormerMember(ERASED, Set.of()), value(persons.entry(ERASED)),
+                            "the first item holds the pseudonym"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), withoutEntry.outcome(),
+                            "every item reads, so a pseudonym without an entry has none"),
+                    () -> assertEquals(GitPersonDirectory.NO_ENTRY, withoutEntry.detail(), "with its detail"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "GIT_DIRECTORY-100: Skipped the entry " + PersonIndex.ERASURES
+                                    + ": [1].pseudonym: duplicate pseudonym"));
         }
     }
 
@@ -333,8 +368,8 @@ class PersonResolutionTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-4: an erasures.yaml that is no sequence is logged and read as empty")
-    void shouldReadErasuresWithoutSequenceAsEmpty(@Remote LocalRemote remote) throws Exception {
+    @DisplayName("GDR-DIR-4: an erasures.yaml that is no sequence is logged, and an erased pseudonym is UNAVAILABLE while the members are answered")
+    void shouldAnswerUnavailableWhileErasuresAreNoSequence(@Remote LocalRemote remote) throws Exception {
         var files = files();
         files.put(PersonIndex.ERASURES, "pseudonym: " + ERASED + "\n");
         var alias = word();
@@ -345,8 +380,13 @@ class PersonResolutionTest {
             value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             assertAll(
-                    () -> assertEquals(GitPersonDirectory.NO_ENTRY, persons.entry(ERASED).detail(),
-                            "the erased pseudonym is unknown"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, persons.entry(ERASED).outcome(),
+                            "whether the pseudonym was erased cannot be told"),
+                    () -> assertEquals(GitPersonDirectory.ERASURES_UNREADABLE_DETAIL, persons.entry(ERASED).detail(),
+                            "the detail names the rule"),
+                    () -> assertEquals(BOUND, value(persons.entry(BOUND)).pseudonym(), "a member is still answered"),
+                    () -> assertEquals(List.of(BOUND, UNBOUND), value(holdersOf(persons, PAYMENTS, CHAMPION)),
+                            "and so are the holders of a role"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                             "GIT_DIRECTORY-101: Refused in repository " + alias + " the file " + PersonIndex.ERASURES));
         }
