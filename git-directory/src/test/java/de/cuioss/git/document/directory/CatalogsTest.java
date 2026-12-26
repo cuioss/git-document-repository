@@ -73,6 +73,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * GDR-DIR-1 and the catalog part of GDR-DIR-4 against a {@code git-testing} local remote, through a real
@@ -740,6 +742,33 @@ class CatalogsTest {
                             "line 5, column 9"),
                     () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "2147483648"),
                     () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "2147483649"));
+        }
+    }
+
+    @ParameterizedTest(name = "GDR-DIR-1: a catalog with the text {0}")
+    @ValueSource(strings = {"\"\\UFFFFFFFF\"\n", "\"\\u"})
+    @DisplayName("GDR-DIR-1: a refresh with an escape that is no number marks only its catalog unreadable, and the catalogs are not stale")
+    void shouldRefreshOtherCatalogsBesideAnEscapeThatIsNoNumber(String text, @Remote LocalRemote remote)
+            throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+            var changed = files();
+            changed.put(CatalogSnapshot.ROLES, ROLES + "- id: architect\n  name: Architect\n");
+            changed.put("catalog/systems.yaml", SYSTEMS + "  size: " + text);
+            commitOnMain(remote.repository(), changed);
+
+            value(opened.writer().fetch());
+
+            var system = catalogs.resolve("system", "billing");
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, system.outcome(), "only its catalog is unreadable"),
+                    () -> assertTrue(resolves(catalogs, "role", "architect"), "the new read replaced the snapshot"),
+                    () -> assertTrue(resolves(catalogs, "team", "payments"), "the team catalog"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-102"));
         }
     }
 

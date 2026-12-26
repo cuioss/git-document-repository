@@ -16,6 +16,7 @@
 package de.cuioss.git.document.directory;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -24,6 +25,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -31,6 +33,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 
 import de.cuioss.git.document.store.Membership;
@@ -64,7 +67,11 @@ import org.jspecify.annotations.Nullable;
  * extend the schema. An entry that breaks a
  * rule, whose file name is no pseudonym or whose file is larger than {@value DirectoryYaml#MAX_FILE_BYTES} bytes is left
  * out and logged as {@code GIT_DIRECTORY-100} with its path and the rule, or with {@value #UNNAMED_ENTRY} in place of
- * the path of a file whose name is no pseudonym, since that name may be a person's; of two entries with one subject hash the first
+ * the path of a file whose name is no pseudonym, since that name may be a person's. Such a file is not a missing entry:
+ * {@link #unreadable(String)} tells it for the pseudonym it is named by, and {@link #unreadableHolds(String)} for the
+ * subject hash it holds, read from its mapping or, when that gives none, from its text. A file that names no subject
+ * hash and is no prefilled entry, or that is too large, does not tell whose it is and is logged as
+ * {@code GIT_DIRECTORY-104} besides. Of two entries with one subject hash the first
  * in path order holds it, logged as {@code GIT_DIRECTORY-103}, and the second stays resolvable by its pseudonym.
  * <p>
  * {@value #ERASURES} is a sequence of mappings with {@code pseudonym}, {@code date} (an ISO 8601 calendar date) and
@@ -133,6 +140,9 @@ final class PersonIndex {
 
     private static final String YAML = ".yaml";
 
+    /** The rule of a file larger than the reading reads. */
+    private static final String TOO_LARGE = "larger than " + DirectoryYaml.MAX_FILE_BYTES + " bytes";
+
     /*
      * The field names of an entry file and of an item of erasures.yaml: the one definition the reading here and the
      * writing of PersonYaml share, so a written entry always reads back.
@@ -198,6 +208,13 @@ final class PersonIndex {
     /** The form of the blob id of a profile image: 40 lowercase hex digits. */
     private static final Pattern BLOB_ID_FORM = Pattern.compile("[0-9a-f]{40}");
 
+    /**
+     * A subject hash in the text of an entry file that gives none as YAML: the 64 hex digits of either case that follow
+     * the key {@value #SUBJECT_HASH} on its line, behind at most 64 other characters such as a quote or an anchor.
+     */
+    private static final Pattern SUBJECT_HASH_TEXT = Pattern.compile(
+            SUBJECT_HASH + "[\"']?\\s*:[^\\r\\n]{0,64}?(?<![0-9a-fA-F])([0-9a-fA-F]{64})(?![0-9a-fA-F])");
+
     /** The position of the root of an entry file, in a rule. */
     private static final String ROOT = "the root";
 
@@ -221,6 +238,9 @@ final class PersonIndex {
     /** What the read made of every entry file, by path; what a later read reuses. */
     private final Map<String, Parsed> parsed;
 
+    /** The subject hashes the entry files hold that do not read. */
+    private final Set<String> unreadableSubjectHashes;
+
     /** The blob id of {@value #ERASURES}, or {@code null} when the tip held none. */
     private final @Nullable String erasuresBlobId;
 
@@ -233,6 +253,9 @@ final class PersonIndex {
         this.erased = erased;
         this.parsed = Map.copyOf(parsed);
         this.erasuresBlobId = erasuresBlobId;
+        this.unreadableSubjectHashes = parsed.values().stream()
+                .flatMap(file -> file.reading().unreadableSubjectHashes().stream())
+                .collect(Collectors.toUnmodifiableSet());
         Map<Membership, Set<String>> byMembership = new HashMap<>();
         Map<String, Set<String>> tagged = new HashMap<>();
         Map<String, String> initials = new HashMap<>();
@@ -281,9 +304,9 @@ final class PersonIndex {
             String blobId = Objects.requireNonNull(tip.blobId(path));
             Parsed before = previous == null ? null : previous.parsed.get(path);
             Parsed current = before != null && before.blobId().equals(blobId) ? before
-                    : new Parsed(blobId, checkedEntry(tip, path).orElse(null));
+                    : new Parsed(blobId, logged(path, reading(path, tip.content(path).orElse(null))));
             parsed.put(path, current);
-            Entry entry = current.entry();
+            Entry entry = current.reading().entry();
             if (entry != null) {
                 members.put(entry.member().pseudonym(), entry);
                 registerSubjectHash(entry, path, bySubjectHash, pathBySubjectHash);
@@ -303,24 +326,86 @@ final class PersonIndex {
         return path.startsWith(PERSONS) && path.indexOf('/', PERSONS.length()) < 0 && path.endsWith(YAML);
     }
 
+    /** The name of an entry file without its suffix, the pseudonym of the entry when it is one. */
+    private static String nameOf(String path) {
+        return path.substring(PERSONS.length(), path.length() - YAML.length());
+    }
+
     /**
-     * Reads and checks the entry of a path; a refused entry is logged and left out. A file name that is no pseudonym is
-     * logged as {@value #UNNAMED_ENTRY}, never as the path.
+     * Logs an entry file that does not read with the rule it breaks, and once more when it does not tell whose it is. A
+     * file name that is no pseudonym is logged as {@value #UNNAMED_ENTRY}, never as the path.
      */
-    private static Optional<Entry> checkedEntry(MainTip tip, String path) throws IOException {
-        String pseudonym = path.substring(PERSONS.length(), path.length() - YAML.length());
-        boolean named = Pseudonyms.isValid(pseudonym);
-        try {
-            if (!named) {
-                throw new Refused("the file name: not a pseudonym");
-            }
-            return Optional.of(entry(yaml(tip, path), pseudonym));
-        } catch (Refused refused) {
+    private static Reading logged(String path, Reading reading) {
+        if (reading.rule() != null) {
             // a file name that is no pseudonym may be a person's name or e-mail address (GDR-NFR-3)
-            LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, named ? path : UNNAMED_ENTRY,
-                    refused.getMessage());
-            return Optional.empty();
+            String named = Pseudonyms.isValid(nameOf(path)) ? path : UNNAMED_ENTRY;
+            LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_SKIPPED, named, reading.rule());
+            if (reading.ownerUnknown()) {
+                LOGGER.warn(GitDirectoryLogMessages.WARN.ENTRY_OWNER_UNKNOWN, named);
+            }
         }
+        return reading;
+    }
+
+    /**
+     * Reads an entry file without logging: the one reading of the index and of a save step on a tip, so both leave out
+     * the same files and find the same subject hashes in them.
+     *
+     * @param path    the repository-relative path of the entry file
+     * @param content the content, or {@code null} for a file larger than {@value DirectoryYaml#MAX_FILE_BYTES} bytes,
+     *                which is not read
+     * @return what the reading makes of the file
+     */
+    static Reading reading(String path, byte @Nullable [] content) {
+        String pseudonym = nameOf(path);
+        boolean named = Pseudonyms.isValid(pseudonym);
+        String nameRule = "the file name: not a pseudonym";
+        if (content == null) {
+            return new Reading(null, named ? TOO_LARGE : nameRule, Set.of(), true);
+        }
+        StoreResult<Object> read = DirectoryYaml.read(content);
+        if (!read.isOk()) {
+            Set<String> hashes = subjectHashesIn(content);
+            return new Reading(null, named ? Objects.requireNonNull(read.detail()) : nameRule, hashes,
+                    hashes.isEmpty());
+        }
+        Object root = Objects.requireNonNull(read.value());
+        if (!named) {
+            return leftOut(nameRule, root, content);
+        }
+        try {
+            return new Reading(entry(root, pseudonym), null, Set.of(), false);
+        } catch (Refused refused) {
+            return leftOut(Objects.requireNonNull(refused.getMessage()), root, content);
+        }
+    }
+
+    /**
+     * The reading of a file that is YAML and no entry. A mapping with a subject hash of the form is the entry of its
+     * pair, and one with neither {@value #SUBJECT_HASH} nor {@value #CONFIRMED} that of a prefilled entry, which no
+     * person holds; of any other the text decides.
+     */
+    private static Reading leftOut(String rule, Object root, byte[] content) {
+        if (root instanceof Map<?, ?> keys) {
+            if (keys.get(SUBJECT_HASH) instanceof String hash && SubjectHash.FORM.matcher(hash).matches()) {
+                return new Reading(null, rule, Set.of(hash), false);
+            }
+            if (!keys.containsKey(SUBJECT_HASH) && !keys.containsKey(CONFIRMED)) {
+                return new Reading(null, rule, Set.of(), false);
+            }
+        }
+        Set<String> hashes = subjectHashesIn(content);
+        return new Reading(null, rule, hashes, hashes.isEmpty());
+    }
+
+    /**
+     * The subject hashes a text names behind the key {@value #SUBJECT_HASH}, in lower case: several for a file an
+     * unfinished merge left with both sides. The bytes are read as ISO 8859-1, which maps every byte, so a file that is
+     * no UTF-8 is searched as well; the key and the digits are ASCII.
+     */
+    private static Set<String> subjectHashesIn(byte[] content) {
+        return SUBJECT_HASH_TEXT.matcher(new String(content, StandardCharsets.ISO_8859_1)).results()
+                .map(found -> found.group(1).toLowerCase(Locale.ROOT)).collect(Collectors.toUnmodifiableSet());
     }
 
     /**
@@ -637,15 +722,10 @@ final class PersonIndex {
         return memberships;
     }
 
-    /** Reads the YAML of a file of the tip, bounded. */
-    private static Object yaml(MainTip tip, String path) throws IOException {
-        return yaml(tip.content(path).orElse(null));
-    }
-
     /** Reads the YAML of a content the tip gave; {@code null} is a file larger than the tip reads. */
     private static Object yaml(byte @Nullable [] content) {
         if (content == null) {
-            throw new Refused("larger than " + DirectoryYaml.MAX_FILE_BYTES + " bytes");
+            throw new Refused(TOO_LARGE);
         }
         StoreResult<Object> read = DirectoryYaml.read(content);
         if (!read.isOk()) {
@@ -714,13 +794,37 @@ final class PersonIndex {
     }
 
     /**
+     * Tells whether an entry file that does not read holds a subject hash. The person of that hash has an entry, though
+     * {@link #pseudonymOf(String)} may be empty.
+     *
+     * @param subjectHash the subject hash
+     * @return whether one does; {@code false} also while a file does not tell whose it is, which only the log says
+     */
+    boolean unreadableHolds(String subjectHash) {
+        return unreadableSubjectHashes.contains(subjectHash);
+    }
+
+    /**
+     * Tells whether the entry file of a pseudonym does not read. {@link #entry(String)} then gives no member for it,
+     * though the pseudonym has a file.
+     *
+     * @param pseudonym the pseudonym
+     * @return whether the tip holds a file of that name the read left out
+     */
+    boolean unreadable(String pseudonym) {
+        Parsed file = parsed.get(PersonSave.path(pseudonym));
+        return file != null && file.reading().entry() == null;
+    }
+
+    /**
      * Returns the entry of a pseudonym: the member, bound or unbound, or else the former member of
      * {@value #ERASURES}; a pseudonym with both resolves to the member. A reused entry file returns the very member the
      * previous index returned.
      *
      * @param pseudonym the pseudonym
      * @return the entry, or empty when the pseudonym has neither; while {@link #brokenErasuresRule()} names a rule,
-     *         empty says only that the pseudonym has no current entry
+     *         empty says only that the pseudonym has no current entry, and while {@link #unreadable(String)} is true,
+     *         neither answer says what the file of the pseudonym holds
      */
     Optional<PersonEntry> entry(String pseudonym) {
         Entry member = members.get(pseudonym);
@@ -787,31 +891,16 @@ final class PersonIndex {
     }
 
     /**
-     * Returns what this index parsed of an entry file, when its blob id is the given one; the reuse of a save step that
-     * reads the same file on a tip.
+     * Returns what this index made of an entry file, a file it left out included, when its blob id is the given one: the
+     * answer the reading gives for that file, so a save step that reuses it reads, sizes and hashes nothing of the file.
      *
      * @param path   the repository-relative path of the entry file
      * @param blobId the full blob id of the file on the tip
-     * @return the parsed entry, or empty when this index read another blob or left the file out
+     * @return the reading, or empty when this index read another blob or none at the path
      */
-    Optional<Entry> parsedAt(String path, String blobId) {
+    Optional<Reading> readingAt(String path, String blobId) {
         Parsed before = parsed.get(path);
-        return before != null && before.blobId().equals(blobId) ? Optional.ofNullable(before.entry())
-                : Optional.empty();
-    }
-
-    /**
-     * Tells whether this index parsed an entry file with the given blob id, an entry it left out included: what
-     * {@link #parsedAt(String, String)} returns of it is then the answer the reading gives for that file, so a save step
-     * that reuses it reads, sizes and hashes nothing of the file.
-     *
-     * @param path   the repository-relative path of the entry file
-     * @param blobId the full blob id of the file on the tip
-     * @return whether this index read that blob at the path
-     */
-    boolean parsed(String path, String blobId) {
-        Parsed before = parsed.get(path);
-        return before != null && before.blobId().equals(blobId);
+        return before != null && before.blobId().equals(blobId) ? Optional.of(before.reading()) : Optional.empty();
     }
 
     /**
@@ -874,8 +963,31 @@ final class PersonIndex {
         }
     }
 
-    /** What a read made of one entry file: its blob id and its entry, {@code null} for a refused file. */
-    private record Parsed(String blobId, @Nullable Entry entry) {
+    /** What a read made of one entry file, with its blob id. */
+    private record Parsed(String blobId, Reading reading) {
+    }
+
+    /**
+     * What the reading makes of an entry file: its entry, or the rule it breaks and whose it is as far as it tells.
+     *
+     * @param entry                   the entry, or {@code null} for a file that does not read
+     * @param rule                    the rule a file that does not read breaks, naming no value, else {@code null}
+     * @param unreadableSubjectHashes the subject hashes a file that does not read holds, else none
+     * @param ownerUnknown            whether the file does not read and does not tell whose it is: neither a subject
+     *                                hash nor that it is a prefilled entry
+     */
+    record Reading(@Nullable Entry entry, @Nullable String rule, Set<String> unreadableSubjectHashes,
+    boolean ownerUnknown) {
+
+        Reading {
+            unreadableSubjectHashes = Set.copyOf(unreadableSubjectHashes);
+        }
+
+        /** Renders whether the file reads and the rule, never the entry or a subject hash (GDR-NFR-3). */
+        @Override
+        public String toString() {
+            return "Reading[reads=" + (entry != null) + ", rule=" + rule + "]";
+        }
     }
 
     /** An entry or a file the reading refuses, carrying the rule, never a value. */

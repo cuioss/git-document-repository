@@ -124,6 +124,12 @@ final class PersonSave {
         /** The chosen entry is missing on the tip. */
         ENTRY_MISSING,
 
+        /** The file of the chosen entry on the tip does not read, so what it holds cannot be told. */
+        ENTRY_UNREADABLE,
+
+        /** An entry file on the tip that does not read holds the subject hash of the pair. */
+        PAIR_UNREADABLE,
+
         /** The tip holds an entry under the pseudonym of a new entry already. */
         ENTRY_EXISTS,
 
@@ -153,7 +159,7 @@ final class PersonSave {
 
         /**
          * {@code erasures.yaml} on the tip holds neither a block sequence nor the empty flow sequence {@code []} at its
-         * root, so no item can be appended.
+         * root, or a directory, a submodule or a symbolic link lies at its path, so no item can be appended.
          */
         ERASURES_NOT_A_SEQUENCE,
 
@@ -164,8 +170,8 @@ final class PersonSave {
         ERASURES_TOO_LARGE,
 
         /**
-         * {@code erasures.yaml} on the tip does not read as a sequence, so whether it records the pseudonym of a new
-         * entry cannot be told.
+         * {@code erasures.yaml} on the tip does not read as a sequence, or what lies at its path is no file, so whether
+         * it records the pseudonym of a new entry cannot be told.
          */
         ERASURES_UNREADABLE,
 
@@ -223,6 +229,10 @@ final class PersonSave {
      *         {@link Reason#ERASURES_NOT_A_SEQUENCE}
      */
     static Decision appendErasure(TipView tip, byte[] item) {
+        if (tip.holdsNoFileAt(PersonIndex.ERASURES)) {
+            // without this the path reads as missing, and the item would replace what lies there
+            return new Refuse(Reason.ERASURES_NOT_A_SEQUENCE, null);
+        }
         if (tip.size(PersonIndex.ERASURES).orElse(0) > DirectoryYaml.MAX_FILE_BYTES) {
             return new Refuse(Reason.ERASURES_TOO_LARGE, null);
         }
@@ -791,6 +801,18 @@ final class PersonSave {
         GitTreeEdit.@Nullable Mode mode(String commitId, String path);
 
         /**
+         * Tells whether a commit holds something other than a regular or an executable file at a path.
+         *
+         * @param commitId the full id of the commit
+         * @param path     the repository-relative path
+         * @return whether a directory, a submodule or a symbolic link lies there; {@code false} for a path the commit
+         *         lacks
+         * @throws UncheckedIOException if the commit or a tree cannot be read, also when JGit cannot parse it, as for
+         *                              {@link #blobId(String, String)}
+         */
+        boolean holdsNoFileAt(String commitId, String path);
+
+        /**
          * The objects of a clone, read through one reader. The size is read with JGit 8.0.0
          * {@code ObjectReader.getObjectSize}, which opens a loader by default and which the reader of a repository on
          * disk ({@code org.eclipse.jgit.internal.storage.file.WindowCursor}) overrides to read the size without
@@ -823,6 +845,19 @@ final class PersonSave {
                     try {
                         return RepositoryReader.readBlob(reader, ObjectId.fromString(blobId), READ_LIMIT)
                                 .orElseThrow(() -> new IOException("blob larger than " + READ_LIMIT + " bytes"));
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                }
+
+                @Override
+                public boolean holdsNoFileAt(String commitId, String path) {
+                    try (var walk = RepositoryReader.walk(reader)) {
+                        RevTree tree = RepositoryReader.parseCommit(walk, ObjectId.fromString(commitId)).getTree();
+                        return RepositoryReader.findMode(reader, path, tree)
+                                .filter(found -> !FileMode.REGULAR_FILE.equals(found.getBits())
+                                        && !FileMode.EXECUTABLE_FILE.equals(found.getBits()))
+                                .isPresent();
                     } catch (IOException e) {
                         throw new UncheckedIOException(e);
                     }
@@ -951,7 +986,7 @@ final class PersonSave {
                     throw new UncheckedIOException(e);
                 }
             }, directory -> tip.files().keySet().stream().filter(path -> path.startsWith(directory + "/")).sorted()
-                    .toList(), tip::blobId, path -> true, path -> false, blobId -> {
+                    .toList(), tip::blobId, path -> true, tip::holdsNoFileAt, blobId -> {
                 try (ObjectReader reader = tip.repository().newObjectReader()) {
                     return TipObjects.of(reader).size(blobId);
                 }
@@ -980,8 +1015,20 @@ final class PersonSave {
         }
 
         /**
+         * Tells whether the tip holds something other than a regular or an executable file at a path.
+         *
+         * @param path the path of an entry file or of {@value PersonIndex#ERASURES}
+         * @return whether a directory, a submodule or a symbolic link lies there, as far as the view lists one: of the
+         *         entry files that of an attempt tells a symbolic link only and that of {@code main} none
+         */
+        boolean holdsNoFileAt(String path) {
+            return noFiles.test(path);
+        }
+
+        /**
          * Tells what {@code erasures.yaml} on the tip says about a pseudonym, as
-         * {@link PersonIndex#erasure(byte[], String)} decides it; a tip without the file records none. Its size is
+         * {@link PersonIndex#erasure(byte[], String)} decides it; a tip without the file records none, and one with a
+         * directory, a submodule or a symbolic link at its path is unreadable, as for the published index. Its size is
          * asked before its content is read, so a file larger than {@value DirectoryYaml#MAX_FILE_BYTES} bytes is
          * unreadable without being loaded.
          *
@@ -989,7 +1036,7 @@ final class PersonSave {
          * @return what the file says about it
          */
         PersonIndex.Erasure erasure(String pseudonym) {
-            if (size(PersonIndex.ERASURES).orElse(0) > DirectoryYaml.MAX_FILE_BYTES) {
+            if (holdsNoFileAt(PersonIndex.ERASURES) || size(PersonIndex.ERASURES).orElse(0) > DirectoryYaml.MAX_FILE_BYTES) {
                 return PersonIndex.Erasure.UNREADABLE;
             }
             return content(PersonIndex.ERASURES).map(erasures -> PersonIndex.erasure(erasures, pseudonym))
@@ -1005,22 +1052,57 @@ final class PersonSave {
          *         included
          */
         Optional<PersonIndex.Entry> entry(String pseudonym) {
-            String path = path(pseudonym);
+            return reading(path(pseudonym)).map(PersonIndex.Reading::entry);
+        }
+
+        /**
+         * Tells whether the entry file of a pseudonym on the tip does not read, which is not the same as a missing
+         * one: {@link #entry(String)} is empty for both.
+         *
+         * @param pseudonym the pseudonym
+         * @return whether the tip holds a regular or an executable file of that name that the reading leaves out
+         */
+        boolean unreadable(String pseudonym) {
+            return reading(path(pseudonym)).filter(found -> found.entry() == null).isPresent();
+        }
+
+        /**
+         * Tells whether an entry file on the tip that does not read holds a subject hash, a file whose name is no
+         * pseudonym included.
+         *
+         * @param subjectHash the subject hash
+         * @return whether one does
+         */
+        boolean unreadableHolds(String subjectHash) {
+            return listing.apply(COLLECTION).stream().filter(PersonIndex::isEntryFile).map(this::reading)
+                    .flatMap(Optional::stream)
+                    .anyMatch(found -> found.unreadableSubjectHashes().contains(subjectHash));
+        }
+
+        /**
+         * What the reading makes of an entry file on the tip: the answer of the published index for a file whose blob id
+         * it read, else that of the content.
+         *
+         * @return the reading, or empty when the tip holds no regular or executable file at the path
+         */
+        private Optional<PersonIndex.Reading> reading(String path) {
             String blobId = blobIds.of(path);
             // the mode is asked before the published index answers and before the blob is sized or parsed
             if (blobId == null || !entryFiles.test(path)) {
                 return Optional.empty();
             }
             PersonIndex published = index;
-            if (published != null && published.parsed(path, blobId)) {
-                return published.parsedAt(path, blobId);
+            Optional<PersonIndex.Reading> known = published == null ? Optional.empty()
+                    : published.readingAt(path, blobId);
+            if (known.isPresent()) {
+                return known;
             }
             // the size is asked before the content is read, so a file beyond the read limit of the store, which the
             // reading leaves out, never fails the check
             if (sizes.applyAsLong(blobId) > DirectoryYaml.MAX_FILE_BYTES) {
-                return Optional.empty();
+                return Optional.of(PersonIndex.reading(path, null));
             }
-            return files.apply(path).flatMap(content -> PersonIndex.parse(content, pseudonym));
+            return files.apply(path).map(content -> PersonIndex.reading(path, content));
         }
 
         /**
@@ -1171,9 +1253,14 @@ final class PersonSave {
         /**
          * Whether the tip of the attempt holds a path as something other than a regular or an executable file, a symbolic
          * link for one: the reading of {@code main} leaves such a file out. A path the tip lacks, one the draft adds,
-         * is not.
+         * is not. A path outside {@value PersonSave#COLLECTION}, such as {@value PersonIndex#ERASURES}, is looked up in
+         * the objects of the clone, a directory and a submodule there included.
          */
         boolean isNoFile(String path) {
+            if (!path.startsWith(PersonIndex.PERSONS)) {
+                String tip = attempt.tip();
+                return tip != null && objects.holdsNoFileAt(tip, path);
+            }
             return tipModes().containsKey(path) && !isFile(path);
         }
 

@@ -352,6 +352,11 @@ class TipViewTest {
             return objects.mode(commitId, path);
         }
 
+        @Override
+        public boolean holdsNoFileAt(String commitId, String path) {
+            return objects.holdsNoFileAt(commitId, path);
+        }
+
         int sizes() {
             return sizes.get();
         }

@@ -130,6 +130,18 @@ public final class GitDirectoryLogMessages {
                 .identifier(103)
                 .build();
 
+        /**
+         * An entry file that was left out does not tell whose it is: no YAML that names a subject hash, a missing or
+         * malformed subject hash beside a confirmation date, or a file that is too large. Its repository-relative path,
+         * or the fixed text {@code persons/(file name is no pseudonym)} for a file whose name is no pseudonym. Until the
+         * file is repaired, a first login of its person is taken for that of a new one.
+         */
+        public static final LogRecord ENTRY_OWNER_UNKNOWN = LogRecordModel.builder()
+                .template("The skipped entry %s does not tell whose it is, a login of its person creates a second entry")
+                .prefix(PREFIX)
+                .identifier(104)
+                .build();
+
         private WARN() {
         }
     }

@@ -20,8 +20,10 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.changingMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitBytesOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitSubmoduleOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.filesOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
@@ -33,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -55,6 +58,8 @@ import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * GDR-DIR-4 and GDR-STORE-19: while {@code erasures.yaml} or one of its items does not read, the directory cannot tell
@@ -304,6 +309,67 @@ class UnreadableErasuresTest {
                     () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), withoutEntry.outcome(),
                             "a file without an item reads, as the check of a new entry reads it"),
                     () -> assertEquals(GitPersonDirectory.NO_ENTRY, withoutEntry.detail(), "with its detail"));
+        }
+    }
+
+    /** What a commit holds at the path of {@code erasures.yaml} instead of a file. */
+    enum NoFile {
+
+        DIRECTORY {
+            @Override
+            void commit(LocalRemote remote, Map<String, byte[]> files) throws IOException {
+                files.put(PersonIndex.ERASURES + "/kept.yaml", item(new Pseudonyms().next()).getBytes(UTF_8));
+                commitBytesOnMain(remote.repository(), files);
+            }
+        },
+
+        SUBMODULE {
+            @Override
+            void commit(LocalRemote remote, Map<String, byte[]> files) throws IOException {
+                files.put(PersonIndex.ERASURES, word().getBytes(UTF_8));
+                commitSubmoduleOnMain(remote.repository(), files, PersonIndex.ERASURES);
+            }
+        },
+
+        /** A link whose target reads as a sequence of items, so that only the mode tells it from a file. */
+        SYMBOLIC_LINK {
+            @Override
+            void commit(LocalRemote remote, Map<String, byte[]> files) throws IOException {
+                files.put(PersonIndex.ERASURES, item(new Pseudonyms().next()).getBytes(UTF_8));
+                commitBytesOnMain(remote.repository(), files, Set.of(PersonIndex.ERASURES));
+            }
+        };
+
+        /** Commits the files and what stands for the file onto {@code main}. */
+        abstract void commit(LocalRemote remote, Map<String, byte[]> files) throws IOException;
+    }
+
+    @ParameterizedTest(name = "GDR-DIR-3, GDR-DIR-6: {0}")
+    @EnumSource(NoFile.class)
+    @DisplayName("GDR-DIR-3, GDR-DIR-6: create and erase are MALFORMED while something that is no file lies at the path of erasures.yaml, and main is unchanged")
+    void shouldRefuseCreateAndEraseWhileErasuresAreNoFile(NoFile noFile, @Remote LocalRemote remote) throws Exception {
+        String member = new Pseudonyms().next();
+        String subject = word();
+        commitOnMain(remote.repository(), seeded.with(Map.of(path(member), bound())));
+
+        try (var attached = attached(remote)) {
+            var persons = attached.persons();
+            persons.login(AUTHORITY, subject);
+            // behind the back of the clone, so the check of the attempt is the first to see it
+            noFile.commit(remote, filesOnMain(remote.repository()));
+            var tip = mainCommit(remote.repository()).getId();
+
+            var created = persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, List.of(), attestation());
+            var erased = persons.erase(member, seeded.caller(), attestation());
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), created.outcome(),
+                            () -> "whether the pseudonym was erased cannot be told: " + created.detail()),
+                    () -> assertEquals(GitPersonDirectory.ERASURES_UNREADABLE_DETAIL, created.detail(), "its rule"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), erased.outcome(),
+                            () -> "nothing is replaced: " + erased.detail()),
+                    () -> assertEquals(GitPersonDirectory.ERASURES_DETAIL, erased.detail(), "its rule"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "main is unchanged"));
         }
     }
 }
