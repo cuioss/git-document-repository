@@ -94,15 +94,15 @@ After this plan the damage stays with the object that causes it.
 ## Claim Labels
 
 - OBSERVED: the committer time is read before the key is looked up (`SignatureVerification.java:535-537`), at `c0b2d9b7`.
-  - verdict: corroborated | checked_at: 05207009 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: SignatureVerification.java:618-620 (unchanged from aa9d3b97 to 05207009: #250 does not touch the file)
+  - verdict: corroborated | checked_at: 5e1fbbf2 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: SignatureVerification.java:618-620 (unchanged from 05207009 to 5e1fbbf2: #253, #254 and #255 do not touch the file)
 - OBSERVED: `YamlReader` catches only the exceptions of the YAML library and its own (`YamlReader.java:172-177`), and `DirectoryYaml` the same
   (:139-143), at `c0b2d9b7`.
-  - verdict: corroborated | checked_at: 05207009 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: YamlReader.java:172-177; DirectoryYaml.java:139-143 (unchanged from aa9d3b97 to 05207009: #250 does not touch the file)
+  - verdict: corroborated | checked_at: 5e1fbbf2 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: YamlReader.java:172-177; DirectoryYaml.java:139-143 (unchanged from 05207009 to 5e1fbbf2: #253, #254 and #255 do not touch the file)
 - OBSERVED: `PersonIndex` answers an entry it cannot read as empty (`PersonIndex.java:301`), at `c0b2d9b7`.
-  - verdict: corroborated | checked_at: 05207009 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: PersonIndex.java:297-301 (unchanged from aa9d3b97 to 05207009: #250 does not touch the file)
+  - verdict: corroborated | checked_at: 5e1fbbf2 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: PersonIndex.java:297-301 (unchanged from 05207009 to 5e1fbbf2: #253, #254 and #255 do not touch the file)
 - HYPOTHESIS: the JSON Schema validator takes an own evaluator of `pattern` through `ValidatorFactory.withEvaluatorFactory`; confirm in the
   version the module uses.
-  - verdict: unverifiable | checked_at: 05207009 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: a question about the validator library the run settles (unchanged from aa9d3b97 to 05207009: #250 does not touch the file)
+  - verdict: unverifiable | checked_at: 5e1fbbf2 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: a question about the validator library the run settles (unchanged from 05207009 to 5e1fbbf2: #253, #254 and #255 do not touch the file)
 
 ## Expected Surface
 
