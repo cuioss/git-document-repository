@@ -34,6 +34,10 @@
         <url>https://github.com/cuioss/git-document-repository/issues</url>
         <system>GitHub Issues</system>
     </issueManagement>
+    <properties>
+        <!-- OpenSSF Scorecard finds the SonarCloud analysis only by this entry in the own pom -->
+        <sonar.host.url>https://sonarcloud.io</sonar.host.url>
+    </properties>
     <dependencyManagement>
         <dependencies>
             <!-- JGit 8.0.0: the Maven version string of the tag v8.0.0.202612020050-r, as served by Maven Central
