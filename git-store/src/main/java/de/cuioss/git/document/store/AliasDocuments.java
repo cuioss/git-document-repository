@@ -59,6 +59,9 @@ public final class AliasDocuments {
     /** The start of the detail of every refusal that names an index by the position of its entry. */
     private static final String POSITION_PREFIX = "indexes[";
 
+    /** The problem of an index that was opened over the writer of another entry than the one it is given for. */
+    static final String OTHER_ENTRY = "an index of another repository than its entry";
+
     /** The problem of an index that declares a collection at another path than the path of its entry. */
     static final String OTHER_PATH = "a collection that does not lie below the path of its entry";
 
@@ -90,13 +93,16 @@ public final class AliasDocuments {
      * @return {@link StoreOutcome#OK} with the documents of the alias; or {@link StoreOutcome#MALFORMED} with the
      *         detail {@code alias: no entry of the registry} for an alias the registry does not hold,
      *         {@code indexes: not one index for every repository of the alias} when an entry of the alias has no
-     *         index or an index is given for another entry, or
+     *         index or an index is given for another entry,
+     *         {@code indexes[<n>]: an index of another repository than its entry} for an index that was not opened
+     *         over a writer of its entry ({@link StoreWriter#entry()}), as two indexes given for each other's entry
+     *         are: the listing would name the documents of one repository under the retention of another, or
      *         {@code indexes[<n>]: a collection that does not lie below the path of its entry} for an index that was
-     *         opened for a collection of another path than {@link StoreRepository#path()} of its entry, {@code <n>}
-     *         being the zero-based position of that entry among the repositories of the alias
-     *         ({@link RepositoryRegistry#repositories(String)}): such an index reads the files of another directory
-     *         than the one the writer of the entry writes, so it would show none of its documents; no detail names
-     *         the alias, a remote, a path or a collection
+     *         opened for a collection of another path than {@link StoreRepository#path()} of its entry: such an
+     *         index reads the files of another directory than the one the writer of the entry writes, so it would
+     *         show none of its documents. {@code <n>} is the zero-based position of the entry among the
+     *         repositories of the alias ({@link RepositoryRegistry#repositories(String)}); no detail names the
+     *         alias, a remote, a path or a collection
      * @throws NullPointerException if an argument, an entry or an index is {@code null}
      */
     // the wildcard is needed: StoreIndex is final but generic, so a Map<StoreRepository, StoreIndex<Risk>> is no
@@ -118,6 +124,9 @@ public final class AliasDocuments {
         for (int position = 0; position < repositories.size(); position++) {
             StoreRepository repository = repositories.get(position);
             StoreIndex<?> index = Objects.requireNonNull(given.get(repository), "index");
+            if (!index.isOf(repository)) {
+                return StoreResult.of(StoreOutcome.MALFORMED, POSITION_PREFIX + position + "]: " + OTHER_ENTRY);
+            }
             if (index.collections().stream().anyMatch(declared -> !declared.path().equals(repository.path()))) {
                 return StoreResult.of(StoreOutcome.MALFORMED, POSITION_PREFIX + position + "]: " + OTHER_PATH);
             }

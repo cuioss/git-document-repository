@@ -209,7 +209,7 @@ final class ExplicitSave {
     /** The detail of an expected blob id that is no full object id. */
     static final String INVALID_EXPECTED_BLOB_ID = "expectedBlobIds: not a full object id";
 
-    /** The detail of a save whose message carries the subject of a finalize of its document. */
+    /** The detail of a save whose message carries the subject of a finalize of any document. */
     static final String FINALIZE_SUBJECT = SaveMessage.FINALIZE_SUBJECT;
 
     /** The detail of a save of a draft that holds a gitlink; it names the class of the path, never the path. */
@@ -396,7 +396,7 @@ final class ExplicitSave {
      *         with every path whose blob on the fetched tip differs from its expected id; {@link SaveResult.NotSaved}
      *         with {@link StoreOutcome#MALFORMED} for an invalid pseudonym, an expected blob id that is no full object
      *         id (detail {@code expectedBlobIds: not a full object id}, never the value), a finalize subject as the
-     *         message (of the document, and onto {@code main} of any document), a message with a line that starts with
+     *         message (of any document, onto whichever branch), a message with a line that starts with
      *         {@code ---} (detail {@value IdentityTrailers#MESSAGE_DIVIDER}, never the message), or a draft that holds
      *         a gitlink among its changed paths (detail {@value #GITLINK}),
      *         the outcome a refusal of the step carries ({@link StoreOutcome#REFUSED} by default, detail

@@ -585,7 +585,8 @@ Source: xref:../adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_
   its fetched tip, as a branch the store holds back is, so that no listing leaves a document out.
 * An index whose collections do not lie below the path of its entry must be refused when the indexes of an alias are
   joined, as `MALFORMED` naming the position of the entry among the repositories of the alias: it reads another
-  directory than the repository of the entry writes, so its listing would name no document.
+  directory than the repository of the entry writes, so its listing would name no document. An index of another
+  repository than the one of its entry must be refused the same way.
 * The listing must name every collection a repository holds below the path of its entry whose documents no index
   reads. A repository must not be listed as if it held no document while it holds some.
 * A further entry of an alias without the entry the alias starts with, and two entries of an alias for one day, must be

@@ -629,6 +629,7 @@ image::../../doc/resources/diagrams/document-directory-layout.svg["The directory
   files/<ulid>.<ext>     attached files
   report.adoc            generated output, for a kind with a template
 <collection>/.counter    numbered kind only
+<collection>/.closed     numbered kind only, once its running numbers are closed (GDR-FORMS-24)
 ----
 
 * *Per-document kind.* `<id>` is the document's ULID, on the document's working branch. A draft is never pushed
@@ -653,6 +654,8 @@ joins them back.
 |`file(id, attachment, extension)` |`<collection>/<id>/files/<ulid>.<ext>`, without `.<ext>` for a `null` extension
 |`output(id)` |`<collection>/<id>/report.adoc`, for a kind with a template (`hasOutput`)
 |`counter()` |`<collection>/.counter`; an `IllegalStateException` for a per-document kind
+|`closed()` |`<collection>/.closed`, the closing record of the running numbers (<<GDR-FORMS-24>>); an
+`IllegalStateException` for a per-document kind
 |===
 
 * An id or fragment name that is empty, holds a `/` or starts with `.` is `INVALID`, naming the argument, never its
@@ -3266,9 +3269,12 @@ only those whose workflow declares `distinct-from` on a transition are read.
 
 *The paths of a run.* `--path` names a path of the alias inside the repository and may be given several times, once
 for every path the alias has in that repository; a path given twice counts once, and without the option the run reads
-the root. A version is checked at the first path, in the order given, below which its version commit holds the
-directory of its document or entry: the rule reads the commits that changed that directory, and the layout of the
-kind is the one below that path (`Kind.at`). So after a rollover of an alias to a further path in the same repository
+the root. A version is checked at the one path of the run below which its version commit holds the directory of its
+document or entry: the rule reads the commits that changed that directory, and the layout of the kind is the one
+below that path (`Kind.at`). A version commit that holds that directory below several paths of the run does not tell
+at which of them the version was made: the version is reported as not checked
+(`not checked: the version commit holds the document at several paths of the run`) and the run exits `1`; a run over
+one of these paths checks it there. So after a rollover of an alias to a further path in the same repository
 (xref:../../git-store/doc/design.adoc#GDR-STORE-31[design of GDR-STORE-31]) one run names both paths,
 `--path <earlier path> --path <later path>`, and checks the versions of both; a run that names one of them reports
 the versions of the other as not checked and exits `1`. A rollover to another repository needs no second path: each
@@ -3309,6 +3315,11 @@ path of the run`
 another path than `--path` names. A run without the option, or with another path, on an alias that has one prints
 every version this way, and after a rollover to a further path in one repository a run that names one of the two
 paths prints the versions of the other, apart from the ones checked.
+
+| standard error: `<reference> <version commit> not checked: the version commit holds the document at several paths
+of the run`
+| The version commit holds the directory of the document or entry below more than one path of the run, so the run
+cannot tell at which of them the version was made. A run over one of these paths checks it there.
 
 | standard output: `<reference> <object id> NOT_A_VERSION`
 | A reference of the collection of a checked kind has the name of a version and is none: no finalize wrote it, and
@@ -3556,7 +3567,8 @@ the option on an alias that has a path finds no document: the caller names the p
 then lists none. `VerifyFourEyes` takes the option once per path of the alias in the repository and reports every
 version whose version commit holds no directory of its document at a path of the run, with the exit code `1`, so a
 run with no path or a wrong one never passes as clean (<<GDR-FORMS-20>>,
-`VersionRulesTest#versionsOfAnotherPathAreReported`, `#rolloverToAFurtherPathInOneRepository`). `ListDocuments` and
+`VersionRulesTest#versionsOfAnotherPathAreReported`, `#rolloverToAFurtherPathInOneRepository`,
+`#ruleBrokenAtTheLaterPathOnly`, `#documentBelowSeveralPathsOfTheRun`). `ListDocuments` and
 `VerifyOutput` take one path and are run once per path.
 
 Tests: `AliasRolloverTest.layoutBelowThePath`, `KindConfigurationTest` (`twoAliasesTwoCollectionsLoad`,
@@ -3580,14 +3592,17 @@ lies in the earlier or in the later repository (<<GDR-FORMS-8>>).
 
 *Running numbers.* A repository without a counter file starts at 1, which would give `R-001` a second time.
 `Definition.continuing(earlier)` gives the definition of the later repository the counter the earlier one reached:
-`RunningNumbers.earlier(clone, kind)` reads the counter file at the tip of the collection branch of the earlier
-repository's clone, 0 when it has none, once that repository is closed (below). The step of a save asks it only while
-the collection branch of its own repository has no counter file, so only until the first entry of the later
-repository is saved; that save writes the counter, advanced by one, in the same commit as the entry. `Earlier` is a
-functional interface, so an application may answer the counter from another source. For an alias that rolled over
-more than once, `RunningNumbers.highest(readings)` answers the highest counter of the earlier repositories: the
-latest of them may hold no entry of the kind and so no counter. It is called inside the per-attempt step of a save
-and must not call the writer of that save.
+`RunningNumbers.earlier(clone, kind)` reads, at the tip of the collection branch of the earlier repository's clone,
+the counter that repository was closed at (below). The step of a save asks it only while the collection branch of its
+own repository has no counter file, so only until the first entry of the later repository is saved; that save writes
+the counter, advanced by one, in the same commit as the entry. `Earlier` is a functional interface, so an application
+may answer the counter from another source. It is called inside the per-attempt step of a save and must not call the
+writer of that save.
+
+For an alias that rolled over more than once, the closing record of the latest closed repository answers for every
+repository before it: a repository that allocated no number is closed at the counter its definition continues, so
+the definition of the third repository continues the second one alone. `RunningNumbers.highest(readings)` answers the
+highest of several readings, for repositories that were closed with a definition that continued none.
 
 *What the library refuses.* An entry saved in the earlier repository after the later one allocated would receive a
 number the later repository also assigns. Two checks keep that from happening; each is made on every attempt of a
@@ -3604,9 +3619,10 @@ repository, with a clock on request.
 repository from the day of the rollover on, the later one before it.
 | The passed-on `REFUSED`, `<counter path>: the alias takes its new entries in another repository`
 
-| The closing record. `RunningNumbers.close(writer, kind, caller, attestation)` writes the file
-`<collection>/.closed` with the counter of the tip onto the collection branch of the earlier repository, in one save
-commit whose step reads that counter on every attempt.
+| The closing record. `RunningNumbers.close(writer, definition, caller, attestation)` writes the file
+`<collection>/.closed` onto the collection branch of the earlier repository, in one save commit whose step reads on
+every attempt the counter the alias reached there: the counter file of the tip, without one the counter the
+definition continues, and 0 with neither.
 | Every allocation in a repository whose tip holds the file, whichever instance makes it: one with the wiring from
 before the rollover, without the registry, included.
 | The passed-on `REFUSED`, `<counter path>: closed, a later repository of the alias continues the numbers`
@@ -3615,24 +3631,40 @@ before the rollover, without the registry, included.
 The later repository continues only after a counter that no longer moves: `RunningNumbers.earlier` answers the
 counter of a closed repository alone. While the tip of the collection branch of the clone holds no closing record,
 the reading is the passed-on `REFUSED`, `counter: the earlier repository is not closed`, and the first entry of the
-later repository is refused with it. A clone that was not fetched since the earlier repository was closed holds no
-closing record and is refused the same way; one that holds it reads the final counter, since every later allocation
-in that repository is refused. The closing is repeatable: a repository that is closed is not written again, and the
-call answers the counter it was closed at, also from a clone that was not fetched since. A definition that was given
-the registry, whose alias has an earlier entry, and no counter of it (`continuing`) refuses its first entry as the
-passed-on `MALFORMED`, `<counter path>: the alias has an earlier repository and the definition continues no counter`,
-and does not start at 1.
+later repository is refused with the outcome of the reading (_A counter that cannot be read_, below). A clone that
+was not fetched since the earlier repository was closed holds no closing record and is refused the same way; one that
+holds it reads the final counter, since every later allocation in that repository is refused. A definition that was
+given the registry, whose alias has an earlier entry, and no counter of it (`continuing`) refuses its first entry as
+the passed-on `MALFORMED`, `<counter path>: the alias has an earlier repository and the definition continues no
+counter`, and does not start at 1.
+
+The closing is repeatable: a repository that is closed is not written again, and the call answers the counter it was
+closed at, also from a clone that was not fetched since. It takes the definition its repository's transitions use,
+and refuses what that wiring refuses:
+
+* A definition given the registry is not closed while its repository is the one `RepositoryRegistry.current`
+  answers: the passed-on `REFUSED`, `counter: the repository takes the new entries of its alias`, checked before
+  anything is written.
+* A repository without a counter file whose definition was given the registry, has an earlier entry and continues no
+  counter is not closed at 0: the passed-on `MALFORMED` with the detail of the first entry above. A reading of the
+  earlier counter that answers none ends the call as it ends a first entry.
+* A directory at the path of the closing record, which the remote received after the clone was read, ends the call
+  as the passed-on `MALFORMED`, `counter: the closing record is no counter`.
 
 Only the allocation of a number is refused. The entries the earlier repository holds keep their saves, transitions
 and attached files, and their versions: none of them reads or writes the counter. `Definition.within` checks its
 arguments when it is called: a per-document kind, an entry of another alias or path than the kind's and an entry the
-registry does not hold are an `IllegalArgumentException`, as is a writer of another alias or path than that entry's
-passed to `DocumentTransitions` with it.
+registry does not hold are an `IllegalArgumentException`, as is a writer that was opened for another entry than that
+one (`StoreWriter.entry()`), passed to `DocumentTransitions` or to `RunningNumbers.close` with it. Two repositories
+of an alias at one path are told apart that way.
 
 *What stays the application's.*
 
-* It closes the earlier repository once per numbered kind at the rollover, and gives the later definition the
-  earlier counter. Until both are done the later repository allocates nothing; nothing is allocated twice either way.
+* It closes the earlier repository once per numbered kind at the rollover, with the definition that repository's
+  transitions use, and gives the later definition the earlier counter. With both done no number is given twice, and
+  until the closing is done the later repository allocates nothing. A later definition that is given neither the
+  earlier counter nor the registry starts at 1: the library refuses that first entry only for a definition given the
+  registry.
 * It gives each definition the registry where it wants the day of the rollover to decide: without the registry and
   before the closing, the earlier repository goes on allocating after the day.
 * A draft of a new entry that was created before the day and has no number yet lies in the clone of the earlier
@@ -3649,13 +3681,13 @@ passed to `DocumentTransitions` with it.
 * Before an earlier repository is deleted after its retention, the later repository must hold a counter of its own:
   it has saved an entry of the kind, or the application keeps the last counter and answers it through its own
   `Earlier`. A later repository that never allocated and no longer has the earlier reading refuses its first entry
-  when its definition was given the registry, and starts at 1 without it; a link to a deleted number would then name
-  a new entry. The registry also refuses an alias whose first entry is removed while a dated one stays, so the
-  surviving entry becomes the entry without a day.
+  while its definition was given the registry and the registry still holds the earlier entry. Once that entry is
+  removed, the surviving entry is the first one of its alias and the entry without a day, its definition knows of no
+  earlier repository, and it starts at 1; a link to a deleted number would then name a new entry.
 * A writer other than the library that pushes onto the collection branch is outside both checks.
 
-*A counter that cannot be read.* `RunningNumbers.earlier` answers 0 for a closed repository without a counter file
-and the passed-on `MALFORMED` for a counter file that is no counter, for a directory at its path
+*A counter that cannot be read.* `RunningNumbers.earlier` answers the closing record for a closed repository without
+a counter file and the passed-on `MALFORMED` for a counter file that is no counter, for a directory at its path
 (`counter: not a file`), for a closing record that is no counter or a directory
 (`counter: the closing record is no counter`), for a counter that differs from the one the repository was closed at
 (`counter: differs from the counter the repository was closed at`) and while the collection branch of the clone
@@ -3663,17 +3695,26 @@ differs from `refs/fetched/heads/<branch>` (`counter: the branch is behind its f
 and, for a moment, a save or fetch between its two reference updates. When `Earlier.counter()` answers no success,
 or a negative number, the save is refused with the outcome of that answer (the passed-on `MALFORMED` for a success
 without a valid counter) and the detail
-`<counter path>: the counter of the earlier repository of the alias cannot be read`; nothing is written.
-`RunningNumbers.close` answers the passed-on `MALFORMED` for a counter file that is no counter and writes nothing;
-the draft of a closing that was not saved is discarded, and a discard that fails is logged as WARN `GIT_FORMS-101`.
+`<counter path>: the counter of the earlier repository of the alias cannot be read`; nothing is written. The detail
+of the reading itself is not passed on: an `Earlier` of the application may word it, and a detail names a position, a
+key or a rule (GDR-NFR-3).
+`RunningNumbers.close` answers the passed-on `MALFORMED` for a counter file that is no counter and writes nothing.
+It writes through a draft of its own, whose file at the path of the record is no counter until the step of the save
+writes one; the draft of a closing that was not saved is discarded, and a discard that fails is logged as WARN
+`GIT_FORMS-101`. A draft or a save that did not write the commit, for an unknown caller or an unreachable remote for
+example, ends the call as its passed-on result. An exception of the save propagates unchanged: before the push it
+leaves the draft to the draft expiry and the repository open, after the push the repository is closed and the next
+call answers the closing record.
 
 *What stays per repository.* The document search, the deadlines and the transitions answer for one repository
 (<<GDR-FORMS-11>>, <<GDR-FORMS-6>>). An application that rolled an alias over asks each repository of the alias.
 
-Tests: `AliasRolloverTest` (`numbersContinueAcrossARollover`, `earlierRepositoryAllocatesNoNumberAfterTheLaterOne`,
-`earlierCounterOfACloneNotFetched`, `registryDecidesWhichRepositoryAllocates`, `definitionWithinAnotherEntry`,
-`closingIsRepeatable`, `closingDefaults`, `closingAnUnreadableCounter`, `unreadableEarlierCounter`,
-`highestEarlierCounter`).
+Tests: `AliasRolloverTest` (`numbersContinueAcrossARollover`, `numbersContinueAcrossTwoRollovers`,
+`earlierRepositoryAllocatesNoNumberAfterTheLaterOne`, `earlierCounterOfACloneNotFetched`,
+`registryDecidesWhichRepositoryAllocates`, `definitionWithinAnotherEntry`,
+`definitionWithinTheOtherRepositoryOfThePath`, `closingIsRepeatable`, `closingTheCurrentRepository`,
+`closingThatWritesNothing`, `closingDraftThatIsNotDiscarded`, `closingDefaults`, `closingAnUnreadableCounter`,
+`unreadableEarlierCounter`, `highestEarlierCounter`).
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-forms`

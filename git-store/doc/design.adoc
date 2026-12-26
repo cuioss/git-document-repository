@@ -3566,6 +3566,10 @@ neither). An index that was opened for a collection of another path than its ent
 `MALFORMED`, `indexes[<n>]: a collection that does not lie below the path of its entry`, `<n>` being the position of
 the entry in `repositories(alias)`. The writer of an entry accepts only collections of its path, so such an index
 reads a directory that writer never writes: it would show no document, and the listing below would name none.
+An index that was opened over the writer of another entry than the one it is given for is refused the same way,
+`indexes[<n>]: an index of another repository than its entry`: two repositories of an alias may keep it at one path,
+and the listing would name the documents of one with the retention of the other. The index holds the entry of its
+writer (`StoreWriter.entry()`).
 
 * `locate(collection, id)` answers the entry whose index holds the document, on its working branch or on `main`, the
   oldest first, and empty for a document none holds, for an unknown collection and for an id of another form. It reads
@@ -3601,7 +3605,8 @@ it leaves unread and refuses nothing for it.
 
 Tests: `LogicalAliasTest.Rollover`, `AliasDocumentsTest.Rollover` (a new document lands in the later repository, the
 earlier one stays readable, both are located, the listing names the documents per repository,
-`namesTheCollectionsNoContributorReads`, `refusesAnIndexOfAnotherPath`).
+`namesTheCollectionsNoContributorReads`, `namesTheUnreadCollectionsOfTheRoot`, `unreadableBranch`,
+`refusesAnIndexOfAnotherPath`, `refusesSwappedIndexes`).
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-store`

@@ -180,6 +180,9 @@ public final class StoreIndex<E> implements AutoCloseable {
     static final String IN_CALLBACK = "index: refused inside a callback that holds a lock of the clone";
 
     private final String alias;
+
+    /** The entry of the registry the writer of the index was opened for; {@code null} for an index without one. */
+    private final @Nullable StoreRepository entry;
     private final Repository repository;
     private final StoreEvents events;
     private final Map<String, DocumentCollection> collections;
@@ -359,9 +362,10 @@ public final class StoreIndex<E> implements AutoCloseable {
      */
     private volatile boolean holdsFailedDocument;
 
-    private StoreIndex(String alias, Repository repository, StoreEvents events,
+    private StoreIndex(String alias, @Nullable StoreRepository entry, Repository repository, StoreEvents events,
             Map<DocumentCollection, IndexContributor<? extends E>> contributors) {
         this.alias = alias;
+        this.entry = entry;
         this.repository = repository;
         this.events = events;
         this.lock = events.indexLock();
@@ -389,7 +393,17 @@ public final class StoreIndex<E> implements AutoCloseable {
             Map<DocumentCollection, ? extends IndexContributor<? extends E>> contributors) {
         Objects.requireNonNull(writer, "writer");
         StoreClone opened = writer.binaries().storeClone();
-        return open(opened.alias(), opened.repository(), opened.events(), contributors);
+        return open(opened.alias(), opened.entry(), opened.repository(), opened.events(), contributors);
+    }
+
+    /**
+     * Tells whether this index reads the clone of a writer that was opened for the given entry of the registry.
+     *
+     * @param repository an entry of the registry
+     * @return whether the index was opened over a writer of that entry
+     */
+    boolean isOf(StoreRepository repository) {
+        return repository.equals(entry);
     }
 
     /**
@@ -522,6 +536,12 @@ public final class StoreIndex<E> implements AutoCloseable {
      */
     static <E> StoreResult<StoreIndex<E>> open(String alias, Repository repository, StoreEvents events,
             Map<DocumentCollection, ? extends IndexContributor<? extends E>> contributors) {
+        return open(alias, null, repository, events, contributors);
+    }
+
+    private static <E> StoreResult<StoreIndex<E>> open(String alias, @Nullable StoreRepository entry,
+            Repository repository, StoreEvents events,
+            Map<DocumentCollection, ? extends IndexContributor<? extends E>> contributors) {
         Objects.requireNonNull(alias, "alias");
         Objects.requireNonNull(repository, "repository");
         Objects.requireNonNull(events, "events");
@@ -536,7 +556,7 @@ public final class StoreIndex<E> implements AutoCloseable {
         if (!declared.isOk()) {
             return new StoreResult<>(declared.outcome(), null, declared.detail());
         }
-        var index = new StoreIndex<>(alias, repository, events, copy);
+        var index = new StoreIndex<>(alias, entry, repository, events, copy);
         index.events.register(index.observer);
         boolean built = false;
         try {

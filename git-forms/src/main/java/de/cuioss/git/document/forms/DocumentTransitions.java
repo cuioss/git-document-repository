@@ -306,7 +306,8 @@ public final class DocumentTransitions {
      *                   for a workflow that declares no right
      * @throws NullPointerException     if an argument other than {@code verifier} and {@code access} is {@code null}
      * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout}), if the
-     *                                  definition is used within an entry of another alias or path than the writer's
+     *                                  definition is used within another entry of the registry than the one the
+     *                                  writer was opened for
      *                                  ({@link Definition#within(RepositoryRegistry, StoreRepository)}), if a
      *                                  transition or a stage operation of the workflow requires identity verification
      *                                  and no verifier was passed, or if a transition, a stage operation or a state
@@ -340,9 +341,8 @@ public final class DocumentTransitions {
             });
         }
         RunningNumbers.@Nullable Rollover rollover = definition.rollover();
-        if (rollover != null && !(rollover.entry().alias().equals(writer.alias())
-                && rollover.entry().path().equals(writer.path()))) {
-            throw new IllegalArgumentException("definition: used within another entry than the one of the writer");
+        if (rollover != null) {
+            rollover.requireWriter(writer);
         }
         this.runner = new TransitionRunner(writer, repository, definition, links, persons, verifier, access);
     }
@@ -700,7 +700,8 @@ public final class DocumentTransitions {
          * attempt of a save that finds no counter file in its own repository; from the first allocation on, the
          * counter file of the later repository decides. {@link RunningNumbers#earlier(Repository, Kind)} answers the
          * counter of an earlier repository only once it is closed ({@link RunningNumbers#close}), so the first
-         * allocation of the later repository is refused until then.
+         * allocation of the later repository is refused until then. A repository that is closed before it allocated
+         * a number is closed at that counter, so the repository after it continues the numbers of the alias.
          *
          * @param earlier the counter of the earlier repository of the alias, such as
          *                {@link RunningNumbers#earlier(Repository, Kind)}
@@ -740,7 +741,9 @@ public final class DocumentTransitions {
          * allocates its first number only with the counter of the earlier one
          * ({@link #continuing(RunningNumbers.Earlier)}); without it that save ends with the passed-on
          * {@link StoreOutcome#MALFORMED}, so no numbering starts again at 1. The entries a repository holds keep
-         * their saves, transitions and attached files.
+         * their saves, transitions and attached files. The definition is used with the writer of that entry only
+         * ({@link StoreWriter#entry()}): {@link DocumentTransitions} and {@link RunningNumbers#close} refuse another
+         * one, and the closing refuses the repository that is the current one.
          *
          * @param registry the registry that holds the entries of the alias
          * @param entry    the entry of the repository the definition is used in: its alias and its path are those of

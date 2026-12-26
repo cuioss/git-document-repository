@@ -428,8 +428,8 @@ of a save that records nothing the owner's decision of 2026-12-24.
   a version that breaks the rule.
 * After a rollover of an alias to a further path in one repository
   (xref:git-store.adoc#GDR-STORE-31[GDR-STORE-31]) one run must be able to check the versions of every path the alias
-  has in that repository: the check must take every such path. A version below none of the paths it was given must
-  still be reported, with that exit code.
+  has in that repository: the check must take every such path. A version below none of the paths it was given, and
+  one whose version commit holds its document below several of them, must still be reported, with that exit code.
 * The check applies the workflow as it is configured when it runs. It must take the commit from which the rule holds
   and leave out the versions up to it; without one it must check the whole history.
 * No outcome, detail or line of the check may name a person (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
@@ -507,8 +507,9 @@ Source: xref:../adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_
   refused on every attempt, and nothing written. This must hold for the transitions that were given the registry, and,
   once the earlier repository is closed, for every instance that writes into it, also one that was not told of the
   rollover.
-* Closing an earlier repository must record the counter it reached in that repository. A closed repository must be
-  closed for good, and closing it again must write nothing.
+* Closing an earlier repository must record in that repository the counter the alias reached there, also for a
+  repository that allocated no number of its own. A closed repository must be closed for good, and closing it again
+  must write nothing.
 * The entries a repository holds must keep their saves, transitions and attached files after the rollover.
 * The later repository must continue only after a counter of the earlier one that no longer moves. While the earlier
   repository is not closed, while its counter cannot be read, and for a reading from a clone that was not fetched

@@ -409,8 +409,9 @@ Version version = value(writer.finalizeVersion(caller, attestation, key));
 Source: `CommitListenerTest.calledAfterSaveAndFinalize`. The finalize merges the working branch into `main`; for a
 numbered collection it copies the entry's paths. The version commit carries the subject
 `Finalize <collection>/<id> v<n>`, ends with the trailer `Source-Commit` naming the finalized source commit, and is
-stored as the Git tag `refs/tags/<collection>/<id>/v<n>`. No save may carry that subject: a save whose message
-starts with the finalize subject of any document is `MALFORMED`, `message: finalize subject`, on every branch
+stored as the Git tag `refs/tags/<collection>/<id>/v<n>`. No save may carry that subject: a save whose message has
+the finalize subject of any document as its first paragraph is `MALFORMED`, `message: finalize subject`, on every
+branch
 (`FinalizeVersionTest`). The returned `Version` holds the reference, the commit id,
 the number and `newerSaveExists`. A document has at most 999999999 versions; the finalize after `v999999999` is
 `REFUSED`, nothing written (`FinalizeVersionTest`).
@@ -742,7 +743,9 @@ Source: `AliasDocumentsTest.Rollover#rollsOver` and `#listsPerRepository`. Creat
 where an existing one lies. `AliasDocuments.of` refuses an index that was opened for a collection of another path
 than its entry's as `MALFORMED`, `indexes[<n>]: a collection that does not lie below the path of its entry`, `<n>`
 being the position of the entry among the repositories of the alias: such an index would show no document
-(`AliasDocumentsTest.Rollover#refusesAnIndexOfAnotherPath`). `documents()` lists the documents per repository with the entry, whose `retention()` the
+(`AliasDocumentsTest.Rollover#refusesAnIndexOfAnotherPath`). An index that was opened over the writer of another entry
+than the one it is given for is `MALFORMED`, `indexes[<n>]: an index of another repository than its entry`
+(`#refusesSwappedIndexes`); `StoreWriter.entry()` answers the entry a writer was opened for. `documents()` lists the documents per repository with the entry, whose `retention()` the
 operator reads, and the day `until` the next repository took over. Its `unread` names the collections the repository
 holds below the path of the entry that the index was opened for no contributor of: the repository then holds
 documents the keys do not show, so read `unread` before a repository is taken for empty

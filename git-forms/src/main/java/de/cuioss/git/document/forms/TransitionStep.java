@@ -384,37 +384,11 @@ final class TransitionStep implements SaveStep {
         if (attempt.tipContent(numbering.layout().closed()).isPresent()) {
             return refused(StoreOutcome.REFUSED, counterPath + CLOSED);
         }
-        Optional<byte[]> counterContent = attempt.tipContent(counterPath);
-        if (counterContent.isPresent()) {
-            StoreResult<Long> decoded = COUNTER.decode(counterContent.get());
-            return decoded.isOk() ? FormsResult.ok(Objects.requireNonNull(decoded.value()))
-                    : FormsResult.passOn(decoded);
-        }
-        RunningNumbers.@Nullable Earlier source = numbering.earlier();
-        if (source == null) {
-            return rollover != null && rollover.hasEarlier()
-                    ? refused(StoreOutcome.MALFORMED, counterPath + NO_EARLIER) : FormsResult.ok(0L);
-        }
-        FormsResult<Long> earlier = source.counter();
-        long counter = earlierCounter(earlier);
-        return counter >= 0 ? FormsResult.ok(counter)
-                : new FormsResult<>(earlierRefusal(earlier), null,
-                        counterPath + ": the counter of the earlier repository of the alias cannot be read");
+        return RunningNumbers.reached(attempt, counterPath, numbering.earlier(), rollover);
     }
 
     private static FormsResult<Long> refused(StoreOutcome outcome, String detail) {
         return FormsResult.passOn(StoreResult.of(outcome, detail));
-    }
-
-    /** The counter a reading of an earlier repository answers, or a negative number when it answers none. */
-    private static long earlierCounter(FormsResult<Long> reached) {
-        @Nullable Long earlier = reached.value();
-        return reached.isOk() && earlier != null && earlier >= 0 ? earlier : -1;
-    }
-
-    /** The outcome of a save whose earlier counter cannot be read: that of the reading, or malformed for a success. */
-    private static FormsResult.Outcome earlierRefusal(FormsResult<Long> reached) {
-        return reached.isOk() ? new FormsResult.PassedOn(StoreOutcome.MALFORMED) : reached.outcome();
     }
 
     /**

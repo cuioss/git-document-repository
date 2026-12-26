@@ -163,7 +163,8 @@ writer refuses collections of another path than its entry's. An alias rolls over
 `from` (GDR-STORE-31): `repositories(alias)` and `current(alias, now)` (UTC day) answer its entries, and
 `AliasDocuments` over one index per entry answers where a document lies (`locate`) and lists the documents per
 repository for the retention (`documents()`, `UNAVAILABLE` while an index is stale, `REFUSED` while a branch of a clone is behind its fetched tip, as a held one is; `StoreReferences.fetched`); nothing is moved or deleted.
-`AliasDocuments.of` refuses an index whose collections lie at another path than its entry's as `MALFORMED` naming the
+`AliasDocuments.of` refuses an index whose collections lie at another path than its entry's, and one opened over the
+writer of another entry (`StoreWriter.entry()`), as `MALFORMED` naming the
 position of the entry, and `RepositoryDocuments.unread` names the collections a repository holds below that path that
 no contributor reads. A
 `DocumentCollection` of the kind `PER_KEY` keeps one branch per readable key, `refs/heads/<collection>/<key>`, which
@@ -248,11 +249,14 @@ never the pairs after it), and `RunningNumbers`. A kind carries the path of its 
 `documentCollection()`), and its layout lies below `<path>/<collection>/` (GDR-FORMS-23); after a rollover the numbers
 of a numbered kind continue in the later repository when its definition is given the earlier counter
 (`Definition.continuing(RunningNumbers.earlier(clone, kind))`, GDR-FORMS-24), and search, deadlines and transitions
-answer per repository. No two entries of an alias receive one number: `RunningNumbers.close` records the counter an
-earlier repository reached in `<collection>/.closed`, a closed repository allocates no number, `RunningNumbers.earlier`
+answer per repository. The library refuses what would give a number twice: `RunningNumbers.close(writer, definition, ...)`
+records the counter the alias reached in an earlier repository in `<collection>/.closed` (for a repository that
+allocated none, the counter its definition continues), a closed repository allocates no number, `RunningNumbers.earlier`
 answers the counter of a closed repository only, and a definition given the registry (`Definition.within`) allocates
-only in the repository `RepositoryRegistry.current` answers and refuses a first entry without the earlier counter;
-each is checked on every attempt, and the entries a repository holds keep their saves and transitions. The main classes take the path of an alias as the option `--path <path>` (package-private `PathOption`) and read the root without it. One workflow file serves the library and the application (ADR 0016): a transition has an
+only in the repository `RepositoryRegistry.current` answers, refuses a first entry without the earlier counter, is not
+closed while it is the current one and is used with the writer of its entry only (`StoreWriter.entry()`);
+each is checked on every attempt, and the entries a repository holds keep their saves and transitions. Closing the
+earlier repository and wiring the definitions is the application's. The main classes take the path of an alias as the option `--path <path>` (package-private `PathOption`) and read the root without it. One workflow file serves the library and the application (ADR 0016): a transition has an
 `id` (one starting with `gdr-` is `MALFORMED`), `initial` names the initial state, `step-up` requires identity
 verification, a transition without `mechanism` is a `finalize` into a state marked `finalized: true` and a `save`
 otherwise, a state may carry `notify: <team>/<role>` (`Workflow.notify`, never interpreted; team and role each a name or a
@@ -270,9 +274,10 @@ performers may not perform it (`SAME_PERSON`, GDR-FORMS-20), a listed transition
 refused (`NOTHING_RECORDED`), and the main class
 `VerifyFourEyes [--path <path>]... [--since <commit>] <git-dir> <configuration-dir> <alias>` reports the versions that break it, by the
 workflow as configured when it runs; it takes `--path` once per path of the alias in the repository, as after a
-rollover to a further path, and checks a version at the path its version commit holds its document below; it also
+rollover to a further path, and checks a version at the one path its version commit holds its document below; it also
 reports every tag of the name of a version that is none (`NOT_A_VERSION`)
-and every version whose version commit holds no file of its document at a path of the run, and exits `1` for each.
+and every version whose version commit holds no file of its document at a path of the run, or holds it below several
+of them, and exits `1` for each.
 What a version is, the rule and the check read from `VersionTags` of `git-store`. A call accepts changes only to files in the directory of the document or entry it
 names: an edit or a changed draft file outside it is `MALFORMED` naming no path, checked before anything is written and on
 every attempt of a save (package-private `OwnFiles`, GDR-FORMS-22). A deadline may be `field` with `offset` and carry `met-by`, each naming a

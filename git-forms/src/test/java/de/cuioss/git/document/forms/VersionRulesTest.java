@@ -252,6 +252,69 @@ class VersionRulesTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-20: after a rollover to a further path a version that breaks the rule at the later path"
+            + " alone is reported by a run over both paths, and not by a run over the earlier one")
+    void ruleBrokenAtTheLaterPathOnly(@Remote LocalRemote remote) {
+        seedMain(remote);
+        Kind earlier = PlacedFixtures.placed(false);
+        Kind later = earlier.at(LATER_PATH);
+        String ruled = PlacedFixtures.configuration(temp, "ruled", earlier, FourEyesTest.DISTINCT);
+        finalized(remote, earlier, REVIEWER);
+        String broken = finalized(remote, later, AUTHOR);
+
+        var both = PlacedFixtures.fourEyes(PathOption.NAME, PATH, PathOption.NAME, LATER_PATH, gitDir(remote), ruled,
+                ALIAS);
+        var laterFirst = PlacedFixtures.fourEyes(PathOption.NAME, LATER_PATH, PathOption.NAME, PATH, gitDir(remote),
+                ruled, ALIAS);
+        var earlierAlone = PlacedFixtures.fourEyes(PathOption.NAME, PATH, gitDir(remote), ruled, ALIAS);
+
+        var reported = new Ran(VerifyFourEyes.SAME_PERSON, List.of(broken + " SAME_PERSON approve"), List.of());
+        assertAll(
+                () -> assertEquals(reported, both, "the version at the later path is checked and reported"),
+                () -> assertEquals(reported, laterFirst, "in whichever order the paths are given"),
+                () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(),
+                        List.of(broken + " " + VerifyFourEyes.NO_DIRECTORY)), earlierAlone,
+                        "a run over the earlier path alone says that it did not check it"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a version whose version commit holds its document below several paths of the run is"
+            + " reported as not checked, and the run exits 1")
+    void documentBelowSeveralPathsOfTheRun(@Remote LocalRemote remote) {
+        Kind earlier = PlacedFixtures.placed(false);
+        Kind later = earlier.at(LATER_PATH);
+        DocumentKey key = new DocumentKey(earlier.documentCollection(), Ulid.next());
+        // main holds a directory of the id below the later path before the document is written below the earlier one
+        DocumentTransitionsTest.commit(remote.repository(), StoreReferences.MAIN, Map.of("README.adoc",
+                bytes("= Register\n"), later.documentCollection().directory() + "/" + key.id() + "/"
+                        + DocumentLayout.DOCUMENT_FILE, data("Other", "owner", null)));
+        String ruled = PlacedFixtures.configuration(temp, "ruled", earlier, FourEyesTest.DISTINCT);
+        String directory = earlier.documentCollection().directory() + "/" + key.id() + "/";
+        String version;
+        try (var fixture = PlacedFixtures.open(temp, remote, earlier,
+                     IntegrityFixtures.workflow(IntegrityFixtures.WORKFLOW))) {
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(
+                    new GitTreeEdit.Put(directory + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
+                    new GitTreeEdit.Put(directory + "narrative/summary.adoc", bytes("A summary.\n")))));
+            performed(perform(fixture, AUTHOR, key, "submit"));
+            performed(perform(fixture, REVIEWER, key, "approve"));
+            version = StoreReferences.version(key, 1) + " "
+                    + Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN)).name();
+        }
+
+        var both = PlacedFixtures.fourEyes(PathOption.NAME, PATH, PathOption.NAME, LATER_PATH, gitDir(remote), ruled,
+                ALIAS);
+        var onePath = PlacedFixtures.fourEyes(PathOption.NAME, PATH, gitDir(remote), ruled, ALIAS);
+
+        assertAll(
+                () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(),
+                        List.of(version + " " + VerifyFourEyes.SEVERAL_DIRECTORIES)), both,
+                        "the run cannot tell the path of the version and says so"),
+                () -> assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), List.of()), onePath,
+                        "a run over the one path checks it there"));
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-20: after a rollover to a further path in one repository a run over both paths passes"
             + " while every version keeps the rule, reports a version that breaks it at either path, and still"
             + " reports the versions below no path of the run")

@@ -87,19 +87,21 @@ import org.jspecify.annotations.Nullable;
  * whose version commit names no transition of the workflow, or no performer, cannot be checked and is printed on
  * standard error as {@code <reference> <version commit> not checked: <reason>}; it does not change the exit code.
  * <p>
- * Two things the run did not check are reported and end it with {@value #SAME_PERSON}, so no run passes over a
+ * Three things the run did not check are reported and end it with {@value #SAME_PERSON}, so no run passes over a
  * version it never read. A version whose version commit holds no directory of its document or entry at a path of the
  * run is printed on standard error as {@code <reference> <version commit> }{@value #NO_DIRECTORY}: its document lies
  * below another path than {@code --path} names, so a run without the option, or with another path, on an alias that
  * has one reports every version, and after a rollover to a further path in one repository a run that names one of
- * the two paths reports the versions of the other. A reference of the collection of a checked kind that has the name
- * of a version and is none, a tag pushed onto a save commit for example, is printed on standard output as
- * {@code <reference> <object id> }{@value #NOT_A_VERSION}: no finalize wrote it, and the rule was applied to nothing
- * behind it.
+ * the two paths reports the versions of the other. A version whose version commit holds that directory below more
+ * than one path of the run is printed there as {@code <reference> <version commit> }{@value #SEVERAL_DIRECTORIES}:
+ * the run cannot tell at which path the version was made; a run over one of these paths checks it there. A reference
+ * of the collection of a checked kind that has the name of a version and is none, a tag pushed onto a save commit for
+ * example, is printed on standard output as {@code <reference> <object id> }{@value #NOT_A_VERSION}: no finalize
+ * wrote it, and the rule was applied to nothing behind it.
  * <p>
  * No
  * line names a person (GDR-NFR-3). The exit code is {@value #DISTINCT} when no checked version breaks the rule and
- * nothing is left unchecked in one of these two ways,
+ * nothing is left unchecked in one of these three ways,
  * {@value #SAME_PERSON} otherwise, and {@value #FAILED} for a usage error, a configuration the library does not
  * accept, an alias without a kind, a {@value #SINCE} that is not the full id of a commit of the repository, a
  * directory that holds no repository and a read failure, each with one line on standard error. Standard output and
@@ -113,8 +115,8 @@ public final class VerifyFourEyes {
     public static final int DISTINCT = 0;
 
     /**
-     * The exit code of a check that found a version whose performer the rule names, a version it could not read at a
-     * path of the run, or a reference that has the name of a version and is none.
+     * The exit code of a check that found a version whose performer the rule names, a version it could not read at
+     * exactly one path of the run, or a reference that has the name of a version and is none.
      */
     public static final int SAME_PERSON = 1;
 
@@ -139,6 +141,13 @@ public final class VerifyFourEyes {
      * run: the run read the alias at other paths than the one the document lies below.
      */
     static final String NO_DIRECTORY = "not checked: the version commit holds no file of the document at a path of"
+            + " the run";
+
+    /**
+     * The reason of a version whose version commit holds the directory of its document or entry below more than one
+     * path of the run: the run cannot tell which one the version was made at.
+     */
+    static final String SEVERAL_DIRECTORIES = "not checked: the version commit holds the document at several paths of"
             + " the run";
 
     /** What is printed for a reference that has the name of a version and is none. */
@@ -282,8 +291,9 @@ public final class VerifyFourEyes {
         }
 
         /**
-         * Checks the versions of the kinds whose workflow declares the rule, each at the first path of the run below
-         * which its version commit holds the directory of its document or entry.
+         * Checks the versions of the kinds whose workflow declares the rule, each at the one path of the run below
+         * which its version commit holds the directory of its document or entry; a version with no such path or
+         * with several is printed as not checked.
          *
          * @param kinds the kinds, placed at the first path
          * @param paths the paths of the run, at least one
@@ -295,14 +305,14 @@ public final class VerifyFourEyes {
                 Kind kind = configured.kind();
                 List<Placed> placements = paths.stream().map(path -> placed(configured, path)).toList();
                 for (Version version : versions(kind, placements.getFirst().layout())) {
-                    Optional<Placed> holding = placements.stream().filter(placement -> source.files()
-                            .isDirectoryAt(version.commitId(), placement.directory(version))).findFirst();
-                    if (holding.isPresent()) {
-                        check(holding.get(), configured.workflow(), version);
+                    List<Placed> holding = placements.stream().filter(placement -> source.files()
+                            .isDirectoryAt(version.commitId(), placement.directory(version))).toList();
+                    if (holding.size() == 1) {
+                        check(holding.getFirst(), configured.workflow(), version);
                     } else {
                         unchecked = true;
                         err.println(VerifyOutput.printable(version.reference() + " " + version.commitId() + " "
-                                + NO_DIRECTORY));
+                                + (holding.isEmpty() ? NO_DIRECTORY : SEVERAL_DIRECTORIES)));
                     }
                 }
                 foreign(kind);
