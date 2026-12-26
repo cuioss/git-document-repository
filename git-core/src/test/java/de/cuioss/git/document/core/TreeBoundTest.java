@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -41,10 +42,14 @@ import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
+import org.eclipse.jgit.treewalk.TreeWalk;
+import org.eclipse.jgit.treewalk.filter.PathFilterGroup;
 import org.eclipse.jgit.treewalk.filter.PathSuffixFilter;
 import org.eclipse.jgit.treewalk.filter.TreeFilter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * The bound of a tree (GDR-CORE-9): what a tree that contains itself many times, or lies too deep, ends as in the
@@ -227,6 +232,58 @@ class TreeBoundTest {
                     () -> assertTrue(RepositoryReader.findObjectId(objects, "r00/r00/r00/r00/r00/r00", above).isPresent(),
                             "a path is looked up in a tree above the bound"));
         }
+    }
+
+    /** The settings of a walk that decide which entries it gives. */
+    enum Walked {
+        FLAT, RECURSIVE, POST_ORDER, CHANGED_ONLY, ONE_PATH, WITHOUT_FILTER;
+
+        void set(TreeWalk walk) {
+            walk.setRecursive(this != FLAT);
+            walk.setPostOrderTraversal(this == POST_ORDER);
+            switch (this) {
+                case CHANGED_ONLY -> walk.setFilter(TreeFilter.ANY_DIFF);
+                // ends the walk with a StopWalkException behind the path
+                case ONE_PATH -> walk.setFilter(PathFilterGroup.createFromStrings("r01/r01"));
+                case WITHOUT_FILTER -> walk.setFilter(null);
+                default -> {
+                    // the filter a walk starts with
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Walked.class)
+    @DisplayName("GDR-CORE-9: within the bound the walk gives the entries of JGit's walk, in its order")
+    void givesTheEntriesOfJGit(Walked walked, @InMemory Repository repository) throws Exception {
+        var trees = List.of(MalformedObjects.repeatingTree(repository, 3, 3),
+                MalformedObjects.repeatingTree(repository, 4, 2));
+
+        try (var expected = new TreeWalk(repository); var bounded = RepositoryReader.treeWalk(repository)) {
+            var ofJGit = entries(expected, walked, trees);
+
+            assertAll(
+                    () -> assertFalse(ofJGit.isEmpty(), "JGit gives entries"),
+                    () -> assertEquals(ofJGit, entries(bounded, walked, trees), "the same entries"),
+                    () -> assertEquals(expected.isRecursive(), bounded.isRecursive(), "the recursion as set"),
+                    () -> assertEquals(expected.getFilter().toString(), bounded.getFilter().toString(),
+                            "the filter as set"));
+        }
+    }
+
+    /** What a walk over the trees gives: the path, the level and the modes of each entry. */
+    private static List<String> entries(TreeWalk walk, Walked walked, List<ObjectId> trees) throws IOException {
+        walked.set(walk);
+        for (var tree : trees) {
+            walk.addTree(tree);
+        }
+        List<String> entries = new ArrayList<>();
+        while (walk.next()) {
+            entries.add(walk.getPathString() + " " + walk.getDepth() + " " + walk.getRawMode(0) + " "
+                    + walk.getRawMode(1) + " " + walk.isPostChildren());
+        }
+        return entries;
     }
 
     @Test

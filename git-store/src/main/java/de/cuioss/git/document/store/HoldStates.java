@@ -299,12 +299,12 @@ final class HoldStates {
             RepositoryReader.parseCommit(walk, parent);
         }
         if (!files.isEmpty()) {
-            Optional<Map<ByteBuffer, Set<PathEntry>>> states = BoundedTrees.readable(() -> {
+            Optional<Map<ByteBuffer, Set<PathEntry>>> restoring = BoundedTrees.readable(() -> {
                 Map<ByteBuffer, Set<PathEntry>> restored = restoring(walk, parents, files);
                 return earlier.isEmpty() ? restored : takingOver(walk, parents, restored, earlier);
             });
-            if (states.isPresent()) {
-                return new Offense(states.get(), Set.of());
+            if (restoring.isPresent()) {
+                return new Offense(restoring.get(), Set.of());
             }
         }
         return new Offense(Map.of(), restoringTrees(commit));

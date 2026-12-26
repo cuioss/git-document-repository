@@ -1136,9 +1136,10 @@ Both are constants (the owner's decision of 2026-12-26). A tree above the bound 
 `TreeTooLargeException`, an `IOException` of its own.
 
 * `RepositoryReader.treeWalk(ObjectReader)` and `treeWalk(Repository)` give the one walk over trees. It counts each
-  entry it visits, one its filter leaves out and each directory included, and ends when it passes the bound. JGit asks
-  the filter once for every entry before it enters a directory, which is where the count sits. A walk over several
-  trees may visit the bound once for each of them. Every read of `RepositoryReader` over a tree uses it.
+  entry it visits, one its filter leaves out and each directory included, and ends when it passes the bound. JGit's walk
+  gives it every entry without a filter and without recursion, and the package-private `BoundedTreeWalk` counts the
+  entry, asks the filter and enters the directories, as the loop of `TreeWalk.next` does. A walk over several trees may
+  visit the bound once for each of them. Every read of `RepositoryReader` over a tree uses it.
 * `TreeBound.require` and `exceededBy` measure a whole tree before an API of JGit reads it, or before a reference is
   moved to its commit: the first parent's tree of `InCoreWriter`, the tips and the base of `InCoreMerger`, the
   branches of `git-store`. They read each distinct tree object once, so a tree that contains itself many times costs

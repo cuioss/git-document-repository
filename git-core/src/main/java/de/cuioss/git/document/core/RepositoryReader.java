@@ -972,9 +972,9 @@ public final class RepositoryReader {
      * {@link TreeTooLargeException} when it passes the bound of a tree ({@link TreeBound}). It counts every entry it
      * visits, those its filter leaves out and every directory included, and may visit
      * {@link TreeBound#MAX_ENTRIES} entries for each of its trees; an entry below {@link TreeBound#MAX_LEVELS} levels
-     * ends it as well. A filter set on the walk is counted like the one it starts with. In everything else it is JGit's
-     * walk, so the caller runs it through {@link #read}, which converts the parse failures of a malformed tree. One
-     * instance serves one walk: a {@code reset} does not start the count again.
+     * ends it as well. In everything else it is JGit's walk, so the caller runs it through {@link #read}, which converts
+     * the parse failures of a malformed tree. One instance serves one walk: neither a {@code reset} nor another filter
+     * starts the count again.
      *
      * @param reader the reader, left open when the walk is closed
      * @return the walk, without a tree, not recursive and with a filter that leaves nothing out
@@ -994,25 +994,6 @@ public final class RepositoryReader {
      */
     public static TreeWalk treeWalk(Repository repository) {
         return new BoundedTreeWalk(Objects.requireNonNull(repository, REPOSITORY));
-    }
-
-    /** The walk of {@link #treeWalk(ObjectReader)}: every filter it is given counts. */
-    private static final class BoundedTreeWalk extends TreeWalk {
-
-        BoundedTreeWalk(ObjectReader reader) {
-            super(reader);
-            super.setFilter(TreeBound.counting(TreeFilter.ALL));
-        }
-
-        BoundedTreeWalk(Repository repository) {
-            super(repository);
-            super.setFilter(TreeBound.counting(TreeFilter.ALL));
-        }
-
-        @Override
-        public void setFilter(@Nullable TreeFilter filter) {
-            super.setFilter(TreeBound.counting(filter == null ? TreeFilter.ALL : filter));
-        }
     }
 
     /**

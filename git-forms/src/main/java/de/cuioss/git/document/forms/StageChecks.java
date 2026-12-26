@@ -199,14 +199,17 @@ final class StageChecks {
             return Optional.of(new ValidationResult.Invalid(violations));
         }
         StageOperation active = operation;
-        if (active == null || active.operation() != Operation.COMPLETE) {
-            return Optional.empty();
-        }
+        return active == null || active.operation() != Operation.COMPLETE ? Optional.empty()
+                : mandatoryFields(active.stage(), values);
+    }
+
+    /** Checks the mandatory fields of the part of a stage; empty when none is missing. */
+    private Optional<ValidationResult> mandatoryFields(Stage stage, Map<String, @Nullable Object> values) {
         ValidationResult mandatory = kit.validator().required(kit.schema(), values);
         if (!(mandatory instanceof ValidationResult.MandatoryFieldsMissing(List<String> missingPointers))) {
             return mandatory instanceof ValidationResult.Valid ? Optional.empty() : Optional.of(mandatory);
         }
-        String pointer = pointer(active.stage().part());
+        String pointer = pointer(stage.part());
         List<String> ofPart = missingPointers.stream().filter(missed -> inPart(missed, pointer)).toList();
         return ofPart.isEmpty() ? Optional.empty()
                 : Optional.of(new ValidationResult.MandatoryFieldsMissing(ofPart));

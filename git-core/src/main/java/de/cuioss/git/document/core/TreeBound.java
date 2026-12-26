@@ -30,7 +30,6 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.treewalk.CanonicalTreeParser;
 import org.eclipse.jgit.treewalk.TreeWalk;
-import org.eclipse.jgit.treewalk.filter.TreeFilter;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -67,7 +66,7 @@ public final class TreeBound {
     public static final int MAX_LEVELS = 64;
 
     /** The start of the message of a tree above the bound. */
-    private static final String MORE_THAN = "tree: more than ";
+    static final String MORE_THAN = "tree: more than ";
 
     /** The number of measured trees an instance remembers. */
     private static final int REMEMBERED = 100_000;
@@ -191,62 +190,5 @@ public final class TreeBound {
             }
             return new Entries(count, subtrees);
         });
-    }
-
-    /**
-     * Wraps the filter of a walk so that the walk ends above the bound. JGit 8.0.0 {@code TreeWalk.next} asks the
-     * filter once for every entry it stands on, one the filter leaves out and a directory of a recursive walk included,
-     * before it enters a directory. A walk over several trees may visit {@link #MAX_ENTRIES} entries for each of them,
-     * since an entry only one of them holds is visited once.
-     *
-     * @param filter the filter of the walk
-     * @return the counting filter, for one walk
-     */
-    static TreeFilter counting(TreeFilter filter) {
-        return new CountingFilter(filter);
-    }
-
-    /** Counts the entries a walk visits and refuses one above the bound, then answers as the filter it wraps. */
-    private static final class CountingFilter extends TreeFilter {
-
-        private final TreeFilter filter;
-        private long visited;
-
-        CountingFilter(TreeFilter filter) {
-            this.filter = filter;
-        }
-
-        @Override
-        public boolean include(TreeWalk walk) throws IOException {
-            return matchFilter(walk) <= 0;
-        }
-
-        @Override
-        public int matchFilter(TreeWalk walk) throws IOException {
-            visited++;
-            if (visited > (long) MAX_ENTRIES * walk.getTreeCount()) {
-                throw new TreeTooLargeException(MORE_THAN + MAX_ENTRIES + " entries");
-            }
-            if (walk.getDepth() >= MAX_LEVELS) {
-                throw new TreeTooLargeException(MORE_THAN + MAX_LEVELS + " levels");
-            }
-            return filter.matchFilter(walk);
-        }
-
-        @Override
-        public boolean shouldBeRecursive() {
-            return filter.shouldBeRecursive();
-        }
-
-        // JGit 8.0.0 TreeFilter declares clone() abstract, without Object's contract: a filter with state copies itself
-        @Override
-        public TreeFilter clone() {
-            return new CountingFilter(filter.clone());
-        }
-
-        @Override
-        public String toString() {
-            return "BOUNDED(" + filter + ")";
-        }
     }
 }

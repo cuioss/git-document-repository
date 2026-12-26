@@ -184,18 +184,25 @@ class OversizedTreeTest {
         for (var dir : List.of(gitDir, temp.resolve(word() + ".git"))) {
             try (var writer = open(remote, keys, signers, dir);
                  var index = value(StoreIndex.open(writer, Map.of(collection, contributor)))) {
-                var saved = save(writer, good);
-
-                assertAll(
-                        () -> assertEquals(List.of(new StoreWriter.HeldBranch(branch, before, offending.name())),
-                                writer.heldBranches(), "held again"),
-                        () -> assertFalse(index.isStale(), "every source is published"),
-                        () -> assertEquals(Set.of(later), entries(index, later), "the other document is indexed"),
-                        () -> assertEquals(Set.of(bad), entries(index, bad), "the held one before the commit"),
-                        () -> assertEquals(ObjectId.fromString(saved),
-                                BranchHoldTest.tip(bare, StoreReferences.target(good)), "the save is pushed"));
+                goesOnAfterOpening(writer, index, new StoreWriter.HeldBranch(branch, before, offending.name()), bad,
+                        later, bare);
             }
         }
+    }
+
+    /** Checks a newly opened writer beside a held document: the other one is indexed, and a further one is saved. */
+    private void goesOnAfterOpening(StoreWriter writer, StoreIndex<String> index, StoreWriter.HeldBranch held,
+            DocumentKey bad, DocumentKey other, Repository remote) {
+        var indexed = entries(index, other);
+        var saved = save(writer, other);
+
+        assertAll(
+                () -> assertEquals(List.of(held), writer.heldBranches(), "held again"),
+                () -> assertFalse(index.isStale(), "every source is published"),
+                () -> assertEquals(Set.of(other), indexed, "the other document is indexed at the open"),
+                () -> assertEquals(Set.of(bad), entries(index, bad), "the held one before the commit"),
+                () -> assertEquals(ObjectId.fromString(saved),
+                        BranchHoldTest.tip(remote, StoreReferences.target(other)), "the save is pushed"));
     }
 
     @ParameterizedTest(name = "{0}")
