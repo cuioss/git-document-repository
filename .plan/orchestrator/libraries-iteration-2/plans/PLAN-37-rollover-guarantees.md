@@ -13,7 +13,9 @@ The reading of the merged PLAN-24 (#236 `a865e7b9`, #242 `3bba92e3`) found two d
 (`landings/PLAN-24.md`, M1 and M2, in the epic's ledger). Each guarantee of GDR-FORMS-24 and GDR-STORE-31 holds only while the
 application wires the repositories of an alias correctly, and nothing refuses a wiring that breaks it. After this plan two entries
 of one alias cannot receive one number, and a listing for the retention is refused when it cannot name the documents of a
-repository. M3 of the same record is deliverable 7 of PLAN-34.
+repository. M3 of the same record was deliverable 7 of PLAN-34 (#249). Deliverables 4 and 5 are the two majors the reading of
+the merged PLAN-34 found (`landings/PLAN-34.md`, M1 and M2; operator, 2026-12-26): a save commit can count as a version before
+`main` exists, and `VerifyFourEyes` cannot pass after a rollover within one repository.
 
 ## Deliverables
 
@@ -43,6 +45,12 @@ repository. M3 of the same record is deliverable 7 of PLAN-34.
    `AGENTS.md` where it is affected.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
+4. **Before `main` exists, no save commit counts as a version** (landings/PLAN-34.md M1). The first version commit of a per-document collection in a repository without `main` has the working branch as its only parent (`DocumentFinalization.java:581-586` at `aa9d3b97`), so that branch lies on the first-parent chain of `main`, and a save onto a working branch refuses only the finalize subject of its own document (`SaveMessage.java:76-78`). A save on the branch of document A with the message `Finalize <collection>/<B> v1`, A finalized first and a tag `<collection>/<B>/v1` pushed onto that save count as version 1 of B: it is anchored, `VerifyAnchors` reports nothing, and the next finalize of B is `v2`. After this deliverable the rule of `VersionTags` holds also for the first version of a repository; the sentence "Only a finalize writes such a commit" (`VersionTags.java:45`, `git-store/doc/design.adoc:948-949`) is true or says what holds. Whether a save refuses the finalize subject of every document on every branch, or the rule tells a version commit by more than its subject, is decided in the run; a breaking change is allowed.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
+5. **`VerifyFourEyes` can pass after a rollover within one repository** (landings/PLAN-34.md M2). A run takes one `--path`, reports the versions whose version commit holds no file at that path as not checked and exits `1` (`VerifyFourEyes.java:270-283` at `aa9d3b97`), with the same line for a version of the other path of the alias as for a wrong `--path`. After a rollover to a further path in one repository no invocation exits `0` unless `--since` leaves one side out. After this deliverable a repository whose versions keep the rule passes: the run checks the versions of every path the alias has in that repository, or takes the paths it is given, and a version below none of them is still reported with exit `1`. GDR-FORMS-20, `git-forms/doc/design.adoc` and the guide say how the check is run after a rollover.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
 
 ## Standing Constraints
 
@@ -80,17 +88,23 @@ repository. M3 of the same record is deliverable 7 of PLAN-34.
 - A test lists an alias whose repository holds a collection no contributor reads: the listing names it.
 - `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+- A test starts with a remote without `main`, saves on the working branch of one document with the finalize subject of another, finalizes the first document and pushes the version tag of the other onto that save: the tag is no version, `VerifyAnchors` reports it as `NOT_A_VERSION`, and the next finalize of the other document is `v1`; or the save is refused. The test fails at `aa9d3b97`.
+- A test rolls an alias over to a further path in one repository, with versions at both paths that keep the rule: the check exits `0`; with one version that breaks the rule at either path it reports `SAME_PERSON` and exits `1`; with a wrong path it still reports the versions it did not check and exits `1`. The first part fails at `aa9d3b97`.
 
 ## Claim Labels
 
 - OBSERVED: the later repository reads the earlier counter only while it has no counter file (`TransitionStep.java:329-337`), at `3bba92e3`.
-  - verdict: corroborated | checked_at: 72bf8038 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: TransitionStep.java:329-337 (unchanged from 3bba92e3 to 72bf8038: #243 and #244 touch git-core worktrees, AGENTS.md and the land-spec skill only)
+  - verdict: corroborated | checked_at: aa9d3b97 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: TransitionStep.java:329-337 (unchanged from 72bf8038 to aa9d3b97: #248 touches git-core only, #249 does not touch the file)
 - OBSERVED: `RunningNumbers.earlier` compares the branch of the clone with its fetched tip only (`RunningNumbers.java:154-159`), at `3bba92e3`.
-  - verdict: corroborated | checked_at: 72bf8038 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: RunningNumbers.java:154-159 (unchanged from 3bba92e3 to 72bf8038: #243 and #244 touch git-core worktrees, AGENTS.md and the land-spec skill only)
+  - verdict: corroborated | checked_at: aa9d3b97 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: RunningNumbers.java:154-159 (unchanged from 72bf8038 to aa9d3b97: #248 touches git-core only, #249 does not touch the file)
 - OBSERVED: `AliasDocuments.of` compares the keys of the given indexes with the entries of the alias and nothing else (`AliasDocuments.java:93-110`), at `3bba92e3`.
-  - verdict: corroborated | checked_at: 72bf8038 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: AliasDocuments.java:93-110 (unchanged from 3bba92e3 to 72bf8038: #243 and #244 touch git-core worktrees, AGENTS.md and the land-spec skill only)
+  - verdict: corroborated | checked_at: aa9d3b97 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: AliasDocuments.java:93-110 (unchanged from 72bf8038 to aa9d3b97: #248 touches git-core only, #249 does not touch the file)
 - HYPOTHESIS: the transitions of a repository hold the registry, or can be given it, so that they can ask `current(alias, now)`; confirm at `DocumentTransitions.Definition`.
-  - verdict: unverifiable | checked_at: 72bf8038 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: not read; the run settles it at DocumentTransitions.Definition (unchanged from 3bba92e3 to 72bf8038: #243 and #244 touch git-core worktrees, AGENTS.md and the land-spec skill only)
+  - verdict: unverifiable | checked_at: aa9d3b97 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: not read; the run settles it at DocumentTransitions.Definition (DocumentTransitions.java unchanged from 72bf8038 to aa9d3b97: #248 touches git-core only, #249 does not touch the file)
+- OBSERVED: without `main` the version commit of a per-document collection has the working branch as its only parent (`DocumentFinalization.java:581-586`), and a save onto another branch than `main` refuses only the finalize subject of its own document (`SaveMessage.java:76-78`), at `aa9d3b97`.
+  - verdict: corroborated | checked_at: aa9d3b97 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: read at aa9d3b97: DocumentFinalization.java:581-586, SaveMessage.java:76-78
+- OBSERVED: `VerifyFourEyes` reports a version whose version commit holds no directory at the path of the run and then exits `1` (`VerifyFourEyes.java:272-283`), at `aa9d3b97`.
+  - verdict: corroborated | checked_at: aa9d3b97 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: read at aa9d3b97: VerifyFourEyes.java:272-283
 
 ## Expected Surface
 

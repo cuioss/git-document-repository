@@ -3176,3 +3176,27 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
   second `git.add()` in a sparse checkout restores nothing, and a stale registration of a linked tree leaves the changes below its
   path out of the commit with `OK`. Two majors; PLAN-36 carries both (running since 2026-12-25).
   [keep: open_item — retire when a plan carries M1 and M2]
+
+## PLAN-34 closed the four-eyes findings, the restore and M3 of PLAN-24 (#249)
+
+- **After a rollover the library does not hold three guarantees itself** (landings/PLAN-24.md M1, M2, M3): two entries of one alias
+  can receive one number, a listing for the retention can be `OK` and empty for a repository that holds documents, and
+  `VerifyFourEyes` exits 0 for versions it did not check when `--path` is missing or wrong (its one test of the option cannot fail).
+  Three majors (operator, 2026-12-25): M3 is deliverable 7 of PLAN-34, M1 and M2 are PLAN-37.
+  [decided 2026-12-25, handle-open (1): stays, owned by PLAN-34 (running) and PLAN-37 (staged); see Decisions]
+  [keep: open_item — retire when PLAN-34 and PLAN-37 ship]
+- **The same report: a pushed tag or a repeated finalize gets past the four-eyes rule**, an unsigned source hides behind a version, a foreign
+  number is accepted.
+  [decided 2026-12-25, handle-open (2): stays, owned by PLAN-34 (running); see Decisions]
+  [keep: open_item — retire when PLAN-34 ships]
+- **A restore can revert a published stage completion** (landings/PLAN-31.md M1). Deliverable 6 of PLAN-34.
+  [decided 2026-12-25, handle-open (4): stays, owned by PLAN-34 (running); see Decisions]
+  [keep: open_item — retire when PLAN-34 ships]
+
+## The carry note for Audit Notary is carried (handle-open 2026-12-25)
+
+- **The carry note for Audit Notary**, `.plan/temp/audit-notary-carry-2026-12-16.md`, is complete and not yet carried: the key
+  `anchor.versions` instead of `anchor.releases`, answer (c) and the call change `writer.schedules()` of PLAN-23, and the D10
+  answer. Nothing is written into the other repository. (history.md:2004-2008, 2020-2028)
+  [decided 2026-12-25, handle-open (15): carried by the operator, closed; see Decisions]
+  [keep: owed_outside — the operator carries the note to Audit Notary]

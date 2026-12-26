@@ -41,6 +41,15 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637-2653`.
 
+- **PLAN-34 shipped 2026-12-26** (#249 `aa9d3b97`, landings/PLAN-34.md): one rule of what a version is, the completed finalize,
+  `Source-Commit`, the unknown key, the restore, the unchecked versions; seven findings marked. No blocker; two majors by the
+  orchestrator's rating (the leaf: minor), both appended to PLAN-37 on the operator's word; four minors in the record.
+- **PLAN-38 shipped 2026-12-26** (#248 `09794847`, landings/PLAN-38.md): the ten medium findings of `git-core-transport.adoc`
+  are fixed and marked; no blocker, no major, nine minors in the record. The rows of CORE-A-7 and CORE-A-8 in
+  `doc/quality-report/README.adoc` (:254, :275) are still to mark, with the rows of PLAN-39, in a plan staged after PLAN-39.
+- **PLAN-37 holds five deliverables since 2026-12-26**: M1 and M2 of landings/PLAN-24.md, the documents, and M1 and M2 of
+  landings/PLAN-34.md. Emitted 2026-12-26 beside PLAN-39 (disjoint but for `AGENTS.md`). PLAN-35 waits for PLAN-39 and PLAN-37.
+  TS-1 (`AnchorVerification`, `git-timestamp.adoc`) can be planned now that PLAN-34 has landed.
 - **PLAN-24 shipped 2026-12-25** (#236 `a865e7b9` and #242 `3bba92e3`, landings/PLAN-24.md): logical aliases, the path form of a
   link, the rollover; the owner answered the four questions. No blocker, three majors (M1, M2, M3) under Open Defects, four minors
   that stay in the record.
@@ -562,34 +571,35 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   the breaking changes shipped since 2026-12-16 (PLAN-24: links in a path form, aliases with a path, the rollover, `--path`)
   were never in the note and are named here only. No follow-up.
   All four items put to the operator are answered; none is left open.
+- **2026-12-26 — the two majors of the merged PLAN-34 go into PLAN-37** (operator, question tool: "Both into PLAN-37").
+  The leaf rates every point of #249 minor; the orchestrator rates two major and put them to the operator: a save commit can
+  count as a version before `main` exists (landings/PLAN-34.md M1), and `VerifyFourEyes` cannot pass after a rollover within one
+  repository (M2). They are deliverables 4 and 5 of PLAN-37 (five of six). The test arm of PLAN-38 that cannot fail
+  (landings/PLAN-38.md m1) stays a minor: another test covers its case.
 
 ## Open Defects
 
 Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115-3142`.
 
 > ↪ Archived to history.md § "PLAN-36 closed the two majors of PLAN-33 (#243)" — PLAN-36 shipped 2026-12-25 (#243 `e939632e`, landings/PLAN-36.md), five minors in the record
-- **After a rollover the library does not hold three guarantees itself** (landings/PLAN-24.md M1, M2, M3): two entries of one alias
-  can receive one number, a listing for the retention can be `OK` and empty for a repository that holds documents, and
-  `VerifyFourEyes` exits 0 for versions it did not check when `--path` is missing or wrong (its one test of the option cannot fail).
-  Three majors (operator, 2026-12-25): M3 is deliverable 7 of PLAN-34, M1 and M2 are PLAN-37.
-  [decided 2026-12-25, handle-open (1): stays, owned by PLAN-34 (running) and PLAN-37 (staged); see Decisions]
-  [keep: open_item — retire when PLAN-34 and PLAN-37 ship]
-- **The same report: a pushed tag or a repeated finalize gets past the four-eyes rule**, an unsigned source hides behind a version, a foreign
-  number is accepted.
-  [decided 2026-12-25, handle-open (2): stays, owned by PLAN-34 (running); see Decisions]
-  [keep: open_item — retire when PLAN-34 ships]
+- **After a rollover the library does not hold two guarantees itself** (landings/PLAN-24.md M1, M2): two entries of one alias
+  can receive one number, and a listing for the retention can be `OK` and empty for a repository that holds documents. PLAN-37,
+  deliverables 1 and 2. M3 of the same record is fixed by #249 (history.md, the heading below).
+  [keep: open_item — retire when PLAN-37 ships]
+- **Two majors of the merged PLAN-34** (landings/PLAN-34.md M1, M2; operator, 2026-12-26): before `main` exists a save commit can
+  count as a version of another document, and `VerifyFourEyes` cannot pass after a rollover within one repository. PLAN-37,
+  deliverables 4 and 5.
+  [keep: open_item — retire when PLAN-37 ships]
+> ↪ Archived to history.md § "PLAN-34 closed the four-eyes findings, the restore and M3 of PLAN-24 (#249)" — PLAN-34 shipped 2026-12-26 (#249 `aa9d3b97`, landings/PLAN-34.md); its two majors are PLAN-37 deliverables 4 and 5
 - **The same report: one tree, commit, file or value stops or delays everybody**, and an unreadable person entry gives a second pseudonym.
   [decided 2026-12-25, handle-open (3): stays, owned by PLAN-35 (staged); see Decisions]
   [keep: open_item — retire when PLAN-35 ships]
-- **A restore can revert a published stage completion** (landings/PLAN-31.md M1). Deliverable 6 of PLAN-34.
-  [decided 2026-12-25, handle-open (4): stays, owned by PLAN-34 (running); see Decisions]
-  [keep: open_item — retire when PLAN-34 ships]
-- **78 medium findings of the report have no plan yet** (operator, 2026-12-25: after the high ones); PLAN-38 carries the ten of
-  `git-core-transport.adoc`, PLAN-39 seven of `git-messaging.adoc`, `git-directory-catalogs.adoc` and `git-timestamp.adoc`.
+- **78 medium findings of the report have no plan yet** (operator, 2026-12-25: after the high ones); the ten of
+  `git-core-transport.adoc` are fixed by #248 (PLAN-38), PLAN-39 carries seven of `git-messaging.adoc`, `git-directory-catalogs.adoc` and `git-timestamp.adoc`.
   [decided 2026-12-25, handle-open (5): stays; the next group is staged on the operator's word when a slot is free; see Decisions]
   [keep: open_item — retire when they are planned]
 - **Landing records are incomplete:** the `/land-spec` runs send `total_tokens` unknown by design, and `review-gate` counts 0 review-body
-  findings where the runs handled some (#227: 7, #229: 3, #234: 4, #236 and #242: 13, #243: 3). For #236 and #242 the Sonar count was
+  findings where the runs handled some (#227: 7, #229: 3, #234: 4, #236 and #242: 13, #243: 3, #248: 2, #249: 2). For #236, #242, #248 and #249 the Sonar count was
   not re-verified either: the read is `undecidable` after a merge. plan-marshall's to fix; reconcile by re-reading `review-gate` and the PR.
   [decided 2026-12-25, handle-open (6): stays, plan-marshall's to fix; see Decisions]
   [keep: open_item — recurs for every landing until the lane and the gate record them]
@@ -600,11 +610,7 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
 
 Unchanged since generation 4; its full text is `history.md:2000-2038`.
 
-- **The carry note for Audit Notary**, `.plan/temp/audit-notary-carry-2026-12-16.md`, is complete and not yet carried: the key
-  `anchor.versions` instead of `anchor.releases`, answer (c) and the call change `writer.schedules()` of PLAN-23, and the D10
-  answer. Nothing is written into the other repository. (history.md:2004-2008, 2020-2028)
-  [decided 2026-12-25, handle-open (15): carried by the operator, closed; see Decisions]
-  [keep: owed_outside — the operator carries the note to Audit Notary]
+> ↪ Archived to history.md § "The carry note for Audit Notary is carried (handle-open 2026-12-25)" — closed on the operator's word, handle-open (15)
 - **`ConcurrentWritersTest` flakes** in its fixture teardown (lesson `2026-11-22-21-001`); at the next failure keep the log
   verbatim and stage the fix then. (history.md:2009-2010)
   [decided 2026-12-25, handle-open (8): stays, no new failure; see Decisions]

@@ -2,10 +2,10 @@
   "id": "PLAN-38",
   "slug": "transport-holds-its-claims",
   "workstream": "WS-08",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "rb-38-transport-holds-its-claims",
-  "pr": "",
-  "landing": "",
+  "pr": "#248",
+  "landing": "landings/PLAN-38.md",
   "seq": 38
 }

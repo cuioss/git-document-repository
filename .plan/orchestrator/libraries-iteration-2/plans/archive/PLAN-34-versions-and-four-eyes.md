@@ -115,7 +115,7 @@ checks for CI follow a version to its source.
 - OBSERVED: only a ULID allocates a number, and any other key is saved as it is (`TransitionContext.java:604`), at `c0b2d9b7`.
   - verdict: corroborated | checked_at: 72bf8038 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: TransitionContext.java:605 (unchanged from 3bba92e3 to 72bf8038: #243 and #244 touch git-core worktrees, AGENTS.md and the land-spec skill only)
 - HYPOTHESIS: `DocumentFinalization.versionShaped` (:867) is enough to recognise a version commit from its tag alone; confirm there.
-  - verdict: unverifiable | checked_at: 72bf8038 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: versionShaped at DocumentFinalization.java:867; the run decides (unchanged from 3bba92e3 to 72bf8038: #243 and #244 touch git-core worktrees, AGENTS.md and the land-spec skill only)
+  - verdict: contradicted | checked_at: aa9d3b97 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: three-layer leaf, re-read: at 09794847 versionShaped served only the search for a merged version (DocumentFinalization.java:808, :867-879); the readers of the tags took the highest tag of the name form (:973-983). #249 holds the rule in VersionTags
 - OBSERVED: `DraftStaging.restore` asks `AppliedDrafts.isUnsettled` for the call's commit only (`DraftStaging.java:234`), at `c0b2d9b7`.
   - verdict: corroborated | checked_at: 72bf8038 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: DraftStaging.java restore; AppliedDrafts.java:77 (unchanged from 3bba92e3 to 72bf8038: #243 and #244 touch git-core worktrees, AGENTS.md and the land-spec skill only)
 
