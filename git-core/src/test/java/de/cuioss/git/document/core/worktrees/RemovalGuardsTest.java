@@ -254,6 +254,37 @@ class RemovalGuardsTest {
                         "the repository in the working tree is kept"));
     }
 
+    @Test
+    @DisplayName("GDR-CORE-12: a linked working tree is not removed while the .git entry of a submodule or the "
+            + "directory modules is a symbolic link to a missing target")
+    void treeWithADanglingGitLinkIsRefused(@LocalRepository Repository source) throws Exception {
+        var main = mainTree(source, temp);
+        var linked = added(main);
+        var nested = linked.path().resolve(name());
+        try (Git git = Git.init().setDirectory(nested.toFile()).call()) {
+            git.commit().setMessage(content()).setAuthor(ident()).setCommitter(ident()).setSign(false).call();
+        }
+        commitAll(linked.path());
+        var other = added(main);
+        // the repositories the links name are out of reach, as on a volume that is not mounted
+        var missing = temp.resolve(name());
+        var gitLink = nested.resolve(Constants.DOT_GIT);
+        LinkedWorktrees.deleteTree(gitLink);
+        Files.createSymbolicLink(gitLink, missing);
+        var modulesLink = main.admin(Objects.requireNonNull(other.name())).resolve("modules");
+        Files.createSymbolicLink(modulesLink, missing);
+
+        var ofGitLink = operations.worktreeRemove(main.root(), linked.path());
+        var ofModulesLink = operations.worktreeRemove(main.root(), other.path());
+
+        var refused = GitResult.of(GitOutcome.PATH_REFUSED, SUBMODULE);
+        assertAll(
+                () -> assertEquals(refused, ofGitLink, "the submodule whose .git entry is a link"),
+                () -> assertEquals(refused, ofModulesLink, "the administration directory whose modules is a link"),
+                () -> assertTrue(Files.isSymbolicLink(gitLink), "the link in the working tree is kept"),
+                () -> assertTrue(Files.isSymbolicLink(modulesLink), "the link in the administration is kept"));
+    }
+
     /** The id of a commit as the repository in a git directory reads it. */
     private static String commitOf(Path gitDirectory, String id) throws IOException {
         try (Repository repository = new FileRepositoryBuilder()

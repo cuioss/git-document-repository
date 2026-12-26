@@ -1192,6 +1192,41 @@ class CrashedAdditionTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-15: a .git entry that is a symbolic link to a missing target refuses the release as any "
+                + "other, in a submodule of the index and in a working tree without an index")
+        void danglingGitLinkIsRefused(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var indexed = name();
+            var submodule = name();
+            branchWithSubmodule(main, indexed, submodule);
+            var indexedPath = main.root().resolve(name());
+            var added = operations.worktreeAdd(onExistingBranch(main, indexedPath, indexed, Constants.HEAD));
+            endAfterCheckout(main, indexedPath, indexed);
+            var unindexed = name();
+            branchOn(main, unindexed);
+            var unindexedPath = main.root().resolve(name());
+            endDuringCheckout(main, onExistingBranch(main, unindexedPath, unindexed, Constants.HEAD));
+            // the repository the link names is out of reach, as on a volume that is not mounted
+            var missing = temp.resolve(name());
+            Files.createSymbolicLink(indexedPath.resolve(submodule).resolve(Constants.DOT_GIT), missing);
+            Files.createSymbolicLink(Files.createDirectory(unindexedPath.resolve(name())).resolve(Constants.DOT_GIT),
+                    missing);
+            var before = JGitWorktreeOperationsTest.tree(temp);
+
+            var ofIndexed = operations.releaseBranchReservation(main.root(), indexed);
+            var ofUnindexed = operations.releaseBranchReservation(main.root(), unindexed);
+
+            var after = JGitWorktreeOperationsTest.tree(temp);
+            var refused = GitResult.of(GitOutcome.PATH_REFUSED, SUBMODULE);
+            assertAll(
+                    () -> assertEquals(GitOutcome.OK, added.outcome(),
+                            "the branch with the submodule is checked out: " + added.detail()),
+                    () -> assertEquals(refused, ofIndexed, "the working tree with the submodule in its index"),
+                    () -> assertEquals(refused, ofUnindexed, "the working tree without an index"),
+                    () -> assertEquals(before, after, "nothing is removed"));
+        }
+
+        @Test
         @DisplayName("GDR-CORE-15: the release removes a working tree whose submodule holds no repository, and the "
                 + "same addition succeeds again")
         void submoduleWithoutARepositoryIsRemoved(@LocalRepository Repository source) throws Exception {

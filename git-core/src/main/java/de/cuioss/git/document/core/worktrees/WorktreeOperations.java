@@ -335,7 +335,9 @@ public interface WorktreeOperations {
      * <li>the partial file {@code .git.partial} in the target, which an addition writes the {@code .git} file to
      * before it moves it into place, while the {@code .git} file is still the empty claim and the partial file
      * holds the line that names such an administration directory or a start of that line. A file of that name
-     * with another content, and one beside a {@code .git} file that is no claim, is kept;</li>
+     * with another content, and one beside a {@code .git} file that is no claim, is kept. Until the release the
+     * name with that content is reserved for the addition: a matching file, an empty one among them, is removed
+     * whoever wrote it;</li>
      * <li>the claim: the empty {@code .git} file in the target, and the target directory when the addition created
      * it and it is then empty. Whatever else the directory holds is kept, and so is a {@code .git} entry that is no
      * empty file.</li>
@@ -355,7 +357,8 @@ public interface WorktreeOperations {
      * {@link GitOutcome#PATH_REFUSED} with the detail {@code the working tree holds the repository of a submodule},
      * with nothing removed and the reservation kept. A working tree whose checkout ended before it wrote the index
      * names no submodule; the release refuses it the same way while a directory below its root holds a
-     * {@code .git} entry. An index that cannot be read, and a directory of a working tree without an index that
+     * {@code .git} entry. An entry that is a symbolic link counts wherever it leads, also to a missing target. An
+     * index that cannot be read, and a directory of a working tree without an index that
      * cannot be listed, end the release {@link GitOutcome#FAILED}, with nothing removed.
      * <p>
      * The reservation is deleted last, so a release that fails, {@link GitOutcome#FAILED} with the exception class,

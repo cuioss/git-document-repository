@@ -964,6 +964,9 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * names it, lies in the working tree, and a submodule at its recorded commit is clean whatever its other branches
      * hold. This is asked only for a working tree whose files are about to be removed.</li>
      * </ul>
+     * Both entries are asked for themselves: a symbolic link counts wherever it leads, also to a missing target, as
+     * to a repository on a volume that is not mounted.
+     * <p>
      * The index is the file {@code index} of the administration directory, where JGit 8.0.0
      * {@code BaseRepositoryBuilder.setupWorkTree} places the index of a repository that is opened without the
      * environment, as every repository of this class is. It is read with JGit 8.0.0 {@code DirCache.read(File, FS)},
@@ -976,7 +979,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * @throws IOException if a directory cannot be inspected or the index cannot be read
      */
     private boolean holdsSubmoduleRepository(Path admin, @Nullable Path tree) throws IOException {
-        if (LinkedWorktrees.isPresent(admin.resolve(LinkedWorktrees.MODULES))) {
+        if (LinkedWorktrees.isPresent(admin.resolve(LinkedWorktrees.MODULES), LinkOption.NOFOLLOW_LINKS)) {
             return true;
         }
         if (tree == null) {
@@ -985,7 +988,8 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         DirCache index = DirCache.read(admin.resolve(LinkedWorktrees.INDEX).toFile(), fs);
         for (int i = 0; i < index.getEntryCount(); i++) {
             DirCacheEntry entry = index.getEntry(i);
-            if (entry.getFileMode() == FileMode.GITLINK && holdsGitEntry(tree.resolve(entry.getPathString()))) {
+            if (entry.getFileMode() == FileMode.GITLINK && LinkedWorktrees.isPresent(
+                    tree.resolve(entry.getPathString()).resolve(Constants.DOT_GIT), LinkOption.NOFOLLOW_LINKS)) {
                 return true;
             }
         }

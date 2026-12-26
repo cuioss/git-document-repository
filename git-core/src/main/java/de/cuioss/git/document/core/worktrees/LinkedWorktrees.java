@@ -66,7 +66,7 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A reservation records the claim of its addition ({@link #recordClaim(Path, Claim)}), from which
  * {@link AbandonedAddition} removes what an addition left whose process ended. A working tree is prunable by the
- * attributes of its {@code .git} file ({@link #isPresent(Path)}), and the branches a rebase or a bisect holds are read
+ * attributes of its {@code .git} file ({@link #isPresent(Path, LinkOption...)}), and the branches a rebase or a bisect holds are read
  * from the state files of every working tree ({@link #operationBranches(Path)}). The {@code .git} file of a working
  * tree is written to a partial file beside it and moved over the claim of its addition; a process that ends between
  * the two leaves that partial file, which {@link #deletePartialGitFile(Path, List)} deletes.
@@ -200,13 +200,15 @@ final class LinkedWorktrees {
      * a denied access among them, propagates as the {@link IOException} it is, where {@link Files#exists} answers
      * {@code false}. So a linked working tree the process may not enter is not listed as prunable: the listing fails.
      *
-     * @param entry the path of the entry; a symbolic link is followed
+     * @param entry   the path of the entry
+     * @param options {@link LinkOption#NOFOLLOW_LINKS} to ask for the entry itself, so that a symbolic link to a
+     *                missing target is there; without it a symbolic link is followed
      * @return whether the entry is there
      * @throws IOException if the entry cannot be inspected
      */
-    static boolean isPresent(Path entry) throws IOException {
+    static boolean isPresent(Path entry, LinkOption... options) throws IOException {
         try {
-            Files.readAttributes(entry, BasicFileAttributes.class);
+            Files.readAttributes(entry, BasicFileAttributes.class, options);
             return true;
         } catch (NoSuchFileException | NotDirectoryException _) {
             return false;

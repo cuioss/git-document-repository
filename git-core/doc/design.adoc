@@ -1595,6 +1595,9 @@ exists only there. `worktreeRemove` therefore refuses a working tree that holds 
   `modules` of the common directory (link:{jgit-src}/api/SubmoduleAddCommand.java[`SubmoduleAddCommand`];
   `treeWithANestedRepositoryIsRefused`).
 
+Both entries are asked for themselves, without following a symbolic link: a link to a missing target, as to a
+repository on a volume that is not mounted, counts as the entry (`treeWithADanglingGitLinkIsRefused`).
+
 Git 2.56.1 refuses the same removal: "working trees containing submodules cannot be moved or removed". The library has
 no operation that removes such a working tree. Deinitialising the submodule changes nothing of that:
 `git submodule deinit` empties its directory and keeps its repository below `modules`, so the library and Git still
@@ -1943,7 +1946,8 @@ names the other one after everything else, and the reservation last.
   index without an entry. So a working tree whose addition ended during the checkout has no index that names its
   submodules: while its administration directory holds no `index`, every directory below the root that holds a
   `.git` entry counts as the repository of one and refuses the release (`repositoryInATreeWithoutIndexIsRefused`).
-  A symbolic link is not followed, and a directory there that cannot be listed fails the release with everything in
+  A symbolic link to a directory is not followed, a `.git` entry that is a symbolic link counts wherever it leads
+  (`danglingGitLinkIsRefused`), and a directory there that cannot be listed fails the release with everything in
   place (`unlistableDirectoryOfATreeWithoutIndexFails`). Git 2.56.1 was observed to put the repository of a submodule it
   initialises in a linked working tree below `modules`, and to remove a locked working tree with it on
   `git worktree remove --force --force`, after which the release is repeated. The release then tells whether the
@@ -1962,7 +1966,9 @@ names the other one after everything else, and the reservation last.
   target with them (`partialFileOfAnotherWriterIsKept`). A file above 16 KiB holds more than the line and is not
   read. Beside a `.git` file that is not the claim, as in the working tree a later addition completed at that path,
   a file of that name is kept whatever it holds (`partialFileBesideASuccessorIsKept`). A release that may not
-  delete the file fails with everything in place and is repeated (`undeletablePartialGitFileIsRepeatable`).
+  delete the file fails with everything in place and is repeated (`undeletablePartialGitFileIsRepeatable`). Nothing
+  records who wrote the file, so its name with that content is reserved for the addition until the release: a
+  matching file, an empty one among them, that someone else puts beside the claim in between is removed as well.
 . With it, the files at the target are removed when the `.git` file of the target names that administration
   directory: they are its working tree (`lockedTreeIsRemoved`; a caller-supplied directory is emptied and kept,
   `suppliedDirectoryIsEmptied`). That takes every file there, also one written after the process ended: a working

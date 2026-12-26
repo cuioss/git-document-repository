@@ -57,7 +57,8 @@ import org.jspecify.annotations.Nullable;
  * <li>The partial file beside the {@code .git} file of the target is removed while that {@code .git} file is the
  * empty claim and the partial file holds the line that names one of those administration directories, or a start of
  * it: the addition ended between the write of that file and its move over the claim
- * ({@link LinkedWorktrees#deletePartialGitFile}). It is removed before the administration directory it names.</li>
+ * ({@link LinkedWorktrees#deletePartialGitFile}). Its name and that content are the addition's until the release:
+ * nothing records who wrote the file. It is removed before the administration directory it names.</li>
  * <li>The claim is removed: the {@code .git} file of the target when it is an empty file, and the target directory
  * when the addition created it and it is then empty. Whatever else the directory holds was written by someone else
  * and is kept.</li>
@@ -199,14 +200,15 @@ final class AbandonedAddition {
 
     /**
      * Whether a directory below the given one, at any depth, holds a {@code .git} entry. A symbolic link is not
-     * followed, as no removal follows one.
+     * followed, as no removal follows one, and one named {@code .git} is such an entry wherever it leads.
      *
      * @throws IOException if a directory cannot be listed or an entry cannot be inspected
      */
     private static boolean holdsRepositoryBelow(Path directory) throws IOException {
         for (Path entry : LinkedWorktrees.entries(directory)) {
             if (Files.readAttributes(entry, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isDirectory()
-                    && (LinkedWorktrees.isPresent(entry.resolve(Constants.DOT_GIT)) || holdsRepositoryBelow(entry))) {
+                    && (LinkedWorktrees.isPresent(entry.resolve(Constants.DOT_GIT), LinkOption.NOFOLLOW_LINKS)
+                    || holdsRepositoryBelow(entry))) {
                 return true;
             }
         }
