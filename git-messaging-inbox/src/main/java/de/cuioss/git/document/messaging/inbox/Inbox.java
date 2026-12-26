@@ -314,7 +314,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         var written = new SaveReceipt();
         try {
             SaveResult saved = writes.save(caller, attestation, new InboxWrites.Write(key,
-                    List.of(new GitTreeEdit.Put(MessageFile.path(key), content)), Map.of(), "Deliver a message", null),
+                            List.of(new GitTreeEdit.Put(MessageFile.path(key), content)), Map.of(), "Deliver a message", null),
                     written);
             return saved instanceof SaveResult.Saved ? ChannelResult.delivered()
                     : ChannelResult.passOn(saved.toResult());

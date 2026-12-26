@@ -51,6 +51,7 @@ import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
 
+
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -138,7 +139,7 @@ class ProfileImageStoredTest {
         var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID)));
 
         try (var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
-                persons, DirectoryFixtures.signing())) {
+                     persons, DirectoryFixtures.signing())) {
             value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             var pair = loggedIn(persons, AUTHORITY);
             value(persons.create(pair.authority(), pair.subject(), word(), MEMBERSHIPS, List.of(), attestation()));

@@ -111,7 +111,7 @@ final class InboxWrites {
             SaveResult saved = step == null
                     ? writer.save(caller, attestation, write.key(), write.expectedBlobIds(), write.message(), receipt)
                     : writer.save(caller, attestation, write.key(), write.expectedBlobIds(), write.message(), step,
-                            receipt);
+                    receipt);
             draft.saved = saved instanceof SaveResult.Saved;
             return saved;
         }

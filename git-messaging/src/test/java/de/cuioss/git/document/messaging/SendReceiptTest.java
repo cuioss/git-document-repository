@@ -143,7 +143,7 @@ class SendReceiptTest {
         assertAll("the exception and the delivery made before it",
                 () -> assertSame(thrown, propagated, "the exception of the channel, unchanged"),
                 () -> assertEquals(List.of(new DeliveryReport(first, CommunicationType.EMAIL,
-                        MessagingOutcome.DELIVERED, CommunicationType.EMAIL, null)), receipt.reports(),
+                                MessagingOutcome.DELIVERED, CommunicationType.EMAIL, null)), receipt.reports(),
                         "the first recipient has the message, the second was not reached"));
     }
 

@@ -67,7 +67,7 @@ class InboxSendReceiptTest {
     void theReceiptReportsTheMessageThatWasSaved(@Remote LocalRemote remote) throws Exception {
         var sending = new Sending();
         try (var instance = open(remote, temp, new TestClock(), CONFIGURATION);
-                var _ = instance.writer().subscribe(branch(sending.first), sending.failingOnce())) {
+             var _ = instance.writer().subscribe(branch(sending.first), sending.failingOnce())) {
             var messaging = sending.messaging(instance.inbox());
             var receipt = new SendReceipt();
 
@@ -79,7 +79,7 @@ class InboxSendReceiptTest {
                     () -> assertSame(sending.failure, thrown, "the exception of the listener propagates unchanged"),
                     () -> assertEquals(1, saved, "the message of the first recipient is saved"),
                     () -> assertEquals(List.of(new DeliveryReport(sending.first, CommunicationType.INTERNAL,
-                            MessagingOutcome.DELIVERED, CommunicationType.INTERNAL, null)), receipt.reports(),
+                                    MessagingOutcome.DELIVERED, CommunicationType.INTERNAL, null)), receipt.reports(),
                             "deliveries in the receipt against messages in the inbox of the first recipient"),
                     () -> assertEquals(List.of(), references(remote.repository(), branch(sending.second)),
                             "the send ended before the second recipient"));
@@ -91,7 +91,7 @@ class InboxSendReceiptTest {
     void sendingAgainWhatTheReceiptLeavesOpenDeliversOnce(@Remote LocalRemote remote) throws Exception {
         var sending = new Sending();
         try (var instance = open(remote, temp, new TestClock(), CONFIGURATION);
-                var _ = instance.writer().subscribe(branch(sending.first), sending.failingOnce())) {
+             var _ = instance.writer().subscribe(branch(sending.first), sending.failingOnce())) {
             var messaging = sending.messaging(instance.inbox());
             var receipt = new SendReceipt();
             assertThrows(IllegalStateException.class, () -> messaging.send(sending.sender, sending.attestation,
