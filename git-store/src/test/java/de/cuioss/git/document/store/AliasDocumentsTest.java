@@ -687,7 +687,7 @@ class AliasDocumentsTest {
 
                 assertAll(
                         () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED,
-                                "indexes[0]: a collection of another kind than the writer of its entry declares"),
+                                        "indexes[0]: a collection of another kind than the writer of its entry declares"),
                                 refused),
                         () -> assertEquals(List.of(new AliasDocuments.RepositoryDocuments(entry, null, List.of(),
                                 List.of(collection.name()))), listed));
@@ -753,7 +753,7 @@ class AliasDocumentsTest {
 
         static Stream<Arguments> forms() {
             return Stream.of(Arguments.of(Kind.PER_DOCUMENT, Ulid.next()), Arguments.of(Kind.NUMBERED, "R-001"),
-                            Arguments.of(Kind.MAIN, "R-001"), Arguments.of(Kind.PER_KEY, "p-key/" + Ulid.next()))
+                    Arguments.of(Kind.MAIN, "R-001"), Arguments.of(Kind.PER_KEY, "p-key/" + Ulid.next()))
                     .flatMap(kind -> Stream.of("", ".yaml", "/document.yaml", "/files/a.b")
                             .map(form -> Arguments.of(kind.get()[0], kind.get()[1], form)));
         }
