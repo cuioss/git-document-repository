@@ -48,7 +48,7 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   are fixed and marked; no blocker, no major, nine minors in the record. The rows of CORE-A-7 and CORE-A-8 in
   `doc/quality-report/README.adoc` (:254, :275) are still to mark, with the rows of PLAN-39, in a plan staged after PLAN-39.
 - **PLAN-37 holds five deliverables since 2026-12-26**: M1 and M2 of landings/PLAN-24.md, the documents, and M1 and M2 of
-  landings/PLAN-34.md. Emitted 2026-12-26 beside PLAN-39 (disjoint but for `AGENTS.md`). PLAN-35 waits for PLAN-39 and PLAN-37.
+  landings/PLAN-34.md. Emitted 2026-12-26 beside PLAN-39 (disjoint but for `AGENTS.md`). **It runs since 2026-12-26** (lane `rb-37-rollover-guarantees`). PLAN-35 waits for PLAN-39 and PLAN-37.
   TS-1 (`AnchorVerification`, `git-timestamp.adoc`) can be planned now that PLAN-34 has landed.
 - **PLAN-24 shipped 2026-12-25** (#236 `a865e7b9` and #242 `3bba92e3`, landings/PLAN-24.md): logical aliases, the path form of a
   link, the rollover; the owner answered the four questions. No blocker, three majors (M1, M2, M3) under Open Defects, four minors
