@@ -93,8 +93,8 @@ configuration, unless its builder names one
 and offers no option for the format (link:{jgit-src}/api/InitCommand.java[`InitCommand`]). The operations therefore
 drive the builder themselves, as `InitCommand.call` does, and request `files` with
 `BaseRepositoryBuilder.setRefStorageFormat` when the common directory holds no `config` file, the condition under
-which `FileRepository` creates. The common directory is the git directory unless the environment
-(`GIT_COMMON_DIR`) or a `commondir` file names another. An existing repository of either format is opened as it is:
+which `FileRepository` creates. The common directory is the git directory unless a `commondir` file in it names
+another; the environment names none (<<environment>>). An existing repository of either format is opened as it is:
 a requested format that differs from the stored one would fail its opening. `ReferenceFormatTest` sets each of the two
 host settings to `reftable` and checks `init`, the clone and the cache repository, that a `config` file in the git
 directory does not decide for a new common directory, and that an existing `reftable` repository is opened unchanged.
@@ -167,9 +167,82 @@ policy admits `https://localhost:<port>` only. `fetchCommit` on a cache and `fet
 `REFUSED_BY_POLICY` with the detail `redirect to 127.0.0.1 is outside the remote policy`. The server receives exactly
 one request, and `REMOTE_REFUSED` is logged.
 
-JGit accepts the extension's generated certificate because the test repository sets `http.sslVerify=false`; no
-process-wide TLS state changes. `refusedRedirectLogged` of `JGitRepositoryOperationsTest` checks that the log message
+The JVM trusts the extension's generated certificate for the duration of a test: the test class
+`TrustedServerCertificate` sets the socket factory of the extension's `SSLContext` as the default of
+`HttpsURLConnection` and restores the earlier one. `refusedRedirectLogged` of `JGitRepositoryOperationsTest` checks that the log message
 names the host only, without user information.
+
+[#url-user-information]
+=== User Information in the URL of a Transport
+
+A transport whose URL carries a user or a password is `REFUSED_BY_POLICY` before it connects, in `fetch`, `push`, the
+fetch of a clone and `fetchCommit`. JGit 8.0.0 `TransportHttp.connect` starts with `authFromUri(currentUri)`: a user
+and a password in the URL are sent as HTTP Basic authentication with the first request, before the credentials
+provider of the call is asked (link:{jgit-src}/transport/TransportHttp.java[`TransportHttp`]). A call would then
+authenticate as the user of the URL and not as its caller.
+
+The check reads the URL of the transport, which is the URL after the rewrites of the configuration
+(`url.<base>.insteadOf`, `pushInsteadOf`). It therefore also covers user information a user configuration adds to a
+URL that has none, as for a clone, whose own URL is refused with user information (<<GDR-CORE-3>>), and for
+`fetchCommit`, which removes it from the URL of its input (<<GDR-CORE-8>>). The check runs in the same
+`TransportConfigCallback` as the policy check, after it.
+
+The detail is the URL without its user information, followed by `: user information in the URL of the transport`.
+The refusal writes no log record.
+`UrlUserInformationEndToEndTest` runs `fetch` and `push` against an HTTPS server with the user information written in
+the configured URL and added through `insteadOf`, and `cloneIfMissing` with it added through `insteadOf` of the user
+configuration, with and without credentials: each call is `REFUSED_BY_POLICY`, the server receives no request, and
+the detail carries neither the user nor the password.
+
+[#certificate-check]
+=== Certificate Check
+
+Every HTTPS connection of the operations verifies the certificate of its server against the trust store of the JVM
+and the host name of the URL (owner's decision of 2026-12-25). Two things in JGit 8.0.0 would switch that check off:
+
+* `http.sslVerify=false`, also as `http.<url>.sslVerify`, in the configuration of the repository or the user.
+  `TransportHttp.httpOpen` hands the value to `GitSession.configure(connection, sslVerify)` of the connection
+  factory, and the session of `JDKHttpConnectionFactory` then accepts every certificate and every host name
+  (link:{jgit-src}/transport/TransportHttp.java[`TransportHttp`],
+  link:{jgit-src}/transport/http/JDKHttpConnectionFactory.java[`JDKHttpConnectionFactory`]).
+* A credentials provider that answers yes. After a handshake that failed at the certificate,
+  `TransportHttp.trustInsecureSslConnection` asks the provider of the transport whether to trust it, with an
+  informational message and up to three `CredentialItem.YesNoType` items: for this operation, for the repository and
+  always. JGit writes the second answer as `http.<origin>.sslVerify=false` into the configuration of the repository
+  and the third into the user configuration.
+
+The credentials of a call would then go to whoever answers under the admitted host name. The operations ignore both.
+The session of the policy-checking connection factory passes `true` to the session it wraps, whatever JGit hands it.
+The provider a transport holds wraps the caller's one (`JGitRepositoryOperations.CallCredentials`): a request with a
+yes/no item is answered as not supported and never reaches the caller's provider, so no answer is written to a
+configuration; every other request goes to the caller's provider unchanged. No other question of an HTTP transport of
+JGit 8.0.0 carries a yes/no item. A server with a certificate of the operator's own authority is reached by adding
+that authority to the trust store of the JVM.
+
+`CertificateCheckEndToEndTest` runs against an HTTPS server whose certificate the JVM does not trust: `fetchCommit`
+with `http.sslVerify=false` in the configuration of the cache and of the user, `fetchCommit` with a provider that
+answers yes to each of the three questions, and `fetch` and `push` of a named remote with the setting. Each call is
+`UNREACHABLE`, no request carries credentials, the provider is not asked to trust, and neither configuration file
+changes.
+
+[#environment]
+=== Git Variables of the Environment
+
+The operations read no Git variable of the environment that names a directory. JGit 8.0.0
+`BaseRepositoryBuilder.readEnvironment`, which `InitCommand.call` applies, takes `GIT_DIR`, `GIT_COMMON_DIR`,
+`GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and
+`GIT_CEILING_DIRECTORIES` for every directory the builder was not given
+(link:{jgit-src}/lib/BaseRepositoryBuilder.java[`BaseRepositoryBuilder`]). Git exports these to the hooks it runs, so
+a process started from a hook would create its clone or its cache with the objects or the configuration of the
+repository of that hook. The builder of `init`, of the staged clone and of the cache repository is therefore given its
+directories and does not read the environment: a repository with a working tree has its git directory at `.git` below
+the working tree, a bare one is its own git directory. `GIT_DEFAULT_REF_FORMAT`, which names no directory, is read by
+`FileRepository` itself and overridden by the requested format (<<GDR-CORE-1>>). The variables hold no other setting
+the operations need.
+
+`GitEnvironmentVariablesTest` sets `GIT_OBJECT_DIRECTORY`, `GIT_COMMON_DIR`, `GIT_DIR`, `GIT_WORK_TREE` and
+`GIT_INDEX_FILE`: the clone, the cache and the repository of `init` lie whole in the directory the call names, and the
+repository the variable names is unchanged.
 
 [#GDR-CORE-3]
 == GDR-CORE-3: Bare Clone of a Remote
@@ -234,8 +307,8 @@ Another destination (for example `refs/releases/*`), a deleting or matching refs
 `REFUSED_BY_POLICY` before anything is created. The mirrored namespaces derive from the fetch refspecs, so the two
 cannot differ.
 
-This rule covers the configured push refspecs only. An explicit `push` writes the reference named in `remoteRef`, on any
-repository, unchecked against the mirrored namespaces. A push to another namespace (for example `refs/releases/v1`)
+This rule covers the configured push refspecs only. An explicit `push` writes the reference named in `remoteRef`, a
+valid full name below `refs/` (<<GDR-CORE-7>>), on any repository, unchecked against the mirrored namespaces. A push to another namespace (for example `refs/releases/v1`)
 succeeds on a remote that accepts it, but a new clone does not restore that reference. A caller that needs the guarantee
 pushes below the mirrored namespaces.
 
@@ -646,8 +719,9 @@ Credentials are a `@Nullable org.eclipse.jgit.transport.CredentialsProvider` per
   `serviceNotPermitted`
   (link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/resources/org/eclipse/jgit/internal/JGitText.properties[`JGitText.properties`]).
 * `UNREACHABLE`: every other transport failure.
-* `REFUSED_BY_POLICY`: the effective URL after `insteadOf` rewriting is outside the remote policy, or a push names a
-  remote with more than one push URL; nothing is sent. A refused pre-push hook is `REFUSED_BY_POLICY` too, but later:
+* `REFUSED_BY_POLICY`: the effective URL after `insteadOf` rewriting is outside the remote policy or carries user
+  information (<<url-user-information>>), a push names a remote with more than one push URL, or its `remoteRef` is no
+  valid reference name below `refs/`; nothing is sent. A refused pre-push hook is `REFUSED_BY_POLICY` too, but later:
   JGit's `PushProcess` runs it after reading the remote's advertisement and before sending any update
   (link:{jgit-src}/transport/PushProcess.java[`PushProcess.execute`]), so the remote was contacted but received no
   update and no object.
@@ -658,6 +732,18 @@ reference against the advertised id and answers its `LOCK_FAILURE` with `ng <ref
 link:{jgit-src}/transport/ReceiveCommand.java[`ReceiveCommand.execute`]). The client turns every `ng <ref> <message>`
 line into `REJECTED_OTHER_REASON`, the rest of the line after the reference name being `RemoteRefUpdate.getMessage()`
 (link:{jgit-src}/transport/BasePackPushConnection.java[`BasePackPushConnection.readStatusReport`]).
+
+A JGit remote served over HTTP words the same race differently. Its `ReceivePackServlet` creates a new `ReceivePack`
+for the request that carries the push, which reads the references again, and `ReceivePack.validateCommands` compares
+each command with them before any lock is taken
+(link:{jgit-src}/transport/ReceivePack.java[`ReceivePack.validateCommands`]). A reference that moved or was deleted
+and created again after the advertisement is answered `invalid old id sent` (`JGitText.invalidOldIdSent`), one
+created after it `already exists` (`refAlreadyExists`) unless the remote denies non-fast-forward updates, which it
+then answers as one (`REJECTED`), and one deleted after it `no such ref` (`noSuchRef`)
+(link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/resources/org/eclipse/jgit/internal/JGitText.properties[`JGitText.properties`]).
+`LostRaceOverHttpsTest` drives JGit's `ReceivePack` behind an HTTPS server as the servlet does and changes the
+reference between the two requests of a leased push: a moved, a deleted and a created reference are `LEASE_REFUSED`, and the
+same push without a lease stays `REJECTED`.
 
 A native Git remote answers that race, a reference no longer at the old id the push sent, with `ng <ref> incorrect old
 value provided`. The reason naming both ids (`cannot lock ref '<ref>': is at <id> but expected <id>`) reaches the client
@@ -693,8 +779,9 @@ reference no longer at the old id or locked by another writer, with it
 |===
 
 A leased update whose message is exactly one of `JGitRepositoryOperations.LOST_RACE_MESSAGES`, compared whole and with
-its case, is `LEASE_REFUSED`: `failed to lock`, `incorrect old value provided`, `failed to update ref`, `failed to
-update refs`, `reference already exists` and `reference does not exist`. These messages on a push without a lease, and
+its case, is `LEASE_REFUSED`: `failed to lock`, `invalid old id sent`, `already exists`, `no such ref`, `incorrect old
+value provided`, `failed to update ref`, `failed to update refs`, `reference already exists` and `reference does not
+exist` (the three of a JGit remote over HTTP by the owner's decision of 2026-12-25). These messages on a push without a lease, and
 every other message of a leased push, stay `REJECTED`. The set replaces the limit the owner accepted on 2026-11-24,
 under which `failed to update ref` was not recognised. The text is all the classification has, so three limits are
 accepted (owner's decision of 2026-12-09):
@@ -793,6 +880,15 @@ the push created the reference. A lease that is no full object id is `NOT_FOUND`
 `expectedRemoteHead`: JGit's `Transport.findRemoteRefUpdatesFor` resolves a lease naming nothing to no lease
 (link:{jgit-src}/transport/Transport.java[`Transport`]), which would push without one.
 
+The remote reference of a push is a valid full name below `refs/`: `remoteRef` must start with `refs/` and be a name
+`Repository.isValidRefName` accepts, the rule of a fetch destination. Another value is `REFUSED_BY_POLICY` with the
+detail `remoteRef: not a valid reference name below refs/` before the repository is opened. JGit 8.0.0
+`Transport.findRemoteRefUpdatesFor` completes a destination outside `refs/` to a branch (`main` becomes
+`refs/heads/main`) and then looks the lease up under the completed name, while the lease is stored under the name the
+caller gave: the push would run without its lease and overwrite a reference that moved. `PushRemoteRefTest` pushes
+with a lease that does not hold: the full name is `LEASE_REFUSED`, the short name is refused naming the field, with
+and without a lease, and the remote is unchanged.
+
 A detail and a log message never carry what xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] forbids:
 
 * A URL is rendered from scheme, host, port and path only, without user information, query data or fragment, which
@@ -816,11 +912,13 @@ A bare cache repository holds single commits fetched by id, anonymously or with 
 The operations are `initCache` (create or open a bare cache repository), `fetchCommit` and `readFile`:
 
 * `fetchCommit` fetches one commit by full id from a URL the call's remote policy admits, within a transport timeout,
-  and keeps it reachable under `refs/pinned/<id>`. A commit already cached is not fetched again; its pin is rewritten if
-  an earlier fetch stored the object but not the pin. The pin is written through `RepositoryReader.update`
-  (<<one-reader>>), so a cached commit JGit cannot parse is `FAILED` with the detail `CorruptObjectException`, with and
-  without its pin (`JGitCacheRepositoryTest.malformedCachedCommit`). User information is removed from the URL before the
-  transport sees it. Without credentials in the input no credentials provider is set and the fetch is anonymous; with
+  and keeps it reachable under `refs/pinned/<id>`. The pin is the sign of a complete fetch (<<complete-fetch>>): a
+  commit with its pin is not fetched again, a commit without it is. A cached commit is parsed through
+  `RepositoryReader` (<<one-reader>>) before any transport, so one JGit cannot parse is `FAILED` with the detail
+  `CorruptObjectException`, with and without its pin (`JGitCacheRepositoryTest.malformedCachedCommit`), and so is an
+  ancestor or a tree of an unpinned cached commit that the fetch walks (`malformedParentOfCachedCommit`). User
+  information is removed from the URL before the transport sees it, and a transport URL that carries some after the
+  rewrites of the configuration is refused (<<url-user-information>>). Without credentials in the input no credentials provider is set and the fetch is anonymous; with
   them the rules of <<GDR-CORE-21>> hold. A commit the remote does not serve is `UNSERVED`, a URL outside the policy or
   a process start `REFUSED_BY_POLICY`, a silent remote `UNREACHABLE`.
 * `readFile` reads the raw blob of a path at a commit, without any filter. A commit the repository does not hold is
@@ -831,6 +929,51 @@ repository as `NOT_A_REPOSITORY`, so a fetch never writes a pin into the git dir
 (`workingTreeIsNoCache`); JGit's `BaseRepositoryBuilder.setBare()` would override `core.bare`
 (link:{jgit-src}/lib/BaseRepositoryBuilder.java[`BaseRepositoryBuilder`]). `readFile` writes nothing and reads any git
 directory (<<GDR-CORE-22>>).
+
+[#complete-fetch]
+=== A Complete Fetch
+
+`refs/pinned/<id>` is written after the fetch of the commit returned, so it says that the cache holds the commit with
+every tree and blob it needs. Without the pin `fetchCommit` fetches, also when the cache holds the commit object: a
+transfer that ended early, or a process that ended between the fetch and the pin, can leave the commit without all of
+its files, and a call answered from such a cache would be `OK` for a commit `readFile` cannot read. JGit 8.0.0
+`FetchProcess` walks the graph of a wanted object the repository holds (`askForIsComplete`, an `ObjectWalk` with
+`checkConnectivity`) and downloads only when an object is missing, so a complete commit whose pin alone was lost is
+pinned again after the remote was contacted but without a download
+(link:{jgit-src}/transport/FetchProcess.java[`FetchProcess`]). That walk runs as a read of `RepositoryReader`
+(<<one-reader>>). A symbolic reference at the name of the pin is no pin.
+
+The pin says this for a cache only `fetchCommit` writes. JGit's walk stops at every commit a reference of the cache
+points at, so a reference something else wrote onto an incomplete commit, or a pin written onto one, is taken as
+complete.
+
+The fetch is not shallow. The remote sends the commit with its history, every ancestor with its trees and blobs that
+the cache does not hold, and the library bounds neither the number of objects nor their size; the transport timeout
+bounds each read, not the total. Only the fetched commit is pinned: an ancestor is in the object database of the cache
+and `readFile` reads it, without a pin of its own. A caller that fetches from a source it does not control accounts
+for that volume itself.
+
+`IncompleteCacheTest` removes the object of one file from the remote, fetches, stores the commit object alone in the
+cache as an interrupted transfer leaves it, and fetches again: the second call is not `OK` and writes no pin. After the
+remote is complete again the call is `OK` and `readFile` returns the file. `pinDecides` checks that a commit with its
+pin is answered without the remote and one whose pin was deleted is pinned again, `historyComesAlong` that a parent of
+the fetched commit is in the cache and has no pin, and `JGitCacheRepositoryTest.repairsPin` that a commit whose pin was deleted is fetched
+again.
+
+[#configuration-failures]
+=== A Repository JGit Cannot Open
+
+`init`, `cloneIfMissing`, `initCache`, `fetchCommit` and `readFile` end `FAILED`, with the detail naming the exception
+class, when the configuration of the repository at their directory cannot be used. JGit 8.0.0 `Config` throws
+`IllegalArgumentException` for a value outside its type or range (`core.bare = maybe`,
+`core.repositoryformatversion = none`, an `http.postBuffer` beyond an `int`), and `BaseRepositoryBuilder.loadConfig`
+for a `config` file it cannot parse
+(link:{jgit-src}/lib/BaseRepositoryBuilder.java[`BaseRepositoryBuilder`]). The emptiness check of the directory of a
+clone turns the `UncheckedIOException` of a listing that fails back into its `IOException`; no test reaches that
+branch, since a directory of a real file system that cannot be listed fails when it is opened, with an `IOException`.
+`GitConfigurationFailuresTest` runs each of the four operations on a repository with an invalid boolean, an invalid
+number, a number out of range where the operation reads it, and a `config` whose section header never ends, and
+`readFile` on a cache with such a configuration.
 
 `readFile` reads a blob of at most 16 MiB (`JGitRepositoryOperations.READ_FILE_LIMIT_BYTES`, 16 × 1024 × 1024 bytes),
 that size included. It reads the commit, the path and the blob through `RepositoryReader` (<<one-reader>>):
@@ -2127,7 +2270,9 @@ no reference to it. Without it nothing changes: no credentials provider is set a
 * *One call.* JGit 8.0.0 `Transport` starts with `CredentialsProvider.getDefault()`, the process-wide provider.
   `fetchCommit` sets exactly the provider of the input on its transport, `null` for an anonymous fetch, so the
   process-wide provider is never used (`anonymous`). User information in the URL is removed before the transport sees
-  it, with and without credentials (`urlUserInformationIsNotSent`).
+  it, with and without credentials (`urlUserInformationIsNotSent`); a transport whose URL carries some after the
+  rewrites of the configuration is refused (<<url-user-information>>). The provider is never asked to trust a
+  certificate (<<certificate-check>>).
 * *`https` only.* With credentials, a URL of any other scheme is `REFUSED_BY_POLICY` with the detail
   `credentials: sent over https only`: `http`, `ssh`, `git`, `file`, a local path, and a scheme in upper case, which
   JGit 8.0.0 `URIish` does not read as a scheme. The check runs before the remote policy is asked and before the cache
@@ -2180,12 +2325,18 @@ The outcomes that name what is missing:
 |The repository holds no commit of that id.
 |`NOT_FOUND`
 |`path: not a valid path`
-|JGit refuses the path as a path of a tree, such as an empty one.
+|The path is no repository path by `RepositoryReader.isRepositoryPath` (<<GDR-CORE-9>>), such as an empty one. The
+path is checked after the commit id and before the repository is opened, so the outcome says nothing about the
+repository.
 |`PATH_NOT_FOUND`
 |`path: no file at <id>`
 |The commit holds no regular or executable file at the path: nothing, a directory, a symbolic link or a gitlink
 (`missingPath`, `linkAndGitlinkAreNoFile`).
 |===
+
+A repository whose configuration JGit cannot use is `FAILED` (<<configuration-failures>>), never one of the outcomes
+above: `GitConfigurationFailuresTest.readFileOfDamagedCache`, and `readFileOfInvalidPath` for a path outside the rule
+in a sound and in a damaged repository.
 
 `GitOutcome` holds `UNAVAILABLE` for an answer that could not be produced whole. No operation of `git-core` raises it.
 It is in the closed list for an operation a consumer composes from these, such as a digest over the status of a working

@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import javax.net.ssl.SSLContext;
 
 
 import de.cuioss.git.document.core.RepositoryOperations.GitFetchCommitInput;
@@ -55,6 +56,7 @@ import org.eclipse.jgit.transport.CredentialsProvider;
 import org.eclipse.jgit.transport.HttpConfig;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -72,8 +74,9 @@ import org.junit.jupiter.api.io.TempDir;
  * sent: the server records exactly the two requests to the admitted host, and the fetch ends
  * {@link GitOutcome#REFUSED_BY_POLICY} naming the host only.
  * <p>
- * The certificate and the configuration are those of {@link RedirectEndToEndTest}: {@code http.sslVerify=false} and the
- * redirect defaults in the configuration of the test's own cache repository, under {@link HermeticGitConfiguration}.
+ * The certificate and the configuration are those of {@link RedirectEndToEndTest}: the JVM trusts the generated
+ * certificate for the duration of a test, and the redirect defaults stand in the configuration of the test's own cache
+ * repository, under {@link HermeticGitConfiguration}.
  */
 @HermeticGitConfiguration
 @EnableGeneratorController
@@ -113,14 +116,23 @@ class CredentialEndToEndTest {
     private Path cache;
     private String commit;
 
+    private @Nullable TrustedServerCertificate trusted;
+
+    @AfterEach
+    void restoreTrust() {
+        if (trusted != null) {
+            trusted.close();
+        }
+    }
+
     @BeforeEach
-    void createCache() throws Exception {
+    void createCache(SSLContext context) throws Exception {
+        trusted = TrustedServerCertificate.trust(context);
         cache = temp.resolve(TestCommits.name() + ".git");
         assertTrue(operations.initCache(cache).isOk(), "the cache repository is initialised");
         try (Repository repository = new FileRepositoryBuilder().setGitDir(cache.toFile()).setMustExist(true)
                      .build()) {
             var config = repository.getConfig();
-            config.setBoolean(HttpConfig.HTTP, null, HttpConfig.SSL_VERIFY_KEY, false);
             config.setEnum(HttpConfig.HTTP, null, HttpConfig.FOLLOW_REDIRECTS_KEY,
                     HttpConfig.HttpRedirectMode.INITIAL);
             config.save();
