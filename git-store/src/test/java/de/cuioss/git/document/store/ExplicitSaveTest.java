@@ -2123,16 +2123,15 @@ class ExplicitSaveTest {
 
         /**
          * A fetched tip whose tree holds a directory that ends inside its one entry, under a draft that writes into that
-         * directory: the check for a file of the tip below the written path reads the truncated tree, which the
-         * {@code CanonicalTreeParser} of JGit 8.0.0 reads with {@link ArrayIndexOutOfBoundsException}. The save ends as
-         * the passed-on {@code FAILED} naming the class of the converted exception, and nothing escapes raw. The fetch of
+         * directory: the hold of the attempt cannot read the tree and holds the branch before the commit, so the save is
+         * {@code REFUSED} naming that commit, and nothing escapes raw. The fetch of
          * JGit 8.0.0 refuses such a tree itself, so the tip is written into the clone, as the branch and as its fetched
          * tip, and the fetch of the attempt changes nothing.
          */
         @ParameterizedTest(name = "{0}")
         @EnumSource(TreeCut.class)
-        @DisplayName("GDR-STORE-3: a fetched tip with a truncated tree ends the save as FAILED, nothing pushed")
-        void truncatedTreeOfTheTipIsPassedOn(TreeCut shape, @Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-3: a fetched tip with a truncated tree holds the branch and refuses the save, nothing pushed")
+        void truncatedTreeOfTheTipHoldsTheTarget(TreeCut shape, @Remote LocalRemote remote) throws Exception {
             var key = key(Kind.PER_DOCUMENT);
             var target = StoreReferences.target(key);
             var start = commit(remote.repository(), target, files(word()));
@@ -2141,18 +2140,19 @@ class ExplicitSaveTest {
 
             try (var fixture = open(remote)) {
                 fixture.draft(author, key, puts(files(directory + "/" + word())));
+                ObjectId broken;
                 try (Repository clone = fixture.openClone()) {
-                    FixtureRefs.writeFetchedTip(clone, target,
-                            FixtureRefs.truncatedDirectoryCommit(clone, target, directory, word(), shape, start));
+                    broken = FixtureRefs.truncatedDirectoryCommit(clone, target, directory, word(), shape, start);
+                    FixtureRefs.writeFetchedTip(clone, target, broken);
                 }
                 fixture.operations().unchangedFetches(1);
 
                 var result = fixture.save(author, key, Map.of());
 
                 assertAll(
-                        () -> assertEquals(new SaveResult.NotSaved(new StoreResult.PassedOn(GitOutcome.FAILED),
-                                        target + ": " + CorruptObjectException.class.getSimpleName()), result,
-                                "failed, naming the converted class"),
+                        () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.REFUSED,
+                                        target + ": held before " + broken.name()), result,
+                                "refused, naming the commit the branch is held before"),
                         () -> assertEquals(List.of(), fixture.operations().pushes(), "no push"),
                         () -> assertEquals(start, tip(remote.repository(), target), "the remote is unchanged"));
             }

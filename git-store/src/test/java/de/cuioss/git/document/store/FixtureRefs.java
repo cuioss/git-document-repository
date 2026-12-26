@@ -19,6 +19,10 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
@@ -37,6 +41,7 @@ import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.revwalk.RevWalk;
+import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 
 /**
  * Names the malformed objects of {@link MalformedObjects} of {@code git-testing}, the one set of malformed shapes, by
@@ -102,6 +107,58 @@ final class FixtureRefs {
             TreeCut cut, ObjectId... parents) throws IOException {
         return force(repository, ref, MalformedObjects.commit(repository,
                 MalformedObjects.truncatedDirectoryTree(repository, directory, name, cut), "m", parents));
+    }
+
+    /**
+     * Writes a commit whose tree holds one directory with one file onto a branch of a clone and its fetched reference,
+     * every object loose, so {@link #breakTree} can damage the tree of the directory later.
+     *
+     * @param clone     the clone
+     * @param branch    the full name of the branch
+     * @param directory the name of the directory
+     * @param name      the name of its file
+     * @param parents   the parents of the commit
+     * @return the id of the tree of the directory
+     * @throws IOException if the clone cannot be written
+     */
+    static ObjectId directoryTip(Repository clone, String branch, String directory, String name, ObjectId... parents)
+            throws IOException {
+        ObjectId below;
+        ObjectId tip;
+        try (ObjectInserter inserter = clone.newObjectInserter()) {
+            var files = new TreeFormatter();
+            files.append(name, FileMode.REGULAR_FILE, inserter.insert(Constants.OBJ_BLOB, name.getBytes(UTF_8)));
+            below = inserter.insert(files);
+            var root = new TreeFormatter();
+            root.append(directory, FileMode.TREE, below);
+            tip = inserter.insert(root);
+            inserter.flush();
+        }
+        writeFetchedTip(clone, branch, force(clone, branch, MalformedObjects.commit(clone, tip, "m", parents)));
+        return below;
+    }
+
+    /**
+     * Damages a tree of a clone on disk: its loose object holds a tree cut off inside its one entry from now on. JGit
+     * 8.0.0 {@code UnpackedObject.open} does not compare the content with the id.
+     *
+     * @param gitDir the clone
+     * @param tree   the tree, a loose object
+     * @param name   the name of the entry
+     * @param cut    where the tree ends
+     * @throws UncheckedIOException if the clone cannot be written
+     */
+    static void breakTree(Path gitDir, ObjectId tree, String name, TreeCut cut) {
+        try (Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build()) {
+            Files.copy(loose(gitDir, MalformedObjects.truncatedTree(clone, name, cut)), loose(gitDir, tree),
+                    StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static Path loose(Path gitDir, ObjectId id) {
+        return gitDir.resolve("objects").resolve(id.name().substring(0, 2)).resolve(id.name().substring(2));
     }
 
     /**
