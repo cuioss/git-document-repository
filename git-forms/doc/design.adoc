@@ -461,11 +461,16 @@ limit: an unanchored pattern can take time that grows with the square of the len
 per character, and a repeated group a stack that grows with the length. `MatchBudget`, package-private, bounds the
 matches of one check:
 
-* A text matched against a pattern holds at most 4,096 characters (`MAX_LENGTH`), which bounds the stack.
+* A text matched against a pattern holds at most 4,096 characters (`MAX_LENGTH`).
 * The matches of one `validate` or `required` together read at most 4,096² characters, plus 32 for each character of a
   matched text (`READS`, `READS_PER_CHARACTER`). The text is handed to the matcher as a `CharSequence` that counts its
   reads and ends the match when none is left. A pattern that reads each character a few times never comes near it, so a
   document with many texts passes. An expression that repeats an empty group reads nothing and is not bounded.
+* A match that runs out of stack ends as a match that is too costly. `Matcher` recurses for each repeat of a group with
+  alternatives, as in `^(\w|[ -])+$`, to a depth the pattern decides, so no length alone keeps it within a stack: that
+  pattern overflows a thread of 1 MiB before 4,096 characters. Whether such a text passes depends on the stack of the
+  calling thread; a character class (`^[\w -]+$`) says the same and does not recurse
+  (`PatternLimitsTest.matchTooDeep`, `PatternLimitsTest.longestTextPasses`).
 
 A match outside a limit is a violation at the field, `must have at most 4096 characters to be matched against the
 pattern of the schema` or `takes too many steps to match against the pattern of the schema`; for a property name it
@@ -3954,8 +3959,9 @@ carries no position; the message, which quotes the digits, is dropped (`YamlRead
 
 | `MatchBudget`, a match against a pattern of a schema
 | The match reads more than the budget allows. The matcher takes no signal to stop, so the text it reads throws the
-private `MatchBudget.Exhausted`.
-| Caught by that type around the one match and recorded as a violation; it never leaves the class
+private `MatchBudget.Exhausted`. A repeated group recurses until the stack ends (`StackOverflowError`).
+| Both are caught by type around the one match and recorded as a violation; neither leaves the class. The matcher keeps
+no state beyond the call
 (<<pattern-budget>>).
 
 | `SchemaValidator.prepare`, the registration of a schema with the validator

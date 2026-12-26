@@ -640,7 +640,8 @@ completion of a stage and the attached files lie under the reserved key `gdr`, w
   is printed like any other. The validator would otherwise drop the keyword unenforced
   (`SchemaChecks.checkPatterns`).
 
-Write a `pattern` anchored (`^…$`) and without a repeat inside a repeat. A text matched against a pattern holds at most
+Write a `pattern` anchored (`^…$`) and without a repeat inside a repeat, and one of several characters as a class
+(`^[\w -]+$`), not as a repeated group (`^(\w|[ -])+$`), which runs out of stack on a text of some thousand characters. A text matched against a pattern holds at most
 4,096 characters, and the matches of one check have a common budget of steps. A longer text, or a match that takes too
 many steps, is `INVALID` at the field, whatever else the data holds. So give a field for long text no `pattern`: bound it with
 `maxLength` or keep it as a narrative. The keys of `patternProperties` and the names they match follow the

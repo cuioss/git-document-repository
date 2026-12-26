@@ -448,8 +448,8 @@ public final class InCoreMerger {
      * file. No file content is merged, so two changes of one file conflict also where their lines would merge.
      * <p>
      * There is no such answer when the commits have more than one merge base, and when the merger refuses their trees: a
-     * path or a mode it rejects, two entries of one name, a tree above the bound or one too large to be read in one piece
-     * ({@link #merge(Repository, String, String)} names each). The files are not read then.
+     * path or a mode it rejects, two entries of one name, a tree above the bound or one too large to be read in one
+     * piece ({@link #merge(Repository, String, String)} names each). The files are not read then.
      *
      * @param repository the repository holding both commits
      * @param reader     the reader of every commit and tree, left open

@@ -52,10 +52,10 @@ import org.jspecify.annotations.Nullable;
  * of a free-form map for example. In a field marked with {@value FormSchema#PERSONAL} it names declared properties and
  * positions only and ends at the object that holds such a key (GDR-FORMS-21).
  * <p>
- * A match against {@code pattern} or a key of {@code patternProperties} is bounded, in the length of the text and in the
- * reads of the whole check ({@link MatchBudget}). When one is refused, the result is {@link ValidationResult.Invalid}
- * with a violation at each such value, or at the object that holds such a property name, and with no other: what the
- * schema says about the rest rests on a match that was not decided.
+ * A match against {@code pattern} or a key of {@code patternProperties} is bounded, in the length of the text and in
+ * the reads of the whole check ({@link MatchBudget}). When one is refused, the result is {@link
+ * ValidationResult.Invalid} with a violation at each such value, or at the object that holds such a property name, and
+ * with no other: what the schema says about the rest rests on a match that was not decided.
  * <p>
  * The keyword {@code format} is an annotation only and never asserted: the Draft 2020-12 dialect of the library enables
  * the vocabulary {@code format-annotation}, its default evaluators hold none for {@code format}, and its

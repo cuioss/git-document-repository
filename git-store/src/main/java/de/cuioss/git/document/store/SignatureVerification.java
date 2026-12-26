@@ -71,8 +71,8 @@ import org.jspecify.annotations.Nullable;
  * commit, the key and then the paths of a restricted key are checked in this order: {@link Reason#UNSIGNED},
  * {@link Reason#NOT_SSH}, {@link Reason#MALFORMED}, {@link Reason#INVALID}, then {@link Reason#UNKNOWN_KEY} or
  * {@link Reason#OUTSIDE_VALIDITY}, and last {@link Reason#OUTSIDE_PATHS}. The committer time is read for a listed key
- * only; a commit of a listed key without a time that can be read is {@link Reason#OUTSIDE_VALIDITY}. The allowed signers
- * are those given, never a file of the repository.
+ * only; a commit of a listed key without a time that can be read is {@link Reason#OUTSIDE_VALIDITY}. The allowed
+ * signers are those given, never a file of the repository.
  * <p>
  * A commit whose valid key is restricted to paths ({@code paths="..."}, GDR-STORE-26) is
  * {@link Reason#OUTSIDE_PATHS} when one of its changed paths lies outside them. The changed paths are every path that
@@ -340,7 +340,8 @@ public final class SignatureVerification {
      * @param reason       why its signature is not valid; {@code null} for a valid one
      * @param outsideRawPaths for {@link Reason#OUTSIDE_PATHS}, the changed paths outside the key's paths, each as the
      *                     bytes its trees hold, wrapping an array of its own; empty when the changed paths cannot be
-     *                     listed, and for every other result. They are for the store's own comparison and never logged or returned in a detail (GDR-NFR-3)
+     *                     listed, and for every other result. They are for the store's own comparison and never logged
+     *                     or returned in a detail (GDR-NFR-3)
      * @param unrestricted whether the signature is valid and its key counts for every path at the committer time: no
      *                     valid entry of the key carries {@code paths}, or one valid entry carries none; {@code false}
      *                     for every unverified commit and for a valid one of a restricted key

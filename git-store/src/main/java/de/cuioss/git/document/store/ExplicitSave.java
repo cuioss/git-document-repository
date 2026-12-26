@@ -92,25 +92,24 @@ import org.jspecify.annotations.Nullable;
  * the store's own key, or one above {@link #BLOB_LIMIT} while a key is restricted, ends the save as
  * {@link StoreOutcome#REFUSED} with the detail
  * {@code <target>}{@value BranchHold#OUTSIDE_OWN_PATHS}, one whose tree is above the bound of a tree the same way, with
- * and without a restricted key, with {@code <target>}{@value BranchHold#TREE_ABOVE_BOUND}, and a commit whose history the allowed signers, changed since the
- * last hold, would hold, with {@code <target>}{@value BranchHold#HELD_BEFORE}{@code <offending commit id>}; each with
- * nothing pushed, no reference moved and the draft kept, and a
- * configured allowed-signers file that cannot be read with the result of {@link AllowedSigners#from}. A blank message is
- * replaced by the subject {@code Save <collection>/<id>} ({@link #defaultSubject}), so the trailers never become the
- * subject; a message whose first paragraph is the subject of a finalize of the document
- * ({@link DocumentFinalization#isFinalizeSubject}) or has the form of a finalize subject of any document
- * ({@link DocumentFinalization#isAnyFinalizeSubject}), onto whichever branch, is
- * {@link StoreOutcome#MALFORMED} with the detail {@value #FINALIZE_SUBJECT}, so the recovery of a finalize never takes
- * a save commit for a version commit and no save commit that reaches the chain of {@code main} carries such a subject. A message with a line that starts with {@code ---}, which
- * {@code git interpret-trailers} reads as the end of the message, is {@link StoreOutcome#MALFORMED} with the detail
- * {@value IdentityTrailers#MESSAGE_DIVIDER} ({@link IdentityTrailers#checkMessage}), before anything is read or
- * written. The signing is prepared
- * at most once per save, by the first attempt that writes a commit, and re-used by the later attempts, so the public
- * key is fetched once and a save of an unchanged draft never asks the source; a source that refuses or cannot be
- * reached ends the save with {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE} before anything is
- * written or pushed, and a signature that fails while an attempt writes its commit ends the save with the outcome of
- * the source, nothing pushed. In both cases the fetch of that attempt has already run and may have moved references
- * of the clone, which are emitted like those of every other fetch.
+ * and without a restricted key, with {@code <target>}{@value BranchHold#TREE_ABOVE_BOUND}, and a commit whose history
+ * the allowed signers, changed since the last hold, would hold, with {@code <target>}{@value
+ * BranchHold#HELD_BEFORE}{@code <offending commit id>}; each with nothing pushed, no reference moved and the draft
+ * kept, and a configured allowed-signers file that cannot be read with the result of {@link AllowedSigners#from}. A
+ * blank message is replaced by the subject {@code Save <collection>/<id>} ({@link #defaultSubject}), so the trailers
+ * never become the subject; a message whose first paragraph is the subject of a finalize of the document ({@link
+ * DocumentFinalization#isFinalizeSubject}) or has the form of a finalize subject of any document ({@link
+ * DocumentFinalization#isAnyFinalizeSubject}), onto whichever branch, is {@link StoreOutcome#MALFORMED} with the detail
+ * {@value #FINALIZE_SUBJECT}, so the recovery of a finalize never takes a save commit for a version commit and no save
+ * commit that reaches the chain of {@code main} carries such a subject. A message with a line that starts with {@code
+ * ---}, which {@code git interpret-trailers} reads as the end of the message, is {@link StoreOutcome#MALFORMED} with
+ * the detail {@value IdentityTrailers#MESSAGE_DIVIDER} ({@link IdentityTrailers#checkMessage}), before anything is read
+ * or written. The signing is prepared at most once per save, by the first attempt that writes a commit, and re-used by
+ * the later attempts, so the public key is fetched once and a save of an unchanged draft never asks the source; a
+ * source that refuses or cannot be reached ends the save with {@link StoreOutcome#REFUSED} or {@link
+ * StoreOutcome#UNAVAILABLE} before anything is written or pushed, and a signature that fails while an attempt writes
+ * its commit ends the save with the outcome of the source, nothing pushed. In both cases the fetch of that attempt has
+ * already run and may have moved references of the clone, which are emitted like those of every other fetch.
  * <p>
  * An optional {@link SaveStep} runs on every attempt, after the conflict check and before the commit is written, with
  * a read-only view of the base and of the tree the draft's edits produce on it. The edits it returns are added to the
@@ -404,16 +403,16 @@ final class ExplicitSave {
      *         {@code <target>}{@value SaveAttempt#STEP_REFUSED}), {@link StoreOutcome#REFUSED} for a refusal of the
      *         signing key source, for a target branch held before a commit outside the paths of its key (detail
      *         {@code <target>}{@value BranchHold#HELD_BEFORE}{@code <commit id>}) and for a save commit outside the
-     *         paths of the store's own key (detail {@code <target>}{@value BranchHold#OUTSIDE_OWN_PATHS}) or with a tree
-     *         above the bound (detail {@code <target>}{@value BranchHold#TREE_ABOVE_BOUND}),
-     *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that
-     *         cannot be reached, {@link GitOutcome#NOT_FOUND} for a missing draft, the passed-on
-     *         {@link GitOutcome#FAILED} for a step that threw an {@link java.io.UncheckedIOException} (every other
-     *         exception of the step propagates), {@link GitOutcome#REJECTED} after every attempt lost its lease, when the pause after a lost
-     *         lease was interrupted (detail {@code <target>}{@value #RETRY_INTERRUPTED}), when the writer was closed
-     *         during that pause (detail {@code <target>}{@value #RETRY_CLOSED}) or at once for a permanent
-     *         rejection of the push, or the passed-on outcome that ended the save, for example
-     *         {@link GitOutcome#UNREACHABLE} or {@link GitOutcome#CREDENTIALS_INVALID}
+     *         paths of the store's own key (detail {@code <target>}{@value BranchHold#OUTSIDE_OWN_PATHS}) or with a
+     *         tree above the bound (detail {@code <target>}{@value BranchHold#TREE_ABOVE_BOUND}), {@link
+     *         StoreOutcome#UNAVAILABLE} for a signing key source that cannot be reached, {@link GitOutcome#NOT_FOUND}
+     *         for a missing draft, the passed-on {@link GitOutcome#FAILED} for a step that threw an {@link
+     *         java.io.UncheckedIOException} (every other exception of the step propagates), {@link GitOutcome#REJECTED}
+     *         after every attempt lost its lease, when the pause after a lost lease was interrupted (detail {@code
+     *         <target>}{@value #RETRY_INTERRUPTED}), when the writer was closed during that pause (detail {@code
+     *         <target>}{@value #RETRY_CLOSED}) or at once for a permanent rejection of the push, or the passed-on
+     *         outcome that ended the save, for example {@link GitOutcome#UNREACHABLE} or {@link
+     *         GitOutcome#CREDENTIALS_INVALID}
      * @throws NullPointerException if an argument but {@code step}, a path or an expected blob id is {@code null}
      */
     SaveResult save(Author author, SaveMessage message, DocumentKey key, Map<String, String> expectedBlobIds,

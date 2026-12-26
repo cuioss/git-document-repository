@@ -32,11 +32,11 @@ import dev.harrel.jsonschema.SchemaParsingContext;
  * The evaluators of the keywords {@code pattern} and {@code patternProperties}, whose matches take the
  * {@link MatchBudget} of the running check.
  * <p>
- * Checked against the source of {@code dev.harrel:json-schema} 1.9.1: {@code JsonParser.createEvaluatorFactory} asks this
- * factory before that of the dialect, which leaves a keyword this one answers empty to it; {@code PatternEvaluator} and
- * {@code PatternPropertiesEvaluator} compile with {@link Pattern#compile(String)} and search with {@code find()}, on a
- * text without a limit. {@code PropertyNamesEvaluator} hands each name as a string to the schema of the keyword, with
- * the JSON Pointer of the object, so its {@code pattern} is bounded here too.
+ * Checked against the source of {@code dev.harrel:json-schema} 1.9.1: {@code JsonParser.createEvaluatorFactory} asks
+ * this factory before that of the dialect, which leaves a keyword this one answers empty to it; {@code
+ * PatternEvaluator} and {@code PatternPropertiesEvaluator} compile with {@link Pattern#compile(String)} and search with
+ * {@code find()}, on a text without a limit. {@code PropertyNamesEvaluator} hands each name as a string to the schema
+ * of the keyword, with the JSON Pointer of the object, so its {@code pattern} is bounded here too.
  * <p>
  * An evaluator here is made only where the dialect makes one, so what a vocabulary turns off stays off.
  */

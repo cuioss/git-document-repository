@@ -830,9 +830,9 @@ public final class StoreWriter implements AutoCloseable {
      *         listeners; or the passed-on Git outcome of the fetch, for example
      *         {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE} or
      *         {@link de.cuioss.git.document.core.GitOutcome#CREDENTIALS_INVALID}, or
-     *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} for a clone the hold cannot read, or with the detail
-     *         {@code <branch>: hold: <class name>} or {@code <branch>: the held tip was not moved} for a branch the hold
-     *         could not read or move, the other branches having moved all the same
+     *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} for a clone the hold cannot read, or with the
+     *         detail {@code <branch>: hold: <class name>} or {@code <branch>: the held tip was not moved} for a branch
+     *         the hold could not read or move, the other branches having moved all the same
      */
     public StoreResult<List<String>> fetch() {
         return binaries.storeClone().schedules().fetch();
@@ -968,12 +968,12 @@ public final class StoreWriter implements AutoCloseable {
      *
      * <p>
      * A branch of the returned repository, {@code refs/heads/<branch>}, is moved by the writer only: a branch held
-     * before a commit outside the paths of its key or with a tree above the bound (GDR-STORE-26) stays at its held tip, or is absent when no commit of
-     * it can be read, and the commits the remote holds beyond are below the clone-only
+     * before a commit outside the paths of its key or with a tree above the bound (GDR-STORE-26) stays at its held tip,
+     * or is absent when no commit of it can be read, and the commits the remote holds beyond are below the clone-only
      * {@code refs/fetched/heads/<branch>}, which a component does not read ({@link #heldBranches()}). The hold is no
      * verification of the commits: without a restricted key in {@code signing.allowed-signers} it checks the tree of
-     * each fetched tip only, and with one it still passes an unsigned commit, or one of an unknown or expired key, of at most 16 MiB. A component
-     * that needs verified commits verifies them ({@link VerifySignatures}).
+     * each fetched tip only, and with one it still passes an unsigned commit, or one of an unknown or expired key, of
+     * at most 16 MiB. A component that needs verified commits verifies them ({@link VerifySignatures}).
      *
      * @return the opened bare clone
      */
@@ -982,13 +982,13 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
-     * Returns the branches of the clone held before a commit outside the paths of its key or with a tree above the bound
-     * (GDR-STORE-26), sorted by branch, as the last open or fetch of the writer left them.
+     * Returns the branches of the clone held before a commit outside the paths of its key or with a tree above the
+     * bound (GDR-STORE-26), sorted by branch, as the last open or fetch of the writer left them.
      * <p>
      * A branch is held, whatever {@code signing.allowed-signers} says, when the tree of its fetched tip is above the
-     * bound of a tree ({@link de.cuioss.git.document.core.TreeBound}: 200,000 entries, 64 levels) or cannot be read. Any
-     * commit with a tree within the bound on top of it releases the hold, unless a restricted key signed the commit with
-     * that tree: then a commit of an unrestricted key has to bring back the whole tree the branch is held at.
+     * bound of a tree ({@link de.cuioss.git.document.core.TreeBound}: 200,000 entries, 64 levels) or cannot be read.
+     * Any commit with a tree within the bound on top of it releases the hold, unless a restricted key signed the commit
+     * with that tree: then a commit of an unrestricted key has to bring back the whole tree the branch is held at.
      * <p>
      * A branch is also held when the configured
      * {@code signing.allowed-signers}, read on every open and fetch, restricts a key to paths and a commit signed with

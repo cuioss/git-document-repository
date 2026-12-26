@@ -1113,8 +1113,8 @@ public final class RepositoryReader {
 
     /**
      * Finds the raw mode and the object id of the entry at a path of a tree, as JGit 8.0.0
-     * {@code TreeWalk.forPath} finds it, on the bounded walk ({@link #treeWalk(ObjectReader)}); the walk is closed before
-     * the entry is returned. It is the lookup of {@link #findRawMode(ObjectReader, String, AnyObjectId)} and
+     * {@code TreeWalk.forPath} finds it, on the bounded walk ({@link #treeWalk(ObjectReader)}); the walk is closed
+     * before the entry is returned. It is the lookup of {@link #findRawMode(ObjectReader, String, AnyObjectId)} and
      * {@link #findObjectId(ObjectReader, String, AnyObjectId)} in one walk, for a caller that reads both of a path.
      * <p>
      * Unlike {@code findRawMode}, it reads the object id of every entry it finds, so an entry whose name and mode are

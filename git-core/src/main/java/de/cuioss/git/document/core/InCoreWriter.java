@@ -141,9 +141,10 @@ public final class InCoreWriter {
      * refuses ({@code InvalidPathException}, e.g. {@code .GIT} or {@code git~1}), a parent commit or a tree of the
      * first parent JGit cannot parse, a subtree that ends inside an entry or a tree too large to be read in one piece
      * included ({@code CorruptObjectException}, converted by {@link RepositoryReader} with the JGit exception as its
-     * cause), a tree of the first parent above the bound ({@link TreeBound}, {@code TreeTooLargeException}), or an invalid {@code gpg.format} of the configuration when the commit is signed
-     * ({@code IllegalArgumentException} of JGit 8.0.0 {@code GpgConfig}); the detail names the exception class, by its
-     * binary name for an anonymous class.</li>
+     * cause), a tree of the first parent above the bound ({@link TreeBound}, {@code TreeTooLargeException}), or an
+     * invalid {@code gpg.format} of the configuration when the commit is signed ({@code IllegalArgumentException} of
+     * JGit 8.0.0 {@code GpgConfig}); the detail names the exception class, by its binary name for an anonymous
+     * class.</li>
      * </ul>
      * <p>
      * An unchecked exception of the caller's {@code Signer}, other than a {@link JGitInternalException}, propagates

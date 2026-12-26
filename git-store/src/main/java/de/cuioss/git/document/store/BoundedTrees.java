@@ -39,9 +39,10 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Tells a tree the store can read from one it cannot (GDR-STORE-26): a tree is usable when it is within the bound of
- * {@link TreeBound} and every directory of it reads. A tree above the bound, and one with a directory that is malformed,
- * too large to load, missing or no tree, is a property of the commit that holds it, so it is an answer here and not a
- * failure: the caller keeps the branch of that commit back, and no other one. Every other failure of a read propagates.
+ * {@link TreeBound} and every directory of it reads. A tree above the bound, and one with a directory that is
+ * malformed, too large to load, missing or no tree, is a property of the commit that holds it, so it is an answer here
+ * and not a failure: the caller keeps the branch of that commit back, and no other one. Every other failure of a read
+ * propagates.
  * <p>
  * An instance keeps the sizes of the trees it measured, so a tree that changed little costs its changed directories. It
  * also keeps the answers for the commits it was asked about since the pass over all branches before the last one

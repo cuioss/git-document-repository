@@ -2117,8 +2117,9 @@ class FinalizeVersionTest {
         /**
          * A fetched working branch whose tree holds a directory that ends inside its one entry, with no {@code main}: the
          * hold of the attempt cannot read the tree and holds the branch before the commit, so the finalize is
-         * {@code REFUSED} naming that commit, and nothing escapes raw. The fetch of JGit 8.0.0 refuses such a tree itself, so the tip is written into the clone, as the
-         * branch and as its fetched tip, and the fetch of the attempt changes nothing.
+         * {@code REFUSED} naming that commit, and nothing escapes raw. The fetch of JGit 8.0.0 refuses such a tree
+         * itself, so the tip is written into the clone, as the branch and as its fetched tip, and the fetch of the
+         * attempt changes nothing.
          */
         @ParameterizedTest(name = "{0}")
         @EnumSource(TreeCut.class)

@@ -59,8 +59,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A commit of a restricted key whose changed paths cannot be listed, because a tree is above the bound of
  * {@link BoundedTrees} or cannot be read, is an offense on the whole tree: only a commit with exactly the tree of the
- * newest usable commit before it, or of the commit its branch is held at, restores it. So one such commit is judged like every other one, and the commits on top
- * of it as well.
+ * newest usable commit before it, or of the commit its branch is held at, restores it. So one such commit is judged
+ * like every other one, and the commits on top of it as well.
  * <p>
  * One entry per commit stays in memory, also of a commit no branch reaches any more; the sets of offending commits are
  * shared by the commits that see the same ones.

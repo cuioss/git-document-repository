@@ -71,7 +71,7 @@ class PatternLimitsTest {
         return assertTimeoutPreemptively(HANGS, () -> validator.validate(schema, data), "the validation ends");
     }
 
-    private static void assertRefused(String pointer, String message, ValidationResult result) {
+    private static void assertRefused(String pointer, String message, @Nullable ValidationResult result) {
         var invalid = assertInstanceOf(ValidationResult.Invalid.class, result, "the data is refused");
         assertEquals(List.of(new Violation(pointer, message)), invalid.violations(), "at the field, with the limit");
     }
@@ -91,7 +91,7 @@ class PatternLimitsTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"^(\\\\w+\\\\s?){1,50}$", "(\\\\w+\\\\w+)+!"})
+    @ValueSource(strings = {"^(\\\\w+\\\\s?){1,50}$", "^\\\\w*\\\\w*\\\\w*\\\\w*\\\\w*!$"})
     @DisplayName("GDR-FORMS-2: a match that reads its text too often is a violation at the field")
     void matchTooCostly(String pattern) {
         var result = validate(ofProperty("{ \"pattern\": \"" + pattern + "\" }"), Map.of("field", "a".repeat(200) + "?"));
@@ -115,31 +115,31 @@ class PatternLimitsTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-2: a text of the longest length passes under an unanchored pattern and under a repeated group")
+    @DisplayName("GDR-FORMS-2: a text of the longest length passes under an unanchored pattern and under a character class")
     void longestTextPasses() {
         var unanchored = ofProperty("{ \"pattern\": \"" + UNANCHORED + "\" }");
-        var group = ofProperty("{ \"pattern\": \"^(\\\\w|[ -])+$\" }");
+        var characters = ofProperty("{ \"pattern\": \"^[\\\\w -]+$\" }");
         var half = letters(MatchBudget.MAX_LENGTH / 2 - 1);
 
         assertAll(
                 () -> assertEquals(new ValidationResult.Valid(), validate(unanchored, Map.of("field", half + "@" + half)),
                         "a long address matches"),
                 () -> assertEquals(new ValidationResult.Valid(),
-                        validate(group, Map.of("field", letters(MatchBudget.MAX_LENGTH))), "a long text of words"));
+                        validate(characters, Map.of("field", letters(MatchBudget.MAX_LENGTH))), "a long text of words"));
     }
 
     @Test
-    @DisplayName("GDR-FORMS-2: a match of the longest text under a repeated group fits the stack of a thread of 512 KiB")
-    void fitsASmallStack() throws InterruptedException {
+    @DisplayName("GDR-FORMS-2: a match that needs more stack than its thread has is a violation at the field")
+    void matchTooDeep() throws InterruptedException {
         var group = ofProperty("{ \"pattern\": \"^(\\\\w|[ -])+$\" }");
         Map<String, @Nullable Object> data = Map.of("field", letters(MatchBudget.MAX_LENGTH));
         var result = new AtomicReference<ValidationResult>();
-        var thread = new Thread(null, () -> result.set(validator.validate(group, data)), "small", 512 * 1024L);
+        var thread = new Thread(null, () -> result.set(validator.validate(group, data)), "small", 256 * 1024L);
 
         thread.start();
         thread.join(HANGS);
 
-        assertEquals(new ValidationResult.Valid(), result.get(), "the match ends without an overflow");
+        assertRefused("/field", MatchBudget.TOO_COSTLY, result.get());
     }
 
     @Test

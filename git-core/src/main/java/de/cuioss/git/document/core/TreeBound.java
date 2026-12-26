@@ -43,8 +43,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The bound is applied in two ways:
  * <ul>
- * <li>a walk of {@link RepositoryReader#treeWalk(ObjectReader)} counts the entries it visits and ends when it passes the
- * bound;</li>
+ * <li>a walk of {@link RepositoryReader#treeWalk(ObjectReader)} counts the entries it visits and ends when it passes
+ * the bound;</li>
  * <li>{@link #require(ObjectReader, AnyObjectId)} and {@link #exceededBy(ObjectReader, AnyObjectId)} measure a whole
  * tree before an API of JGit reads it, or before a reference is moved to its commit. They read each distinct tree
  * object once, however often it is named, so the cost of a tree that contains itself many times is that of its
@@ -52,9 +52,9 @@ import org.jspecify.annotations.Nullable;
  * </ul>
  * A tree within the bound by its measure never ends a walk over it.
  * <p>
- * An instance remembers the size of the trees it measured, at most {@value #REMEMBERED} before it starts anew; the id of
- * a tree determines its size, so a remembered size stays right for every repository. An instance may be used by several
- * threads.
+ * An instance remembers the size of the trees it measured, at most {@value #REMEMBERED} before it starts anew; the id
+ * of a tree determines its size, so a remembered size stays right for every repository. An instance may be used by
+ * several threads.
  *
  * @since 0.1
  */
@@ -106,8 +106,8 @@ public final class TreeBound {
      * @param reader the caller's reader
      * @param tree   the tree
      * @throws TreeTooLargeException                          if the tree is above the bound
-     * @throws org.eclipse.jgit.errors.CorruptObjectException if JGit cannot parse a tree, with the JGit exception as its
-     *                                                        cause
+     * @throws org.eclipse.jgit.errors.CorruptObjectException if JGit cannot parse a tree, with the JGit exception as
+     *                                                        its cause
      * @throws IOException                                    if a tree is missing, an id names no tree or an object
      *                                                        cannot be read
      * @throws NullPointerException                           if an argument is {@code null}
@@ -124,8 +124,8 @@ public final class TreeBound {
      * @param reader the caller's reader
      * @param tree   the tree
      * @return {@code true} when the tree holds more than {@link #MAX_ENTRIES} entries or {@link #MAX_LEVELS} levels
-     * @throws org.eclipse.jgit.errors.CorruptObjectException if JGit cannot parse a tree, with the JGit exception as its
-     *                                                        cause
+     * @throws org.eclipse.jgit.errors.CorruptObjectException if JGit cannot parse a tree, with the JGit exception as
+     *                                                        its cause
      * @throws IOException                                    if a tree is missing, an id names no tree or an object
      *                                                        cannot be read
      * @throws NullPointerException                           if an argument is {@code null}
@@ -191,10 +191,10 @@ public final class TreeBound {
     }
 
     /**
-     * Wraps the filter of a walk so that the walk ends above the bound. JGit 8.0.0 {@code TreeWalk.next} asks the filter
-     * once for every entry it stands on, one the filter leaves out and a directory of a recursive walk included, before
-     * it enters a directory. A walk over several trees may visit {@link #MAX_ENTRIES} entries for each of them, since
-     * an entry only one of them holds is visited once.
+     * Wraps the filter of a walk so that the walk ends above the bound. JGit 8.0.0 {@code TreeWalk.next} asks the
+     * filter once for every entry it stands on, one the filter leaves out and a directory of a recursive walk included,
+     * before it enters a directory. A walk over several trees may visit {@link #MAX_ENTRIES} entries for each of them,
+     * since an entry only one of them holds is visited once.
      *
      * @param filter the filter of the walk
      * @return the counting filter, for one walk

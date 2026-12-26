@@ -113,10 +113,9 @@ import org.jspecify.annotations.Nullable;
  * the store's own key, compared with each of its parents, or one above {@link ExplicitSave#BLOB_LIMIT} while a key is
  * restricted, ends the finalize as {@link StoreOutcome#REFUSED} with the
  * detail {@code refs/heads/main}{@value BranchHold#OUTSIDE_OWN_PATHS}, one whose tree is above the bound of a tree the
- * same way with {@code refs/heads/main}{@value BranchHold#TREE_ABOVE_BOUND}, and a version commit whose history the allowed
- * signers, changed since the last hold, would hold with
- * {@code refs/heads/main}{@value BranchHold#HELD_BEFORE}{@code <offending commit id>}; each with no reference written
- * or moved, and a configured
+ * same way with {@code refs/heads/main}{@value BranchHold#TREE_ABOVE_BOUND}, and a version commit whose history the
+ * allowed signers, changed since the last hold, would hold with {@code refs/heads/main}{@value
+ * BranchHold#HELD_BEFORE}{@code <offending commit id>}; each with no reference written or moved, and a configured
  * allowed-signers file that cannot be read with the result of {@link AllowedSigners#from}.
  * <p>
  * A finalize may be pinned to a commit, the full id of the commit a save wrote. Then every attempt, after its fetch and

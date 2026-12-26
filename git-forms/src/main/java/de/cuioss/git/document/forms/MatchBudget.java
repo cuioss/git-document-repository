@@ -32,11 +32,15 @@ import org.jspecify.annotations.Nullable;
  * expression without an anchor takes time that grows with the square of the length, one with nested repeats time that
  * doubles with each character, and one with a repeated group a stack that grows with the length.
  * <ul>
- * <li>A text is at most {@value #MAX_LENGTH} characters long. That bounds the stack.</li>
+ * <li>A text is at most {@value #MAX_LENGTH} characters long.</li>
  * <li>The matches of one check together read at most {@link #READS} characters and {@value #READS_PER_CHARACTER} more
  * for each character of a matched text. That bounds the time: an expression that reads each character a few times never
  * comes near it, however long the document, and every other one ends. It counts reads only: an expression that repeats
- * an empty group or an assertion very often reads nothing meanwhile, and stays the business of the schema's author.</li>
+ * an empty group or an assertion very often reads nothing meanwhile, and stays the business of the schema's
+ * author.</li>
+ * <li>A match that needs more stack than its thread has left ends there. {@link java.util.regex.Matcher} recurses for
+ * each repeat of a group with alternatives, such as {@code ^(\w|[ -])+$}, to a depth the expression decides, so no
+ * length alone keeps it within a stack. Such a text can pass on a thread with a larger stack.</li>
  * </ul>
  * A match outside a limit is {@link Match#REFUSED} and recorded with the JSON Pointer of the value, or of the object
  * that holds the name. It says nothing about the text, so a check with a refusal has no other result: whoever runs the
@@ -49,10 +53,7 @@ import org.jspecify.annotations.Nullable;
  */
 final class MatchBudget {
 
-    /**
-     * The most characters of a text a match reads. A repeated group with alternatives, such as {@code ^(\w|[ -])+$},
-     * takes a few stack frames per character; a text of this length fits the stack of a thread of 512 KiB.
-     */
+    /** The most characters of a text a match reads. */
     static final int MAX_LENGTH = 4096;
 
     /**
@@ -72,7 +73,7 @@ final class MatchBudget {
     static final String NAME_TOO_LONG = "must have property names of at most " + MAX_LENGTH
             + " characters to be matched against the patterns of the schema";
 
-    /** The message of a match that reads its text too often. */
+    /** The message of a match that reads its text too often or needs too much stack. */
     static final String TOO_COSTLY = "takes too many steps to match against the pattern of the schema";
 
     private static final ScopedValue<MatchBudget> CURRENT = ScopedValue.newInstance();
@@ -157,7 +158,9 @@ final class MatchBudget {
         allowed += (long) READS_PER_CHARACTER * text.length();
         try {
             return pattern.matcher(new CountedText(text, 0, text.length())).find() ? Match.FOUND : Match.NOT_FOUND;
-        } catch (Exhausted _) {
+        }
+        // the matcher holds no state beyond this call, so a match that ran out of stack leaves nothing behind
+        catch (Exhausted | StackOverflowError _) {
             return refuse(pointer, TOO_COSTLY);
         }
     }

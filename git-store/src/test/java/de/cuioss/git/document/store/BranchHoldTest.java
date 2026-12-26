@@ -2218,8 +2218,8 @@ class BranchHoldTest {
 
     /**
      * A tree too large to load ({@link #unloadableTree}, JGit 8.0.0 {@code LargeObjectException}) of an offending
-     * commit is no failure of the hold, on open and before a push: the commit is an offense on the whole tree, which the
-     * commit after it restores with the tree before it.
+     * commit is no failure of the hold, on open and before a push: the commit is an offense on the whole tree, which
+     * the commit after it restores with the tree before it.
      */
     @ParameterizedTest(name = "before a push: {0}")
     @ValueSource(booleans = {false, true})
