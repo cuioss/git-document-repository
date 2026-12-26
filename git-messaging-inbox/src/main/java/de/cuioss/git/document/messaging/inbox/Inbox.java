@@ -621,8 +621,8 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * refused before it writes anything, naming no recipient: the old repository was written to after an earlier call
      * carried that inbox, or the new one by something else than this call, so the new repository would miss a later
      * message, hold a message done meanwhile as open, or hold the messages of a person erased meanwhile. The
-     * comparison is by message id; the content of a file the new repository already holds is not read. A rotation resumed after such writes starts again with an empty
-     * new repository. {@link StoreOutcome#OK} therefore says that the new repository holds every open message and no
+     * comparison is by message id; the content of a file the new repository already holds is not read. A rotation
+     * resumed after such writes starts again with an empty new repository. {@link StoreOutcome#OK} therefore says that the new repository holds every open message and no
      * other one in an inbox.
      *
      * @param caller      the caller the saves are made as
