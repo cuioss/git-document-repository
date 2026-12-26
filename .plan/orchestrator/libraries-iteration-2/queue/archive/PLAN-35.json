@@ -6,6 +6,6 @@
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "rb-35-one-bad-input-stops-nobody",
   "pr": "#262",
-  "landing": "",
+  "landing": "landings/PLAN-35.md",
   "seq": 35
 }

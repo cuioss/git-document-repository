@@ -3271,3 +3271,32 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
   addition is `ALREADY_EXISTS`; a release deletes a repository in a submodule directory that `worktreeRemove` would refuse.
   PLAN-42 carries both (operator, 2026-12-26).
   [keep: open_item — retire when PLAN-42 lands]
+
+## Queue annotations settled up to the landing of PLAN-35 (2026-12-27)
+
+- **PLAN-37 shipped 2026-12-26** (#256 `2f05c866`, landings/PLAN-37.md): the majors of PLAN-24 (M1, M2) and PLAN-34 (M1, M2) are
+  closed, deliverable 2 in part. No blocker; two majors the guides disclose go into PLAN-43 (operator); four minors with them.
+- **PLAN-41 shipped 2026-12-26** (#259 `0e8a3cf7`, landings/PLAN-41.md): DIR-A-2, DIR-A-3, DIR-A-4 and DIR-A-8 are fixed and marked;
+  no blocker, no major, three minors into PLAN-44. The "unlinked" pseudonym of GDR-STORE-19 and of the Javadoc of `PersonDirectory`
+  went to PLAN-43, deliverable 4.
+- **PLAN-42 shipped 2026-12-26** (#260 `23bd5ef4`, landings/PLAN-42.md): the two majors of PLAN-40 are closed; no blocker, no major;
+  two sentences of the documents went to PLAN-43, deliverable 4.
+- **PLAN-35 split and emitted 2026-12-26** (operator: "Split it, emit the rest now"): five deliverables in `git-core`, `git-store` and
+  `git-forms`, five of the six open high findings. It shares two paths with PLAN-41 and the documents of `git-core` with PLAN-42, in other
+  sections; the operator accepted that. It asks the owner how large a tree may be.
+  **It runs since 2026-12-26** (lane `rb-35-one-bad-input-stops-nobody`).
+- **PLAN-43 staged 2026-12-26** (M1 and M2 of landings/PLAN-37.md with m1 to m4, 4 deliverables; `git-store`, `git-forms`): after
+  PLAN-35 (operator).
+- **PLAN-44 re-cut and emitted 2026-12-26** (DIR-A-1, the sixth high finding, `DirectoryYaml`, the minors of PLAN-41; 4 deliverables;
+  `git-directory`): read at `0e8a3cf7`. Its dependency on PLAN-35 was a buffer size and lines of the quality report; PLAN-43 completes
+  those lines, so PLAN-44 shares `AGENTS.md` alone with PLAN-35 and PLAN-42. One question to the owner is in deliverable 1.
+  Read again at `23bd5ef4`: no file it names changed. It has not started yet.
+
+
+## PLAN-35 closed five of the six high findings on one bad input (#262)
+
+- **The same report: one tree, commit, file or value stops or delays everybody**, and an unreadable person entry gives a second pseudonym.
+  [decided 2026-12-25, handle-open (3): stays, owned by PLAN-35; see Decisions]
+  Since the split of 2026-12-26 PLAN-35 carries five of the six findings and PLAN-44 the unreadable person entry (DIR-A-1).
+  [keep: open_item — retire when PLAN-35 and PLAN-44 ship]
+
