@@ -48,9 +48,12 @@ import org.jspecify.annotations.Nullable;
  * performer the rule names is reported.
  * <p>
  * It is called as
- * {@code VerifyFourEyes [--path <path>] [--since <commit>] <git-dir> <configuration-dir> <alias>}. {@code <path>} is
- * the path of the alias inside the repository ({@code StoreRepository.path()}); without the option the alias is read
- * at the root, and a value that is no such path is a usage error. {@code <git-dir>}
+ * {@code VerifyFourEyes [--path <path>]... [--since <commit>] <git-dir> <configuration-dir> <alias>}. {@code <path>}
+ * is a path of the alias inside the repository ({@code StoreRepository.path()}); without the option the alias is read
+ * at the root, and a value that is no such path is a usage error. The option is given once for every path the alias
+ * has in the repository: after a rollover to a further path in the same repository (GDR-STORE-31) the run names the
+ * path of every entry of the alias that lies in it, and a version is checked at the first of them, in the order
+ * given, below which its version commit holds the directory of its document or entry. {@code <git-dir>}
  * is the git directory of the repository, a bare clone included, opened on a {@link RefusingFS}, which runs no hook
  * and no external program. {@code <configuration-dir>} holds the file {@value KindConfiguration#FILE} and the schema
  * and workflow files its kinds reference, and {@code <alias>} is the value of {@code repository} of the kinds the
@@ -85,12 +88,12 @@ import org.jspecify.annotations.Nullable;
  * standard error as {@code <reference> <version commit> not checked: <reason>}; it does not change the exit code.
  * <p>
  * Two things the run did not check are reported and end it with {@value #SAME_PERSON}, so no run passes over a
- * version it never read. A version whose version commit holds no directory of its document or entry at the path of the
- * run is printed on standard error as {@code <reference> <version commit> }{@value #NO_DIRECTORY}: the alias lies
+ * version it never read. A version whose version commit holds no directory of its document or entry at a path of the
+ * run is printed on standard error as {@code <reference> <version commit> }{@value #NO_DIRECTORY}: its document lies
  * below another path than {@code --path} names, so a run without the option, or with another path, on an alias that
- * has one reports every version, and after a rollover to a further path in one repository the versions of the other
- * path are the ones reported. A reference of the collection of a checked kind that has the name of a version and is
- * none, a tag pushed onto a save commit for example, is printed on standard output as
+ * has one reports every version, and after a rollover to a further path in one repository a run that names one of
+ * the two paths reports the versions of the other. A reference of the collection of a checked kind that has the name
+ * of a version and is none, a tag pushed onto a save commit for example, is printed on standard output as
  * {@code <reference> <object id> }{@value #NOT_A_VERSION}: no finalize wrote it, and the rule was applied to nothing
  * behind it.
  * <p>
@@ -110,7 +113,7 @@ public final class VerifyFourEyes {
     public static final int DISTINCT = 0;
 
     /**
-     * The exit code of a check that found a version whose performer the rule names, a version it could not read at the
+     * The exit code of a check that found a version whose performer the rule names, a version it could not read at a
      * path of the run, or a reference that has the name of a version and is none.
      */
     public static final int SAME_PERSON = 1;
@@ -122,7 +125,8 @@ public final class VerifyFourEyes {
     public static final String SINCE = "--since";
 
     /** The usage line printed for a usage error. */
-    static final String USAGE = "usage: VerifyFourEyes [--path <path>] [--since <commit>] <git-dir> <configuration-dir> <alias>";
+    static final String USAGE = "usage: VerifyFourEyes [--path <path>]... [--since <commit>] <git-dir> <configuration-dir>"
+            + " <alias>";
 
     /** The line of a {@value #SINCE} that names no commit of the repository; it does not carry the argument. */
     static final String NOT_A_COMMIT = "MALFORMED since: not the full id of a commit of the repository";
@@ -131,10 +135,10 @@ public final class VerifyFourEyes {
     static final String NO_TRANSITION = "not checked: names no transition of the workflow";
 
     /**
-     * The reason of a version whose version commit holds no directory of its document or entry at the path of the
-     * run: the run read the alias at another path than the one its documents lie below.
+     * The reason of a version whose version commit holds no directory of its document or entry at a path of the
+     * run: the run read the alias at other paths than the one the document lies below.
      */
-    static final String NO_DIRECTORY = "not checked: the version commit holds no file of the document at the path of"
+    static final String NO_DIRECTORY = "not checked: the version commit holds no file of the document at a path of"
             + " the run";
 
     /** What is printed for a reference that has the name of a version and is none. */
@@ -151,7 +155,7 @@ public final class VerifyFourEyes {
     /**
      * Runs the check and exits the virtual machine with its exit code.
      *
-     * @param args {@code [--path <path>] [--since <commit>] <git-dir> <configuration-dir> <alias>}
+     * @param args {@code [--path <path>]... [--since <commit>] <git-dir> <configuration-dir> <alias>}
      */
     public static void main(String[] args) {
         int code;
@@ -165,21 +169,24 @@ public final class VerifyFourEyes {
     /**
      * Runs the check.
      *
-     * @param args {@code [--path <path>] [--since <commit>] <git-dir> <configuration-dir> <alias>}
+     * @param args {@code [--path <path>]... [--since <commit>] <git-dir> <configuration-dir> <alias>}
      * @param out  where every version that breaks the rule is printed, one line each
      * @param err  where a usage error, a non-success and every version that cannot be checked is printed, one line
      *             each
-     * @return {@value #DISTINCT} when no checked version breaks the rule and every version was read at the path of the
+     * @return {@value #DISTINCT} when no checked version breaks the rule and every version was read at a path of the
      *         run, {@value #SAME_PERSON} when one breaks it, one was not read there or a reference with the name of a
      *         version is none, {@value #FAILED} for a usage error or a non-success
      * @throws NullPointerException if an argument is {@code null}
      */
     public static int run(String[] args, PrintStream out, PrintStream err) {
-        return PathOption.run(args, out, err, VerifyFourEyes::check);
+        Objects.requireNonNull(args, "args");
+        Objects.requireNonNull(out, "out");
+        Objects.requireNonNull(err, "err");
+        return PathOption.several(args, err).map(placed -> check(placed, out, err)).orElse(FAILED);
     }
 
-    /** Runs the check on the arguments after the option {@value PathOption#NAME}. */
-    private static int check(PathOption placed, PrintStream out, PrintStream err) {
+    /** Runs the check on the arguments after the options {@value PathOption#NAME}. */
+    private static int check(PathOption.Several placed, PrintStream out, PrintStream err) {
         String[] args = placed.arguments();
         boolean bounded = args.length == ARGUMENTS + 2 && SINCE.equals(args[0]);
         int first = bounded ? 2 : 0;
@@ -196,7 +203,9 @@ public final class VerifyFourEyes {
             err.println(VerifyOutput.INVALID_PATH);
             return FAILED;
         }
-        FormsResult<List<Configured>> kinds = ListDocuments.kindsWith(configuration, args[first + 2], placed.path(),
+        // every path is one the option accepted, so a kind the first path places is placed at the others as well
+        FormsResult<List<Configured>> kinds = ListDocuments.kindsWith(configuration, args[first + 2],
+                placed.paths().getFirst(),
                 workflow -> workflow.transitions().stream().anyMatch(declared -> declared.distinct().declared()));
         if (!kinds.isOk()) {
             return VerifyOutput.failed(err, kinds);
@@ -214,7 +223,7 @@ public final class VerifyFourEyes {
                 return FAILED;
             }
             return new Check(new Source(clone, new VersionHistory(clone), since), out, err)
-                    .run(Objects.requireNonNull(kinds.value()));
+                    .run(Objects.requireNonNull(kinds.value()), placed.paths());
         } catch (ReadFailure e) {
             err.println(GitOutcome.FAILED + " read: " + e.getCause().getClass().getName());
             return FAILED;
@@ -236,10 +245,25 @@ public final class VerifyFourEyes {
      *
      * @param reference the full name of its reference
      * @param commitId  the full id of its version commit
-     * @param directory the directory of the document or entry
+     * @param id        the id of the document or entry, a name segment of a directory
      * @param before    the full id of the version commit of the version before it, or {@code null} for the first one
      */
-    private record Version(String reference, String commitId, String directory, @Nullable String before) {
+    private record Version(String reference, String commitId, String id, @Nullable String before) {
+    }
+
+    /**
+     * A kind at one path of the run.
+     *
+     * @param layout the layout of the kind below the path
+     * @param rules  the rule of the workflow over that layout
+     */
+    private record Placed(DocumentLayout layout, TransitionGuards rules) {
+
+        /** The directory of a document or entry of the kind below the path. */
+        String directory(Version version) {
+            return Objects.requireNonNull(layout.directory(version.id()).value(),
+                    "a checked version has an id that names a directory");
+        }
     }
 
     /** One run over the repository: what it reads with, where it prints, and whether a version broke the rule. */
@@ -258,20 +282,23 @@ public final class VerifyFourEyes {
         }
 
         /**
-         * Checks the versions of the kinds whose workflow declares the rule.
+         * Checks the versions of the kinds whose workflow declares the rule, each at the first path of the run below
+         * which its version commit holds the directory of its document or entry.
          *
+         * @param kinds the kinds, placed at the first path
+         * @param paths the paths of the run, at least one
          * @return the exit code
          * @throws ReadFailure for an I/O failure while reading the repository
          */
-        int run(List<Configured> kinds) {
+        int run(List<Configured> kinds, List<String> paths) {
             for (Configured configured : kinds) {
                 Kind kind = configured.kind();
-                var layout = new DocumentLayout(kind, configured.schema());
-                var rules = new TransitionGuards(configured.workflow(), source.history(), source.files(), layout,
-                        kind.isNumbered(), kind.template() != null);
-                for (Version version : versions(kind, layout)) {
-                    if (source.files().isDirectoryAt(version.commitId(), version.directory())) {
-                        check(rules, configured.workflow(), version);
+                List<Placed> placements = paths.stream().map(path -> placed(configured, path)).toList();
+                for (Version version : versions(kind, placements.getFirst().layout())) {
+                    Optional<Placed> holding = placements.stream().filter(placement -> source.files()
+                            .isDirectoryAt(version.commitId(), placement.directory(version))).findFirst();
+                    if (holding.isPresent()) {
+                        check(holding.get(), configured.workflow(), version);
                     } else {
                         unchecked = true;
                         err.println(VerifyOutput.printable(version.reference() + " " + version.commitId() + " "
@@ -281,6 +308,14 @@ public final class VerifyFourEyes {
                 foreign(kind);
             }
             return samePerson || unchecked ? SAME_PERSON : DISTINCT;
+        }
+
+        /** A kind of the configuration at one path of the run, with the rule of its workflow over that layout. */
+        private Placed placed(Configured configured, String path) {
+            Kind kind = configured.kind().at(path);
+            var layout = new DocumentLayout(kind, configured.schema());
+            return new Placed(layout, new TransitionGuards(configured.workflow(), source.history(), source.files(),
+                    layout, kind.isNumbered(), kind.template() != null));
         }
 
         /**
@@ -318,8 +353,7 @@ public final class VerifyFourEyes {
                 for (Map.Entry<Integer, String> numbered : stored.getValue().entrySet()) {
                     String commitId = numbered.getValue();
                     if (since == null || !source.files().contains(since, commitId)) {
-                        versions.add(new Version(prefix + numbered.getKey(), commitId,
-                                Objects.requireNonNull(directory.value()), before));
+                        versions.add(new Version(prefix + numbered.getKey(), commitId, stored.getKey(), before));
                     }
                     before = commitId;
                 }
@@ -333,7 +367,7 @@ public final class VerifyFourEyes {
          *
          * @throws ReadFailure for an I/O failure while reading the repository
          */
-        private void check(TransitionGuards rules, Workflow workflow, Version version) {
+        private void check(Placed placement, Workflow workflow, Version version) {
             CloneReader clone = source.files();
             List<Transition> named = clone.trailerValues(version.commitId(), Attestation.TRANSITION).stream()
                     .flatMap(id -> workflow.transitions().stream().filter(declared -> declared.id().equals(id)))
@@ -348,10 +382,11 @@ public final class VerifyFourEyes {
             if (ruled.isEmpty()) {
                 return;
             }
-            List<Saved> commits = commits(version);
+            String directory = placement.directory(version);
+            List<Saved> commits = commits(version, directory);
             for (Transition transition : ruled) {
                 if (performers.stream().anyMatch(
-                        performer -> rules.names(transition, performer, commits, version.directory()))) {
+                        performer -> placement.rules().names(transition, performer, commits, directory))) {
                     samePerson = true;
                     out.println(VerifyOutput.printable(version.reference() + " " + version.commitId() + " "
                             + FormsOutcome.SAME_PERSON + " " + transition.id()));
@@ -364,14 +399,14 @@ public final class VerifyFourEyes {
          * finalized, which its trailer {@value TransitionContext#SOURCE_COMMIT} names; a version commit without the
          * trailer is read from itself.
          */
-        private List<Saved> commits(Version version) {
+        private List<Saved> commits(Version version, String directory) {
             VersionHistory history = source.history();
             @Nullable String before = version.before();
             List<String> holding = before == null ? List.of() : history.holding(before);
             List<String> tips = source.files().trailerIds(version.commitId(), TransitionContext.SOURCE_COMMIT);
             List<Saved> commits = new ArrayList<>();
             for (String tip : tips.isEmpty() ? List.of(version.commitId()) : tips) {
-                commits.addAll(history.since(holding, version.directory(), tip));
+                commits.addAll(history.since(holding, directory, tip));
             }
             return commits;
         }

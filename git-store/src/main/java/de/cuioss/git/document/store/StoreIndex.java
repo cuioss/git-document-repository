@@ -425,6 +425,47 @@ public final class StoreIndex<E> implements AutoCloseable {
     }
 
     /**
+     * Finds the collections of the clone below a path that this index reads no document of: every name that is the
+     * first segment of a branch, {@code refs/heads/<name>} or {@code refs/heads/<name>/...}, whose tip holds the
+     * directory {@code <path>/<name>}, while the index was opened for no collection of that name. A branch whose
+     * first segment is no collection name, {@code main} included, and one whose tip holds no such directory, as the
+     * branch of a collection of another alias of the repository does, name none. A collection saved onto {@code main}
+     * alone has no branch and is not found.
+     *
+     * @param path the path of the alias inside the repository, empty for the root
+     * @return the names, sorted and distinct
+     * @throws IOException if the references of the clone or the commit of a branch cannot be read
+     */
+    List<String> unreadCollections(String path) throws IOException {
+        Set<String> unread = new TreeSet<>();
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            for (Ref branch : repository.getRefDatabase().getRefsByPrefix(StoreReferences.HEADS)) {
+                String rest = branch.getName().substring(StoreReferences.HEADS.length());
+                int slash = rest.indexOf('/');
+                String name = slash < 0 ? rest : rest.substring(0, slash);
+                @Nullable ObjectId tip = branch.getObjectId();
+                if (tip == null || collections.containsKey(name) || unread.contains(name)) {
+                    continue;
+                }
+                // the kind does not matter: the name and the path give the directory
+                @Nullable DocumentCollection collection = DocumentCollection
+                        .of(name, DocumentCollection.Kind.PER_DOCUMENT, path).value();
+                if (collection != null && holdsDirectory(walk, tip, collection.directory())) {
+                    unread.add(name);
+                }
+            }
+        }
+        return List.copyOf(unread);
+    }
+
+    /** Whether the tree of a commit holds a directory at a path. */
+    private static boolean holdsDirectory(RevWalk walk, ObjectId commit, String directory) throws IOException {
+        RevTree tree = RepositoryReader.parseCommit(walk, commit).getTree();
+        return RepositoryReader.findMode(walk.getObjectReader(), directory, tree).filter(FileMode.TREE::equals)
+                .isPresent();
+    }
+
+    /**
      * Opens the index of a repository refreshed by the given events and builds it from the branches of the
      * repository; {@link #open(StoreWriter, Map)} passes those of a writer.
      *

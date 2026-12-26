@@ -71,6 +71,13 @@ public final class DocumentLayout {
     /** The counter file of a numbered kind. */
     public static final String COUNTER_FILE = ".counter";
 
+    /**
+     * The name of the file that closes the running numbers of a numbered kind in a repository (GDR-FORMS-24), beside
+     * the counter file: it holds the counter the repository reached when its alias rolled over, and from the commit
+     * that writes it on the repository allocates no further number.
+     */
+    public static final String CLOSED_FILE = ".closed";
+
     /** The generated output of a document or entry. */
     public static final String OUTPUT_FILE = "report.adoc";
 
@@ -238,6 +245,19 @@ public final class DocumentLayout {
             throw new IllegalStateException("a per-document kind has no counter");
         }
         return collectionDirectory() + "/" + COUNTER_FILE;
+    }
+
+    /**
+     * The path of the file that closes the running numbers of a numbered kind (GDR-FORMS-24).
+     *
+     * @return {@code <collection>/.closed}
+     * @throws IllegalStateException if the kind is per-document
+     */
+    public String closed() {
+        if (!kind.isNumbered()) {
+            throw new IllegalStateException("a per-document kind has no counter");
+        }
+        return collectionDirectory() + "/" + CLOSED_FILE;
     }
 
     /**

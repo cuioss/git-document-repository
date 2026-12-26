@@ -97,10 +97,10 @@ import org.jspecify.annotations.Nullable;
  * configured allowed-signers file that cannot be read with the result of {@link AllowedSigners#from}. A blank message is
  * replaced by the subject {@code Save <collection>/<id>} ({@link #defaultSubject}), so the trailers never become the
  * subject; a message whose first paragraph is the subject of a finalize of the document
- * ({@link DocumentFinalization#isFinalizeSubject}), and on a save onto {@code main}, where every version commit lands,
- * one with the form of a finalize subject of any document ({@link DocumentFinalization#isAnyFinalizeSubject}), is
+ * ({@link DocumentFinalization#isFinalizeSubject}) or has the form of a finalize subject of any document
+ * ({@link DocumentFinalization#isAnyFinalizeSubject}), onto whichever branch, is
  * {@link StoreOutcome#MALFORMED} with the detail {@value #FINALIZE_SUBJECT}, so the recovery of a finalize never takes
- * a save commit for a version commit. A message with a line that starts with {@code ---}, which
+ * a save commit for a version commit and no save commit that reaches the chain of {@code main} carries such a subject. A message with a line that starts with {@code ---}, which
  * {@code git interpret-trailers} reads as the end of the message, is {@link StoreOutcome#MALFORMED} with the detail
  * {@value IdentityTrailers#MESSAGE_DIVIDER} ({@link IdentityTrailers#checkMessage}), before anything is read or
  * written. The signing is prepared
@@ -435,7 +435,7 @@ final class ExplicitSave {
         if (!draftRef.isOk()) {
             return report(target, SaveResult.NotSaved.of(draftRef));
         }
-        var composed = message.compose(author.pseudonym(), key, target);
+        var composed = message.compose(author.pseudonym(), key);
         if (!composed.isOk()) {
             return report(target, SaveResult.NotSaved.of(composed));
         }

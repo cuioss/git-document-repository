@@ -651,6 +651,6 @@ final class TransitionContext {
         if (numbering == null || !Ulid.isValid(key.id()) || RunningNumbers.isAssigned(kind, key)) {
             return null;
         }
-        return new TransitionStep.Allocation(layout, numbering, definition.earlier());
+        return new TransitionStep.Allocation(layout, numbering, definition.earlier(), definition.rollover());
     }
 }

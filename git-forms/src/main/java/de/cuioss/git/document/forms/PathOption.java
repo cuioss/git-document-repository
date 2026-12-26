@@ -16,9 +16,11 @@
 package de.cuioss.git.document.forms;
 
 import java.io.PrintStream;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 
 import de.cuioss.git.document.store.StoreRepository;
@@ -59,6 +61,51 @@ record PathOption(String path, List<String> rest) {
             return Optional.empty();
         }
         return Optional.of(new PathOption(args[1], List.of(args).subList(2, args.length)));
+    }
+
+    /**
+     * The paths of a main class that reads an alias at several paths of one repository, as after a rollover to a
+     * further path (GDR-STORE-31): the value of every option {@value #NAME} at the start of the arguments, in the
+     * order given, a repeated value once.
+     *
+     * @param paths the paths, the root alone when the option is not given
+     * @param rest  the arguments after the options
+     */
+    record Several(List<String> paths, List<String> rest) {
+
+        /**
+         * Returns the arguments after the options.
+         *
+         * @return a new array of them
+         */
+        String[] arguments() {
+            return rest.toArray(String[]::new);
+        }
+    }
+
+    /**
+     * Reads every option from the start of the arguments.
+     *
+     * @param args the arguments of a main class
+     * @param err  where {@link #NOT_A_PATH} is printed for an option without a value or with one that is no path
+     * @return the paths with the remaining arguments, the root with all arguments when the option is not given, or
+     *         empty, the line printed, for an option without a value or with one that is no path
+     */
+    static Optional<Several> several(String[] args, PrintStream err) {
+        Set<String> paths = new LinkedHashSet<>();
+        int next = 0;
+        while (next < args.length && NAME.equals(args[next])) {
+            if (next + 1 >= args.length || !StoreRepository.isPath(args[next + 1])) {
+                err.println(NOT_A_PATH);
+                return Optional.empty();
+            }
+            paths.add(args[next + 1]);
+            next += 2;
+        }
+        if (paths.isEmpty()) {
+            paths.add("");
+        }
+        return Optional.of(new Several(List.copyOf(paths), List.of(args).subList(next, args.length)));
     }
 
     /**

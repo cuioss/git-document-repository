@@ -80,8 +80,8 @@ import org.jspecify.annotations.Nullable;
  * text before the first blank line) is that store-composed subject and that has the shape of a version commit of the
  * document is a version {@code v<n>} whose reference is missing: the attempt creates and pushes only the reference on
  * that commit and never merges again. No trailer is read for that decision, and a save refuses a message whose first
- * paragraph is a finalize subject of its document ({@link #isFinalizeSubject}), and a save onto {@code main} one with
- * the form of a finalize subject of any document ({@link #isAnyFinalizeSubject}), so no caller-written message can make
+ * paragraph is a finalize subject of its document ({@link #isFinalizeSubject}) or has the form of a finalize subject
+ * of any document ({@link #isAnyFinalizeSubject}), onto whichever branch, so no caller-written message can make
  * a save commit a version commit, however it imitates the subject and the trailers. The shape tells a version commit
  * from a commit written before that refusal or by another writer: a per-document version commit has the tip of the
  * working branch at its time as its second parent (or, onto an absent {@code main}, as its only parent with the same
@@ -874,9 +874,11 @@ final class DocumentFinalization {
     /**
      * Whether the first paragraph of a message has the form of the subject of a finalize of any document,
      * {@code Finalize <collection>/<id> v<digits>} with a collection name and an id of their alphabets. Every version
-     * commit lands on {@code main}, so a save onto {@code main} refuses such a message whatever its own key
-     * ({@link ExplicitSave}): no save commit on {@code main} can be taken for a version commit whose reference is
-     * missing.
+     * commit lands on {@code main}, and the first one of a repository without {@code main} brings the commits of its
+     * working branch onto the first-parent chain of {@code main}, so every save refuses such a message whatever its
+     * own key and its target ({@link ExplicitSave}): no save commit on {@code main} can be taken for a version commit
+     * whose reference is missing, and none carries the subject a version tag of another document names
+     * ({@link VersionTags}).
      *
      * @param message the commit message
      * @return whether the message carries the subject of a finalize of some document

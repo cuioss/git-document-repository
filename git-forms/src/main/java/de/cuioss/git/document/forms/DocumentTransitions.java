@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.forms;
 
+import java.time.Clock;
 import java.time.Period;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -32,8 +33,10 @@ import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.PersonDirectory;
+import de.cuioss.git.document.store.RepositoryRegistry;
 import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreRepository;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.git.document.store.Version;
@@ -302,7 +305,9 @@ public final class DocumentTransitions {
      *                   called for every transition, stage operation and state that declares one; {@code null} only
      *                   for a workflow that declares no right
      * @throws NullPointerException     if an argument other than {@code verifier} and {@code access} is {@code null}
-     * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout}), if a
+     * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout}), if the
+     *                                  definition is used within an entry of another alias or path than the writer's
+     *                                  ({@link Definition#within(RepositoryRegistry, StoreRepository)}), if a
      *                                  transition or a stage operation of the workflow requires identity verification
      *                                  and no verifier was passed, or if a transition, a stage operation or a state
      *                                  of the workflow declares a right and no access check was passed; the detail
@@ -333,6 +338,11 @@ public final class DocumentTransitions {
                 throw new IllegalArgumentException("access: " + declaring
                         + " declares a right and no access check was passed");
             });
+        }
+        RunningNumbers.@Nullable Rollover rollover = definition.rollover();
+        if (rollover != null && !(rollover.entry().alias().equals(writer.alias())
+                && rollover.entry().path().equals(writer.path()))) {
+            throw new IllegalArgumentException("definition: used within another entry than the one of the writer");
         }
         this.runner = new TransitionRunner(writer, repository, definition, links, persons, verifier, access);
     }
@@ -672,21 +682,25 @@ public final class DocumentTransitions {
         private final Workflow workflow;
         private final @Nullable DocumentTemplate template;
         private final RunningNumbers.@Nullable Earlier earlier;
+        private final RunningNumbers.@Nullable Rollover rollover;
 
         private Definition(Kind kind, FormSchema schema, Workflow workflow, @Nullable DocumentTemplate template,
-                RunningNumbers.@Nullable Earlier earlier) {
+                RunningNumbers.@Nullable Earlier earlier, RunningNumbers.@Nullable Rollover rollover) {
             this.kind = kind;
             this.schema = schema;
             this.workflow = workflow;
             this.template = template;
             this.earlier = earlier;
+            this.rollover = rollover;
         }
 
         /**
          * Returns this definition for a repository its alias rolled over to (GDR-FORMS-24): the first running number
          * allocated there continues after the counter the earlier repository reached. The counter is read once per
          * attempt of a save that finds no counter file in its own repository; from the first allocation on, the
-         * counter file of the later repository decides.
+         * counter file of the later repository decides. {@link RunningNumbers#earlier(Repository, Kind)} answers the
+         * counter of an earlier repository only once it is closed ({@link RunningNumbers#close}), so the first
+         * allocation of the later repository is refused until then.
          *
          * @param earlier the counter of the earlier repository of the alias, such as
          *                {@link RunningNumbers#earlier(Repository, Kind)}
@@ -699,7 +713,57 @@ public final class DocumentTransitions {
             if (!kind.isNumbered()) {
                 throw new IllegalArgumentException("kind: a per-document kind has no running numbers");
             }
-            return new Definition(kind, schema, workflow, template, earlier);
+            return new Definition(kind, schema, workflow, template, earlier, rollover);
+        }
+
+        /**
+         * Returns this definition for the repository of one entry of an alias that rolls over (GDR-FORMS-24), with
+         * the system clock in UTC; see {@link #within(RepositoryRegistry, StoreRepository, Clock)}.
+         *
+         * @param registry the registry that holds the entries of the alias
+         * @param entry    the entry of the repository the definition is used in
+         * @return the definition with that registry and entry and everything else unchanged
+         * @throws NullPointerException     if an argument is {@code null}
+         * @throws IllegalArgumentException if the kind is not numbered, or if the entry is not the entry of the
+         *                                  registry the kind lies in
+         */
+        public Definition within(RepositoryRegistry registry, StoreRepository entry) {
+            return within(registry, entry, Clock.systemUTC());
+        }
+
+        /**
+         * Returns this definition for the repository of one entry of an alias that rolls over (GDR-FORMS-24): a
+         * running number is allocated there only while that entry is the one the alias writes its new documents to
+         * ({@link RepositoryRegistry#current(String, java.time.Instant)}). Every attempt of a save that would
+         * allocate a number asks the registry, before anything is written: in a repository that is not the current
+         * one the save ends with the passed-on {@link StoreOutcome#REFUSED}. A later repository of the alias
+         * allocates its first number only with the counter of the earlier one
+         * ({@link #continuing(RunningNumbers.Earlier)}); without it that save ends with the passed-on
+         * {@link StoreOutcome#MALFORMED}, so no numbering starts again at 1. The entries a repository holds keep
+         * their saves, transitions and attached files.
+         *
+         * @param registry the registry that holds the entries of the alias
+         * @param entry    the entry of the repository the definition is used in: its alias and its path are those of
+         *                 the kind
+         * @param clock    the clock the instant of an allocation is read from
+         * @return the definition with that registry, entry and clock and everything else unchanged
+         * @throws NullPointerException     if an argument is {@code null}
+         * @throws IllegalArgumentException if the kind is not numbered, or if the entry is not the entry of the
+         *                                  registry the kind lies in
+         */
+        public Definition within(RepositoryRegistry registry, StoreRepository entry, Clock clock) {
+            Objects.requireNonNull(registry, "registry");
+            Objects.requireNonNull(entry, "entry");
+            Objects.requireNonNull(clock, "clock");
+            if (!kind.isNumbered()) {
+                throw new IllegalArgumentException("kind: a per-document kind has no running numbers");
+            }
+            if (!entry.alias().equals(kind.repository()) || !entry.path().equals(kind.path())
+                    || !registry.repositories(entry.alias()).contains(entry)) {
+                throw new IllegalArgumentException("entry: not the entry of the registry the kind lies in");
+            }
+            return new Definition(kind, schema, workflow, template, earlier,
+                    new RunningNumbers.Rollover(registry, entry, clock));
         }
 
         /**
@@ -709,6 +773,15 @@ public final class DocumentTransitions {
          */
         RunningNumbers.@Nullable Earlier earlier() {
             return earlier;
+        }
+
+        /**
+         * The registry and the entry the definition is used within.
+         *
+         * @return them, or {@code null} for a definition that was not given a registry
+         */
+        RunningNumbers.@Nullable Rollover rollover() {
+            return rollover;
         }
 
         /**
@@ -745,7 +818,7 @@ public final class DocumentTransitions {
                     .or(() -> markedField(schema, workflow))
                     .<FormsResult<Definition>>map(detail -> FormsResult.passOn(
                             StoreResult.of(StoreOutcome.MALFORMED, detail)))
-                    .orElseGet(() -> FormsResult.ok(new Definition(kind, schema, workflow, template, null)));
+                    .orElseGet(() -> FormsResult.ok(new Definition(kind, schema, workflow, template, null, null)));
         }
 
         private static Optional<String> stageMismatch(Kind kind, FormSchema schema, Workflow workflow,

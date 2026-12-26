@@ -942,6 +942,46 @@ class FinalizeVersionTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-6: before main exists a save onto a working branch with the finalize subject of another "
+                + "document is refused, so the first version commit puts no such commit on main")
+        void saveWithFinalizeSubjectOfAnotherDocumentBeforeMainIsRefused(@Remote LocalRemote remote) throws Exception {
+            var key = document();
+            var other = value(DocumentKey.of(key.collection(), Ulid.next()));
+            var path = key.collection().name() + "/" + key.id() + ".json";
+            var target = StoreReferences.target(key);
+            var workingTip = commit(remote.repository(), target, files(path));
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                value(fixture.writer().draft(fixture.caller(author), key, List.of(new GitTreeEdit.Put(path,
+                        content().getBytes(StandardCharsets.UTF_8))), word()));
+                var refused = fixture.writer().save(fixture.caller(author), ATTESTATION, key, Map.of(),
+                        message(other, 1));
+                var branchAfterRefusal = tip(remote.repository(), target);
+
+                var version = value(fixture.finalizeVersion(author, key));
+                // what another writer than the store can still do: the tag of the other document onto that branch
+                setRef(remote.repository(), StoreReferences.version(other, 1),
+                        Objects.requireNonNull(branchAfterRefusal));
+                var tags = VersionTags.of(remote.repository(), other);
+
+                var commit = ObjectId.fromString(version.commitId());
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.MALFORMED,
+                                ExplicitSave.FINALIZE_SUBJECT), refused, "the save is refused"),
+                        () -> assertEquals(workingTip, branchAfterRefusal, "nothing reached the working branch"),
+                        () -> assertEquals(List.of(workingTip), parents(remote.repository(), commit),
+                                "the first version commit has the working branch as its only parent"),
+                        () -> assertEquals(commit, tip(remote.repository(), StoreReferences.MAIN),
+                                "main starts at the version commit"),
+                        () -> assertEquals(List.of(), tags.versions(),
+                                "a tag of the other document on the chain of main is no version"),
+                        () -> assertEquals(List.of(new VersionTags.ForeignTag(StoreReferences.version(other, 1),
+                                workingTip)), tags.foreign(), "it is a foreign tag"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-6: a save outside the entry with the subject of its missing version is no version commit")
         void numberedSaveWithFinalizeSubjectIsNoVersionCommit(@Remote LocalRemote remote) {
             var collection = collection(Kind.NUMBERED);

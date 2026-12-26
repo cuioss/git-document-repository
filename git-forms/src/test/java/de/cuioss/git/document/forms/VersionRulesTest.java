@@ -40,6 +40,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -48,6 +49,7 @@ import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.forms.PlacedFixtures.Ran;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
@@ -55,6 +57,7 @@ import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -90,6 +93,9 @@ class VersionRulesTest {
             stages:
               - { name: triage, part: triage }
             """;
+
+    /** The path the alias rolls over to inside the same repository. */
+    private static final String LATER_PATH = "later";
 
     @TempDir
     Path temp;
@@ -220,7 +226,7 @@ class VersionRulesTest {
         var wrongPath = PlacedFixtures.fourEyes(PathOption.NAME, "other", gitDir(remote), ruled, ALIAS);
         var rightPath = PlacedFixtures.fourEyes(PathOption.NAME, PATH, gitDir(remote), ruled, ALIAS);
 
-        String notChecked = version + " not checked: the version commit holds no file of the document at the path"
+        String notChecked = version + " not checked: the version commit holds no file of the document at a path"
                 + " of the run";
         assertAll(
                 () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(), List.of(notChecked)), withoutPath,
@@ -229,5 +235,63 @@ class VersionRulesTest {
                         "with another path too"),
                 () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(version + " SAME_PERSON approve"),
                         List.of()), rightPath, "with the path of the alias the version is checked"));
+    }
+
+    /**
+     * Writes, submits and finalizes a document of a kind as the author, the finalize performed by the given caller;
+     * returns the start of every line a run prints for its version, {@code <reference> <version commit>}.
+     */
+    private String finalized(LocalRemote remote, Kind kind, Caller approver) {
+        try (var fixture = PlacedFixtures.open(temp, remote, kind,
+                     IntegrityFixtures.workflow(IntegrityFixtures.WORKFLOW))) {
+            DocumentKey key = ForeignVersionTagTest.submitted(fixture, kind).key();
+            performed(perform(fixture, approver, key, "approve"));
+            return StoreReferences.version(key, 1) + " "
+                    + Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN)).name();
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: after a rollover to a further path in one repository a run over both paths passes"
+            + " while every version keeps the rule, reports a version that breaks it at either path, and still"
+            + " reports the versions below no path of the run")
+    void rolloverToAFurtherPathInOneRepository(@Remote LocalRemote remote) {
+        seedMain(remote);
+        Kind earlier = PlacedFixtures.placed(false);
+        Kind later = earlier.at(LATER_PATH);
+        String ruled = PlacedFixtures.configuration(temp, "ruled", earlier, FourEyesTest.DISTINCT);
+        String[] both = {PathOption.NAME, PATH, PathOption.NAME, LATER_PATH, gitDir(remote), ruled, ALIAS};
+        String keptEarlier = finalized(remote, earlier, REVIEWER);
+        String keptLater = finalized(remote, later, REVIEWER);
+
+        var kept = PlacedFixtures.fourEyes(both);
+        String brokenEarlier = finalized(remote, earlier, AUTHOR);
+        var oneBroken = PlacedFixtures.fourEyes(both);
+        String brokenLater = finalized(remote, later, AUTHOR);
+        var twoBroken = PlacedFixtures.fourEyes(both);
+        var onePath = PlacedFixtures.fourEyes(PathOption.NAME, PATH, gitDir(remote), ruled, ALIAS);
+        var wrongPath = PlacedFixtures.fourEyes(PathOption.NAME, "other", gitDir(remote), ruled, ALIAS);
+
+        String samePerson = " SAME_PERSON approve";
+        String notChecked = " " + VerifyFourEyes.NO_DIRECTORY;
+        assertAll(
+                () -> assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), List.of()), kept,
+                        "versions at both paths that keep the rule pass"),
+                () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(brokenEarlier + samePerson),
+                        List.of()), oneBroken, "a version that breaks the rule at the earlier path"),
+                () -> assertEquals(VerifyFourEyes.SAME_PERSON, twoBroken.code(), "and one at the later path"),
+                () -> assertEquals(Set.of(brokenEarlier + samePerson, brokenLater + samePerson),
+                        Set.copyOf(twoBroken.out()), "both are reported"),
+                () -> assertEquals(List.of(), twoBroken.err(), "and every version was checked"),
+                () -> assertEquals(VerifyFourEyes.SAME_PERSON, onePath.code(), "a run over one of the paths"),
+                () -> assertEquals(List.of(brokenEarlier + samePerson), onePath.out(),
+                        "checks the versions of that path"),
+                () -> assertEquals(Set.of(keptLater + notChecked, brokenLater + notChecked),
+                        Set.copyOf(onePath.err()), "and reports those of the other one as not checked"),
+                () -> assertEquals(VerifyFourEyes.SAME_PERSON, wrongPath.code(), "a run over a wrong path"),
+                () -> assertEquals(List.of(), wrongPath.out(), "checks nothing"),
+                () -> assertEquals(Set.of(keptEarlier + notChecked, keptLater + notChecked,
+                                brokenEarlier + notChecked, brokenLater + notChecked), Set.copyOf(wrongPath.err()),
+                        "and reports every version as not checked"));
     }
 }
