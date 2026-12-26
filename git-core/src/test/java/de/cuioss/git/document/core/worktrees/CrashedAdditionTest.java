@@ -218,6 +218,33 @@ class CrashedAdditionTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-15: the release deletes the partial file of a record with the reservation, and leaves "
+                + "an administration directory that names no working tree")
+        void partialRecordIsDeleted(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var branch = name();
+            branchOn(main, branch);
+            var path = main.root().resolve(name());
+            endAfterReservation(main, path, branch);
+            var reservation = reservations(main).getFirst();
+            // an addition whose process ended while it wrote the record, and one that had only locked its directory
+            var partial = Files.writeString(reservation.resolveSibling(reservation.getFileName() + ".partial"),
+                    content());
+            var unnamed = Files.createDirectories(main.admin(name()));
+            Files.writeString(unnamed.resolve(LinkedWorktrees.LOCKED), LinkedWorktrees.INITIALIZING + "\n");
+
+            var released = operations.releaseBranchReservation(main.root(), branch);
+
+            assertAll(
+                    () -> assertEquals(GitResult.ok(Constants.R_HEADS + branch), released, "the release"),
+                    () -> assertFalse(Files.exists(partial), "the partial file is deleted"),
+                    () -> assertEquals(List.of(), reservations(main), "the reservation is deleted"),
+                    () -> assertFalse(Files.exists(path), "the claim is removed"),
+                    () -> assertTrue(Files.isDirectory(unnamed),
+                            "an administration directory without gitdir is no working tree of the addition"));
+        }
+
+        @Test
         @DisplayName("GDR-CORE-15: a reservation that names a directory outside the main working tree, the root, a "
                 + "path of the git directory or no complete path removes the reservation only")
         void recordOutsideTheWorkingTreeRemovesNothing(@LocalRepository Repository source) throws Exception {
@@ -296,6 +323,88 @@ class CrashedAdditionTest {
                             "the same addition succeeds again: " + retried.detail()),
                     () -> assertEquals(tip.name(), Objects.requireNonNull(retried.value()).head(),
                             "the working tree is at the branch"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-15: the release empties a directory the caller supplied and keeps it")
+        void suppliedDirectoryIsEmptied(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var branch = name();
+            branchOn(main, branch);
+            var path = Files.createDirectory(main.root().resolve(name()));
+            var admin = main.admin(path.getFileName().toString());
+
+            endDuringCheckout(main, onExistingBranch(main, path, branch, Constants.HEAD));
+            var registered = Files.isDirectory(admin);
+            var released = operations.releaseBranchReservation(main.root(), branch);
+            List<Path> left;
+            try (var entries = Files.list(path)) {
+                left = entries.toList();
+            }
+            var adminAfterRelease = Files.exists(admin);
+            var retried = operations.worktreeAdd(onExistingBranch(main, path, branch, Constants.HEAD));
+
+            assertAll(
+                    () -> assertTrue(registered, "the addition registered its working tree"),
+                    () -> assertEquals(GitResult.ok(Constants.R_HEADS + branch), released, "the release"),
+                    () -> assertEquals(List.of(), left, "the directory is kept, empty"),
+                    () -> assertFalse(adminAfterRelease, "the administration directory is removed"),
+                    () -> assertEquals(GitOutcome.OK, retried.outcome(),
+                            "the same addition succeeds again: " + retried.detail()));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-15: a working tree registered before its .git file was written is removed by its "
+                + "administration directory")
+        void registeredBeforeTheGitFileIsRemoved(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var branch = name();
+            branchOn(main, branch);
+            var path = main.root().resolve(name());
+            var admin = main.admin(path.getFileName().toString());
+            endDuringCheckout(main, onExistingBranch(main, path, branch, Constants.HEAD));
+            // the state between the last administration file and the .git file of the working tree
+            Files.writeString(path.resolve(Constants.DOT_GIT), "");
+
+            var released = operations.releaseBranchReservation(main.root(), branch);
+
+            assertAll(
+                    () -> assertEquals(GitResult.ok(Constants.R_HEADS + branch), released, "the release"),
+                    () -> assertFalse(Files.exists(admin), "the administration directory is removed"),
+                    () -> assertFalse(Files.exists(path), "the directory the addition created is removed"),
+                    () -> assertEquals(List.of(), reservations(main), "the reservation is deleted"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-15: the release keeps a complete working tree at the recorded target, also a locked "
+                + "one, and one another target left locked")
+        void otherWorkingTreesAreKept(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var branch = name();
+            branchOn(main, branch);
+            var path = main.root().resolve(name());
+            var complete = operations.worktreeAdd(onNewBranch(main, path, name()));
+            var admin = main.admin(path.getFileName().toString());
+            // locked by its user, with another text than the one of an addition
+            Files.writeString(admin.resolve(LinkedWorktrees.LOCKED), content() + "\n");
+            var other = main.root().resolve(name());
+            endDuringCheckout(main, onNewBranch(main, other, name()));
+            var reservation = LinkedWorktrees.reserveBranch(main.root().resolve(Constants.DOT_GIT),
+                    Constants.R_HEADS + branch).orElseThrow();
+            LinkedWorktrees.recordClaim(reservation, new LinkedWorktrees.Claim(path, true));
+            var before = JGitWorktreeOperationsTest.tree(path);
+
+            var released = operations.releaseBranchReservation(main.root(), branch);
+
+            assertAll(
+                    () -> assertEquals(GitOutcome.OK, complete.outcome(), "the working tree is added"),
+                    () -> assertEquals(GitResult.ok(Constants.R_HEADS + branch), released, "the release"),
+                    () -> assertEquals(before, JGitWorktreeOperationsTest.tree(path),
+                            "the complete working tree at the recorded target is kept"),
+                    () -> assertTrue(Files.isDirectory(admin), "with its administration directory"),
+                    () -> assertTrue(Files.isDirectory(main.admin(other.getFileName().toString())),
+                            "the working tree another addition left at another target is kept"),
+                    () -> assertTrue(Files.isDirectory(other), "with its directory"));
         }
 
         @Test

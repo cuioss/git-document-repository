@@ -47,6 +47,7 @@ import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.Repository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -86,6 +87,13 @@ class CommitGitEntriesTest {
     private static String head(Path root) throws IOException {
         try (Git git = Git.open(root.toFile())) {
             return Objects.requireNonNull(git.getRepository().resolve(Constants.HEAD), "the head").name();
+        }
+    }
+
+    /** The id git gives the content of a file as a blob. */
+    private static String blobId(Path file) throws IOException {
+        try (var inserter = new ObjectInserter.Formatter()) {
+            return inserter.idFor(Constants.OBJ_BLOB, Files.readAllBytes(file)).name();
         }
     }
 
@@ -239,6 +247,40 @@ class CommitGitEntriesTest {
                     () -> assertEquals(headBefore, head(main.root()), "no commit is made"),
                     () -> assertFalse(indexBefore.isEmpty(), "the index was read"),
                     () -> assertEquals(indexBefore, index(main.root()), "nothing is staged"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-20: a listed file the index holds is refused as well once its directory holds a .git "
+                + "entry, and the commit of every change carries it")
+        void trackedFileBelowAGitEntryIsRefused(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var directory = Files.createDirectory(main.root().resolve(name()));
+            var file = Files.writeString(directory.resolve(name()), content() + "\n");
+            commitAll(main.root());
+            Git.init().setDirectory(directory.toFile()).call().close();
+            edit(file);
+            var below = main.root().relativize(file).toString();
+            var headBefore = head(main.root());
+            var indexBefore = index(main.root());
+
+            var listed = operations.commit(input(main.root(), below));
+            var headAfterListed = head(main.root());
+            var indexAfterListed = index(main.root());
+            var everyChange = operations.commit(input(main.root()));
+
+            var committed = tree(main.root(), Constants.HEAD);
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.PATH_REFUSED, "paths[0]: " + BELOW_GIT_ENTRY), listed,
+                            "the listed path is refused"),
+                    () -> assertEquals(headBefore, headAfterListed, "no commit is made"),
+                    () -> assertEquals(indexBefore, indexAfterListed, "nothing is staged"),
+                    () -> assertEquals(GitOutcome.OK, everyChange.outcome(),
+                            "JGit 8.0.0 AddCommand walks into a directory the index holds files below: "
+                                    + everyChange.detail()),
+                    () -> assertEquals(FileMode.REGULAR_FILE + " " + blobId(file), committed.get(below),
+                            "the commit of every change carries the edit"),
+                    () -> assertFalse(committed.containsValue(FileMode.GITLINK + " " + ObjectId.zeroId().name()),
+                            "and no entry with the null id"));
         }
 
         @ParameterizedTest(name = "GDR-CORE-20: {0}")

@@ -60,6 +60,11 @@ import org.jspecify.annotations.Nullable;
  * {@code HEAD} is not (yet, or no longer) present, and resolves a relative {@code gitdir} against the administration
  * directory. {@link #reserveBranch(Path, String)} reserves a branch, a new one like an existing one, for one creation,
  * and {@link #releaseBranch(Path, String)} deletes a reservation an ended process left behind.
+ * <p>
+ * A reservation records the claim of its addition ({@link #recordClaim(Path, Claim)}), from which
+ * {@link AbandonedAddition} removes what an addition left whose process ended. A working tree is prunable by the
+ * attributes of its {@code .git} file ({@link #isPresent(Path)}), and the branches a rebase or a bisect holds are read
+ * from the state files of every working tree ({@link #operationBranches(Path)}).
  *
  * @since 0.1
  */

@@ -359,7 +359,9 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     /**
      * One addition of a linked working tree, with everything it claimed, so that a refused or failed addition undoes
      * exactly what it did: the target it claimed, the branch reservation it holds, the branch it created and the
-     * administration directory it wrote, never anything another addition owns. Package-private and not final, with
+     * administration directory it wrote, never anything another addition owns. The claim is recorded in the
+     * reservation of the branch, so a process that ends before the rollback leaves what
+     * {@link AbandonedAddition} removes. Package-private and not final, with
      * package-private rollback steps, for the test of the wiring of {@link #rollBack()}: no file-system condition makes
      * a step of a real rollback fail with an {@link UncheckedIOException} or an unexpected exception.
      */
@@ -915,7 +917,10 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
 
     /**
      * Removes a registered, unlocked linked working tree: a prunable one by its administration directory only, every
-     * other one with its directory, once the repository at its real root is the registered one and clean.
+     * other one with its directory, once the repository at its real root is the registered one and clean. A working
+     * tree that holds the repository of a submodule is kept: one whose administration directory holds {@code modules},
+     * where git 2.56.1 was observed to keep the repository of a submodule of a linked working tree, and one whose
+     * index holds a submodule whose directory holds a {@code .git} entry.
      *
      * @return the refusal that keeps the working tree, or empty once it is removed
      * @throws GitAPIException as {@code StatusCommand.call}
@@ -1421,9 +1426,11 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * leading {@code -}, a component ending {@code .lock}, a name starting {@code refs/}) do not apply here, so a
      * reservation left for such a name can be released; JGit itself refuses {@code .lock} at the end of the whole name
      * only. The reservation file is named by the SHA-1 of the full branch name, so no caller string reaches a file name
-     * of the repository; it is resolved in the real common directory and deleted with one {@link Files#delete}, and a
-     * missing file is {@link GitOutcome#NOT_FOUND}. The detail of a refusal names the field only, never the string
-     * (GDR-NFR-3), and the log message carries no argument.
+     * of the repository; it is resolved in the real common directory, and a missing file is
+     * {@link GitOutcome#NOT_FOUND}. What the addition left is removed before the reservation is deleted
+     * ({@link AbandonedAddition}); a repository without a main working tree holds no addition, so only the
+     * reservation is deleted there. The detail of a refusal names the field only, never the string (GDR-NFR-3), a
+     * failure its exception class, and the log message carries no argument.
      */
     @Override
     public GitResult<String> releaseBranchReservation(Path root, String branch) {

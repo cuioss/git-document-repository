@@ -80,9 +80,15 @@ public interface WorktreeOperations {
      * complete, registered and checked out, so of two concurrent additions for one target or one branch exactly one
      * succeeds. A refused or failed addition removes only
      * what it created itself: the target directory or its contents, its administration directory and the branch it
-     * created, the latter only while it still points at the start. A reservation left by a process that ended during an
-     * addition keeps its branch {@link GitOutcome#BRANCH_CHECKED_OUT}; {@link #releaseBranchReservation(Path, String)}
-     * is the way out of it. The same holds for a reservation whose release fails once the working tree is complete:
+     * created, the latter only while it still points at the start. A branch is checked out, and its addition
+     * {@link GitOutcome#BRANCH_CHECKED_OUT}, while {@code HEAD} of a working tree names it and while a rebase or a
+     * bisect of a working tree holds it ({@code rebase-merge/head-name}, {@code rebase-apply/head-name} and
+     * {@code BISECT_START} of its git directory), during which {@code HEAD} names no branch or another one. A process
+     * that ended during an addition on a branch leaves the reservation, which keeps the branch
+     * {@link GitOutcome#BRANCH_CHECKED_OUT}, and what the addition had claimed by then, which keeps its target
+     * {@link GitOutcome#ALREADY_EXISTS}; {@link #releaseBranchReservation(Path, String)} is the way out of both. An
+     * addition without a branch reserves nothing, so what it leaves is removed by hand. The same holds for a
+     * reservation whose release fails once the working tree is complete:
      * the addition ends {@link GitOutcome#OK} with the working tree kept, the failure is logged without an argument,
      * and the reservation left behind is released by {@link #releaseBranchReservation(Path, String)}. An invalid
      * configuration value the checkout reads, such as {@code core.autocrlf}, ends {@link GitOutcome#FAILED} with the
@@ -105,12 +111,16 @@ public interface WorktreeOperations {
     GitResult<Worktree> worktreeAdd(WorktreeAddInput input);
 
     /**
-     * Lists the working trees of a repository: the main working tree first, then the linked working trees by name.
+     * Lists the working trees of a repository: the main working tree first, then the linked working trees by name. A
+     * linked working tree is prunable only when its {@code .git} file is missing or lies below a file; one whose
+     * {@code .git} file cannot be inspected, such as a directory the process may not enter, ends the listing
+     * {@link GitOutcome#FAILED} with the exception class.
      *
      * @param root any working-tree root of the repository
      * @return {@link GitOutcome#OK} with the working trees, {@link GitOutcome#REFUSED_BY_POLICY} for the root of a
      *         linked working tree of a {@code reftable} repository, {@link GitOutcome#NOT_A_REPOSITORY} or
-     *         {@link GitOutcome#FAILED}, also for a linked working tree of a bare repository
+     *         {@link GitOutcome#FAILED}, also for a linked working tree of a bare repository and for a linked working
+     *         tree that cannot be inspected
      */
     GitResult<List<Worktree>> worktreeList(Path root);
 
@@ -120,22 +130,32 @@ public interface WorktreeOperations {
      * working tree, and a prunable working tree is removed by its administration files only, so a directory that
      * reuses its path is kept.
      * <p>
+     * A working tree that holds the repository of a submodule is not removed: one whose administration directory holds
+     * {@code modules}, where git keeps the repositories of the submodules of a linked working tree, prunable or not,
+     * and one whose index holds a submodule whose directory holds a {@code .git} entry. A submodule at its recorded
+     * commit is clean whatever its other branches hold, so the removal would delete commits that exist nowhere else.
+     * The detail is {@code the working tree holds the repository of a submodule}.
+     * <p>
      * The caller guarantees exclusive use of the working tree from the call until it returns: the check that the
      * working tree is clean and its deletion cannot be made one atomic step, so a change written in between is deleted
      * with it.
      * <p>
      * A path is resolved segment by segment as a real path, and only a missing segment, or one below a file, is taken
      * as missing; a segment that cannot be resolved for another reason, a directory without access or a symbolic-link
-     * loop, ends the removal {@link GitOutcome#FAILED} with the exception class, nothing removed.
+     * loop, ends the removal {@link GitOutcome#FAILED} with the exception class, nothing removed. The same holds for
+     * the {@code .git} file of every registered working tree: one that cannot be inspected is not taken as gone, and
+     * the removal of any working tree of that repository ends {@link GitOutcome#FAILED}, nothing removed.
      *
      * @param root     the main working-tree root
      * @param worktree the root of the linked working tree to remove
      * @return {@link GitOutcome#OK} with the removed root, {@link GitOutcome#WORKTREE_NOT_FOUND}, also for another
      *         repository at the registered path, {@link GitOutcome#WORKTREE_DIRTY}, {@link GitOutcome#WORKTREE_LOCKED},
-     *         {@link GitOutcome#PATH_REFUSED} for the main working tree, {@link GitOutcome#REFUSED_BY_POLICY}, also
+     *         {@link GitOutcome#PATH_REFUSED} for the main working tree and for a working tree that holds the
+     *         repository of a submodule, {@link GitOutcome#REFUSED_BY_POLICY}, also
      *         for a linked working tree of a {@code reftable} repository,
      *         {@link GitOutcome#NOT_A_REPOSITORY} or {@link GitOutcome#FAILED}, also for a linked working tree of a
-     *         bare repository, for a path segment that cannot be resolved (access denied, symbolic-link loop) and for an
+     *         bare repository, for a path segment or a registered working tree that cannot be inspected (access
+     *         denied, symbolic-link loop) and for an
      *         invalid configuration value the status check reads, such as {@code core.autocrlf}, with the failure
      *         class only
      */
@@ -145,7 +165,19 @@ public interface WorktreeOperations {
      * Stages the changes of a working tree (additions, modifications, deletions) and commits them without signing:
      * every change when the input lists no path, else the changes of the listed paths and no other (GDR-CORE-20).
      * The root of a linked working tree inside it is not staged; a registration of a linked working tree whose
-     * directory is gone keeps nothing out of the commit. In a sparse checkout every file the
+     * directory is gone keeps nothing out of the commit.
+     * <p>
+     * <strong>A directory with a {@code .git} entry.</strong> A directory that holds a {@code .git} entry and is no
+     * registered linked working tree is committed as a submodule at the commit its repository has checked out, and
+     * its files are not walked into. When no commit can be read behind the entry, a commit of every change ends
+     * {@link GitOutcome#PATH_REFUSED} with the detail {@code a directory with a .git entry holds no commit}, the index
+     * as it was: an empty {@code .git} file, a {@code .git} file whose administration directory is gone, a nested
+     * repository without a commit. No commit holds a submodule entry with the null id, and no file is left out
+     * silently. At the path of a registered linked working tree the rule of the registration holds, whatever the
+     * {@code .git} entry there names: the directory is kept out of the commit and refuses nothing. A directory whose
+     * files the index already holds is walked into, so their changes are committed.
+     * <p>
+     * In a sparse checkout every file the
      * working tree deliberately does not hold stays in the commit, and a sparse checkout without a change has nothing
      * to commit; while the working tree holds a file to stage where an entry outside the sparse checkout needs a
      * directory, or a file to stage below the path at which such an entry is a file, a commit of every change ends {@link GitOutcome#PATH_REFUSED} with the detail
@@ -164,6 +196,10 @@ public interface WorktreeOperations {
      * link is not followed, so a link to a directory is a file;</li>
      * <li>{@link GitOutcome#PATH_REFUSED}, {@code a parent directory leaves the working tree}: a symbolic link among
      * the parent directories carries the path outside the working tree, or cannot be resolved;</li>
+     * <li>{@link GitOutcome#PATH_REFUSED}, {@code below a directory with a .git entry}: a parent directory of the
+     * path, below the root, holds a {@code .git} entry, as the root of a linked working tree and a nested repository
+     * do. The file belongs to that working tree and is committed from its root, also when the index of this one holds
+     * the path;</li>
      * <li>{@link GitOutcome#PATH_REFUSED}, {@code a directory of the index or of HEAD}: the index holds entries below
      * the path or {@code HEAD} holds a directory there, while the working tree holds no directory there. The one
      * shape that is not refused is a symbolic link that replaced the directory: it is staged as the link, and the
@@ -196,6 +232,11 @@ public interface WorktreeOperations {
      * <strong>Nothing to commit.</strong> When the staged state equals {@code HEAD}, for the listed paths or, without
      * them, for the whole index, the index is written back as it was before the call, so a change that was staged
      * and that the working tree no longer holds stays staged, and the result is {@link GitOutcome#NOTHING_TO_COMMIT}.
+     * The one commit of every change that is made although its tree equals the one of {@code HEAD} concludes a merge:
+     * while the repository holds merge heads and no conflict is left after the staging, also within a rebase, the
+     * commit is created with the merge heads as further parents and the merge is over. That is the merge whose
+     * conflicts were resolved to the content of {@code HEAD}. A cherry-pick or a revert resolved that way has nothing
+     * to commit and keeps its head and its conflict entries.
      * The index is read before the staging and written back as a whole, without a lock held in between: an entry
      * another process stages during the call is lost with it. The caller keeps other writers of the index away for
      * the duration of the call.
@@ -222,7 +263,8 @@ public interface WorktreeOperations {
      * @param input the input
      * @return {@link GitOutcome#OK} with the commit, {@link GitOutcome#NOTHING_TO_COMMIT},
      *         {@link GitOutcome#PATH_REFUSED} or {@link GitOutcome#CONFLICT} for a listed path as above,
-     *         {@link GitOutcome#PATH_REFUSED} also for a sparse checkout whose entries cannot be kept,
+     *         {@link GitOutcome#PATH_REFUSED} also for a sparse checkout whose entries cannot be kept and for a
+     *         directory whose {@code .git} entry gives no commit,
      *         {@link GitOutcome#REFUSED_BY_POLICY} for a present hook and for a linked working tree of a
      *         {@code reftable} repository, {@link GitOutcome#NOT_A_REPOSITORY} or {@link GitOutcome#FAILED}, also for
      *         an invalid configuration value
@@ -272,18 +314,40 @@ public interface WorktreeOperations {
     GitResult<WorktreeStatus> worktreeStatus(Path root, boolean ignored);
 
     /**
-     * Releases the reservation of a branch (GDR-CORE-15). An addition reserves its branch, a new one like an existing one,
+     * Releases the reservation of a branch and removes what the addition that held it left (GDR-CORE-15). An addition
+     * reserves its branch, a new one like an existing one,
      * with a reservation file in the common git directory, {@code worktree-branch-<SHA-1 of the full branch name>.lock},
      * and deletes it once the new working tree is registered or the addition ended. A process that ends between the two
      * leaves the reservation behind, as does a complete addition whose release of it failed, and every later addition
      * of that branch ends
      * {@link GitOutcome#BRANCH_CHECKED_OUT} although no working tree has it checked out; this operation is the way out.
      * <p>
+     * <strong>What is removed.</strong> The reservation records the target its addition claimed and whether the
+     * addition created that directory. With it the operation removes what the rollback of that addition would have
+     * removed:
+     * <ul>
+     * <li>the working tree the addition registered at that target and left locked while it checked out, with its
+     * administration directory: the target directory when the addition created it, else everything in it;</li>
+     * <li>where no such working tree is registered, the claim: the empty {@code .git} file in the target, and the
+     * target directory when the addition created it and it is then empty. Whatever else the directory holds is
+     * kept, and so is a {@code .git} entry that is no empty file.</li>
+     * </ul>
+     * Afterwards the same addition can be made again. Nothing but the reservation is deleted when it records no
+     * target, as one of an addition that had not come that far, or a target that is no longer its own canonical path
+     * inside the main working tree and outside the git directory. The branch a new-branch addition created is kept:
+     * the next addition names it as an existing branch. An administration directory the addition had only begun to
+     * write, without the file that names its working tree, is kept as well; no listing shows it and no addition is
+     * refused for it.
+     * <p>
+     * The reservation is deleted last, so a release that fails, {@link GitOutcome#FAILED} with the exception class,
+     * has kept it and is repeated once its cause is gone. It fails also while an administration directory of the
+     * repository cannot be read, with nothing removed.
+     * <p>
      * The caller guarantees that no addition of that branch runs, in any process, from the call until it returns: a
      * reservation held by a running addition cannot be told apart from a left one, so releasing it would let a second
-     * addition of the branch proceed. The deletion itself is one atomic {@link java.nio.file.Files#delete} of the
-     * reservation file, so of two concurrent releases exactly one reports it. The operation deletes the reservation
-     * file and nothing else, and starts no process.
+     * addition of the branch proceed and would remove what the running one has written. The deletion of the
+     * reservation itself is one atomic {@link java.nio.file.Files#delete}, so of two concurrent releases exactly one
+     * reports it. The operation starts no process.
      * <p>
      * The branch is checked only for a valid reference name {@code refs/heads/<branch>} (JGit 8.0.0
      * {@code Repository.isValidRefName}), not for the branch-name rules an addition applies on top, so a reservation
@@ -292,7 +356,7 @@ public interface WorktreeOperations {
      * @param root   any working-tree root of the repository
      * @param branch the short branch name, as given to {@link #worktreeAdd(WorktreeAddInput)}
      * @return {@link GitOutcome#OK} with the full branch name ({@code refs/heads/<branch>}) whose reservation was
-     *         deleted, {@link GitOutcome#NOT_FOUND} if the branch has no reservation,
+     *         deleted, with what its addition left, {@link GitOutcome#NOT_FOUND} if the branch has no reservation,
      *         {@link GitOutcome#REFUSED_BY_POLICY} for a branch whose {@code refs/heads/<branch>} is no valid
      *         reference name and for the root of a linked working tree of a {@code reftable} repository,
      *         {@link GitOutcome#NOT_A_REPOSITORY}, also for a bare repository, or {@link GitOutcome#FAILED}
@@ -367,7 +431,7 @@ public interface WorktreeOperations {
      * @param head     the {@code HEAD} commit id; {@code null} when unborn or not recorded as an id
      * @param main     whether this is the main working tree
      * @param locked   whether the linked working tree is locked
-     * @param prunable whether the directory of the linked working tree is gone
+     * @param prunable whether the linked working tree is gone: its {@code .git} file is missing or lies below a file
      * @since 0.1
      */
     @Builder

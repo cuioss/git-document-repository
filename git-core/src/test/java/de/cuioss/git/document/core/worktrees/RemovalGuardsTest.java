@@ -222,6 +222,32 @@ class RemovalGuardsTest {
                 () -> assertTrue(Files.isDirectory(gitDirectory), "the repository of the submodule is kept"));
     }
 
+    @Test
+    @DisplayName("GDR-CORE-12: a clean linked working tree whose submodule keeps its repository in the working tree "
+            + "is not removed")
+    void treeWithANestedRepositoryIsRefused(@LocalRepository Repository source) throws Exception {
+        var main = mainTree(source, temp);
+        var linked = added(main);
+        var nested = linked.path().resolve(name());
+        try (Git git = Git.init().setDirectory(nested.toFile()).call()) {
+            Files.writeString(nested.resolve(name()), content() + "\n");
+            git.add().addFilepattern(".").call();
+            git.commit().setMessage(content()).setAuthor(ident()).setCommitter(ident()).setSign(false).call();
+        }
+        commitAll(linked.path());
+        var status = operations.worktreeStatus(linked.path());
+
+        var result = operations.worktreeRemove(main.root(), linked.path());
+
+        assertAll(
+                () -> assertEquals(Set.of(), Objects.requireNonNull(status.value()).all(),
+                        "the working tree is clean: the nested repository is at its recorded commit"),
+                () -> assertEquals(GitResult.of(GitOutcome.PATH_REFUSED, SUBMODULE), result,
+                        "the removal is refused with a detail of its own"),
+                () -> assertTrue(Files.isDirectory(nested.resolve(Constants.DOT_GIT)),
+                        "the repository in the working tree is kept"));
+    }
+
     /** The id of a commit as the repository in a git directory reads it. */
     private static String commitOf(Path gitDirectory, String id) throws Exception {
         try (Repository repository = new FileRepositoryBuilder()
