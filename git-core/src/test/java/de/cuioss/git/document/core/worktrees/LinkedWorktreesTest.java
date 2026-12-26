@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -384,6 +385,23 @@ class LinkedWorktreesTest {
         assertAll(
                 () -> assertDoesNotThrow(() -> LinkedWorktrees.unlock(admin), "unlocking without a lock does not fail"),
                 () -> assertTrue(Files.isDirectory(admin), "the administration directory remains"));
+    }
+
+    @Test
+    @DisplayName("an administration directory that is gone is reported as missing, not as an access failure, and one "
+            + "that is there can be removed")
+    void removableAdministration() throws Exception {
+        var worktrees = Files.createDirectories(base.resolve(name()));
+        var admin = Files.createDirectory(worktrees.resolve(name()));
+        var gone = worktrees.resolve(name());
+
+        var thrown = assertThrows(IOException.class, () -> LinkedWorktrees.requireRemovable(gone),
+                "a directory that is gone cannot be removed");
+
+        assertAll(
+                () -> assertEquals(NoSuchFileException.class, thrown.getClass(), "the directory is missing"),
+                () -> assertDoesNotThrow(() -> LinkedWorktrees.requireRemovable(admin),
+                        "a directory the process may list and write to can be removed"));
     }
 
     private static List<Path> listFiles(Path directory) throws Exception {
