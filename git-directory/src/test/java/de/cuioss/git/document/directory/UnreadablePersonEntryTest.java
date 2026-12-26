@@ -203,7 +203,13 @@ class UnreadablePersonEntryTest {
                 broken("an escape that is no number", entry -> entry + "x-note: \"\\UFFFFFFFF\"\n"),
                 broken("a quoted subject hash and a text that ends in an escape", entry -> entry.replaceFirst(
                         "subject-hash: (\\w+)", "\"subject-hash\" : \"$1\"") + "x-note: \"\\u"),
-                broken("bytes that are no UTF-8", entry -> entry + "x-note: \u00e9\n"));
+                broken("bytes that are no UTF-8", entry -> entry + "x-note: \u00e9\n"),
+                broken("the entry below a further key", entry -> "person:\n" + entry.indent(2)),
+                broken("the entries as items of a sequence", entry -> "- " + entry.indent(2).strip() + "\n"),
+                broken("a flow mapping that does not end",
+                        entry -> "{name: a, " + entry.substring(0, entry.indexOf('\n')) + ","),
+                broken("a byte order mark and carriage returns before an anchor",
+                        entry -> "\u00ef\u00bb\u00bf" + entry.replace("\n", "\r\n") + "x-note: &note a\r\n"));
     }
 
     @ParameterizedTest(name = "GDR-DIR-3: {0}")
@@ -359,7 +365,11 @@ class UnreadablePersonEntryTest {
                         entry -> entry.replaceFirst("subject-hash: \\w+\n", "")),
                 broken("a subject hash that lost a digit", entry -> entry.replaceFirst("subject-hash: \\w", "subject-hash: ")),
                 broken("a subject hash that gained a digit", entry -> entry.replaceFirst("subject-hash: ", "subject-hash: 0")),
+                broken("a malformed subject hash behind an escaped key and no confirmation date", entry -> entry
+                        .replaceFirst("subject-hash: \\w+\nconfirmed: [\\d-]+", "\"subject\\\\x2dhash\": a")),
                 broken("a subject hash without a value", entry -> entry.replaceFirst("subject-hash: \\w+", "subject-hash:")),
+                broken("a subject hash that lost a digit, below a further key", entry -> "person:\n"
+                        + entry.replaceFirst("subject-hash: \\w", "subject-hash: ").indent(2)),
                 broken("no YAML and no subject hash",
                         entry -> "<<<<<<< ours\n" + entry.replaceFirst("subject-hash: \\w+\n", "")),
                 broken("a file above the limit",
@@ -391,6 +401,38 @@ class UnreadablePersonEntryTest {
                     () -> assertEquals(prefilled, value(bind), "the bind lands"),
                     () -> assertEquals(prefilled, value(erase), "the erasure lands"),
                     () -> assertEquals(StoreOutcome.UNAVAILABLE, entry.outcome(), "the pseudonym has a file"),
+                    () -> assertTrue(ownerUnknownLogged(path(broken)), "the log names the file"));
+        }
+    }
+
+    /** Texts that name the subject hash of another pair in an unreadable file without holding it as its own. */
+    static Stream<Arguments> foreignSubjectHashes() {
+        return Stream.of(
+                broken("a key that ends with the name of the key", hash -> "old-subject-hash: " + hash),
+                broken("a key of the application", hash -> "x.subject-hash: " + hash),
+                broken("a comment", hash -> "# subject-hash: " + hash),
+                broken("a comment behind a value", hash -> "x-note: a # subject-hash: " + hash),
+                broken("the text of a value", hash -> "x-note: \"subject-hash: " + hash + "\""),
+                broken("a further key of a flow mapping", hash -> "x-note: {subject-hash: a, other: " + hash + "}"),
+                broken("a comment behind the key", hash -> "subject-hash: # " + hash));
+    }
+
+    @ParameterizedTest(name = "GDR-DIR-3: {0}")
+    @MethodSource("foreignSubjectHashes")
+    @DisplayName("GDR-DIR-3: an unreadable entry that only mentions the subject hash of another person does not block that person, and is logged as one that does not tell whose it is")
+    void shouldNotBlockAPersonAnUnreadableEntryOnlyMentions(String rule, UnaryOperator<String> mention,
+            @Remote LocalRemote remote) throws Exception {
+        String broken = pseudonyms.next();
+        String subject = word();
+        String content = unbound(word()) + mention.apply(hash(subject)) + "\nx-end: \"\\u";
+        try (var attached = attached(remote, Map.of(path(broken), content.getBytes(UTF_8)))) {
+            var login = attached.persons().login(AUTHORITY, subject);
+            var create = attached.persons().create(AUTHORITY, subject, word(), MEMBERSHIPS, List.of(), attestation());
+
+            assertAll(rule,
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, login.outcome(),
+                            () -> "the first login goes on: " + login.detail()),
+                    () -> assertTrue(create.isOk(), () -> "the create lands: " + create.detail()),
                     () -> assertTrue(ownerUnknownLogged(path(broken)), "the log names the file"));
         }
     }

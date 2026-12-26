@@ -650,7 +650,8 @@ application does.
 
 |`login`, `create`, `bind` of the person |passed-on `MALFORMED`,
 `entry: a file that does not read holds the subject hash of the pair`
-|`pseudonym` of the person, and so every draft, save and finalize |the same, nothing written
+|`pseudonym` of the person, and so every draft, save and finalize |the same, nothing written, unless another entry of the
+person reads: that one is answered
 |`entry` and `image` of the pseudonym |passed-on `UNAVAILABLE`, `entry: its file does not read`
 |`erase` and every other write of the entry |passed-on `MALFORMED`, one of the two details
 |the person search |leaves the person out
@@ -661,7 +662,13 @@ application does.
 commit the file with the rule met. Keep the line `subject-hash` as it was: it is what the person is recognised by. Every
 instance reads the repair with its next fetch, and the person logs in under the same pseudonym
 (`UnreadablePersonEntryTest#shouldLoginOnceTheEntryIsRepaired`). To erase the person instead, repair the file first and
-call `erase` then, so the pseudonym is recorded in `erasures.yaml` and stays a former member.
+call `erase` then, so the pseudonym is recorded in `erasures.yaml` and stays a former member. The commit is the operator's
+own, as the one that changes memberships: it needs the same right to push and the same signature
+(<<_a_confirmation_cannot_change_a_team>>).
+
+*A file whose name is no pseudonym*, such as a copy of an entry, keeps the person whose subject hash it holds from `login`,
+`create`, `bind` and `erase` too. When the person has an entry that reads, delete the file; otherwise rename it to the
+pseudonym its history or the documents of the person name.
 
 *Repair a file of `GIT_DIRECTORY-104` first.* It blocks nobody, its own person included: a login of that person is a first
 login and creates a second entry beside the file, and an erasure of that second entry leaves the file on `main`. When both
@@ -997,6 +1004,9 @@ What the application owes:
 * An entry file that does not tell whose it is, above 1 MiB or without a recognisable subject hash, does not stop its
   person from getting a second entry; it is logged as `GIT_DIRECTORY-104`
   (<<_repair_an_entry_that_does_not_read>>).
+* A symbolic link, a directory or a submodule that a commit outside the module puts at the path of an entry counts as no
+  entry: its pseudonym is `NOT_FOUND`, its person is offered a first login, and nothing is logged. The module writes
+  regular files only.
 * The module offers no write of a catalog entry; a catalog changes by a save of the application, checked by
   `Catalogs.saveStep()` when the application passes it, or by a commit outside the libraries, which nothing checks.
 * The check of a contact against the communication types reads the catalog the `Catalogs` instance has published, not

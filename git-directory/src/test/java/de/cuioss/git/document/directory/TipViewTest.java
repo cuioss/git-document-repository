@@ -210,6 +210,17 @@ class TipViewTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-6: with a directory at the path of erasures.yaml the view of main cannot tell whether a pseudonym was erased")
+    void shouldReadDirectoryAtErasuresAsUnreadable(@Remote LocalRemote remote) throws Exception {
+        String pseudonym = new Pseudonyms().next();
+        commitOnMain(remote.repository(), Map.of(PersonIndex.ERASURES + "/a.yaml", "[]\n"));
+
+        var view = PersonSave.TipView.of(value(MainTip.read(remote.repository(), PersonIndex.SCOPE)), null);
+
+        assertEquals(PersonIndex.Erasure.UNREADABLE, view.erasure(pseudonym), "no statement that none is recorded");
+    }
+
+    @Test
     @DisplayName("GDR-DIR-18: an entry file the tip of an attempt holds as a symbolic link holds no entry, subject hash or initials, and is neither read nor sized")
     void shouldLeaveOutSymbolicLinkEntry(@Remote LocalRemote remote) throws Exception {
         String linked = new Pseudonyms().next();

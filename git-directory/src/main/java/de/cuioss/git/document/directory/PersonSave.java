@@ -1036,7 +1036,8 @@ final class PersonSave {
          * @return what the file says about it
          */
         PersonIndex.Erasure erasure(String pseudonym) {
-            if (holdsNoFileAt(PersonIndex.ERASURES) || size(PersonIndex.ERASURES).orElse(0) > DirectoryYaml.MAX_FILE_BYTES) {
+            if (holdsNoFileAt(PersonIndex.ERASURES)
+                    || size(PersonIndex.ERASURES).orElse(0) > DirectoryYaml.MAX_FILE_BYTES) {
                 return PersonIndex.Erasure.UNREADABLE;
             }
             return content(PersonIndex.ERASURES).map(erasures -> PersonIndex.erasure(erasures, pseudonym))

@@ -436,12 +436,15 @@ person a second pseudonym, so the reading keeps what the file tells of its owner
 |a mapping whose `subject-hash` has the form
 |the pair with that subject hash
 
-|a mapping with neither `subject-hash` nor `confirmed`, such as a prefilled entry without a name
+|a mapping without `confirmed` that holds the key `subject-hash` nowhere, also not below a further key, such as a
+prefilled entry without a name
 |nobody: no pair is bound to it
 
 |any other file up to 1 MiB, YAML or not
-|every pair whose subject hash its text names: 64 hex digits of either case behind the key `subject-hash` on its line;
-a file an unfinished merge left with both sides may name two
+|every pair whose subject hash its text names: 64 hex digits of either case behind the key `subject-hash` on its line,
+the key at the start of a line, indented or not, or behind a brace or a comma; a file an unfinished merge left with both
+sides may name two. A longer key such as `old-subject-hash`, a comment and a value beside its key name none
+(`UnreadablePersonEntryTest#shouldNotBlockAPersonAnUnreadableEntryOnlyMentions`)
 
 |a file whose text names none, and a file above 1 MiB, whose content is not searched
 |cannot be told; logged as `GIT_DIRECTORY-104` beside the rule

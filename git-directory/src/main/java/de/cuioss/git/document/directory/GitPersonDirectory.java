@@ -905,7 +905,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      * save runs, the pseudonym that save writes, so the writer authors that save, and only that save, under it. A pair
      * without an entry is refused, also while a {@link #login(String, String)} of it holds a pseudonym in memory and
      * on any other thread while a bind or create of it runs, so no write of the pair is authored under a pseudonym
-     * that names no entry. It assigns none. An entry bound while the call runs wins: its pseudonym is returned. A pair
+     * that names no entry in the directory as last read: an erasure this instance has not fetched is not known to it. It
+     * assigns none. An entry bound while the call runs wins: its pseudonym is returned. A pair
      * whose subject hash only an entry file holds that does not read has an entry, so the answer is not that it has
      * none.
      * <p>
