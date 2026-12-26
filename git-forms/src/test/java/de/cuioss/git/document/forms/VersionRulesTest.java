@@ -273,7 +273,7 @@ class VersionRulesTest {
                 () -> assertEquals(reported, both, "the version at the later path is checked and reported"),
                 () -> assertEquals(reported, laterFirst, "in whichever order the paths are given"),
                 () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(),
-                        List.of(broken + " " + VerifyFourEyes.NO_DIRECTORY)), earlierAlone,
+                                List.of(broken + " " + VerifyFourEyes.NO_DIRECTORY)), earlierAlone,
                         "a run over the earlier path alone says that it did not check it"));
     }
 
@@ -287,7 +287,7 @@ class VersionRulesTest {
         // main holds a directory of the id below the later path before the document is written below the earlier one
         DocumentTransitionsTest.commit(remote.repository(), StoreReferences.MAIN, Map.of("README.adoc",
                 bytes("= Register\n"), later.documentCollection().directory() + "/" + key.id() + "/"
-                        + DocumentLayout.DOCUMENT_FILE, data("Other", "owner", null)));
+                + DocumentLayout.DOCUMENT_FILE, data("Other", "owner", null)));
         String ruled = PlacedFixtures.configuration(temp, "ruled", earlier, FourEyesTest.DISTINCT);
         String directory = earlier.documentCollection().directory() + "/" + key.id() + "/";
         String version;
@@ -308,7 +308,7 @@ class VersionRulesTest {
 
         assertAll(
                 () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(),
-                        List.of(version + " " + VerifyFourEyes.SEVERAL_DIRECTORIES)), both,
+                                List.of(version + " " + VerifyFourEyes.SEVERAL_DIRECTORIES)), both,
                         "the run cannot tell the path of the version and says so"),
                 () -> assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), List.of()), onePath,
                         "a run over the one path checks it there"));

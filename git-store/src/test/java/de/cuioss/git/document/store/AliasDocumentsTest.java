@@ -40,8 +40,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.stream.Stream;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -520,7 +520,7 @@ class AliasDocumentsTest {
 
                 assertAll(
                         () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED,
-                                "indexes[0]: an index of another repository than its entry"), swapped,
+                                        "indexes[0]: an index of another repository than its entry"), swapped,
                                 "no listing names the documents of one repository with the retention of the other"),
                         () -> assertTrue(own.isOk(), () -> "each index with its own entry: " + own.detail()));
             }
