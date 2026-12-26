@@ -3328,18 +3328,18 @@ reference without an object.
 |===
 
 No line names a person. A version commit that names a transition without `distinct-from` is checked for nothing and
-printed nowhere. The last two lines end the run with the exit code `1`, so no run passes over a version it never
+printed nowhere. The last three lines end the run with the exit code `1`, so no run passes over a version it never
 read or a tag nobody finalized.
 
 [cols="1,4",options="header"]
 |===
 | Exit code | When
 
-| `0` | No checked version breaks the rule, every version holds its directory at a path of the run and every
-reference of the name of a version is one. A version that names no transition of the workflow or no performer does
+| `0` | No checked version breaks the rule, every version holds its directory at exactly one path of the run and
+every reference of the name of a version is one. A version that names no transition of the workflow or no performer does
 not change the code.
-| `1` | At least one version breaks the rule, holds no file of its document at a path of the run, or a reference of
-the name of a version is none.
+| `1` | At least one version breaks the rule, holds no file of its document at a path of the run or holds it below
+several of them, or a reference of the name of a version is none.
 | `2` | A usage error; an argument that is no valid path; a configuration the module refuses; an alias without a kind;
 a `--since` that is not the full id of a commit the repository holds (`MALFORMED since: not the full id of a commit of
 the repository`); a repository that cannot be opened; a read failure, of the history included
