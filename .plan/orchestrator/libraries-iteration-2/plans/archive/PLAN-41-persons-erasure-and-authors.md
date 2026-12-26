@@ -130,7 +130,7 @@ is not part of this plan; PLAN-35 carries it.
 - OBSERVED: the concept names the periodic confirmation with the question "Is your team still right?" (`doc/concepts/directory-and-catalogs.adoc:641`), at `5e1fbbf2`.
   - verdict: corroborated | checked_at: 5e1fbbf2 | by: libraries-iteration-2/next | rescoped: n/a | evidence: git grep at 5e1fbbf2: directory-and-catalogs.adoc:641
 - HYPOTHESIS: `entry` can answer `UNAVAILABLE` for a pseudonym without an entry while the erasures do not read without a change of the contract `PersonDirectory` of `git-store`; when it cannot, the owner is asked.
-  - verdict: unverifiable | checked_at: 5e1fbbf2 | by: libraries-iteration-2/next | rescoped: n/a | evidence: a design question the run settles or puts to the owner
+  - verdict: corroborated | checked_at: 0e8a3cf7 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: PersonDirectory.java:82-87 unchanged; GitPersonDirectory.java:1067-1073 answers UNAVAILABLE
 
 ## Expected Surface
 
