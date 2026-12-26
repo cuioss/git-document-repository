@@ -670,7 +670,8 @@ xref:design.adoc#GDR-FORMS-23[Design, GDR-FORMS-23]). `DocumentLayout` gives its
 |===
 
 * *Per-document kind.* `<id>` is the document's ULID, on its working branch.
-* *Numbered kind.* `<id>` is the running number, on the collection branch; `counter()` gives `<collection>/.counter`.
+* *Numbered kind.* `<id>` is the running number, on the collection branch; `counter()` gives `<collection>/.counter`
+  and `closed()` gives `<collection>/.closed`, the closing record of a repository whose alias rolled over.
   Until its first save a new entry lies in the directory of its draft's ULID. A draft write under the ULID that lands
   while that first save runs does not follow the entry to its number: write nothing to the draft of a new entry
   during its first save, and use the key of the number afterwards.
@@ -924,19 +925,50 @@ counter has not given out, is refused as the passed-on `NOT_FOUND` with the deta
 nothing is written, no draft either, and the counter goes on (`VersionRulesTest#keyWithoutAnEntryIsRefused`). An
 entry exists when the collection branch or `main` holds a file of its directory.
 
-After a rollover of the alias, the numbers continue in the later repository when its definition is given the counter
-of the earlier one:
+After a rollover of the alias, the numbers continue in the later repository once the earlier one is closed and the
+later definition is given its counter:
 
 [source,java]
 ----
-Definition later = definition.continuing(RunningNumbers.earlier(earlierClone, kind.at(earlierEntry.path())));
+Kind earlierKind = kind.at(earlierEntry.path());
+Definition earlier = earlierDefinition.within(registry, earlierEntry);
+long closedAt = value(RunningNumbers.close(earlierWriter, earlier, caller, attestation));
+Definition later = laterDefinition.within(registry, laterEntry)
+        .continuing(RunningNumbers.earlier(earlierClone, earlierKind));
 ----
 
-Source: `AliasRolloverTest#numbersContinueAcrossARollover`: the earlier repository holds `R-001` and `R-002`, the first
-entry of the later one is `R-003`, and `register/entry/R-002` and `register/entry/R-003` both resolve. Create entries
-only through the repository `RepositoryRegistry.current` answers. After a second rollover, pass
-`RunningNumbers.highest(List.of(...))` over the readings of every earlier repository. While the earlier counter cannot be read, the first
-entry of the later repository is refused (xref:design.adoc#GDR-FORMS-24[Design, GDR-FORMS-24]).
+Source: `AliasRolloverTest#numbersContinueAcrossARollover`, `#registryDecidesWhichRepositoryAllocates` and
+`#closingTheCurrentRepository`: the earlier repository holds `R-001` and `R-002` and is closed at 2, the first entry
+of the later one is `R-003`, and `register/entry/R-002` and `register/entry/R-003` both resolve.
+
+* `close` is called once per numbered kind when the alias rolls over, with the definition the transitions of that
+  repository use. It writes the counter the alias reached there into `<collection>/.closed` on its collection
+  branch: the counter of the repository, or, for a repository that allocated no number, the counter its definition
+  continues. From that commit on every transition that would allocate a number there is refused as the passed-on
+  `REFUSED`, also by an instance that still runs with the wiring from before the rollover. A second call writes
+  nothing and answers the same counter. With a definition given the registry, the call is refused as the passed-on
+  `REFUSED` while its repository is the one that takes the new entries, so call it from the day of the rollover on.
+* A refused allocation writes no draft where the clone of the instance shows the reason: the closing record, the
+  registry, the earlier counter. An instance whose clone was not fetched since the closing is refused on the attempt
+  of its save, which pushes nothing; the draft of that transition stays, as after every refused save
+  (`AliasRolloverTest#earlierRepositoryAllocatesNoNumberAfterTheLaterOne`, `#closingIsRepeatable`).
+* `within` gives a definition the registry and the entry of its repository: a number is allocated only in the
+  repository `RepositoryRegistry.current` answers at that instant, and a later repository without `continuing`
+  refuses its first entry instead of starting at 1. Pass a `Clock` as the third argument where the instant is not the
+  system's. Such a definition is used with the writer that was opened for that entry; the transitions and `close`
+  throw an `IllegalArgumentException` for another one.
+* `RunningNumbers.earlier` answers the counter of a closed repository only. Until the earlier repository is closed,
+  and from a clone that was not fetched since, the first entry of the later repository is refused; fetch the earlier
+  clone and save again.
+* The entries of the earlier repository keep their saves, transitions and attached files.
+
+After a second rollover, close the second repository with its definition, wired with `continuing` as above: it is
+closed at the counter of the alias also when it allocated no number, and the third repository continues the second
+one alone (`AliasRolloverTest#numbersContinueAcrossTwoRollovers`). Where an earlier repository was closed with a
+definition that continued none, pass `RunningNumbers.highest(List.of(...))` over the readings of every earlier
+repository.
+While the earlier counter cannot be read, the first entry of the later repository is refused
+(xref:design.adoc#GDR-FORMS-24[Design, GDR-FORMS-24]).
 
 [[_read_the_allocated_key_after_a_throwing_call]]
 === Read the allocated key and the commit after a throwing call
@@ -1012,21 +1044,29 @@ of commits the rule reads, and is reported. It runs beside `VerifySignatures` of
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.VerifyFourEyes [--path <path>] [--since <commit>] <git-dir> <configuration-dir> <alias>
+java ... de.cuioss.git.document.forms.VerifyFourEyes [--path <path>]... [--since <commit>] <git-dir> <configuration-dir> <alias>
 ----
 
 Source: the Javadoc of `VerifyFourEyes` (xref:design.adoc#GDR-FORMS-20[`git-forms` Design, GDR-FORMS-20]). The
-arguments are those of `ListDocuments` (<<inspecting>>). Exit codes:
+arguments are those of `ListDocuments` (<<inspecting>>), except that `--path` may be given several times: name every
+path the alias has in the repository. After a rollover of the alias to a further path in the same repository, run it
+with both paths, `--path <earlier path> --path <later path>`; each version is checked at the path its version commit
+holds its document below (`VersionRulesTest#rolloverToAFurtherPathInOneRepository`). After a rollover to another
+repository, run it once per repository with the path of that entry. Exit codes:
 
 * `0`: no checked version breaks the rule, and the run read every version;
 * `1`: at least one version breaks the rule, each as one line `<reference> <version commit> SAME_PERSON <transition>`
   on standard output; or the run left something unread:
 ** a tag of the name of a version that is none, one line `<reference> <object id> NOT_A_VERSION` on standard output
    (`ForeignVersionTagTest`);
-** a version whose version commit holds no file of its document at the path of the run, one line
-   `<reference> <version commit> not checked: the version commit holds no file of the document at the path of the run`
-   on standard error: the alias lies below another path than `--path` names
+** a version whose version commit holds no file of its document at a path of the run, one line
+   `<reference> <version commit> not checked: the version commit holds no file of the document at a path of the run`
+   on standard error: the document lies below another path than `--path` names
    (`VersionRulesTest#versionsOfAnotherPathAreReported`);
+** a version whose version commit holds its document below several paths of the run, one line
+   `<reference> <version commit> not checked: the version commit holds the document at several paths of the run`
+   on standard error: run the check over one of these paths to check it there
+   (`VersionRulesTest#documentBelowSeveralPathsOfTheRun`);
 * `2`: every other failure.
 
 A version whose version commit names no transition of the workflow, or no performer, has no rule to apply: it is
@@ -1269,10 +1309,18 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 * An alias that rolled over: the search, the deadlines and the transitions answer for one repository. Open a writer,
   an index and the transitions for each repository of the alias, and ask each
   (xref:design.adoc#GDR-FORMS-24[Design, GDR-FORMS-24]).
+* The running numbers across a rollover: the library refuses a number in a repository that is closed
+  (`RunningNumbers.close`) or, for a definition given the registry (`Definition.within`), is not the current one.
+  Closing the earlier repository and wiring the definitions is the application's: before the closing, an instance
+  without the registry goes on allocating in the earlier repository, and the later one allocates nothing. A draft of
+  a new entry left in the earlier repository is refused there; the application creates it again in the later one.
+  A later definition given neither the registry nor the earlier counter starts at 1. A writer other
+  than the library that pushes onto the collection branch is not checked.
 * The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` load the kinds without the registry, and so
   without the path of an alias: give the path of the entry with the first option `--path <path>`. Without it they
   read the alias at the root, and for an alias with a path `ListDocuments` finds no document and reports none.
-  `VerifyFourEyes` reports every version it finds no directory of at the path of the run and exits `1`.
+  `VerifyFourEyes` reports every version it finds no directory of at a path of the run and exits `1`; it takes the
+  option once per path of the alias in the repository, `ListDocuments` and `VerifyOutput` take it once.
 * The rules of a workflow for every writer (frozen state, reopen on save, reviewed commit, distinct performers) hold
   for `DocumentTransitions` and `Attachments`; a save through `StoreWriter` directly is not checked.
 * A call accepts changes only to files in the directory of the document or entry it names. An edit, or a file the

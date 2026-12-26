@@ -42,9 +42,10 @@ import org.jspecify.annotations.Nullable;
  * The one rule that tells which Git tags are versions (GDR-STORE-6). A reference
  * {@code refs/tags/<collection>/<id>/v<n>} is a version exactly when it points at the version commit of that document
  * and number on {@code main}: a commit on the first-parent chain of {@code refs/heads/main} whose first paragraph is
- * the subject the finalize composes, {@code Finalize <collection>/<id> v<n>}. Only a finalize writes such a commit:
- * every version commit lands on {@code main} as its new tip, and a save onto {@code main} refuses a message with that
- * subject.
+ * the subject the finalize composes, {@code Finalize <collection>/<id> v<n>}. Only a finalize of the store writes
+ * such a commit: every version commit lands on {@code main} as its new tip, and every save refuses a message with the
+ * subject of a finalize of any document, onto {@code main} and onto every other branch, so also onto the working
+ * branch whose commits the first version commit of a repository without {@code main} puts on that chain.
  * <p>
  * Every other reference of that name form is {@linkplain #foreign() foreign}: a tag pushed by another writer than the
  * store, onto a save commit for example. It is no version, so it bounds no rule that reads the versions, gives no

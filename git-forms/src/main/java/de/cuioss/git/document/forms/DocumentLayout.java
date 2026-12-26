@@ -39,7 +39,9 @@ import org.jspecify.annotations.Nullable;
  * ({@link Attachment}) and, for a kind with a template, the generated output {@value #OUTPUT_FILE} (GDR-FORMS-4), which
  * the step of a save regenerates on every attempt, see {@code TransitionStep}. The id is the ULID of a document of a
  * per-document kind, on its working branch, and the running number of an entry of a numbered kind, on its collection
- * branch, beside the counter file {@code <collection>/}{@value #COUNTER_FILE}. The running number of a new entry is
+ * branch, beside the counter file {@code <collection>/}{@value #COUNTER_FILE} and, once the running numbers of the
+ * repository are closed (GDR-FORMS-24), the closing record {@code <collection>/}{@value #CLOSED_FILE}. The running
+ * number of a new entry is
  * allocated on its first save (GDR-FORMS-9, {@link RunningNumbers}); until then its directory is named by the ULID of its
  * draft, {@code <collection>/<ulid>/}, and the first save moves every file of it to {@code <collection>/<number>/}.
  * <p>
@@ -70,6 +72,13 @@ public final class DocumentLayout {
 
     /** The counter file of a numbered kind. */
     public static final String COUNTER_FILE = ".counter";
+
+    /**
+     * The name of the file that closes the running numbers of a numbered kind in a repository (GDR-FORMS-24), beside
+     * the counter file: it holds the counter the repository reached when its alias rolled over, and from the commit
+     * that writes it on the repository allocates no further number.
+     */
+    public static final String CLOSED_FILE = ".closed";
 
     /** The generated output of a document or entry. */
     public static final String OUTPUT_FILE = "report.adoc";
@@ -238,6 +247,19 @@ public final class DocumentLayout {
             throw new IllegalStateException("a per-document kind has no counter");
         }
         return collectionDirectory() + "/" + COUNTER_FILE;
+    }
+
+    /**
+     * The path of the file that closes the running numbers of a numbered kind (GDR-FORMS-24).
+     *
+     * @return {@code <collection>/.closed}
+     * @throws IllegalStateException if the kind is per-document
+     */
+    public String closed() {
+        if (!kind.isNumbered()) {
+            throw new IllegalStateException("a per-document kind has no counter");
+        }
+        return collectionDirectory() + "/" + CLOSED_FILE;
     }
 
     /**

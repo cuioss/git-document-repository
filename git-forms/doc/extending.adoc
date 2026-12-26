@@ -206,10 +206,12 @@ with all three methods.
 
 *Contract.* `FormsResult<Long> counter()` answers the counter an earlier repository of the alias of a numbered kind
 reached, so that the numbers of the later repository continue after it
-(xref:design.adoc#GDR-FORMS-24[Design, GDR-FORMS-24]): `OK` with a number that is not negative, 0 when the earlier
-repository allocated none. It is asked only while the collection branch of the later repository has no counter file,
-on every attempt of such a save, inside the per-attempt step and under the store's save locks. It must not call the
-writer of that save.
+(xref:design.adoc#GDR-FORMS-24[Design, GDR-FORMS-24]): `OK` with a number that is not negative, 0 when the alias
+allocated none before the later repository. The counter it answers must no longer move: the library's own reading answers a closed
+repository only (`RunningNumbers.close`), an implementation of the application answers for that itself. It is asked
+only while the collection branch of the later repository has no counter file:
+before the draft of such a transition is written, and on every attempt of its save, inside the per-attempt step and
+under the store's save locks. It must not call the writer of that save.
 
 *How to implement.* `RunningNumbers.earlier(clone, kind)` is the implementation over the bare clone of the earlier
 repository and the kind at the path of its entry. An application whose earlier numbers lie elsewhere answers them

@@ -56,6 +56,15 @@ public final class AliasDocuments {
     /** The detail of indexes that are not exactly those of the repositories of the alias. */
     static final String OTHER_INDEXES = "indexes: not one index for every repository of the alias";
 
+    /** The start of the detail of every refusal that names an index by the position of its entry. */
+    private static final String POSITION_PREFIX = "indexes[";
+
+    /** The problem of an index that was opened over the writer of another entry than the one it is given for. */
+    static final String OTHER_ENTRY = "an index of another repository than its entry";
+
+    /** The problem of an index that declares a collection at another path than the path of its entry. */
+    static final String OTHER_PATH = "a collection that does not lie below the path of its entry";
+
     /** The detail of a listing while an index is stale. */
     static final String STALE = "documents: an index of the alias is stale";
 
@@ -82,9 +91,18 @@ public final class AliasDocuments {
      * @param alias    the logical alias
      * @param indexes  the index of every repository of the alias, by its entry of the registry
      * @return {@link StoreOutcome#OK} with the documents of the alias; or {@link StoreOutcome#MALFORMED} with the
-     *         detail {@code alias: no entry of the registry} for an alias the registry does not hold, or
+     *         detail {@code alias: no entry of the registry} for an alias the registry does not hold,
      *         {@code indexes: not one index for every repository of the alias} when an entry of the alias has no
-     *         index or an index is given for another entry; no detail names the alias or a remote
+     *         index or an index is given for another entry,
+     *         {@code indexes[<n>]: an index of another repository than its entry} for an index that was not opened
+     *         over a writer of its entry ({@link StoreWriter#entry()}), as two indexes given for each other's entry
+     *         are: the listing would name the documents of one repository under the retention of another, or
+     *         {@code indexes[<n>]: a collection that does not lie below the path of its entry} for an index that was
+     *         opened for a collection of another path than {@link StoreRepository#path()} of its entry: such an
+     *         index reads the files of another directory than the one the writer of the entry writes, so it would
+     *         show none of its documents. {@code <n>} is the zero-based position of the entry among the
+     *         repositories of the alias ({@link RepositoryRegistry#repositories(String)}); no detail names the
+     *         alias, a remote, a path or a collection
      * @throws NullPointerException if an argument, an entry or an index is {@code null}
      */
     // the wildcard is needed: StoreIndex is final but generic, so a Map<StoreRepository, StoreIndex<Risk>> is no
@@ -103,8 +121,16 @@ public final class AliasDocuments {
             return StoreResult.of(StoreOutcome.MALFORMED, OTHER_INDEXES);
         }
         List<Indexed> indexed = new ArrayList<>();
-        for (StoreRepository repository : repositories) {
-            indexed.add(new Indexed(repository, Objects.requireNonNull(given.get(repository), "index")));
+        for (int position = 0; position < repositories.size(); position++) {
+            StoreRepository repository = repositories.get(position);
+            StoreIndex<?> index = Objects.requireNonNull(given.get(repository), "index");
+            if (!index.isOf(repository)) {
+                return StoreResult.of(StoreOutcome.MALFORMED, POSITION_PREFIX + position + "]: " + OTHER_ENTRY);
+            }
+            if (index.collections().stream().anyMatch(declared -> !declared.path().equals(repository.path()))) {
+                return StoreResult.of(StoreOutcome.MALFORMED, POSITION_PREFIX + position + "]: " + OTHER_PATH);
+            }
+            indexed.add(new Indexed(repository, index));
         }
         return StoreResult.ok(new AliasDocuments(alias, registry, List.copyOf(indexed)));
     }
@@ -169,28 +195,35 @@ public final class AliasDocuments {
      *
      * @return {@link StoreOutcome#OK} with one element per repository, the one the alias starts with first: the entry
      *         of the registry, with its retention period and the day it was written from, the day the next repository
-     *         took over, and the keys of the documents and entries its index holds on {@code main} or on a working
-     *         branch, by collection and id; {@link StoreOutcome#UNAVAILABLE} while an index of the alias is stale
-     *         ({@link StoreIndex#isStale()}), is refreshed while the listing reads it, or the references of its
-     *         clone cannot be read; or {@link StoreOutcome#REFUSED} while a branch of the clone of a repository of
-     *         the alias is behind its fetched tip, as a branch any writer of the clone holds back is
-     *         ({@link StoreWriter#heldBranches()}, GDR-STORE-26): the index then does not show its newest commits.
-     *         The branches are compared with the very index the keys are read from. A listing that leaves a
-     *         document out would shorten a retention. The listing is as current as the last fetch of each
-     *         clone, and two entries of one alias in one repository ({@link StoreRepository#physical()}) are listed
-     *         apart although the repository is deleted as a whole
+     *         took over, the keys of the documents and entries its index holds on {@code main} or on a working
+     *         branch, by collection and id, and the names of the collections below the path of the entry that the
+     *         index was opened for no contributor of ({@link RepositoryDocuments#unread()}), so a repository whose
+     *         collections no contributor reads is not listed as if it held nothing. A document its contributor
+     *         leaves out ({@link IndexContributor#contribute}) is in no key, and neither are the documents of a
+     *         collection the index declares with another kind than the writer of the repository:
+     *         {@code unread} names neither, so empty keys with an empty {@code unread} tell of an empty repository
+     *         only for indexes that keep every document; {@link StoreOutcome#UNAVAILABLE} while an index
+     *         of the alias is stale ({@link StoreIndex#isStale()}), is refreshed while the listing reads it, or the
+     *         references of its clone or the commit of a branch cannot be read; or {@link StoreOutcome#REFUSED} while
+     *         a branch of the clone of a repository of the alias is behind its fetched tip, as a branch any writer of
+     *         the clone holds back is ({@link StoreWriter#heldBranches()}, GDR-STORE-26): the index then does not
+     *         show its newest commits. The branches are compared with the very index the keys are read from. A
+     *         listing that leaves a document out would shorten a retention. The listing is as current as the last
+     *         fetch of each clone, and two entries of one alias in one repository
+     *         ({@link StoreRepository#physical()}) are listed apart although the repository is deleted as a whole
      */
     public StoreResult<List<RepositoryDocuments>> documents() {
         List<RepositoryDocuments> listed = new ArrayList<>();
         for (int position = 0; position < indexed.size(); position++) {
             Indexed one = indexed.get(position);
-            StoreResult<List<DocumentKey>> keys = one.keys();
-            if (!keys.isOk()) {
-                return new StoreResult<>(keys.outcome(), null, keys.detail());
+            StoreResult<Listed> read = one.listed();
+            @Nullable Listed found = read.value();
+            if (!read.isOk() || found == null) {
+                return new StoreResult<>(read.outcome(), null, read.detail());
             }
             @Nullable LocalDate until = position + 1 < indexed.size() ? indexed.get(position + 1).repository().from()
                     : null;
-            listed.add(new RepositoryDocuments(one.repository(), until, Objects.requireNonNull(keys.value())));
+            listed.add(new RepositoryDocuments(one.repository(), until, found.keys(), found.unread()));
         }
         return StoreResult.ok(List.copyOf(listed));
     }
@@ -211,23 +244,37 @@ public final class AliasDocuments {
      * @param repository the entry of the registry, with its retention period and the day it is written from
      * @param until      the day the next repository of the alias took over; {@code null} for the last repository
      * @param documents  the keys of the documents and entries the repository holds, by collection and id
+     * @param unread     the names of the collections of the repository whose documents the listing does not hold,
+     *                   sorted: a collection name the index was opened for no collection of, whose directory
+     *                   {@code <path>/<name>} below the path of the entry lies at the tip of {@code main} or at
+     *                   the tip of a branch of that name, {@code refs/heads/<name>} or
+     *                   {@code refs/heads/<name>/...}. The repository holds content there that
+     *                   {@code documents} does not show, not always documents: a directory of that name form that
+     *                   is no collection is named as well. Its retention is not decided by {@code documents} alone
      * @since 0.1
      */
     public record RepositoryDocuments(StoreRepository repository, @Nullable LocalDate until,
-    List<DocumentKey> documents) {
+    List<DocumentKey> documents, List<String> unread) {
 
         /**
-         * Checks the components and copies the keys.
+         * Checks the components and copies the keys and the names.
          *
          * @param repository the entry of the registry
          * @param until      the day the next repository took over, or {@code null}
          * @param documents  the keys
-         * @throws NullPointerException if {@code repository}, {@code documents} or a key is {@code null}
+         * @param unread     the names of the collections no contributor reads
+         * @throws NullPointerException if {@code repository}, {@code documents}, a key, {@code unread} or a name is
+         *                              {@code null}
          */
         public RepositoryDocuments {
             Objects.requireNonNull(repository, "repository");
             documents = List.copyOf(documents);
+            unread = List.copyOf(unread);
         }
+    }
+
+    /** What the listing reads of one repository: the keys of its index and the collections the index does not read. */
+    private record Listed(List<DocumentKey> keys, List<String> unread) {
     }
 
     /** One repository of the alias with its index. */
@@ -245,22 +292,25 @@ public final class AliasDocuments {
         }
 
         /**
-         * The keys of one published index; UNAVAILABLE for an index that is stale or was refreshed meanwhile,
-         * REFUSED for one that shows less than its clone has fetched.
+         * The keys of one published index and the collections below the path of the entry it does not read;
+         * UNAVAILABLE for an index that is stale or was refreshed meanwhile, REFUSED for one that shows less than its
+         * clone has fetched.
          */
-        StoreResult<List<DocumentKey>> keys() {
-            return keys(index);
+        StoreResult<Listed> listed() {
+            return listed(index, repository.path());
         }
 
-        private static <E> StoreResult<List<DocumentKey>> keys(StoreIndex<E> index) {
+        private static <E> StoreResult<Listed> listed(StoreIndex<E> index, String path) {
             StoreIndex.View<E> view = index.view();
             if (index.isStale()) {
                 return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
             }
             boolean behind;
+            List<String> unread;
             try {
                 // asked of the captured view, so a hold a later refresh publishes cannot pass as complete
                 behind = index.behindFetched(view);
+                unread = index.unreadCollections(path);
             } catch (IOException _) {
                 return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
             }
@@ -278,7 +328,7 @@ public final class AliasDocuments {
                     view.sourceEntries(source, declared).ifPresent(entries -> keys.addAll(entries.entries().keySet()));
                 }
             }
-            return StoreResult.ok(List.copyOf(keys));
+            return StoreResult.ok(new Listed(List.copyOf(keys), unread));
         }
 
         /** Whether two views hold the same sources at the same commits with the same entries. */

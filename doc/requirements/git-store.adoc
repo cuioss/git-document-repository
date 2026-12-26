@@ -90,6 +90,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-5[GDR-STORE-5].
   number on `main`. Every other tag of that name form must count as none: for the finalize and its next number, for
   the anchoring (<<GDR-STORE-16>>), for every listing of versions and for the checks that read them. One rule must
   decide it for all of them.
+* Only a finalize of the store must write a commit that counts as a version commit. A save must be refused when its
+  message carries the subject of a finalize, of whichever document and onto whichever branch, also while `main` does
+  not exist.
 * The next number must be the lowest number above the highest version whose tag name is free. A tag that is no version
   must block no finalize.
 * `n` must not exceed 999999999. A finalize whose next version would exceed it must be refused with nothing written or
@@ -580,6 +583,12 @@ Source: xref:../adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_
   holds the retention period, and the day the next repository took over. The listing must delete nothing. It must be
   `UNAVAILABLE` while an index of the alias is stale and `REFUSED` while a branch of a clone of the alias is behind
   its fetched tip, as a branch the store holds back is, so that no listing leaves a document out.
+* An index whose collections do not lie below the path of its entry must be refused when the indexes of an alias are
+  joined, as `MALFORMED` naming the position of the entry among the repositories of the alias: it reads another
+  directory than the repository of the entry writes, so its listing would name no document. An index of another
+  repository than the one of its entry must be refused the same way.
+* The listing must name every collection a repository holds below the path of its entry that no index of the listing
+  was opened for, so that a repository whose collections no index reads is not listed as if it held nothing.
 * A further entry of an alias without the entry the alias starts with, and two entries of an alias for one day, must be
   refused as `MALFORMED`, by position as in <<GDR-STORE-30>>.
 

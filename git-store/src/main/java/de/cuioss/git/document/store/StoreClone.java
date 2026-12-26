@@ -40,6 +40,7 @@ final class StoreClone {
 
     private static final CuiLogger LOGGER = new CuiLogger(StoreClone.class);
 
+    private final StoreRepository entry;
     private final ExplicitSave.Clone clone;
     private final StoreEvents events;
     private final ListenerDispatch listeners;
@@ -62,6 +63,7 @@ final class StoreClone {
     /**
      * Holds an opened clone with the parts that work on it.
      *
+     * @param entry     the entry of the registry the clone was opened for
      * @param clone     the opened bare clone with its maintenance, transport and anchoring locks and its closed flag,
      *                  shared with {@code schedules}, a save and a finalize
      * @param events    the notification seam of the clone
@@ -69,7 +71,9 @@ final class StoreClone {
      * @param parts     the writes, the fetch with the schedules and the hold of the clone
      * @throws NullPointerException if an argument or a part is {@code null}
      */
-    StoreClone(ExplicitSave.Clone clone, StoreEvents events, ListenerDispatch listeners, Parts parts) {
+    StoreClone(StoreRepository entry, ExplicitSave.Clone clone, StoreEvents events, ListenerDispatch listeners,
+            Parts parts) {
+        this.entry = Objects.requireNonNull(entry, "entry");
         this.clone = Objects.requireNonNull(clone, "clone");
         this.events = Objects.requireNonNull(events, "events");
         this.listeners = Objects.requireNonNull(listeners, "listeners");
@@ -86,6 +90,15 @@ final class StoreClone {
      */
     List<StoreWriter.HeldBranch> heldBranches() {
         return hold.heldBranches();
+    }
+
+    /**
+     * Returns the entry of the registry the clone was opened for.
+     *
+     * @return the entry
+     */
+    StoreRepository entry() {
+        return entry;
     }
 
     /**
