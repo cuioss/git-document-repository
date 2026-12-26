@@ -389,12 +389,13 @@ final class LinkedWorktrees {
      * Deletes the partial file {@link #create(Path, Path, String)} left beside the {@code .git} file of a target: the
      * one of an addition whose process ended after it wrote that file and before it moved it over its claim. The file
      * is the one of such an addition when it holds the line that names one of the given administration directories,
-     * or a start of that line, as a write that was cut off leaves it, an empty file among them. Every other file of
-     * that name was written by someone else and is kept: one of another content, also the line of another
-     * administration directory, one that is no regular file, and one above 16 KiB.
+     * or a start of that line, as a write that was cut off leaves it, an empty file among them. Every other entry of
+     * that name was written by someone else and is kept: one that holds anything else, as the whole line of another
+     * administration directory or the line with more after it, and one that is no regular file. A file above 16 KiB
+     * holds more than the line and is not read.
      *
-     * @param target the target directory of the addition
-     * @param admins the administration directories the addition left
+     * @param target the target directory of the addition, which holds its claim
+     * @param admins the administration directories the addition left, at least one
      * @throws IOException if the file cannot be inspected, read or deleted
      */
     static void deletePartialGitFile(Path target, List<Path> admins) throws IOException {
@@ -492,7 +493,7 @@ final class LinkedWorktrees {
 
     /**
      * Records the claim of an addition in its reservation file, so that
-     * {@link AbandonedAddition#release(Path, String)} finds what the addition left when its process ended: three
+     * {@link AbandonedAddition#release} finds what the addition left when its process ended: three
      * lines, {@code created} or {@code supplied}, the root of the main working tree and the target directory. In a
      * path a backslash is written twice and a line break as a backslash and {@code n}, so every path keeps its line.
      * The file is written to a partial file and moved into place, so it is empty or holds the whole record, never a

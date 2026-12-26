@@ -54,10 +54,10 @@ import org.jspecify.annotations.Nullable;
  * <li>The files of the target are removed with it when the {@code .git} file of the target names that
  * administration directory: they are its working tree, also a file written there since. A {@code .git} file that
  * names another directory belongs to a working tree added there later, which is kept with everything in it.</li>
- * <li>The partial file beside the {@code .git} file of the target is removed when it holds the line that names one
- * of those administration directories, or a start of it: the addition ended between the write of that file and its
- * move over the claim ({@link LinkedWorktrees#deletePartialGitFile}). It is removed before the administration
- * directory it names.</li>
+ * <li>The partial file beside the {@code .git} file of the target is removed while that {@code .git} file is the
+ * empty claim and the partial file holds the line that names one of those administration directories, or a start of
+ * it: the addition ended between the write of that file and its move over the claim
+ * ({@link LinkedWorktrees#deletePartialGitFile}). It is removed before the administration directory it names.</li>
  * <li>The claim is removed: the {@code .git} file of the target when it is an empty file, and the target directory
  * when the addition created it and it is then empty. Whatever else the directory holds was written by someone else
  * and is kept.</li>
@@ -104,9 +104,10 @@ final class AbandonedAddition {
     }
 
     /**
-     * Removes what an addition of a branch left, and its reservation. A release that finds what it was about to
-     * remove gone, and the reservation with it, answers as for a branch without a reservation: another release
-     * removed both while this one ran.
+     * Removes what an addition of a branch left, and its reservation. A release that finds an entry it was about to
+     * inspect or remove gone reads once more what is left, from the reservation on: another release removed that
+     * entry while this one ran. It then finds no reservation, or removes the rest and competes for the reservation,
+     * whose deletion is atomic. An entry that is gone on that second reading too fails the release.
      *
      * @param commonDir the real common git directory
      * @param branchRef the full name of the branch, a valid reference name
@@ -117,24 +118,24 @@ final class AbandonedAddition {
      *                     deleted; the reservation is then kept
      */
     static Release release(Path commonDir, String branchRef, SubmoduleRule rule) throws IOException {
-        Path reservation = LinkedWorktrees.reservationFile(commonDir, branchRef);
+        try {
+            return releaseOnce(commonDir, branchRef, rule);
+        } catch (NoSuchFileException _) {
+            return releaseOnce(commonDir, branchRef, rule);
+        }
+    }
+
+    /** Reads the reservation of a branch, removes what its addition left and deletes it. */
+    private static Release releaseOnce(Path commonDir, String branchRef, SubmoduleRule rule) throws IOException {
         Optional<Claim> recorded;
         try {
-            recorded = LinkedWorktrees.readClaim(reservation);
+            recorded = LinkedWorktrees.readClaim(LinkedWorktrees.reservationFile(commonDir, branchRef));
         } catch (NoSuchFileException _) {
             return Release.NO_RESERVATION;
         }
-        if (recorded.isPresent() && isClaim(commonDir, recorded.get())) {
-            try {
-                if (!remove(commonDir, recorded.get(), branchRef, rule)) {
-                    return Release.HOLDS_SUBMODULE;
-                }
-            } catch (NoSuchFileException gone) {
-                if (LinkedWorktrees.isPresent(reservation)) {
-                    throw gone;
-                }
-                return Release.NO_RESERVATION;
-            }
+        if (recorded.isPresent() && isClaim(commonDir, recorded.get())
+                && !remove(commonDir, recorded.get(), branchRef, rule)) {
+            return Release.HOLDS_SUBMODULE;
         }
         return LinkedWorktrees.releaseBranch(commonDir, branchRef) ? Release.RELEASED : Release.NO_RESERVATION;
     }
@@ -173,7 +174,7 @@ final class AbandonedAddition {
         for (Path admin : left) {
             LinkedWorktrees.requireRemovable(admin);
         }
-        if (Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
+        if (!left.isEmpty() && holdsClaim(target)) {
             LinkedWorktrees.deletePartialGitFile(target, left);
         }
         for (Path admin : left) {
@@ -227,6 +228,24 @@ final class AbandonedAddition {
     }
 
     /**
+     * Whether a target still holds the claim of an addition: a directory whose {@code .git} entry is an empty file.
+     * A target that is no directory any more, one without the entry, as after a release that failed after it removed
+     * the claim, and a {@code .git} entry that is no empty file are someone else's.
+     */
+    private static boolean holdsClaim(Path target) throws IOException {
+        if (!Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        try {
+            var attributes = Files.readAttributes(target.resolve(Constants.DOT_GIT), BasicFileAttributes.class,
+                    LinkOption.NOFOLLOW_LINKS);
+            return attributes.isRegularFile() && attributes.size() == 0;
+        } catch (NoSuchFileException _) {
+            return false;
+        }
+    }
+
+    /**
      * Removes the empty {@code .git} file of the claim, and the directory the addition created once it is empty. A
      * target that is no directory any more, and a {@code .git} entry that is no empty file, are someone else's.
      */
@@ -235,14 +254,8 @@ final class AbandonedAddition {
         if (!Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
             return;
         }
-        Path gitFile = target.resolve(Constants.DOT_GIT);
-        try {
-            var attributes = Files.readAttributes(gitFile, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            if (attributes.isRegularFile() && attributes.size() == 0) {
-                Files.delete(gitFile);
-            }
-        } catch (NoSuchFileException _) {
-            // the claim is gone already, as after a release that failed after it removed the claim
+        if (holdsClaim(target)) {
+            Files.delete(target.resolve(Constants.DOT_GIT));
         }
         if (claim.createdDirectory()) {
             try {

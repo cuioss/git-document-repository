@@ -550,7 +550,8 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   `releaseBranchReservation` refuses by the same rule a working tree a crashed addition left; that one is locked, so
   `git worktree remove` takes `--force` twice, and the release is then repeated. A working tree whose addition ended
   before its checkout wrote the index names no submodule: the release refuses it while any directory below its root
-  holds a `.git` entry. A repository in a working tree with an index that the index does not hold, such as an
+  holds a `.git` entry. Moving the repository out of the working tree and repeating the release is the other way
+  out. A repository in a working tree with an index that the index does not hold, such as an
   ignored one, is deleted with it
   (xref:design.adoc#GDR-CORE-12[Design, GDR-CORE-12], xref:design.adoc#GDR-CORE-13[GDR-CORE-13]).
 * *A merge.* A commit of every change concludes a merge whose conflicts are resolved in the working tree, with the
@@ -566,11 +567,12 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   registered and left locked is removed with every file in it, also one written there since; a caller-supplied
   directory is emptied and kept. A working tree added at that path since is kept. Where no such working tree is registered, the release removes the empty `.git` file
   of the claim, and the directory the addition created when that is then empty; it keeps a caller-supplied directory
-  and every file another writer put there. The file `.git.partial` an addition left in the target is removed when
-  it holds the line that names the administration directory of that addition, or a start of it; one of another
-  content is kept, and the next addition to that path is then `ALREADY_EXISTS`. An index of the working tree that
-  cannot be read ends the release `FAILED` with nothing removed. Of two releases of one reservation at the same time
-  one is `OK` and the other `NOT_FOUND`. It keeps the branch the addition created; the addition is then repeated
+  and every file another writer put there. The file `.git.partial` an addition left in the target beside its empty `.git`
+  file is removed when it holds the line that names the administration directory of that addition, or a start of
+  it; one of another content is kept, and the next addition to that path is then `ALREADY_EXISTS`. An index of the
+  working tree that cannot be read ends the release `FAILED` with nothing removed. Of two releases of one
+  reservation at the same time at most one is `OK`; the other is `NOT_FOUND`, or `FAILED` when it finds entries
+  gone that the first one is still removing, and is then repeated. It keeps the branch the addition created; the addition is then repeated
   with that branch as an existing one. A release that ends `FAILED` keeps the reservation and is repeated; one that
   fails before the removal has removed nothing, one that fails during it a part. The caller
   guarantees that no addition of that branch, and none to the path it named, runs during the release. Left to be
