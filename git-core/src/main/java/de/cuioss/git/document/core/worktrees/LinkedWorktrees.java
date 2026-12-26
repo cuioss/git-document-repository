@@ -494,28 +494,31 @@ final class LinkedWorktrees {
 
     /** The path a line of a record holds, or empty for a line {@link #escaped(Path)} did not write. */
     private static Optional<Path> recordedPath(String line) {
-        var text = new StringBuilder();
-        int index = 0;
-        while (index < line.length()) {
-            char next = line.charAt(index++);
-            if (next == ESCAPE) {
-                if (index == line.length()) {
-                    return Optional.empty();
-                }
-                char escape = line.charAt(index++);
-                if (escape != ESCAPE && escape != 'n') {
-                    return Optional.empty();
-                }
-                next = escape == 'n' ? '\n' : ESCAPE;
-            }
-            text.append(next);
-        }
         try {
-            Path path = Path.of(text.toString());
-            return path.isAbsolute() && path.equals(path.normalize()) ? Optional.of(path) : Optional.empty();
+            return unescaped(line).map(Path::of).filter(path -> path.isAbsolute() && path.equals(path.normalize()));
         } catch (InvalidPathException _) {
             return Optional.empty();
         }
+    }
+
+    /** The text {@link #escaped(Path)} wrote as a line, or empty for a line with another escape or half of one. */
+    private static Optional<String> unescaped(String line) {
+        var text = new StringBuilder();
+        boolean escaping = false;
+        for (char next : line.toCharArray()) {
+            if (escaping) {
+                if (next != ESCAPE && next != 'n') {
+                    return Optional.empty();
+                }
+                text.append(next == 'n' ? '\n' : ESCAPE);
+                escaping = false;
+            } else if (next == ESCAPE) {
+                escaping = true;
+            } else {
+                text.append(next);
+            }
+        }
+        return escaping ? Optional.empty() : Optional.of(text.toString());
     }
 
     /**
