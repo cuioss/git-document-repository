@@ -181,7 +181,7 @@ class RepositoryReaderBlameTest {
     }
 
     @ParameterizedTest(name = "{0} names on {1} levels")
-    @CsvSource({"22, 4"})
+    @CsvSource({"26, 4", "10, 60"})
     @DisplayName("GDR-CORE-18: a rename whose search would read a tree above the bound is not followed, and the blame ends")
     void renameBesideATreeAboveTheBound(int fanout, int levels, @InMemory Repository repository) throws Exception {
         var content = text(line(), line());
