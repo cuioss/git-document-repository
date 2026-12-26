@@ -99,7 +99,8 @@ import org.jspecify.annotations.Nullable;
  * {@link #author}, {@link #committer}, {@link #readBlob}, {@link #openBlob} (a blob as a stream),
  * {@link #findBlobSize} (a blob's size, its content unread), {@link #findMode}, {@link #findRawMode},
  * {@link #findObjectId}, {@link #findEntry} (raw mode and object id in one walk), {@link #findEntries} (the entries at
- * a set of paths, byte for byte) and, for any other
+ * a set of paths, byte for byte), {@link #treeWalk(ObjectReader)} (the one walk over trees, which ends above the bound
+ * of a tree, {@link TreeBound}) and, for any other
  * walk, {@link #read}. Each takes the caller's {@link RevWalk} or {@link ObjectReader}, or the parsed
  * {@link RevCommit} whose identity it reads, so a walk over a reader of the caller's own keeps reading through it.
  * {@code JGitRepositoryOperations} reads its log, the two identities of every commit the log lists included, and
@@ -963,8 +964,56 @@ public final class RepositoryReader {
     }
 
     /**
-     * Finds the file mode of the entry at a path of a tree, through one JGit 8.0.0 {@code TreeWalk.forPath}, which
-     * returns {@code null} for a path the tree does not hold; the walk is closed before the mode is returned.
+     * The one walk over trees, for a reader of the caller's own: a JGit {@link TreeWalk} that ends with a
+     * {@link TreeTooLargeException} when it passes the bound of a tree ({@link TreeBound}). It counts every entry it
+     * visits, those its filter leaves out and every directory included, and may visit
+     * {@link TreeBound#MAX_ENTRIES} entries for each of its trees; an entry below {@link TreeBound#MAX_LEVELS} levels
+     * ends it as well. A filter set on the walk is counted like the one it starts with. In everything else it is JGit's
+     * walk, so the caller runs it through {@link #read}, which converts the parse failures of a malformed tree. One
+     * instance serves one walk: a {@code reset} does not start the count again.
+     *
+     * @param reader the reader, left open when the walk is closed
+     * @return the walk, without a tree, not recursive and with a filter that leaves nothing out
+     * @throws NullPointerException if {@code reader} is {@code null}
+     */
+    public static TreeWalk treeWalk(ObjectReader reader) {
+        return new BoundedTreeWalk(Objects.requireNonNull(reader, READER));
+    }
+
+    /**
+     * The one walk over trees, for a repository: {@link #treeWalk(ObjectReader)} over a reader of its own, which the
+     * walk closes.
+     *
+     * @param repository the repository
+     * @return the walk, without a tree, not recursive and with a filter that leaves nothing out
+     * @throws NullPointerException if {@code repository} is {@code null}
+     */
+    public static TreeWalk treeWalk(Repository repository) {
+        return new BoundedTreeWalk(Objects.requireNonNull(repository, REPOSITORY));
+    }
+
+    /** The walk of {@link #treeWalk(ObjectReader)}: every filter it is given counts. */
+    private static final class BoundedTreeWalk extends TreeWalk {
+
+        BoundedTreeWalk(ObjectReader reader) {
+            super(reader);
+            super.setFilter(TreeBound.counting(TreeFilter.ALL));
+        }
+
+        BoundedTreeWalk(Repository repository) {
+            super(repository);
+            super.setFilter(TreeBound.counting(TreeFilter.ALL));
+        }
+
+        @Override
+        public void setFilter(@Nullable TreeFilter filter) {
+            super.setFilter(TreeBound.counting(filter == null ? TreeFilter.ALL : filter));
+        }
+    }
+
+    /**
+     * Finds the file mode of the entry at a path of a tree, as JGit 8.0.0 {@code TreeWalk.forPath} finds
+     * it, on the bounded walk ({@link #treeWalk(ObjectReader)}); the walk is closed before the mode is returned.
      * <p>
      * JGit 8.0.0 {@code CanonicalTreeParser} reads the object id of an entry only when it is asked for, so the mode of
      * an entry whose name and mode are whole and whose object id is cut off is returned; only
@@ -976,6 +1025,7 @@ public final class RepositoryReader {
      * @return the mode of the entry, as {@code TreeWalk.getFileMode(0)} of JGit 8.0.0 gives it (compare it with the
      *         constants of {@link FileMode}), or empty when the tree holds nothing at the path
      * @throws CorruptObjectException   if JGit cannot parse a tree on the way, with the JGit exception as its cause
+     * @throws TreeTooLargeException    if the walk to the path passes the bound of a tree
      * @throws IOException              as {@code TreeWalk.forPath}: a missing tree or an I/O failure
      * @throws IllegalArgumentException as {@code TreeWalk.forPath}, for an empty path
      * @throws NullPointerException     if an argument is {@code null}
@@ -985,8 +1035,8 @@ public final class RepositoryReader {
     }
 
     /**
-     * Finds the raw mode of the entry at a path of a tree, through one JGit 8.0.0 {@code TreeWalk.forPath}, which
-     * returns {@code null} for a path the tree does not hold; the walk is closed before the mode is returned.
+     * Finds the raw mode of the entry at a path of a tree, as JGit 8.0.0 {@code TreeWalk.forPath} finds
+     * it, on the bounded walk ({@link #treeWalk(ObjectReader)}); the walk is closed before the mode is returned.
      * <p>
      * Unlike {@link #findMode(ObjectReader, String, AnyObjectId)}, whose {@link FileMode} is canonical and so tells
      * apart a regular from an executable file only, the raw mode keeps every bit the tree entry holds, such as the
@@ -1001,6 +1051,7 @@ public final class RepositoryReader {
      * @return the raw mode of the entry, as {@code TreeWalk.getRawMode(0)} of JGit 8.0.0 gives it, or empty when the
      *         tree holds nothing at the path
      * @throws CorruptObjectException   if JGit cannot parse a tree on the way, with the JGit exception as its cause
+     * @throws TreeTooLargeException    if the walk to the path passes the bound of a tree
      * @throws IOException              as {@code TreeWalk.forPath}: a missing tree or an I/O failure
      * @throws IllegalArgumentException as {@code TreeWalk.forPath}, for an empty path
      * @throws NullPointerException     if an argument is {@code null}
@@ -1011,8 +1062,8 @@ public final class RepositoryReader {
     }
 
     /**
-     * Finds the object id of the entry at a path of a tree, through one JGit 8.0.0 {@code TreeWalk.forPath}, which
-     * returns {@code null} for a path the tree does not hold; the walk is closed before the id is returned.
+     * Finds the object id of the entry at a path of a tree, as JGit 8.0.0 {@code TreeWalk.forPath} finds
+     * it, on the bounded walk ({@link #treeWalk(ObjectReader)}); the walk is closed before the id is returned.
      *
      * @param reader the caller's reader
      * @param path   the repository-relative path
@@ -1020,6 +1071,7 @@ public final class RepositoryReader {
      * @return the id of the object the entry names (a blob, a tree or, for a gitlink, a commit of another repository),
      *         or empty when the tree holds nothing at the path
      * @throws CorruptObjectException   if JGit cannot parse a tree on the way, with the JGit exception as its cause
+     * @throws TreeTooLargeException    if the walk to the path passes the bound of a tree
      * @throws IOException              as {@code TreeWalk.forPath}: a missing tree or an I/O failure
      * @throws IllegalArgumentException as {@code TreeWalk.forPath}, for an empty path
      * @throws NullPointerException     if an argument is {@code null}
@@ -1060,8 +1112,8 @@ public final class RepositoryReader {
     }
 
     /**
-     * Finds the raw mode and the object id of the entry at a path of a tree, through one JGit 8.0.0
-     * {@code TreeWalk.forPath}, which returns {@code null} for a path the tree does not hold; the walk is closed before
+     * Finds the raw mode and the object id of the entry at a path of a tree, as JGit 8.0.0
+     * {@code TreeWalk.forPath} finds it, on the bounded walk ({@link #treeWalk(ObjectReader)}); the walk is closed before
      * the entry is returned. It is the lookup of {@link #findRawMode(ObjectReader, String, AnyObjectId)} and
      * {@link #findObjectId(ObjectReader, String, AnyObjectId)} in one walk, for a caller that reads both of a path.
      * <p>
@@ -1073,6 +1125,7 @@ public final class RepositoryReader {
      * @param tree   the tree
      * @return the raw mode and the object id of the entry, or empty when the tree holds nothing at the path
      * @throws CorruptObjectException   if JGit cannot parse a tree on the way, with the JGit exception as its cause
+     * @throws TreeTooLargeException    if the walk to the path passes the bound of a tree
      * @throws IOException              as {@code TreeWalk.forPath}: a missing tree or an I/O failure
      * @throws IllegalArgumentException as {@code TreeWalk.forPath}, for an empty path
      * @throws NullPointerException     if an argument is {@code null}
@@ -1141,6 +1194,7 @@ public final class RepositoryReader {
      * @param paths  the paths, each a buffer of the bytes a tree holds
      * @return the entries at the paths
      * @throws CorruptObjectException if JGit cannot parse a tree on the way, with the JGit exception as its cause
+     * @throws TreeTooLargeException  if the walk to the paths passes the bound of a tree
      * @throws IOException            if a tree is missing or cannot be read
      * @throws NullPointerException   if an argument is {@code null}
      */
@@ -1153,7 +1207,7 @@ public final class RepositoryReader {
             Map<ByteBuffer, PathEntry> files = new HashMap<>();
             Map<ByteBuffer, PathEntry> directories = new HashMap<>();
             Set<ByteBuffer> repeated = new HashSet<>();
-            try (TreeWalk walk = new TreeWalk(reader)) {
+            try (TreeWalk walk = treeWalk(reader)) {
                 walk.addTree(tree);
                 while (walk.next()) {
                     ByteBuffer path = ByteBuffer.wrap(walk.getRawPath());
@@ -1182,8 +1236,8 @@ public final class RepositoryReader {
     }
 
     /**
-     * The one lookup of a path: runs {@code TreeWalk.forPath} through the conversion of the class description and
-     * takes a value of the entry it stands on.
+     * The one lookup of a path: the loop of JGit 8.0.0 {@code TreeWalk.forPath} on the bounded walk, through the
+     * conversion of the class description; it takes a value of the first entry at the path.
      */
     private static <T> Optional<T> findAt(ObjectReader reader, String path, AnyObjectId tree,
             Function<TreeWalk, T> value) throws IOException {
@@ -1191,13 +1245,20 @@ public final class RepositoryReader {
         Objects.requireNonNull(path, PATH);
         Objects.requireNonNull(tree, TREE);
         return read(tree, TREE, () -> {
-            TreeWalk found = TreeWalk.forPath(reader, path, tree);
-            if (found == null) {
-                return Optional.empty();
+            PathFilter at = PathFilter.create(path);
+            try (TreeWalk walk = treeWalk(reader)) {
+                walk.setFilter(at);
+                walk.reset(tree);
+                while (walk.next()) {
+                    if (at.isDone(walk)) {
+                        return Optional.of(value.apply(walk));
+                    }
+                    if (walk.isSubtree()) {
+                        walk.enterSubtree();
+                    }
+                }
             }
-            try (found) {
-                return Optional.of(value.apply(found));
-            }
+            return Optional.empty();
         });
     }
 
@@ -1236,7 +1297,8 @@ public final class RepositoryReader {
      * <li>{@link GitOutcome#NOT_FOUND} with detail {@code pathPrefix: not a valid path}: the prefix is outside the path
      * rule or holds a glob character; nothing is read;</li>
      * <li>{@link GitOutcome#FAILED}: an I/O failure, or a commit or tree JGit cannot parse (see the class
-     * description), then with the detail {@code CorruptObjectException}; the detail names the exception class.</li>
+     * description), then with the detail {@code CorruptObjectException}, or a tree above the bound ({@link TreeBound}),
+     * then {@code TreeTooLargeException}; the detail names the exception class.</li>
      * </ul>
      *
      * @param repository the repository
@@ -1269,7 +1331,7 @@ public final class RepositoryReader {
     private static List<SnapshotFile> files(Repository repository, RevCommit commit, @Nullable TreeFilter filter)
             throws IOException {
         List<SnapshotFile> files = new ArrayList<>();
-        try (TreeWalk tree = new TreeWalk(repository)) {
+        try (TreeWalk tree = treeWalk(repository)) {
             tree.addTree(commit.getTree());
             tree.setRecursive(true);
             if (filter != null) {
@@ -1594,7 +1656,7 @@ public final class RepositoryReader {
 
     /** Whether a recursive walk of the trees under the filter yields an entry. */
     private static boolean matches(ObjectReader objects, TreeFilter filter, ObjectId... trees) throws IOException {
-        try (TreeWalk tree = new TreeWalk(objects)) {
+        try (TreeWalk tree = treeWalk(objects)) {
             tree.reset(trees);
             tree.setRecursive(true);
             tree.setFilter(filter);
@@ -1618,7 +1680,8 @@ public final class RepositoryReader {
      * <li>{@link GitOutcome#NOT_FOUND}: a commit id is no full commit id or no commit of the repository (the id of an
      * annotated tag or a tree included); the detail names the field ({@code from} or {@code to});</li>
      * <li>{@link GitOutcome#FAILED}: an I/O failure, or a commit or tree JGit cannot parse (see the class
-     * description), then with the detail {@code CorruptObjectException}; the detail names the exception class.</li>
+     * description), then with the detail {@code CorruptObjectException}, or trees above the bound
+     * ({@link TreeBound}), then {@code TreeTooLargeException}; the detail names the exception class.</li>
      * </ul>
      *
      * @param repository the repository
@@ -1658,7 +1721,7 @@ public final class RepositoryReader {
     private static List<PathChange> changedPaths(Repository repository, RevCommit older, RevCommit newer)
             throws IOException {
         List<PathChange> changes = new ArrayList<>();
-        try (TreeWalk tree = new TreeWalk(repository)) {
+        try (TreeWalk tree = treeWalk(repository)) {
             tree.addTree(older.getTree());
             tree.addTree(newer.getTree());
             tree.setRecursive(true);

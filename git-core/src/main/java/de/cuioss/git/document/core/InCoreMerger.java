@@ -30,6 +30,7 @@ import java.util.Set;
 
 import de.cuioss.git.document.core.RepositoryReader.PathEntry;
 import de.cuioss.git.document.core.RepositoryReader.TreeEntries;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
@@ -121,7 +122,8 @@ public final class InCoreMerger {
      * file type, such as {@code 644} ({@code DirCacheEntry.setFileMode} throws an {@code IllegalArgumentException}),
      * or two entries of one name, two files or a file and a directory ({@code DirCacheBuilder} throws an
      * {@code IllegalStateException}, for a file and a directory its subclass
-     * {@code DirCacheNameConflictException}); or a tree too large to be read in one piece
+     * {@code DirCacheNameConflictException}); a tree above the bound ({@link TreeBound},
+     * {@code TreeTooLargeException}), measured before the merger reads it; or a tree too large to be read in one piece
      * ({@code LargeObjectException}: JGit 8.0.0 {@code CanonicalTreeParser.reset} reads a tree through
      * {@code ObjectLoader.getCachedBytes()}, which throws it above the streaming threshold: {@link #attempt} maps it
      * for the tree reads of JGit 8.0.0 {@code StrategySimpleTwoWayInCore}, and the catch of
@@ -239,6 +241,10 @@ public final class InCoreMerger {
         }
         requireTree(reader.delegate(), ours);
         requireTree(reader.delegate(), theirs);
+        Optional<Attempt> refused = refuseUnbounded(reader, baseTree, ours, theirs);
+        if (refused.isPresent()) {
+            return new TreeMerge(refused.get(), null);
+        }
         // JGit 8.0.0 StrategySimpleTwoWayInCore.newMerger(ObjectInserter, Config) returns a ThreeWayMerger, which
         // the type of the constant, ThreeWayMergeStrategy, declares for a repository only
         ThreeWayMerger merger = (ThreeWayMerger) MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(inserter,
@@ -246,6 +252,35 @@ public final class InCoreMerger {
         merger.setBase(baseTree != null ? baseTree : Constants.EMPTY_TREE_ID);
         Attempt attempt = attempt(merger, ours, theirs);
         return new TreeMerge(attempt, attempt.clean() ? merger.getResultTreeId() : null);
+    }
+
+    /**
+     * Refuses trees above the bound ({@link TreeBound}) before the merger reads them: JGit 8.0.0
+     * {@code StrategySimpleTwoWayInCore} builds an entry for every path of the merged tree and enters every level. A
+     * tree too large to be read in one piece is the refusal it is for the merger ({@link #attempt(ThreeWayMerger,
+     * AnyObjectId, AnyObjectId)}).
+     *
+     * @return the refusal, or empty when every tree is within the bound
+     * @throws IOException if a tree is missing or malformed or cannot be read
+     */
+    private static Optional<Attempt> refuseUnbounded(ObjectReader reader, @Nullable AnyObjectId baseTree,
+            AnyObjectId ours, AnyObjectId theirs) throws IOException {
+        var bound = new TreeBound();
+        try {
+            if (baseTree != null) {
+                bound.require(reader, baseTree);
+            }
+            bound.require(reader, ours);
+            bound.require(reader, theirs);
+            return Optional.empty();
+        } catch (TreeTooLargeException e) {
+            return Optional.of(new Attempt(false, JGitRepositoryOperations.failureName(e)));
+        } catch (CorruptObjectException e) {
+            if (e.getCause() instanceof LargeObjectException large) {
+                return Optional.of(new Attempt(false, JGitRepositoryOperations.failureName(large)));
+            }
+            throw e;
+        }
     }
 
     /**
@@ -413,7 +448,7 @@ public final class InCoreMerger {
      * file. No file content is merged, so two changes of one file conflict also where their lines would merge.
      * <p>
      * There is no such answer when the commits have more than one merge base, and when the merger refuses their trees: a
-     * path or a mode it rejects, two entries of one name, or a tree too large to be read in one piece
+     * path or a mode it rejects, two entries of one name, a tree above the bound or one too large to be read in one piece
      * ({@link #merge(Repository, String, String)} names each). The files are not read then.
      *
      * @param repository the repository holding both commits
@@ -513,7 +548,8 @@ public final class InCoreMerger {
      * A {@link NameConflictTreeWalk} over the merge base and both tips, so a file on one side and a directory of the
      * same name on the other meet as one entry: an entry one side gives ({@link #side}) is skipped, a subtree included;
      * any other entry is conflicting when it is no tree on one of the three sides, and is entered when it is a tree on
-     * one of them.
+     * one of them. The merge has measured the three trees ({@link TreeBound}), so the walk visits a bounded number of
+     * entries.
      *
      * @param reader     the reader of the repository
      * @param baseTree   the tree of the merge base; {@code null} when the commits have no common ancestor
