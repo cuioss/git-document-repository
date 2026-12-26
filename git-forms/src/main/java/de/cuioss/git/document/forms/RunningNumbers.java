@@ -244,8 +244,8 @@ public final class RunningNumbers {
             case SaveResult.Saved _ -> step.reached;
             // a directory at the path of the record: the draft's file and the tip's directory overlap
             case SaveResult.Conflicting _ -> malformed(NO_CLOSING_RECORD);
-            case SaveResult.NotSaved notSaved -> step.refused ? step.reached
-                    : new FormsResult<>(new FormsResult.PassedOn(notSaved.outcome()), null, notSaved.reason());
+            case SaveResult.NotSaved(var outcome, var reason) -> step.refused ? step.reached
+                    : new FormsResult<>(new FormsResult.PassedOn(outcome), null, reason);
         };
     }
 

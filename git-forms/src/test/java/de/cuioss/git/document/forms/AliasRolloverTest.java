@@ -243,7 +243,6 @@ class AliasRolloverTest {
         }
     }
 
-    /** Submits a new document or entry of the kind of a site, with a link when one is given. */
     /** Every reference of a repository with the object it points at. */
     private static Map<String, String> references(Repository repository) throws IOException {
         Map<String, String> references = new TreeMap<>();
@@ -253,6 +252,7 @@ class AliasRolloverTest {
         return references;
     }
 
+    /** Submits a new document or entry of the kind of a site, with a link when one is given. */
     private static DocumentTransitions.Result submit(Site site, DocumentTransitions transitions,
             @Nullable String related) {
         DocumentKey draft = RunningNumbers.newKey(site.kind());
@@ -590,7 +590,7 @@ class AliasRolloverTest {
     @Test
     @DisplayName("GDR-FORMS-24: a closing that was not saved and whose draft cannot be discarded says so in the log "
             + "and names no path, pseudonym or value")
-    void closingDraftThatIsNotDiscarded(@Remote LocalRemote remote) throws Exception {
+    void closingDraftThatIsNotDiscarded(@Remote LocalRemote remote) {
         seedMain(remote);
         var counted = commit(remote.repository(), ENTRIES, Map.of("entries/.counter", bytes("3\n")));
         var entry = new StoreRepository(ALIAS, remote.uri().toString(), "", "internal", null, null);
@@ -648,7 +648,7 @@ class AliasRolloverTest {
     @Test
     @DisplayName("GDR-FORMS-24: a closing that cannot write its record ends as a result and leaves no draft: a "
             + "caller the directory does not know, a directory at the path of the record")
-    void closingThatWritesNothing(@Remote LocalRemote remote) throws Exception {
+    void closingThatWritesNothing(@Remote LocalRemote remote) {
         seedMain(remote);
         var counted = commit(remote.repository(), ENTRIES, Map.of("entries/.counter", bytes("3\n")));
         var entry = new StoreRepository(ALIAS, remote.uri().toString(), "", "internal", null, null);
@@ -750,7 +750,7 @@ class AliasRolloverTest {
     @Test
     @DisplayName("GDR-FORMS-24: a counter that is none is not closed, neither one the clone holds nor one the "
             + "repository received since")
-    void closingAnUnreadableCounter(@Remote LocalRemote remote) throws Exception {
+    void closingAnUnreadableCounter(@Remote LocalRemote remote) {
         seedMain(remote);
         var counted = commit(remote.repository(), ENTRIES, Map.of("entries/.counter", bytes("3\n")));
         var entry = new StoreRepository(ALIAS, remote.uri().toString(), "", "internal", null, null);

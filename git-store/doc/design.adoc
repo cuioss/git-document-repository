@@ -3605,8 +3605,8 @@ it leaves unread and refuses nothing for it.
 
 Tests: `LogicalAliasTest.Rollover`, `AliasDocumentsTest.Rollover` (a new document lands in the later repository, the
 earlier one stays readable, both are located, the listing names the documents per repository,
-`namesTheCollectionsNoContributorReads`, `namesTheUnreadCollectionsOfTheRoot`, `unreadableBranch`,
-`refusesAnIndexOfAnotherPath`, `refusesSwappedIndexes`).
+`namesTheCollectionsNoContributorReads`, `namesNoCollectionOfAnotherAlias`, `namesTheUnreadCollectionsOfTheRoot`,
+`unreadableBranch`, `refusesAnIndexOfAnotherPath`, `refusesSwappedIndexes`).
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-store`

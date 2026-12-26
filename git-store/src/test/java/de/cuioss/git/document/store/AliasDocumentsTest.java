@@ -384,20 +384,16 @@ class AliasDocumentsTest {
 
         @Test
         @DisplayName("GDR-STORE-31: the listing names the collections of the repository that no contributor reads, "
-                + "and none of another alias of the same repository")
+                + "on their branches and on main")
         void namesTheCollectionsNoContributorReads(@Remote LocalRemote remote) {
             var entry = new StoreRepository(word(), remote.uri().toString(), "isms", word(), null, null);
-            var other = new StoreRepository(word(), remote.uri().toString(), "other", word(), null, null);
-            var registry = value(RepositoryRegistry.of(List.of(entry, other), RemotePolicy.localOnly()));
+            var registry = value(RepositoryRegistry.of(List.of(entry), RemotePolicy.localOnly()));
             var read = value(DocumentCollection.of(word(), Kind.PER_DOCUMENT, entry.path()));
             var perDocument = value(DocumentCollection.of(word(), Kind.PER_DOCUMENT, entry.path()));
             var numbered = value(DocumentCollection.of(word(), Kind.NUMBERED, entry.path()));
             var onMain = value(DocumentCollection.of(word(), Kind.MAIN, entry.path()));
-            var elsewhere = value(DocumentCollection.of(word(), Kind.PER_DOCUMENT, other.path()));
-            var elsewhereOnMain = value(DocumentCollection.of(word(), Kind.MAIN, other.path()));
 
             try (var writer = value(opening(entry, List.of(read, perDocument, numbered, onMain)));
-                 var otherWriter = value(opening(other, List.of(elsewhere, elsewhereOnMain)));
                  var index = index(writer, read)) {
                 var documents = value(AliasDocuments.of(registry, entry.alias(), Map.of(entry, index)));
                 var key = saved(writer, read);
@@ -405,9 +401,6 @@ class AliasDocumentsTest {
                 saved(writer, perDocument);
                 saved(writer, numbered);
                 saved(writer, onMain);
-                var ofTheOtherAlias = saved(otherWriter, elsewhere);
-                saved(otherWriter, elsewhereOnMain);
-                value(writer.fetch());
 
                 var listed = value(documents.documents());
 
@@ -415,11 +408,39 @@ class AliasDocumentsTest {
                 assertAll(
                         () -> assertEquals(List.of(new AliasDocuments.RepositoryDocuments(entry, null, List.of(key),
                                 List.of())), everyCollectionRead, "while every collection of the path is read"),
+                        () -> assertEquals(List.of(new AliasDocuments.RepositoryDocuments(entry, null, List.of(key),
+                                unread)), listed, "the collections below the path that no contributor reads are "
+                                + "named, on their branches and on main"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-31: the listing names no collection of another alias of the same repository")
+        void namesNoCollectionOfAnotherAlias(@Remote LocalRemote remote) {
+            var entry = new StoreRepository(word(), remote.uri().toString(), "isms", word(), null, null);
+            var other = new StoreRepository(word(), remote.uri().toString(), "other", word(), null, null);
+            var registry = value(RepositoryRegistry.of(List.of(entry, other), RemotePolicy.localOnly()));
+            var read = value(DocumentCollection.of(word(), Kind.PER_DOCUMENT, entry.path()));
+            var elsewhere = value(DocumentCollection.of(word(), Kind.PER_DOCUMENT, other.path()));
+            var elsewhereOnMain = value(DocumentCollection.of(word(), Kind.MAIN, other.path()));
+
+            try (var writer = value(opening(entry, List.of(read)));
+                 var otherWriter = value(opening(other, List.of(elsewhere, elsewhereOnMain)));
+                 var index = index(writer, read)) {
+                var documents = value(AliasDocuments.of(registry, entry.alias(), Map.of(entry, index)));
+                var key = saved(writer, read);
+                var ofTheOtherAlias = saved(otherWriter, elsewhere);
+                saved(otherWriter, elsewhereOnMain);
+                value(writer.fetch());
+
+                var listed = value(documents.documents());
+
+                assertAll(
                         () -> assertNotNull(writer.repository().exactRef(StoreReferences.target(ofTheOtherAlias)),
                                 "the clone holds the branch of the other alias"),
                         () -> assertEquals(List.of(new AliasDocuments.RepositoryDocuments(entry, null, List.of(key),
-                                unread)), listed, "the collections below the path that no contributor reads are "
-                                + "named, on their branches and on main, those of the other alias are not"));
+                                List.of())), listed, "the collections of the other alias, on their branches and on "
+                                + "main, are not named"));
             }
         }
 
