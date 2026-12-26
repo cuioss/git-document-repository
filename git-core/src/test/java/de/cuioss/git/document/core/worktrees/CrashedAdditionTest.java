@@ -638,7 +638,7 @@ class CrashedAdditionTest {
 
             assertAll(
                     () -> assertEquals(List.of(GitResult.of(GitOutcome.BRANCH_CHECKED_OUT, CHECKED_OUT),
-                            GitResult.of(GitOutcome.BRANCH_CHECKED_OUT, CHECKED_OUT)), results,
+                                    GitResult.of(GitOutcome.BRANCH_CHECKED_OUT, CHECKED_OUT)), results,
                             "the branch is in use in the main and in the linked working tree"),
                     () -> assertEquals(List.of(GitOutcome.OK, GitOutcome.OK), afterwards,
                             "without the state the branch is added"));

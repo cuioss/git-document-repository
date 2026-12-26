@@ -120,13 +120,13 @@ class CommitGitEntriesTest {
 
         /** An empty {@code .git} file, as an addition leaves it whose process ended after it claimed its target. */
         EMPTY_GIT_FILE {
-            @Override
-            Path arrange(CommitGitEntriesTest test, MainTree main) throws IOException {
-                var directory = Files.createDirectories(main.root().resolve(JGitWorktreeOperationsTest.name()));
-                Files.createFile(directory.resolve(Constants.DOT_GIT));
-                return directory;
-            }
-        },
+        @Override
+        Path arrange(CommitGitEntriesTest test, MainTree main) throws IOException {
+            var directory = Files.createDirectories(main.root().resolve(JGitWorktreeOperationsTest.name()));
+            Files.createFile(directory.resolve(Constants.DOT_GIT));
+            return directory;
+        }
+    },
 
         /** A linked working tree whose administration directory is gone, so its {@code .git} file names nothing. */
         PRUNED_ADMINISTRATION {

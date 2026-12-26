@@ -120,7 +120,7 @@ class CommitConcludesMergeTest {
     }
 
     @ParameterizedTest(name = "GDR-CORE-13: interactive rebase {0}")
-    @ValueSource(booleans = { false, true })
+    @ValueSource(booleans = {false, true})
     @DisplayName("GDR-CORE-13: a merge within a rebase that is resolved to the content of HEAD is concluded with both "
             + "parents")
     void mergeDuringRebaseIsConcluded(boolean interactive, @LocalRepository Repository source) throws Exception {

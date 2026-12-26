@@ -257,7 +257,7 @@ class RemovalGuardsTest {
     /** The id of a commit as the repository in a git directory reads it. */
     private static String commitOf(Path gitDirectory, String id) throws IOException {
         try (Repository repository = new FileRepositoryBuilder()
-                .setGitDir(gitDirectory.toFile()).build()) {
+                     .setGitDir(gitDirectory.toFile()).build()) {
             return Objects.requireNonNull(repository.resolve(id + "^{commit}"), "the commit").name();
         }
     }
