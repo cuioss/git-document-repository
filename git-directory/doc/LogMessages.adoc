@@ -55,7 +55,8 @@ of the entry. For a file whose name is no pseudonym, which may be a person's nam
 replaced by `persons/(file name is no pseudonym)`.
 |GIT_DIRECTORY-101 |GIT_DIRECTORY |Refused in repository %s the file %s: %s
 |Logged when a file was refused as a whole, a catalog file that makes its catalog unreadable or an `erasures.yaml` that
-is read as empty: the repository alias, the repository-relative path and the rule it violates, never a value of the
+gives no former member, with the rule `not a regular file` when a symbolic link, a submodule or a directory lies at
+its path: the repository alias, the repository-relative path and the rule it violates, never a value of the
 file. For a configured catalog whose file or directory `main` does not hold, the path is the configured one and the
 rule `missing file` or `missing directory`. When every catalog of a save reads whole, the catalog check `Catalogs.saveStep()` logs it as well for a catalog
 that lacks an entry the tip serves: the path is then the list file or the directory of the catalog and the rule

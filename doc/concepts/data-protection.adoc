@@ -157,6 +157,23 @@ The application and the operator observe:
 * *Hash, not the subject.* The entry stores the SHA-256 over authority and subject. A random subject cannot be
   recovered; a guessable one, such as an email address, can be found by hashing candidates. Then the persons'
   repository deserves a small circle of readers.
+* *An erasure does not separate the old pseudonym from the new one in the persons' repository.* After an erasure the
+  same login receives a new pseudonym (xref:../requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]). What links the
+  two:
+** The pseudonym itself reveals no link: it is random and derived from nothing.
+** The history of the persons' repository links both. The hash depends on authority and subject only, so the erased
+   entry in the history and the new entry carry the same one
+   (xref:../../git-directory/doc/design.adoc#GDR-DIR-6[`git-directory` Design, GDR-DIR-6]). Whoever may read that
+   repository joins the two pseudonyms, and with them what the person did before and after the erasure, until the
+   rotation of `persons` and the deletion of the old repository, its clones and its backups
+   (<<_repositories_of_an_installation>>).
+** A reader of a content repository alone sees no link, when it never held person entries: it holds pseudonyms and no
+   hash. Where the person entries lie in the directory's repository, the default without
+   `directory.persons.repository`, every reader of that repository sees the link.
+
++
+The operator tells a person who asks for erasure what the erasure does not remove, and agrees with the data
+protection officer whether the circle of readers of `persons` and the interval of its rotation suffice.
 * *The attestation is the application's duty.* The store writes every attestation trailer into the history for good
   and checks only its syntax (xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]); it cannot recognise an
   identifier of a person or session. The application answers for carrying none it does not mean to keep

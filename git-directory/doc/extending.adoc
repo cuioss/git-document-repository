@@ -134,8 +134,12 @@ pseudonym. The interface has no write: the writes, the first login and the bindi
 
 The provider `git` shows what a provider must do beyond the interface:
 
-* *Keep a pseudonym stable* for the same authority and subject while its entry exists, and give a new one, linked to
-  nothing, after an erasure (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]).
+* *Keep a pseudonym stable* for the same authority and subject while its entry exists, and give a new one after an
+  erasure (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]). The new pseudonym of `git` itself
+  reveals no link to the erased one. Its source does: the history of the persons' repository holds the same subject
+  hash under both pseudonyms, until a rotation and the deletion of the old repository, its clones and its backups
+  (xref:design.adoc#GDR-DIR-6[Design, GDR-DIR-6]). A provider states the same for its own source: what there still
+  joins the two.
 * *Create no pseudonym in `pseudonym`, and answer no pair without an entry.* The store calls
   `pseudonym(authority, subject)` for the author of every draft, save and finalize, so it only looks up; a pair
   without an entry is a non-success, also while its first login is in progress, which the store passes on with
@@ -146,6 +150,10 @@ The provider `git` shows what a provider must do beyond the interface:
   while the save runs, on their own thread only, so that save is authored by it and a write of the pair on another
   thread is refused.
 * *Resolve an erased pseudonym as a former member*, with the memberships it still knows.
+* *Answer `NOT_FOUND` only for a pseudonym known to have no entry.* The passed-on `NOT_FOUND` of `entry` says that the
+  text names no entry; every other non-success says nothing about it. While `git` cannot read `erasures.yaml` or one
+  of its items, it answers a pseudonym without an entry as `UNAVAILABLE`, since that pseudonym may be an erased one
+  (xref:design.adoc#GDR-DIR-4[Design, GDR-DIR-4]).
 * *Keep person data out of every detail, log message and `toString`*
   (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]): `git` renders its id, the alias of the persons'
   repository and its index, never an entry.

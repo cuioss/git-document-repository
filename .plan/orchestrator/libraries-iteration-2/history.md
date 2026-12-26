@@ -3200,3 +3200,68 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
   answer. Nothing is written into the other repository. (history.md:2004-2008, 2020-2028)
   [decided 2026-12-25, handle-open (15): carried by the operator, closed; see Decisions]
   [keep: owed_outside — the operator carries the note to Audit Notary]
+
+## Queue annotations settled up to the landing of PLAN-37 (2026-12-26)
+
+- **PLAN-34 shipped 2026-12-26** (#249 `aa9d3b97`, landings/PLAN-34.md): one rule of what a version is, the completed finalize,
+  `Source-Commit`, the unknown key, the restore, the unchecked versions; seven findings marked. No blocker; two majors by the
+  orchestrator's rating (the leaf: minor), both appended to PLAN-37 on the operator's word; four minors in the record.
+- **PLAN-38 shipped 2026-12-26** (#248 `09794847`, landings/PLAN-38.md): the ten medium findings of `git-core-transport.adoc`
+  are fixed and marked; no blocker, no major, nine minors in the record. The rows of CORE-A-7 and CORE-A-8 in
+  `doc/quality-report/README.adoc` (:254, :275) are marked by PLAN-40, deliverable 6, with the rows of PLAN-39.
+- **PLAN-39 shipped 2026-12-26** (#250 `05207009`, landings/PLAN-39.md): MSG-1 to MSG-3, DIR-B-1, DIR-B-4, DIR-B-12 and TS-3
+  are fixed and marked, the low DIR-B-2 with them; no blocker, no major, four minors in the record. The lane changed the
+  channel SPI (`MessageChannel.deliver(Delivery, DeliveryReceipt)`, `DeliveryReceipt`) without asking the owner (m1).
+- **PLAN-40 staged 2026-12-26** (the eight medium findings of `git-core-worktrees.adoc`, 6 deliverables): `git-core`
+  worktrees and `git-testing` only; it also corrects `git-core/doc/usage.adoc:534-535`, marks the README rows of #248 and
+  #250 and completes the `*Fixed:*` line of CORE-A-8. Beside PLAN-37 it shares `AGENTS.md` alone; never beside PLAN-35
+  (7 paths). One question to the owner is written into deliverable 3 (what `releaseBranchReservation` may delete).
+  Emitted 2026-12-26; it ran as `rb-40-working-trees-hold-their-claims`.
+- **PLAN-40 shipped 2026-12-26** (#255 `5e1fbbf2`, landings/PLAN-40.md): the eight medium findings of
+  `git-core-worktrees.adoc` are fixed and marked, the three corrections made. Two majors in `releaseBranchReservation`
+  (M1, M2) go into PLAN-42 by the operator's word; six minors in the record.
+- **PLAN-41 staged and emitted 2026-12-26** (DIR-A-2, DIR-A-3, DIR-A-4, DIR-A-8 of `git-directory-persons.adoc`, 5
+  deliverables): `git-directory` and three concepts only; the sentence of `doc/requirements/git-store.adoc` and the Javadoc
+  of `PersonDirectory` on an "unlinked" pseudonym stay for a plan after PLAN-37. One question to the owner is in deliverable 4.
+- **PLAN-42 staged and emitted 2026-12-26** (M1 and M2 of landings/PLAN-40.md with m2, m3, m4; 4 deliverables): the worktrees
+  of `git-core` only. PLAN-37, PLAN-41 and PLAN-42 share `AGENTS.md` alone; PLAN-35 waits for all three (9, 7 and 5 paths).
+  **Both run since 2026-12-26** beside PLAN-37 (lanes `rb-41-persons-erasure-and-authors`, `rb-42-release-of-a-crashed-addition`).
+- **PLAN-37 holds five deliverables since 2026-12-26**: M1 and M2 of landings/PLAN-24.md, the documents, and M1 and M2 of
+  landings/PLAN-34.md. Emitted 2026-12-26 beside PLAN-39 (disjoint but for `AGENTS.md`). **It runs since 2026-12-26** (lane `rb-37-rollover-guarantees`). PLAN-35 waits for PLAN-37, PLAN-41 and PLAN-42.
+  TS-1 (`AnchorVerification`, `git-timestamp.adoc`) can be planned now that PLAN-34 has landed.
+- **PLAN-24 shipped 2026-12-25** (#236 `a865e7b9` and #242 `3bba92e3`, landings/PLAN-24.md): logical aliases, the path form of a
+  link, the rollover; the owner answered the four questions. No blocker, three majors (M1, M2, M3) under Open Defects, four minors
+  that stay in the record.
+- **PLAN-34, then PLAN-35,** one at a time, since both change `git-store` and `git-forms`; both were re-read at `3bba92e3` (cleanup,
+  2026-12-25). PLAN-35 asks the owner how large a tree may be.
+- **PLAN-37** (M1 and M2 of landings/PLAN-24.md, 3 deliverables) follows PLAN-34; never beside PLAN-34 or PLAN-35. PLAN-34 holds seven
+  deliverables, one above the cap, since M3 lies in the class its deliverable 1 rewrites (operator, 2026-12-25).
+- **PLAN-34 runs since 2026-12-25** (lane `rb-34-versions-and-four-eyes`). **PLAN-38** (the ten medium findings of
+  `git-core-transport.adoc`, 6 deliverables, two questions to the owner) was staged and emitted beside it on the operator's word
+  "start another plan": it stays in `git-core` and shares only `AGENTS.md`. It leaves `doc/quality-report/README.adoc` to PLAN-34;
+  its rows of CORE-A-7 and CORE-A-8 are marked later. Never beside PLAN-35.
+- **Scope 3 since 2026-12-26** (operator: "make it n=3"). **PLAN-38 runs since 2026-12-25** (lane
+  `rb-38-transport-holds-its-claims`). **PLAN-39** (seven medium findings: MSG-1 to MSG-3, DIR-B-1, DIR-B-4, DIR-B-12, TS-3;
+  6 deliverables) was staged and emitted beside PLAN-34 and PLAN-38. It touches no source of `git-core`, `git-store` or `git-forms`.
+  The operator accepted its overlap with PLAN-34 (`AGENTS.md` and `doc/concepts/data-protection.adoc`, the latter through the
+  directory PLAN-34 declares). TS-1 stays out (`AnchorVerification` of `git-store`). It leaves `doc/quality-report/README.adoc`
+  to PLAN-34. Never beside PLAN-35 (`git-directory`).
+- **PLAN-36 shipped 2026-12-25** (#243 `e939632e`, landings/PLAN-36.md): M1 and M2 of landings/PLAN-33.md are fixed; no blocker, no
+  major, five minors that stay in the record. The leaf rates one of them (a usage sentence on a half-removed linked tree) major.
+- **PLAN-30 shipped 2026-12-25** (#227 `a6a79fed`, landings/PLAN-30.md): no blocker, no major, one minor that stays in the record.
+- **PLAN-31 shipped 2026-12-25** (#229 `dd55ab74`, landings/PLAN-31.md): no blocker, one major (a restore can revert a published stage
+  completion), to PLAN-34 deliverable 6.
+- **PLAN-33 shipped 2026-12-25** (#234 `1f8415af`, landings/PLAN-33.md): the three high findings on working trees are fixed and marked
+  in the report; no blocker, two majors (M1, M2) under Open Defects, seven minors that stay in the record.
+
+## PLAN-37 closed the majors of PLAN-24 and PLAN-34 (#256)
+
+- **After a rollover the library does not hold two guarantees itself** (landings/PLAN-24.md M1, M2): two entries of one alias
+  can receive one number, and a listing for the retention can be `OK` and empty for a repository that holds documents. PLAN-37,
+  deliverables 1 and 2. M3 of the same record is fixed by #249 (history.md, the heading below).
+  [keep: open_item — retire when PLAN-37 ships]
+- **Two majors of the merged PLAN-34** (landings/PLAN-34.md M1, M2; operator, 2026-12-26): before `main` exists a save commit can
+  count as a version of another document, and `VerifyFourEyes` cannot pass after a rollover within one repository. PLAN-37,
+  deliverables 4 and 5.
+  [keep: open_item — retire when PLAN-37 ships]
+

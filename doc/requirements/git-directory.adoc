@@ -88,6 +88,10 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-3[GDR-DIR-3].
   included, and a role in a team to its holders through the person search (<<GDR-DIR-13>>).
 * A pseudonym must resolve to its entry from the active person directory or, if erased, to a former-member marker
   with the memberships recorded at erasure (<<GDR-DIR-6>>).
+* While `erasures.yaml` or one of its items cannot be read, or its path holds something other than a file, the
+  resolution of a pseudonym without an entry must be `UNAVAILABLE`, the detail naming the rule and no pseudonym. It must not be the `NOT_FOUND` that says the pseudonym
+  has no entry (xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]). The entries and the former members of the readable
+  items must still resolve.
 
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-4[GDR-DIR-4].
 
@@ -113,6 +117,9 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-5[GDR-DIR-5].
 * The same commit must delete the profile image of the entry (<<GDR-DIR-17>>), so contacts and image leave the
   current record with the entry, and must free its initials (<<GDR-DIR-18>>).
 * The pseudonym must then resolve to a former member with those memberships.
+* No write of the person directory must be authored by an erased pseudonym after its erasure. Every attested write
+  of it other than a first login must be refused when its author names no bound entry, before the save and on the tip
+  it would land on, also on an instance that has not fetched the erasure.
 * Erasure must never rewrite history.
 
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-6[GDR-DIR-6].

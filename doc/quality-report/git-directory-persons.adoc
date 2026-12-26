@@ -112,6 +112,8 @@ State in the design that a file above 1 MiB is not searched.
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
+*Fixed:* #259, while `erasures.yaml` or one of its items does not read, `entry` of a pseudonym without an entry is `UNAVAILABLE` with a detail naming the rule and no pseudonym, also while a symbolic link or a directory lies at the path, and the members and the former members of the readable items are still answered.
+
 *Where:* `PersonIndex.java:327-353`; `GitPersonDirectory.java:1036-1042`.
 
 *Claimed:* "``entry`` must answer a pseudonym without an entry with the passed-on `NOT_FOUND` [...] Every other non-success
@@ -147,6 +149,8 @@ while `erasures.yaml` or one of its items does not read. Otherwise state the lim
 
 *Severity:* medium. *Category:* security-claim. *Verified:* reproduced.
 
+*Fixed:* #259, the documents and the Javadoc of `git-directory` and the two concepts state that the pseudonym itself reveals no link, that the history of the persons' repository links both through the subject hash until a rotation and the deletion of the old repository, its clones and backups, and that a reader of a content repository that never held person entries sees none. What is left: `doc/requirements/git-store.adoc` (GDR-STORE-19, "a new, unlinked pseudonym") and the Javadoc of `PersonDirectory` in `git-store` still state it without that bound.
+
 *Where:* `GitPersonDirectory.java:1402-1403, 3123-3124, 3254-3255`; `git-directory/doc/design.adoc:484-485, 803-804`;
 `git-directory/doc/usage.adoc:480`; `git-directory/doc/extending.adoc:137-138`;
 `doc/requirements/git-store.adoc:274-275`; `doc/concepts/identity-and-signing.adoc:90-91`; the Javadoc of
@@ -181,6 +185,8 @@ both through the subject hash until a rotation. Add this to _What Has to Be Done
 === DIR-A-4: `erase`, `saveUnbound`, `save` and the plain `confirm` accept an author who was erased
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Fixed:* #259, `erase`, `saveUnbound`, `save` and every `confirm` refuse an author whose pseudonym names no bound entry as `REFUSED` with `author: names no bound entry`, before the save and on the tip of every attempt, so no write of the person directory is authored by an erased pseudonym after its erasure. What is left: a save of another writer (a document, a catalog, an inbox) on an instance that has not fetched the erasure is still authored under the erased pseudonym.
 
 *Where:* `GitPersonDirectory.java:3168-3170` (`erase`), `2025-2027` (`saveUnbound`), `2155-2157` (`save`), `2459-2464`
 (`confirm` without contacts and tags), `2210-2212` (`namesUnbound`).
@@ -221,6 +227,8 @@ the author then replaces two.
 === DIR-A-8: The confirmation asks "Is your team still right?", but no write can record a "no"
 
 *Severity:* medium. *Category:* adoc. *Verified:* by reading.
+
+*Fixed:* #259, _Staying Current_ of the concept and _Periodic confirmation_ of `usage.adoc` state that a confirmation cannot change a team, what the search and the tasks of a role do meanwhile, and the two ways an operator has instead; no write of the memberships is built (owner's answer of 2026-12-26).
 
 *Where:* `doc/concepts/directory-and-catalogs.adoc:630-644`; `git-directory/doc/usage.adoc:524-563`.
 
