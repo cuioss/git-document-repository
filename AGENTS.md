@@ -89,10 +89,18 @@ directory is searched, so a root without it, a bare repository and the root of a
 `REFUSED_BY_POLICY` for every operation, its addition included. A commit of every change keeps the entries outside a
 sparse checkout (package-private `SparseEntries`), and a listed path outside it is refused; a commit of every change whose
 staging fails writes the index back as it was, and a registration of a linked working tree whose directory is gone
-keeps nothing out of the commit. `commit` takes listed paths in `GitCommitInput.paths` (empty: every change); the package-private
-`ListedPaths` refuses a listed path, an untracked one an ignore rule excludes included, before anything is staged, with
+keeps nothing out of the commit. A commit of every change refuses a directory whose `.git` entry gives no commit
+(`PATH_REFUSED`, the index as it was), unless a registered linked working tree lies there, and concludes a merge
+resolved to the content of `HEAD` with the parents of the merge. `commit` takes listed paths in `GitCommitInput.paths` (empty: every change); the package-private
+`ListedPaths` refuses a listed path, an untracked one an ignore rule excludes and one below a directory with a `.git`
+entry included, before anything is staged, with
 a detail naming its place in the list, and a call
-that finds nothing to commit writes the index back as it was. The only `LogRecord` holder is `GitCoreLogMessages`. Details:
+that finds nothing to commit writes the index back as it was. `worktreeAdd` is `BRANCH_CHECKED_OUT` also for a branch a
+rebase or a bisect of a working tree holds. A linked working tree is prunable only when its `.git` file is missing or
+lies below a file; one that cannot be inspected ends `worktreeList` and `worktreeRemove` as `FAILED`, and
+`worktreeRemove` refuses one that holds the repository of a submodule (`PATH_REFUSED`). An addition records its target
+in the reservation of its branch, and `releaseBranchReservation` removes with the reservation what a crashed addition
+left (package-private `AbandonedAddition`). The only `LogRecord` holder is `GitCoreLogMessages`. Details:
 [`git-core/README.adoc`](git-core/README.adoc).
 
 ### `git-testing`
@@ -104,8 +112,8 @@ of malformed commit and tree shapes every module's tests use, each named with th
 `CommitGraphs` makes a repository on disk read its commits through a commit-graph file, also one that lists a commit
 JGit cannot parse. `@LocalRepository` and `@Remote` create their repository in the `files` reference format whatever
 the host sets. `@HermeticGitConfiguration` with
-`HermeticGitConfigurationExtension` isolates a test from the host's Git configuration and from its
-`GIT_DEFAULT_REF_FORMAT`; it does not support tests that run concurrently in one JVM. Details: [`git-testing/README.adoc`](git-testing/README.adoc).
+`HermeticGitConfigurationExtension` isolates a test from the host's Git configuration, from its global ignore file
+and from its `GIT_DEFAULT_REF_FORMAT`; it does not support tests that run concurrently in one JVM. Details: [`git-testing/README.adoc`](git-testing/README.adoc).
 
 ### `git-store`
 

@@ -217,13 +217,13 @@ final class LinkedWorktrees {
     /**
      * The branches a rebase or a bisect holds, of the main working tree and of every linked one: {@code HEAD} names no
      * branch while a rebase is stopped, and names another one while a bisect runs, so the branch is in use although no
-     * working tree is listed with it. Read from the files git writes, with the content git 2.56.1 and JGit 8.0.0
-     * {@code RebaseCommand} were observed to write:
+     * working tree is listed with it. Read from the files git writes:
      * <ul>
-     * <li>{@code rebase-merge/head-name} and {@code rebase-apply/head-name} hold the full name of the branch, or
-     * {@code detached HEAD} for a rebase that started without one, which holds no branch;</li>
+     * <li>{@code rebase-merge/head-name} and {@code rebase-apply/head-name} hold the full name of the branch. A rebase
+     * that started without one holds no branch: git 2.56.1 was observed to write {@code detached HEAD} then, and JGit
+     * 8.0.0 {@code RebaseCommand.getHeadName} writes the commit id;</li>
      * <li>{@code BISECT_START} holds the short name of the branch, or the commit id of a bisect that started without
-     * one, which holds no branch.</li>
+     * one, which holds no branch (observed with git 2.56.1).</li>
      * </ul>
      * The files of a linked working tree lie in its administration directory.
      *

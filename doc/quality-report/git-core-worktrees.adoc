@@ -211,6 +211,8 @@ The commit contains `unfinished`. The existing tests use a directory outside eve
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
 
+*Fixed:* #255, a commit of every change whose staged index holds a submodule entry with the null id is `PATH_REFUSED` with the detail `a directory with a .git entry holds no commit`, the index written back as it was, so no commit holds such an entry; at the path of a registered linked tree the directory is kept out of the commit and nothing is refused.
+
 *Where:* `JGitWorktreeOperations.java:925-927`, `:1002-1027`.
 
 *Claimed:* "Without a listed path it must carry every change of the working tree" (`doc/requirements/git-core.adoc:169-170`).
@@ -231,6 +233,8 @@ git adds the files of the first two directories. It refuses the third: `does not
 === CORE-C-5: The documented way out of a crashed addition does not lead out
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Fixed:* #255, an addition records its target in the reservation of its branch, and `releaseBranchReservation` removes with the reservation the working tree the addition registered and left locked with `initializing`, or else its empty `.git` file and the directory it created when that is then empty (owner's decision of 2026-12-26), so the same addition ends `OK` again. Left: an addition at a commit takes no reservation, and a process that ends between the claim of the target and the record leaves a `.git` file no record names; both are removed by hand, as the limits of `git-core/doc/usage.adoc` say.
 
 *Where:* `JGitWorktreeOperations.java:371-416`; `LinkedWorktrees.java:86-93`; `WorktreeOperations.java:68-72`; `git-core/doc/design.adoc:1538-1544`.
 
@@ -257,6 +261,8 @@ The test `crashedProcessRecovered` creates a reservation alone. No crash of an a
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
+*Fixed:* #255, `prunable` is decided from the attributes of the `.git` file: only a missing file, or one below a file, is gone, and a linked tree that cannot be inspected ends `worktreeList` and `worktreeRemove` as `FAILED`, nothing removed.
+
 *Where:* `LinkedWorktrees.java:158`; `JGitWorktreeOperations.java:866-867`.
 
 *Claimed:* "a segment that cannot be resolved for another reason, a directory without access or a symbolic-link loop, ends the removal `FAILED` with the exception class, nothing removed" (`WorktreeOperations.java:111-113`).
@@ -280,6 +286,8 @@ git refuses the same removal with rc 128. The existing test `inaccessibleDirecto
 === CORE-C-7: A merge resolved to our side can never be concluded
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Fixed:* #255, a commit of every change allows an unchanged tree where JGit takes the merge heads as parents, so a merge resolved to the content of `HEAD` ends `OK` with the parents of the merge and no entry left in conflict; a commit of listed paths during a merge stays `CONFLICT`.
 
 *Where:* `JGitWorktreeOperations.java:920`, `:939-943`, `:973-977`.
 
@@ -305,6 +313,8 @@ git concludes the same merge with two parents.
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
 
+*Fixed:* #255, `worktreeRemove` is `PATH_REFUSED` with the detail `the working tree holds the repository of a submodule` while the administration directory holds `modules`, also for a prunable tree, and while the index of the tree holds a submodule whose directory holds a `.git` entry; the limits of `git-core/doc/usage.adoc` name submodules.
+
 *Where:* `JGitWorktreeOperations.java:877-881`.
 
 *Claimed:* "Removes a clean, unlocked linked working tree" (`WorktreeOperations.java:102`). No document names a limit for submodules.
@@ -328,6 +338,8 @@ git refuses: `working trees containing submodules cannot be moved or removed`.
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced for a rebase, by reading for a bisect.
 
+*Fixed:* #255, `worktreeAdd` reads `rebase-merge/head-name`, `rebase-apply/head-name` and `BISECT_START` of the main and of every linked working tree, so a branch a rebase or a bisect holds is `BRANCH_CHECKED_OUT`.
+
 *Where:* `JGitWorktreeOperations.java:796-801`.
 
 *Claimed:* "``BRANCH_CHECKED_OUT`` for a branch checked out in the main or another linked" working tree (`git-core/doc/design.adoc:1371`).
@@ -344,6 +356,8 @@ The next commit of every change there undoes the rebased content.
 === CORE-C-18: A listed file of another working tree is left out of the commit silently
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Fixed:* #255, a listed path with a parent directory that holds a `.git` entry is `PATH_REFUSED` before anything is staged, with the detail `paths[n]: below a directory with a .git entry`.
 
 *Where:* `ListedPaths.java:169-233`, `:337-358`.
 
@@ -362,6 +376,8 @@ PLAN-31 covers the similar case of an ignored listed path. This file is not igno
 === CORE-C-23: The test isolation lets the host's global ignore file through
 
 *Severity:* medium. *Category:* security claim (isolation of the tests). *Verified:* reproduced.
+
+*Fixed:* #255, the isolating reader answers no XDG configuration directory, which JGit 8.0.0 handles (`WorkingTreeIterator.loadRulesFromDefaultFile`), so the global ignore file of the host does not count inside the isolation; the Javadoc of `HermeticGitConfiguration` and the design of `git-testing` name the file.
 
 *Where:* `HermeticGitConfigurationExtension.java:161-211`.
 

@@ -281,7 +281,7 @@ a damaged repository is a failure: GitResult[outcome=NOT_FOUND, value=null, deta
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
 
-*Fixed:* #248, `invalid old id sent`, `already exists` and `no such ref`, the wordings of a JGit 8.0.0 remote over HTTP, are in `LOST_RACE_MESSAGES`, so a leased push that loses such a race is `LEASE_REFUSED` (owner's decision of 2026-12-25).
+*Fixed:* #248, `invalid old id sent`, `already exists` and `no such ref`, the wordings of a JGit 8.0.0 remote over HTTP, are in `LOST_RACE_MESSAGES`, so a leased push that loses such a race is `LEASE_REFUSED` (owner's decision of 2026-12-25). Left: a JGit remote that denies non-fast-forward updates answers a reference created meanwhile as a non-fast-forward, so that push stays `REJECTED` (`git-core/doc/design.adoc`, GDR-CORE-7).
 
 *Where:* `core/JGitRepositoryOperations.java:214-218`, `:285-287`; `core/RepositoryOperations.java:158-165`; `git-core/doc/design.adoc:649-652`; `doc/requirements/general.adoc:79-82`.
 

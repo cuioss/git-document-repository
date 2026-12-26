@@ -29,7 +29,8 @@ All public types are in the package `de.cuioss.git.document.testing`.
 |`@Remote` |Selects a `LocalRemote` for a `LocalRemote` parameter
 |`LocalRemote` |A second bare repository with the `file:` URL it is reached by
 |`LocalRemoteExtension` |The resolver `@Remote` registers
-|`@HermeticGitConfiguration` |Isolates a test class or method from the host's Git configuration
+|`@HermeticGitConfiguration` |Isolates a test class or method from the host's Git configuration and its global
+ignore file
 |`HermeticGitConfigurationExtension` |The extension `@HermeticGitConfiguration` registers
 |`GitGenerators` |Factory of the generators: `credentials()` and `distinctTexts()`
 |`GitCredentialGenerator` |Generates a `GitCredential`

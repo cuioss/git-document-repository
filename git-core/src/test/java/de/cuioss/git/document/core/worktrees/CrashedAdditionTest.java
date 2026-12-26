@@ -584,8 +584,11 @@ class CrashedAdditionTest {
             branchOn(main, branch);
             var gitDirectory = main.root().resolve(Constants.DOT_GIT);
             Files.createDirectories(gitDirectory.resolve("rebase-merge"));
-            // what git 2.56.1 and JGit 8.0.0 write for a rebase and a bisect that started on a detached HEAD
+            Files.createDirectories(gitDirectory.resolve("rebase-apply"));
+            // a rebase that started on a detached HEAD: git 2.56.1 writes the text, JGit 8.0.0 RebaseCommand the id
             Files.writeString(gitDirectory.resolve("rebase-merge").resolve("head-name"), "detached HEAD\n");
+            Files.writeString(gitDirectory.resolve("rebase-apply").resolve("head-name"), main.head().name() + "\n");
+            // a bisect that started on a detached HEAD, as git 2.56.1 writes it
             Files.writeString(gitDirectory.resolve("BISECT_START"), main.head().name() + "\n");
 
             var result = operations.worktreeAdd(
