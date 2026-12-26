@@ -568,7 +568,9 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   (`git worktree remove` takes `--force` twice for its locked working tree); the empty `.git` file of a process that
   ended before it recorded its claim, within the first file operations of the addition, after which the next addition
   to that path is `ALREADY_EXISTS`; and the directory of a process that ended inside the rollback of a failed
-  addition, whose `.git` file names an administration directory that is gone
+  addition, whose `.git` file names an administration directory that is gone. A release that fails while it deletes
+  the administration directory, after the file `gitdir` of that directory is gone, is not taken up by the next one:
+  it leaves a directory below `worktrees` that names no working tree and blocks no addition
   (xref:design.adoc#GDR-CORE-15[Design, GDR-CORE-15]).
 * *A working tree that cannot be inspected.* A linked working tree is prunable only when its `.git` file is missing
   or lies below a file. While the `.git` file of one registered working tree cannot be inspected, such as below a
