@@ -184,4 +184,28 @@ class VersionTagsTest {
                 () -> assertEquals(List.of(new ForeignTag(StoreReferences.version(key, 1), malformed)),
                         tags.foreign(), "only the tag on the malformed commit is foreign"));
     }
+
+    @Test
+    @DisplayName("an annotated tag that names a blob as a commit is foreign and ends no reading")
+    void mistypedTagTarget(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var key = document("items");
+        var second = FixtureRefs.versionCommit(repository, StoreReferences.version(key, 2), TIME);
+        var blob = blob(repository);
+        ObjectId mistyped;
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            mistyped = inserter.insert(Constants.OBJ_TAG, ("object " + blob.name()
+                    + "\ntype commit\ntag t\ntagger a <a@example.org> 1 +0000\n\nm\n").getBytes(UTF_8));
+            inserter.flush();
+        }
+        MalformedObjects.writeLooseRef(repository, StoreReferences.version(key, 1), mistyped);
+
+        var tags = VersionTags.of(repository, key);
+
+        assertAll(
+                () -> assertEquals(List.of(new VersionTag(StoreReferences.version(key, 2), second, 2)),
+                        tags.versions(), "the version is still read"),
+                () -> assertEquals(List.of(new ForeignTag(StoreReferences.version(key, 1), blob)), tags.foreign(),
+                        "the tag is foreign, with the object it names"));
+    }
 }

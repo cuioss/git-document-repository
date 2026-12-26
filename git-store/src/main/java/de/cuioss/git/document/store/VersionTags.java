@@ -27,6 +27,7 @@ import java.util.Set;
 
 import de.cuioss.git.document.core.RepositoryReader;
 import org.eclipse.jgit.errors.CorruptObjectException;
+import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Ref;
@@ -239,7 +240,8 @@ public final class VersionTags {
             });
             commit.disposeBody();
             return new Pointed(target, subject(ref.getName()).equals(DocumentFinalization.firstParagraph(message)));
-        } catch (MissingObjectException | CorruptObjectException _) {
+        } catch (MissingObjectException | IncorrectObjectTypeException | CorruptObjectException _) {
+            // IncorrectObjectTypeException: an annotated tag that names its object with another type than it has
             return new Pointed(target, false);
         }
     }

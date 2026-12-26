@@ -475,6 +475,59 @@ class AppliedDraftTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-3: after a restore that ended before its draft, the step of the next save still runs")
+    void stepAfterAnEndedRestore(@Remote LocalRemote remote) throws Exception {
+        try (var fixture = open(remote)) {
+            fixture.delete();
+            var staged = Objects.requireNonNull(fixture.tip(fixture.draft()));
+            fixture.operations().loseNextAcknowledgment();
+            fixture.save();
+            var clone = fixture.writer().repository();
+            var left = MalformedObjects.commit(clone, MalformedObjects.emptyTree(clone), word(), staged);
+            AppliedDrafts.takeBack(clone, fixture.draft(), staged.name(), left.name());
+            var before = fixture.published();
+            var added = word() + "s";
+            var content = word();
+            var calls = new AtomicInteger();
+
+            var saved = fixture.writer().save(fixture.caller(), ATTESTATION, fixture.key(), Map.of(), word(), _ -> {
+                calls.incrementAndGet();
+                return new SaveStep.Edits(List.of(put(added, content)));
+            });
+
+            var expected = new TreeMap<>(before);
+            expected.put(added, content);
+            assertAll(
+                    () -> assertInstanceOf(SaveResult.Saved.class, saved),
+                    () -> assertEquals(1, calls.get(), "the step ran"),
+                    () -> assertEquals(expected, fixture.published(), "and its edits are published"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: the record of a draft that was deleted counts for nothing in a draft written anew")
+    void recordOfADeletedDraft(@Remote LocalRemote remote) throws Exception {
+        try (var fixture = open(remote)) {
+            fixture.delete();
+            fixture.operations().loseNextAcknowledgment();
+            fixture.save();
+            var clone = fixture.writer().repository();
+            // a discard that ended after the draft and before its records
+            RefUpdate delete = clone.updateRef(fixture.draft());
+            delete.setForceUpdate(true);
+            delete.delete();
+            fixture.edit(word());
+
+            var newest = AppliedDrafts.newest(clone, fixture.draft(), fixture.target());
+
+            assertAll(
+                    () -> assertEquals(1, fixture.records(), "the record of the former draft is left"),
+                    () -> assertEquals(Optional.empty(), newest,
+                            "its commit started at the target branch, which is no commit of the new draft"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-STORE-3: a record that cannot be moved to the commit that takes back is a failure")
     void takeBackOfALockedRecordFails(@Remote LocalRemote remote) throws Exception {
         try (var fixture = open(remote)) {

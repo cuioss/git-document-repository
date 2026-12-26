@@ -518,8 +518,12 @@ tip, the staged one or a later one. It writes the next draft commit only onto th
   (`AppliedDrafts.giveBack`), so the draft never holds a restore that no record covers.
 * A process that ends between the records and the draft, and a setting back that fails, leave a record on a restoring
   commit the draft does not hold. Its one parent is the commit the save applied, so `AppliedDrafts` reads such a
-  record as naming that parent: the changes of the draft count from the applied commit, the next save applies nothing
-  again, and a later restore moves the record with the others (`AppliedDraftTest#recordOfAnEndedRestore`).
+  record as naming that parent, for every reader of the records (`AppliedDrafts.records`): the changes of the draft
+  count from the applied commit, the next save applies nothing again and still runs its step, and a later restore
+  moves the record with the others (`AppliedDraftTest#recordOfAnEndedRestore`, `#stepAfterAnEndedRestore`). The parent
+  counts only as a commit of the draft. The first commit of a draft starts at the target branch, so the parent of a
+  record that a deleted draft left is in the history of the record's own save commit: such a record counts for
+  nothing in a draft written anew (`AppliedDraftTest#recordOfADeletedDraft`).
 * The edits and the pseudonym are checked as for a draft write: a put by blob id and a path outside the key are
   `MALFORMED`.
 
@@ -931,7 +935,8 @@ The rule is held once, in the public `VersionTags`: `read(repository)`, `ofColle
 `of(repository, key)` answer `versions()` and `foreign()`, `latest()` and `nextNumber()`. The finalize, the anchoring,
 the anchor verification and `git-forms` read the versions through it. It reads the tags of the repository it is
 given, so a clone answers for what it has fetched. One tag never ends the reading of the others: the tags are read
-through `RepositoryReader`, and an object that is missing or cannot be parsed makes its tag foreign. Each tag is read
+through `RepositoryReader`, and an object that is missing or cannot be parsed, also the object of an annotated tag
+that names it with another type than it has, makes its tag foreign. Each tag is read
 on a walk of its own, because JGit 8.0.0 `RevCommit.parseCanonical` enters the tree id of a commit into the pool of
 its walk before it reads the parents: a commit that cannot be parsed would leave an object of the wrong type under
 that id for the next read (`VersionTagsTest`).
