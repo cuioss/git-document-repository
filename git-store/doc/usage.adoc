@@ -630,8 +630,9 @@ together, or more than 64 levels, or cannot be read, with and without the file a
 the branch at its newest commit with a tree within the bound; every other branch is read, searched, saved and
 finalized as before (`OversizedTreeTest.othersGoOn`). Push a commit with a tree within the bound on top, or reset or
 delete the branch: the next fetch releases the hold (`OversizedTreeTest.released`). When a restricted key signed the
-commit, a commit of an unrestricted key has to bring back the whole tree the branch is held at
-(`OversizedTreeTest.restoredByTheWholeTree`). A save or finalize that would write such a tree is `REFUSED`, detail
+commit with that tree or the commit after it, a commit of an unrestricted key has to bring back the whole tree the
+branch is held at (`OversizedTreeTest.restoredByTheWholeTree`); it settles every other offending commit since then as
+well (`OversizedTreeTest.stackedOffensesReleasedByTheHeldTree`). A save or finalize that would write such a tree is `REFUSED`, detail
 `<branch>: tree above 200000 entries or 64 levels or not readable, not pushed`
 (`OversizedTreeTest.ownCommitRefused`).
 

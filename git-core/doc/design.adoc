@@ -1144,12 +1144,18 @@ Both are constants (the owner's decision of 2026-12-26). A tree above the bound 
   branches of `git-store`. They read each distinct tree object once, so a tree that contains itself many times costs
   its few objects.
 * The bound covers the whole tree a read walks, also where the read keeps the entries below one path only. A read of
-  one path (`findMode`, `findEntry` and the other lookups) enters the directories on the way to it and is not bounded.
-* Outside it stay the trees JGit walks inside an API of its own: the note map of `GitNotes`, and the checkout, the
-  status and the staging of the package `worktrees`.
+  one path (`findMode`, `findEntry`, the other lookups and `history`) enters the directories on the way to it only and
+  counts the entries it passes there. So it reads a path of a tree above the bound, unless more than 200,000 entries
+  come before it or it lies below the 64th level (`TreeBoundTest.filteredWalk`, `TreeBoundTest.historyOfAPath`).
+* `InCoreMerger` measures the base as well as the tips. Where the tips differ in a directory, the merger reads every
+  entry of the base there, and one wide directory of the base may lie at every path of the tips.
+* The rename search of `blame` is JGit's own; the reader runs the same comparisons on the bounded walk before
+  (<<GDR-CORE-18>>).
+* Outside it stay the trees JGit walks inside an API of its own: the note map of `GitNotes`, which loads the
+  directories on the way to a note, and the checkout, the status and the staging of the package `worktrees`.
 
-`snapshot`, `history`, `changes` and `blame` of a repository above the bound, in-core writing on such a first parent and an in-core
-merge of such a tip are `FAILED`, detail `TreeTooLargeException` (`TreeBoundTest`).
+`snapshot` and `changes` of a tree above the bound, in-core writing on such a first parent and an in-core merge of such
+a tip or base are `FAILED`, detail `TreeTooLargeException` (`TreeBoundTest`).
 
 Reads that JGit makes inside an API the reader does not wrap stay outside it. Each keeps its own documented mapping of
 `LargeObjectException` to a result, and none is a conversion:
@@ -2418,6 +2424,12 @@ defaults:
 
 * *Renames are followed.* Its constructor sets `setFollowFileRenames(true)`: a rename between a commit and its parent
   is found with a `RenameDetector` (`renameFollowed`).
+* *The rename search is bounded.* For a file a parent lacks, `BlameGenerator.findRename` lists every difference of the
+  two whole trees, without a limit and out of reach of the bounded walk. `RepositoryReader` therefore visits the
+  versions of the file first and runs each of these comparisons on the bounded walk (<<tree-bound>>). When one passes
+  the bound, it switches `setFollowFileRenames` off for the whole blame: a line then belongs to the commit that brought
+  the file to its path (`renameBesideATreeAboveTheBound`). A commit with such a tree elsewhere in the history changes
+  nothing (`renameApartFromATreeAboveTheBound`).
 * *No copy or move detection.* The generator has none, so a line moved within the file or copied from another file
   belongs to the commit that put it where it is; `git blame -M` and `-C` have no counterpart (`copyNotFollowed`).
 * *Its own walk.* The generator creates a `RevWalk` of its own, which `RepositoryReader` cannot replace. In a

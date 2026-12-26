@@ -1872,8 +1872,8 @@ reference, whose name may carry a document id.
 * *Failures.* An unknown reference is the passed-on `NOT_FOUND`. A read failure is the passed-on `FAILED` naming the
   exception class: `IOException`, or `CorruptObjectException` for an unparsable commit or an object too large to load
   (JGit's `LargeObjectException`, converted by `RepositoryReader`). The changed paths of a commit of a restricted key
-  whose tree is above the bound of a tree are the `TreeTooLargeException` of the reader, an `IOException`, and `FAILED`
-  as well. Every other exception propagates
+  that compares a tree above the bound of a tree are not listed: the commit is `OUTSIDE_PATHS`, since nothing shows that
+  every path lies inside. A malformed or missing tree is `FAILED`. Every other exception propagates
   (<<failure-analysis>>).
 * *Shallow history.* Reaching a commit listed in the `shallow` file (JGit 8.0.0 `ObjectDatabase.getShallowCommits`,
   whose parents `RevWalk` treats as absent) is `INCOMPLETE` (`<reference>: history is shallow`), never a success. The
@@ -2734,10 +2734,16 @@ levels), and a branch whose tree is above the bound is held, so that no reader o
   (`BranchHoldCostTest`) and the kept answers do not outgrow the commits the branches stand on and the held commits
   behind them.
 * *Release.* The next commit with a usable tree releases the hold: the tree of the tip decides, not the commits
-  between. When a restricted key signed the commit with the unusable tree, its changed paths cannot be read. It is then
-  an offending commit on the whole tree and is restored only by a commit of an unrestricted key whose tree is that of
-  the newest usable commit of the first-parent chain before it, or the one its branch was held at
-  (`HoldStates.Offense.wholeTrees`; `OversizedTreeTest.restoredByTheWholeTree`).
+  between. When a restricted key signed the commit with the unusable tree, or the commit after it, the changed paths of
+  that commit cannot be read. It is then an offending commit on the whole tree and is restored only by a commit of an
+  unrestricted key whose tree is that of the newest usable commit of the first-parent chain before it, or the one its
+  branch was held at
+  (`HoldStates.Offense.wholeTrees`; `OversizedTreeTest.restoredByTheWholeTree`). A restricted key can therefore not
+  release such a hold, also not by removing the tree.
+* *The held tree resolves every offense.* While an offense on a whole tree is open, a commit of an unrestricted key with
+  the tree the branch is held at resolves every open offense, one on files on top of it and one a merge brought
+  included: that tree holds the content of none (`OversizedTreeTest.stackedOffensesReleasedByTheHeldTree`,
+  `OversizedTreeTest.mergedOffenseReleasedByTheHeldTree`).
 * *Own commits.* A save or finalize whose commit would have such a tree is `REFUSED`, detail
   `<target branch>: tree above 200000 entries or 64 levels or not readable, not pushed` (`BranchHold.TREE_ABOVE_BOUND`),
   nothing pushed and the draft kept, also without a restricted key.
@@ -2939,8 +2945,9 @@ pair.
   `main`.
 * `OversizedTreeTest`: beside a branch whose tree names itself many times, without `signing.allowed-signers`, with an
   unrestricted file and with a restricted key, the other documents are indexed, searched, fetched and saved, also after
-  a restart (`othersGoOn`); the hold is released (`released`, `restoredByTheWholeTree`) and an own commit with such a
-  tree is refused (`ownCommitRefused`).
+  a restart (`othersGoOn`); the hold is released (`released`, `restoredByTheWholeTree`,
+  `stackedOffensesReleasedByTheHeldTree`, `mergedOffenseReleasedByTheHeldTree`) and an own commit with such a tree is
+  refused (`ownCommitRefused`).
 * `HoldStatesTest`: over random histories the states are the same in whatever order and in however many calls the
   commits are judged, and those of one file are not used for another.
 * `BranchHoldCostTest`: counted by the commits read and verified, a fetch onto a branch that stays held judges its new

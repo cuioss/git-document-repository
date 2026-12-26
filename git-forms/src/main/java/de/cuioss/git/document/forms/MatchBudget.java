@@ -80,7 +80,7 @@ final class MatchBudget {
 
     private final Map<String, Violation> refused = new LinkedHashMap<>();
     private long allowed = READS;
-    private long reads;
+    private long used;
 
     /** The answer of a match. */
     enum Match {
@@ -158,9 +158,8 @@ final class MatchBudget {
         allowed += (long) READS_PER_CHARACTER * text.length();
         try {
             return pattern.matcher(new CountedText(text, 0, text.length())).find() ? Match.FOUND : Match.NOT_FOUND;
-        }
-        // the matcher holds no state beyond this call, so a match that ran out of stack leaves nothing behind
-        catch (Exhausted | StackOverflowError _) {
+        } catch (Exhausted | StackOverflowError _) {
+            // the matcher holds no state beyond this call, so a match that ran out of stack leaves nothing behind
             return refuse(pointer, TOO_COSTLY);
         }
     }
@@ -199,10 +198,10 @@ final class MatchBudget {
 
         @Override
         public char charAt(int index) {
-            if (reads >= allowed) {
+            if (used >= allowed) {
                 throw new Exhausted();
             }
-            reads++;
+            used++;
             Objects.checkIndex(index, length());
             return text.charAt(start + index);
         }

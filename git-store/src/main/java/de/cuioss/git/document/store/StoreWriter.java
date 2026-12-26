@@ -988,7 +988,8 @@ public final class StoreWriter implements AutoCloseable {
      * A branch is held, whatever {@code signing.allowed-signers} says, when the tree of its fetched tip is above the
      * bound of a tree ({@link de.cuioss.git.document.core.TreeBound}: 200,000 entries, 64 levels) or cannot be read.
      * Any commit with a tree within the bound on top of it releases the hold, unless a restricted key signed the commit
-     * with that tree: then a commit of an unrestricted key has to bring back the whole tree the branch is held at.
+     * with that tree or the commit after it: then a commit of an unrestricted key has to bring back the whole tree the
+     * branch is held at.
      * <p>
      * A branch is also held when the configured
      * {@code signing.allowed-signers}, read on every open and fetch, restricts a key to paths and a commit signed with

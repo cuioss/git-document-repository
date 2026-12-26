@@ -461,11 +461,12 @@ decision of 2026-12-26.
 * A commit whose tree is above the bound of a tree (xref:git-core.adoc#GDR-CORE-9[GDR-CORE-9]) or cannot be read must
   hold its branch in the same way, with and without a restricted entry and with and without
   `signing.allowed-signers`. The store must read on once the branch has a tree within the bound again. When a
-  restricted key signed the commit, a later commit of a key valid and without restriction at its time must bring back
-  the whole tree the branch is held at.
-* One branch that is held, or that cannot be read, must not stop another: every other branch must be moved, read,
-  searched, saved and finalized. A branch that cannot be read must end the opening or fetch with a failure that names
-  it, after the other branches were moved.
+  restricted key signed that commit or the one after it, a later commit of a key valid and without restriction at its
+  time must bring back the whole tree the branch is held at. That commit must settle every offending commit the branch
+  reached since.
+* A held branch must not stop another: every other branch must be moved, read, searched, saved and finalized.
+* A branch with a commit that cannot be read, or whose reference cannot be moved, must end the opening, fetch, save or
+  finalize with a failure that names it, after the other branches were moved.
 * Every other unverified commit must only be listed by the verification, never hold a branch.
 * The store must not push a commit of its own that it would hold a branch before: the save or finalize must be refused.
 * The store must read on once a later commit, signed with a key valid and without restriction at its time, has

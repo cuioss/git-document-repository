@@ -271,7 +271,8 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-17[GDR-CORE-17].
 
 * The library must name, for each line of a file at a revision, the commit that last changed the line, with the author
   and the commit time of that commit and the path the file had in it.
-* It must follow the file across renames.
+* It must follow the file across renames. When the search for a rename would read a tree above the bound
+  (<<GDR-CORE-9>>), it must follow none and name for a line the commit that brought it to the file's path.
 * The caller may ask for a range of lines. A range that does not lie within the file must be a distinct outcome.
 * A file with binary content must be a distinct outcome.
 * A file larger than the library's limit for a file read into memory must be refused unread.

@@ -59,7 +59,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A commit of a restricted key whose changed paths cannot be listed, because a tree is above the bound of
  * {@link BoundedTrees} or cannot be read, is an offense on the whole tree: only a commit with exactly the tree of the
- * newest usable commit before it, or of the commit its branch is held at, restores it. So one such commit is judged
+ * newest usable commit before it, or of the commit its branch is held at, restores it. While one is open, a commit
+ * with the tree the branch is held at restores every other open offense as well. So one such commit is judged
  * like every other one, and the commits on top of it as well.
  * <p>
  * One entry per commit stays in memory, also of a commit no branch reaches any more; the sets of offending commits are
@@ -167,9 +168,13 @@ final class HoldStates {
             done.addAll(state.resolved());
         }
         open.removeAll(done);
+        if (check.unrestricted() && givesBackHeldTree(commit, open)) {
+            done.addAll(open);
+            open.clear();
+        }
         if (check.unrestricted()) {
             for (ObjectId offending : List.copyOf(open)) {
-                if (restores(walk, commit, Objects.requireNonNull(offenses.get(offending)))) {
+                if (restores(walk, commit, offense(offending))) {
                     open.remove(offending);
                     done.add(offending);
                 }
@@ -183,6 +188,32 @@ final class HoldStates {
         Set<ObjectId> unresolved = shared(open, parents.stream().map(State::unresolved).toList());
         Set<ObjectId> resolved = shared(done, parents.stream().map(State::resolved).toList());
         states.put(id, new State(unresolved, resolved, held(walk, commit, unresolved)));
+    }
+
+    /**
+     * Whether a commit has the tree its branch is held at, or that of its first parent when the branch is not held
+     * there, while an offense on a whole tree is open. That tree holds the content of no open offense, so it resolves
+     * each of them: one that a merge brought, and one on files that came on top of the tree nobody can compare with.
+     */
+    private boolean givesBackHeldTree(RevCommit commit, Set<ObjectId> open) throws IOException {
+        if (commit.getParentCount() == 0
+                || open.stream().allMatch(offending -> offense(offending).wholeTrees().isEmpty())) {
+            return false;
+        }
+        RevCommit first = commit.getParent(0);
+        @Nullable Held before = state(first).held();
+        @Nullable ObjectId tip = before == null ? first.copy() : before.tip();
+        return commit.getTree().equals(treeOf(tip));
+    }
+
+    /** The tree the clone reads at a held tip, the empty one without a tip. */
+    private ObjectId treeOf(@Nullable ObjectId tip) throws IOException {
+        return tip == null ? Constants.EMPTY_TREE_ID : trees.newestUsable(tip).tree();
+    }
+
+    /** The offense of an offending commit. */
+    private Offense offense(ObjectId offending) {
+        return Objects.requireNonNull(offenses.get(offending));
     }
 
     /** The state of a judged commit. */
@@ -293,8 +324,7 @@ final class HoldStates {
         restoring.add(trees.newestUsable(first.copy()).tree());
         @Nullable Held before = state(first).held();
         if (before != null) {
-            @Nullable ObjectId tip = before.tip();
-            restoring.add(tip == null ? Constants.EMPTY_TREE_ID : trees.newestUsable(tip).tree());
+            restoring.add(treeOf(before.tip()));
         }
         return Set.copyOf(restoring);
     }

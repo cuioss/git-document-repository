@@ -66,6 +66,9 @@ public final class TreeBound {
     /** The most levels of a tree: an entry of the root lies on the first one. */
     public static final int MAX_LEVELS = 64;
 
+    /** The start of the message of a tree above the bound. */
+    private static final String MORE_THAN = "tree: more than ";
+
     /** The number of measured trees an instance remembers. */
     private static final int REMEMBERED = 100_000;
 
@@ -114,7 +117,7 @@ public final class TreeBound {
      */
     public void require(ObjectReader reader, AnyObjectId tree) throws IOException {
         if (exceededBy(reader, tree)) {
-            throw new TreeTooLargeException("tree: more than " + MAX_ENTRIES + " entries or " + MAX_LEVELS + " levels");
+            throw new TreeTooLargeException(MORE_THAN + MAX_ENTRIES + " entries or " + MAX_LEVELS + " levels");
         }
     }
 
@@ -222,10 +225,10 @@ public final class TreeBound {
         public int matchFilter(TreeWalk walk) throws IOException {
             visited++;
             if (visited > (long) MAX_ENTRIES * walk.getTreeCount()) {
-                throw new TreeTooLargeException("tree: more than " + MAX_ENTRIES + " entries");
+                throw new TreeTooLargeException(MORE_THAN + MAX_ENTRIES + " entries");
             }
             if (walk.getDepth() >= MAX_LEVELS) {
-                throw new TreeTooLargeException("tree: more than " + MAX_LEVELS + " levels");
+                throw new TreeTooLargeException(MORE_THAN + MAX_LEVELS + " levels");
             }
             return filter.matchFilter(walk);
         }

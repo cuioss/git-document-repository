@@ -101,7 +101,7 @@ These findings are of severity high. Each was reproduced by a test that asserts 
 
 |One YAML escape makes the reader throw. Such a file stops the search, the periodic fetch and the person directory.
 |A right to push
-|xref:git-forms-schema.adoc#FORMS-B-1[FORMS-B-1], fixed in #261
+|xref:git-forms-schema.adoc#FORMS-B-1[FORMS-B-1], fixed in #261 for `git-forms`; the person directory is open
 
 |A long text under an ordinary `pattern` holds up every save and fetch.
 |A user of the application
@@ -109,7 +109,7 @@ These findings are of severity high. Each was reproduced by a test that asserts 
 
 |One long value without white space holds up every save and fetch for many seconds.
 |A user of the application
-|xref:git-forms-schema.adoc#NEW-FORMS-B-1[NEW-FORMS-B-1], fixed in #261
+|xref:git-forms-schema.adoc#NEW-FORMS-B-1[NEW-FORMS-B-1], fixed in #261 for `git-forms`; `git-directory` is open
 
 |A key with a number nobody allocated creates an entry and later blocks the collection.
 |An application that passes a key on unchecked

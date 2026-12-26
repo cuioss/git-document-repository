@@ -516,7 +516,7 @@ public final class AnchorVerification {
     private static boolean refsFileOnly(Repository repository, RevCommit commit) throws IOException {
         try {
             return RepositoryReader.read(commit.getTree(), "checkpoint tree", () -> {
-                try (TreeWalk walk = new TreeWalk(repository)) {
+                try (TreeWalk walk = RepositoryReader.treeWalk(repository)) {
                     walk.addTree(commit.getTree());
                     if (!walk.next() || !Checkpoints.REFS_FILE.equals(walk.getPathString())
                             || !FileMode.REGULAR_FILE.equals(walk.getRawMode(0))) {

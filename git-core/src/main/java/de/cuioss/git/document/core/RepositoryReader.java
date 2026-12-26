@@ -19,8 +19,10 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.time.DateTimeException;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -39,7 +41,9 @@ import de.cuioss.git.document.core.RepositoryOperations.Identity;
 import org.eclipse.jgit.api.errors.JGitInternalException;
 import org.eclipse.jgit.blame.BlameGenerator;
 import org.eclipse.jgit.blame.BlameResult;
+import org.eclipse.jgit.diff.DiffEntry;
 import org.eclipse.jgit.diff.RawText;
+import org.eclipse.jgit.diff.RenameDetector;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.InvalidObjectIdException;
@@ -1404,7 +1408,10 @@ public final class RepositoryReader {
      * <ul>
      * <li><em>Renames are followed.</em> The generator's constructor switches {@code setFollowFileRenames(true)} on,
      * which detects a rename between a commit and its parent with a {@code RenameDetector}; a line that an earlier
-     * commit wrote under another path carries that path as its {@link BlameLine#originalPath()}.</li>
+     * commit wrote under another path carries that path as its {@link BlameLine#originalPath()}. For a file its parent
+     * lacks, the generator compares the whole trees of both commits, without a limit. The same comparisons run on the
+     * bounded walk first; when one of them passes the bound ({@link TreeBound}), no rename is followed, and a line
+     * belongs to the commit that brought the file to its path.</li>
      * <li><em>No copy or move detection.</em> The generator has none: a line moved within the file or copied from
      * another file is attributed to the commit that put it where it is ({@code git blame -M} and {@code -C} have no
      * counterpart). The rename detection also follows a file to the source of a copy the detector reports for a commit
@@ -1479,12 +1486,11 @@ public final class RepositoryReader {
             }
             RevCommit commit = parseCommit(walk, Objects.requireNonNull(resolved.value()));
             ObjectReader objects = walk.getObjectReader();
-            Optional<PathEntry> file = findEntry(objects, path, commit.getTree())
-                    .filter(entry -> (entry.rawMode() & FileMode.TYPE_MASK) == FileMode.TYPE_FILE);
+            Optional<ObjectId> file = findFile(objects, path, commit);
             if (file.isEmpty()) {
                 return GitResult.of(GitOutcome.NOT_FOUND, PATH + NO_FILE_AT_COMMIT);
             }
-            Optional<byte[]> content = readBlob(objects, file.get().objectId(),
+            Optional<byte[]> content = readBlob(objects, file.get(),
                     Math.toIntExact(JGitRepositoryOperations.READ_FILE_LIMIT_BYTES));
             if (content.isEmpty()) {
                 return GitResult.of(GitOutcome.REFUSED_BY_POLICY, JGitRepositoryOperations.LARGER_THAN_LIMIT);
@@ -1492,7 +1498,7 @@ public final class RepositoryReader {
             if (RawText.isBinary(content.get())) {
                 return GitResult.of(GitOutcome.BINARY_FILE, PATH + ": binary content");
             }
-            return read(commit, COMMIT, () -> blameLines(repository, commit, path, range));
+            return read(commit, COMMIT, () -> blameLines(repository, walk, commit, path, range));
         } catch (IOException e) {
             return JGitRepositoryOperations.failure(e);
         }
@@ -1506,16 +1512,21 @@ public final class RepositoryReader {
      * @throws CorruptObjectException for a commit of a returned line without a readable author or committer line
      * @throws IOException            for a missing object or an I/O failure
      */
-    private static GitResult<List<BlameLine>> blameLines(Repository repository, RevCommit commit, String path,
-            @Nullable LineRange range) throws IOException {
+    private static GitResult<List<BlameLine>> blameLines(Repository repository, RevWalk walk, RevCommit commit,
+            String path, @Nullable LineRange range) throws IOException {
         BlameGenerator created;
+        RenameDetector renames;
         try {
             // JGit 8.0.0 RenameDetector(Repository), built by the constructor, parses DiffConfig
             created = new BlameGenerator(repository, path);
+            renames = new RenameDetector(repository);
         } catch (IllegalArgumentException e) {
             return JGitRepositoryOperations.failure(e);
         }
         try (BlameGenerator generator = created) {
+            if (!boundedRenameSearch(walk, renames, new FileVersion(commit.copy(), path))) {
+                generator.setFollowFileRenames(false);
+            }
             generator.push(null, commit);
             @Nullable BlameResult result = BlameResult.create(generator);
             if (result == null) {
@@ -1540,6 +1551,99 @@ public final class RepositoryReader {
         } catch (JGitInternalException e) {
             // JGit 8.0.0 TreeWalk.getAttributes, which Candidate.loadText reaches for every version it loads
             return JGitRepositoryOperations.failure(e);
+        }
+    }
+
+    /**
+     * A file at a commit a blame visits.
+     *
+     * @param commit the commit
+     * @param path   the path of the file in it
+     */
+    private record FileVersion(ObjectId commit, String path) {
+    }
+
+    /**
+     * Whether the rename search of a blame reads within the bound of a tree. It visits what JGit 8.0.0
+     * {@code BlameGenerator} may visit ({@code processOne}, {@code processMerge}): from a commit the first parent that
+     * holds the same content at the path, or else every parent, at the path or at the one a rename gave the file. The
+     * search itself is the generator's {@code findRename}, on the bounded walk.
+     */
+    private static boolean boundedRenameSearch(RevWalk walk, RenameDetector renames, FileVersion start)
+            throws IOException {
+        Set<FileVersion> seen = new HashSet<>(Set.of(start));
+        Deque<FileVersion> pending = new ArrayDeque<>(seen);
+        try {
+            while (!pending.isEmpty()) {
+                for (FileVersion earlier : earlierVersions(walk, renames, pending.pop())) {
+                    if (seen.add(earlier)) {
+                        pending.push(earlier);
+                    }
+                }
+            }
+            return true;
+        } catch (TreeTooLargeException _) {
+            return false;
+        }
+    }
+
+    /** The versions of a file at the parents of its commit a blame goes on with. */
+    private static List<FileVersion> earlierVersions(RevWalk walk, RenameDetector renames, FileVersion version)
+            throws IOException {
+        ObjectReader objects = walk.getObjectReader();
+        RevCommit commit = parseCommit(walk, version.commit());
+        Optional<ObjectId> content = findFile(objects, version.path(), commit);
+        List<FileVersion> found = new ArrayList<>();
+        List<RevCommit> without = new ArrayList<>();
+        for (RevCommit named : commit.getParents()) {
+            RevCommit parent = parseCommit(walk, named);
+            Optional<ObjectId> earlier = findFile(objects, version.path(), parent);
+            if (earlier.isEmpty()) {
+                without.add(parent);
+            } else {
+                var same = new FileVersion(parent.copy(), version.path());
+                if (earlier.equals(content)) {
+                    return List.of(same);
+                }
+                found.add(same);
+            }
+        }
+        for (RevCommit parent : without) {
+            renamedFrom(objects, renames, parent, commit, version.path())
+                    .ifPresent(path -> found.add(new FileVersion(parent.copy(), path)));
+        }
+        return found;
+    }
+
+    /** The content of the file at a path of a commit; empty for none, and for an entry of another kind. */
+    private static Optional<ObjectId> findFile(ObjectReader objects, String path, RevCommit commit)
+            throws IOException {
+        return findEntry(objects, path, commit.getTree())
+                .filter(entry -> (entry.rawMode() & FileMode.TYPE_MASK) == FileMode.TYPE_FILE)
+                .map(PathEntry::objectId);
+    }
+
+    /**
+     * The path a file had in the parent, as JGit 8.0.0 {@code BlameGenerator.findRename} finds it: every difference of
+     * the two trees but the files added at other paths, given to the rename detector.
+     */
+    private static Optional<String> renamedFrom(ObjectReader objects, RenameDetector renames, RevCommit parent,
+            RevCommit commit, String path) throws IOException {
+        try (TreeWalk trees = treeWalk(objects)) {
+            trees.setRecursive(true);
+            trees.setFilter(TreeFilter.ANY_DIFF);
+            trees.addTree(parent.getTree());
+            trees.addTree(commit.getTree());
+            renames.reset();
+            renames.addAll(DiffEntry.scan(trees).stream()
+                    .filter(entry -> entry.getChangeType() != DiffEntry.ChangeType.ADD
+                            || path.equals(entry.getNewPath()))
+                    .toList());
+            return renames.compute().stream()
+                    .filter(entry -> path.equals(entry.getNewPath())
+                            && (entry.getChangeType() == DiffEntry.ChangeType.RENAME
+                            || entry.getChangeType() == DiffEntry.ChangeType.COPY))
+                    .findFirst().map(DiffEntry::getOldPath);
         }
     }
 

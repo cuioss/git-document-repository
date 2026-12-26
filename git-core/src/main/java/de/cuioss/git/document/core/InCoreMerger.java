@@ -259,6 +259,10 @@ public final class InCoreMerger {
      * {@code StrategySimpleTwoWayInCore} builds an entry for every path of the merged tree and enters every level. A
      * tree too large to be read in one piece is the refusal it is for the merger ({@link #attempt(ThreeWayMerger,
      * AnyObjectId, AnyObjectId)}).
+     * <p>
+     * The base is measured too, although no tip holds what only the base does: in a directory the tips hold differently
+     * the merger reads every entry the base has there, and one wide directory of the base may lie at every path of the
+     * tips.
      *
      * @return the refusal, or empty when every tree is within the bound
      * @throws IOException if a tree is missing or malformed or cannot be read
