@@ -54,6 +54,10 @@ refused.
    `*Fixed:*` line of DIR-A-3 then says that nothing is left. Left by PLAN-44, once it has landed: the places of DIR-A-1 in
    `doc/quality-report/README.adoc`, and in `git-forms-schema.adoc` what the lines of FORMS-B-1 and NEW-FORMS-B-1 call left. While
    PLAN-44 has not landed, these are reported and not written.
+   Left by PLAN-42 (#260, `landings/PLAN-42.md` m1 and m2), text only: GDR-CORE-15 (`doc/requirements/git-core.adoc:195-200`) says that a
+   release also refuses a working tree without an index while a directory below its root holds a `.git` entry, and the Javadoc of
+   `WorktreeOperations.worktreeRemove` says, as the one of `releaseBranchReservation` does, that a symbolic link counts wherever it
+   leads.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
 
@@ -119,6 +123,8 @@ refused.
 - OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/`
 - OBSERVED: `git-forms/doc/`
 - OBSERVED: `git-store/doc/`
+- OBSERVED: `git-core/src/main/java/de/cuioss/git/document/core/worktrees/WorktreeOperations.java`
+- OBSERVED: `doc/requirements/git-core.adoc`
 - OBSERVED: `doc/requirements/git-forms.adoc`
 - OBSERVED: `doc/requirements/git-store.adoc`
 - OBSERVED: `doc/quality-report/git-directory-persons.adoc`

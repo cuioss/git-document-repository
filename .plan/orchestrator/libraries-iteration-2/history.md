@@ -3265,3 +3265,9 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
   deliverables 4 and 5.
   [keep: open_item — retire when PLAN-37 ships]
 
+## PLAN-42 closed the two majors of PLAN-40 (#260)
+
+- **Two majors of the merged PLAN-40** (landings/PLAN-40.md M1, M2): a release leaves `<target>/.git.partial` and the same
+  addition is `ALREADY_EXISTS`; a release deletes a repository in a submodule directory that `worktreeRemove` would refuse.
+  PLAN-42 carries both (operator, 2026-12-26).
+  [keep: open_item — retire when PLAN-42 lands]
