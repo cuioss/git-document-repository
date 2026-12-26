@@ -392,24 +392,30 @@ final class LinkedWorktrees {
     }
 
     /**
-     * The administration directories an addition left locked while it initialized the working tree at a target: those
-     * whose {@code locked} file holds the text of {@link #create(Path, Path, String)} and whose {@code gitdir} names
-     * the {@code .git} file of that target. An administration directory without one of the two files is not one of
-     * them.
+     * The administration directories the addition of a branch left locked while it initialized the working tree at a
+     * target: those whose {@code locked} file holds the text of {@link #create(Path, Path, String)}, whose
+     * {@code gitdir} names the {@code .git} file of that target and whose {@code HEAD}, where it is written, names the
+     * branch. An administration directory without {@code locked} or {@code gitdir} is not one of them. One whose
+     * {@code HEAD} names another branch or a commit belongs to another addition to the same target, which may still
+     * run, and is not one of them either; {@code HEAD} is the last file {@link #create(Path, Path, String)} writes
+     * there, so an administration directory without it is one whose addition ended before.
      *
      * @param commonDir the common git directory
      * @param target    the canonical target directory of the addition
+     * @param branchRef the full name of the branch of the addition
      * @return the administration directories, ordered by name
      * @throws IOException if the administration directories cannot be listed or a present file cannot be read
      */
-    static List<Path> initializing(Path commonDir, Path target) throws IOException {
+    static List<Path> unfinished(Path commonDir, Path target, String branchRef) throws IOException {
         Path gitFile = target.resolve(Constants.DOT_GIT);
         var left = new ArrayList<Path>();
         for (Path admin : adminDirectories(commonDir)) {
             Optional<String> lock = readIfPresent(admin.resolve(LOCKED));
             Optional<String> gitdir = readIfPresent(admin.resolve(Constants.GITDIR_FILE));
+            Optional<String> head = readIfPresent(admin.resolve(Constants.HEAD));
             if (lock.filter(INITIALIZING::equals).isPresent()
-                    && gitdir.filter(named -> admin.resolve(named).normalize().equals(gitFile)).isPresent()) {
+                    && gitdir.filter(named -> admin.resolve(named).normalize().equals(gitFile)).isPresent()
+                    && head.map((REF_PREFIX + branchRef)::equals).orElse(true)) {
                 left.add(admin);
             }
         }

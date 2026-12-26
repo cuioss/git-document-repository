@@ -31,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.IOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,6 +50,7 @@ import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
@@ -93,7 +95,8 @@ class RemovalGuardsTest {
      *
      * @return the git directory of the submodule
      */
-    private static Path submodule(MainTree main, Worktree linked, String path) throws Exception {
+    private static Path addSubmodule(MainTree main, Worktree linked, String path)
+            throws IOException, GitAPIException {
         var gitDirectory = main.admin(Objects.requireNonNull(linked.name())).resolve("modules").resolve(path);
         var workTree = linked.path().resolve(path);
         try (Git git = Git.init().setGitDir(gitDirectory.toFile()).setDirectory(workTree.toFile()).call()) {
@@ -101,7 +104,10 @@ class RemovalGuardsTest {
             git.add().addFilepattern(".").call();
             git.commit().setMessage(content()).setAuthor(ident()).setCommitter(ident()).setSign(false).call();
         }
-        commitAll(linked.path());
+        try (Git git = Git.open(linked.path().toFile())) {
+            git.add().addFilepattern(".").call();
+            git.commit().setMessage(content()).setAuthor(ident()).setCommitter(ident()).setSign(false).call();
+        }
         return gitDirectory;
     }
 
@@ -180,7 +186,7 @@ class RemovalGuardsTest {
         var main = mainTree(source, temp);
         var linked = added(main);
         var path = name();
-        var gitDirectory = submodule(main, linked, path);
+        var gitDirectory = addSubmodule(main, linked, path);
         String onlyThere;
         try (Git git = Git.open(linked.path().resolve(path).toFile())) {
             var recorded = git.getRepository().resolve(Constants.HEAD);
@@ -211,7 +217,7 @@ class RemovalGuardsTest {
     void prunableTreeWithASubmoduleIsRefused(@LocalRepository Repository source) throws Exception {
         var main = mainTree(source, temp);
         var linked = added(main);
-        var gitDirectory = submodule(main, linked, name());
+        var gitDirectory = addSubmodule(main, linked, name());
         LinkedWorktrees.deleteTree(linked.path());
 
         var result = operations.worktreeRemove(main.root(), linked.path());
@@ -249,7 +255,7 @@ class RemovalGuardsTest {
     }
 
     /** The id of a commit as the repository in a git directory reads it. */
-    private static String commitOf(Path gitDirectory, String id) throws Exception {
+    private static String commitOf(Path gitDirectory, String id) throws IOException {
         try (Repository repository = new FileRepositoryBuilder()
                 .setGitDir(gitDirectory.toFile()).build()) {
             return Objects.requireNonNull(repository.resolve(id + "^{commit}"), "the commit").name();

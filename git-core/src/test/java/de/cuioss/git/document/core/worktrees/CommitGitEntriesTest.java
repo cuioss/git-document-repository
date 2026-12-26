@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -44,6 +45,7 @@ import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
@@ -119,7 +121,7 @@ class CommitGitEntriesTest {
         /** An empty {@code .git} file, as an addition leaves it whose process ended after it claimed its target. */
         EMPTY_GIT_FILE {
             @Override
-            Path arrange(CommitGitEntriesTest test, MainTree main) throws Exception {
+            Path arrange(CommitGitEntriesTest test, MainTree main) throws IOException {
                 var directory = Files.createDirectories(main.root().resolve(JGitWorktreeOperationsTest.name()));
                 Files.createFile(directory.resolve(Constants.DOT_GIT));
                 return directory;
@@ -129,7 +131,7 @@ class CommitGitEntriesTest {
         /** A linked working tree whose administration directory is gone, so its {@code .git} file names nothing. */
         PRUNED_ADMINISTRATION {
             @Override
-            Path arrange(CommitGitEntriesTest test, MainTree main) throws Exception {
+            Path arrange(CommitGitEntriesTest test, MainTree main) throws IOException {
                 var directory = test.linked(main);
                 deleteDirectory(main.admin(directory.getFileName().toString()));
                 return directory;
@@ -139,14 +141,14 @@ class CommitGitEntriesTest {
         /** A nested repository without a commit, as {@code git init} in a subdirectory leaves it. */
         NESTED_WITHOUT_COMMIT {
             @Override
-            Path arrange(CommitGitEntriesTest test, MainTree main) throws Exception {
+            Path arrange(CommitGitEntriesTest test, MainTree main) throws GitAPIException {
                 var directory = main.root().resolve(JGitWorktreeOperationsTest.name());
                 Git.init().setDirectory(directory.toFile()).call().close();
                 return directory;
             }
         };
 
-        abstract Path arrange(CommitGitEntriesTest test, MainTree main) throws Exception;
+        abstract Path arrange(CommitGitEntriesTest test, MainTree main) throws IOException, GitAPIException;
     }
 
     @Nested
@@ -179,7 +181,7 @@ class CommitGitEntriesTest {
         }
 
         @Test
-        @DisplayName("GDR-CORE-13: a nested repository with a commit is committed as that commit, as before")
+        @DisplayName("GDR-CORE-13: a nested repository with a commit is committed as a submodule at that commit")
         void nestedRepositoryWithACommitIsCommitted(@LocalRepository Repository source) throws Exception {
             var main = mainTree(source, temp);
             var nested = name();
@@ -195,6 +197,35 @@ class CommitGitEntriesTest {
                     () -> assertEquals(GitOutcome.OK, result.outcome(), "the commit is made: " + result.detail()),
                     () -> assertEquals(FileMode.GITLINK + " " + nestedHead, tree(main.root(), Constants.HEAD).get(nested),
                             "the directory is the commit of the nested repository"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-13: a directory whose .git entry was removed is committed with its files, in the "
+                + "place of the submodule it was recorded as")
+        void directoryWithoutItsGitEntryIsCommittedAsFiles(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var nested = name();
+            var file = name();
+            var directory = main.root().resolve(nested);
+            Git.init().setDirectory(directory.toFile()).call().close();
+            Files.writeString(directory.resolve(file), content() + "\n");
+            commitAll(directory);
+            var recorded = operations.commit(input(main.root()));
+            var recordedAs = tree(main.root(), Constants.HEAD).get(nested);
+            deleteDirectory(directory.resolve(Constants.DOT_GIT));
+
+            var result = operations.commit(input(main.root()));
+
+            var committed = tree(main.root(), Constants.HEAD);
+            assertAll(
+                    () -> assertEquals(GitOutcome.OK, recorded.outcome(), "the submodule is recorded"),
+                    () -> assertNotNull(recordedAs, "as an entry at its directory"),
+                    () -> assertEquals(GitOutcome.OK, result.outcome(), "the commit is made: " + result.detail()),
+                    () -> assertFalse(committed.containsKey(nested), "the entry of the submodule is gone"),
+                    () -> assertEquals(FileMode.REGULAR_FILE + " " + blobId(directory.resolve(file)),
+                            committed.get(nested + "/" + file), "the file of the directory is committed"),
+                    () -> assertFalse(committed.containsValue(FileMode.GITLINK + " " + ObjectId.zeroId().name()),
+                            "no commit holds an entry with the null id"));
         }
 
         @Test

@@ -89,9 +89,9 @@ import org.jspecify.annotations.Nullable;
  * ({@link SparseEntries}).</li>
  * <li>{@code FileTreeIterator} reports a directory that holds a {@code .git} entry as a submodule
  * ({@code DefaultFileModeStrategy}: {@code new File(directory, ".git").exists()}), and {@code AddCommand.call} does
- * not walk into it: a listed path below such a directory, the root of a linked working tree or a nested repository,
- * is not staged, and the commit would succeed without it or be answered as nothing to commit. Such a path is refused,
- * whether the index holds it or not.</li>
+ * not walk into it unless the index holds files below it: a listed path below such a directory, the root of a linked
+ * working tree or a nested repository, that the index does not hold is not staged, and the commit would succeed
+ * without it or be answered as nothing to commit. Such a path is refused, whether the index holds it or not.</li>
  * <li>{@code CommitCommand.call} adds the merge heads as parents in the state {@code MERGING_RESOLVED}, and in the
  * states {@code REBASING_MERGE} and {@code REBASING_INTERACTIVE} when the repository holds merge heads
  * ({@code isMergeDuringRebase}), and it clears the head of a cherry-pick or revert, also with {@code setOnly}; a

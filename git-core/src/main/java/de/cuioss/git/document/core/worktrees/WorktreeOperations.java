@@ -267,7 +267,8 @@ public interface WorktreeOperations {
      *         directory whose {@code .git} entry gives no commit,
      *         {@link GitOutcome#REFUSED_BY_POLICY} for a present hook and for a linked working tree of a
      *         {@code reftable} repository, {@link GitOutcome#NOT_A_REPOSITORY} or {@link GitOutcome#FAILED}, also for
-     *         an invalid configuration value
+     *         an invalid configuration value and, for a commit of every change, while a registered linked working
+     *         tree of the repository cannot be inspected
      * @throws RuntimeException an unchecked exception of writing a reflog entry other than the expected ones, after the
      *                          commit and its branch were stored
      */
@@ -326,11 +327,13 @@ public interface WorktreeOperations {
      * addition created that directory. With it the operation removes what the rollback of that addition would have
      * removed:
      * <ul>
-     * <li>the working tree the addition registered at that target and left locked while it checked out, with its
-     * administration directory: the target directory when the addition created it, else everything in it;</li>
-     * <li>where no such working tree is registered, the claim: the empty {@code .git} file in the target, and the
-     * target directory when the addition created it and it is then empty. Whatever else the directory holds is
-     * kept, and so is a {@code .git} entry that is no empty file.</li>
+     * <li>the working tree of that branch the addition registered at that target and left locked while it checked
+     * out, with its administration directory: the target directory when the addition created it, else everything
+     * in it, also a file written there since. A working tree at that target that is registered for another branch
+     * or at a commit is the one of another addition and is kept;</li>
+     * <li>where no working tree is registered there and left locked that way, the claim: the empty {@code .git} file
+     * in the target, and the target directory when the addition created it and it is then empty. Whatever else the
+     * directory holds is kept, and so is a {@code .git} entry that is no empty file.</li>
      * </ul>
      * Afterwards the same addition can be made again. Nothing but the reservation is deleted when it records no
      * target, as one of an addition that had not come that far, or a target that is no longer its own canonical path
@@ -343,9 +346,11 @@ public interface WorktreeOperations {
      * has kept it and is repeated once its cause is gone. It fails also while an administration directory of the
      * repository cannot be read, with nothing removed.
      * <p>
-     * The caller guarantees that no addition of that branch runs, in any process, from the call until it returns: a
-     * reservation held by a running addition cannot be told apart from a left one, so releasing it would let a second
-     * addition of the branch proceed and would remove what the running one has written. The deletion of the
+     * The caller guarantees that no addition of that branch, and none to the path the left addition named, runs in
+     * any process from the call until it returns: a reservation held by a running addition cannot be told apart from a
+     * left one, so releasing it would let a second addition of the branch proceed and would remove what the running
+     * one has written, and the empty claim of another addition to that path cannot be told from the left one. The
+     * deletion of the
      * reservation itself is one atomic {@link java.nio.file.Files#delete}, so of two concurrent releases exactly one
      * reports it. The operation starts no process.
      * <p>

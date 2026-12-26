@@ -1575,7 +1575,8 @@ detached tree. So a working tree whose `.git` file cannot be inspected, such as 
 is not prunable: `LinkedWorktrees.list` throws, and `worktreeList` and `worktreeRemove` end `FAILED` with the exception
 class, nothing removed (`RemovalGuardsTest`: `treeWithoutAccessIsNotPrunable`, with a staged change in the tree;
 `missingTreeIsPrunable` for a directory that is gone and one a file replaced). The price is the one of _Real paths_:
-while one registered working tree cannot be inspected, no working tree of the repository is listed, added or removed.
+while one registered working tree cannot be inspected, no working tree of the repository is listed, added or removed,
+and no commit of every change is made in any of them, since it reads the registered roots (<<GDR-CORE-13>>).
 
 *Submodules.* Git keeps the repository of a submodule of a linked working tree in the administration directory of
 that tree, `worktrees/<id>/modules/<path>` (observed with Git 2.56.1), and a submodule at its recorded commit is clean
@@ -1592,7 +1593,8 @@ exists only there. `worktreeRemove` therefore refuses a working tree that holds 
 
 Git 2.56.1 refuses the same removal: "working trees containing submodules cannot be moved or removed". The library has
 no operation that removes such a working tree; the submodule is deinitialised first, or the working tree is removed
-with git.
+with git. A repository in the working tree that its index does not hold as a submodule, such as one an ignore rule
+excludes, is found by neither check and is deleted with the working tree, as every ignored file is.
 
 The administration area is read through a `DirectoryStream`, whose iterator reports an I/O error as the unchecked
 `DirectoryIteratorException`
@@ -1686,8 +1688,9 @@ commit with the parents of the merge, no entry left in conflict and the merge he
 (`CommitConcludesMergeTest.mergeResolvedToOurSideIsConcluded`). In every other state an unchanged tree stays
 `NOTHING_TO_COMMIT`: a cherry-pick or a revert resolved to the content of `HEAD` records no further parent, so nothing
 would tell its commit from an empty one, and it keeps its head and its conflict entries
-(`cherryPickResolvedToOurSideHasNothingToCommit`). A commit of listed paths during a merge is refused as before
-(<<GDR-CORE-20>>): it would conclude the merge with a part of its changes.
+(`cherryPickResolvedToOurSideHasNothingToCommit`). A merge within a rebase is concluded the same way
+(`mergeDuringRebaseIsConcluded`). A commit of listed paths during a merge is refused (<<GDR-CORE-20>>): it would
+conclude the merge with a part of its changes.
 
 * *Hooks.* JGit 8.0.0 `CommitCommand` runs the `post-commit` hook after updating the branch and only logs its failure
   (link:{jgit-src}/api/CommitCommand.java[`CommitCommand`]). So `commit` first looks up the `pre-commit`, `commit-msg`
@@ -1725,8 +1728,9 @@ would tell its commit from an empty one, and it keeps its head and its conflict 
   give the null id (`CommitGitEntriesTest.directoryWithoutACommitIsRefused`): an empty `.git` file, as an addition
   leaves it whose process ended after its claim; a `.git` file whose administration directory is gone; a nested
   repository without a commit. The way out is the caller's: remove the `.git` entry, so the files are staged as files
-  of the working tree, release the reservation of the addition that left it (<<GDR-CORE-15>>), or make a commit in
-  the nested repository. Where this rule and the one of the linked roots meet, the linked root holds: a directory at
+  of the working tree, also in the place of a submodule the directory was recorded as
+  (`directoryWithoutItsGitEntryIsCommittedAsFiles`), release the reservation of the addition that left it
+  (<<GDR-CORE-15>>), or make a commit in the nested repository. Where this rule and the one of the linked roots meet, the linked root holds: a directory at
   the path of a registration is kept out of the commit whatever its `.git` entry names, also another repository or
   one without a commit, and refuses nothing (`repositoryAtAStaleRegistrationIsKeptOut`). The unstaging runs before
   the check for that reason. A directory whose files the index already holds is walked into, so their changes are
@@ -1894,12 +1898,19 @@ file a process left. A reservation that holds anything else, such as one of anot
 *What the release removes* (the package-private `AbandonedAddition`), in an order that lets a failed release be
 repeated: the working tree before the administration directory it is found by, the reservation last.
 
-. A registered working tree of the recorded target that is still locked with the text `initializing`, the
-  administration directories whose `gitdir` names the `.git` file of the target, is removed as the rollback removes
-  it: the target directory when the addition created it, else every entry in it, then the administration directory
-  (`lockedTreeIsRemoved`, `suppliedDirectoryIsEmptied`, `registeredBeforeTheGitFileIsRemoved`). A working tree that
-  is not locked with that text is complete, or locked by its user, and is kept (`otherWorkingTreesAreKept`).
-. Without such a working tree the claim is removed (owner's decision of 2026-12-26): the `.git` file of the target
+. A registered working tree of the branch at the recorded target that is still locked with the text `initializing`
+  is removed as the rollback removes it: the target directory when the addition created it, else every entry in it,
+  then the administration directory (`lockedTreeIsRemoved`, `suppliedDirectoryIsEmptied`). Such a working tree is an
+  administration directory whose `gitdir` names the `.git` file of the target and whose `HEAD`, where it is written,
+  names the branch; `HEAD` is the last file an addition writes there, so a directory without it is one whose
+  addition ended before (`registeredBeforeItsHeadIsRemoved`, `registeredBeforeTheGitFileIsRemoved`). The removal
+  takes every file of the working tree, also one written there after the process ended: a working tree left locked
+  with that text is unfinished, and no file records which of its files the checkout wrote. A working tree that is
+  not locked with that text is complete, or locked by its user, and is kept (`otherWorkingTreesAreKept`). So is one
+  at the target whose `HEAD` names another branch or a commit: another addition is checking it out, or left it
+  (`treeOfAnotherAdditionIsKept`).
+. Without a working tree locked with that text at the target, the claim is removed (owner's decision of 2026-12-26):
+  the `.git` file of the target
   when it is an empty file, and the target directory when the addition created it and it is then empty
   (`createdDirectoryIsRemoved`). A caller-supplied directory is kept (`suppliedDirectoryIsKept`), and so is whatever
   else the directory holds and a `.git` entry that is no empty file: another writer made them (`otherContentIsKept`).
@@ -1914,10 +1925,18 @@ with the branch as an existing one (`createdBranchIsKept`). A failure on the way
 deleted or an administration directory that cannot be read, ends `FAILED` with the reservation kept, and the release is
 repeated (`failedReleaseIsRepeatable`, `unreadableNeighbourFails`). An addition at a commit, without a branch, takes no
 reservation: what its process leaves is not found by this operation. Its administration directory stays locked, so
-`worktreeRemove` answers `WORKTREE_LOCKED`, and it is removed by hand or with `git worktree remove --force`. The same
-holds for the two file operations between the claim of the target and the record: an addition claims its target
-before it reserves the branch, so a process that ends there leaves an empty `.git` file that no record names. The
-release then removes the reservation alone, or finds none (`NOT_FOUND`), and the file is removed by hand.
+`worktreeRemove` answers `WORKTREE_LOCKED`, and it is removed by hand or with `git worktree remove`, which takes
+`--force` twice for a locked working tree (observed with Git 2.56.1: with one `--force` it answers "cannot remove a
+locked working tree"). Three further states are left to be removed by hand:
+
+* An addition claims its target before it reserves the branch, so a process that ends within the file operations
+  between the claim and the record leaves an empty `.git` file that no record names. The release then removes the
+  reservation alone, or finds none (`NOT_FOUND`), and the next addition to that path is `ALREADY_EXISTS`.
+* A process that ends inside the rollback of a failed addition, after the administration directory is deleted and
+  before the target is, leaves a target whose `.git` file names a directory that is gone. The release finds no
+  working tree and keeps a `.git` file that is not empty.
+* An administration directory the addition had only begun to write, without `gitdir`, names no working tree. No
+  listing shows it and no addition is refused for it.
 
 The release guard is narrower than an addition's: `refs/heads/<branch>` must be a valid reference name by JGit 8.0.0
 `Repository.isValidRefName`, nothing more. Read from its source, that refuses
@@ -1950,10 +1969,12 @@ refused here
 |`FAILED` |An I/O failure, with the failure class only; the reservation is kept
 |===
 
-The caller guarantees that no addition of that branch runs, in any process, until the call returns. This is a
-precondition, not a check: without inspecting processes, which the library does not do, a running addition's reservation
-cannot be told from a crashed one's, and releasing a live one would let a second addition past its check and delete the
-working tree the first one is checking out. A release is
+The caller guarantees that no addition of that branch, and none to the path the left addition named, runs in any
+process until the call returns. This is a precondition, not a check: without inspecting processes, which the library
+does not do, a running addition's reservation cannot be told from a crashed one's, and releasing a live one would let
+a second addition past its check and delete the working tree the first one is checking out. The path is part of it
+because a reservation can outlive its addition, as after a release that failed (`GIT_CORE-105`): the empty claim
+another addition has just written at that path cannot be told from the one the record names. A release is
 logged as `GIT_CORE-4`, which carries no argument, neither branch name nor path
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
@@ -2005,8 +2026,9 @@ The package-private `ListedPaths` holds the rules. They follow from how JGit 8.0
   rule is removed).
 * `FileTreeIterator` reports a directory that holds a `.git` entry as a gitlink (`DefaultFileModeStrategy`:
   `new File(directory, ".git").exists()`, link:{jgit-src}/treewalk/FileTreeIterator.java[`FileTreeIterator`]), and
-  `AddCommand.call` does not walk into it. A listed file below it is neither staged nor reported: beside another
-  listed path the call would end `OK` without it, and alone as `NOTHING_TO_COMMIT`. Every linked working tree lies
+  `AddCommand.call` does not walk into it unless the index holds files below it. A listed file below it that the
+  index does not hold is neither staged nor reported: beside another listed path the call would end `OK` without it,
+  and alone as `NOTHING_TO_COMMIT`. Every linked working tree lies
   inside the main one, so a caller easily names such a file relative to the main root.
 
 Each refusal ends the operation before anything is staged, the index as it was. Its detail names the place of the path

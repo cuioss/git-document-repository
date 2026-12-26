@@ -192,8 +192,9 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-14[GDR-CORE-14].
 
 * The library must release a branch reservation left by an unfinished addition, so that the same addition can be made
   again.
-* With the reservation it must remove what that addition left: the working tree it registered and left locked, and
-  its claim of the target. It must remove nothing another writer made.
+* With the reservation it must remove what that addition left: the working tree of that branch it registered and
+  left locked, with everything in it, or else its claim of the target. Where it finds no such working tree it must
+  remove nothing another writer made, and it must keep the working tree of another addition.
 * A release that fails must keep the reservation, so that it can be repeated.
 * The release must start no process (<<GDR-CORE-1>>).
 

@@ -41,12 +41,14 @@ import org.jspecify.annotations.Nullable;
  * repeated: the reservation is deleted last, and a working tree before its administration directory, by which it is
  * found.
  * <ul>
- * <li>A registered working tree at the recorded target that is still locked with the text of the library is removed
- * as the rollback removes it: the target directory when the addition created it, else everything in it, then the
- * administration directory.</li>
- * <li>Without such a working tree, the claim is removed: the {@code .git} file of the target when it is an empty
- * file, and the target directory when the addition created it and it is then empty. Whatever else the directory holds
- * was written by someone else and is kept.</li>
+ * <li>A registered working tree of the branch at the recorded target that is still locked with the text of the
+ * library is removed as the rollback removes it: the target directory when the addition created it, else everything
+ * in it, then the administration directory. That includes a file written there since. A working tree at the target
+ * whose {@code HEAD} names another branch or a commit is the one of another addition and is kept, with the claim it
+ * holds ({@link LinkedWorktrees#unfinished}).</li>
+ * <li>Without a registered working tree locked with that text, the claim is removed: the {@code .git} file of the
+ * target when it is an empty file, and the target directory when the addition created it and it is then empty.
+ * Whatever else the directory holds was written by someone else and is kept.</li>
  * <li>Nothing but the reservation is removed when it records no claim, or one whose target does not pass the guards
  * of an addition any more: a target that is not its own canonical path, that is not inside the main working tree or
  * is its root, or that lies in the git directory.</li>
@@ -75,7 +77,7 @@ final class AbandonedAddition {
             return false;
         }
         if (recorded.isPresent() && mainRoot != null && isTarget(commonDir, mainRoot, recorded.get().target())) {
-            remove(commonDir, recorded.get());
+            remove(commonDir, recorded.get(), branchRef);
         }
         return LinkedWorktrees.releaseBranch(commonDir, branchRef);
     }
@@ -86,8 +88,8 @@ final class AbandonedAddition {
                 && !target.equals(mainRoot) && !target.startsWith(commonDir);
     }
 
-    private static void remove(Path commonDir, Claim claim) throws IOException {
-        List<Path> registered = LinkedWorktrees.initializing(commonDir, claim.target());
+    private static void remove(Path commonDir, Claim claim, String branchRef) throws IOException {
+        List<Path> registered = LinkedWorktrees.unfinished(commonDir, claim.target(), branchRef);
         if (registered.isEmpty()) {
             removeClaim(claim);
             return;
