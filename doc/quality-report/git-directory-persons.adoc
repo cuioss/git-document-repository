@@ -64,7 +64,7 @@ In the paths below, `GitPersonDirectory`, `PersonIndex`, `PersonSave` and the ot
 
 *Severity:* high. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #265, while an entry file that does not read holds the subject hash of a pair, `login`, `create`, `bind` and `erase` of that pair are `MALFORMED` before the save and on the tip of every attempt, `entry` of the file's pseudonym is `UNAVAILABLE`, every other person is answered as before, and a file that does not tell whose it is blocks nobody and is logged as `GIT_DIRECTORY-104`.
+*Fixed:* #266, while an entry file that does not read holds the subject hash of a pair, `login`, `create`, `bind` and `erase` of that pair are `MALFORMED` before the save and on the tip of every attempt, `entry` of the file's pseudonym is `UNAVAILABLE`, every other person is answered as before, and a file that does not tell whose it is blocks nobody and is logged as `GIT_DIRECTORY-104`.
 
 *Where:* `PersonIndex.java:264-270, 297-302`; `GitPersonDirectory.java:1371-1386` (`login`), `1475-1502` (`create`),
 `1646-1651` (`bind`), `3171-3174, 3192-3196` (`erase`); `PersonSave.java:1010-1027, 1074-1089`.
