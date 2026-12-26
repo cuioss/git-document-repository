@@ -144,6 +144,12 @@ final class CatalogSnapshot {
     /** The reserved file of a catalog of one file per entry that holds the catalog's own texts and order. */
     static final String META_FILE = "catalog.meta.yaml";
 
+    /** The rule of an application catalog whose list file the tip does not hold. */
+    static final String MISSING_FILE = "missing file";
+
+    /** The rule of an application catalog whose directory holds no entry file and no {@value #META_FILE}. */
+    static final String MISSING_DIRECTORY = "missing directory";
+
     /** The detail of a reference that names no entry. */
     static final String NO_ENTRY = "reference: no entry";
 
@@ -915,13 +921,18 @@ final class CatalogSnapshot {
         }
 
         /**
-         * Reads a catalog from a list file, whose root is a mapping with the sequence {@code entries}; a missing file
-         * is an empty catalog.
+         * Reads a catalog from a list file, whose root is a mapping with the sequence {@code entries}. A built-in
+         * catalog without its file is an empty catalog. An application catalog names its file in the configuration,
+         * so one without it is unreadable, with the rule {@value #MISSING_FILE}: its entries are unknown, not none.
          */
         private void listFile(String catalog, String path, Shape shape, @Nullable FormSchema schema)
                 throws IOException {
             if (!has(path)) {
-                publish(catalog, Map.of(), withoutTexts(catalog), List.of());
+                if (shape == Shape.APPLICATION) {
+                    refuse(catalog, path, MISSING_FILE);
+                } else {
+                    publish(catalog, Map.of(), withoutTexts(catalog), List.of());
+                }
                 return;
             }
             try {
@@ -1006,12 +1017,18 @@ final class CatalogSnapshot {
         /**
          * Reads a catalog of one file {@code <id>.yaml} per entry, directly in a directory, with its own texts and
          * order from the reserved file {@value #META_FILE}; the paths are those of the catalog's files, its schema
-         * possibly among them.
+         * possibly among them. A directory that holds neither an entry file nor the reserved file is missing, and the
+         * catalog is unreadable, with the rule {@value #MISSING_DIRECTORY}; one that holds the reserved file alone is
+         * an empty catalog.
          */
         private void directory(String catalog, String directory, Set<String> paths, FormSchema schema)
                 throws IOException {
             String prefix = directory + "/";
             List<String> entryFiles = paths.stream().filter(path -> isEntryFile(prefix, path)).toList();
+            if (entryFiles.isEmpty() && !has(prefix + META_FILE)) {
+                refuse(catalog, directory, MISSING_DIRECTORY);
+                return;
+            }
             if (entryFiles.size() > MAX_ENTRY_FILES) {
                 refuse(catalog, directory, "more than " + MAX_ENTRY_FILES + " entry files");
                 return;
