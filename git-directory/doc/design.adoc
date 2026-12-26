@@ -248,6 +248,17 @@ column), never the value, when it is:
 
 Such a number marks only its own catalog unreadable.
 
+*Escapes and long values.* The YAML library, snakeyaml-engine 3.2, takes the digits of an escape in a double-quoted value
+with `Integer.parseInt`, so `"\U80000000"`, whose number is above the range of an `int`, ends as a `NumberFormatException`
+and not as an exception of the library. `DirectoryYaml` catches it by that type and answers `MALFORMED`: the file is
+refused as any other that is no YAML, and every other catalog and person stays served
+(`DirectoryYamlTest#shouldRefuseEscapeThatIsNoNumber`,
+`CatalogsTest#shouldRefreshOtherCatalogsBesideAnEscapeThatIsNoNumber`,
+`UnreadablePersonEntryTest#shouldAnswerOthersBesideAnEscapeThatIsNoNumber`). The library copies what it has read of a
+value whenever its buffer is refilled, so the cost of one long value grows with the square of its length over the size of
+the buffer. The buffer therefore holds the whole text, at most the 1 MiB the reading reads, and the cost grows with the
+length (`DirectoryYamlTest#shouldReadLongValueLinearInItsLength`).
+
 *Validation exceptions.* The schema validation declares one exception, an `IllegalArgumentException` for data outside
 the JSON data model, which the reader rules out already; it marks only the catalog being read unreadable
 (`GIT_DIRECTORY-101`, no exception text). Any other exception propagates (<<failure-analysis>>): out of an attach after
@@ -407,11 +418,53 @@ The read takes only the files `*.yaml`: an image file `persons/<pseudonym>.<form
 counted towards the 10000 entry files, so the index holds no image byte (`ProfileImageWritesTest`).
 
 * An entry that breaks a rule is left out and logged with its path and the rule (`GIT_DIRECTORY-100`). A file name
-  that is no pseudonym is logged as a fixed text, since it may be a person's name or e-mail address.
+  that is no pseudonym is logged as a fixed text, since it may be a person's name or e-mail address. The file is not a
+  missing entry (<<unreadable-entry>>).
 * Of two entries holding one subject hash the first in path order holds it (`GIT_DIRECTORY-103`); the second still
   resolves by its pseudonym.
 * A tip with more than 10000 entry files is a failed read (<<GDR-DIR-8>>). A write adding an entry file to a tip that
   holds 10000 is therefore refused; one added to a tip of 9999 takes the last place (<<GDR-DIR-3>>, <<GDR-DIR-7>>).
+
+[#unreadable-entry]
+*An entry that does not read.* A left-out file still belongs to somebody. Taken for a missing entry, it would give its
+person a second pseudonym, so the reading keeps what the file tells of its owner (`PersonIndex.Reading`):
+
+[cols="3,3"]
+|===
+|The left-out file |Its owner
+
+|a mapping whose `subject-hash` has the form
+|the pair with that subject hash
+
+|a mapping with neither `subject-hash` nor `confirmed`, such as a prefilled entry without a name
+|nobody: no pair is bound to it
+
+|any other file up to 1 MiB, YAML or not
+|every pair whose subject hash its text names: 64 hex digits of either case behind the key `subject-hash` on its line;
+a file an unfinished merge left with both sides may name two
+
+|a file whose text names none, and a file above 1 MiB, whose content is not searched
+|cannot be told; logged as `GIT_DIRECTORY-104` beside the rule
+|===
+
+While a file holds the subject hash of a pair:
+
+* `login`, `create` and `bind` of the pair are the passed-on `MALFORMED` with
+  `entry: a file that does not read holds the subject hash of the pair`, from the published index and on the tip of every
+  attempt, also when another entry that reads holds the subject hash as well;
+* `pseudonym` answers the entry that reads, when there is one, and is `MALFORMED` with the same detail otherwise;
+* `erase` of an entry with that subject hash is refused the same way (<<GDR-DIR-6>>).
+
+By its pseudonym, the file of an entry answers `entry` and `image` as `UNAVAILABLE` (<<GDR-DIR-4>>) and every write of the
+entry as `MALFORMED`, both with `entry: its file does not read`. As an author, its pseudonym names no bound entry
+(<<GDR-DIR-7>>).
+
+A file blocks nobody but the pairs it names. One whose owner cannot be told blocks nobody at all: refusing every first
+login because of one damaged file would stop everyone else, so the log names the file, and the risk left is that exactly
+its person gets a second entry before the repair (owner's answer of 2026-12-26). The index keeps the reading with the blob
+id of the file, so an unchanged file is neither read nor logged again, and the commit that repairs it ends the refusal.
+`UnreadablePersonEntryTest` covers the refusals, on the published index and on the tip, the neighbour beside each kind of
+file, and the login after the repair.
 
 [#scoped-read]
 *Scoped and bounded read of the tip.* A read of `main` walks only the paths its reader needs, never the whole tree.
@@ -505,7 +558,8 @@ reader refuses (not well-formed, or with an anchor, an alias, an explicit tag or
 `create` cannot tell whether it records the held pseudonym: it is `MALFORMED` with
 `erasures.yaml: does not read as a sequence of at most 1048576 bytes`, writes nothing and keeps the held pseudonym,
 so it succeeds after the operator repairs the file
-(`FirstLoginTest#shouldRefuseCreateOverUnreadableErasures`). A file that holds only blank lines, comments, directives
+(`FirstLoginTest#shouldRefuseCreateOverUnreadableErasures`). A directory, a submodule or a symbolic link at the path is
+refused the same way (`UnreadableErasuresTest#shouldRefuseCreateAndEraseWhileErasuresAreNoFile`). A file that holds only blank lines, comments, directives
 and document start markers records no erasure and refuses nothing
 (`FirstLoginTest#shouldCreateOverAnErasureFileWithoutItems`). The reading of the directory serves the members beside
 an unreadable file and answers `entry` of a pseudonym without an entry as `UNAVAILABLE` (<<GDR-DIR-4>>).
@@ -562,7 +616,8 @@ without the call; it is never authored under the chosen pseudonym, which may sta
 . an unavailable directory, not attached or stale: `UNAVAILABLE`, before any check of the input;
 . malformed input: the subject hash (an authority with a line feed, an unpaired surrogate), the form of a pseudonym,
   the name, the memberships, the contacts: `MALFORMED`;
-. the state of the directory: an entry required, too many held, no login in progress, not bindable, a missing entry.
+. the state of the directory: an entry that does not read (<<unreadable-entry>>), an entry required, too many held, no
+  login in progress, not bindable, a missing entry.
 
 `GitPersonDirectoryTest` pins the order per call with a
 stale directory and a malformed input, `UNAVAILABLE` from each of the four
@@ -624,6 +679,8 @@ than drop a key). Every other write that edits an entry file does the same, `sav
 * an entry file larger than the 1 MiB the reading reads, the kept lines included: `MALFORMED`;
 * a blank or unwritable name or membership: `MALFORMED`; an entry that cannot be bound: `NOT_BINDABLE`; a missing
   one: `NOT_FOUND`;
+* an entry file that does not read and holds the subject hash of the pair, or is the chosen one: `MALFORMED`
+  (<<unreadable-entry>>);
 * a new file of `create` on a tip of an attempt that holds 10000 entry files: `REFUSED`, the detail naming the bound,
   since every read would fail with one more. `bind` adds no file.
 
@@ -665,8 +722,8 @@ cannot be read throws an `UncheckedIOException`, which ends the save as the stor
 pins the reuse by the holder checks, the read of the written entry by its blob id, and the read limit: a blob of
 exactly 16 MiB is read whole, one byte more fails.
 
-The size of a file the holder checks do not take from the index is read first, and one above 1 MiB is skipped, as the
-reading does; the entry file an edit reads is read without its size asked first. A
+The size of a file the holder checks do not take from the index is read first, and one above 1 MiB is not read, as the
+reading does, so whose it is cannot be told (<<unreadable-entry>>); the entry file an edit reads is read without its size asked first. A
 stray oversized file named like a pseudonym, even one beyond the read limit of the store, thus fails no first login,
 bind or erasure (<<GDR-DIR-6>>) and stays untouched.
 
@@ -758,6 +815,10 @@ holds over every commit that leaves the file as it is and ends with the commit t
 file has no blob id and is looked at on every read
 (`UnreadableErasuresTest`, `PersonResolutionTest`).
 
+A pseudonym whose entry file does not read is `UNAVAILABLE` as well, with `entry: its file does not read`, also when
+`erasures.yaml` records it: the file says that somebody is there, and nothing of who. The detail holds no pseudonym; the
+log names the path and the rule (<<unreadable-entry>>, `UnreadablePersonEntryTest`).
+
 [#GDR-DIR-5]
 == GDR-DIR-5: Periodic Confirmation
 
@@ -790,7 +851,7 @@ checks the tip of every attempt. Refused, nothing written:
 * an author whose pseudonym names no bound entry, with or without contacts and tags: `REFUSED` with
   `author: names no bound entry`, before the save and on the tip of every attempt, as `saveContacts`
   (<<GDR-DIR-16>>, `ErasedAuthorTest`);
-* a missing entry: `NOT_FOUND`;
+* a missing entry: `NOT_FOUND`; one whose file does not read: `MALFORMED` (<<unreadable-entry>>);
 * an unbound entry: `REFUSED`;
 * a confirmed file larger than the 1 MiB the reading reads: `MALFORMED`;
 * a file not editable line by line whose canonical form would drop a comment or a further key at any depth, one
@@ -840,8 +901,13 @@ one after the other, a concurrent one re-applied included, never overwrite each 
 * an `erasures.yaml` that holds no block sequence at its root: `MALFORMED`. A file whose only content, blank lines,
   comments, directives and the document start marker aside, is the empty flow sequence `[]` on a line of its own reads
   as no item and is appended to as an empty sequence: that line gives way to the item, its trailing comment kept on a
-  line of its own, so write and read agree. Any other flow sequence is refused;
+  line of its own, so write and read agree. Any other flow sequence is refused, and so is a directory, a submodule or a
+  symbolic link at the path, which the commit would otherwise replace
+  (`UnreadableErasuresTest#shouldRefuseCreateAndEraseWhileErasuresAreNoFile`);
 * an entry missing on the tip: `NOT_FOUND`;
+* an entry whose file does not read, or whose subject hash another file that does not read holds: `MALFORMED`
+  (<<unreadable-entry>>). A file whose owner cannot be told refuses no erasure, so the erasure of its person answers `OK`
+  and leaves it; the log names it (`GIT_DIRECTORY-104`);
 * an `erasures.yaml` larger than the 1 MiB the reading reads, beyond the 16 MiB the store reads of a blob included,
   or one the items would make larger: `REFUSED` with a fixed detail naming the file and the bound. The size is read
   from the object header before the content.
@@ -1168,8 +1234,8 @@ administrator, and nothing else
 are. It neither makes nor resets the periodic confirmation (<<GDR-DIR-5>>), and the person or an administrator may
 call it at any time. The author's pseudonym must name a bound entry, which the person's own does. It returns the
 pseudonym, as `saveContacts` does (<<GDR-DIR-16>>), and shares its refusals: `REFUSED` with `entry: not bound` for an
-unbound entry, whose tags `save` writes, the passed-on `NOT_FOUND` for a pseudonym without an entry, and on the tip
-of an attempt an entry deleted or unbound and an author no longer bound since the check before the save. Setting the
+unbound entry, whose tags `save` writes, the passed-on `NOT_FOUND` for a pseudonym without an entry, `MALFORMED` for one
+whose file does not read (<<unreadable-entry>>), and on the tip of an attempt an entry deleted or unbound and an author no longer bound since the check before the save. Setting the
 tags the entry stores writes no commit, with one exception: a stored field that holds more than the reading returns
 of it, a value that is no sequence or an item that is no string (<<GDR-DIR-2>>), is replaced by the tags given, also
 when the entry reads as exactly those (`PersonIndex.storesTagsAsRead`), so every write that sets tags leaves exactly
@@ -1708,6 +1774,7 @@ the commit of the published index and returns a `BinaryContent`:
 |Case |Answer
 
 |a pseudonym without an entry |the passed-on `NOT_FOUND`, `pseudonym: no entry`; a former member has no image
+|a pseudonym whose entry file does not read |`UNAVAILABLE`, `entry: its file does not read`
 |an entry without an image, or of a format the module does not accept |the passed-on `NOT_FOUND`, `image: none`
 |a file larger than 262144 bytes, replaced by hand |the passed-on `REFUSED_BY_POLICY`, `image: the file is larger than
 262144 bytes`, not opened

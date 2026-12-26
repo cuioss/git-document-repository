@@ -393,7 +393,8 @@ the step to the save; a save without it, and a commit made outside the libraries
   or `erasures.yaml: holds an item that does not read`: the directory cannot tell whether the pseudonym was erased, so
   it does not answer that it has no entry. Members and the former members of the readable items are still answered
   (`UnreadableErasuresTest`). Show such a pseudonym as unknown for now, not as a person who never existed, and
-  repair the file.
+  repair the file. A pseudonym whose own entry file does not read is `UNAVAILABLE` too, with
+  `entry: its file does not read` (<<_repair_an_entry_that_does_not_read>>).
 * `find(query)` returns the members a `PersonQuery` matches (<<_search_persons>>); the holders of a role in a team are
   `find(PersonQuery.anyMembership(Set.of(new Membership(team, role))))` (`DirectoryFixtures.holdersOf`).
 * `image(pseudonym)` returns the profile image as a `BinaryContent` stream (<<_set_the_profile_image>>).
@@ -504,12 +505,21 @@ pseudonym and writes no entry until the file is repaired
 (`FirstLoginTest#shouldRefuseCreateOverUnreadableErasures`). A file does not read when it is larger than 1 MiB, has
 another root, or is YAML the reader of the directory refuses: not well-formed, or with an anchor, an alias, an explicit
 tag or a second document, for example. `bind` and `saveUnbound` do not check the file. A file without content, or with
-comments only, records no erasure.
+comments only, records no erasure. A directory, a submodule or a symbolic link at the path is refused as a file that does
+not read.
+
+While an entry file that does not read holds the subject hash of the pair, `login`, `create` and `bind` are `MALFORMED`
+with `entry: a file that does not read holds the subject hash of the pair`: the person has an entry, and a second one
+would give a second pseudonym. Tell the person that the entry has to be repaired, and offer no first login
+(<<_repair_an_entry_that_does_not_read>>).
 
 A write the application makes for that person while the first login is in progress is refused, on every thread, with
-nothing written (operator's decision of 2026-12-16). So no write is ever authored under a pseudonym that names no
-entry, also when the person binds a prefilled entry instead or `create` and `bind` answer the pseudonym of an entry
-another instance saved meanwhile. Only the save of the pair's own running `create` or `bind`, on that call's thread, is
+nothing written (operator's decision of 2026-12-16). So no write is authored under a pseudonym that names no entry in the
+directory as the instance has read it, also when the person binds a prefilled entry instead or `create` and `bind` answer
+the pseudonym of an entry another instance saved meanwhile. The bound is the fetch: an instance that has not fetched an
+erasure still authors a save of another writer, of a document, a catalog or an inbox, under the erased pseudonym; the
+writes of the person directory itself check the author on the tip they land on
+(xref:design.adoc#GDR-DIR-7[Design, GDR-DIR-7]). Only the save of the pair's own running `create` or `bind`, on that call's thread, is
 authored under the pseudonym it writes. An application calls `create` or `bind` before it writes for the person.
 
 === Prefilled entries
@@ -606,10 +616,10 @@ What the operator does instead:
 . *With the module: erase and prefill.* `erase` the entry, `saveUnbound` a new one with the right memberships, and
   let the person bind it at the next login (<<_erasure>>, <<_first_login>>). The person then has a new pseudonym: the
   erased one resolves as a former member with the memberships the entry held at the erasure, in every document that
-  names it, and the person's inbox lies under the erased pseudonym until the application erases it. The administrator
-  must be another person: whoever erases their own entry authors no write until a first login of their own gives them
-  a new one. An installation with a single administrator needs a second one with a bound entry for this way, or takes
-  the next one.
+  names it, and the person's inbox lies under the erased pseudonym until the application erases it. Whoever erases their
+  own entry authors no write until a first login of their own gives them a new one. So a single administrator who
+  replaces the own entry keeps this order: `saveUnbound` the new entry first, then `erase` the own one, then `login` and
+  `bind` the new one (`ErasureTest#shouldLetASingleAdministratorReplaceTheOwnEntry`).
 . *Outside the module: a commit on `main` of the persons' repository* that changes `memberships` in
   `persons/<pseudonym>.yaml`. The pseudonym, the binding and the confirmation stay; every instance reads the change
   with its next fetch (the same test). The module does not write this commit; it reads the file as it reads every
@@ -618,6 +628,44 @@ What the operator does instead:
   signature of a listed key where the installation verifies signatures: `VerifySignatures` reports every other commit
   (xref:../../git-store/doc/usage.adoc#_verify_signatures_and_anchors_from_ci[`git-store` Usage, Verify signatures and
   anchors from CI]).
+
+[[_repair_an_entry_that_does_not_read]]
+=== Repair an entry that does not read
+
+An entry file `persons/<pseudonym>.yaml` that a manual edit, a merge or a restore broke is left out of the directory. The
+module writes no such file and repairs none: an operator does, with a commit on `main` of the persons' repository.
+
+*Find it.* Every read that meets a new content of the file logs `GIT_DIRECTORY-100` with its path and the rule it breaks,
+such as `Skipped the entry persons/<pseudonym>.yaml: initials: not 2 to 6 letters A-Z`. A file whose name is no
+pseudonym is logged as `persons/(file name is no pseudonym)`: look for the file in `persons/` whose name is not `p-` and
+26 characters. A file that does not tell whose it is, because no subject hash is found in it or it is larger than 1 MiB,
+is logged as `GIT_DIRECTORY-104` besides. A commit that leaves the file as it is logs nothing again; a new start of the
+application does.
+
+*What it causes until then:*
+
+[cols="2,3"]
+|===
+|Call |Answer
+
+|`login`, `create`, `bind` of the person |passed-on `MALFORMED`,
+`entry: a file that does not read holds the subject hash of the pair`
+|`pseudonym` of the person, and so every draft, save and finalize |the same, nothing written
+|`entry` and `image` of the pseudonym |passed-on `UNAVAILABLE`, `entry: its file does not read`
+|`erase` and every other write of the entry |passed-on `MALFORMED`, one of the two details
+|the person search |leaves the person out
+|every call for another person |as without the file
+|===
+
+*Repair it.* Take the last version of the file that read from the history (`git log -p -- persons/<pseudonym>.yaml`) and
+commit the file with the rule met. Keep the line `subject-hash` as it was: it is what the person is recognised by. Every
+instance reads the repair with its next fetch, and the person logs in under the same pseudonym
+(`UnreadablePersonEntryTest#shouldLoginOnceTheEntryIsRepaired`). To erase the person instead, repair the file first and
+call `erase` then, so the pseudonym is recorded in `erasures.yaml` and stays a former member.
+
+*Repair a file of `GIT_DIRECTORY-104` first.* It blocks nobody, its own person included: a login of that person is a first
+login and creates a second entry beside the file, and an erasure of that second entry leaves the file on `main`. When both
+entries read again, the first path in path order holds the subject hash (`GIT_DIRECTORY-103`).
 
 === Erasure
 
@@ -849,12 +897,14 @@ entry file (xref:design.adoc#pseudonyms[Design, Pseudonyms]).
 |passed-on `UNAVAILABLE` |Not attached, not configured, or stale after a failed read of `main`; answered before any
 check of the input. Also a write with contacts while the catalogs are detached or stale. `entry`: a pseudonym without
 an entry while `erasures.yaml` or one of its items does not read, answered after the check of the pseudonym's form
-(<<_resolve_persons>>).
+(<<_resolve_persons>>). `entry` and `image`: a pseudonym whose entry file does not read
+(<<_repair_an_entry_that_does_not_read>>).
 |passed-on `REFUSED` |A refusal of the module, such as a ceiling reached, the edit of a bound entry
 (`entry: bound`), taken initials (`initials: taken`) or a pair without an entry
 (`pseudonym: the pair has no entry`); the detail names the rule.
 |passed-on `MALFORMED` |Malformed input or data, such as a contact its communication type refuses or an image that is
-not PNG, JPEG or WebP; the detail names the field and the rule, never the value.
+not PNG, JPEG or WebP; the detail names the field and the rule, never the value. Also a call for a person whose entry
+file does not read (<<_repair_an_entry_that_does_not_read>>).
 |passed-on `NOT_FOUND` |A missing entry or catalog entry, or no image (`image: none`).
 |passed-on `REFUSED_BY_POLICY` |`image`: an image file above 262144 bytes, put there by hand, is not opened.
 |any other passed-on store outcome |The save of a write ended with it, for example `CONFLICT` or `UNREACHABLE`.
@@ -944,6 +994,9 @@ What the application owes:
 
 == Known gaps
 
+* An entry file that does not tell whose it is, above 1 MiB or without a recognisable subject hash, does not stop its
+  person from getting a second entry; it is logged as `GIT_DIRECTORY-104`
+  (<<_repair_an_entry_that_does_not_read>>).
 * The module offers no write of a catalog entry; a catalog changes by a save of the application, checked by
   `Catalogs.saveStep()` when the application passes it, or by a commit outside the libraries, which nothing checks.
 * The check of a contact against the communication types reads the catalog the `Catalogs` instance has published, not

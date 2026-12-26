@@ -76,6 +76,10 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-2[GDR-DIR-2].
 * Every save attempt, re-applications of xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3] included, must check on its
   tip that no entry holds the subject hash and, for a bind, that the chosen entry is still unbound and holds an
   entered membership. The push with lease makes the check atomic.
+* An entry file that does not read must not count as a missing entry. While such a file holds the subject hash of a
+  pair, `login`, `create` and `bind` of that pair must be `MALFORMED`, before the save and on the tip of every attempt,
+  the detail naming the rule only. A file that does not read must block no other pair; one that does not tell whose it
+  is must block none and must be logged as such (owner's answer of 2026-12-26).
 * If, meanwhile, the subject hash got bound, nothing is written and the pseudonym resolves to that entry; if the
   chosen entry got bound, the save must be refused as not bindable.
 
@@ -92,6 +96,8 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-3[GDR-DIR-3].
   resolution of a pseudonym without an entry must be `UNAVAILABLE`, the detail naming the rule and no pseudonym. It must not be the `NOT_FOUND` that says the pseudonym
   has no entry (xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]). The entries and the former members of the readable
   items must still resolve.
+* The resolution of a pseudonym whose entry file does not read must be `UNAVAILABLE` as well, the detail naming the rule
+  only.
 
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-4[GDR-DIR-4].
 
@@ -120,6 +126,9 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-5[GDR-DIR-5].
 * No write of the person directory must be authored by an erased pseudonym after its erasure. Every attested write
   of it other than a first login must be refused when its author names no bound entry, before the save and on the tip
   it would land on, also on an instance that has not fetched the erasure.
+* An erasure must be `MALFORMED` while the entry file does not read, or while another entry file that does not read holds
+  the subject hash of the entry, so none reports a person as erased whose subject hash stays on `main` in a file the
+  directory can tell.
 * Erasure must never rewrite history.
 
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-6[GDR-DIR-6].

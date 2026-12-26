@@ -77,6 +77,12 @@ descends from that commit.
 |GIT_DIRECTORY-103 |GIT_DIRECTORY |The entries %s and %s hold the same subject hash, using the first
 |Logged when two entries of the person directory hold the same subject hash: the two repository-relative paths; the
 first in path order holds the subject hash, and the second entry stays resolvable by its pseudonym.
+|GIT_DIRECTORY-104 |GIT_DIRECTORY |The skipped entry %s does not tell whose it is, a login of its person creates a second entry
+|Logged beside `GIT_DIRECTORY-100` when the skipped entry file of the person directory names no subject hash and is no
+prefilled entry, or is larger than 1 MiB and not searched
+(xref:../../doc/requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3]): the repository-relative path, or
+`persons/(file name is no pseudonym)`. The module cannot refuse the login of its person, so repair the file first
+(xref:usage.adoc#_repair_an_entry_that_does_not_read[Usage, Repair an entry that does not read]).
 |===
 
 == ERROR Level (200-299)
