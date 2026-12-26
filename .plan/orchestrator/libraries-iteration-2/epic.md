@@ -50,6 +50,7 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 - **PLAN-35 split and emitted 2026-12-26** (operator: "Split it, emit the rest now"): five deliverables in `git-core`, `git-store` and
   `git-forms`, five of the six open high findings. It shares two paths with PLAN-41 and the documents of `git-core` with PLAN-42, in other
   sections; the operator accepted that. It asks the owner how large a tree may be.
+  **It runs since 2026-12-26** (lane `rb-35-one-bad-input-stops-nobody`).
 - **PLAN-43 staged 2026-12-26** (M1 and M2 of landings/PLAN-37.md with m1 to m4, 4 deliverables; `git-store`, `git-forms`): after
   PLAN-35 (operator).
 - **PLAN-44 staged 2026-12-26** (DIR-A-1, the sixth high finding, and `DirectoryYaml`; 3 deliverables; `git-directory`): after PLAN-35
