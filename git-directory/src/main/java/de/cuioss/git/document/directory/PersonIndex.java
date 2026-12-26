@@ -16,7 +16,6 @@
 package de.cuioss.git.document.directory;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -25,14 +24,12 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -209,24 +206,6 @@ final class PersonIndex {
     /** The form of the blob id of a profile image: 40 lowercase hex digits. */
     private static final Pattern BLOB_ID_FORM = Pattern.compile("[0-9a-f]{40}");
 
-    /**
-     * The key {@value #SUBJECT_HASH} in the text of an entry file that gives none as YAML, where a key can stand: at the
-     * start of a line, behind indentation and the signs of a sequence or an explicit key, or behind a brace or a comma. So
-     * neither a longer key that ends with it nor a comment is one.
-     */
-    private static final Pattern SUBJECT_HASH_KEY = Pattern.compile(
-            "(?:(?<![^\\r\\n])[ \\t?-]*|[{,]\\s*)[\"']?" + SUBJECT_HASH + "[\"']?\\s*:");
-
-    /**
-     * The subject hash behind its key: 64 hex digits of either case on the same line, before a comment, a comma or a
-     * brace, behind at most 64 other characters such as a quote or an anchor.
-     */
-    private static final Pattern SUBJECT_HASH_VALUE = Pattern.compile(
-            "[^\\r\\n,#{}]{0,64}?(?<!\\p{XDigit})(\\p{XDigit}{64})(?!\\p{XDigit})");
-
-    /** The UTF-8 byte order mark, its three bytes read as ISO 8859-1. */
-    private static final String BYTE_ORDER_MARK = "\u00ef\u00bb\u00bf";
-
     /** The position of the root of an entry file, in a rule. */
     private static final String ROOT = "the root";
 
@@ -377,7 +356,7 @@ final class PersonIndex {
         }
         StoreResult<Object> read = DirectoryYaml.read(content);
         if (!read.isOk()) {
-            Set<String> hashes = subjectHashesIn(textOf(content));
+            Set<String> hashes = SubjectHashText.in(content).hashes();
             return new Reading(null, named ? Objects.requireNonNull(read.detail()) : nameRule, hashes,
                     hashes.isEmpty());
         }
@@ -394,48 +373,21 @@ final class PersonIndex {
 
     /**
      * The reading of a file that is YAML and no entry. A mapping with a subject hash of the form is the entry of its
-     * pair, and one with neither {@value #SUBJECT_HASH} nor {@value #CONFIRMED}, whose text holds the key
-     * {@value #SUBJECT_HASH} nowhere below either, that of a prefilled entry, which no person holds; of any other the
-     * text decides.
+     * pair, and one that holds {@value #SUBJECT_HASH} at no depth and no {@value #CONFIRMED} that of a prefilled entry,
+     * which no person holds. Any other is that of the pairs whose subject hash it holds at any depth, or, when its values
+     * give none, as for digits read as a number, in its text.
      */
     private static Reading leftOut(String rule, Object root, byte[] content) {
-        String text = textOf(content);
-        if (root instanceof Map<?, ?> keys) {
-            if (keys.get(SUBJECT_HASH) instanceof String hash && SubjectHash.FORM.matcher(hash).matches()) {
-                return new Reading(null, rule, Set.of(hash), false);
-            }
-            if (!keys.containsKey(SUBJECT_HASH) && !keys.containsKey(CONFIRMED)
-                    && !SUBJECT_HASH_KEY.matcher(text).find()) {
-                return new Reading(null, rule, Set.of(), false);
-            }
+        if (root instanceof Map<?, ?> keys && keys.get(SUBJECT_HASH) instanceof String hash
+                && SubjectHash.FORM.matcher(hash).matches()) {
+            return new Reading(null, rule, Set.of(hash), false);
         }
-        Set<String> hashes = subjectHashesIn(text);
+        SubjectHashText.Found found = SubjectHashText.in(root);
+        if (root instanceof Map<?, ?> keys && !found.key() && !keys.containsKey(CONFIRMED)) {
+            return new Reading(null, rule, Set.of(), false);
+        }
+        Set<String> hashes = found.hashes().isEmpty() ? SubjectHashText.in(content).hashes() : found.hashes();
         return new Reading(null, rule, hashes, hashes.isEmpty());
-    }
-
-    /**
-     * The text of a file for the search of its subject hashes, without a byte order mark. The bytes are read as ISO
-     * 8859-1, which maps every byte, so a file that is no UTF-8 is searched as well; the key and the digits are ASCII.
-     */
-    private static String textOf(byte[] content) {
-        String text = new String(content, StandardCharsets.ISO_8859_1);
-        return text.startsWith(BYTE_ORDER_MARK) ? text.substring(BYTE_ORDER_MARK.length()) : text;
-    }
-
-    /**
-     * The subject hashes a text names behind the key {@value #SUBJECT_HASH}, in lower case: several for a file an
-     * unfinished merge left with both sides.
-     */
-    private static Set<String> subjectHashesIn(String text) {
-        Set<String> hashes = new HashSet<>();
-        Matcher key = SUBJECT_HASH_KEY.matcher(text);
-        Matcher value = SUBJECT_HASH_VALUE.matcher(text);
-        while (key.find()) {
-            if (value.region(key.end(), text.length()).lookingAt()) {
-                hashes.add(value.group(1).toLowerCase(Locale.ROOT));
-            }
-        }
-        return Set.copyOf(hashes);
     }
 
     /**

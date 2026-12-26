@@ -441,12 +441,13 @@ prefilled entry without a name
 |nobody: no pair is bound to it
 
 |any other file up to 1 MiB, YAML or not
-|every pair whose subject hash its text names: 64 hex digits of either case behind the key `subject-hash` on its line,
-the key at the start of a line, indented or not, or behind a brace or a comma; a file an unfinished merge left with both
-sides may name two. A longer key such as `old-subject-hash`, a comment and a value beside its key name none
-(`UnreadablePersonEntryTest#shouldNotBlockAPersonAnUnreadableEntryOnlyMentions`)
+|every pair whose subject hash it holds: 64 hex digits of either case as the value of the key `subject-hash`, at any
+depth. Of a file that is no YAML the lines are searched for the key at their start, behind indentation, `-`, `?` or `{`
+(`SubjectHashText`); a file an unfinished merge left with both sides may hold two. A subject hash the file only mentions
+is none: behind a longer key such as `old-subject-hash`, in a comment, or in the text of a value, a block text and a
+quoted one of several lines included (`UnreadablePersonEntryTest#shouldNotBlockAPersonAnUnreadableEntryOnlyMentions`)
 
-|a file whose text names none, and a file above 1 MiB, whose content is not searched
+|a file in which none is found, one behind another key on the same line of a file that is no YAML included, and a file above 1 MiB, whose content is not searched
 |cannot be told; logged as `GIT_DIRECTORY-104` beside the rule
 |===
 

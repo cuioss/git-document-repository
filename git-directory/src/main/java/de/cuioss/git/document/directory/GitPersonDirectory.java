@@ -1412,7 +1412,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @return {@link DirectoryOutcome#OK} with the pseudonym of the bound entry; {@link DirectoryOutcome#ENTRY_REQUIRED}
      *         with the detail {@value #ENTRY_REQUIRED}, a pseudonym then held for the pair; the passed-on
      *         {@link StoreOutcome#MALFORMED} as {@link #pseudonym(String, String)} answers it, with the detail
-     *         {@value #PAIR_UNREADABLE_DETAIL} while an entry file that does not read holds the pair, nothing held; the
+     *         {@value #PAIR_UNREADABLE_DETAIL} while an entry file that does not read holds the pair; the
      *         passed-on {@link StoreOutcome#REFUSED} with the detail {@value #TOO_MANY_HELD} when a new pseudonym would be held
      *         beyond {@value #MAX_HELD_IN_MEMORY}, nothing held; the passed-on {@link StoreOutcome#UNAVAILABLE} before
      *         the attach or while stale
@@ -1431,21 +1431,22 @@ public final class GitPersonDirectory implements PersonDirectory {
             return DirectoryResult.passOn(hash);
         }
         String subjectHash = Objects.requireNonNull(hash.value());
-        PersonIndex published = Objects.requireNonNull(current).index();
-        if (published.unreadableHolds(subjectHash)) {
-            return pairUnreadable();
-        }
-        Optional<String> bound = published.pseudonymOf(subjectHash);
-        if (bound.isPresent()) {
-            return DirectoryResult.ok(bound.get());
+        DirectoryResult<String> holder = holder(Objects.requireNonNull(current).index(), subjectHash);
+        if (holder != null) {
+            return holder;
         }
         String held = held(subjectHash);
         // the hold and the check of the index published after it close the check-then-act window: a bound entry wins,
         // and a pair bound meanwhile is never refused for want of a slot it does not need
         StoreResult<String> boundMeanwhile = boundMeanwhile(subjectHash, held);
+        if (boundMeanwhile != null && !boundMeanwhile.isOk()) {
+            return DirectoryResult.passOn(boundMeanwhile);
+        }
         if (boundMeanwhile != null) {
-            return boundMeanwhile.isOk() ? DirectoryResult.ok(Objects.requireNonNull(boundMeanwhile.value()))
-                    : DirectoryResult.passOn(boundMeanwhile);
+            PersonIndex latest = index();
+            // a file that does not read refuses the login also beside the entry bound meanwhile
+            return latest != null && latest.unreadableHolds(subjectHash) ? pairUnreadable()
+                    : DirectoryResult.ok(Objects.requireNonNull(boundMeanwhile.value()));
         }
         if (held == null) {
             return DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, TOO_MANY_HELD));
@@ -1531,13 +1532,9 @@ public final class GitPersonDirectory implements PersonDirectory {
                 return DirectoryResult.passOn(checked);
             }
             List<PersonEntry.Contact> entered = Objects.requireNonNull(checked.value());
-            PersonIndex before = Objects.requireNonNull(published).index();
-            if (before.unreadableHolds(subjectHash)) {
-                return pairUnreadable();
-            }
-            Optional<String> boundBefore = before.pseudonymOf(subjectHash);
-            if (boundBefore.isPresent()) {
-                return DirectoryResult.ok(boundBefore.get());
+            DirectoryResult<String> before = holder(Objects.requireNonNull(published).index(), subjectHash);
+            if (before != null) {
+                return before;
             }
             // the hold of the login is read directly: pseudonym(...) does not answer it before the save holds it
             String pseudonym = heldInMemory.get(subjectHash);
@@ -1547,9 +1544,9 @@ public final class GitPersonDirectory implements PersonDirectory {
             LocalDate today = LocalDate.now(clock);
             // an index published since the held lookup may hold the subject hash under another pseudonym: answer that
             PersonIndex current = index();
-            Optional<String> holder = current == null ? Optional.empty() : current.pseudonymOf(subjectHash);
-            if (holder.isPresent()) {
-                return DirectoryResult.ok(holder.get());
+            DirectoryResult<String> holder = current == null ? null : holder(current, subjectHash);
+            if (holder != null) {
+                return holder;
             }
             var created = new PersonIndex.Entry(subjectHash, today, today, new PersonEntry.Member(pseudonym, name,
                     memberships, entered, assigned(current, name, pseudonym), null));
@@ -1560,25 +1557,47 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             List<GitTreeEdit> edits = List.of(new GitTreeEdit.Put(PersonSave.path(pseudonym), content));
             return writtenUnderHold("create", Caller.of(authority, subject), subjectHash, pseudonym, edits, attestation,
-                    tip -> {
-                        if (tip.unreadableHolds(subjectHash)) {
-                            return new PersonSave.Refuse(PersonSave.Reason.PAIR_UNREADABLE, null);
-                        }
-                        Optional<String> bound = tip.holderOf(subjectHash);
-                        if (bound.isPresent()) {
-                            return new PersonSave.Refuse(PersonSave.Reason.SUBJECT_HASH_BOUND, bound.get());
-                        }
-                        if (tip.content(PersonSave.path(pseudonym)).isPresent()) {
-                            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null);
-                        }
-                        return switch (tip.erasure(pseudonym)) {
-                            case RECORDED -> new PersonSave.Refuse(PersonSave.Reason.PSEUDONYM_ERASED, null);
-                            case UNREADABLE -> new PersonSave.Refuse(PersonSave.Reason.ERASURES_UNREADABLE, null);
-                            case NOT_RECORDED -> contactsOnTip(source, entered, List.of())
-                                    .orElseGet(() -> newEntryAdmitted(tip, created));
-                        };
-                    });
+                    tip -> createdOnTip(tip, subjectHash, created, source));
         }
+    }
+
+    /**
+     * What an index answers for a pair before a first login: the refusal while an entry file that does not read holds
+     * the pair, also beside an entry that reads, then the pseudonym of the entry bound to it.
+     *
+     * @return the answer, or {@code null} for a pair the index knows no entry of
+     */
+    private static @Nullable DirectoryResult<String> holder(PersonIndex index, String subjectHash) {
+        if (index.unreadableHolds(subjectHash)) {
+            return pairUnreadable();
+        }
+        return index.pseudonymOf(subjectHash).map(DirectoryResult::ok).orElse(null);
+    }
+
+    /**
+     * The decision of a create on one attempt: no entry on the tip, one that does not read included, may hold the subject
+     * hash, no file may lie at the path of the new entry and {@code erasures.yaml} must not record its pseudonym; the
+     * contacts must pass the check against the communication types, and the tip must admit a further entry file.
+     */
+    private static PersonSave.Decision createdOnTip(PersonSave.TipView tip, String subjectHash,
+            PersonIndex.Entry created, @Nullable Catalogs source) {
+        if (tip.unreadableHolds(subjectHash)) {
+            return new PersonSave.Refuse(PersonSave.Reason.PAIR_UNREADABLE, null);
+        }
+        Optional<String> bound = tip.holderOf(subjectHash);
+        if (bound.isPresent()) {
+            return new PersonSave.Refuse(PersonSave.Reason.SUBJECT_HASH_BOUND, bound.get());
+        }
+        PersonEntry.Member member = created.member();
+        if (tip.content(PersonSave.path(member.pseudonym())).isPresent()) {
+            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null);
+        }
+        return switch (tip.erasure(member.pseudonym())) {
+            case RECORDED -> new PersonSave.Refuse(PersonSave.Reason.PSEUDONYM_ERASED, null);
+            case UNREADABLE -> new PersonSave.Refuse(PersonSave.Reason.ERASURES_UNREADABLE, null);
+            case NOT_RECORDED -> contactsOnTip(source, member.contacts(), List.of())
+                    .orElseGet(() -> newEntryAdmitted(tip, created));
+        };
     }
 
     /**
@@ -1665,12 +1684,9 @@ public final class GitPersonDirectory implements PersonDirectory {
                 return DirectoryResult.passOn(wellFormed);
             }
             PersonIndex published = Objects.requireNonNull(current).index();
-            if (published.unreadableHolds(subjectHash)) {
-                return pairUnreadable();
-            }
-            Optional<String> holder = published.pseudonymOf(subjectHash);
-            if (holder.isPresent()) {
-                return DirectoryResult.ok(holder.get());
+            DirectoryResult<String> holder = holder(published, subjectHash);
+            if (holder != null) {
+                return holder;
             }
             Optional<PersonIndex.Entry> chosen = published.member(pseudonym);
             if (chosen.isEmpty()) {
@@ -1735,7 +1751,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             return new PersonSave.Refuse(PersonSave.Reason.SUBJECT_HASH_BOUND, bound.get());
         }
         String path = PersonSave.path(pseudonym);
-        Optional<byte[]> file = tip.content(path);
+        Optional<byte[]> file = tip.entryContent(pseudonym);
         Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
         if (file.isEmpty() || onTip.isEmpty()) {
             return missing(tip, pseudonym);
@@ -2246,7 +2262,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
         }
         String path = PersonSave.path(pseudonym);
-        Optional<byte[]> file = tip.content(path);
+        Optional<byte[]> file = tip.entryContent(pseudonym);
         Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
         if (file.isEmpty() || onTip.isEmpty()) {
             return missing(tip, pseudonym);
@@ -2549,7 +2565,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
         }
         String path = PersonSave.path(pseudonym);
-        Optional<byte[]> file = tip.content(path);
+        Optional<byte[]> file = tip.entryContent(pseudonym);
         Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
         if (file.isEmpty() || onTip.isEmpty()) {
             return missing(tip, pseudonym);
@@ -2638,7 +2654,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                         if (!namesBound(tip, authorPseudonym)) {
                             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
                         }
-                        Optional<byte[]> file = tip.content(path);
+                        Optional<byte[]> file = tip.entryContent(pseudonym);
                         Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
                         if (file.isEmpty() || onTip.isEmpty()) {
                             return missing(tip, pseudonym);
@@ -2758,7 +2774,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
         }
         String path = PersonSave.path(pseudonym);
-        Optional<byte[]> file = tip.content(path);
+        Optional<byte[]> file = tip.entryContent(pseudonym);
         Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
         if (file.isEmpty() || onTip.isEmpty()) {
             return missing(tip, pseudonym);
@@ -2865,7 +2881,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
         }
         String path = PersonSave.path(pseudonym);
-        Optional<byte[]> file = tip.content(path);
+        Optional<byte[]> file = tip.entryContent(pseudonym);
         Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
         if (file.isEmpty() || onTip.isEmpty()) {
             return missing(tip, pseudonym);
@@ -3144,7 +3160,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
         }
         String path = PersonSave.path(pseudonym);
-        Optional<byte[]> file = tip.content(path);
+        Optional<byte[]> file = tip.entryContent(pseudonym);
         Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
         if (file.isEmpty() || onTip.isEmpty()) {
             return missing(tip, pseudonym);

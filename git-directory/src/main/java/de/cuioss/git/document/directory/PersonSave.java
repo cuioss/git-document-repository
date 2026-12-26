@@ -1057,6 +1057,18 @@ final class PersonSave {
         }
 
         /**
+         * Returns the content of the entry file of a pseudonym on the tip that {@link #entry(String)} reads, for the write
+         * of its lines. A file the reading leaves out is not loaded, so one beyond the read limit of the store is
+         * refused as any other that does not read.
+         *
+         * @param pseudonym the pseudonym
+         * @return the content, or empty when {@link #entry(String)} is
+         */
+        Optional<byte[]> entryContent(String pseudonym) {
+            return entry(pseudonym).isPresent() ? content(path(pseudonym)) : Optional.empty();
+        }
+
+        /**
          * Tells whether the entry file of a pseudonym on the tip does not read, which is not the same as a missing
          * one: {@link #entry(String)} is empty for both.
          *

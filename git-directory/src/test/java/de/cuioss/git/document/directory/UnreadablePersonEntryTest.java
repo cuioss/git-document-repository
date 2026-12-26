@@ -36,6 +36,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -96,6 +100,41 @@ class UnreadablePersonEntryTest {
     private final AtomicReference<Runnable> beforeSignature = new AtomicReference<>(() -> {
     });
 
+    /** Runs once with the next pseudonym a login draws, so between its look at the index and its second one. */
+    private final AtomicReference<Runnable> beforePseudonym = new AtomicReference<>(() -> {
+    });
+
+    /** Runs once with the next look at the clock: in a create between its look at the index and its second one. */
+    private final AtomicReference<Runnable> beforeClock = new AtomicReference<>(() -> {
+    });
+
+    /** The clock of the directory, which runs {@link #beforeClock}. */
+    private final class HookedClock extends Clock {
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            beforeClock.getAndSet(() -> {
+            }).run();
+            return Instant.parse("2026-12-26T12:00:00Z");
+        }
+    }
+
+    private String hookedPseudonym() {
+        beforePseudonym.getAndSet(() -> {
+        }).run();
+        return pseudonyms.next();
+    }
+
     /** A directory and the clone it is attached to. */
     private record Attached(GitPersonDirectory persons, DirectoryFixtures.Opened opened) implements AutoCloseable {
 
@@ -135,7 +174,8 @@ class UnreadablePersonEntryTest {
         commitBytesOnMain(remote.repository(), all);
         var alias = word();
         Map<String, Object> tree = tree(directory(alias), GitPersonDirectory.PROVIDER_ID);
-        var persons = value(GitPersonDirectory.from(tree));
+        var persons = value(GitPersonDirectory.from(tree, this::hookedPseudonym, () -> {
+        }, new HookedClock()));
         var clone = openPersons(remote, alias, tree, temp, persons, hookedSigning(beforeSignature));
         value(persons.attach(clone.writer(), clone.repository(), catalogs(clone)));
         return new Attached(persons, clone);
@@ -207,7 +247,13 @@ class UnreadablePersonEntryTest {
                 broken("the entry below a further key", entry -> "person:\n" + entry.indent(2)),
                 broken("the entries as items of a sequence", entry -> "- " + entry.indent(2).strip() + "\n"),
                 broken("a flow mapping that does not end",
-                        entry -> "{name: a, " + entry.substring(0, entry.indexOf('\n')) + ","),
+                        entry -> "{" + entry.substring(0, entry.indexOf('\n')) + ", name: a,"),
+                broken("the form of JSON, not ended", entry -> "{\n  \"name\": \"a\",\n  \"subject-hash\":\""
+                        + entry.substring("subject-hash: ".length(), entry.indexOf('\n')) + "\",\n"),
+                broken("a flow mapping below a further key", entry -> "person: {name: a, "
+                        + entry.substring(0, entry.indexOf('\n')) + "}\n"),
+                broken("an entry indented below a quoted name", entry -> "name: \"a\"\n" + entry.indent(2)),
+                broken("an entry behind a block text", entry -> "x-note: |\n  a\n\n  b\n" + entry + "initials: a\nx-end: \"\\u"),
                 broken("a byte order mark and carriage returns before an anchor",
                         entry -> "\u00ef\u00bb\u00bf" + entry.replace("\n", "\r\n") + "x-note: &note a\r\n"));
     }
@@ -358,6 +404,49 @@ class UnreadablePersonEntryTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-DIR-3: an unreadable file published while a login or a create runs refuses it, also beside an entry that reads and holds the subject hash")
+    void shouldRefuseForAFilePublishedMeanwhile(@Remote LocalRemote remote) throws Exception {
+        String readable = pseudonyms.next();
+        String broken = pseudonyms.next();
+        String subject = word();
+        String content = bound(subject, word());
+        Map<String, byte[]> both = Map.of(path(readable), content.getBytes(UTF_8),
+                path(broken), (content + "initials: a\n").getBytes(UTF_8));
+        try (var attached = attached(remote, Map.of())) {
+            var persons = attached.persons();
+
+            beforePseudonym.set(() -> attached.publish(remote, files -> files.putAll(both)));
+            var login = persons.login(AUTHORITY, subject);
+            attached.publish(remote, files -> files.keySet().removeAll(both.keySet()));
+            var first = persons.login(AUTHORITY, subject);
+            beforeClock.set(() -> attached.publish(remote, files -> files.putAll(both)));
+            var create = persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, List.of(), attestation());
+
+            assertAll(
+                    () -> assertMalformed(login, GitPersonDirectory.PAIR_UNREADABLE_DETAIL, "the login"),
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, first.outcome(), "a first login without both"),
+                    () -> assertMalformed(create, GitPersonDirectory.PAIR_UNREADABLE_DETAIL, "the create"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: a chosen entry another instance replaces by a file above the read limit of the store is MALFORMED on the tip of the attempt, as any that does not read")
+    void shouldRefuseBindToAnEntryReplacedByAnOversizedFile(@Remote LocalRemote remote) throws Exception {
+        String prefilled = pseudonyms.next();
+        String subject = word();
+        try (var attached = attached(remote, Map.of(path(prefilled), unbound(word()).getBytes(UTF_8)))) {
+            beforeSignature.set(changingMain(remote.repository(),
+                    files -> files.put(path(prefilled), new byte[(int) PersonSave.TipObjects.READ_LIMIT + 1]),
+                    new AtomicReference<>()));
+
+            var bind = attached.persons().bind(prefilled, AUTHORITY, subject, word(), MEMBERSHIPS, List.of(),
+                    attestation());
+
+            assertMalformed(bind, GitPersonDirectory.ENTRY_UNREADABLE_DETAIL, "the bind");
+        }
+    }
+
     /** Entry files that do not tell whose they are. */
     static Stream<Arguments> entriesWithoutOwner() {
         return Stream.of(
@@ -370,6 +459,8 @@ class UnreadablePersonEntryTest {
                 broken("a subject hash without a value", entry -> entry.replaceFirst("subject-hash: \\w+", "subject-hash:")),
                 broken("a subject hash that lost a digit, below a further key", entry -> "person:\n"
                         + entry.replaceFirst("subject-hash: \\w", "subject-hash: ").indent(2)),
+                broken("a flow mapping that does not end, the subject hash behind another key", entry -> "{name: a, "
+                        + entry.substring(0, entry.indexOf('\n')) + ","),
                 broken("no YAML and no subject hash",
                         entry -> "<<<<<<< ours\n" + entry.replaceFirst("subject-hash: \\w+\n", "")),
                 broken("a file above the limit",
@@ -414,7 +505,12 @@ class UnreadablePersonEntryTest {
                 broken("a comment behind a value", hash -> "x-note: a # subject-hash: " + hash),
                 broken("the text of a value", hash -> "x-note: \"subject-hash: " + hash + "\""),
                 broken("a further key of a flow mapping", hash -> "x-note: {subject-hash: a, other: " + hash + "}"),
-                broken("a comment behind the key", hash -> "subject-hash: # " + hash));
+                broken("a comment behind the key", hash -> "subject-hash: # " + hash),
+                broken("a flow mapping in a comment", hash -> "# {subject-hash: " + hash + "}"),
+                broken("a flow mapping in the text of a value", hash -> "x-note: \"{subject-hash: " + hash + "}\""),
+                broken("a block text", hash -> "x-note: |\n  a\n\n  subject-hash: " + hash),
+                broken("a folded block text of an item", hash -> "x-notes:\n  - >-\n    subject-hash: " + hash),
+                broken("a quoted text of several lines", hash -> "x-note: \"a\n  subject-hash: " + hash + "\""));
     }
 
     @ParameterizedTest(name = "GDR-DIR-3: {0}")
