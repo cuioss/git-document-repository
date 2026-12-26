@@ -58,6 +58,7 @@ import org.jspecify.annotations.Nullable;
  * upward and every version, stored as the Git tag {@code refs/tags/<collection>/<id>/v<n>}, and reports, as
  * {@link Finding}s:
  * <ul>
+ * <li>every Git tag of the name form of a version that is none ({@link Kind#NOT_A_VERSION});</li>
  * <li>every missing checkpoint number below the highest one ({@link Kind#CHECKPOINT_MISSING}), one finding per gap;</li>
  * <li>every subject, the commit of a checkpoint or of a version, without a note in
  * {@code refs/notes/anchors/<provider>} ({@link Kind#NO_PROOF});</li>
@@ -79,7 +80,9 @@ import org.jspecify.annotations.Nullable;
  * </ul>
  * A repository with a shallow boundary (JGit 8.0.0 {@code ObjectDatabase.getShallowCommits}) is
  * {@link StoreOutcome#INCOMPLETE}, never a success, because the reachability of a listed object cannot be decided
- * beyond it. A version-shaped Git tag on a blob or a tree is no subject, as the due check of the anchoring skips it. A
+ * beyond it. A Git tag of the name form of a version that is no version ({@link VersionTags}), one on a blob or a
+ * tree among them, is no subject, as the due check of the anchoring skips it, and is reported
+ * ({@link Kind#NOT_A_VERSION}). A
  * checkpoint tag or version reference that points at a missing object cannot be verified and ends the verification as
  * a failure, never as a clean report. Every note is read bounded by {@link ExplicitSave#BLOB_LIMIT}, as the file of
  * every checkpoint; a larger one ends the verification as a failure. The reachability of a reference that several
@@ -141,7 +144,13 @@ public final class AnchorVerification {
          * {@code Checkpoint <n>}, its tree holds anything but the regular file {@value Checkpoints#REFS_FILE}, or a
          * line of that file is not of the form {@code <object id> SP <reference name>}.
          */
-        CHECKPOINT_UNREADABLE
+        CHECKPOINT_UNREADABLE,
+        /**
+         * A Git tag has the name of a version, {@code refs/tags/<collection>/<id>/v<n>}, and is none
+         * ({@link VersionTags}): it does not point at the version commit of that document and number on
+         * {@code main}. The store did not write it, and it is no subject.
+         */
+        NOT_A_VERSION
     }
 
     /**
@@ -151,8 +160,9 @@ public final class AnchorVerification {
      * @param subject   the full commit id of the subject or of the checkpoint that lists the reference; for
      *                  {@link Kind#CHECKPOINT_MISSING} the missing tag, {@code refs/tags/checkpoints/<n>}, or the gap
      *                  {@code refs/tags/checkpoints/<n>..<m>}; for {@link Kind#CHECKPOINT_UNREADABLE} of a tag that
-     *                  points at no commit the tag
-     * @param reference the listed reference for {@link Kind#REFERENCE_UNREACHABLE} and {@link Kind#GIT_TAG_RETARGETED};
+     *                  points at no commit the tag; for {@link Kind#NOT_A_VERSION} the full id of the object the
+     *                  tag points at
+     * @param reference the Git tag for {@link Kind#NOT_A_VERSION}; the listed reference for {@link Kind#REFERENCE_UNREACHABLE} and {@link Kind#GIT_TAG_RETARGETED};
      *                  the checkpoint tag for {@link Kind#CHECKPOINT_CHAIN_BROKEN}, {@link Kind#CHECKPOINT_DUPLICATE}
      *                  and {@link Kind#CHECKPOINT_UNREADABLE}, or {@value Checkpoints#REFS_FILE} for a malformed line
      *                  of that file; {@code null} otherwise
@@ -218,7 +228,7 @@ public final class AnchorVerification {
      * @return {@link StoreOutcome#OK} with the report; {@link StoreOutcome#INCOMPLETE} with {@value #SHALLOW} for a
      *         repository with a shallow boundary; the passed-on {@link GitOutcome#FAILED} with
      *         {@code anchors: <simple class name of the exception>} when the repository cannot be read, a checkpoint tag
-     *         or version reference included that points at a missing object, a commit or notes tree JGit cannot parse
+     *         included that points at a missing object, a commit or notes tree JGit cannot parse
      *         ({@code anchors: CorruptObjectException}), or a note or checkpoint file above
      *         {@link ExplicitSave#BLOB_LIMIT}; the provider's id is read before the repository, and
      *         {@link AnchorProvider#verify} is called after every other read of the repository, each stored proof read
@@ -294,9 +304,16 @@ public final class AnchorVerification {
                 OptionalInt number = StoreReferences.checkpointNumber(ref.getName());
                 if (number.isPresent()) {
                     checkpoints.put(number.getAsInt(), ref.getObjectId());
-                } else if (StoreReferences.isVersionReference(ref.getName())) {
-                    versions.add(ref.getObjectId());
                 }
+            }
+            VersionTags tags = VersionTags.read(repository);
+            for (VersionTags.VersionTag version : tags.versions()) {
+                versions.add(version.commit());
+            }
+            for (VersionTags.ForeignTag tag : tags.foreign()) {
+                @Nullable ObjectId target = tag.target();
+                checkpointFindings.add(new Finding(Kind.NOT_A_VERSION,
+                        target == null ? tag.reference() : target.name(), tag.reference(), null));
             }
             missingCheckpoints(checkpoints, checkpointFindings);
             Map<Integer, RevCommit> checkpointCommits = new TreeMap<>();

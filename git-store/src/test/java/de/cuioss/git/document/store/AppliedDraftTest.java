@@ -35,16 +35,19 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -349,6 +352,178 @@ class AppliedDraftTest {
                     () -> assertTrue(unsettled, "the save does not know whether it was published"),
                     () -> assertFalse(AppliedDrafts.isUnsettled(clone, fixture.draft(), staged)),
                     () -> assertEquals(expected, fixture.published(), "the later edit alone is applied"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: a restore onto the commit an unacknowledged save applied counts as applied in its place")
+    void restoreOntoTheAppliedCommit(@Remote LocalRemote remote) throws Exception {
+        try (var fixture = open(remote)) {
+            var before = fixture.published();
+            fixture.delete();
+            var staged = Objects.requireNonNull(fixture.tip(fixture.draft())).name();
+            fixture.operations().loseNextAcknowledgment();
+            fixture.save();
+            var clone = fixture.writer().repository();
+
+            var restored = value(fixture.writer().restoreDraft(fixture.caller(), fixture.key(),
+                    List.of(put(fixture.deleted(), before.get(fixture.deleted()))), staged, staged, word()));
+            var recorded = AppliedDrafts.unsettled(clone, fixture.draft(), staged);
+            var content = word();
+            fixture.edit(content);
+            fixture.saved();
+
+            var expected = new TreeMap<>(before);
+            expected.put(fixture.kept(), content);
+            expected.remove(fixture.deleted());
+            assertAll(
+                    () -> assertEquals(List.of(restored), recorded,
+                            "the record names the restoring commit, which carries the staged one"),
+                    () -> assertEquals(expected, fixture.published(), "the published deletion is not taken back"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: a restore is refused when the draft moved or an unacknowledged save applied another commit")
+    void restoreOntoAnotherCommitIsRefused(@Remote LocalRemote remote) throws Exception {
+        try (var fixture = open(remote)) {
+            var before = fixture.published();
+            fixture.delete();
+            var staged = Objects.requireNonNull(fixture.tip(fixture.draft())).name();
+            fixture.operations().loseNextAcknowledgment();
+            fixture.save();
+            fixture.edit(word());
+            var later = Objects.requireNonNull(fixture.tip(fixture.draft())).name();
+            var back = List.of(put(fixture.deleted(), before.get(fixture.deleted())));
+            var clone = fixture.writer().repository();
+
+            var moved = fixture.writer().restoreDraft(fixture.caller(), fixture.key(), back, staged, staged, word());
+            var elsewhere = fixture.writer().restoreDraft(fixture.caller(), fixture.key(), back, staged, later,
+                    word());
+
+            assertAll(
+                    () -> assertEquals(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT,
+                                    fixture.draft() + DraftReferences.WRITTEN_SINCE_READ)), moved,
+                            "the tip is not the commit that was read"),
+                    () -> assertEquals(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT,
+                                    fixture.draft() + DraftReferences.APPLIED_ELSEWHERE)), elsewhere,
+                            "the save applied the staged commit, not the later one"),
+                    () -> assertEquals(later, Objects.requireNonNull(fixture.tip(fixture.draft())).name(),
+                            "the draft is as it was"),
+                    () -> assertEquals(List.of(staged), AppliedDrafts.unsettled(clone, fixture.draft(), staged),
+                            "and so is the record"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: records moved to a commit that takes back are set back to the commit they named")
+    void givenBackRecords(@Remote LocalRemote remote) throws Exception {
+        try (var fixture = open(remote)) {
+            fixture.delete();
+            var staged = Objects.requireNonNull(fixture.tip(fixture.draft())).name();
+            fixture.operations().loseNextAcknowledgment();
+            fixture.save();
+            fixture.edit(word());
+            var clone = fixture.writer().repository();
+            var takenBack = Objects.requireNonNull(fixture.tip(fixture.draft())).name();
+            AppliedDrafts.takeBack(clone, fixture.draft(), staged, takenBack);
+            var moved = AppliedDrafts.unsettled(clone, fixture.draft(), staged);
+
+            AppliedDrafts.giveBack(clone, fixture.draft(), staged, takenBack);
+
+            assertAll(
+                    () -> assertEquals(List.of(takenBack), moved, "the record was moved"),
+                    () -> assertEquals(List.of(staged), AppliedDrafts.unsettled(clone, fixture.draft(), staged),
+                            "and names the staged commit again"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: a record a restore left on a commit the draft never took counts for the applied commit")
+    void recordOfAnEndedRestore(@Remote LocalRemote remote) throws Exception {
+        try (var fixture = open(remote)) {
+            var before = fixture.published();
+            fixture.delete();
+            var staged = Objects.requireNonNull(fixture.tip(fixture.draft()));
+            fixture.operations().loseNextAcknowledgment();
+            fixture.save();
+            var clone = fixture.writer().repository();
+            // a restore that ended after its records and before its draft: the record names a child of the applied
+            // commit, and the draft is where it was
+            var left = MalformedObjects.commit(clone, MalformedObjects.emptyTree(clone), word(), staged);
+            AppliedDrafts.takeBack(clone, fixture.draft(), staged.name(), left.name());
+
+            var unsettled = AppliedDrafts.unsettled(clone, fixture.draft(), staged.name());
+            var newest = AppliedDrafts.newest(clone, fixture.draft(), fixture.target());
+            var restored = value(fixture.writer().restoreDraft(fixture.caller(), fixture.key(),
+                    List.of(put(fixture.deleted(), before.get(fixture.deleted()))), staged.name(), staged.name(),
+                    word()));
+            var moved = AppliedDrafts.unsettled(clone, fixture.draft(), staged.name());
+            var content = word();
+            fixture.edit(content);
+            fixture.saved();
+
+            var expected = new TreeMap<>(before);
+            expected.put(fixture.kept(), content);
+            expected.remove(fixture.deleted());
+            assertAll(
+                    () -> assertEquals(List.of(staged.name()), unsettled, "the record counts for the applied commit"),
+                    () -> assertEquals(Optional.of(staged.name()), newest, "from which the changes of the draft count"),
+                    () -> assertEquals(List.of(restored), moved, "a later restore moves the record"),
+                    () -> assertEquals(expected, fixture.published(), "and the published deletion is not taken back"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: after a restore that ended before its draft, the step of the next save still runs")
+    void stepAfterAnEndedRestore(@Remote LocalRemote remote) throws Exception {
+        try (var fixture = open(remote)) {
+            fixture.delete();
+            var staged = Objects.requireNonNull(fixture.tip(fixture.draft()));
+            fixture.operations().loseNextAcknowledgment();
+            fixture.save();
+            var clone = fixture.writer().repository();
+            var left = MalformedObjects.commit(clone, MalformedObjects.emptyTree(clone), word(), staged);
+            AppliedDrafts.takeBack(clone, fixture.draft(), staged.name(), left.name());
+            var before = fixture.published();
+            var added = word() + "s";
+            var content = word();
+            var calls = new AtomicInteger();
+
+            var saved = fixture.writer().save(fixture.caller(), ATTESTATION, fixture.key(), Map.of(), word(), _ -> {
+                calls.incrementAndGet();
+                return new SaveStep.Edits(List.of(put(added, content)));
+            });
+
+            var expected = new TreeMap<>(before);
+            expected.put(added, content);
+            assertAll(
+                    () -> assertInstanceOf(SaveResult.Saved.class, saved),
+                    () -> assertEquals(1, calls.get(), "the step ran"),
+                    () -> assertEquals(expected, fixture.published(), "and its edits are published"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: the record of a draft that was deleted counts for nothing in a draft written anew")
+    void recordOfADeletedDraft(@Remote LocalRemote remote) throws Exception {
+        try (var fixture = open(remote)) {
+            fixture.delete();
+            fixture.operations().loseNextAcknowledgment();
+            fixture.save();
+            var clone = fixture.writer().repository();
+            // a discard that ended after the draft and before its records
+            RefUpdate delete = clone.updateRef(fixture.draft());
+            delete.setForceUpdate(true);
+            delete.delete();
+            fixture.edit(word());
+
+            var newest = AppliedDrafts.newest(clone, fixture.draft(), fixture.target());
+
+            assertAll(
+                    () -> assertEquals(1, fixture.records(), "the record of the former draft is left"),
+                    () -> assertEquals(Optional.empty(), newest,
+                            "its commit started at the target branch, which is no commit of the new draft"));
         }
     }
 

@@ -118,8 +118,9 @@ holds the version's reference at another commit
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]): the repository alias, the full name of the
 missing version's reference and the full id of the version commit. The finalize is `INCOMPLETE`. When the push of the
 version failed, a repeated finalize of the document creates the missing version on that commit instead of merging
-again. When the remote holds the reference at another commit, a repeated finalize does not complete it: the number of
-a version is one more than the highest version of the document, and that reference is now among them. A refused push
+again. When the remote holds the reference at another commit, a repeated finalize does not complete it: that
+reference is no version, and the next finalize takes the lowest number above the highest version whose tag name is
+free. A refused push
 of a version the remote already holds at the version commit completes the finalize and is not logged here.
 |GIT_STORE-106 |GIT_STORE |Did not complete the finalize of repository %s, reference %s: %s
 |Logged when a finalize ended with nothing of it on the remote

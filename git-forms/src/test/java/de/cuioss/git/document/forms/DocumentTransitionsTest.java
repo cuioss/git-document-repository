@@ -249,6 +249,31 @@ class DocumentTransitionsTest {
                 + performed.actor() + "\nTransition: " + performed.transition() + "\n"), files, parents);
     }
 
+    /**
+     * Writes a version as a finalize leaves it, by hand: a commit on {@code main} with the subject of the version and
+     * the given trailers, holding exactly the files, and the version tag on it.
+     *
+     * @param trailers the trailer lines, each ending in a line feed; empty for none
+     */
+    static ObjectId versionOnMain(Repository repository, DocumentKey key, int number, String trailers,
+            Map<String, byte[]> files) {
+        String message = "Finalize " + key.collection().name() + "/" + key.id() + " v" + number + "\n"
+                + (trailers.isEmpty() ? "" : "\n" + trailers);
+        ObjectId main = tip(repository, StoreReferences.MAIN);
+        ObjectId[] parents = main == null ? new ObjectId[0] : new ObjectId[]{main};
+        ObjectId version = commit(repository, StoreReferences.MAIN,
+                new Signed(new PersonIdent("fixture", ""), message), files, parents);
+        try {
+            RefUpdate tag = repository.updateRef(StoreReferences.version(key, number));
+            tag.setNewObjectId(version);
+            tag.setForceUpdate(true);
+            tag.update();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return version;
+    }
+
     /** Who writes a fixture commit, and its message. */
     record Signed(PersonIdent ident, String message) {
     }
@@ -863,22 +888,23 @@ class DocumentTransitionsTest {
     @DisplayName("GDR-FORMS-4: a numbered kind without a template saves its entry and generates no output")
     void numberedWithoutTemplate(@Remote LocalRemote remote) {
         seedMain(remote);
-        var collection = value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.NUMBERED));
-        var key = new DocumentKey(collection, "R-001");
+        var draft = RunningNumbers.newKey(numbered());
         var entry = COLLECTION + "/R-001/document.yaml";
         var definition = defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
         var author = TestPersons.caller("p-author");
         try (var fixture = open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE))) {
-            performed(fixture.perform(author, ATTESTATION, key, "submit",
-                    List.of(new GitTreeEdit.Put(entry, data("First", "owner", null)))));
+            var key = performed(fixture.perform(author, ATTESTATION, draft, "submit", List.of(new GitTreeEdit.Put(
+                    COLLECTION + "/" + draft.id() + "/document.yaml", data("First", "owner", null))))).key();
+            assertEquals("R-001", key.id(), "the first number");
 
             var files = files(remote.repository(), StoreReferences.target(key));
             assertAll(
                     () -> assertEquals("review", state(remote.repository(), StoreReferences.target(key), entry),
                             "the entry carries the state"),
                     () -> assertFalse(files.containsKey(COLLECTION + "/R-001/report.adoc"), "no output"),
-                    () -> assertEquals(List.of(entry), files.keySet().stream().filter(path -> path.startsWith(
-                            COLLECTION + "/")).toList(), "the entry only"));
+                    () -> assertEquals(List.of(COLLECTION + "/.counter", entry), files.keySet().stream()
+                                    .filter(path -> path.startsWith(COLLECTION + "/")).toList(),
+                            "the counter and the entry only"));
         }
     }
 

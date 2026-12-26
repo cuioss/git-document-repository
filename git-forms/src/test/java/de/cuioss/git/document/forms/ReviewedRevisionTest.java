@@ -57,7 +57,6 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitions.Change;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
-import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
@@ -312,16 +311,19 @@ class ReviewedRevisionTest {
             + " reviewed one")
     void numberedBranchMovesWithOtherEntries(@Remote LocalRemote remote) {
         seedMain(remote);
-        var collection = value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.NUMBERED));
-        var reviewedEntry = new DocumentKey(collection, "R-001");
-        var changedEntry = new DocumentKey(collection, "R-002");
         var definition = defined(numbered(), schema(), IntegrityFixtures.workflow(WORKFLOW), null);
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new TestSigning(Integer.MAX_VALUE))) {
-            var first = performed(fixture.perform(AUTHOR, ATTESTATION, reviewedEntry, "submit", List.of(entry(
-                    reviewedEntry, "First")))).commitId();
-            var second = performed(fixture.perform(AUTHOR, ATTESTATION, changedEntry, "submit", List.of(entry(
-                    changedEntry, "Second")))).commitId();
+            var firstDraft = RunningNumbers.newKey(numbered());
+            var firstSave = performed(fixture.perform(AUTHOR, ATTESTATION, firstDraft, "submit", List.of(entry(
+                    firstDraft, "First"))));
+            var secondDraft = RunningNumbers.newKey(numbered());
+            var secondSave = performed(fixture.perform(AUTHOR, ATTESTATION, secondDraft, "submit", List.of(entry(
+                    secondDraft, "Second"))));
+            var reviewedEntry = firstSave.key();
+            var changedEntry = secondSave.key();
+            var first = firstSave.commitId();
+            var second = secondSave.commitId();
             performed(fixture.perform(AUTHOR, ATTESTATION, changedEntry, "note", List.of(entry(changedEntry,
                     "Second, changed"))));
 
@@ -343,16 +345,18 @@ class ReviewedRevisionTest {
     @DisplayName("GDR-FORMS-19: a save that changes only the mode of a file of the reviewed entry moves it on")
     void modeOnlyChangeMovesTheReviewedEntry(@Remote LocalRemote remote) {
         seedMain(remote);
-        var collection = value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.NUMBERED));
-        var key = new DocumentKey(collection, "R-001");
         var definition = defined(numbered(), schema(), IntegrityFixtures.workflow(WORKFLOW), null);
         // a file the library does not write itself, so its mode is saved as the draft holds it
         String notes = COLLECTION + "/R-001/" + StageOperationsTest.NOTES;
         byte[] text = bytes("Notes.\n");
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new TestSigning(Integer.MAX_VALUE))) {
-            var first = performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of(entry(key, "First"),
-                    new GitTreeEdit.Put(notes, text)))).commitId();
+            var draft = RunningNumbers.newKey(numbered());
+            var submitted = performed(fixture.perform(AUTHOR, ATTESTATION, draft, "submit", List.of(
+                    entry(draft, "First"), new GitTreeEdit.Put(COLLECTION + "/" + draft.id() + "/"
+                            + StageOperationsTest.NOTES, text))));
+            var key = submitted.key();
+            var first = submitted.commitId();
             value(fixture.writer().draft(AUTHOR, key, List.of(new GitTreeEdit.Put(notes, text,
                     GitTreeEdit.Mode.EXECUTABLE_FILE)), "Autosave"));
             var saved = performed(fixture.perform(AUTHOR, ATTESTATION, key, "note", List.of())).commitId();

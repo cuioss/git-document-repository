@@ -28,7 +28,9 @@ import de.cuioss.git.document.forms.VersionHistory.Saved;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.Ulid;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -72,6 +74,9 @@ final class TransitionGuards {
 
     /** The detail of a call whose draft received content after the right of the state was left unasked. */
     static final String DRAFT_CONTENT = "draft: content written during the call";
+
+    /** The detail of a key of a numbered kind that is no draft of a new entry and names no entry. */
+    static final String NO_ENTRY = "key: names no entry of the kind";
 
     private static final int COMMIT_ID_LENGTH = 40;
 
@@ -223,7 +228,33 @@ final class TransitionGuards {
     }
 
     /**
-     * The rules of one attempt of a save, applied once its file is merged.
+     * The key of a numbered kind that names no entry (GDR-FORMS-9). A new entry is saved under the ULID of its draft
+     * and receives its number from the counter; a key that is no ULID names an entry that exists, so one whose
+     * directory neither the tip of the collection branch nor {@code main} holds is refused: a save under it would
+     * create an entry beside the counter, with a number the counter gives out again or with no number at all.
+     *
+     * @param key   the key of the call
+     * @param onTip whether the tip of the collection branch holds a file of the directory of the key
+     * @return the passed-on {@link GitOutcome#NOT_FOUND} with {@value #NO_ENTRY}, which names no key; empty for a
+     *         per-document kind, for the ULID of a draft and for an entry the tip or {@code main} holds
+     * @throws ReadFailure for an I/O failure while reading {@code main}
+     */
+    Optional<Refused> unknownEntry(DocumentKey key, boolean onTip) {
+        if (!numbered || onTip || Ulid.isValid(key.id())) {
+            return Optional.empty();
+        }
+        FormsResult<String> directory = layout.directory(key.id());
+        if (directory.isOk()
+                && clone.isDirectory(StoreReferences.MAIN, Objects.requireNonNull(directory.value()))) {
+            return Optional.empty();
+        }
+        return Optional.of(new Refused(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.NOT_FOUND)),
+                NO_ENTRY));
+    }
+
+    /**
+     * The rules of one attempt of a save, applied once its file is merged: first that the key names an entry
+     * ({@link #unknownEntry}), on every attempt.
      *
      * @param call      the transition or stage operation
      * @param attempt   the attempt
@@ -240,6 +271,10 @@ final class TransitionGuards {
         @Nullable String reviewed = call.change().reviewedCommitId();
         @Nullable String tip = attempt.tip();
         try {
+            Optional<Refused> unknown = unknownEntry(call.key(), !attempt.tipBlobIds(directory).isEmpty());
+            if (unknown.isPresent()) {
+                return unknown;
+            }
             if (reviewed != null) {
                 if (changed) {
                     return Optional.of(new Refused(FormsOutcome.CHANGED_SINCE_REVIEW, OWN_CONTENT));

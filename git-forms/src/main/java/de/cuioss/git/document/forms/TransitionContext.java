@@ -176,6 +176,19 @@ final class TransitionContext {
         return OwnFiles.draft(clone, StoreReferences.draft(pseudonym, key), branchOf(key), directory(key));
     }
 
+    /**
+     * Checks that a key of a numbered kind names an entry (GDR-FORMS-9), on the clone as it is:
+     * {@link TransitionGuards#unknownEntry} with the tip of the collection branch.
+     *
+     * @param key the document or entry
+     * @return the refusal of a key that names no entry, or empty
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
+     */
+    Optional<TransitionGuards.Refused> unknownEntry(DocumentKey key) {
+        return guards.unknownEntry(key,
+                definition.kind().isNumbered() && clone.isDirectory(StoreReferences.target(key), directory(key)));
+    }
+
     private String directory(DocumentKey key) {
         return Objects.requireNonNull(layout.directory(key.id()).value(), VALID_KEY);
     }
@@ -467,6 +480,39 @@ final class TransitionContext {
             return Optional.empty();
         }
         return Optional.of(entering);
+    }
+
+    /**
+     * Whether the finalize that entered a state is complete (GDR-FORMS-5): a version of the key holds the commit that
+     * entered the state. For a per-document key a version commit has that commit in its history; for a numbered key a
+     * version holds it by the rule of {@link #versionHolds}. A save within the finalized state, a stage operation or a
+     * transition that stays there, moves the tip and leaves the entering commit where it is, so the finalize stays
+     * complete; a finalize that failed wrote no version that holds its entering commit and stays resumable. A version
+     * without the trailer {@value #SOURCE_COMMIT}, which only the bytes of its file can be compared for, counts only
+     * as the highest one: an earlier one with the same bytes says nothing about a later save.
+     *
+     * @param key      the document or entry
+     * @param entering the full id of the commit that entered the state ({@link #enteredThrough})
+     * @return {@link FormsOutcome#OK} with whether a version holds it; for a numbered key also the passed-on outcome
+     *         of a history that cannot be read
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
+     */
+    FormsResult<Boolean> finalizeComplete(DocumentKey key, String entering) {
+        List<String> versions = clone.versionTargets(key);
+        if (!definition.kind().isNumbered()) {
+            return FormsResult.ok(versions.stream().anyMatch(version -> clone.contains(version, entering)));
+        }
+        for (int index = 0; index < versions.size(); index++) {
+            String versionCommit = versions.get(index);
+            boolean compared = index == versions.size() - 1
+                    || !clone.trailerIds(versionCommit, SOURCE_COMMIT).isEmpty();
+            FormsResult<Boolean> holds = compared ? versionHolds(versionCommit, key, entering)
+                    : FormsResult.ok(false);
+            if (!holds.isOk() || Boolean.TRUE.equals(holds.value())) {
+                return holds;
+            }
+        }
+        return FormsResult.ok(false);
     }
 
     /** Whether a version of a per-document key points at a commit that has the tip in its history. */

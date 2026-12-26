@@ -152,6 +152,28 @@ final class CloneWrites {
     }
 
     /**
+     * Writes the draft commit that takes back changes of the draft of the author the writer resolved through the
+     * directory, under the shared side of the maintenance lock and then the lock of the draft, so no save of the draft
+     * writes or deletes a record meanwhile; see {@link StoreWriter#restoreDraft} and {@link DraftReferences#restore}.
+     * A put by blob id among the edits is {@link StoreOutcome#MALFORMED} ({@value Uploads#RAW_BLOB}).
+     */
+    StoreResult<String> restore(Author author, DocumentKey key, List<GitTreeEdit> edits,
+            DraftReferences.Restored restored, String message) {
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
+        Objects.requireNonNull(key, "key");
+        if (Uploads.holdsRawBlob(edits)) {
+            return StoreResult.of(StoreOutcome.MALFORMED, Uploads.RAW_BLOB);
+        }
+        var draftRef = StoreReferences.draft(author.pseudonym(), key);
+        if (!draftRef.isOk()) {
+            return draftRef;
+        }
+        String refName = Objects.requireNonNull(draftRef.value());
+        return clone.guard().shared(() -> clone.guard().draft(refName,
+                () -> parts.drafts().restore(author, key, edits, restored, message)));
+    }
+
+    /**
      * Discards the draft of the author the writer resolved through the directory, under the shared side of the
      * maintenance lock and then the lock of the draft, so it waits for a save of the draft that runs and no save of it
      * starts meanwhile; see {@link StoreWriter#discardDraft}. A {@code CONFLICT} keeps the draft when a draft write
@@ -249,7 +271,8 @@ final class CloneWrites {
      * The commit or version an {@code at} of {@link #open} names: a full commit id, the target branch of the document
      * ({@link StoreReferences#target(DocumentKey)}) for its tip, or a version reference of the document
      * ({@link StoreReferences#version(DocumentKey, int)}), matched whole by
-     * {@link StoreReferences#versionNumber(DocumentKey, String)}. Anything else is {@link StoreOutcome#MALFORMED}
+     * {@link StoreReferences#versionNumber(DocumentKey, String)} and answered with its version commit only when it is
+     * a version ({@link VersionTags}). Anything else is {@link StoreOutcome#MALFORMED}
      * before a reference is read, a name below the versions with another last segment, a further segment or a
      * {@code ..} segment included: JGit 8.0.0 {@code RefDirectory} resolves a loose reference as a file below the git
      * directory without refusing {@code ..}, so such a name could reach another reference.
@@ -258,8 +281,14 @@ final class CloneWrites {
         if (GitIdentity.isFullCommitId(at)) {
             return StoreResult.ok(ObjectId.fromString(at));
         }
-        if (!at.equals(StoreReferences.target(key)) && StoreReferences.versionNumber(key, at).isEmpty()) {
-            return StoreResult.of(StoreOutcome.MALFORMED, OPEN_AT);
+        if (!at.equals(StoreReferences.target(key))) {
+            if (StoreReferences.versionNumber(key, at).isEmpty()) {
+                return StoreResult.of(StoreOutcome.MALFORMED, OPEN_AT);
+            }
+            // a tag of that name that is no version names no version to open
+            return VersionTags.of(repository, key).versions().stream()
+                    .filter(version -> version.reference().equals(at)).findFirst()
+                    .map(version -> StoreResult.ok(version.commit())).orElseGet(CloneWrites::notFound);
         }
         Ref ref = repository.exactRef(at);
         @Nullable ObjectId id = ref == null ? null : ref.getObjectId();

@@ -109,21 +109,10 @@ class VerifySignaturesTest {
     /** Saves one signed commit onto {@code main} of the remote and returns the signing key. */
     private TestKeys.Ed25519 saveSigned(LocalRemote remote) {
         var source = TestKeys.ed25519().source();
-        Map<String, Object> tree = new LinkedHashMap<>();
-        tree.put("save", Map.of("max-attempts", 3));
-        tree.put("drafts", Map.of("expiry", Period.ofDays(30).toString()));
-        tree.put("fetch", Map.of("interval", Duration.ofMinutes(5).toString()));
-        tree.put("signing", Map.of("key", word()));
-        var configuration = value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
-        var key = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.MAIN)), "R-" + word()));
         var persons = new TestPersonDirectory();
-        var author = persons.caller("p-" + word());
-        try (var writer = value(StoreWriter.open(new StoreRepository(word(), remote.uri().toString(), word(), null),
-                     temp.resolve(word() + ".git"),
-                     new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word())),
-                     configuration, List.of(), new StoreProviders(source, persons, null),
-                     new JGitRepositoryOperations(RemotePolicy.localOnly()),
-                     Clock.fixed(Instant.ofEpochSecond(1_800_000_000L), ZoneOffset.UTC)))) {
+        try (var writer = open(remote, source, persons)) {
+            var key = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.MAIN)), "R-" + word()));
+            var author = persons.caller("p-" + word());
             value(writer.draft(author, key,
                     List.of(new GitTreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))), word()));
             assertInstanceOf(SaveResult.Saved.class, writer.save(author, ATTESTATION, key, Map.of(), word()));
@@ -131,27 +120,96 @@ class VerifySignaturesTest {
         return source.key();
     }
 
+    /** Opens a writer over the remote that signs with the given source. */
+    private StoreWriter open(LocalRemote remote, SigningKeySource source, TestPersonDirectory persons) {
+        Map<String, Object> tree = new LinkedHashMap<>();
+        tree.put("save", Map.of("max-attempts", 3));
+        tree.put("drafts", Map.of("expiry", Period.ofDays(30).toString()));
+        tree.put("fetch", Map.of("interval", Duration.ofMinutes(5).toString()));
+        tree.put("signing", Map.of("key", word()));
+        var configuration = value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
+        return value(StoreWriter.open(new StoreRepository(word(), remote.uri().toString(), word(), null),
+                temp.resolve(word() + ".git"),
+                new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word())),
+                configuration, List.of(), new StoreProviders(source, persons, null),
+                new JGitRepositoryOperations(RemotePolicy.localOnly()),
+                Clock.fixed(Instant.ofEpochSecond(1_800_000_000L), ZoneOffset.UTC)));
+    }
+
     /** Writes an unsigned commit onto {@code main} of the remote, on top of its tip. */
     private static ObjectId unsignedOnTop(LocalRemote remote) throws IOException {
+        return unsignedOnTop(remote, StoreReferences.MAIN, word(), word());
+    }
+
+    /**
+     * Writes an unsigned commit with one file and a message onto a branch of the remote, on top of the tip of
+     * {@code main}.
+     */
+    private static ObjectId unsignedOnTop(LocalRemote remote, String branch, String path, String message)
+            throws IOException {
         var repository = remote.repository();
         try (ObjectInserter inserter = repository.newObjectInserter()) {
-            var tree = new TreeFormatter();
-            tree.append(word(), FileMode.REGULAR_FILE,
-                    inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.UTF_8)));
+            var blob = inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.UTF_8));
+            String[] segments = path.split("/");
+            ObjectId entry = blob;
+            for (int at = segments.length - 1; at >= 0; at--) {
+                var tree = new TreeFormatter();
+                tree.append(segments[at], at == segments.length - 1 ? FileMode.REGULAR_FILE : FileMode.TREE, entry);
+                entry = inserter.insert(tree);
+            }
             var commit = new CommitBuilder();
             var ident = new PersonIdent(word(), "");
-            commit.setTreeId(inserter.insert(tree));
+            commit.setTreeId(entry);
             commit.setParentId(Objects.requireNonNull(repository.exactRef(StoreReferences.MAIN)).getObjectId());
             commit.setAuthor(ident);
             commit.setCommitter(ident);
-            commit.setMessage(word());
+            commit.setMessage(message);
             var id = inserter.insert(commit);
             inserter.flush();
-            RefUpdate update = repository.updateRef(StoreReferences.MAIN);
+            RefUpdate update = repository.updateRef(branch);
             update.setNewObjectId(id);
-            assertEquals(RefUpdate.Result.FAST_FORWARD, update.update(), "main moves");
+            var moved = update.update();
+            assertTrue(moved == RefUpdate.Result.FAST_FORWARD || moved == RefUpdate.Result.NEW,
+                    () -> "the branch moves: " + moved);
             return id;
         }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-14: the commit behind the version of a numbered entry is checked, and a source that is"
+            + " gone is reported")
+    void sourceOfAVersionIsChecked(@Remote LocalRemote remote) throws Exception {
+        var source = TestKeys.ed25519().source();
+        var persons = new TestPersonDirectory();
+        var entry = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.NUMBERED)), "R-" + word()));
+        var gone = "0123456789abcdef0123456789abcdef01234567";
+        ObjectId unsignedSource;
+        try (var writer = open(remote, source, persons)) {
+            var first = value(DocumentKey.of(value(DocumentCollection.of("m" + word(), Kind.MAIN)), "R-" + word()));
+            var author = persons.caller("p-" + word());
+            value(writer.draft(author, first,
+                    List.of(new GitTreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))), word()));
+            assertInstanceOf(SaveResult.Saved.class, writer.save(author, ATTESTATION, first, Map.of(), word()));
+            unsignedSource = unsignedOnTop(remote, StoreReferences.target(entry),
+                    entry.collection().name() + "/" + entry.id() + "/" + word(), word());
+            value(writer.fetch());
+            value(writer.finalizeVersion(author, ATTESTATION, entry));
+        }
+        var allowed = allowed(word() + "@example.org", source.key());
+        var verifiedButForTheSource = run(gitDir(remote), allowed.toString(), StoreReferences.MAIN);
+        var naming = unsignedOnTop(remote, StoreReferences.MAIN, word(), word() + "\n\nSource-Commit: " + gone + "\n");
+
+        var withMissing = run(gitDir(remote), allowed.toString(), StoreReferences.MAIN);
+
+        assertAll(
+                () -> assertEquals(new Ran(VerifySignatures.UNVERIFIED, unsignedSource.name() + " UNSIGNED"
+                                + System.lineSeparator(), ""), verifiedButForTheSource,
+                        "the unsigned commit the version was made from, which main does not reach by a parent"),
+                () -> assertEquals(VerifySignatures.UNVERIFIED, withMissing.code(), "unverified"),
+                () -> assertTrue(withMissing.out().lines().toList().containsAll(List.of(
+                                naming.name() + " UNSIGNED", gone + " SOURCE_MISSING",
+                                unsignedSource.name() + " UNSIGNED")),
+                        () -> "the source that is gone is reported: " + withMissing.out()));
     }
 
     private Path allowed(String principal, TestKeys.Ed25519 key) throws IOException {

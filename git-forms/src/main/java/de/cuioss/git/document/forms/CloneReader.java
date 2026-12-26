@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.TreeMap;
 import java.util.function.Function;
 
@@ -35,6 +34,7 @@ import de.cuioss.git.document.store.AppliedDrafts;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.VersionTags;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -132,51 +132,40 @@ final class CloneReader {
     }
 
     /**
-     * The objects the versions of a document or entry point at in the clone, as the last fetch mirrored them: every
-     * reference below {@link StoreReferences#versions(DocumentKey)} that is a version of the key
-     * ({@link StoreReferences#versionNumber(DocumentKey, String)}). The store stores a version as a lightweight Git tag,
-     * so each is the id of a version commit; {@link #readAt(String, String)} peels an annotated tag to its commit.
+     * The version commits of a document or entry in the clone, as the last fetch mirrored them: the commit of every
+     * reference below {@link StoreReferences#versions(DocumentKey)} that is a version ({@link VersionTags}). A
+     * reference of that name form that is none, a tag another writer pushed onto a save commit for example, is left
+     * out.
      *
      * @param key the document or entry
-     * @return the full object ids, in the order of the reference names
+     * @return the full commit ids, in the order of the version numbers
      * @throws ReadFailure for an I/O failure while reading the clone
      */
     List<String> versionTargets(DocumentKey key) {
-        List<String> targets = new ArrayList<>();
         try {
-            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.versions(key))) {
-                ObjectId id = ref.getObjectId();
-                if (id != null && StoreReferences.versionNumber(key, ref.getName()).isPresent()) {
-                    targets.add(id.name());
-                }
-            }
+            return VersionTags.of(repository, key).versions().stream().map(version -> version.commit().name())
+                    .toList();
         } catch (IOException e) {
             throw new ReadFailure(e);
         }
-        return targets;
     }
 
     /**
-     * The versions of every document or entry of a collection, as the references of the repository store them
-     * ({@link StoreReferences#isVersionReference(String)}): the object each version points at, by the id of the
-     * document or entry and the number of the version.
+     * The versions of every document or entry of a collection ({@link VersionTags}): the version commit of each, by
+     * the id of the document or entry and the number of the version.
      *
      * @param collection the name of the collection
-     * @return the full object ids by id and version number, both in ascending order
+     * @return the full commit ids by id and version number, both in ascending order
      * @throws ReadFailure for an I/O failure while reading the references
      */
     Map<String, TreeMap<Integer, String>> versions(String collection) {
         String prefix = StoreReferences.GIT_TAGS + collection + "/";
         Map<String, TreeMap<Integer, String>> versions = new TreeMap<>();
         try {
-            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(prefix)) {
-                String name = ref.getName();
-                ObjectId id = ref.getObjectId();
-                int separator = name.lastIndexOf('/');
-                if (id != null && StoreReferences.isVersionReference(name) && separator > prefix.length()) {
-                    versions.computeIfAbsent(name.substring(prefix.length(), separator), _ -> new TreeMap<>())
-                            .put(Integer.parseInt(name.substring(separator + 2)), id.name());
-                }
+            for (VersionTags.VersionTag version : VersionTags.ofCollection(repository, collection).versions()) {
+                String name = version.reference();
+                versions.computeIfAbsent(name.substring(prefix.length(), name.lastIndexOf('/')), _ -> new TreeMap<>())
+                        .put(version.number(), version.commit().name());
             }
         } catch (IOException e) {
             throw new ReadFailure(e);
@@ -185,30 +174,35 @@ final class CloneReader {
     }
 
     /**
-     * The object the highest version of a document or entry points at in the clone, as the last fetch mirrored it: of
-     * the references {@link #versionTargets(DocumentKey)} reads, the one whose
-     * {@link StoreReferences#versionNumber(DocumentKey, String)} is highest.
+     * The references of a collection that have the name form of a version and are none ({@link VersionTags}).
      *
-     * @param key the document or entry
-     * @return the full object id, or empty when the key has no version
-     * @throws ReadFailure for an I/O failure while reading the clone
+     * @param collection the name of the collection
+     * @return the references, in the order of their names
+     * @throws ReadFailure for an I/O failure while reading the references
      */
-    Optional<String> latestVersionTarget(DocumentKey key) {
-        int highest = 0;
-        @Nullable String latest = null;
+    List<VersionTags.ForeignTag> foreignVersions(String collection) {
         try {
-            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.versions(key))) {
-                ObjectId id = ref.getObjectId();
-                OptionalInt version = StoreReferences.versionNumber(key, ref.getName());
-                if (id != null && version.isPresent() && version.getAsInt() > highest) {
-                    highest = version.getAsInt();
-                    latest = id.name();
-                }
-            }
+            return VersionTags.ofCollection(repository, collection).foreign();
         } catch (IOException e) {
             throw new ReadFailure(e);
         }
-        return Optional.ofNullable(latest);
+    }
+
+    /**
+     * The commit of the highest version of a document or entry in the clone, as the last fetch mirrored it
+     * ({@link VersionTags#latest()}).
+     *
+     * @param key the document or entry
+     * @return the full commit id, or empty when the key has no version
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    Optional<String> latestVersionTarget(DocumentKey key) {
+        try {
+            return Optional.ofNullable(VersionTags.of(repository, key).latest())
+                    .map(version -> version.commit().name());
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
     }
 
     /**
@@ -307,9 +301,22 @@ final class CloneReader {
      */
     boolean isDirectory(String ref, String path) {
         ObjectId commit = commitOf(ref);
-        if (commit == null) {
-            return false;
-        }
+        return commit != null && isDirectory(commit, path);
+    }
+
+    /**
+     * Tells whether a path of a commit is a directory.
+     *
+     * @param commitId the full id of the commit
+     * @param path     the repository-relative path
+     * @return whether the path holds a directory; {@code false} when the path is absent
+     * @throws ReadFailure for an I/O failure while reading the clone, a commit the clone lacks included
+     */
+    boolean isDirectoryAt(String commitId, String path) {
+        return isDirectory(ObjectId.fromString(commitId), path);
+    }
+
+    private boolean isDirectory(ObjectId commit, String path) {
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             RevTree tree = RepositoryReader.parseCommit(walk, commit).getTree();
             return RepositoryReader.findMode(walk.getObjectReader(), path, tree).filter(FileMode.TREE::equals)
@@ -515,34 +522,18 @@ final class CloneReader {
     }
 
     /**
-     * Whether a save applied a draft commit without learning whether the remote took its push
-     * ({@link AppliedDrafts#isUnsettled}).
+     * The draft commits the unsettled saves of a draft applied that carry a draft commit: saves that do not know
+     * whether the remote took their push ({@link AppliedDrafts#unsettled}).
      *
      * @param draft    the full name of the draft reference
      * @param commitId the full id of the draft commit
-     * @return whether the save commit may be on the branch
+     * @return the full ids of the applied draft commits, the given one or later ones that have it in their history;
+     *         empty when no such save may be on the branch
      * @throws ReadFailure for an I/O failure while reading the clone
      */
-    boolean unsettled(String draft, String commitId) {
+    List<String> unsettled(String draft, String commitId) {
         try {
-            return AppliedDrafts.isUnsettled(repository, draft, commitId);
-        } catch (IOException e) {
-            throw new ReadFailure(e);
-        }
-    }
-
-    /**
-     * Lets the draft commit that takes back an unsettled one count as applied in its place
-     * ({@link AppliedDrafts#takeBack}).
-     *
-     * @param draft     the full name of the draft reference
-     * @param commitId  the full id of the unsettled draft commit
-     * @param takenBack the full id of its child, which takes back its changes
-     * @throws ReadFailure for an I/O failure while reading or writing the records
-     */
-    void takeBack(String draft, String commitId, String takenBack) {
-        try {
-            AppliedDrafts.takeBack(repository, draft, commitId, takenBack);
+            return AppliedDrafts.unsettled(repository, draft, commitId);
         } catch (IOException e) {
             throw new ReadFailure(e);
         }

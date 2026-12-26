@@ -31,6 +31,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Stream;
 import java.util.zip.CRC32;
 import java.util.zip.DeflaterOutputStream;
@@ -38,6 +39,7 @@ import java.util.zip.DeflaterOutputStream;
 
 import de.cuioss.git.document.store.SignatureVerification.Reason;
 import de.cuioss.git.document.store.SignatureVerification.UnverifiedCommit;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.errors.MissingObjectException;
@@ -169,6 +171,33 @@ class SignatureVerificationOversizedTest {
                             new UnverifiedCommit(oversized.name(), Reason.MALFORMED),
                             new UnverifiedCommit(root.name(), Reason.UNSIGNED)), result.value(),
                     "the oversized commit is one finding, and the commit behind it is verified");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-14: the source of a version commit the repository streams is read within the read bound")
+    void sourceOfAStreamedCommitIsFollowed() throws Exception {
+        try (InMemoryRepository repository = inMemory()) {
+            long time = Generators.integers(1_000_000_000, 1_500_000_000).next();
+            ObjectId root = commit(repository, word(), time);
+            ObjectId source = commit(repository, word(), time + 1);
+            // above the 5 MiB a walk loads of a streamed object, below the read bound
+            ObjectId streamed = commit(repository, "x".repeat(MalformedObjects.WALK_LOAD_LIMIT + 1)
+                    + "\n\nSource-Commit: " + source.name() + "\n", time + 2, root);
+            ObjectId tip = commit(repository, word(), time + 3, streamed);
+            String reference = StoreReferences.MAIN;
+            point(repository, reference, tip);
+            streamLargeObjects(repository, streamed);
+
+            var result = verifyWithoutSigners(repository, reference);
+
+            assertTrue(result.isOk(), () -> "the verification ends with a report: " + result.detail());
+            assertEquals(Set.of(new UnverifiedCommit(tip.name(), Reason.UNSIGNED),
+                            new UnverifiedCommit(streamed.name(), Reason.UNSIGNED),
+                            new UnverifiedCommit(source.name(), Reason.UNSIGNED),
+                            new UnverifiedCommit(root.name(), Reason.UNSIGNED)),
+                    Set.copyOf(Objects.requireNonNull(result.value())),
+                    "the commit, the commits around it and the commit its trailer names are each checked");
         }
     }
 

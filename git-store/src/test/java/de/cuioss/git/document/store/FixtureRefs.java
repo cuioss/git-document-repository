@@ -15,16 +15,28 @@
  */
 package de.cuioss.git.document.store;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.UUID;
 
 
 import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
+import org.eclipse.jgit.lib.CommitBuilder;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TreeFormatter;
+import org.eclipse.jgit.revwalk.RevWalk;
 
 /**
  * Names the malformed objects of {@link MalformedObjects} of {@code git-testing}, the one set of malformed shapes, by
@@ -120,6 +132,80 @@ final class FixtureRefs {
     static void writeFetchedTip(Repository repository, String branch, ObjectId id) throws IOException {
         MalformedObjects.writeLooseRef(repository,
                 StoreReferences.FETCHED_HEADS + branch.substring(StoreReferences.HEADS.length()), id);
+    }
+
+    /**
+     * Writes a version as a finalize leaves it: a commit on {@code main} whose subject names the document and the
+     * number of the tag, and the tag on it. A further commit follows it on {@code main}, so the tip of {@code main}
+     * is no version commit.
+     *
+     * @param repository the repository
+     * @param tag        the full name of the version tag
+     * @param time       the author and committer time of the version commit
+     * @return the id of the version commit
+     * @throws IOException if the repository cannot be written
+     */
+    static ObjectId versionCommit(Repository repository, String tag, Instant time) throws IOException {
+        String name = tag.substring(StoreReferences.GIT_TAGS.length());
+        int number = name.lastIndexOf('/');
+        String subject = "Finalize " + name.substring(0, number) + " " + name.substring(number + 1);
+        Ref main = repository.exactRef(StoreReferences.MAIN);
+        ObjectId[] parents = main == null ? new ObjectId[0] : new ObjectId[]{main.getObjectId()};
+        Instant tipTime = time;
+        if (main != null) {
+            try (RevWalk walk = new RevWalk(repository)) {
+                tipTime = Instant.ofEpochSecond(walk.parseCommit(main.getObjectId()).getCommitTime());
+            }
+        }
+        ObjectId version = plainCommit(repository, subject + "\n", time, parents);
+        force(repository, StoreReferences.MAIN, plainCommit(repository, "after\n", tipTime, version));
+        return force(repository, tag, version);
+    }
+
+    private static ObjectId plainCommit(Repository repository, String message, Instant time, ObjectId... parents)
+            throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var tree = new TreeFormatter();
+            tree.append("f" + UUID.randomUUID(), FileMode.REGULAR_FILE,
+                    inserter.insert(Constants.OBJ_BLOB, UUID.randomUUID().toString().getBytes(UTF_8)));
+            var commit = new CommitBuilder();
+            var ident = new PersonIdent("fixture", "", time, ZoneOffset.UTC);
+            commit.setTreeId(inserter.insert(tree));
+            commit.setParentIds(parents);
+            commit.setAuthor(ident);
+            commit.setCommitter(ident);
+            commit.setMessage(message);
+            var id = inserter.insert(commit);
+            inserter.flush();
+            return id;
+        }
+    }
+
+    /**
+     * Writes a version commit whose committer seconds are {@link MalformedObjects#OUT_OF_RANGE_SECONDS} as the tip of
+     * {@code main}, with the subject the tag names, and the tag on it.
+     *
+     * @param repository the repository
+     * @param tag        the full name of the version tag
+     * @return the id of the version commit
+     * @throws IOException if the repository cannot be written
+     */
+    static ObjectId committerOutOfRangeVersion(Repository repository, String tag) throws IOException {
+        String name = tag.substring(StoreReferences.GIT_TAGS.length());
+        int number = name.lastIndexOf('/');
+        Ref main = repository.exactRef(StoreReferences.MAIN);
+        try (ObjectInserter inserter = repository.newObjectInserter(); RevWalk walk = new RevWalk(repository)) {
+            var commit = new CommitBuilder();
+            commit.setTreeId(walk.parseCommit(main.getObjectId()).getTree());
+            commit.setParentId(main.getObjectId());
+            commit.setAuthor(MalformedObjects.builtAt("fixture"));
+            commit.setCommitter(MalformedObjects.builtAt("fixture"));
+            commit.setMessage("Finalize " + name.substring(0, number) + " " + name.substring(number + 1) + "\n");
+            ObjectId version = inserter.insert(Constants.OBJ_COMMIT, MalformedObjects.withCommitterOutOfRange(commit));
+            inserter.flush();
+            force(repository, StoreReferences.MAIN, version);
+            return force(repository, tag, version);
+        }
     }
 
     /** Points a reference at an object by a forced update, which parses the object, and returns the object. */

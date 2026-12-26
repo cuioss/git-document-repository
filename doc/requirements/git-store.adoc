@@ -51,8 +51,12 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-2[GDR-STORE-2].
   a newer one must be kept.
 * A save must never apply again a change of the draft that an earlier save published, also when that save could not
   record it as applied or its push was published unseen. A push published unseen is known by its commit on the target
-  branch, so a branch the remote rewrote without that commit before the clone fetched it counts as one the push did not
-  reach.
+  branch as the save fetches it. A fetch must record nothing about it, so a branch the remote deleted or rewrote
+  without that commit counts as one the push did not reach.
+* A draft commit that takes back changes a caller staged in a draft must be written only onto the draft commit that
+  caller read; a draft written since must be left as it is. When a save applied that commit without learning whether
+  its push was published, the record of the save must be moved before the draft, and a record that cannot be written
+  must leave the draft as it is, so the next save never takes back what was published.
 * The result must report one of: saved, conflict, malformed, refused, unavailable, not found, failed, rejected,
   unreachable, refused by policy, credentials expired or invalid.
 
@@ -82,6 +86,12 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-5[GDR-STORE-5].
 
 * A finalize must merge the document's working branch into `main` and store the merge commit as the next version, the
   Git tag `refs/tags/<collection>/<id>/v<n>`, `n` counting the document's versions from 1.
+* A Git tag of that name form must count as a version only when it points at the version commit of that document and
+  number on `main`. Every other tag of that name form must count as none: for the finalize and its next number, for
+  the anchoring (<<GDR-STORE-16>>), for every listing of versions and for the checks that read them. One rule must
+  decide it for all of them.
+* The next number must be the lowest number above the highest version whose tag name is free. A tag that is no version
+  must block no finalize.
 * `n` must not exceed 999999999. A finalize whose next version would exceed it must be refused with nothing written or
   pushed.
 * For a numbered collection it must copy only the entry's paths from the collection branch onto `main`; a path
@@ -94,7 +104,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-5[GDR-STORE-5].
 * An existing version must never be moved or deleted.
 * A finalize pinned to a saved commit must use exactly it, and be refused with nothing written or pushed when the
   working or collection branch no longer points to it.
-* `main` must be protected on the Git server: only the technical user pushes to it, nobody force-pushes.
+* `main` and the version tags must be protected on the Git server: only the technical user pushes to `main` and
+  creates a version tag, nobody force-pushes `main`, and nobody moves or deletes a version tag.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-6[GDR-STORE-6].
 
@@ -196,6 +207,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-13[GDR-STORE-13].
   configuration, never from the repository.
 * The verification must list every commit without a signature valid at its commit time, and every commit whose
   restricted key changed a path outside its paths (<<GDR-STORE-26>>). It must run from CI without the application.
+* The verification must follow a version to its source: every commit a checked commit names in its trailer
+  `Source-Commit` (<<GDR-STORE-13>>) must be checked like a parent, with the commits behind it. A named commit the
+  repository does not hold must be listed as a missing source, never passed over.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-14[GDR-STORE-14].
 
@@ -217,13 +231,15 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-15[GDR-STORE-15].
 
 With an active provider the store must:
 
-* anchor every version's commit once the version exists, unless `anchor.versions` is `false`;
+* anchor every version's commit once the version exists, unless `anchor.versions` is `false`, and no commit or object
+  of a Git tag that has the name of a version and is none (<<GDR-STORE-6>>);
 * create and anchor a checkpoint when `anchor.checkpoint-interval` has passed since the previous one and a listed
   reference changed since, unless a branch is held (<<GDR-STORE-26>>); checkpoint tags and anchor notes, which the
   anchoring moves, must not make a checkpoint due;
 * record each checkpoint as the Git tag `refs/tags/checkpoints/<n>`, `n` from 1.
 
-An existing checkpoint tag must never be moved or deleted, whether or not a provider is active.
+An existing checkpoint tag must never be moved or deleted, whether or not a provider is active. The checkpoint tags
+must be protected on the Git server: only the technical user creates one, and nobody moves or deletes one.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-16[GDR-STORE-16].
 
@@ -238,6 +254,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-16[GDR-STORE-16].
 * A verification must check every stored proof and list every missing checkpoint number, every break of the
   checkpoint chain (<<GDR-STORE-16>>), and every reference a checkpoint lists whose object id is no longer reachable
   from it or, for a Git tag, no longer its target.
+* The verification must report every Git tag that has the name of a version and is none (<<GDR-STORE-6>>).
+* The anchor notes must be protected on the Git server: only the technical user pushes them, and nobody force-pushes
+  or deletes them.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-17[GDR-STORE-17].
 
