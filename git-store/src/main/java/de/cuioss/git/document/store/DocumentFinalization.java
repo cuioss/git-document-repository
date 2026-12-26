@@ -416,8 +416,10 @@ final class DocumentFinalization {
                 boolean newerSaveExists = movedOn(repository, merged, request.key(), compared);
                 return Optional.of(referenceAndPush(request, merged, reference, number, newerSaveExists));
             }
+            @Nullable ObjectId baseline = main == null ? versions.previous()
+                    : baseline(repository, main, versions.previous(), request.key(), source);
             return checkedAndWritten(request,
-                    new Attempt(main, source, versions.previous(), number, reference, message), lazySigning);
+                    new Attempt(main, source, baseline, number, reference, message), lazySigning);
         } catch (IOException e) {
             String type = e.getClass().getName();
             LOGGER.debug("I/O failure of a finalize in %s: %s", clone.alias(), type);
@@ -813,6 +815,35 @@ final class DocumentFinalization {
                 commit = commit.getParentCount() == 0 ? null : RepositoryReader.parseCommit(walk, commit.getParent(0));
             }
             return null;
+        }
+    }
+
+    /**
+     * The commit the paths of a numbered entry on {@code main} are compared with ({@link #entryEdits}): the commit of
+     * the latest version, or a later version commit of the entry on {@code main} that can have no reference. A
+     * finalize whose push of the reference failed leaves its version commit on {@code main}; when another Git tag
+     * then takes the name of that reference, the next finalize takes a later number
+     * ({@link VersionTags#nextNumber()}) and finds no commit of that number, so what {@code main} holds of the entry
+     * is what that commit wrote and not what the latest version holds. The commit is found as
+     * {@link #mergedVersion} finds one: on the first-parent chain of {@code main} after the latest version, with the
+     * subject of a finalize of the entry and the shape of a version commit. A per-document collection merges and
+     * compares no paths, so its baseline is the latest version.
+     */
+    private static @Nullable ObjectId baseline(Repository repository, ObjectId main, @Nullable ObjectId previous,
+            DocumentKey key, ObjectId source) throws IOException {
+        if (key.collection().kind() != DocumentCollection.Kind.NUMBERED) {
+            return previous;
+        }
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            RevCommit commit = RepositoryReader.parseCommit(walk, main);
+            while (commit != null && !commit.equals(previous)) {
+                walk.parseBody(commit);
+                if (isFinalizeSubject(key, commit.getFullMessage()) && versionShaped(repository, commit, key, source)) {
+                    return commit.copy();
+                }
+                commit = commit.getParentCount() == 0 ? null : RepositoryReader.parseCommit(walk, commit.getParent(0));
+            }
+            return previous;
         }
     }
 

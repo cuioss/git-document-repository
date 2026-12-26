@@ -28,6 +28,7 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.jspecify.annotations.Nullable;
 
@@ -39,7 +40,10 @@ import org.jspecify.annotations.Nullable;
  * applied while a newer draft was kept. A reference below {@code refs/applying/}, written before the push under the id of
  * the save commit, names the draft commit that save applies; it counts once the target branch holds the save commit, and
  * stays only when the save could not settle the draft. A record counts for a draft only when the draft descends from
- * the commit it names, so a draft written anew after a discard is never taken for an applied one.
+ * the commit it names, so a draft written anew after a discard is never taken for an applied one. One exception: a
+ * restore moves a record onto the restoring commit before it moves the draft ({@link #takeBack}); when the process
+ * ends in between, the record names a commit the draft does not hold, whose one parent is the commit the save
+ * applied. Such a record counts as naming that parent, so nothing a save published is applied again.
  */
 public final class AppliedDrafts {
 
@@ -97,10 +101,15 @@ public final class AppliedDrafts {
     public static List<String> unsettled(Repository repository, String draftRef, String draftCommit)
             throws IOException {
         ObjectId carried = ObjectId.fromString(draftCommit);
+        @Nullable ObjectId draft = tip(repository, draftRef);
         List<String> applied = new ArrayList<>();
-        for (ObjectId recorded : records(repository, draftRef).applying().values()) {
-            if (!applied.contains(recorded.name()) && repository.getObjectDatabase().has(recorded)
-                    && descends(repository, recorded, carried)) {
+        for (ObjectId written : records(repository, draftRef).applying().values()) {
+            if (!repository.getObjectDatabase().has(written)) {
+                continue;
+            }
+            @Nullable ObjectId covered = draft == null ? null : covered(repository, draft, written);
+            ObjectId recorded = covered == null ? written : covered;
+            if (!applied.contains(recorded.name()) && descends(repository, recorded, carried)) {
                 applied.add(recorded.name());
             }
         }
@@ -141,26 +150,55 @@ public final class AppliedDrafts {
         move(repository, draftRef, ObjectId.fromString(takenBack), ObjectId.fromString(draftCommit), true);
     }
 
-    /** Moves every record of a draft that names one commit to another one, by compare-and-swap. */
+    /**
+     * Moves every record of a draft that names one commit to another one, by compare-and-swap. A record an ended
+     * restore left on a commit the draft does not hold counts as naming the parent of that commit
+     * ({@link #covered}) and is moved with the others.
+     */
     private static void move(Repository repository, String draftRef, ObjectId from, ObjectId to, boolean back)
             throws IOException {
         String prefix = StoreReferences.applyingPrefix(draftRef);
+        @Nullable ObjectId draft = back ? null : tip(repository, draftRef);
         for (Map.Entry<ObjectId, ObjectId> save : records(repository, draftRef).applying().entrySet()) {
-            if (save.getValue().equals(from)) {
+            ObjectId written = save.getValue();
+            boolean left = draft != null && !written.equals(from) && repository.getObjectDatabase().has(written)
+                    && from.equals(covered(repository, draft, written));
+            if (written.equals(from) || left) {
                 String name = prefix + save.getKey().name();
                 RefUpdate update = repository.updateRef(name);
-                update.setExpectedOldObjectId(from);
+                update.setExpectedOldObjectId(written);
                 update.setNewObjectId(to);
-                update.setForceUpdate(back);
+                update.setForceUpdate(back || left);
                 update.disableRefLog();
                 RefUpdate.Result result = RepositoryReader.update(repository, update);
                 boolean moved = result == RefUpdate.Result.FAST_FORWARD || result == RefUpdate.Result.FORCED;
                 // a record another save deleted meanwhile needs no change: that save settled the draft
-                if (!moved && from.equals(tip(repository, name))) {
+                if (!moved && written.equals(tip(repository, name))) {
                     throw new IOException("a record of a save was not written: " + result);
                 }
             }
         }
+    }
+
+    /**
+     * The draft commit a record counts for: the commit it names when the draft descends from it; the one parent of
+     * that commit when the draft descends from the parent only, which is how a restore that ended between its
+     * records and its draft leaves a record ({@link #takeBack}); {@code null} when the draft holds neither.
+     */
+    private static @Nullable ObjectId covered(Repository repository, ObjectId draft, ObjectId recorded)
+            throws IOException {
+        if (descends(repository, draft, recorded)) {
+            return recorded;
+        }
+        ObjectId parent;
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            RevCommit commit = RepositoryReader.parseCommit(walk, recorded);
+            if (commit.getParentCount() != 1) {
+                return null;
+            }
+            parent = commit.getParent(0).copy();
+        }
+        return descends(repository, draft, parent) ? parent : null;
     }
 
     /**
@@ -213,11 +251,10 @@ public final class AppliedDrafts {
             return newest;
         }
         for (Map.Entry<ObjectId, ObjectId> save : records.applying().entrySet()) {
-            ObjectId applied = save.getValue();
             boolean published = repository.getObjectDatabase().has(save.getKey())
                     && descends(repository, base, save.getKey());
-            if (published && descends(repository, draft, applied)
-                    && (newest == null || descends(repository, applied, newest))) {
+            @Nullable ObjectId applied = published ? covered(repository, draft, save.getValue()) : null;
+            if (applied != null && (newest == null || descends(repository, applied, newest))) {
                 newest = applied;
             }
         }

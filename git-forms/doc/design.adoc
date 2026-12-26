@@ -1319,7 +1319,9 @@ commit:
   another entry never leads to a second version, and an entry whose cycle returns to data byte-identical to the highest
   version, but whose finalize failed, is resumed and finalized as the next version. Only a version commit without the
   trailer falls back to the file: its finalize counts as complete when its `document.yaml` equals, byte for byte,
-  the one on the tip. The store writes the trailer on every version commit it creates, so the test of this fallback
+  the one on the tip. This holds for the highest version only: an earlier version without the trailer and with the
+  same bytes says nothing about a later save, so its entry is still resumed. The store writes the trailer on every
+  version commit it creates, so the test of this fallback
   writes the version commit itself, on `main` with the subject of the version
   (`DocumentTransitionsFinalizeRetryTest#versionWithoutSourceComparedByBytes`).
 

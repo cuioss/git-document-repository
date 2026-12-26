@@ -165,4 +165,23 @@ class VersionTagsTest {
                         "both are foreign, with the object their tag names"),
                 () -> assertEquals(4, tags.nextNumber(), "and the next finalize skips their names"));
     }
+
+    @Test
+    @DisplayName("a commit JGit cannot parse that names a version commit as its tree leaves that version a version")
+    void malformedTargetLeavesTheOthers(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var key = document("items");
+        var second = FixtureRefs.versionCommit(repository, StoreReferences.version(key, 2), TIME);
+        // read first, by the order of the names: its tree line names the version commit, its parent line no id
+        var malformed = MalformedObjects.invalidParentIdCommit(repository, second);
+        MalformedObjects.writeLooseRef(repository, StoreReferences.version(key, 1), malformed);
+
+        var tags = VersionTags.of(repository, key);
+
+        assertAll(
+                () -> assertEquals(List.of(new VersionTag(StoreReferences.version(key, 2), second, 2)),
+                        tags.versions(), "the version read after the malformed commit is still one"),
+                () -> assertEquals(List.of(new ForeignTag(StoreReferences.version(key, 1), malformed)),
+                        tags.foreign(), "only the tag on the malformed commit is foreign"));
+    }
 }

@@ -24,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Optional;
+import de.cuioss.git.document.testing.MalformedObjects;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -433,6 +435,42 @@ class AppliedDraftTest {
                     () -> assertEquals(List.of(takenBack), moved, "the record was moved"),
                     () -> assertEquals(List.of(staged), AppliedDrafts.unsettled(clone, fixture.draft(), staged),
                             "and names the staged commit again"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: a record a restore left on a commit the draft never took counts for the applied commit")
+    void recordOfAnEndedRestore(@Remote LocalRemote remote) throws Exception {
+        try (var fixture = open(remote)) {
+            var before = fixture.published();
+            fixture.delete();
+            var staged = Objects.requireNonNull(fixture.tip(fixture.draft()));
+            fixture.operations().loseNextAcknowledgment();
+            fixture.save();
+            var clone = fixture.writer().repository();
+            // a restore that ended after its records and before its draft: the record names a child of the applied
+            // commit, and the draft is where it was
+            var left = MalformedObjects.commit(clone, MalformedObjects.emptyTree(clone), word(), staged);
+            AppliedDrafts.takeBack(clone, fixture.draft(), staged.name(), left.name());
+
+            var unsettled = AppliedDrafts.unsettled(clone, fixture.draft(), staged.name());
+            var newest = AppliedDrafts.newest(clone, fixture.draft(), fixture.target());
+            var restored = value(fixture.writer().restoreDraft(fixture.caller(), fixture.key(),
+                    List.of(put(fixture.deleted(), before.get(fixture.deleted()))), staged.name(), staged.name(),
+                    word()));
+            var moved = AppliedDrafts.unsettled(clone, fixture.draft(), staged.name());
+            var content = word();
+            fixture.edit(content);
+            fixture.saved();
+
+            var expected = new TreeMap<>(before);
+            expected.put(fixture.kept(), content);
+            expected.remove(fixture.deleted());
+            assertAll(
+                    () -> assertEquals(List.of(staged.name()), unsettled, "the record counts for the applied commit"),
+                    () -> assertEquals(Optional.of(staged.name()), newest, "from which the changes of the draft count"),
+                    () -> assertEquals(List.of(restored), moved, "a later restore moves the record"),
+                    () -> assertEquals(expected, fixture.published(), "and the published deletion is not taken back"));
         }
     }
 

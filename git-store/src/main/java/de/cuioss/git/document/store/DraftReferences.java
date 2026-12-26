@@ -215,9 +215,9 @@ final class DraftReferences {
      * The commit is written first and published last: in between, every record of an unsettled save that applied the
      * expected commit is moved to the new commit ({@link AppliedDrafts#takeBack}). When a record cannot be written or
      * the draft moved meanwhile, the records are set back ({@link AppliedDrafts#giveBack}) and the draft stays where
-     * it is, so the draft never holds a restore that no record covers. Only when setting back fails too, a record
-     * names a commit the draft does not hold: the save of that record then counts as not published, as after a branch
-     * the remote rewrote, and every later restore of the draft is refused.
+     * it is, so the draft never holds a restore that no record covers. When setting back fails too, or the process
+     * ends in between, a record names a restoring commit the draft does not hold: {@link AppliedDrafts} reads it as
+     * naming the one parent of that commit, the commit its save applied.
      *
      * @param author   the author
      * @param key      the document or entry

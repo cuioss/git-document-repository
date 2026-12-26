@@ -465,7 +465,10 @@ final class AnchorEngine {
     /**
      * The subjects of the anchoring with their commit time: the commit of every version ({@link VersionTags}) unless
      * {@code anchor.versions} is {@code false}, and every checkpoint. A Git tag of the name form of a version that is
-     * none is no subject, and neither is a checkpoint tag that points at no commit.
+     * none is no subject, and neither is a checkpoint tag that points at no commit. The versions are read on the
+     * chain of {@code main} and on that of the fetched {@code main} ({@link StoreReferences#fetched}): while
+     * {@code main} is held the store's own one is behind, and a version above it is anchored all the same
+     * (GDR-STORE-26).
      */
     private Map<ObjectId, Instant> subjects() throws IOException {
         Map<ObjectId, Instant> subjects = new LinkedHashMap<>();
@@ -475,6 +478,15 @@ final class AnchorEngine {
             if (configuration.versions()) {
                 for (VersionTags.VersionTag version : VersionTags.read(repository).versions()) {
                     targets.add(version.commit());
+                }
+                String fetched = StoreReferences.fetched(StoreReferences.MAIN);
+                @Nullable Ref fetchedMain = repository.exactRef(fetched);
+                @Nullable Ref main = repository.exactRef(StoreReferences.MAIN);
+                if (fetchedMain != null && (main == null || !Objects.equals(main.getObjectId(),
+                        fetchedMain.getObjectId()))) {
+                    for (VersionTags.VersionTag version : VersionTags.read(repository, fetched).versions()) {
+                        targets.add(version.commit());
+                    }
                 }
             }
             for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.CHECKPOINTS)) {

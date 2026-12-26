@@ -487,7 +487,9 @@ final class TransitionContext {
      * entered the state. For a per-document key a version commit has that commit in its history; for a numbered key a
      * version holds it by the rule of {@link #versionHolds}. A save within the finalized state, a stage operation or a
      * transition that stays there, moves the tip and leaves the entering commit where it is, so the finalize stays
-     * complete; a finalize that failed wrote no version that holds its entering commit and stays resumable.
+     * complete; a finalize that failed wrote no version that holds its entering commit and stays resumable. A version
+     * without the trailer {@value #SOURCE_COMMIT}, which only the bytes of its file can be compared for, counts only
+     * as the highest one: an earlier one with the same bytes says nothing about a later save.
      *
      * @param key      the document or entry
      * @param entering the full id of the commit that entered the state ({@link #enteredThrough})
@@ -496,14 +498,16 @@ final class TransitionContext {
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
      */
     FormsResult<Boolean> finalizeComplete(DocumentKey key, String entering) {
-        for (String versionCommit : clone.versionTargets(key)) {
-            if (!definition.kind().isNumbered()) {
-                if (clone.contains(versionCommit, entering)) {
-                    return FormsResult.ok(true);
-                }
-                continue;
-            }
-            FormsResult<Boolean> holds = versionHolds(versionCommit, key, entering);
+        List<String> versions = clone.versionTargets(key);
+        if (!definition.kind().isNumbered()) {
+            return FormsResult.ok(versions.stream().anyMatch(version -> clone.contains(version, entering)));
+        }
+        for (int index = 0; index < versions.size(); index++) {
+            String versionCommit = versions.get(index);
+            boolean compared = index == versions.size() - 1
+                    || !clone.trailerIds(versionCommit, SOURCE_COMMIT).isEmpty();
+            FormsResult<Boolean> holds = compared ? versionHolds(versionCommit, key, entering)
+                    : FormsResult.ok(false);
             if (!holds.isOk() || Boolean.TRUE.equals(holds.value())) {
                 return holds;
             }

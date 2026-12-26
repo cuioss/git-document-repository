@@ -515,9 +515,11 @@ tip, the staged one or a later one. It writes the next draft commit only onto th
   the lock of the draft, so a save that ends while the call waits is seen (`AppliedDraftTest`).
 * A record that cannot be written is the passed-on `FAILED` and leaves the draft where it is. A draft that moved
   between the records and its own compare-and-swap is the `CONFLICT` above. Both set the records back
-  (`AppliedDrafts.giveBack`), so the draft never holds a restore that no record covers. Only when setting back fails
-  too, a record names a commit the draft does not hold: its save then counts as not published, as under the limit
-  below, and every later restore of the draft is refused.
+  (`AppliedDrafts.giveBack`), so the draft never holds a restore that no record covers.
+* A process that ends between the records and the draft, and a setting back that fails, leave a record on a restoring
+  commit the draft does not hold. Its one parent is the commit the save applied, so `AppliedDrafts` reads such a
+  record as naming that parent: the changes of the draft count from the applied commit, the next save applies nothing
+  again, and a later restore moves the record with the others (`AppliedDraftTest#recordOfAnEndedRestore`).
 * The edits and the pseudonym are checked as for a draft write: a put by blob id and a path outside the key are
   `MALFORMED`.
 
@@ -831,7 +833,11 @@ working or collection branch and the document's versions once. A missing branch 
 * *Numbered.* Only the entry's paths go from the collection branch onto `main`, the only parent: new or differing
   entry files are put, those the collection branch lacks deleted. Other entries and the counter file stay as on `main`.
 * *Numbered conflict check.* Before anything is read or written, every path the copy would change is compared, by raw
-  mode and object id, between `main` and the commit of `v<n-1>` (an empty tree for `v1`). The raw mode is the one the
+  mode and object id, between `main` and the commit of the latest version (an empty tree before the first). A
+  finalize whose version reference was not pushed leaves its version commit on `main`; when another Git tag then takes
+  that name, the next finalize takes a later number and compares with that version commit instead, found on the
+  first-parent chain of `main` after the latest version by the subject of a finalize of the entry and the shape of a
+  version commit (`FinalizeVersionTest#numberedFinalizeAfterItsNameWasTaken`). The raw mode is the one the
   tree holds, read through `RepositoryReader.findRawMode` of `git-core`, not the canonical `FileMode` of `findMode`,
   which reads `100666` as `100644`; so a change of only the permission bits of a path on `main` is a change too
   (`FinalizeVersionTest`, `numberedEntryModeOnlyChangedOnMainConflicts`). A path `main` changed since, by a save onto
@@ -925,8 +931,14 @@ The rule is held once, in the public `VersionTags`: `read(repository)`, `ofColle
 `of(repository, key)` answer `versions()` and `foreign()`, `latest()` and `nextNumber()`. The finalize, the anchoring,
 the anchor verification and `git-forms` read the versions through it. It reads the tags of the repository it is
 given, so a clone answers for what it has fetched. One tag never ends the reading of the others: the tags are read
-through `RepositoryReader`, and an object that is missing or cannot be parsed makes its tag foreign
-(`VersionTagsTest`).
+through `RepositoryReader`, and an object that is missing or cannot be parsed makes its tag foreign. Each tag is read
+on a walk of its own, because JGit 8.0.0 `RevCommit.parseCanonical` enters the tree id of a commit into the pool of
+its walk before it reads the parents: a commit that cannot be parsed would leave an object of the wrong type under
+that id for the next read (`VersionTagsTest`).
+
+While `main` is held (<<GDR-STORE-26>>) the store's own `main` is behind the fetched one, and a version above the
+held tip is foreign for every reader of the clone but the anchoring, which reads the versions on the chain of
+`refs/fetched/heads/main` as well.
 
 Limit: the chain is the first-parent chain, because a save commit of a working branch reaches `main` through the
 second parent of a version commit and must not count. A merge pushed onto `main` that has the earlier tip of `main` as
@@ -1829,7 +1841,9 @@ reference, whose name may carry a document id.
   (<<GDR-STORE-13>>), and the version of a numbered entry has only `main` as its parent, so no parent leads to the
   saves of the entry. Every commit a walked commit names in that trailer is therefore checked like a parent, with the
   commits behind it, each commit once. The trailer is read from the message of every walked commit within the blob
-  bound, whoever wrote it. A named commit the repository does not hold, an object that is no commit and a value that
+  bound, whoever wrote it, from the same bounded read as the check of the commit and not through the walk, which
+  loads at most 5 MiB of an object the repository streams
+  (`SignatureVerificationOversizedTest#sourceOfAStreamedCommitIsFollowed`). A named commit the repository does not hold, an object that is no commit and a value that
   is no full object id are `SOURCE_MISSING`, listed under the id the trailer names, or under the id of the commit
   that carries the trailer when the value is no full id. So a source that was removed never passes as verified
   (`VerifySignaturesTest#sourceOfAVersionIsChecked`: an unsigned commit behind the version of a numbered entry is
@@ -2805,8 +2819,9 @@ check judges the commit's whole history with the new file, as a hold on open doe
 refused the same way, with the detail `<target branch>: held before <offending commit id>`, and nothing pushed; the
 next fetch then holds the branch.
 
-*Checkpoints.* While any branch is held, a due check creates no new checkpoint; versions are still anchored, and the
-due checkpoint is created by the first due check after every hold is released (<<GDR-STORE-16>>, owner's decision q6).
+*Checkpoints.* While any branch is held, a due check creates no new checkpoint; versions are still anchored, also
+those above the commit `main` is held before, which the anchoring finds on the chain of the fetched `main`
+(`VersionTags.read(repository, main)`), and the due checkpoint is created by the first due check after every hold is released (<<GDR-STORE-16>>, owner's decision q6).
 
 *Log records.* A new or changed hold is logged once as `GIT_STORE-115` (WARN) with the alias, the held commit
 (`none` for an absent branch) and the offending commit; a release as `GIT_STORE-11` (INFO) with the alias, the
@@ -2876,8 +2891,8 @@ pair.
 * `BranchHoldCostTest`: counted by the commits read and verified, a fetch onto a branch that stays held judges its new
   commits only, and so do the check before a push and a fetch of a rewritten branch; the check of a merge, with and
   without a merge base, adds no object to the clone.
-* `AnchorEngineTest` (nested class `Held`): no checkpoint while a branch is held, the version anchored, the checkpoint
-  created after the release.
+* `AnchorEngineTest` (nested class `Held`): no checkpoint while a branch is held, the version anchored, also one
+  above a held `main`, the checkpoint created after the release.
 * `StoreReferencesTest`: the namespace and its specifications; `PUSH_REF_SPECS` never carry `refs/fetched/`.
 * `GitStoreLogMessagesTest`: the two log records.
 

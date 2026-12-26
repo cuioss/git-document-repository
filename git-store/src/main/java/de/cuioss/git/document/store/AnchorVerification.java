@@ -228,7 +228,7 @@ public final class AnchorVerification {
      * @return {@link StoreOutcome#OK} with the report; {@link StoreOutcome#INCOMPLETE} with {@value #SHALLOW} for a
      *         repository with a shallow boundary; the passed-on {@link GitOutcome#FAILED} with
      *         {@code anchors: <simple class name of the exception>} when the repository cannot be read, a checkpoint tag
-     *         or version reference included that points at a missing object, a commit or notes tree JGit cannot parse
+     *         included that points at a missing object, a commit or notes tree JGit cannot parse
      *         ({@code anchors: CorruptObjectException}), or a note or checkpoint file above
      *         {@link ExplicitSave#BLOB_LIMIT}; the provider's id is read before the repository, and
      *         {@link AnchorProvider#verify} is called after every other read of the repository, each stored proof read

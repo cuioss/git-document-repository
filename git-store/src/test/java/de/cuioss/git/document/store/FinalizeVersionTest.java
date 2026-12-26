@@ -1117,6 +1117,44 @@ class FinalizeVersionTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-6: a numbered version commit whose name another tag took is what the next finalize"
+                + " compares main with")
+        void numberedFinalizeAfterItsNameWasTaken(@Remote LocalRemote remote) throws Exception {
+            var collection = collection(Kind.NUMBERED);
+            var key = entry(collection);
+            var path = collection.name() + "/" + key.id() + ".json";
+            var base = files(word());
+            var start = commit(remote.repository(), StoreReferences.MAIN, base);
+            var saved = commit(remote.repository(), StoreReferences.target(key), merged(base, files(path)), start);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.operations().failPushTo(StoreReferences.version(key, 1), GitOutcome.UNREACHABLE);
+                var incomplete = fixture.finalizeVersion(author, key);
+                var untagged = requiredTip(remote.repository(), StoreReferences.MAIN);
+                MalformedObjects.writeLooseRef(remote.repository(), StoreReferences.version(key, 1), saved);
+                var changed = commit(remote.repository(), StoreReferences.target(key), merged(base, files(path)),
+                        saved);
+
+                var second = fixture.finalizeVersion(author, key);
+
+                assertAll(
+                        () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "first incomplete"),
+                        () -> assertTrue(second.isOk(), () -> "the changed entry is finalized: " + second.detail()),
+                        () -> assertEquals(2, Objects.requireNonNull(second.value()).number(),
+                                "under the next free number"),
+                        () -> assertEquals(List.of(untagged), parents(remote.repository(),
+                                requiredTip(remote.repository(), StoreReferences.MAIN)),
+                                "on top of the version commit without a reference"),
+                        () -> assertEquals(saved, tip(remote.repository(), StoreReferences.version(key, 1)),
+                                "the other tag is left as it is"),
+                        () -> assertEquals(tree(remote.repository(), changed).get(path), tree(remote.repository(),
+                                requiredTip(remote.repository(), StoreReferences.MAIN)).get(path),
+                                "main holds the entry"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-6: a numbered repair pinned to an id the clone never fetched completes v1, newer save")
         void numberedRepairPinnedToAMissingCommit(@Remote LocalRemote remote) throws Exception {
             numberedRepairWithAPin(remote, (repository, saved) -> ObjectId.fromString("1".repeat(40)));

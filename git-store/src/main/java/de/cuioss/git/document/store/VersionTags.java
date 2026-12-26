@@ -119,7 +119,21 @@ public final class VersionTags {
      * @throws NullPointerException if the repository is {@code null}
      */
     public static VersionTags read(Repository repository) throws IOException {
-        return below(Objects.requireNonNull(repository, REPOSITORY), StoreReferences.GIT_TAGS);
+        return below(Objects.requireNonNull(repository, REPOSITORY), StoreReferences.GIT_TAGS, StoreReferences.MAIN);
+    }
+
+    /**
+     * Reads every reference of the name form of a version against the chain of another reference than
+     * {@code refs/heads/main}: the anchoring reads the fetched {@code main} of a clone this way
+     * ({@link StoreReferences#fetched}), which the store's own {@code main} is behind while it is held.
+     *
+     * @param repository the repository
+     * @param main       the full name of the reference whose first-parent chain holds the version commits
+     * @return the versions and the foreign references, each in the order of the reference names
+     * @throws IOException as {@link #read(Repository)}
+     */
+    static VersionTags read(Repository repository, String main) throws IOException {
+        return below(repository, StoreReferences.GIT_TAGS, main);
     }
 
     /**
@@ -134,7 +148,8 @@ public final class VersionTags {
      */
     public static VersionTags ofCollection(Repository repository, String collection) throws IOException {
         Objects.requireNonNull(collection, "collection");
-        return below(Objects.requireNonNull(repository, REPOSITORY), StoreReferences.GIT_TAGS + collection + "/");
+        return below(Objects.requireNonNull(repository, REPOSITORY), StoreReferences.GIT_TAGS + collection + "/",
+                StoreReferences.MAIN);
     }
 
     /**
@@ -147,11 +162,12 @@ public final class VersionTags {
      * @throws NullPointerException if an argument is {@code null}
      */
     public static VersionTags of(Repository repository, DocumentKey key) throws IOException {
-        VersionTags read = below(Objects.requireNonNull(repository, REPOSITORY), StoreReferences.versions(key));
+        VersionTags read = below(Objects.requireNonNull(repository, REPOSITORY), StoreReferences.versions(key),
+                StoreReferences.MAIN);
         return new VersionTags(read.versions.stream().sorted(BY_NUMBER).toList(), read.foreign);
     }
 
-    private static VersionTags below(Repository repository, String prefix) throws IOException {
+    private static VersionTags below(Repository repository, String prefix, String main) throws IOException {
         List<Ref> candidates = new ArrayList<>();
         for (Ref ref : repository.getRefDatabase().getRefsByPrefix(prefix)) {
             if (StoreReferences.isVersionReference(ref.getName())) {
@@ -164,28 +180,26 @@ public final class VersionTags {
         if (candidates.isEmpty()) {
             return new VersionTags(found, others);
         }
-        try (RevWalk walk = RepositoryReader.walk(repository)) {
-            Set<ObjectId> subjects = new HashSet<>();
-            List<Pointed> targets = new ArrayList<>();
-            for (Ref ref : candidates) {
-                Pointed pointed = pointed(walk, ref);
-                targets.add(pointed);
-                @Nullable ObjectId target = pointed.target();
-                if (pointed.named() && target != null) {
-                    subjects.add(target);
-                }
+        Set<ObjectId> subjects = new HashSet<>();
+        List<Pointed> targets = new ArrayList<>();
+        for (Ref ref : candidates) {
+            Pointed pointed = pointed(repository, ref);
+            targets.add(pointed);
+            @Nullable ObjectId target = pointed.target();
+            if (pointed.named() && target != null) {
+                subjects.add(target);
             }
-            Set<ObjectId> onMain = onMain(repository, walk, subjects);
-            for (int index = 0; index < candidates.size(); index++) {
-                String name = candidates.get(index).getName();
-                Pointed pointed = targets.get(index);
-                @Nullable ObjectId target = pointed.target();
-                // a commit of main may carry tags of other names: only the one its subject names is its version
-                if (pointed.named() && target != null && onMain.contains(target)) {
-                    found.add(new VersionTag(name, target, numberOf(name)));
-                } else {
-                    others.add(new ForeignTag(name, target));
-                }
+        }
+        Set<ObjectId> onMain = onMain(repository, main, subjects);
+        for (int index = 0; index < candidates.size(); index++) {
+            String name = candidates.get(index).getName();
+            Pointed pointed = targets.get(index);
+            @Nullable ObjectId target = pointed.target();
+            // a commit of main may carry tags of other names: only the one its subject names is its version
+            if (pointed.named() && target != null && onMain.contains(target)) {
+                found.add(new VersionTag(name, target, numberOf(name)));
+            } else {
+                others.add(new ForeignTag(name, target));
             }
         }
         return new VersionTags(found, others);
@@ -196,18 +210,21 @@ public final class VersionTags {
     }
 
     /**
-     * Reads what a reference points at, an annotated tag peeled, on the walk of {@link RepositoryReader}. A blob, a
+     * Reads what a reference points at, an annotated tag peeled, on a walk of {@link RepositoryReader}. A blob, a
      * tree, an object the repository lacks and an object that cannot be parsed are no version commit: the reference
      * is foreign, with the last object that could be named as its target, so one tag never ends the reading of the
-     * others.
+     * others. Every reference is read on a walk of its own: JGit 8.0.0 {@code RevCommit.parseCanonical} enters the
+     * tree id of a commit into the pool of its walk before it reads the parents, so a commit that cannot be parsed
+     * leaves an object of the wrong type there, which a later read of that id on the same walk would be answered
+     * with.
      */
-    private static Pointed pointed(RevWalk walk, Ref ref) throws IOException {
+    private static Pointed pointed(Repository repository, Ref ref) throws IOException {
         @Nullable ObjectId id = ref.getObjectId();
         if (id == null) {
             return new Pointed(null, false);
         }
         ObjectId target = id.copy();
-        try {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             RevObject object = RepositoryReader.parseAny(walk, target);
             while (object instanceof RevTag tag) {
                 target = tag.getObject().copy();
@@ -240,23 +257,27 @@ public final class VersionTags {
     }
 
     /**
-     * Those of the given commits that lie on the first-parent chain of {@code main}; the chain is walked from the tip
-     * until every commit is found or the chain ends.
+     * Those of the given commits that lie on the first-parent chain of a reference, {@code main} or its fetched
+     * counterpart; the chain is walked from the tip, on a walk of its own, until every commit is found or the chain
+     * ends.
      */
-    private static Set<ObjectId> onMain(Repository repository, RevWalk walk, Set<ObjectId> wanted)
+    private static Set<ObjectId> onMain(Repository repository, String reference, Set<ObjectId> wanted)
             throws IOException {
         Set<ObjectId> found = new HashSet<>();
-        @Nullable Ref main = repository.exactRef(StoreReferences.MAIN);
+        @Nullable Ref main = repository.exactRef(reference);
         @Nullable ObjectId tip = main == null ? null : main.getObjectId();
         if (wanted.isEmpty() || tip == null) {
             return found;
         }
-        @Nullable RevCommit commit = RepositoryReader.parseCommit(walk, tip);
-        while (commit != null && found.size() < wanted.size()) {
-            if (wanted.contains(commit)) {
-                found.add(commit.copy());
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            @Nullable RevCommit commit = RepositoryReader.parseCommit(walk, tip);
+            while (commit != null && found.size() < wanted.size()) {
+                if (wanted.contains(commit)) {
+                    found.add(commit.copy());
+                }
+                commit = commit.getParentCount() == 0 ? null
+                        : RepositoryReader.parseCommit(walk, commit.getParent(0));
             }
-            commit = commit.getParentCount() == 0 ? null : RepositoryReader.parseCommit(walk, commit.getParent(0));
         }
         return found;
     }

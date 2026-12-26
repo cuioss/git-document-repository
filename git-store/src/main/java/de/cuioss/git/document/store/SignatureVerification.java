@@ -481,16 +481,20 @@ public final class SignatureVerification {
      */
     private static List<String> sources(RevWalk walk, ObjectId id) throws IOException {
         ObjectReader reader = walk.getObjectReader();
-        if (reader.getObjectSize(id, ObjectReader.OBJ_ANY) > ExplicitSave.BLOB_LIMIT
-                || !(RepositoryReader.parseAny(walk, id) instanceof RevCommit commit)) {
+        ObjectLoader loader = reader.open(id);
+        if (loader.getType() != Constants.OBJ_COMMIT || loader.getSize() > ExplicitSave.BLOB_LIMIT) {
             return List.of();
         }
-        List<String> values = RepositoryReader.read(commit, COMMIT, () -> {
-            walk.parseBody(commit);
-            return commit.getFooterLines(IdentityTrailers.SOURCE_COMMIT).stream().distinct().toList();
-        });
-        commit.disposeBody();
-        return values;
+        // the same bounded read as the check of the commit: JGit 8.0.0 RevWalk.parseBody and parseAny open an object
+        // through getCachedBytes, which refuses one above core.streamFileThreshold however small the bound here is
+        byte[] raw = RepositoryReader.read(id, COMMIT, () -> loader.getBytes(ExplicitSave.BLOB_LIMIT));
+        RevCommit read = RepositoryReader.parseRaw(walk, id, raw);
+        try {
+            return RepositoryReader.read(read, COMMIT,
+                    () -> read.getFooterLines(IdentityTrailers.SOURCE_COMMIT).stream().distinct().toList());
+        } finally {
+            read.disposeBody();
+        }
     }
 
     /**

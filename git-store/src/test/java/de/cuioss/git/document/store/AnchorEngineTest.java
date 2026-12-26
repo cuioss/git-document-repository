@@ -433,6 +433,35 @@ class AnchorEngineTest {
     class Held {
 
         @Test
+        @DisplayName("GDR-STORE-26: a version above the commit main is held before is anchored")
+        void versionAboveAHeldMainIsAnchored(@Remote LocalRemote remote) throws Exception {
+            var keys = BranchHoldTest.Keys.generate();
+            var paths = BranchHoldTest.Paths.generate();
+            Map<String, String> base = new LinkedHashMap<>();
+            base.put(paths.inside(), word());
+            base.put(paths.outside(), word());
+            var main = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, keys.unrestricted(), base);
+            var file = temp.resolve(word() + ".allowed");
+            Files.writeString(file, String.join("\n", keys.lines(paths)) + "\n");
+
+            try (var fixture = open(remote, new ScriptedAnchorProvider("a" + word()), file, keys.writer())) {
+                var offending = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, keys.restricted(),
+                        BranchHoldTest.files(base, paths.outside(), word()), main);
+                var version = FixtureRefs.versionCommit(remote.repository(),
+                        StoreReferences.version(document(), 1), fixture.clock().instant());
+                value(fixture.writer().fetch());
+
+                var whileHeld = fixture.anchor();
+
+                assertAll(
+                        () -> assertEquals(List.of(new StoreWriter.HeldBranch(StoreReferences.MAIN, main.name(),
+                                offending.name())), fixture.writer().heldBranches(), "main is held"),
+                        () -> assertEquals(List.of(version.name()), whileHeld.anchored(),
+                                "the version above the held tip is anchored"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-26: no checkpoint while a branch is held, a version is anchored, the checkpoint follows")
         void noCheckpointWhileHeld(@Remote LocalRemote remote) throws Exception {
             var keys = BranchHoldTest.Keys.generate();

@@ -723,17 +723,29 @@ class DocumentTransitionsFinalizeRetryTest {
             var other = submittedEntry(fixture, "Data B");
             operations.fail(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, 1);
             var secondUnfinished = fixture.perform(AUTHOR, ATTESTATION, other, "approve", List.of());
+            var earlier = submittedEntry(fixture, "Data C");
+            operations.fail(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, 1);
+            var thirdUnfinished = fixture.perform(AUTHOR, ATTESTATION, earlier, "approve", List.of());
             // the first version of each, written by hand as a commit without the trailer
-            writtenVersion(remote, same, files(remote.repository(), StoreReferences.target(same)).get(entryPath(same)));
-            writtenVersion(remote, other, "title: other\n");
+            writtenVersion(remote, same, 1,
+                    files(remote.repository(), StoreReferences.target(same)).get(entryPath(same)));
+            writtenVersion(remote, other, 1, "title: other\n");
+            // the same bytes in a version that is not the highest one
+            writtenVersion(remote, earlier, 1,
+                    files(remote.repository(), StoreReferences.target(earlier)).get(entryPath(earlier)));
+            writtenVersion(remote, earlier, 2, "title: other\n");
             value(fixture.writer().fetch());
 
             var sameBytes = fixture.perform(AUTHOR, ATTESTATION, same, "approve", List.of());
             var otherBytes = performed(fixture.perform(AUTHOR, ATTESTATION, other, "approve", List.of()));
+            var earlierBytes = performed(fixture.perform(AUTHOR, ATTESTATION, earlier, "approve", List.of()));
 
             assertAll(
-                    () -> assertEquals(List.of(false, false), List.of(firstUnfinished.outcome() == FormsOutcome.OK,
-                            secondUnfinished.outcome() == FormsOutcome.OK), "neither finalize was completed"),
+                    () -> assertEquals(List.of(false, false, false), List.of(
+                            firstUnfinished.outcome() == FormsOutcome.OK, secondUnfinished.outcome() == FormsOutcome.OK,
+                            thirdUnfinished.outcome() == FormsOutcome.OK), "no finalize was completed"),
+                    () -> assertEquals(3, Objects.requireNonNull(earlierBytes.version()).number(),
+                            "an earlier version with the same bytes completes nothing: finalized as v3"),
                     () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, sameBytes.outcome(), "v1 holds the file"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.version(same, 2)), "no second version"),
                     () -> assertEquals(2, Objects.requireNonNull(otherBytes.version()).number(),
@@ -745,12 +757,12 @@ class DocumentTransitionsFinalizeRetryTest {
         return COLLECTION + "/" + key.id() + "/document.yaml";
     }
 
-    /** Writes version 1 of an entry as a commit of {@code main} that holds the content and no trailer. */
-    private static void writtenVersion(LocalRemote remote, DocumentKey key, String content) {
+    /** Writes a version of an entry as a commit of {@code main} that holds the content and no trailer. */
+    private static void writtenVersion(LocalRemote remote, DocumentKey key, int number, String content) {
         Map<String, byte[]> held = new TreeMap<>();
         files(remote.repository(), StoreReferences.MAIN).forEach((path, text) -> held.put(path, bytes(text)));
         held.put(entryPath(key), bytes(content));
-        DocumentTransitionsTest.versionOnMain(remote.repository(), key, 1, "", held);
+        DocumentTransitionsTest.versionOnMain(remote.repository(), key, number, "", held);
     }
 
     /** A new entry of the numbered kind, saved by {@code submit}. */
