@@ -2716,7 +2716,10 @@ never from the repository.
 * The states are kept per writer and in memory only, one entry for each judged commit, also of one no branch reaches any
   more; commits that see the same offenses share the sets. An entry is small beside the commit object, which the clone
   keeps as well until a collection, so the number of entries is not bounded apart: a new writer starts without any. A
-  writer that shares the clone judges for itself.
+  writer that shares the clone judges for itself. A chain of offending commits is the exception: each sees one offense
+  more than its parent and has a set of its own, so the memory grows with the square of their number. That
+  holds for commits outside their paths and for commits of a restricted key on top of a tree above
+  the bound alike.
 
 *Trees above the bound.* A tree can name itself many times: ten levels of ten entries each, all naming the tree of the
 next level, take ten small objects and stand for 10^10^ paths. Every tree walk of the store is therefore the bounded one
@@ -2753,8 +2756,9 @@ levels), and a branch whose tree is above the bound is held, so that no reader o
   nothing pushed and the draft kept, also without a restricted key (`OversizedTreeTest.ownCommitRefused`). A draft
   commit that would have a tree above the bound is `REFUSED`, detail `draft: tree above 200000 entries or 64 levels, not
   written`, and the draft stays as it was, so it can always be changed further
-  (`OversizedTreeTest.draftStaysWithinTheBound`). `InCoreWriter` and `InCoreMerger` of `git-core` write no such commit
-  or merged tree and answer `FAILED`, which the store maps (`BoundedTrees.refusedByBound`).
+  (`OversizedTreeTest.draftStaysWithinTheBound`). `InCoreWriter` and `InCoreMerger` of `git-core` answer `FAILED` before
+  a commit of such a tree is written, which the store maps (`BoundedTrees.refusedByBound`); objects of the refused tree
+  may stay in the clone, unreferenced, until a collection.
 
 *One branch stops no other.* A branch whose commits cannot be read, or whose move is lost on every attempt, does not
 end the hold: `BranchHold.holdAll` goes on with the other branches, moves them and only then ends as the passed-on

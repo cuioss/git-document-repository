@@ -58,8 +58,8 @@ import org.jspecify.annotations.Nullable;
  * changes and drops while no key is restricted.
  * <p>
  * A commit of a restricted key is an offense on the whole tree when its own tree or that of a parent is above the bound
- * of {@link BoundedTrees} or cannot be read, also when every path it changed lies inside its scope: only a commit with exactly the tree of the
- * newest usable commit before it, or of the commit its branch is held at, restores it. While one is open, a commit
+ * of {@link BoundedTrees} or cannot be read, also when every path it changed lies inside its scope: only a commit with
+ * exactly the tree of the newest usable commit before it, or of the commit its branch is held at, restores it. While one is open, a commit
  * with the tree the branch is held at restores every other open offense as well. So one such commit is judged
  * like every other one, and the commits on top of it as well.
  * <p>

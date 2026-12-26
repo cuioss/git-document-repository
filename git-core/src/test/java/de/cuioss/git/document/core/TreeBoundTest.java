@@ -306,6 +306,19 @@ class TreeBoundTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-CORE-9: an entry whose stored mode is 0, as an absent one reads, counts as well")
+    void storedModeOfZero(@InMemory Repository repository) throws Exception {
+        var tree = flat(repository, TreeBound.MAX_ENTRIES + 1, FileMode.MISSING);
+        var commit = MalformedObjects.commit(repository, tree, TestCommits.name());
+
+        var snapshot = reader.snapshot(repository, commit.name());
+
+        assertAll(
+                () -> assertEquals(GitOutcome.FAILED, snapshot.outcome(), "above the bound"),
+                () -> assertEquals(TOO_LARGE, snapshot.detail(), "names the exception"));
+    }
+
     /** The settings of a walk that decide which entries it gives. */
     enum Walked {
         FLAT, RECURSIVE, POST_ORDER, CHANGED_ONLY, ONE_PATH, WITHOUT_FILTER;
@@ -377,11 +390,15 @@ class TreeBoundTest {
 
     /** Writes a tree of the given number of files in its root. */
     private static ObjectId flat(Repository repository, int files) throws IOException {
+        return flat(repository, files, FileMode.REGULAR_FILE);
+    }
+
+    private static ObjectId flat(Repository repository, int files, FileMode mode) throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             var blob = inserter.insert(Constants.OBJ_BLOB, new byte[0]);
             var tree = new TreeFormatter(files * 40);
             for (int file = 0; file < files; file++) {
-                tree.append("f" + (1_000_000 + file), FileMode.REGULAR_FILE, blob);
+                tree.append("f" + (1_000_000 + file), mode, blob);
             }
             var id = inserter.insert(tree);
             inserter.flush();

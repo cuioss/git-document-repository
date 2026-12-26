@@ -22,6 +22,7 @@ import java.util.Arrays;
 import org.eclipse.jgit.errors.StopWalkException;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.treewalk.AbstractTreeIterator;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.eclipse.jgit.treewalk.filter.TreeFilter;
 import org.jspecify.annotations.Nullable;
@@ -113,10 +114,10 @@ final class BoundedTreeWalk extends TreeWalk {
             visited = Arrays.copyOf(visited, getTreeCount());
         }
         for (int tree = 0; tree < getTreeCount(); tree++) {
-            if (getRawMode(tree) == 0) {
-                continue;
+            // a tree without the entry has no iterator at it; its raw mode of 0 may be stored in a tree as well
+            if (getTree(tree, AbstractTreeIterator.class) != null) {
+                visited[tree]++;
             }
-            visited[tree]++;
             if (visited[tree] > TreeBound.MAX_ENTRIES) {
                 throw new TreeTooLargeException(TreeBound.MORE_THAN + TreeBound.MAX_ENTRIES + " entries");
             }
