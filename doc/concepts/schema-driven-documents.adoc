@@ -242,8 +242,11 @@ collection branch, changed in the same commit. Compare-and-swap makes it unique 
 re-reads the counter and takes the next number (xref:../requirements/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]).
 
 After a rollover of the alias the counter of the later repository starts after the last number of the earlier one when
-the application gives the later repository the earlier counter (`Definition.continuing(earlier)`); a number then names
-one entry of the alias and a link needs no repository. Without it a repository without a counter file starts at 1
+the application closes the earlier repository (`RunningNumbers.close`) and gives the later repository the earlier
+counter (`Definition.continuing(earlier)`); a number then names one entry of the alias and a link needs no
+repository. A closed repository allocates no further number, and a definition that was given the registry
+(`Definition.within`) allocates only in the repository that takes the new content. Without the registry and the
+earlier counter a repository without a counter file starts at 1
 (xref:../requirements/git-forms.adoc#GDR-FORMS-24[GDR-FORMS-24],
 xref:../../git-forms/doc/usage.adoc[Using `git-forms`]).
 

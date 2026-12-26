@@ -23,11 +23,15 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.commit;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.defined;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -36,19 +40,27 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.AliasDocuments;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.RepositoryRegistry;
 import de.cuioss.git.document.store.StoreConfiguration;
@@ -63,7 +75,10 @@ import de.cuioss.git.document.store.TechnicalUser;
 import de.cuioss.git.document.store.TypedLink;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.juli.LogAsserts;
+import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
@@ -71,6 +86,9 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * The documents of a kind whose alias has a path (GDR-FORMS-23) and of a numbered kind whose alias rolled over to a
@@ -100,6 +118,13 @@ class AliasRolloverTest {
 
     private static final Kind PER_DOCUMENT = new Kind("item", ALIAS, "items", "schemas/item.schema.json",
             TEMPLATE_FILE, "workflows/approval.yaml", null);
+
+    /** The day the alias rolls over; {@code NOW} of the fixtures lies after it. */
+    private static final LocalDate ROLLOVER = LocalDate.parse("2026-07-01");
+
+    private static final Caller CLOSER = TestPersons.caller("p-author");
+
+    private static final String ENTRIES = "refs/heads/entries";
 
     @TempDir
     Path temp;
@@ -181,13 +206,75 @@ class AliasRolloverTest {
 
     private static DocumentTransitions transitions(Site site, LinkTargets links,
             RunningNumbers.@Nullable Earlier earlier) {
-        var definition = defined(site.kind(), schema(), Workflow.defaultWorkflow(),
-                site.kind().isNumbered() ? null
+        return wired(site, links, definition -> earlier == null ? definition : definition.continuing(earlier));
+    }
+
+    /** The transitions of a site over its definition as a test wires it. */
+    private static DocumentTransitions wired(Site site, LinkTargets links,
+            UnaryOperator<DocumentTransitions.Definition> wiring) {
+        return new DocumentTransitions(site.writer(), site.bare(), wiring.apply(definition(site.kind())), links,
+                TestPersons.DIRECTORY, VERIFY_EVERY);
+    }
+
+    private static DocumentTransitions.Definition definition(Kind kind) {
+        return defined(kind, schema(), Workflow.defaultWorkflow(),
+                kind.isNumbered() ? null
                         : Objects.requireNonNull(DocumentTemplate
                         .parse(TEMPLATE_FILE, bytes("= {{title}}\nOwner: {{owner}}\n")).value()));
-        return new DocumentTransitions(site.writer(), site.bare(),
-                earlier == null ? definition : definition.continuing(earlier), links, TestPersons.DIRECTORY,
-                VERIFY_EVERY);
+    }
+
+    /** Closes the running numbers of the kind of a site, as an application does when its alias rolls over. */
+    private static FormsResult<Long> close(Site site) {
+        return close(site, UnaryOperator.identity());
+    }
+
+    /** Closes the running numbers of the kind of a site over its definition as a test wires it. */
+    private static FormsResult<Long> close(Site site, UnaryOperator<DocumentTransitions.Definition> wiring) {
+        return RunningNumbers.close(site.writer(), wiring.apply(definition(site.kind())), CLOSER, ATTESTATION);
+    }
+
+    /** The two entries of an alias that rolled over, the earlier one below a path. */
+    private record Rolled(StoreRepository start, StoreRepository next, RepositoryRegistry registry) {
+
+        static Rolled of(LocalRemote earlier, LocalRemote later, String earlierPath) {
+            seedMain(earlier);
+            seedMain(later);
+            var start = new StoreRepository(ALIAS, earlier.uri().toString(), earlierPath, "internal", null, null);
+            var next = new StoreRepository(ALIAS, later.uri().toString(), "", "internal", null, ROLLOVER);
+            return new Rolled(start, next, value(RepositoryRegistry.of(List.of(start, next),
+                    RemotePolicy.localOnly())));
+        }
+    }
+
+    /** A clock that answers its instants in turn and the last one from then on. */
+    private static Clock stepping(Instant... instants) {
+        var remaining = new ArrayDeque<>(List.of(instants));
+        return new Clock() {
+
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return remaining.size() > 1 ? remaining.remove() : remaining.element();
+            }
+        };
+    }
+
+    /** Every reference of a repository with the object it points at. */
+    private static Map<String, String> references(Repository repository) throws IOException {
+        Map<String, String> references = new TreeMap<>();
+        for (Ref reference : repository.getRefDatabase().getRefs()) {
+            references.put(reference.getName(), String.valueOf(reference.getObjectId()));
+        }
+        return references;
     }
 
     /** Submits a new document or entry of the kind of a site, with a link when one is given. */
@@ -257,8 +344,11 @@ class AliasRolloverTest {
             var oldTransitions = transitions(old, links, null);
             var first = performed(submit(old, oldTransitions, null));
             var second = performed(submit(old, oldTransitions, null));
+            var closedAt = close(old);
             var currentTransitions = transitions(current, links,
                     RunningNumbers.earlier(old.bare(), old.kind()));
+            var approved = oldTransitions.perform(TestPersons.caller("p-reviewer"), ATTESTATION, first, "approve",
+                    DocumentTransitions.Change.of(List.of(), "Approve"));
 
             var third = performed(submit(current, currentTransitions, ALIAS + "/entry/" + first.id()));
             var fourth = performed(submit(current, currentTransitions, ALIAS + "/entry/" + third.id()));
@@ -267,6 +357,11 @@ class AliasRolloverTest {
             assertAll("the rollover",
                     () -> assertEquals(Set.of(next), Set.of(registry.current(ALIAS, NOW).orElseThrow()),
                             "the later repository takes the new entries"),
+                    () -> assertEquals(FormsResult.ok(2L), closedAt, "the earlier repository is closed at its counter"),
+                    () -> assertEquals("2\n", files(earlier.repository(), ENTRIES)
+                            .get("isms/entries/" + DocumentLayout.CLOSED_FILE), "which its collection branch records"),
+                    () -> assertEquals(first, performed(approved),
+                            "an entry of the closed repository keeps its transitions"),
                     () -> assertEquals(List.of("R-001", "R-002", "R-003", "R-004"),
                             List.of(first.id(), second.id(), third.id(), fourth.id()),
                             "the numbers continue after those of the earlier repository"),
@@ -294,42 +389,531 @@ class AliasRolloverTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-24: an earlier counter that cannot be read refuses the first entry of the later repository")
-    void unreadableEarlierCounter(@Remote LocalRemote earlier, @Remote LocalRemote later) {
-        seedMain(earlier);
-        seedMain(later);
-        commit(earlier.repository(), "refs/heads/entries", Map.of("entries/.counter", bytes("many\n")));
-        var start = new StoreRepository(ALIAS, earlier.uri().toString(), "", "internal", null, null);
-        var next = new StoreRepository(ALIAS, later.uri().toString(), "", "internal", null,
-                LocalDate.parse("2026-07-01"));
-        var registry = value(RepositoryRegistry.of(List.of(start, next), RemotePolicy.localOnly()));
-        try (var old = site(start, NUMBERED, "earlier"); var current = site(next, NUMBERED, "later")) {
+    @DisplayName("GDR-FORMS-24: once the later repository allocated its first number, a first transition of a draft "
+            + "in the earlier one is refused, nothing is written and no number exists twice")
+    void earlierRepositoryAllocatesNoNumberAfterTheLaterOne(@Remote LocalRemote earlier, @Remote LocalRemote later)
+            throws Exception {
+        var rolled = Rolled.of(earlier, later, "isms");
+        try (var old = site(rolled.start(), NUMBERED, "earlier"); var current = site(rolled.next(), NUMBERED, "later")) {
+            var links = links(rolled.registry(), NUMBERED, old, current);
+            // the earlier instance is wired as before the rollover: no registry, no restart
+            var oldTransitions = transitions(old, links, null);
+            var first = performed(submit(old, oldTransitions, null));
+            var closedAt = close(old);
+            var second = performed(submit(current,
+                    transitions(current, links, RunningNumbers.earlier(old.bare(), old.kind())), null));
+            var branchBefore = tip(earlier.repository(), ENTRIES);
+            var referencesBefore = references(earlier.repository());
+            var cloneBefore = references(old.bare());
+
+            var late = submit(old, oldTransitions, null);
+
+            assertAll(
+                    () -> assertEquals(FormsResult.ok(1L), closedAt, "the earlier repository is closed at its counter"),
+                    () -> assertEquals(List.of("R-001", "R-002"), List.of(first.id(), second.id()),
+                            "the later repository continues after the earlier one"),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), late.outcome(),
+                            "the earlier repository allocates no number"),
+                    () -> assertEquals(Optional.of("isms/entries/.counter" + TransitionStep.CLOSED), late.detail(),
+                            "the detail names the counter and the rule"),
+                    () -> assertEquals(branchBefore, tip(earlier.repository(), ENTRIES),
+                            "nothing is written to the collection branch of the earlier repository"),
+                    () -> assertEquals(referencesBefore, references(earlier.repository()),
+                            "nor to another reference of it"),
+                    () -> assertEquals(cloneBefore, references(old.bare()),
+                            "and the clone of the instance keeps its references: no draft of the refused entry"),
+                    () -> assertFalse(files(earlier.repository(), ENTRIES)
+                                    .containsKey("isms/entries/R-002/" + DocumentLayout.DOCUMENT_FILE),
+                            "the number of the later repository is not given a second time"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-24: an earlier counter read from a clone that was not fetched since the earlier "
+            + "repository went on refuses the first entry of the later repository")
+    void earlierCounterOfACloneNotFetched(@Remote LocalRemote earlier, @Remote LocalRemote later) {
+        var rolled = Rolled.of(earlier, later, "");
+        // two clones of the earlier repository: one writes, the later repository reads the counter from the other
+        try (var old = site(rolled.start(), NUMBERED, "earlier");
+             var unfetched = site(rolled.start(), NUMBERED, "unfetched");
+             var current = site(rolled.next(), NUMBERED, "later")) {
+            var links = links(rolled.registry(), NUMBERED, old, current);
+            var reading = RunningNumbers.earlier(unfetched.bare(), unfetched.kind());
+            var currentTransitions = transitions(current, links, reading);
+            var first = performed(submit(old, transitions(old, links, null), null));
+            // the clone the later repository reads holds the counter 1 and no closing record
+            value(unfetched.writer().fetch());
+
+            var notClosed = submit(current, currentTransitions, null);
+            var went = performed(submit(old, transitions(old, links, null), null));
+            var closedAt = close(old);
+            var stale = reading.counter();
+            var notFetched = submit(current, currentTransitions, null);
+            var unwritten = tip(later.repository(), ENTRIES);
+            value(unfetched.writer().fetch());
+            var third = submit(current, currentTransitions, null);
+
+            assertAll(
+                    () -> assertEquals(List.of("R-001", "R-002"), List.of(first.id(), went.id()),
+                            "the earlier repository went on after the clone was fetched"),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), notClosed.outcome(),
+                            () -> "while the earlier repository is not closed the first entry is refused: "
+                                    + notClosed.detail()),
+                    () -> assertEquals(FormsResult.ok(2L), closedAt, "the earlier repository is closed"),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), stale.outcome(),
+                            "the clone that was not fetched since gives no counter, not the 1 it holds"),
+                    () -> assertEquals(RunningNumbers.NOT_CLOSED, stale.detail()),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), notFetched.outcome(),
+                            () -> "so the first entry is refused: " + notFetched.detail()),
+                    () -> assertNull(unwritten, "nothing is written to the later repository"),
+                    () -> assertEquals("R-003", performed(third).id(),
+                            "the fetched clone answers the counter the repository was closed at"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-24: with the registry, a repository allocates a number only while it is the one its alias "
+            + "writes new documents to")
+    void registryDecidesWhichRepositoryAllocates(@Remote LocalRemote earlier, @Remote LocalRemote later)
+            throws Exception {
+        var rolled = Rolled.of(earlier, later, "isms");
+        var before = Clock.fixed(ROLLOVER.atStartOfDay(ZoneOffset.UTC).toInstant().minusSeconds(1), ZoneOffset.UTC);
+        var after = Clock.fixed(NOW, ZoneOffset.UTC);
+        try (var old = site(rolled.start(), NUMBERED, "earlier"); var current = site(rolled.next(), NUMBERED, "later")) {
+            var links = links(rolled.registry(), NUMBERED, old, current);
+
+            var early = submit(current, wired(current, links, definition -> definition
+                    .within(rolled.registry(), rolled.next(), before).continuing(() -> FormsResult.ok(0L))), null);
+            var first = submit(old, wired(old, links,
+                    definition -> definition.within(rolled.registry(), rolled.start(), before)), null);
+            var branchBefore = tip(earlier.repository(), ENTRIES);
+            var cloneBefore = references(old.bare());
+            var late = submit(old, wired(old, links,
+                    definition -> definition.within(rolled.registry(), rolled.start(), after)), null);
+            var restarted = submit(current, wired(current, links,
+                    definition -> definition.within(rolled.registry(), rolled.next(), after)), null);
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), early.outcome(),
+                            "before the day of the rollover the later repository allocates nothing"),
+                    () -> assertEquals(Optional.of("entries/.counter" + TransitionStep.NOT_CURRENT), early.detail()),
+                    () -> assertEquals("R-001", performed(first).id(), "and the earlier one does"),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), late.outcome(),
+                            "from that day on the earlier repository allocates nothing"),
+                    () -> assertEquals(Optional.of("isms/entries/.counter" + TransitionStep.NOT_CURRENT),
+                            late.detail()),
+                    () -> assertEquals(branchBefore, tip(earlier.repository(), ENTRIES), "and writes nothing"),
+                    () -> assertEquals(cloneBefore, references(old.bare()), "no draft either"),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), restarted.outcome(),
+                            "a later repository that was given no earlier counter does not start at 1 again"),
+                    () -> assertEquals(Optional.of("entries/.counter" + TransitionStep.NO_EARLIER),
+                            restarted.detail()),
+                    () -> assertNull(tip(later.repository(), ENTRIES), "nothing is written to the later repository"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-24: a definition is used within the entry of the registry its kind lies in, with the "
+            + "writer of that entry")
+    void definitionWithinAnotherEntry(@Remote LocalRemote earlier, @Remote LocalRemote later) {
+        var rolled = Rolled.of(earlier, later, "isms");
+        var elsewhere = new StoreRepository("other", later.uri().toString(), "isms", "internal", null, null);
+        var unlisted = new StoreRepository(ALIAS, later.uri().toString(), "isms", "internal", null, null);
+        var registry = rolled.registry();
+        try (var old = site(rolled.start(), NUMBERED, "earlier"); var current = site(rolled.next(), NUMBERED, "later")) {
             var links = links(registry, NUMBERED, old, current);
+            var placed = definition(old.kind());
+            var perDocument = definition(PER_DOCUMENT);
+            var start = rolled.start();
+            var next = rolled.next();
+            UnaryOperator<DocumentTransitions.Definition> withinStart = definition -> definition.within(registry,
+                    start);
+
+            assertAll(
+                    () -> assertThrows(IllegalArgumentException.class, () -> perDocument.within(registry, start),
+                            "a per-document kind has no running numbers"),
+                    () -> assertThrows(IllegalArgumentException.class, () -> placed.within(registry, elsewhere),
+                            "an entry of another alias"),
+                    () -> assertThrows(IllegalArgumentException.class, () -> placed.within(registry, next),
+                            "an entry of another path"),
+                    () -> assertThrows(IllegalArgumentException.class, () -> placed.within(registry, unlisted),
+                            "an entry the registry does not hold"),
+                    () -> assertThrows(IllegalArgumentException.class, () -> wired(current, links, _ -> placed
+                            .within(registry, start)), "a writer of another entry than the definition's"),
+                    () -> assertNotNull(wired(old, links, withinStart), "the writer of the entry"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-24: two repositories of an alias at one path are told apart: a definition is not used "
+            + "with the writer of the other one, for a transition or for the closing")
+    void definitionWithinTheOtherRepositoryOfThePath(@Remote LocalRemote earlier, @Remote LocalRemote later) {
+        var rolled = Rolled.of(earlier, later, "");
+        var registry = rolled.registry();
+        try (var old = site(rolled.start(), NUMBERED, "earlier"); var current = site(rolled.next(), NUMBERED, "later")) {
+            var links = links(registry, NUMBERED, old, current);
+            var ofTheEarlier = definition(old.kind()).within(registry, rolled.start());
+            var ofTheLater = definition(current.kind()).within(registry, rolled.next());
+            var earlierWriter = old.writer();
+
+            assertAll(
+                    () -> assertThrows(IllegalArgumentException.class, () -> wired(old, links, _ -> ofTheLater),
+                            "the writer of the earlier repository with the entry of the later one"),
+                    () -> assertThrows(IllegalArgumentException.class, () -> wired(current, links, _ -> ofTheEarlier),
+                            "the writer of the later repository with the entry of the earlier one"),
+                    () -> assertThrows(IllegalArgumentException.class,
+                            () -> RunningNumbers.close(earlierWriter, ofTheLater, CLOSER, ATTESTATION),
+                            "a closing with the entry of the other repository"),
+                    () -> assertNull(tip(earlier.repository(), ENTRIES), "which writes nothing"),
+                    () -> assertNotNull(wired(old, links, _ -> ofTheEarlier), "each writer with its own entry"),
+                    () -> assertNotNull(wired(current, links, _ -> ofTheLater)));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-24: after two rollovers the numbers continue after the highest one of the alias, also "
+            + "when the repository in between allocated none: it is closed at the counter it continued")
+    void numbersContinueAcrossTwoRollovers(@Remote LocalRemote first, @Remote LocalRemote second,
+            @Remote LocalRemote third) {
+        seedMain(first);
+        seedMain(second);
+        seedMain(third);
+        var start = new StoreRepository(ALIAS, first.uri().toString(), "", "internal", null, null);
+        var middle = new StoreRepository(ALIAS, second.uri().toString(), "", "internal", null, ROLLOVER);
+        var last = new StoreRepository(ALIAS, third.uri().toString(), "", "internal", null, ROLLOVER.plusMonths(1));
+        var registry = value(RepositoryRegistry.of(List.of(start, middle, last), RemotePolicy.localOnly()));
+        var now = Clock.fixed(NOW, ZoneOffset.UTC);
+        try (var old = site(start, NUMBERED, "first"); var between = site(middle, NUMBERED, "second");
+             var current = site(last, NUMBERED, "third")) {
+            var links = links(registry, NUMBERED, old, between, current);
+            performed(submit(old, transitions(old, links, null), null));
+            performed(submit(old, transitions(old, links, null), null));
+            var ofTheFirst = RunningNumbers.earlier(old.bare(), old.kind());
+            var ofTheSecond = RunningNumbers.earlier(between.bare(), between.kind());
+
+            var beforeTheFirstIsClosed = close(between,
+                    definition -> definition.within(registry, middle, now).continuing(ofTheFirst));
+            var closedFirst = close(old, definition -> definition.within(registry, start, now));
+            var withoutTheEarlier = close(between, definition -> definition.within(registry, middle, now));
+            var unwritten = tip(second.repository(), ENTRIES);
+            var closedSecond = close(between,
+                    definition -> definition.within(registry, middle, now).continuing(ofTheFirst));
+            var entry = submit(current, wired(current, links,
+                    definition -> definition.within(registry, last, now).continuing(ofTheSecond)), null);
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), beforeTheFirstIsClosed.outcome(),
+                            "a repository is not closed while the counter it continues cannot be read"),
+                    () -> assertEquals("entries/.counter" + RunningNumbers.UNREADABLE_EARLIER,
+                            beforeTheFirstIsClosed.detail()),
+                    () -> assertEquals(FormsResult.ok(2L), closedFirst, "the first repository is closed at 2"),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), withoutTheEarlier.outcome(),
+                            "a repository that continues an earlier one is not closed without its counter"),
+                    () -> assertEquals("entries/.counter" + TransitionStep.NO_EARLIER, withoutTheEarlier.detail()),
+                    () -> assertNull(unwritten, "and nothing is written"),
+                    () -> assertEquals(FormsResult.ok(2L), closedSecond,
+                            "the repository in between allocated none and is closed at the counter of the alias"),
+                    () -> assertEquals(FormsResult.ok(2L), ofTheSecond.counter(), "which a later one reads"),
+                    () -> assertEquals("R-003", performed(entry).id(), "so no number is given a second time"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-24: a closing that was not saved and whose draft cannot be discarded says so in the log "
+            + "and names no path, pseudonym or value")
+    void closingDraftThatIsNotDiscarded(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var counted = commit(remote.repository(), ENTRIES, Map.of("entries/.counter", bytes("3\n")));
+        var entry = new StoreRepository(ALIAS, remote.uri().toString(), "", "internal", null, null);
+        var closer = TestPersons.caller("p-closer");
+        try (var behind = site(entry, NUMBERED, "behind")) {
+            commit(remote.repository(), ENTRIES, Map.of("entries/.counter", bytes("many\n")), counted);
+            // the draft and the save resolve the caller; the discard is then answered a text that is no pseudonym
+            TestPersons.switchAfter(closer, 2, "no pseudonym");
+
+            var closed = RunningNumbers.close(behind.writer(), definition(behind.kind()), closer, ATTESTATION);
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), closed.outcome(),
+                            "the call ends as the save did"),
+                    () -> assertEquals(1,
+                            behind.bare().getRefDatabase().getRefsByPrefix(StoreReferences.DRAFTS).size(),
+                            "the draft is left to the draft expiry"));
+            LogAsserts.assertSingleLogMessagePresent(TestLogLevel.WARN,
+                    GitFormsLogMessages.WARN.CLOSING_DRAFT_KEPT.format("MALFORMED"));
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "p-closer");
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "entries/");
+        } finally {
+            TestPersons.forget(closer);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-24: with the registry, the repository that takes the new entries of its alias is not "
+            + "closed")
+    void closingTheCurrentRepository(@Remote LocalRemote earlier, @Remote LocalRemote later) {
+        var rolled = Rolled.of(earlier, later, "");
+        var registry = rolled.registry();
+        var before = Clock.fixed(ROLLOVER.atStartOfDay(ZoneOffset.UTC).toInstant().minusSeconds(1), ZoneOffset.UTC);
+        var after = Clock.fixed(NOW, ZoneOffset.UTC);
+        try (var old = site(rolled.start(), NUMBERED, "earlier"); var current = site(rolled.next(), NUMBERED, "later")) {
+            var tooEarly = close(old, definition -> definition.within(registry, rolled.start(), before));
+            var theLater = close(current, definition -> definition.within(registry, rolled.next(), after)
+                    .continuing(() -> FormsResult.ok(0L)));
+            var unwritten = tip(earlier.repository(), ENTRIES);
+            var closed = close(old, definition -> definition.within(registry, rolled.start(), after));
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), tooEarly.outcome(),
+                            "before the day of the rollover the earlier repository takes the new entries"),
+                    () -> assertEquals(RunningNumbers.STILL_CURRENT, tooEarly.detail()),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), theLater.outcome(),
+                            "from that day on the later one does"),
+                    () -> assertEquals(RunningNumbers.STILL_CURRENT, theLater.detail()),
+                    () -> assertNull(unwritten, "nothing is written to the earlier repository"),
+                    () -> assertNull(tip(later.repository(), ENTRIES), "nor to the later one"),
+                    () -> assertEquals(FormsResult.ok(0L), closed, "the earlier repository is closed after the day"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-24: a closing asks on every attempt whether its repository takes the new entries: one "
+            + "that reaches the day of the rollover between its check and its save writes nothing")
+    void closingAcrossTheDayOfTheRollover(@Remote LocalRemote earlier, @Remote LocalRemote later) {
+        var rolled = Rolled.of(earlier, later, "");
+        var registry = rolled.registry();
+        var day = ROLLOVER.atStartOfDay(ZoneOffset.UTC).toInstant();
+        // the first reading is the check before the save, every later one an attempt of the save
+        var crossing = stepping(day.minusSeconds(1), day);
+        try (var current = site(rolled.next(), NUMBERED, "later")) {
+            var closed = close(current, definition -> definition.within(registry, rolled.next(), crossing)
+                    .continuing(() -> FormsResult.ok(0L)));
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), closed.outcome(),
+                            "the attempt meets the repository that takes the new entries"),
+                    () -> assertEquals(RunningNumbers.STILL_CURRENT, closed.detail()),
+                    () -> assertNull(tip(later.repository(), ENTRIES), "nothing is written"),
+                    () -> assertEquals(List.of(),
+                            current.bare().getRefDatabase().getRefsByPrefix(StoreReferences.DRAFTS),
+                            "and no draft of the closing is left"));
+        }
+    }
+
+    static Stream<Arguments> directories() {
+        return Stream.of(
+                Arguments.of("the counter", Map.of("entries/.counter/file", "3\n"), RunningNumbers.NO_COUNTER_FILE),
+                Arguments.of("the closing record", Map.of("entries/.counter", "3\n", "entries/.closed/file", "3\n"),
+                        RunningNumbers.NO_CLOSING_RECORD));
+    }
+
+    @ParameterizedTest(name = "a directory at the path of {0}")
+    @MethodSource("directories")
+    @DisplayName("GDR-FORMS-24, GDR-FORMS-9: a directory at the path of the counter or of the closing record is no "
+            + "missing file: no number is allocated, the repository is not closed and nothing is written")
+    void directoryWhereAFileBelongs(String label, Map<String, String> files, String detail,
+            @Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        Map<String, byte[]> content = new LinkedHashMap<>();
+        files.forEach((path, text) -> content.put(path, bytes(text)));
+        var held = commit(remote.repository(), ENTRIES, content);
+        var entry = new StoreRepository(ALIAS, remote.uri().toString(), "", "internal", null, null);
+        var registry = value(RepositoryRegistry.of(List.of(entry), RemotePolicy.localOnly()));
+        try (var site = site(entry, NUMBERED, "clone")) {
+            var cloneBefore = references(site.bare());
+
+            var submitted = submit(site, transitions(site, links(registry, NUMBERED, site), null), null);
+            var closed = close(site);
+
+            assertAll(label,
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), submitted.outcome(),
+                            "no number is allocated"),
+                    () -> assertEquals(Optional.of(detail), submitted.detail(), "the detail names the rule"),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), closed.outcome(),
+                            "the repository is not closed"),
+                    () -> assertEquals(detail, closed.detail()),
+                    () -> assertEquals(held, tip(remote.repository(), ENTRIES), "nothing is written"),
+                    () -> assertEquals(cloneBefore, references(site.bare()), "and no draft is left"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-24: a closing that cannot write its record ends as a result and leaves no draft: a "
+            + "caller the directory does not know, a directory at the path of the record")
+    void closingThatWritesNothing(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var counted = commit(remote.repository(), ENTRIES, Map.of("entries/.counter", bytes("3\n")));
+        var entry = new StoreRepository(ALIAS, remote.uri().toString(), "", "internal", null, null);
+        try (var behind = site(entry, NUMBERED, "behind")) {
+            var writer = behind.writer();
+            var definition = definition(behind.kind());
+            var stranger = Caller.of("another-authority", "nobody");
+
+            var unknown = RunningNumbers.close(writer, definition, stranger, ATTESTATION);
+            // the remote moves on after the clone was made: the attempt meets a directory where the record goes
+            var moved = commit(remote.repository(), ENTRIES, Map.of("entries/.counter", bytes("3\n"),
+                    "entries/.closed/file", bytes("3\n")), counted);
+            var conflicting = close(behind);
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.UNAVAILABLE), unknown.outcome(),
+                            "a caller the directory resolves no pseudonym for closes nothing"),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), conflicting.outcome(),
+                            "a directory at the path of the closing record is no record"),
+                    () -> assertEquals(RunningNumbers.NO_CLOSING_RECORD, conflicting.detail()),
+                    () -> assertEquals(moved, tip(remote.repository(), ENTRIES), "nothing is written"),
+                    () -> assertEquals(List.of(),
+                            behind.bare().getRefDatabase().getRefsByPrefix(StoreReferences.DRAFTS),
+                            "and no draft of a closing is left"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-24: closing writes one commit; a second call and one from a clone that was not fetched "
+            + "answer the counter the repository was closed at and write nothing")
+    void closingIsRepeatable(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var entry = new StoreRepository(ALIAS, remote.uri().toString(), "", "internal", null, null);
+        var registry = value(RepositoryRegistry.of(List.of(entry), RemotePolicy.localOnly()));
+        try (var site = site(entry, NUMBERED, "clone"); var other = site(entry, NUMBERED, "other");
+             var stale = site(entry, NUMBERED, "stale")) {
+            var transitions = transitions(site, links(registry, NUMBERED, site), null);
+            var staleTransitions = transitions(stale, links(registry, NUMBERED, stale), null);
+            performed(submit(site, transitions, null));
+            var tipBefore = tip(remote.repository(), ENTRIES);
+            var filesBefore = files(remote.repository(), ENTRIES);
+
+            var closed = close(site);
+            var tipClosed = tip(remote.repository(), ENTRIES);
+            var filesClosed = files(remote.repository(), ENTRIES);
+            var again = close(site);
+            var fromAnotherClone = close(other);
+            var refused = submit(site, transitions, null);
+            var fromAStaleClone = submit(stale, staleTransitions, null);
+
+            assertAll(
+                    () -> assertEquals(FormsResult.ok(1L), closed, "the counter the repository is closed at"),
+                    () -> assertNotEquals(tipBefore, tipClosed, "one commit on the collection branch"),
+                    () -> assertEquals(Map.of("entries/" + DocumentLayout.CLOSED_FILE, "1\n"),
+                            changed(filesBefore, filesClosed), "which writes the closing record alone"),
+                    () -> assertEquals(FormsResult.ok(1L), again, "a second call answers it"),
+                    () -> assertEquals(FormsResult.ok(1L), fromAnotherClone,
+                            "and so does a call from a clone that was not fetched since"),
+                    () -> assertEquals(tipClosed, tip(remote.repository(), ENTRIES), "neither writes a commit"),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
+                            "the closed repository allocates no number"),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), fromAStaleClone.outcome(),
+                            "nor does an instance whose clone was not fetched since: the attempt of its save, which "
+                                    + "meets the closing record, is refused"),
+                    () -> assertEquals(Optional.of("entries/.counter" + TransitionStep.CLOSED),
+                            fromAStaleClone.detail()),
+                    () -> assertEquals(FormsResult.ok(1L), RunningNumbers.earlier(site.bare(), NUMBERED).counter(),
+                            "and its counter is the one a later repository continues after"));
+        }
+    }
+
+    /** The files of a tree that another tree does not hold with the same content, by path. */
+    private static Map<String, String> changed(Map<String, String> before, Map<String, String> after) {
+        Map<String, String> changed = new LinkedHashMap<>(after);
+        changed.entrySet().removeIf(file -> file.getValue().equals(before.get(file.getKey())));
+        return changed;
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-24: a repository that allocated no number is closed at 0, and a per-document kind has no "
+            + "running numbers to close or to read")
+    void closingDefaults(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var entry = new StoreRepository(ALIAS, remote.uri().toString(), "", "internal", null, null);
+        try (var site = site(entry, NUMBERED, "clone")) {
+            var clone = site.bare();
+            var writer = site.writer();
+            var perDocument = definition(PER_DOCUMENT);
+            var notClosed = RunningNumbers.earlier(clone, NUMBERED).counter();
+
+            var closed = close(site);
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), notClosed.outcome(),
+                            "a repository that is not closed gives no counter"),
+                    () -> assertEquals(RunningNumbers.NOT_CLOSED, notClosed.detail()),
+                    () -> assertEquals(FormsResult.ok(0L), closed),
+                    () -> assertEquals(FormsResult.ok(0L), RunningNumbers.earlier(clone, NUMBERED).counter(),
+                            "a closed repository without a counter reads as 0"),
+                    () -> assertThrows(IllegalArgumentException.class,
+                            () -> RunningNumbers.close(writer, perDocument, CLOSER, ATTESTATION)),
+                    () -> assertThrows(IllegalArgumentException.class,
+                            () -> RunningNumbers.earlier(clone, PER_DOCUMENT)));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-24: a counter that is none is not closed, neither one the clone holds nor one the "
+            + "repository received since")
+    void closingAnUnreadableCounter(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var counted = commit(remote.repository(), ENTRIES, Map.of("entries/.counter", bytes("3\n")));
+        var entry = new StoreRepository(ALIAS, remote.uri().toString(), "", "internal", null, null);
+        try (var behind = site(entry, NUMBERED, "behind")) {
+            // the remote moves on after the first clone was made: its closing reads the counter on its attempt
+            var moved = commit(remote.repository(), ENTRIES, Map.of("entries/.counter", bytes("many\n")), counted);
+            FormsResult<Long> inTheClone;
+            try (var site = site(entry, NUMBERED, "clone")) {
+                inTheClone = close(site);
+            }
+            var onTheAttempt = close(behind);
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), inTheClone.outcome(),
+                            "a counter the clone holds that is none"),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), onTheAttempt.outcome(),
+                            "a counter the attempt fetches that is none"),
+                    () -> assertNotNull(onTheAttempt.detail(), "the rule of the counter file"),
+                    () -> assertEquals(inTheClone.detail(), onTheAttempt.detail(), "the same for both"),
+                    () -> assertEquals(moved, tip(remote.repository(), ENTRIES), "nothing is written"),
+                    () -> assertEquals(List.of(),
+                            behind.bare().getRefDatabase().getRefsByPrefix(StoreReferences.DRAFTS),
+                            "and no draft of the closing is left"));
+        }
+    }
+
+    static Stream<Arguments> unreadableEarlier() {
+        return Stream.of(
+                Arguments.of("a counter file that is no counter", Map.of("entries/.counter", "many\n",
+                        "entries/.closed", "3\n"), null),
+                Arguments.of("a directory at the counter path", Map.of("entries/.counter/file", "1\n",
+                        "entries/.closed", "1\n"), RunningNumbers.NO_COUNTER_FILE),
+                Arguments.of("a closing record that is no counter", Map.of("entries/.counter", "3\n",
+                        "entries/.closed", "many\n"), RunningNumbers.NO_CLOSING_RECORD),
+                Arguments.of("a directory at the path of the closing record", Map.of("entries/.counter", "3\n",
+                        "entries/.closed/file", "3\n"), RunningNumbers.NO_CLOSING_RECORD),
+                Arguments.of("a counter beyond the one the repository was closed at", Map.of("entries/.counter",
+                        "4\n", "entries/.closed", "3\n"), RunningNumbers.DIFFERS));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unreadableEarlier")
+    @DisplayName("GDR-FORMS-24: an earlier counter that cannot be read refuses the first entry of the later repository")
+    void unreadableEarlierCounter(String label, Map<String, String> files, @Nullable String detail,
+            @Remote LocalRemote earlier, @Remote LocalRemote later) {
+        var rolled = Rolled.of(earlier, later, "");
+        Map<String, byte[]> content = new LinkedHashMap<>();
+        files.forEach((path, text) -> content.put(path, bytes(text)));
+        commit(earlier.repository(), ENTRIES, content);
+        try (var old = site(rolled.start(), NUMBERED, "earlier"); var current = site(rolled.next(), NUMBERED, "later")) {
+            var links = links(rolled.registry(), NUMBERED, old, current);
             var reading = RunningNumbers.earlier(old.bare(), old.kind());
 
             var refused = submit(current, transitions(current, links, reading), null);
             var passed = submit(current, transitions(current, links, () -> FormsResult.ok(41L)), null);
 
-            assertAll(
+            assertAll(label,
                     () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
-                            reading.counter().outcome(), "a counter file that is no counter"),
+                            reading.counter().outcome()),
+                    () -> assertEquals(detail == null ? reading.counter().detail() : detail,
+                            reading.counter().detail(), "the detail names the rule"),
                     () -> assertEquals(reading.counter().outcome(), refused.outcome(), "the save is refused with it"),
                     () -> assertEquals("R-042", performed(passed).id(), "a counter of the application continues too"));
-        }
-    }
-
-    @Test
-    @DisplayName("GDR-FORMS-24: a repository without a counter reads as 0, and a per-document kind has no counter")
-    void earlierCounterDefaults(@Remote LocalRemote remote) {
-        seedMain(remote);
-        var entry = new StoreRepository(ALIAS, remote.uri().toString(), "", "internal", null, null);
-        try (var site = site(entry, NUMBERED, "clone")) {
-            var clone = site.bare();
-
-            assertAll(
-                    () -> assertEquals(FormsResult.ok(0L), RunningNumbers.earlier(clone, NUMBERED).counter()),
-                    () -> assertThrows(IllegalArgumentException.class,
-                            () -> RunningNumbers.earlier(clone, PER_DOCUMENT)));
         }
     }
 
@@ -337,12 +921,13 @@ class AliasRolloverTest {
     @DisplayName("GDR-FORMS-24, GDR-STORE-26: an earlier collection branch behind its fetched tip gives no counter")
     void earlierCounterBehindItsFetchedTip(@Remote LocalRemote remote) {
         seedMain(remote);
-        commit(remote.repository(), "refs/heads/entries", Map.of("entries/.counter", bytes("3\n")));
+        commit(remote.repository(), ENTRIES, Map.of("entries/.counter", bytes("3\n"), "entries/.closed",
+                bytes("3\n")));
         var entry = new StoreRepository(ALIAS, remote.uri().toString(), "", "internal", null, null);
         try (var site = site(entry, NUMBERED, "clone")) {
             var current = RunningNumbers.earlier(site.bare(), NUMBERED).counter();
             // what a hold leaves: the fetched tip holds a later counter than the branch of the clone
-            commit(site.bare(), StoreReferences.fetched("refs/heads/entries"),
+            commit(site.bare(), StoreReferences.fetched(ENTRIES),
                     Map.of("entries/.counter", bytes("7\n")));
 
             var behind = RunningNumbers.earlier(site.bare(), NUMBERED).counter();
@@ -351,21 +936,6 @@ class AliasRolloverTest {
                     () -> assertEquals(FormsResult.ok(3L), current, "the branch at its fetched tip"),
                     () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), behind.outcome()),
                     () -> assertEquals("counter: the branch is behind its fetched tip", behind.detail()));
-        }
-    }
-
-    @Test
-    @DisplayName("GDR-FORMS-24: a directory at the counter path of the earlier repository is no counter of 0")
-    void earlierCounterIsADirectory(@Remote LocalRemote remote) {
-        seedMain(remote);
-        commit(remote.repository(), "refs/heads/entries", Map.of("entries/.counter/file", bytes("1\n")));
-        var entry = new StoreRepository(ALIAS, remote.uri().toString(), "", "internal", null, null);
-        try (var site = site(entry, NUMBERED, "clone")) {
-            var reading = RunningNumbers.earlier(site.bare(), NUMBERED).counter();
-
-            assertAll(
-                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), reading.outcome()),
-                    () -> assertEquals("counter: not a file", reading.detail()));
         }
     }
 
