@@ -386,7 +386,8 @@ public interface WorktreeOperations {
      * @return {@link GitOutcome#OK} with the full branch name ({@code refs/heads/<branch>}) whose reservation was
      *         deleted, with what its addition left, {@link GitOutcome#NOT_FOUND} if the branch has no reservation,
      *         {@link GitOutcome#PATH_REFUSED} if the working tree its addition left holds the repository of a
-     *         submodule, or has no index and holds a directory with a {@code .git} entry, {@link GitOutcome#REFUSED_BY_POLICY} for a branch whose {@code refs/heads/<branch>} is no valid
+     *         submodule, or has no index and holds a directory with a {@code .git} entry,
+     *         {@link GitOutcome#REFUSED_BY_POLICY} for a branch whose {@code refs/heads/<branch>} is no valid
      *         reference name and for the root of a linked working tree of a {@code reftable} repository,
      *         {@link GitOutcome#NOT_A_REPOSITORY}, also for a bare repository, or {@link GitOutcome#FAILED}
      * @throws NullPointerException if {@code root} or {@code branch} is {@code null}
