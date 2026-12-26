@@ -804,7 +804,7 @@ class CrashedAdditionTest {
                     () -> assertTrue(Files.isDirectory(otherAdmin),
                             "the working tree left locked at another target stays registered"),
                     () -> assertEquals(before, List.of(JGitWorktreeOperationsTest.tree(paths.get(0)),
-                            JGitWorktreeOperationsTest.tree(paths.get(1)), JGitWorktreeOperationsTest.tree(other)),
+                                    JGitWorktreeOperationsTest.tree(paths.get(1)), JGitWorktreeOperationsTest.tree(other)),
                             "and no file of the three is removed"));
         }
 
