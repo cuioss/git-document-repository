@@ -919,9 +919,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     /**
      * Removes a registered, unlocked linked working tree: a prunable one by its administration directory only, every
      * other one with its directory, once the repository at its real root is the registered one and clean. A working
-     * tree that holds the repository of a submodule is kept: one whose administration directory holds {@code modules},
-     * where git 2.56.1 was observed to keep the repository of a submodule of a linked working tree, and one whose
-     * index holds a submodule whose directory holds a {@code .git} entry.
+     * tree that holds the repository of a submodule is kept ({@link #holdsSubmoduleRepository(Path, Path)}).
      *
      * @return the refusal that keeps the working tree, or empty once it is removed
      * @throws GitAPIException as {@code StatusCommand.call}
@@ -931,7 +929,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             throws GitAPIException, IOException {
         String name = Objects.requireNonNull(found.name(), "name");
         Path admin = commonDir.resolve(LinkedWorktrees.WORKTREES).resolve(name);
-        if (LinkedWorktrees.isPresent(admin.resolve(LinkedWorktrees.MODULES))) {
+        if (holdsSubmoduleRepository(admin, null)) {
             return Optional.of(GitResult.of(GitOutcome.PATH_REFUSED, HOLDS_SUBMODULE));
         }
         if (found.prunable()) {
@@ -945,7 +943,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
                 return Optional.of(GitResult.of(GitOutcome.WORKTREE_NOT_FOUND,
                         found.path() + " is not the registered working tree"));
             }
-            if (holdsSubmoduleRepository(linked, registered)) {
+            if (holdsSubmoduleRepository(admin, registered)) {
                 return Optional.of(GitResult.of(GitOutcome.PATH_REFUSED, HOLDS_SUBMODULE));
             }
             if (!Git.wrap(linked).status().call().isClean()) {
@@ -957,18 +955,37 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     }
 
     /**
-     * Whether the index of a linked working tree holds a submodule whose directory holds a {@code .git} entry: its
-     * repository, or the file that names it, lies in the working tree, and a submodule at its recorded commit is clean
-     * whatever its other branches hold.
+     * Whether a linked working tree holds the repository of a submodule: the one rule by which a removal keeps a
+     * working tree and a release keeps the one a crashed addition left ({@link AbandonedAddition.SubmoduleRule}).
+     * <ul>
+     * <li>Its administration directory holds {@code modules}, where git 2.56.1 was observed to keep the repository of
+     * a submodule of a linked working tree.</li>
+     * <li>Its index holds a submodule whose directory holds a {@code .git} entry: the repository, or the file that
+     * names it, lies in the working tree, and a submodule at its recorded commit is clean whatever its other branches
+     * hold. This is asked only for a working tree whose files are about to be removed.</li>
+     * </ul>
+     * The index is the file {@code index} of the administration directory, where JGit 8.0.0
+     * {@code BaseRepositoryBuilder.setupWorkTree} places the index of a repository that is opened without the
+     * environment, as every repository of this class is. It is read with JGit 8.0.0 {@code DirCache.read(File, FS)},
+     * which {@code Repository.readDirCache} calls with that file: no repository is opened for it, so neither the lock
+     * nor the {@code HEAD} of a working tree an addition left unfinished is read, and a missing file is an index
+     * without an entry.
      *
-     * @param registered the real root of the linked working tree
-     * @throws IOException if the index cannot be read or a directory cannot be inspected
+     * @param admin the administration directory of the working tree
+     * @param tree  the real root of the working tree, or {@code null} when its files are not removed
+     * @throws IOException if a directory cannot be inspected or the index cannot be read
      */
-    private static boolean holdsSubmoduleRepository(Repository linked, Path registered) throws IOException {
-        DirCache index = linked.readDirCache();
+    private boolean holdsSubmoduleRepository(Path admin, @Nullable Path tree) throws IOException {
+        if (LinkedWorktrees.isPresent(admin.resolve(LinkedWorktrees.MODULES))) {
+            return true;
+        }
+        if (tree == null) {
+            return false;
+        }
+        DirCache index = DirCache.read(admin.resolve(LinkedWorktrees.INDEX).toFile(), fs);
         for (int i = 0; i < index.getEntryCount(); i++) {
             DirCacheEntry entry = index.getEntry(i);
-            if (entry.getFileMode() == FileMode.GITLINK && holdsGitEntry(registered.resolve(entry.getPathString()))) {
+            if (entry.getFileMode() == FileMode.GITLINK && holdsGitEntry(tree.resolve(entry.getPathString()))) {
                 return true;
             }
         }
@@ -1448,7 +1465,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
                 return GitResult.of(GitOutcome.REFUSED_BY_POLICY, INVALID_BRANCH);
             }
             Path commonDir = repository.getCommonDirectory().toPath().toRealPath();
-            return switch (AbandonedAddition.release(commonDir, branchRef)) {
+            return switch (AbandonedAddition.release(commonDir, branchRef, this::holdsSubmoduleRepository)) {
                 case NO_RESERVATION -> GitResult.of(GitOutcome.NOT_FOUND, BRANCH + ": no reservation");
                 case HOLDS_SUBMODULE -> GitResult.of(GitOutcome.PATH_REFUSED, HOLDS_SUBMODULE);
                 case RELEASED -> {

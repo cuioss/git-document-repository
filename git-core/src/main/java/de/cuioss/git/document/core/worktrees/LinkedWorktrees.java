@@ -33,6 +33,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -66,7 +67,9 @@ import org.jspecify.annotations.Nullable;
  * A reservation records the claim of its addition ({@link #recordClaim(Path, Claim)}), from which
  * {@link AbandonedAddition} removes what an addition left whose process ended. A working tree is prunable by the
  * attributes of its {@code .git} file ({@link #isPresent(Path)}), and the branches a rebase or a bisect holds are read
- * from the state files of every working tree ({@link #operationBranches(Path)}).
+ * from the state files of every working tree ({@link #operationBranches(Path)}). The {@code .git} file of a working
+ * tree is written to a partial file beside it and moved over the claim of its addition; a process that ends between
+ * the two leaves that partial file, which {@link #deletePartialGitFile(Path, List)} deletes.
  *
  * @since 0.1
  */
@@ -81,6 +84,9 @@ final class LinkedWorktrees {
 
     /** The directory of an administration directory that holds the repositories of the submodules of its tree. */
     static final String MODULES = "modules";
+
+    /** The file of an administration directory that holds the index of its working tree. */
+    static final String INDEX = "index";
 
     /** The first line of a recorded claim whose target directory the addition created. */
     private static final String CREATED = "created";
@@ -129,7 +135,7 @@ final class LinkedWorktrees {
             write(admin.resolve(Constants.GITDIR_FILE), worktree.resolve(Constants.DOT_GIT).toString());
             write(admin.resolve(COMMONDIR), "../..");
             write(admin.resolve(Constants.HEAD), head.startsWith(Constants.R_REFS) ? REF_PREFIX + head : head);
-            write(worktree.resolve(Constants.DOT_GIT), GITDIR_PREFIX + admin);
+            write(worktree.resolve(Constants.DOT_GIT), gitFileContent(admin));
         } catch (IOException e) {
             try {
                 deleteTree(admin);
@@ -374,6 +380,45 @@ final class LinkedWorktrees {
         return named.isPresent() && isPresent(named.get()) && Files.isSameFile(named.get(), gitDirectory);
     }
 
+    /** The content of the {@code .git} file of a working tree with the given administration directory, one line. */
+    private static String gitFileContent(Path admin) {
+        return GITDIR_PREFIX + admin;
+    }
+
+    /**
+     * Deletes the partial file {@link #create(Path, Path, String)} left beside the {@code .git} file of a target: the
+     * one of an addition whose process ended after it wrote that file and before it moved it over its claim. The file
+     * is the one of such an addition when it holds the line that names one of the given administration directories,
+     * or a start of that line, as a write that was cut off leaves it, an empty file among them. Every other file of
+     * that name was written by someone else and is kept: one of another content, also the line of another
+     * administration directory, one that is no regular file, and one above 16 KiB.
+     *
+     * @param target the target directory of the addition
+     * @param admins the administration directories the addition left
+     * @throws IOException if the file cannot be inspected, read or deleted
+     */
+    static void deletePartialGitFile(Path target, List<Path> admins) throws IOException {
+        Path partial = partialOf(target.resolve(Constants.DOT_GIT));
+        try {
+            var attributes = Files.readAttributes(partial, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            if (!attributes.isRegularFile() || attributes.size() > MAX_CLAIM_BYTES) {
+                return;
+            }
+            byte[] held = Files.readAllBytes(partial);
+            if (admins.stream().anyMatch(admin -> startsLine(held, gitFileContent(admin) + "\n"))) {
+                Files.delete(partial);
+            }
+        } catch (NoSuchFileException _) {
+            // no partial file: the addition ended before it wrote one, or after it moved it into place
+        }
+    }
+
+    /** Whether the bytes are the line, or the start of it a write that was cut off leaves. */
+    private static boolean startsLine(byte[] held, String line) {
+        byte[] whole = line.getBytes(StandardCharsets.UTF_8);
+        return held.length <= whole.length && Arrays.equals(held, 0, held.length, whole, 0, held.length);
+    }
+
     /**
      * A listed worktree without its branch and its {@code HEAD}: in a repository of the {@code reftable} format the
      * file {@code HEAD} of an administration directory is a stub, and the {@code HEAD} of the worktree is in a table
@@ -562,13 +607,15 @@ final class LinkedWorktrees {
      * directory below it is not looked into.
      *
      * @param admin the administration directory
-     * @throws IOException if the entries cannot be listed, an {@link AccessDeniedException} if the process may not
-     *                     write to the directory or to the one that holds it
+     * @throws IOException if the entries cannot be listed, a {@link NoSuchFileException} if the directory or the one
+     *                     that holds it is gone, as after another release removed it, an
+     *                     {@link AccessDeniedException} if the process may not write to one of the two
      */
     static void requireRemovable(Path admin) throws IOException {
         for (Path directory : List.of(Objects.requireNonNull(admin.getParent(), "parent"), admin)) {
             if (!Files.isWritable(directory)) {
-                throw new AccessDeniedException(directory.toString());
+                throw isPresent(directory) ? new AccessDeniedException(directory.toString())
+                        : new NoSuchFileException(directory.toString());
             }
         }
         entries(admin);
