@@ -48,6 +48,12 @@ refused.
    - Persona: implementer
 4. **Documents.** GDR-FORMS-24 and GDR-STORE-31 with their design sections, the limits in both usage guides (the two disclosed limits
    go), the Javadoc of the changed members, and `AGENTS.md` where it is affected.
+   Left by PLAN-41 (#259): GDR-STORE-19 (`doc/requirements/git-store.adoc:302`, "a new, unlinked pseudonym") and the Javadoc of
+   `PersonDirectory` (`PersonDirectory.java:40`) state the link with its bound, as `git-directory/doc/design.adoc:860` does: the
+   pseudonym itself reveals no link, the subject hash in the history of the persons' repository links both until a rotation. The
+   `*Fixed:*` line of DIR-A-3 then says that nothing is left. Left by PLAN-44, once it has landed: the places of DIR-A-1 in
+   `doc/quality-report/README.adoc`, and in `git-forms-schema.adoc` what the lines of FORMS-B-1 and NEW-FORMS-B-1 call left. While
+   PLAN-44 has not landed, these are reported and not written.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
 
@@ -115,13 +121,16 @@ refused.
 - OBSERVED: `git-store/doc/`
 - OBSERVED: `doc/requirements/git-forms.adoc`
 - OBSERVED: `doc/requirements/git-store.adoc`
+- OBSERVED: `doc/quality-report/git-directory-persons.adoc`
+- OBSERVED: `doc/quality-report/git-forms-schema.adoc`
+- OBSERVED: `doc/quality-report/README.adoc`
 - OBSERVED: `AGENTS.md`
 
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-35, PLAN-37
 - Never beside PLAN-35 (the same packages of `git-store` and `git-forms`; operator, 2026-12-26: after it).
-- May run beside PLAN-44, which stays in `git-directory`; they share `AGENTS.md`.
+- PLAN-44 stays in `git-directory`; beside it this plan shares `AGENTS.md` and `doc/quality-report/git-directory-persons.adoc`.
 
 ## Hand-Off Command
 
