@@ -60,7 +60,9 @@ import org.jspecify.annotations.Nullable;
  * mark that only they reach.
  * <p>
  * A property name that is too long or too costly to match against a key of {@code patternProperties}
- * ({@link MatchBudget}) counts as matched, so a value below it counts as personal data rather than as none.
+ * ({@link MatchBudget}) may match or not, so both count: the schema of the pattern, and those of
+ * {@code additionalProperties} and {@code unevaluatedProperties} for the other names. A mark in either makes the value
+ * personal data.
  * <p>
  * A location is named by a JSON Pointer that holds declared names and positions only. A key that neither {@code
  * properties} nor {@code required} of an applied schema names, one of a free-form map for example, is data of the
@@ -524,7 +526,7 @@ final class SchemaFields {
     /**
      * Adds the schemas {@code properties} and {@code patternProperties} of one schema select for a property.
      *
-     * @return whether one of the two selects the property, also with a boolean schema
+     * @return whether one of the two selects the property for certain, also with a boolean schema
      */
     private static boolean addSelected(Map<?, ?> schema, String name, List<Map<?, ?>> found) {
         MatchBudget budget = MatchBudget.current();
@@ -535,9 +537,11 @@ final class SchemaFields {
         }
         if (schema.get(PATTERN_PROPERTIES) instanceof Map<?, ?> byPattern) {
             for (Pattern pattern : EvaluatedLocations.patterns(schema)) {
-                // a match outside the budget decides nothing, so the schema counts as applied
-                if (budget.name(pattern, name, "") != MatchBudget.Match.NOT_FOUND) {
-                    selected = true;
+                // a match outside the budget decides nothing: the schema counts as applied, and so do those for the
+                // names nothing selects
+                MatchBudget.Match match = budget.name(pattern, name, "");
+                selected |= match == MatchBudget.Match.FOUND;
+                if (match != MatchBudget.Match.NOT_FOUND) {
                     FormSchema.addSchema(found, byPattern.get(pattern.pattern()));
                 }
             }

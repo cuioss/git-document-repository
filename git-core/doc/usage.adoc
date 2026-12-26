@@ -493,7 +493,7 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   `REFUSED_BY_POLICY` before its content is read. The bound covers the requested object only: a delta against a larger
   object still loads that object (xref:design.adoc#GDR-CORE-8[Design, GDR-CORE-8]).
 * *Bound of a tree.* A tree of more than 200,000 entries, files and directories together, or of more than 64 levels is
-  not read (`TreeBound.MAX_ENTRIES`, `TreeBound.MAX_LEVELS`): `snapshot`, `changes`,
+  neither read nor written (`TreeBound.MAX_ENTRIES`, `TreeBound.MAX_LEVELS`): `snapshot`, `changes`,
   `InCoreWriter` and `InCoreMerger` end as `FAILED` with the detail `TreeTooLargeException`. A lookup of one path and
   `history` count the entries they pass on the way to the path. `blame` follows no rename when the search for one would
   read such a tree. The bound is no setting (xref:design.adoc#tree-bound[Design, The Bound of a Tree]).

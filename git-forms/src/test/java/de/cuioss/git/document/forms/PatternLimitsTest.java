@@ -207,4 +207,22 @@ class PatternLimitsTest {
 
         assertEquals(List.of(""), fields, "found, at the object that holds the key");
     }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"additionalProperties", "unevaluatedProperties"})
+    @DisplayName("GDR-FORMS-21: a name that cannot be matched may be one of the other keys, so a mark on those still covers its value")
+    void undecidedNameKeepsTheOtherKeys(String keyword) {
+        var schema = schema("\"patternProperties\": { \"^t_\": { \"format\": \"gdr-tag\" } }, \"" + keyword
+                + "\": { \"gdr-personal\": true }");
+        var tooLong = "p".repeat(MatchBudget.MAX_LENGTH + 1);
+
+        var found = schema.fields(Map.of(tooLong, "catalogs/topic/a"));
+        var matched = schema.fields(Map.of("t_a", "catalogs/topic/b"));
+
+        assertAll(
+                () -> assertEquals(List.of(""), found.personal(), "found, at the object that holds the key"),
+                () -> assertEquals(List.of(), found.tags(), "and not read as a tag"),
+                () -> assertEquals(List.of(), matched.personal(), "a key that matches is none of the others"),
+                () -> assertEquals(List.of("catalogs/topic/b"), matched.tags(), "and a tag"));
+    }
 }

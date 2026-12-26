@@ -2733,9 +2733,13 @@ levels), and a branch whose tree is above the bound is held, so that no reader o
   the next and drops the answers the last hold did not ask for, so a branch that did not move is not walked again
   (`BranchHoldCostTest`) and the kept answers do not outgrow the commits the branches stand on and the held commits
   behind them.
+* *A missing tree.* Whether a tree is above the bound or malformed follows from its id, whether the clone holds it does
+  not. When a check met a missing object, the next hold starts without the kept answers and the states of the commits,
+  so a clone that holds the object by then is read on by the same writer (`OversizedTreeTest.missingTreeFound`).
 * *Release.* The next commit with a usable tree releases the hold: the tree of the tip decides, not the commits
-  between. When a restricted key signed the commit with the unusable tree, or the commit after it, the changed paths of
-  that commit cannot be read. It is then an offending commit on the whole tree and is restored only by a commit of an
+  between. When a restricted key signed the commit with the unusable tree, or the commit after it, that commit is an
+  offending one on the whole tree, also when every path it changed lies inside its paths: `HoldStates` measures its own
+  tree and those of its parents (`OversizedTreeTest.restrictedKeyInsideItsPaths`). It is restored only by a commit of an
   unrestricted key whose tree is that of the newest usable commit of the first-parent chain before it, or the one its
   branch was held at
   (`HoldStates.Offense.wholeTrees`; `OversizedTreeTest.restoredByTheWholeTree`). A restricted key can therefore not
@@ -2746,7 +2750,11 @@ levels), and a branch whose tree is above the bound is held, so that no reader o
   `OversizedTreeTest.mergedOffenseReleasedByTheHeldTree`).
 * *Own commits.* A save or finalize whose commit would have such a tree is `REFUSED`, detail
   `<target branch>: tree above 200000 entries or 64 levels or not readable, not pushed` (`BranchHold.TREE_ABOVE_BOUND`),
-  nothing pushed and the draft kept, also without a restricted key.
+  nothing pushed and the draft kept, also without a restricted key (`OversizedTreeTest.ownCommitRefused`). A draft
+  commit that would have a tree above the bound is `REFUSED`, detail `draft: tree above 200000 entries or 64 levels, not
+  written`, and the draft stays as it was, so it can always be changed further
+  (`OversizedTreeTest.draftStaysWithinTheBound`). `InCoreWriter` and `InCoreMerger` of `git-core` write no such commit
+  or merged tree and answer `FAILED`, which the store maps (`BoundedTrees.refusedByBound`).
 
 *One branch stops no other.* A branch whose commits cannot be read, or whose move is lost on every attempt, does not
 end the hold: `BranchHold.holdAll` goes on with the other branches, moves them and only then ends as the passed-on
@@ -2755,7 +2763,8 @@ end the hold: `BranchHold.holdAll` goes on with the other branches, moves them a
 branch with the whole list again (`BranchHoldTest.failingBranchIsNamed`, `BranchHoldTest.recheckedAfterAFailedHold`).
 A commit JGit cannot parse is such a failure: an open or fetch still ends as `FAILED` while a branch reaches one.
 
-*Offending and restored.* A commit whose check is `OUTSIDE_PATHS` is offending. Seen from a later commit, it is
+*Offending and restored.* A commit whose check is `OUTSIDE_PATHS` is offending, and so is one of a restricted key with
+or after a tree above the bound (_Trees above the bound_). Seen from a later commit, it is
 resolved when a commit between the two, itself included, is signed with a key valid and unrestricted at its committer
 time and holds every file the offending commit changed outside its paths as restored. A file is compared by object id
 and mode; an absent file is a state of its own. A directory of the file's name is not the file: a tree may hold both,

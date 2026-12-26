@@ -370,7 +370,8 @@ final class SaveAttempt {
         if (!written.isOk()) {
             Optional<StoreResult<Void>> unsigned = committing.signatures().outcomeOf(written, signing,
                     request.target());
-            return Optional.of(unsigned.<SaveResult>map(SaveResult.NotSaved::of).orElseGet(() -> passedOn(written)));
+            return Optional.of(unsigned.<SaveResult>map(SaveResult.NotSaved::of)
+                    .orElseGet(() -> notWritten(written, request.target())));
         }
         String commit = Objects.requireNonNull(written.value());
         // a commit the hold of every other instance would hold the target before is never published
@@ -632,6 +633,13 @@ final class SaveAttempt {
      */
     static SaveResult.NotSaved notSaved(GitOutcome outcome, String detail) {
         return new SaveResult.NotSaved(new StoreResult.PassedOn(outcome), detail);
+    }
+
+    /** A commit that was not written: refused when its tree would be above the bound, else the outcome passed on. */
+    private static SaveResult.NotSaved notWritten(GitResult<?> written, String target) {
+        return BoundedTrees.refusedByBound(written.outcome(), written.detail())
+                ? new SaveResult.NotSaved(StoreOutcome.REFUSED, target + BranchHold.TREE_ABOVE_BOUND)
+                : passedOn(written);
     }
 
     private static SaveResult.NotSaved passedOn(GitResult<?> result) {

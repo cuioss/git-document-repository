@@ -1138,11 +1138,12 @@ Both are constants (the owner's decision of 2026-12-26). A tree above the bound 
 * `RepositoryReader.treeWalk(ObjectReader)` and `treeWalk(Repository)` give the one walk over trees. It counts each
   entry it visits, one its filter leaves out and each directory included, and ends when it passes the bound. JGit's walk
   gives it every entry without a filter and without recursion, and the package-private `BoundedTreeWalk` counts the
-  entry, asks the filter and enters the directories, as the loop of `TreeWalk.next` does. A walk over several trees may
-  visit the bound once for each of them. Every read of `RepositoryReader` over a tree uses it.
-* `TreeBound.require` and `exceededBy` measure a whole tree before an API of JGit reads it, or before a reference is
-  moved to its commit: the first parent's tree of `InCoreWriter`, the tips and the base of `InCoreMerger`, the
-  branches of `git-store`. They read each distinct tree object once, so a tree that contains itself many times costs
+  entry, asks the filter and enters the directories, as the loop of `TreeWalk.next` does. A walk over several trees counts
+  each of them for itself, an entry for every tree that holds it. Every read of `RepositoryReader` over a tree uses it.
+* `TreeBound.require` and `exceededBy` measure a whole tree before an API of JGit reads it, before a commit of it is
+  written, or before a reference is moved to its commit: the first parent's tree of `InCoreWriter` and the tree of the
+  commit it writes, the tips and the base of `InCoreMerger` and the merged tree, the branches of `git-store`. So no
+  write leaves a commit that no later write could be made on (`TreeBoundTest.writtenTree`, `TreeBoundTest.mergedTree`). They read each distinct tree object once, so a tree that contains itself many times costs
   its few objects.
 * The bound covers the whole tree a read walks, also where the read keeps the entries below one path only. A read of
   one path (`findMode`, `findEntry`, the other lookups and `history`) enters the directories on the way to it only and
@@ -1155,8 +1156,8 @@ Both are constants (the owner's decision of 2026-12-26). A tree above the bound 
 * Outside it stay the trees JGit walks inside an API of its own: the note map of `GitNotes`, which loads the
   directories on the way to a note, and the checkout, the status and the staging of the package `worktrees`.
 
-`snapshot` and `changes` of a tree above the bound, in-core writing on such a first parent and an in-core merge of such
-a tip or base are `FAILED`, detail `TreeTooLargeException` (`TreeBoundTest`).
+`snapshot` and `changes` of a tree above the bound, in-core writing on or of such a tree and an in-core merge of or to
+such a tree are `FAILED`, detail `TreeTooLargeException` (`TreeBoundTest`).
 
 Reads that JGit makes inside an API the reader does not wrap stay outside it. Each keeps its own documented mapping of
 `LargeObjectException` to a result, and none is a conversion:

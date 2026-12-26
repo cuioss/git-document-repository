@@ -123,7 +123,7 @@ public final class InCoreMerger {
      * or two entries of one name, two files or a file and a directory ({@code DirCacheBuilder} throws an
      * {@code IllegalStateException}, for a file and a directory its subclass
      * {@code DirCacheNameConflictException}); a tree above the bound ({@link TreeBound},
-     * {@code TreeTooLargeException}), measured before the merger reads it; or a tree too large to be read in one piece
+     * {@code TreeTooLargeException}), measured before the merger reads it, or a merged tree above it; or a tree too large to be read in one piece
      * ({@code LargeObjectException}: JGit 8.0.0 {@code CanonicalTreeParser.reset} reads a tree through
      * {@code ObjectLoader.getCachedBytes()}, which throws it above the streaming threshold: {@link #attempt} maps it
      * for the tree reads of JGit 8.0.0 {@code StrategySimpleTwoWayInCore}, and the catch of
@@ -215,7 +215,16 @@ public final class InCoreMerger {
             AnyObjectId theirs) throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter(); ObjectReader reader = inserter.newReader()) {
             var objects = new MergerReader(reader);
-            return mergeTrees(repository, new MergerInserter(inserter, objects), objects, baseTree, ours, theirs);
+            TreeMerge merge = mergeTrees(repository, new MergerInserter(inserter, objects), objects, baseTree, ours,
+                    theirs);
+            @Nullable ObjectId merged = merge.tree();
+            if (merged != null) {
+                // two trees within the bound may give one above it, which nothing could read
+                new TreeBound().require(objects, merged);
+            }
+            return merge;
+        } catch (TreeTooLargeException e) {
+            return new TreeMerge(new Attempt(false, JGitRepositoryOperations.failureName(e)), null);
         }
     }
 
@@ -417,7 +426,8 @@ public final class InCoreMerger {
     /**
      * Merges the trees of two tips against the tree of their merge base and reads a refusal as a result, writing
      * nothing. It is the merge of {@link #merge(Repository, String, String)} from the trees on, with the same refusals
-     * ({@link #attempt(ThreeWayMerger, AnyObjectId, AnyObjectId)}): it reads no commit and selects no merge base.
+     * ({@link #attempt(ThreeWayMerger, AnyObjectId, AnyObjectId)}) but that of a merged tree above the bound, since no
+     * merged tree is there to measure: it reads no commit and selects no merge base.
      * Neither the merged tree of a clean merge nor the empty tree of a merge without a merge base reaches the object
      * database ({@link UnwrittenInserter}, {@link MergerReader}).
      * <p>

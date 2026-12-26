@@ -136,6 +136,55 @@ class TreeBoundTest {
     }
 
     @Test
+    @DisplayName("GDR-CORE-4: a commit whose own tree would pass the bound is not written, one that stays within it is")
+    void writtenTree(@InMemory Repository repository) throws Exception {
+        var writer = new InCoreWriter();
+        var full = MalformedObjects.commit(repository, flat(repository, TreeBound.MAX_ENTRIES), TestCommits.name());
+        var name = TestCommits.name();
+        var added = InCoreWriterTest.put(name, InCoreWriterTest.content());
+        var removed = new GitTreeEdit.Delete(firstFile(repository, full));
+        var tooDeep = InCoreWriterTest.put("d/".repeat(TreeBound.MAX_LEVELS) + name, InCoreWriterTest.content());
+
+        var above = writer.write(repository, List.of(full.name()), InCoreWriterTest.metadata(), List.of(added));
+        var replaced = writer.write(repository, List.of(full.name()), InCoreWriterTest.metadata(),
+                List.of(added, removed));
+        var deep = writer.write(repository, List.of(), InCoreWriterTest.metadata(), List.of(tooDeep));
+
+        assertAll(
+                () -> assertEquals(GitResult.of(GitOutcome.FAILED, TOO_LARGE), above, "one entry more is not written"),
+                () -> assertTrue(replaced.isOk(), () -> "one for another is written: " + replaced.detail()),
+                () -> assertEquals(GitResult.of(GitOutcome.FAILED, TOO_LARGE), deep, "nor is a file on the 65th level"));
+    }
+
+    private String firstFile(Repository repository, ObjectId commit) {
+        return Objects.requireNonNull(reader.snapshot(repository, commit.name()).value()).files().getFirst().path();
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-6: a merge of two trees within the bound whose merged tree is above it is a failure that names the exception")
+    void mergedTree(@InMemory Repository repository) throws Exception {
+        var root = emptyRoot(repository);
+        var half = MalformedObjects.repeatingTree(repository, FANOUT, 5);
+        var ours = MalformedObjects.commit(repository, named(repository, "a", half), TestCommits.name(), root);
+        var theirs = MalformedObjects.commit(repository, named(repository, "b", half), TestCommits.name(), root);
+
+        var merged = new InCoreMerger().merge(repository, ours.name(), theirs.name());
+
+        assertEquals(new MergeResult.NotMerged(GitOutcome.FAILED, TOO_LARGE), merged, "222,222 entries together");
+    }
+
+    /** Writes a tree that holds one directory of the name. */
+    private static ObjectId named(Repository repository, String name, ObjectId directory) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var tree = new TreeFormatter();
+            tree.append(name, FileMode.TREE, directory);
+            var id = inserter.insert(tree);
+            inserter.flush();
+            return id;
+        }
+    }
+
+    @Test
     @DisplayName("GDR-CORE-6: a merge of trees above the bound is a failure that names the exception")
     void merger(@InMemory Repository repository) throws Exception {
         var root = emptyRoot(repository);
@@ -231,6 +280,29 @@ class TreeBoundTest {
                     () -> assertEquals(TreeBound.MAX_ENTRIES + 100_000, seen, "the files of both trees"),
                     () -> assertTrue(RepositoryReader.findObjectId(objects, "r00/r00/r00/r00/r00/r00", above).isPresent(),
                             "a path is looked up in a tree above the bound"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-9: a comparison counts each tree for itself, and another filter does not start the count again")
+    void countPerTree(@InMemory Repository repository) throws Exception {
+        var root = emptyRoot(repository);
+        var tree = flat(repository, TreeBound.MAX_ENTRIES + 1);
+        var above = MalformedObjects.commit(repository, tree, TestCommits.name(), root);
+
+        var changes = reader.changes(repository, root.name(), above.name());
+
+        try (var objects = repository.newObjectReader(); var walk = RepositoryReader.treeWalk(objects)) {
+            walk.addTree(tree);
+            for (int entry = 0; entry < TreeBound.MAX_ENTRIES; entry++) {
+                assertTrue(walk.next(), "within the bound");
+            }
+            walk.setFilter(TreeFilter.ALL);
+
+            assertAll(
+                    () -> assertEquals(GitOutcome.FAILED, changes.outcome(), "compared with an empty tree"),
+                    () -> assertEquals(TOO_LARGE, changes.detail(), "names the exception"),
+                    () -> assertThrows(TreeTooLargeException.class, walk::next, "one entry more, with the new filter"));
         }
     }
 

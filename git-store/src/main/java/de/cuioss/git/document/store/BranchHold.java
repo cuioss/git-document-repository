@@ -148,6 +148,10 @@ final class BranchHold {
     static final String TREE_ABOVE_BOUND = ": tree above " + TreeBound.MAX_ENTRIES + " entries or "
             + TreeBound.MAX_LEVELS + " levels or not readable, not pushed";
 
+    /** The detail of a draft whose tree would be above the bound of a tree ({@link BoundedTrees}); no commit is written. */
+    static final String DRAFT_ABOVE_BOUND = "draft: tree above " + TreeBound.MAX_ENTRIES + " entries or "
+            + TreeBound.MAX_LEVELS + " levels, not written";
+
     /** The detail, after the branch, of a branch whose compare-and-swap was lost on every attempt. */
     static final String NOT_MOVED = ": the held tip was not moved";
 
@@ -452,11 +456,13 @@ final class BranchHold {
             }
             allowed = Objects.requireNonNull(read.value());
         }
+        if (trees.nextPass()) {
+            states = null;
+        }
         @Nullable HoldStates judged = allowed != null && allowed.restricted() ? statesFor(allowed) : null;
         states = judged;
         // unset until every branch is held: a hold that fails part way leaves branches as an earlier list held them
         checkedWith = null;
-        trees.nextPass();
         Repository repository = clone.repository();
         try {
             // a held branch the remote deleted may have no reference left, so the holds are visited as well

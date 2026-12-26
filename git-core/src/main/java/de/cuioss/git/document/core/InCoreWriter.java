@@ -141,10 +141,10 @@ public final class InCoreWriter {
      * refuses ({@code InvalidPathException}, e.g. {@code .GIT} or {@code git~1}), a parent commit or a tree of the
      * first parent JGit cannot parse, a subtree that ends inside an entry or a tree too large to be read in one piece
      * included ({@code CorruptObjectException}, converted by {@link RepositoryReader} with the JGit exception as its
-     * cause), a tree of the first parent above the bound ({@link TreeBound}, {@code TreeTooLargeException}), or an
-     * invalid {@code gpg.format} of the configuration when the commit is signed ({@code IllegalArgumentException} of
-     * JGit 8.0.0 {@code GpgConfig}); the detail names the exception class, by its binary name for an anonymous
-     * class.</li>
+     * cause), a tree of the first parent or of the commit itself above the bound ({@link TreeBound},
+     * {@code TreeTooLargeException}), or an invalid {@code gpg.format} of the configuration when the commit is signed
+     * ({@code IllegalArgumentException} of JGit 8.0.0 {@code GpgConfig}); the detail names the exception class, by its
+     * binary name for an anonymous class.</li>
      * </ul>
      * <p>
      * An unchecked exception of the caller's {@code Signer}, other than a {@link JGitInternalException}, propagates
@@ -174,9 +174,10 @@ public final class InCoreWriter {
         return writeCommit(repository, parentIds, metadata, (reader, inserter, firstParentTree) -> {
             // JGit 8.0.0 DirCache.read walks every subtree with a CanonicalTreeParser, which reads a tree that ends
             // inside an entry past its end; the reader converts that into CorruptObjectException
+            var bound = new TreeBound();
             if (firstParentTree != null) {
                 // DirCache.read visits every entry of the tree and recurses into every level
-                new TreeBound().require(reader, firstParentTree);
+                bound.require(reader, firstParentTree);
             }
             DirCache tree = firstParentTree == null ? DirCache.newInCore()
                     : RepositoryReader.read(firstParentTree, "tree", () -> DirCache.read(reader, firstParentTree));
@@ -189,7 +190,13 @@ public final class InCoreWriter {
                 return GitResult.of(GitOutcome.NOT_FOUND, EDITS + ": blob not found");
             }
             applyEdits(tree, treeEdits, blobLengths.get(), inserter);
-            return GitResult.ok(tree.writeTree(inserter));
+            ObjectId written = tree.writeTree(inserter);
+            // no later write could be made on a commit whose own tree is above the bound; the subtrees taken over are
+            // measured already
+            try (ObjectReader ofInserter = inserter.newReader()) {
+                bound.require(ofInserter, written);
+            }
+            return GitResult.ok(written);
         });
     }
 

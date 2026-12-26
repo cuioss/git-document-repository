@@ -634,7 +634,8 @@ commit with that tree or the commit after it, a commit of an unrestricted key ha
 branch is held at (`OversizedTreeTest.restoredByTheWholeTree`); it settles every other offending commit since then as
 well (`OversizedTreeTest.stackedOffensesReleasedByTheHeldTree`). A save or finalize that would write such a tree is `REFUSED`, detail
 `<branch>: tree above 200000 entries or 64 levels or not readable, not pushed`
-(`OversizedTreeTest.ownCommitRefused`).
+(`OversizedTreeTest.ownCommitRefused`). So is a draft, detail `draft: tree above 200000 entries or 64 levels, not
+written`; the draft stays as it was (`OversizedTreeTest.draftStaysWithinTheBound`).
 
 *Give a restricted role a new key.* Do not narrow a key that already signed without restriction by ending its line
 with `valid-before` and adding a line with `paths`: the committer time is set by whoever signs, so the holder can date
@@ -905,8 +906,8 @@ callback holding a lock of the clone; call again after the callback returned. Wi
 restores the files. With the detail `<branch>: outside the paths of its key or above 16 MiB, not pushed`, the commit would leave the
 paths of the store's own key: the administrator widens them; or the commit would be above 16 MiB while a key is
 restricted: the application writes less, for example a shorter message. With the detail
-`<branch>: tree above 200000 entries or 64 levels or not readable, not pushed`, the repository would grow above the
-bound of a tree: the application rolls the alias over to a further repository.
+`<branch>: tree above 200000 entries or 64 levels or not readable, not pushed`, or
+`draft: tree above 200000 entries or 64 levels, not written`, the repository would grow above the bound of a tree: the application rolls the alias over to a further repository.
 |`UNAVAILABLE` |A key source or a provider cannot be reached, or a save step refused with it (detail
 `<target>: step: refused`); retry later.
 |`INCOMPLETE` |A finalize whose push of the version failed, or a due check that ended early: finalize again, or let

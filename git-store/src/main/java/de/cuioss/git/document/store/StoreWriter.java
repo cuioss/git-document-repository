@@ -261,7 +261,9 @@ public final class StoreWriter implements AutoCloseable {
      *         {@link StoreOutcome#MALFORMED} for a pseudonym outside {@code [A-Za-z0-9-]+} or a
      *         {@link GitTreeEdit.PutBlob} among the edits (detail {@code edits: a put by blob id is not accepted}), or
      *         an edit of a per-key collection outside its readable key (detail
-     *         {@code edits: a path outside the readable key}), or the passed-on Git outcome that prevented the write
+     *         {@code edits: a path outside the readable key}), {@link StoreOutcome#REFUSED} for a draft whose tree would
+     *         be above the bound of a tree (GDR-STORE-26, detail {@code draft: tree above 200000 entries or 64 levels,
+     *         not written}), or the passed-on Git outcome that prevented the write
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
     public StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {

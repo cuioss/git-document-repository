@@ -256,12 +256,18 @@ final class DraftReferences {
             GitResult<String> written = writer.write(repository, List.of(expected.name()),
                     metadata(author, message), copy);
             if (!written.isOk()) {
-                return StoreResult.passOn(written);
+                return notWritten(written);
             }
             return publish(refName, expected, Objects.requireNonNull(written.value()));
         } catch (IOException e) {
             return StoreResult.passOn(failure(alias, refName, e));
         }
+    }
+
+    /** A draft commit that was not written: refused when its tree would be above the bound, else passed on. */
+    private static StoreResult<String> notWritten(GitResult<String> written) {
+        return BoundedTrees.refusedByBound(written.outcome(), written.detail())
+                ? StoreResult.of(StoreOutcome.REFUSED, BranchHold.DRAFT_ABOVE_BOUND) : StoreResult.passOn(written);
     }
 
     /**
@@ -327,7 +333,7 @@ final class DraftReferences {
             GitResult<String> written = updater.compareAndSwap(repository, refName,
                     metadata(author, content.message()), operation, attempts);
             return Optional.of(written.isOk() ? StoreResult.ok(Objects.requireNonNull(written.value()))
-                    : StoreResult.passOn(written));
+                    : notWritten(written));
         } catch (DraftVanished _) {
             return Optional.empty();
         } catch (Unmet unmet) {
@@ -391,7 +397,7 @@ final class DraftReferences {
         GitResult<String> written = writer.write(repository, parents, metadata(author, content.message()),
                 content.edits());
         if (!written.isOk()) {
-            return Optional.of(StoreResult.passOn(written));
+            return Optional.of(notWritten(written));
         }
         String commit = Objects.requireNonNull(written.value());
         RefUpdate publish = repository.updateRef(refName);

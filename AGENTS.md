@@ -72,7 +72,7 @@ reads `log` and `readFile` through it, `log` also the author and committer of ev
 `LargeObjectException` included, into `CorruptObjectException` with the JGit exception as its cause. Its `readBlob`
 asks the size before it opens a blob. Its `treeWalk` is the one walk over trees: it ends with a `TreeTooLargeException`
 above the bound of a tree (`TreeBound`: 200,000 entries, 64 levels, no setting), and `InCoreWriter` and `InCoreMerger`
-measure a tree before JGit reads it. Its `mergeBases` and `mergeBase` are the one merge-base read of every module
+measure a tree before JGit reads it, and the tree they write. Its `mergeBases` and `mergeBase` are the one merge-base read of every module
 (several bases: newest commit time, then lowest id; none: `NO_COMMON_ANCESTOR`), its `blame` follows renames
 (`BINARY_FILE`, `RANGE_REFUSED`), its `snapshot` lists every entry that is no directory with its `FileKind`
 (`isFile()` for the two that hold content) and takes a literal path prefix, and `isRepositoryPath` is the one path

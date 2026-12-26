@@ -16,6 +16,7 @@
 package de.cuioss.git.document.core;
 
 import java.io.IOException;
+import java.util.Arrays;
 
 
 import org.eclipse.jgit.errors.StopWalkException;
@@ -32,8 +33,8 @@ import org.jspecify.annotations.Nullable;
  * The walk of JGit 8.0.0 keeps its own filter and recursion private. This one lets it give every entry, without a
  * filter and without recursion, and does the rest itself, as the loop of {@code TreeWalk.next} does: it counts the
  * entry, asks the filter and enters a directory of a recursive walk. So it counts each entry once, one the filter
- * leaves out and every directory included, before it enters it. A walk over several trees may visit
- * {@link TreeBound#MAX_ENTRIES} entries for each of them, since an entry only one of them holds is visited once.
+ * leaves out and every directory included, before it enters it. A walk over several trees counts each of them for
+ * itself: an entry counts for the trees that hold it.
  */
 final class BoundedTreeWalk extends TreeWalk {
 
@@ -42,7 +43,8 @@ final class BoundedTreeWalk extends TreeWalk {
 
     private TreeFilter entryFilter = TreeFilter.ALL;
     private boolean entersDirectories;
-    private long visited;
+    /** The visited entries of each tree, by its position; grown when a tree is added. */
+    private int[] visited = {};
 
     /**
      * Creates a walk without a tree.
@@ -105,12 +107,25 @@ final class BoundedTreeWalk extends TreeWalk {
         }
     }
 
+    /** Counts the current entry for every tree that holds it. */
+    private void count() throws TreeTooLargeException {
+        if (visited.length < getTreeCount()) {
+            visited = Arrays.copyOf(visited, getTreeCount());
+        }
+        for (int tree = 0; tree < getTreeCount(); tree++) {
+            if (getRawMode(tree) == 0) {
+                continue;
+            }
+            visited[tree]++;
+            if (visited[tree] > TreeBound.MAX_ENTRIES) {
+                throw new TreeTooLargeException(TreeBound.MORE_THAN + TreeBound.MAX_ENTRIES + " entries");
+            }
+        }
+    }
+
     /** Counts the current entry and tells whether the walk gives it, after entering a directory it does not give. */
     private boolean included() throws IOException {
-        visited++;
-        if (visited > (long) TreeBound.MAX_ENTRIES * getTreeCount()) {
-            throw new TreeTooLargeException(TreeBound.MORE_THAN + TreeBound.MAX_ENTRIES + " entries");
-        }
+        count();
         if (getDepth() >= TreeBound.MAX_LEVELS) {
             throw new TreeTooLargeException(TreeBound.MORE_THAN + TreeBound.MAX_LEVELS + " levels");
         }

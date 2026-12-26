@@ -37,6 +37,7 @@ import java.util.stream.Collectors;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
+import de.cuioss.git.document.core.TreeBound;
 import de.cuioss.git.document.store.BranchHoldTest.Keys;
 import de.cuioss.git.document.store.BranchHoldTest.Paths;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
@@ -59,6 +60,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * A branch whose tree contains itself many times stops nobody else (GDR-STORE-26): the clone keeps that branch at its
@@ -71,6 +73,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 class OversizedTreeTest {
 
     private static final Attestation ATTESTATION = Attestation.empty();
+
+    private static final String REFUSED_ON_MAIN =
+            "refs/heads/main: tree above 200000 entries or 64 levels or not readable, not pushed";
 
     @TempDir
     Path temp;
@@ -353,30 +358,163 @@ class OversizedTreeTest {
                 .collect(Collectors.toMap(StoreWriter.HeldBranch::branch, held -> held));
     }
 
+    /** Writes a tree of two directories, {@code m} and {@code z}. */
+    private static ObjectId directories(Repository repository, ObjectId m, ObjectId z) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var tree = new TreeFormatter();
+            tree.append("m", FileMode.TREE, m);
+            tree.append("z", FileMode.TREE, z);
+            var id = inserter.insert(tree);
+            inserter.flush();
+            return id;
+        }
+    }
+
+    @ParameterizedTest(name = "the tree of {0} is above the bound")
+    @ValueSource(strings = {"the restricted commit", "the commit before it"})
+    @DisplayName("GDR-STORE-26: a commit of a restricted key with a tree above the bound, or after one, is restored by the whole tree only, also when it changes nothing outside its paths")
+    void restrictedKeyInsideItsPaths(String above, @Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var signers = signers(Setup.RESTRICTED_KEY, keys, new Paths("m/", "m/" + word(), word(), word()));
+        var bare = remote.repository();
+        var small = MalformedObjects.repeatingTree(bare, 2, 1);
+        // 111,110 entries: one is within the bound, two are above it
+        var half = MalformedObjects.repeatingTree(bare, 10, 5);
+        var before = directories(bare, small, half);
+        var first = BranchHoldTest.commitTree(bare, StoreReferences.MAIN, keys.unrestricted(), before);
+        ObjectId next;
+        ObjectId last;
+        if ("the restricted commit".equals(above)) {
+            next = BranchHoldTest.commitTree(bare, StoreReferences.MAIN, keys.restricted(),
+                    directories(bare, half, half), first);
+            last = BranchHoldTest.commitTree(bare, StoreReferences.MAIN, keys.restricted(), before, next);
+        } else {
+            next = BranchHoldTest.commitTree(bare, StoreReferences.MAIN, null, directories(bare, small, repeating(bare)),
+                    first);
+            var changed = BranchHoldTest.commitTree(bare, StoreReferences.MAIN, keys.restricted(),
+                    directories(bare, MalformedObjects.repeatingTree(bare, 3, 1), repeating(bare)), next);
+            last = BranchHoldTest.commitTree(bare, StoreReferences.MAIN, null, before, changed);
+        }
+
+        try (var writer = open(remote, keys, signers, temp.resolve(word() + ".git"))) {
+            var opened = writer.heldBranches();
+            var restored = BranchHoldTest.commitTree(bare, StoreReferences.MAIN, keys.unrestricted(), before, last);
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(List.of(new StoreWriter.HeldBranch(StoreReferences.MAIN, first.name(),
+                            next.name())), opened, "held, although the tip has the tree the branch is held at"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "released by an unrestricted key"),
+                    () -> assertEquals(restored, BranchHoldTest.tip(writer.repository(), StoreReferences.MAIN),
+                            "the branch moves on"));
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Setup.class)
+    @DisplayName("GDR-STORE-26: a branch held for a tree the clone lacks is released by the next fetch once the clone holds the tree")
+    void missingTreeFound(Setup setup, @Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var signers = signers(setup, keys, new Paths("m/", "m/" + word(), word(), word()));
+        var signer = setup == Setup.RESTRICTED_KEY ? keys.restricted() : null;
+        var bare = remote.repository();
+        var branch = "refs/heads/" + word();
+        var small = MalformedObjects.repeatingTree(bare, 2, 1);
+        BranchHoldTest.commit(bare, StoreReferences.MAIN, keys.unrestricted(), Map.of(word(), word()));
+        var first = BranchHoldTest.commitTree(bare, branch, keys.unrestricted(), directories(bare, small, small));
+
+        try (var writer = open(remote, keys, signers, temp.resolve(word() + ".git"))) {
+            var clone = writer.repository();
+            // the clone holds the commit and has fetched it, so the next fetch transfers nothing
+            var tree = directories(bare, MalformedObjects.repeatingTree(bare, 3, 1), small);
+            var next = BranchHoldTest.commitTree(bare, branch, signer, tree, first);
+            byte[] content;
+            try (var reader = bare.newObjectReader()) {
+                content = reader.open(next).getBytes();
+            }
+            BranchHoldTest.write(clone, StoreReferences.FETCHED_HEADS + branch.substring("refs/heads/".length()), null,
+                    content);
+
+            value(writer.fetch());
+            var held = writer.heldBranches();
+            directories(clone, MalformedObjects.repeatingTree(clone, 3, 1), small);
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(List.of(new StoreWriter.HeldBranch(branch, first.name(), next.name())), held,
+                            "held while the tree is missing"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "released by the same writer"),
+                    () -> assertEquals(next, BranchHoldTest.tip(clone, branch), "the branch moves on"));
+        }
+    }
+
     @ParameterizedTest(name = "{0}")
     @EnumSource(value = Setup.class, names = "RESTRICTED_KEY", mode = EnumSource.Mode.EXCLUDE)
-    @DisplayName("GDR-STORE-26: a save whose tree passes the bound is REFUSED and not pushed")
+    @DisplayName("GDR-STORE-26: a save and a finalize whose tree passes the bound are REFUSED and not pushed, and so is a draft on such a branch")
     void ownCommitRefused(Setup setup, @Remote LocalRemote remote) throws Exception {
         var keys = Keys.generate();
         var signers = signers(setup, keys, Paths.generate());
         var bare = remote.repository();
-        var main = BranchHoldTest.commitTree(bare, StoreReferences.MAIN, keys.unrestricted(), flat(bare, 200_000));
-        var key = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.MAIN)), "R-" + word()));
+        var small = BranchHoldTest.commit(bare, StoreReferences.MAIN, keys.unrestricted(), Map.of(word(), word()));
+        var key = onMain();
         var author = persons.caller("P0" + word());
+        var document = document(value(DocumentCollection.of("d" + word(), Kind.PER_DOCUMENT)));
 
         try (var writer = open(remote, keys, signers, temp.resolve(word() + ".git"))) {
-            var held = writer.heldBranches();
             value(writer.draft(author, key, List.of(content(key)), word()));
+            save(writer, document);
+            var main = BranchHoldTest.commitTree(bare, StoreReferences.MAIN, keys.unrestricted(),
+                    flat(bare, TreeBound.MAX_ENTRIES), small);
+
             var saved = writer.save(author, ATTESTATION, key, Map.of(), word());
+            var finalized = writer.finalizeVersion(author, ATTESTATION, document);
+            var other = onMain();
+            var drafted = writer.draft(author, other, List.of(content(other)), word());
 
             var notSaved = assertInstanceOf(SaveResult.NotSaved.class, saved, "nothing is pushed");
             assertAll(
-                    () -> assertEquals(List.of(), held, "a tree of the bound itself is no hold"),
-                    () -> assertEquals(StoreOutcome.REFUSED, notSaved.outcome(), "refused"),
-                    () -> assertEquals("refs/heads/main: tree above 200000 entries or 64 levels or not readable, not pushed",
-                            notSaved.reason(), "the detail names the branch and the bound"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "a tree of the bound itself is no hold"),
+                    () -> assertEquals(StoreOutcome.REFUSED, notSaved.outcome(), "the save is refused"),
+                    () -> assertEquals(REFUSED_ON_MAIN, notSaved.reason(), "the detail names the branch and the bound"),
+                    () -> assertEquals(StoreOutcome.REFUSED, finalized.outcome(), "the finalize is refused"),
+                    () -> assertEquals(REFUSED_ON_MAIN, finalized.detail(), "with the same detail"),
+                    () -> assertEquals(StoreOutcome.REFUSED, drafted.outcome(), "the draft is refused"),
+                    () -> assertEquals("draft: tree above 200000 entries or 64 levels, not written", drafted.detail(),
+                            "the detail names the bound"),
                     () -> assertEquals(main, BranchHoldTest.tip(bare, StoreReferences.MAIN), "the remote is unchanged"));
         }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a draft never passes the bound, so it can always be changed further")
+    void draftStaysWithinTheBound(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var bare = remote.repository();
+        // a file of the entry takes three more entries: two directories and itself
+        BranchHoldTest.commitTree(bare, StoreReferences.MAIN, keys.unrestricted(),
+                flat(bare, TreeBound.MAX_ENTRIES - 3));
+        var key = onMain();
+        var author = persons.caller("P0" + word());
+        var first = content(key);
+        var more = new GitTreeEdit.Put(first.path() + word(), word().getBytes(StandardCharsets.UTF_8));
+
+        try (var writer = open(remote, keys, null, temp.resolve(word() + ".git"))) {
+            value(writer.draft(author, key, List.of(first), word()));
+
+            var above = writer.draft(author, key, List.of(more), word());
+            var replaced = writer.draft(author, key, List.of(new GitTreeEdit.Delete(first.path()), more), word());
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.REFUSED, above.outcome(), "one file more is refused"),
+                    () -> assertEquals("draft: tree above 200000 entries or 64 levels, not written", above.detail(),
+                            "the detail names the bound"),
+                    () -> assertTrue(replaced.isOk(), () -> "the draft is changed further: " + replaced.detail()));
+        }
+    }
+
+    private static DocumentKey onMain() {
+        return value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.MAIN)), "R-" + word()));
     }
 
     /** Writes a tree of the given number of files in its root. */

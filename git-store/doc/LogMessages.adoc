@@ -178,8 +178,9 @@ restricted key, before a commit whose tree is above the bound of a tree or canno
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26]): the repository alias, the full id of the
 commit the branch of the clone is held at (`none` when no commit of it can be read and the branch is absent) and the
 full id of the offending commit. The store reads the branch no further and refuses a save or finalize onto it until a
-commit signed with a key valid and unrestricted at its time restores the files, or, for a tree above the bound that no
-restricted key signed, until a commit has a tree within it; `StoreWriter.heldBranches()` lists the
+commit signed with a key valid and unrestricted at its time restores the files, or, for a tree above the bound, until a
+commit has a tree within it; when a restricted key signed the commit with that tree or the commit after it, a commit of
+an unrestricted key has to bring back the whole tree the branch is held at. `StoreWriter.heldBranches()` lists the
 hold. Never the branch name, which may carry a document id, nor a key, a principal or a path.
 |GIT_STORE-116 |GIT_STORE |The %s schedule of repository %s ended without completing
 |Logged once when a scheduled run of `StoreSchedules.fetchPeriodically` or `StoreSchedules.anchorPeriodically` threw, so its

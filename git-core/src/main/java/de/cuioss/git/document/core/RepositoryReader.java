@@ -970,8 +970,8 @@ public final class RepositoryReader {
     /**
      * The one walk over trees, for a reader of the caller's own: a JGit {@link TreeWalk} that ends with a
      * {@link TreeTooLargeException} when it passes the bound of a tree ({@link TreeBound}). It counts every entry it
-     * visits, those its filter leaves out and every directory included, and may visit
-     * {@link TreeBound#MAX_ENTRIES} entries for each of its trees; an entry below {@link TreeBound#MAX_LEVELS} levels
+     * visits, those its filter leaves out and every directory included, for each of its trees apart, and may visit
+     * {@link TreeBound#MAX_ENTRIES} entries of each; an entry below {@link TreeBound#MAX_LEVELS} levels
      * ends it as well. In everything else it is JGit's walk, so the caller runs it through {@link #read}, which converts
      * the parse failures of a malformed tree. One instance serves one walk: neither a {@code reset} nor another filter
      * starts the count again.

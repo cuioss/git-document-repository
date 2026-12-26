@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.lang.management.ManagementFactory;
 import java.math.BigDecimal;
@@ -325,6 +326,8 @@ class YamlReaderTest {
         /** What reading one value of the length allocates: copies of what was read before show here. */
         private long allocated(int letters) {
             var threads = assertInstanceOf(ThreadMXBean.class, ManagementFactory.getThreadMXBean());
+            assumeTrue(threads.isThreadAllocatedMemorySupported() && threads.isThreadAllocatedMemoryEnabled(),
+                    "the JVM measures the allocation per thread");
             var letter = Generators.letterStrings(1, 1).next();
             var yaml = "a: " + letter.repeat(letters);
             long before = threads.getCurrentThreadAllocatedBytes();

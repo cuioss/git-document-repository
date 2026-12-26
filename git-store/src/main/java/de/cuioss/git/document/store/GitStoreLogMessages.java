@@ -302,9 +302,10 @@ public final class GitStoreLogMessages {
          * outside them, before a commit above 16 MiB, whoever signed it, whose changed paths all count as outside, or
          * before a commit whose tree is above the bound of a tree or cannot be read (GDR-STORE-26); the store reads and
          * writes the branch no further until a commit signed with an unrestricted key restores the files or, for such a
-         * tree, until a commit has one within the bound, or until the remote deletes the branch, which releases the
-         * hold with no commit restoring anything ({@link INFO#HOLD_RELEASED} with {@code none} as the commit the branch
-         * is at): the repository alias, the commit id the branch is held at ({@code none} when no commit of it can be
+         * tree, until a commit has one within the bound; when a restricted key signed the commit with that tree or the
+         * one after it, a commit of an unrestricted key has to bring back the whole tree the branch is held at. The
+         * remote deleting the branch releases the hold with no commit restoring anything ({@link INFO#HOLD_RELEASED}
+         * with {@code none} as the commit the branch is at). It names the repository alias, the commit id the branch is held at ({@code none} when no commit of it can be
          * read) and the offending commit id, never the branch, a key, a principal or a path.
          */
         public static final LogRecord BRANCH_HELD = LogRecordModel.builder()

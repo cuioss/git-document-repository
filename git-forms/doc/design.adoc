@@ -3448,7 +3448,9 @@ data may violate the schema (the owner's decision of 2026-12-24). It walks the d
 value the schemas the structure assigns to it:
 
 * a property: its entry of `properties`, every matching entry of `patternProperties`, and `additionalProperties` when
-  neither selects it;
+  neither selects it. A name a pattern cannot be matched against within the limits (<<GDR-FORMS-2>>) may match or not,
+  so the schema of the pattern applies and those for the other names as well: a mark in either covers the value
+  (`PatternLimitsTest.undecidedNameIsPersonal`, `PatternLimitsTest.undecidedNameKeepsTheOtherKeys`);
 * an item: its entry of `prefixItems` or `items`, and `contains`;
 * the value itself: every schema of `allOf`, `anyOf` and `oneOf`, `if`, `then` and `else`, every schema of
   `dependentSchemas`, and the target of every reference;

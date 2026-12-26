@@ -24,6 +24,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.core.TreeBound;
 import de.cuioss.git.document.core.TreeTooLargeException;
@@ -32,6 +33,7 @@ import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
@@ -47,7 +49,8 @@ import org.jspecify.annotations.Nullable;
  * An instance keeps the sizes of the trees it measured, so a tree that changed little costs its changed directories. It
  * also keeps the answers for the commits it was asked about since the pass over all branches before the last one
  * ({@link #nextPass}), so a branch that did not move costs no read and an answer nobody asks for again is dropped. Both
- * follow from the objects alone. Not thread-safe: used under the transport lock of the clone.
+ * follow from the objects alone, but for an object the clone lacks: then the answers are dropped with the next pass.
+ * Not thread-safe: used under the transport lock of the clone.
  */
 final class BoundedTrees {
 
@@ -55,6 +58,7 @@ final class BoundedTrees {
     private final TreeBound bound = new TreeBound();
     private Map<ObjectId, Usable> known = new HashMap<>();
     private Map<ObjectId, Usable> knownBefore = Map.of();
+    private boolean lackedObject;
 
     /**
      * Creates the check of a clone.
@@ -65,10 +69,19 @@ final class BoundedTrees {
         this.repository = Objects.requireNonNull(repository, "repository");
     }
 
-    /** Starts a pass over all branches: an answer not asked for since the start of the last pass is dropped. */
-    void nextPass() {
-        knownBefore = known;
+    /**
+     * Starts a pass over all branches: an answer not asked for since the start of the last pass is dropped. When the
+     * clone lacked an object of a tree since then, every answer is dropped: the clone may hold the object by now, unlike
+     * a tree above the bound or a malformed one, which its id makes so for good.
+     *
+     * @return whether the clone lacked an object, so what a caller concluded from {@link #reading} is no longer sure
+     */
+    boolean nextPass() {
+        boolean lacked = lackedObject;
+        knownBefore = lacked ? Map.of() : known;
         known = new HashMap<>();
+        lackedObject = false;
+        return lacked;
     }
 
     /** The kept answer for a commit, kept on; {@code null} without one. */
@@ -149,13 +162,55 @@ final class BoundedTrees {
         @Nullable Usable before = kept(current);
         if (before == null) {
             ObjectId tree = RepositoryReader.parseCommit(walk, current).getTree().copy();
-            if (readable(() -> bound.exceededBy(walk.getObjectReader(), tree)).orElse(true)) {
+            if (!usable(walk.getObjectReader(), tree)) {
                 return null;
             }
             before = new Usable(current, tree, null);
         }
         return before.next() != null || passed.isEmpty() ? before
                 : new Usable(before.commit(), before.tree(), passed.getLast());
+    }
+
+    /**
+     * Whether a tree is within the bound and every directory of it reads.
+     *
+     * @param reader the reader of the caller
+     * @param tree   the tree
+     * @return whether the store can read the tree as a whole
+     * @throws IOException for a failure that is no property of the tree
+     */
+    boolean usable(ObjectReader reader, ObjectId tree) throws IOException {
+        return !reading(() -> bound.exceededBy(reader, tree)).orElse(true);
+    }
+
+    /**
+     * Reads trees as {@link #readable} and remembers until the next pass that the clone lacked an object.
+     *
+     * @param read the read
+     * @param <T>  the type of the result
+     * @return the result, or empty for a tree above the bound or one that cannot be read
+     * @throws IOException for every other failure
+     */
+    <T> Optional<T> reading(RepositoryReader.ObjectRead<T> read) throws IOException {
+        return readable(() -> {
+            try {
+                return read.read();
+            } catch (MissingObjectException e) {
+                lackedObject = true;
+                throw e;
+            }
+        });
+    }
+
+    /**
+     * Tells whether {@code git-core} wrote no commit or no merged tree because a tree would be above the bound.
+     *
+     * @param outcome the outcome of the write or the merge
+     * @param detail  its detail, which names the class of the exception only
+     * @return whether the bound of a tree ended it
+     */
+    static boolean refusedByBound(GitOutcome outcome, @Nullable String detail) {
+        return outcome == GitOutcome.FAILED && TreeTooLargeException.class.getSimpleName().equals(detail);
     }
 
     /**

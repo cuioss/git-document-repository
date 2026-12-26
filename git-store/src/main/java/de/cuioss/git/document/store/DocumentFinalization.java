@@ -475,7 +475,7 @@ final class DocumentFinalization {
         if (!written.isOk()) {
             Optional<StoreResult<Version>> unsigned = committing.signatures().outcomeOf(written, signing,
                     request.source());
-            return Optional.of(unsigned.orElseGet(() -> StoreResult.passOn(written)));
+            return Optional.of(unsigned.orElseGet(() -> notWritten(written.outcome(), written.detail())));
         }
         ObjectId commit = ObjectId.fromString(Objects.requireNonNull(written.value()));
         // a version commit the hold of every other instance would hold main before is never published; checked
@@ -620,8 +620,18 @@ final class DocumentFinalization {
                     changes(repository, commitTree(repository, main), ObjectId.fromString(treeId), null));
             case MergeResult.Conflicting(List<String> paths) -> passedOn(GitOutcome.CONFLICT,
                     request.source() + ": " + paths.size() + " conflicting paths");
-            case MergeResult.NotMerged(GitOutcome outcome, String reason) -> passedOn(outcome, reason);
+            case MergeResult.NotMerged(GitOutcome outcome, String reason) -> notWritten(outcome, reason);
         };
+    }
+
+    /**
+     * A version commit that was not written, or a merge for it that was not made: refused when a tree would be above
+     * the bound, else the outcome passed on.
+     */
+    private static <V> StoreResult<V> notWritten(GitOutcome outcome, @Nullable String detail) {
+        return BoundedTrees.refusedByBound(outcome, detail)
+                ? StoreResult.of(StoreOutcome.REFUSED, StoreReferences.MAIN + BranchHold.TREE_ABOVE_BOUND)
+                : new StoreResult<>(new StoreResult.PassedOn(outcome), null, detail);
     }
 
     /**
