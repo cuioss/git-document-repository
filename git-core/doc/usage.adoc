@@ -432,8 +432,9 @@ return GitCommitInput.builder().root(root).message(content()).author(identity())
 Source: `CommitListedPathsTest`, helper `input`.
 
 * A listed path names one file by its repository-relative path. A directory, a path that leaves the working tree, a
-  path whose kind changed between file and directory, an untracked path an ignore rule excludes and a path outside a
-  sparse checkout are `PATH_REFUSED`, an unresolved conflict at a listed path and a
+  path whose kind changed between file and directory, a path below a directory with a `.git` entry, an untracked path
+  an ignore rule excludes and a path outside a sparse checkout are `PATH_REFUSED`, an unresolved conflict at a listed
+  path and a
   merge in progress `CONFLICT`, each before anything is staged. The detail names the place in the list
   (`paths[1]: a directory`), not the path (xref:design.adoc#GDR-CORE-20[Design, GDR-CORE-20]).
 * An entry of the index outside the listed paths is not committed and stays staged.
@@ -531,9 +532,57 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   index back as it read it, and an entry another process staged during the call is lost. The caller of a commit of
   every change also keeps additions and removals of linked working trees inside the working tree away until the call
   returns: the roots are read before and after the staging, so a linked working tree that is added and removed again
-  between the two reads is committed as a gitlink, and the files a removal in progress leaves below a root are left
-  out of the commit. A change of the working tree during a commit of listed paths changes no entry of the
-  index outside them (xref:design.adoc#GDR-CORE-20[Design, GDR-CORE-20]).
+  between the two reads is committed as a gitlink. The files a removal in progress leaves below a root are left out
+  of the commit only while the `.git` entry of that root is there; once it is deleted they are files of the
+  committing working tree and are staged. A change of the working tree during a commit of listed paths changes no
+  entry of the index outside them (xref:design.adoc#GDR-CORE-20[Design, GDR-CORE-20]).
+* *Submodules.* The library initialises and updates no submodule. A commit of every change records a directory that
+  holds a repository with a commit as a submodule at that commit. A directory whose `.git` entry gives no commit (an
+  empty `.git` file, one whose administration directory is gone, a repository without a commit) refuses it as
+  `PATH_REFUSED` with the detail `a directory with a .git entry holds no commit`, the index as it was; remove the
+  entry or make a commit there. At the path of a registered linked working tree nothing is refused: the directory is
+  left out of the commit. A listed path below a directory with a `.git` entry is `PATH_REFUSED`
+  (`below a directory with a .git entry`): commit it from the root of that working tree. `worktreeRemove` refuses a
+  linked working tree that holds the repository of a submodule (`PATH_REFUSED`,
+  `the working tree holds the repository of a submodule`), as `git worktree remove` does, also after
+  `git submodule deinit`, which keeps that repository; the library has no forced removal, and
+  `git worktree remove --force` removes such a working tree (observed with Git 2.56.1).
+  `releaseBranchReservation` refuses the same way a working tree a crashed addition left; that one is locked, so
+  `git worktree remove` takes `--force` twice, and the release is then repeated. A repository in the working tree that its index does not hold, such as an ignored one, is deleted with it
+  (xref:design.adoc#GDR-CORE-12[Design, GDR-CORE-12], xref:design.adoc#GDR-CORE-13[GDR-CORE-13]).
+* *A merge.* A commit of every change concludes a merge whose conflicts are resolved in the working tree, with the
+  parents of the merge, also when the result equals `HEAD`. A commit of listed paths is `CONFLICT` while a merge, a
+  cherry-pick or a revert is in progress. A cherry-pick or a revert resolved to the content of `HEAD` is
+  `NOTHING_TO_COMMIT` and stays in progress: the library has no operation that ends it
+  (xref:design.adoc#GDR-CORE-13[Design, GDR-CORE-13]).
+* *A branch in use.* `worktreeAdd` is `BRANCH_CHECKED_OUT` for a branch a working tree has checked out, one another
+  addition reserved and one a rebase or a bisect of a working tree holds
+  (xref:design.adoc#GDR-CORE-12[Design, GDR-CORE-12]).
+* *A crashed addition.* A process that ends during `worktreeAdd` of a branch leaves the reservation of the branch
+  and what it had claimed. `releaseBranchReservation` removes both. A working tree of that branch the addition
+  registered and left locked is removed with every file in it, also one written there since; a caller-supplied
+  directory is emptied and kept. A working tree added at that path since is kept. Where no such working tree is registered, the release removes the empty `.git` file
+  of the claim, and the directory the addition created when that is then empty; it keeps a caller-supplied directory
+  and every file another writer put there. It keeps the branch the addition created; the addition is then repeated
+  with that branch as an existing one. A release that ends `FAILED` keeps the reservation and is repeated; one that
+  fails before the removal has removed nothing, one that fails during it a part. The caller
+  guarantees that no addition of that branch, and none to the path it named, runs during the release. Left to be
+  removed by hand: what an addition at a commit, without a branch, leaves, which has no reservation
+  (`git worktree remove` takes `--force` twice for its locked working tree); the empty `.git` file of a process that
+  ended before it recorded its claim, within the first file operations of the addition, after which the next addition
+  to that path is `ALREADY_EXISTS`; and the directory of a process that ended inside the rollback of a failed
+  addition, whose `.git` file names an administration directory that is gone. A release that fails while it deletes
+  the administration directory, after the file `gitdir` of that directory is gone, is not taken up by the next one:
+  it leaves a directory below `worktrees` that names no working tree and blocks no addition
+  (xref:design.adoc#GDR-CORE-15[Design, GDR-CORE-15]).
+* *A working tree that cannot be inspected.* A linked working tree is prunable only when its `.git` file is missing
+  or lies below a file. While the `.git` file of one registered working tree cannot be inspected, such as below a
+  directory without access, `worktreeList`, `worktreeAdd`, `worktreeRemove` and a commit of every change in any
+  working tree of that repository end `FAILED`, and nothing is removed. The same holds while the entries of
+  `worktrees` in the git directory cannot be inspected, also for `releaseBranchReservation` of a reservation whose
+  recorded claim passes the guards of an addition; one that records no claim, or one that does not pass them, is
+  deleted without a look at them
+  (xref:design.adoc#GDR-CORE-12[Design, GDR-CORE-12]).
 * *Sparse checkout.* A commit of every change keeps the files outside the sparse checkout, and one without a change is
   `NOTHING_TO_COMMIT`. A listed path outside it is `PATH_REFUSED`, with the file present or not. A commit of every
   change is `PATH_REFUSED` (`sparse checkout: a path of the working tree collides with an entry outside it`) while the

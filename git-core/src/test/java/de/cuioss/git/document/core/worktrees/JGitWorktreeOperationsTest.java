@@ -227,12 +227,12 @@ class JGitWorktreeOperationsTest {
         }
     }
 
-    private static Repository open(Path root) throws IOException {
+    static Repository open(Path root) throws IOException {
         return new FileRepositoryBuilder().setWorkTree(root.toFile()).setMustExist(true).build();
     }
 
     /** Creates a branch of the main working tree at a new commit on top of its head, without checking it out. */
-    private static ObjectId branchOn(MainTree main, String branch) throws IOException {
+    static ObjectId branchOn(MainTree main, String branch) throws IOException {
         try (Repository repository = open(main.root())) {
             var commit = commit(repository, main.head(), List.of(name()));
             setRef(repository, Constants.R_HEADS + branch, commit);
@@ -240,19 +240,19 @@ class JGitWorktreeOperationsTest {
         }
     }
 
-    private static @Nullable ObjectId refId(Path root, String ref) throws IOException {
+    static @Nullable ObjectId refId(Path root, String ref) throws IOException {
         try (Repository repository = open(root)) {
             var found = repository.exactRef(ref);
             return found == null ? null : found.getObjectId();
         }
     }
 
-    private static WorktreeAddInput onNewBranch(MainTree main, Path path, String branch) {
+    static WorktreeAddInput onNewBranch(MainTree main, Path path, String branch) {
         return WorktreeAddInput.builder().root(main.root()).path(path).branch(branch).createBranch(true)
                 .startPoint(Constants.HEAD).build();
     }
 
-    private static WorktreeAddInput onExistingBranch(MainTree main, Path path, String branch, String startPoint) {
+    static WorktreeAddInput onExistingBranch(MainTree main, Path path, String branch, String startPoint) {
         return WorktreeAddInput.builder().root(main.root()).path(path).branch(branch).createBranch(false)
                 .startPoint(startPoint).build();
     }
@@ -269,7 +269,7 @@ class JGitWorktreeOperationsTest {
     }
 
     /** Every path below {@code root}, including itself, so that a comparison shows any file created or removed. */
-    private static Set<Path> tree(Path root) throws IOException {
+    static Set<Path> tree(Path root) throws IOException {
         try (Stream<Path> paths = Files.walk(root)) {
             return paths.collect(Collectors.toSet());
         }
@@ -1815,7 +1815,7 @@ class JGitWorktreeOperationsTest {
      * {@link JGitInternalException}, one the addition reports as {@code FAILED}; a test of the propagation passes an
      * unexpected one.
      */
-    private static final class FailingCheckoutFS extends RefusingFS {
+    static final class FailingCheckoutFS extends RefusingFS {
 
         /** An action of the fixture, run just before the failure. */
         @FunctionalInterface
@@ -1922,7 +1922,7 @@ class JGitWorktreeOperationsTest {
     }
 
     /** The branch reservation files in the common directory of the main working tree. */
-    private static List<Path> reservations(MainTree main) throws IOException {
+    static List<Path> reservations(MainTree main) throws IOException {
         try (Stream<Path> entries = Files.list(main.root().resolve(Constants.DOT_GIT))) {
             return entries.filter(path -> path.getFileName().toString().startsWith("worktree-branch-")).toList();
         }

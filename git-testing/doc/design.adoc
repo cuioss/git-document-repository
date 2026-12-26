@@ -123,6 +123,16 @@ on a test class or method, registers `HermeticGitConfigurationExtension`:
   `FileRepository` reads it before `init.defaultRefFormat` of the user configuration, so the empty user configuration
   alone would not keep a repository a test creates from following the host. Every other environment variable is read
   from the previous reader (`ReferenceFormatFixtureTest`).
+* The reader answers no XDG configuration directory (`SystemReader.getXdgConfigDirectory` returns `null`). JGit 8.0.0
+  reads the global ignore file `git/ignore` below that directory, `$XDG_CONFIG_HOME` or `~/.config`, exactly when
+  `core.excludesFile` is unset, which the empty user configuration guarantees: `RootIgnoreNode.load` calls
+  `loadRulesFromDefaultFile`, which reads the file only for a directory that is not `null`
+  (link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/treewalk/WorkingTreeIterator.java[JGit
+  8.0.0 `WorkingTreeIterator`]). The other readers of the directory, `SystemReader.Default.openUserConfig` and
+  `openJGitConfig`, check for `null` as well and are replaced by the empty configurations. So a file the host ignores
+  is untracked inside the isolation, and a test neither misses it nor passes because the host hides it
+  (`HermeticGitConfigurationTest.shouldKeepHostIgnoreFileOut`, with a stand-in host whose ignore file names a
+  pattern).
 * After the test method it restores the previous reader.
 * A repository's own configuration is read as before.
 * `@BeforeEach` and `@AfterEach` methods run inside the isolation, `@BeforeAll` and `@AfterAll` methods outside it.
@@ -196,8 +206,9 @@ so a setting such as `init.defaultBranch`, `commit.gpgSign` or `http.followRedir
   `FetchDestinationGuardTest`, `GitNotesTest`, `InCoreMergerTest`, `InCoreWriterTest`, `JGitCacheRepositoryTest`,
   `JGitRepositoryOperationsTest`, `RedirectEndToEndTest`, `ReferenceFormatTest`, `ReferenceUpdaterTest`,
   `RefusingFSTest` and `RepositoryReaderCommitGraphTest`.
-* `git-core`, package `de.cuioss.git.document.core.worktrees`: `AbsenceContractsTest`,
-  `GitWorktreeListCompatibilityTest`, `JGitWorktreeOperationsTest`, `LinkedWorktreesTest` and `WorktreeStatusTest`.
+* `git-core`, package `de.cuioss.git.document.core.worktrees`: `AbsenceContractsTest`, `CommitConcludesMergeTest`,
+  `CommitGitEntriesTest`, `CrashedAdditionTest`, `GitWorktreeListCompatibilityTest`, `JGitWorktreeOperationsTest`,
+  `LinkedWorktreesTest`, `RemovalGuardsTest` and `WorktreeStatusTest`.
 * `git-testing`: `CombinedFixturesTest`, `CommitGraphsTest`, `InMemoryRepositoryExtensionTest` (its comparison with a
   bare local repository), `LocalRemoteExtensionTest`, `LocalRepositoryExtensionTest`, `MalformedObjectsTest` (its
   tests on a local repository) and `PerClassLifecycleTest`.

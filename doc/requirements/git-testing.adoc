@@ -37,6 +37,7 @@ Design: xref:../../git-testing/doc/design.adoc#GDR-TEST-3[GDR-TEST-3].
 [#GDR-TEST-4]
 == GDR-TEST-4: Hermetic Git Configuration
 
-* The module must provide a fixture that isolates a test from the Git configuration of the host.
+* The module must provide a fixture that isolates a test from the Git configuration of the host, the global ignore
+  file included.
 
 Design: xref:../../git-testing/doc/design.adoc#GDR-TEST-4[GDR-TEST-4].
