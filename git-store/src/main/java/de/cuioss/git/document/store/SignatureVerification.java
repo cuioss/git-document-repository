@@ -22,6 +22,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -29,6 +30,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -45,7 +47,6 @@ import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
-import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
@@ -69,13 +70,15 @@ import org.jspecify.annotations.Nullable;
  * the signature over the
  * commit, the key and then the paths of a restricted key are checked in this order: {@link Reason#UNSIGNED},
  * {@link Reason#NOT_SSH}, {@link Reason#MALFORMED}, {@link Reason#INVALID}, then {@link Reason#UNKNOWN_KEY} or
- * {@link Reason#OUTSIDE_VALIDITY}, and last {@link Reason#OUTSIDE_PATHS}. The allowed signers are those given, never a
- * file of the repository.
+ * {@link Reason#OUTSIDE_VALIDITY}, and last {@link Reason#OUTSIDE_PATHS}. The committer time is read for a listed key
+ * only; a commit of a listed key without a time that can be read is {@link Reason#OUTSIDE_VALIDITY}. The allowed
+ * signers are those given, never a file of the repository.
  * <p>
  * A commit whose valid key is restricted to paths ({@code paths="..."}, GDR-STORE-26) is
  * {@link Reason#OUTSIDE_PATHS} when one of its changed paths lies outside them. The changed paths are every path that
  * differs from any parent, compared tree to tree without rename detection, so a rename changes both names; a root
- * commit changes every file. A path is inside when it equals a listed file or lies below a listed directory. Stock
+ * commit changes every file. A path is inside when it equals a listed file or lies below a listed directory. A commit
+ * whose changes pass the bound of a tree ({@link de.cuioss.git.document.core.TreeBound}) is outside as well. Stock
  * {@code git verify-commit} knows no such restriction and refuses the line of the file that carries it.
  * <p>
  * A walk that reaches a shallow commit (JGit 8.0.0 {@code ObjectDatabase.getShallowCommits}, whose parents
@@ -167,7 +170,10 @@ public final class SignatureVerification {
         MALFORMED,
         /** The key that made a verifying signature is not listed for commits. */
         UNKNOWN_KEY,
-        /** The key of a verifying signature is listed for commits, but not valid at the committer time. */
+        /**
+         * The key of a verifying signature is listed for commits, but not valid at the committer time, or the commit
+         * carries no committer time that can be read.
+         */
         OUTSIDE_VALIDITY,
         /**
          * The signature does not verify over the commit, or was made in another namespace, with another hash or with
@@ -176,7 +182,7 @@ public final class SignatureVerification {
         INVALID,
         /**
          * The key of a verifying signature is valid at the committer time, but restricted to paths, and the commit
-         * changes a path outside them (GDR-STORE-26).
+         * changes a path outside them, or so many paths that they are not listed (GDR-STORE-26).
          */
         OUTSIDE_PATHS,
         /**
@@ -229,8 +235,8 @@ public final class SignatureVerification {
      *         {@link GitOutcome#NOT_FOUND} with
      *         {@code <reference>: not found} for an unknown reference; the passed-on {@link GitOutcome#FAILED} with
      *         {@code <reference>: <simple class name of the exception>} when the repository cannot be read: an
-     *         {@link IOException}, {@code CorruptObjectException} for a commit JGit cannot parse, a verifying signature
-     *         on a commit without a readable committer line, or an object too large to load (JGit's
+     *         {@link IOException}, {@code CorruptObjectException} for a commit JGit cannot parse or an object too large
+     *         to load (JGit's
      *         {@link LargeObjectException}, converted by {@link RepositoryReader})
      * @throws NullPointerException if an argument is {@code null}
      */
@@ -333,8 +339,9 @@ public final class SignatureVerification {
      * @param parents      its parents
      * @param reason       why its signature is not valid; {@code null} for a valid one
      * @param outsideRawPaths for {@link Reason#OUTSIDE_PATHS}, the changed paths outside the key's paths, each as the
-     *                     bytes its trees hold, wrapping an array of its own; empty for every other result. They are
-     *                     for the store's own comparison and never logged or returned in a detail (GDR-NFR-3)
+     *                     bytes its trees hold, wrapping an array of its own; empty when the changed paths cannot be
+     *                     listed, and for every other result. They are for the store's own comparison and never logged
+     *                     or returned in a detail (GDR-NFR-3)
      * @param unrestricted whether the signature is valid and its key counts for every path at the committer time: no
      *                     valid entry of the key carries {@code paths}, or one valid entry carries none; {@code false}
      *                     for every unverified commit and for a valid one of a restricted key
@@ -420,6 +427,11 @@ public final class SignatureVerification {
      *                     of a restricted key whose tree line cannot be read
      */
     static CommitCheck check(RevWalk walk, ObjectId id, AllowedSigners allowedSigners) throws IOException {
+        return check(walk, id, allowedSigners, false);
+    }
+
+    private static CommitCheck check(RevWalk walk, ObjectId id, AllowedSigners allowedSigners, boolean forHold)
+            throws IOException {
         ObjectReader reader = walk.getObjectReader();
         if (reader.getObjectSize(id, Constants.OBJ_COMMIT) > ExplicitSave.BLOB_LIMIT) {
             // the delta-base case loads the object whole while it is opened; the one reader converts JGit's
@@ -447,7 +459,7 @@ public final class SignatureVerification {
         RevCommit commit = RepositoryReader.parseRaw(walk, id, raw);
         try {
             List<ObjectId> parents = Arrays.stream(commit.getParents()).map(AnyObjectId::copy).toList();
-            Verdict verdict = check(reader, raw, commit, allowedSigners);
+            Verdict verdict = check(reader, raw, commit, allowedSigners, forHold);
             return new CommitCheck(id, commit.getCommitTime(), parents, verdict.reason(), verdict.outsideRawPaths(),
                     verdict.unrestricted());
         } finally {
@@ -518,25 +530,28 @@ public final class SignatureVerification {
      * The check of one commit for the store's hold of a branch and for its check before a push (GDR-STORE-26): that of
      * {@link #check(RevWalk, ObjectId, AllowedSigners)}, except for a commit above {@link ExplicitSave#BLOB_LIMIT},
      * whose signature is never verified. Whoever signed it, every path it changes counts as outside, so it is
-     * {@link Reason#OUTSIDE_PATHS}; one that changes no file stays {@link Reason#MALFORMED}. Its body is not read.
+     * {@link Reason#OUTSIDE_PATHS}; one that changes no file stays {@link Reason#MALFORMED}. Its body is not read. A
+     * commit whose changed paths are to be compared and cannot be listed, because a tree is above the bound
+     * ({@link BoundedTrees}) or cannot be read, is {@link Reason#OUTSIDE_PATHS} without a path.
      *
      * @param walk           a walk of {@link #walk(Repository)}
      * @param id             the commit
      * @param allowedSigners the trusted keys, at least one entry restricted
      * @return the check of the commit
-     * @throws IOException as {@link #check(RevWalk, ObjectId, AllowedSigners)}, or if a tree of an oversized commit or
-     *                     of one of its parents cannot be read
+     * @throws IOException if a commit cannot be read
      */
     static CommitCheck holdCheck(RevWalk walk, ObjectId id, AllowedSigners allowedSigners) throws IOException {
-        CommitCheck check = check(walk, id, allowedSigners);
+        CommitCheck check = check(walk, id, allowedSigners, true);
         ObjectReader reader = walk.getObjectReader();
         if (check.reason() != Reason.MALFORMED
                 || reader.getObjectSize(id, Constants.OBJ_COMMIT) <= ExplicitSave.BLOB_LIMIT) {
             return check;
         }
-        List<ByteBuffer> changed = List.copyOf(changedRawPaths(reader, id, treeOf(reader, id), check.parents()));
-        return changed.isEmpty() ? check
-                : new CommitCheck(id, check.time(), check.parents(), Reason.OUTSIDE_PATHS, changed, false);
+        Optional<Set<ByteBuffer>> changed = BoundedTrees.readable(
+                () -> changedRawPaths(reader, id, treeOf(reader, id), check.parents()));
+        return changed.isPresent() && changed.get().isEmpty() ? check
+                : new CommitCheck(id, check.time(), check.parents(), Reason.OUTSIDE_PATHS,
+                List.copyOf(changed.orElse(Set.of())), false);
     }
 
     /**
@@ -579,6 +594,9 @@ public final class SignatureVerification {
         /** A valid signature of a restricted key whose commit changes only paths inside its scope. */
         static final Verdict VALID_IN_SCOPE = new Verdict(null, List.of(), false);
 
+        /** A valid signature of a restricted key whose changed paths cannot be listed: outside, naming no path. */
+        static final Verdict PATHS_UNREAD = new Verdict(Reason.OUTSIDE_PATHS, List.of(), false);
+
         static Verdict of(Reason reason) {
             return new Verdict(reason, List.of(), false);
         }
@@ -590,12 +608,11 @@ public final class SignatureVerification {
      * @param reader the reader of the walk, for the trees of a commit of a restricted key and of its parents
      * @param raw    the raw commit
      * @param commit the parsed commit
-     * @throws CorruptObjectException if a verifying signature is on a commit without a readable committer line, whose
-     *                                time the validity of the key is checked at
-     * @throws IOException            if a tree of the commit or of a parent cannot be read for the path check
+     * @param forHold whether the check is that of the hold ({@link #holdCheck})
+     * @throws IOException if a tree of the commit or of a parent cannot be read for the path check
      */
-    private static Verdict check(ObjectReader reader, byte[] raw, RevCommit commit, AllowedSigners allowedSigners)
-            throws IOException {
+    private static Verdict check(ObjectReader reader, byte[] raw, RevCommit commit, AllowedSigners allowedSigners,
+            boolean forHold) throws IOException {
         if (gpgsigHeaders(raw) > 1) {
             // Git verifies the first gpgsig header and strips every one from the payload, so a second header would be
             // carried along unverified
@@ -615,22 +632,49 @@ public final class SignatureVerification {
         if (!SshSignatures.verify(decoded, SshSignatures.NAMESPACE_GIT, unsignedPayload(raw))) {
             return Verdict.of(Reason.INVALID);
         }
-        PersonIdent committer = RepositoryReader.committer(commit);
-        AllowedSigners.CommitKey key = allowedSigners.checkCommit(decoded.publicKeyBlob(),
-                committer.getWhenAsInstant());
+        if (!allowedSigners.lists(decoded.publicKeyBlob())) {
+            // whatever the committer line says: the time matters for a listed key only
+            return Verdict.of(Reason.UNKNOWN_KEY);
+        }
+        Optional<Instant> time = committerTime(commit);
+        if (time.isEmpty()) {
+            return Verdict.of(Reason.OUTSIDE_VALIDITY);
+        }
+        AllowedSigners.CommitKey key = allowedSigners.checkCommit(decoded.publicKeyBlob(), time.get());
         AllowedSigners.@Nullable PathScope scope = key.scope();
         return switch (key.match()) {
-            case VALID -> scope == null ? Verdict.VALID : scoped(reader, commit, scope);
+            case VALID -> scope == null ? Verdict.VALID : scoped(reader, commit, scope, forHold);
             case UNKNOWN_KEY -> Verdict.of(Reason.UNKNOWN_KEY);
             case OUTSIDE_VALIDITY -> Verdict.of(Reason.OUTSIDE_VALIDITY);
         };
     }
 
-    /** The verdict on a commit signed with a valid key restricted to a scope of paths. */
-    private static Verdict scoped(ObjectReader reader, RevCommit commit, AllowedSigners.PathScope scope)
-            throws IOException {
-        List<ByteBuffer> outside = changedRawPaths(reader, commit).stream()
-                .filter(path -> !scope.contains(path.array())).toList();
+    /**
+     * The committer time of a commit; empty for a commit without a committer line, with one that is no identity or with
+     * a time beyond {@link Instant}, which {@link RepositoryReader#committer} answers as corrupt.
+     */
+    private static Optional<Instant> committerTime(RevCommit commit) {
+        try {
+            return Optional.of(RepositoryReader.committer(commit).getWhenAsInstant());
+        } catch (CorruptObjectException _) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * The verdict on a commit signed with a valid key restricted to a scope of paths. A commit whose changes pass the
+     * bound of a tree is outside: nothing shows that every path lies inside. For the hold, so is one whose trees cannot
+     * be read, since a failure would stop every other branch.
+     */
+    private static Verdict scoped(ObjectReader reader, RevCommit commit, AllowedSigners.PathScope scope,
+            boolean forHold) throws IOException {
+        Optional<Set<ByteBuffer>> changed = forHold
+                ? BoundedTrees.readable(() -> changedRawPaths(reader, commit))
+                : BoundedTrees.withinBound(() -> changedRawPaths(reader, commit));
+        if (changed.isEmpty()) {
+            return Verdict.PATHS_UNREAD;
+        }
+        List<ByteBuffer> outside = changed.get().stream().filter(path -> !scope.contains(path.array())).toList();
         return outside.isEmpty() ? Verdict.VALID_IN_SCOPE : new Verdict(Reason.OUTSIDE_PATHS, outside, false);
     }
 
@@ -655,7 +699,7 @@ public final class SignatureVerification {
         return RepositoryReader.read(commit, "tree", () -> {
             Set<ByteBuffer> changed = new HashSet<>();
             if (parents.isEmpty()) {
-                try (TreeWalk tree = new TreeWalk(reader)) {
+                try (TreeWalk tree = RepositoryReader.treeWalk(reader)) {
                     tree.addTree(commitTree);
                     tree.setRecursive(true);
                     while (tree.next()) {
@@ -665,7 +709,7 @@ public final class SignatureVerification {
                 return changed;
             }
             for (AnyObjectId parent : parents) {
-                try (TreeWalk tree = new TreeWalk(reader)) {
+                try (TreeWalk tree = RepositoryReader.treeWalk(reader)) {
                     tree.addTree(treeOf(reader, parent));
                     tree.addTree(commitTree);
                     tree.setRecursive(true);

@@ -35,6 +35,7 @@ import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.core.RepositoryReader.PathEntry;
 import de.cuioss.git.document.core.RepositoryReader.TreeEntries;
 import org.eclipse.jgit.lib.AnyObjectId;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
@@ -56,6 +57,12 @@ import org.jspecify.annotations.Nullable;
  * one goes on from there. The states are dropped with this object, which {@link BranchHold} replaces when the list
  * changes and drops while no key is restricted.
  * <p>
+ * A commit of a restricted key is an offense on the whole tree when its own tree or that of a parent is above the bound
+ * of {@link BoundedTrees} or cannot be read, also when every path it changed lies inside its scope: only a commit with
+ * exactly the tree of the newest usable commit before it, or of the commit its branch is held at, restores it. While one is open, a commit
+ * with the tree the branch is held at restores every other open offense as well. So one such commit is judged
+ * like every other one, and the commits on top of it as well.
+ * <p>
  * One entry per commit stays in memory, also of a commit no branch reaches any more; the sets of offending commits are
  * shared by the commits that see the same ones.
  * <p>
@@ -66,6 +73,7 @@ final class HoldStates {
 
     private final Repository repository;
     private final AllowedSigners signers;
+    private final BoundedTrees trees;
     private final Map<ObjectId, State> states = new HashMap<>();
     private final Map<ObjectId, Offense> offenses = new HashMap<>();
 
@@ -74,10 +82,12 @@ final class HoldStates {
      *
      * @param repository the clone, read only
      * @param signers    the allowed signers, at least one entry restricted
+     * @param trees      the check of the trees of the clone
      */
-    HoldStates(Repository repository, AllowedSigners signers) {
+    HoldStates(Repository repository, AllowedSigners signers, BoundedTrees trees) {
         this.repository = Objects.requireNonNull(repository, "repository");
         this.signers = Objects.requireNonNull(signers, "signers");
+        this.trees = Objects.requireNonNull(trees, "trees");
     }
 
     /**
@@ -95,8 +105,8 @@ final class HoldStates {
      *
      * @param tip the commit, or an annotated tag of it
      * @return the hold of the branch, or empty when no unresolved offending commit is reachable from the commit
-     * @throws org.eclipse.jgit.errors.CorruptObjectException if a commit or tree is malformed or too large to load
-     * @throws IOException                                    if an object cannot be read
+     * @throws org.eclipse.jgit.errors.CorruptObjectException if a commit is malformed or too large to load
+     * @throws IOException                                    if a commit cannot be read
      */
     Optional<Held> judge(ObjectId tip) throws IOException {
         ObjectId commit = states.containsKey(tip) ? tip : judgeHistory(tip);
@@ -107,7 +117,8 @@ final class HoldStates {
      * Tells whether a judged commit is offending itself.
      *
      * @param commit the commit
-     * @return whether its own check is {@link SignatureVerification.Reason#OUTSIDE_PATHS}
+     * @return whether its own check is {@link SignatureVerification.Reason#OUTSIDE_PATHS}, or a restricted key signed
+     *         it and its tree or that of a parent cannot be read as a whole
      */
     boolean offending(ObjectId commit) {
         return offenses.containsKey(commit);
@@ -158,22 +169,84 @@ final class HoldStates {
             done.addAll(state.resolved());
         }
         open.removeAll(done);
+        if (check.unrestricted() && givesBackHeldTree(commit, open)) {
+            done.addAll(open);
+            open.clear();
+        }
         if (check.unrestricted()) {
             for (ObjectId offending : List.copyOf(open)) {
-                if (restores(walk, commit, Objects.requireNonNull(offenses.get(offending)))) {
+                if (restores(walk, commit, offense(offending))) {
                     open.remove(offending);
                     done.add(offending);
                 }
             }
         }
         ObjectId id = commit.copy();
-        if (check.reason() == SignatureVerification.Reason.OUTSIDE_PATHS) {
-            offenses.put(id, offense(walk, commit, Set.copyOf(check.outsideRawPaths()), open));
+        Optional<Set<ByteBuffer>> outside = offending(walk, commit, check);
+        if (outside.isPresent()) {
+            offenses.put(id, offense(walk, commit, outside.get(), open));
             open.add(id);
         }
         Set<ObjectId> unresolved = shared(open, parents.stream().map(State::unresolved).toList());
         Set<ObjectId> resolved = shared(done, parents.stream().map(State::resolved).toList());
         states.put(id, new State(unresolved, resolved, held(walk, commit, unresolved)));
+    }
+
+    /**
+     * What a commit offends with: the files it changed outside its paths, none for an offense on the whole tree. Empty
+     * for a commit that is not offending. The paths a commit changed say nothing about a tree above the bound that its
+     * parent brought or that it brings inside them, so the trees of a restricted key are looked at as well.
+     */
+    private Optional<Set<ByteBuffer>> offending(RevWalk walk, RevCommit commit, SignatureVerification.CommitCheck check)
+            throws IOException {
+        boolean outside = check.reason() == SignatureVerification.Reason.OUTSIDE_PATHS;
+        boolean restricted = check.reason() == null && !check.unrestricted();
+        if (!outside && !restricted) {
+            return Optional.empty();
+        }
+        if (!usableWithParents(walk, commit)) {
+            return Optional.of(Set.of());
+        }
+        return outside ? Optional.of(Set.copyOf(check.outsideRawPaths())) : Optional.empty();
+    }
+
+    /** Whether the store can read the tree of a commit and that of each of its parents as a whole. */
+    private boolean usableWithParents(RevWalk walk, RevCommit commit) throws IOException {
+        if (!trees.usable(walk.getObjectReader(), commit.getTree().copy())) {
+            return false;
+        }
+        for (RevCommit parent : commit.getParents()) {
+            if (!trees.usable(walk.getObjectReader(), RepositoryReader.parseCommit(walk, parent).getTree().copy())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether a commit has the tree its branch is held at, or that of its first parent when the branch is not held
+     * there, while an offense on a whole tree is open. That tree holds the content of no open offense, so it resolves
+     * each of them: one that a merge brought, and one on files that came on top of the tree nobody can compare with.
+     */
+    private boolean givesBackHeldTree(RevCommit commit, Set<ObjectId> open) throws IOException {
+        if (commit.getParentCount() == 0
+                || open.stream().allMatch(offending -> offense(offending).wholeTrees().isEmpty())) {
+            return false;
+        }
+        RevCommit first = commit.getParent(0);
+        @Nullable Held before = state(first).held();
+        @Nullable ObjectId tip = before == null ? first.copy() : before.tip();
+        return commit.getTree().equals(treeOf(tip));
+    }
+
+    /** The tree the clone reads at a held tip, the empty one without a tip. */
+    private ObjectId treeOf(@Nullable ObjectId tip) throws IOException {
+        return tip == null ? Constants.EMPTY_TREE_ID : trees.newestUsable(tip).tree();
+    }
+
+    /** The offense of an offending commit. */
+    private Offense offense(ObjectId offending) {
+        return Objects.requireNonNull(offenses.get(offending));
     }
 
     /** The state of a judged commit. */
@@ -231,19 +304,25 @@ final class HoldStates {
     }
 
     /**
-     * Whether a commit holds every file of an offense as restored. A file its tree holds twice restores nothing,
+     * Whether a commit holds every file of an offense as restored, or, for an offense on the whole tree, that tree. A
+     * commit whose own tree cannot be read restores nothing. A file its tree holds twice restores nothing,
      * whichever entry matches: a reader takes the first (JGit 8.0.0 {@code TreeWalk.forPath}), so a second entry
      * of the restored state would release the hold while readers still get the offending content.
      */
-    private static boolean restores(RevWalk walk, RevCommit commit, Offense offense) throws IOException {
-        TreeEntries held = entries(walk, commit, offense.restored().keySet());
-        return held.repeated().isEmpty() && offense.restored().entrySet().stream()
-                .allMatch(file -> file.getValue().contains(held.file(file.getKey())));
+    private boolean restores(RevWalk walk, RevCommit commit, Offense offense) throws IOException {
+        if (!offense.wholeTrees().isEmpty()) {
+            return offense.wholeTrees().contains(commit.getTree().copy());
+        }
+        return trees.reading(() -> entries(walk, commit, offense.restored().keySet()))
+                .filter(held -> held.repeated().isEmpty() && offense.restored().entrySet().stream()
+                        .allMatch(file -> file.getValue().contains(held.file(file.getKey()))))
+                .isPresent();
     }
 
     /**
      * The offense of a commit: the states that restore each file it changed outside its paths, with the states of the
-     * offenses still unresolved at its parents taken over.
+     * offenses still unresolved at its parents taken over. An offense on the whole tree when its changed paths are not
+     * listed, or when the states cannot be read from its parents.
      */
     private Offense offense(RevWalk walk, RevCommit commit, Set<ByteBuffer> files, Set<ObjectId> earlier)
             throws IOException {
@@ -252,8 +331,35 @@ final class HoldStates {
             // a parent judged before is not parsed in this walk
             RepositoryReader.parseCommit(walk, parent);
         }
-        Map<ByteBuffer, Set<PathEntry>> restored = restoring(walk, parents, files);
-        return new Offense(earlier.isEmpty() ? restored : takingOver(walk, parents, restored, earlier));
+        if (!files.isEmpty()) {
+            Optional<Map<ByteBuffer, Set<PathEntry>>> restoring = trees.reading(() -> {
+                Map<ByteBuffer, Set<PathEntry>> restored = restoring(walk, parents, files);
+                return earlier.isEmpty() ? restored : takingOver(walk, parents, restored, earlier);
+            });
+            if (restoring.isPresent()) {
+                return new Offense(restoring.get(), Set.of());
+            }
+        }
+        return new Offense(Map.of(), restoringTrees(commit));
+    }
+
+    /**
+     * The trees that restore an offense on the whole tree: that of the newest usable commit before it on the
+     * first-parent chain, and, on a chain that is held already, that of the held tip, which gives back what the clone
+     * reads.
+     */
+    private Set<ObjectId> restoringTrees(RevCommit commit) throws IOException {
+        if (commit.getParentCount() == 0) {
+            return Set.of(Constants.EMPTY_TREE_ID);
+        }
+        RevCommit first = commit.getParent(0);
+        Set<ObjectId> restoring = new HashSet<>();
+        restoring.add(trees.newestUsable(first.copy()).tree());
+        @Nullable Held before = state(first).held();
+        if (before != null) {
+            restoring.add(treeOf(before.tip()));
+        }
+        return Set.copyOf(restoring);
     }
 
     /**
@@ -329,12 +435,14 @@ final class HoldStates {
     }
 
     /**
-     * The files an offending commit changed outside its paths, each with the states that restore it.
+     * The files an offending commit changed outside its paths, each with the states that restore it, or the whole tree
+     * that restores a commit whose changed files are not listed.
      *
-     * @param restored the acceptable states per path, {@link PathEntry#ABSENT} for none, each path as the bytes its
-     *                 trees hold
+     * @param restored   the acceptable states per path, {@link PathEntry#ABSENT} for none, each path as the bytes its
+     *                   trees hold; empty with {@code wholeTrees}
+     * @param wholeTrees the trees each of which restores the commit; empty for an offense on files
      */
-    private record Offense(Map<ByteBuffer, Set<PathEntry>> restored) {
+    private record Offense(Map<ByteBuffer, Set<PathEntry>> restored, Set<ObjectId> wholeTrees) {
     }
 
     /**

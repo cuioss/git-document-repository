@@ -112,7 +112,11 @@ The library must:
 
 * read a snapshot of the tree of a reference, tag or commit;
 * list the commits that changed a path, newest first, with author, committer, time and message;
-* compute the added, modified and deleted paths between two commits.
+* compute the added, modified and deleted paths between two commits;
+* bound every tree it walks: the number of entries, directories included and counted once per path, and the number of
+  nested levels. A tree above the bound must end the read with a failure of its own type, before the walk visits more
+  than the bound allows. In-core writing (<<GDR-CORE-4>>) and merging (<<GDR-CORE-6>>) must keep the same bound, for the
+  trees they read and for the one they write.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-9[GDR-CORE-9].
 
@@ -268,7 +272,8 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-17[GDR-CORE-17].
 
 * The library must name, for each line of a file at a revision, the commit that last changed the line, with the author
   and the commit time of that commit and the path the file had in it.
-* It must follow the file across renames.
+* It must follow the file across renames. When the search for a rename would read a tree above the bound
+  (<<GDR-CORE-9>>), it must follow none and name for a line the commit that brought it to the file's path.
 * The caller may ask for a range of lines. A range that does not lie within the file must be a distinct outcome.
 * A file with binary content must be a distinct outcome.
 * A file larger than the library's limit for a file read into memory must be refused unread.

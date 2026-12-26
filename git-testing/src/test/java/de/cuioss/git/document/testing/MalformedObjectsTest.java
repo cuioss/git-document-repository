@@ -140,6 +140,30 @@ class MalformedObjectsTest {
     }
 
     @Test
+    @DisplayName("A repeating tree yields fanout + fanout^2 + ... entries on its levels")
+    void repeatingTree(@InMemory Repository repository) throws Exception {
+        int fanout = Generators.integers(2, 6).next();
+        var tree = MalformedObjects.repeatingTree(repository, fanout, 3);
+        int directories = 0;
+        int files = 0;
+
+        try (var walk = new TreeWalk(repository)) {
+            walk.addTree(tree);
+            while (walk.next()) {
+                if (walk.isSubtree()) {
+                    directories++;
+                    walk.enterSubtree();
+                } else {
+                    files++;
+                }
+            }
+        }
+
+        assertEquals(fanout + fanout * fanout, directories, "the directories of the two upper levels");
+        assertEquals(fanout * fanout * fanout, files, "the files of the last level");
+    }
+
+    @Test
     @DisplayName("A tree entry of raw mode 100666 keeps it as its raw mode and reads as a regular file")
     void rawModeTree(@InMemory Repository repository) throws Exception {
         var name = word();

@@ -216,7 +216,7 @@ public final class AllowedSigners {
             try (InputStream in = Files.newInputStream(file)) {
                 content = in.readNBytes(MAX_FILE_SIZE + 1);
             }
-        } catch (IOException | SecurityException e) {
+        } catch (IOException | SecurityException _) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, key + NOT_READABLE);
         }
         if (content.length > MAX_FILE_SIZE) {
@@ -226,7 +226,7 @@ public final class AllowedSigners {
         try {
             text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(content)).toString();
-        } catch (CharacterCodingException e) {
+        } catch (CharacterCodingException _) {
             return StoreResult.of(StoreOutcome.MALFORMED, key + NOT_UTF_8);
         }
         List<String> lines = text.lines().toList();
@@ -244,7 +244,7 @@ public final class AllowedSigners {
         Path path;
         try {
             path = Path.of(file);
-        } catch (InvalidPathException e) {
+        } catch (InvalidPathException _) {
             return StoreResult.of(StoreOutcome.MALFORMED, key + NOT_A_PATH);
         }
         return read(path, key);
@@ -334,6 +334,19 @@ public final class AllowedSigners {
      */
     Match check(byte[] publicKeyBlob, Instant time) {
         return check(publicKeyBlob, time, SshSignatures.NAMESPACE_GIT);
+    }
+
+    /**
+     * Tells whether an entry lists a commit-signing key, whatever its validity: the part of {@link #checkCommit} that
+     * needs no time, for a commit whose committer time cannot be read.
+     *
+     * @param publicKeyBlob the SSH wire form of the public key that made the signature
+     * @return whether an entry for commits lists the key; {@code false} is {@link Match#UNKNOWN_KEY} at every time
+     */
+    boolean lists(byte[] publicKeyBlob) {
+        Optional<byte[]> key = SshSignatures.ed25519Key(publicKeyBlob);
+        return key.isPresent() && entries.stream().anyMatch(
+                entry -> entry.usedFor(SshSignatures.NAMESPACE_GIT) && Arrays.equals(entry.key(), key.get()));
     }
 
     /**
@@ -569,7 +582,7 @@ public final class AllowedSigners {
                     var format = digits.length() == 12 ? MINUTE : SECOND;
                     return LocalDateTime.parse(digits, format).atZone(zone).toInstant();
                 }
-            } catch (DateTimeException e) {
+            } catch (DateTimeException _) {
                 return null;
             }
             return null;

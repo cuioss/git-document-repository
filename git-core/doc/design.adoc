@@ -1127,6 +1127,38 @@ intact history read as without the file (`intactHistory`). Each refusal is prece
 without retained bodies fills the damaged commit from the file and does not raise. `CommitGraphRefusalTest` of
 `git-store` shows the same for the signature verification and the branch hold.
 
+[#tree-bound]
+*The Bound of a Tree.* A tree object may name one subtree under many names, and that one again, so a few small objects
+stand for more paths than any walk could visit. JGit 8.0.0 `TreeWalk` has no limit
+(link:{jgit-src}/treewalk/TreeWalk.java[`TreeWalk`]). `TreeBound` is the one bound of the libraries: 200,000 entries
+(`MAX_ENTRIES`), files and directories together, each counted for every path it lies at, on 64 levels (`MAX_LEVELS`).
+Both are constants (the owner's decision of 2026-12-26). A tree above the bound ends the read with a
+`TreeTooLargeException`, an `IOException` of its own.
+
+* `RepositoryReader.treeWalk(ObjectReader)` and `treeWalk(Repository)` give the one walk over trees. It counts each
+  entry it visits, one its filter leaves out and each directory included, and ends when it passes the bound. JGit's walk
+  gives it every entry without a filter and without recursion, and the package-private `BoundedTreeWalk` counts the
+  entry, asks the filter and enters the directories, as the loop of `TreeWalk.next` does. A walk over several trees counts
+  each of them for itself, an entry for every tree that holds it. Every read of `RepositoryReader` over a tree uses it.
+* `TreeBound.require` and `exceededBy` measure a whole tree before an API of JGit reads it, before a commit of it is
+  written, or before a reference is moved to its commit: the first parent's tree of `InCoreWriter` and the tree of the
+  commit it writes, the tips and the base of `InCoreMerger` and the merged tree, the branches of `git-store`. So no
+  write leaves a commit that no later write could be made on (`TreeBoundTest.writtenTree`, `TreeBoundTest.mergedTree`). They read each distinct tree object once, so a tree that contains itself many times costs
+  its few objects.
+* The bound covers the whole tree a read walks, also where the read keeps the entries below one path only. A read of
+  one path (`findMode`, `findEntry`, the other lookups and `history`) enters the directories on the way to it only and
+  counts the entries it passes there. So it reads a path of a tree above the bound, unless more than 200,000 entries
+  come before it or it lies below the 64th level (`TreeBoundTest.filteredWalk`, `TreeBoundTest.historyOfAPath`).
+* `InCoreMerger` measures the base as well as the tips. Where the tips differ in a directory, the merger reads every
+  entry of the base there, and one wide directory of the base may lie at every path of the tips.
+* The rename search of `blame` is JGit's own; the reader runs the same comparisons on the bounded walk before
+  (<<GDR-CORE-18>>).
+* Outside it stay the trees JGit walks inside an API of its own: the note map of `GitNotes`, which loads the
+  directories on the way to a note, and the checkout, the status and the staging of the package `worktrees`.
+
+`snapshot` and `changes` of a tree above the bound, in-core writing on or of such a tree and an in-core merge of or to
+such a tree are `FAILED`, detail `TreeTooLargeException` (`TreeBoundTest`).
+
 Reads that JGit makes inside an API the reader does not wrap stay outside it. Each keeps its own documented mapping of
 `LargeObjectException` to a result, and none is a conversion:
 
@@ -1177,6 +1209,8 @@ tree or, for a gitlink, a commit of another repository), empty when the tree hol
 |`findEntries(ObjectReader, AnyObjectId, Set<ByteBuffer>)` |What a tree holds at each of several paths, named by their
 bytes, in one walk that enters only the directories leading to one: the record `TreeEntries` with the files, the
 directories and the files the tree holds twice
+|`treeWalk(ObjectReader)`, `treeWalk(Repository)` |The one walk over trees, which ends above the bound of a tree
+(<<tree-bound>>); the caller runs it through `read`
 |`read(AnyObjectId, String, ObjectRead)` |Any other read, a tree walk among them, under the same conversion
 |===
 
@@ -2442,6 +2476,12 @@ defaults:
 
 * *Renames are followed.* Its constructor sets `setFollowFileRenames(true)`: a rename between a commit and its parent
   is found with a `RenameDetector` (`renameFollowed`).
+* *The rename search is bounded.* For a file a parent lacks, `BlameGenerator.findRename` lists every difference of the
+  two whole trees, without a limit and out of reach of the bounded walk. `RepositoryReader` therefore visits the
+  versions of the file first and runs each of these comparisons on the bounded walk (<<tree-bound>>). When one passes
+  the bound, it switches `setFollowFileRenames` off for the whole blame: a line then belongs to the commit that brought
+  the file to its path (`renameBesideATreeAboveTheBound`). A commit with such a tree elsewhere in the history changes
+  nothing (`renameApartFromATreeAboveTheBound`).
 * *No copy or move detection.* The generator has none, so a line moved within the file or copied from another file
   belongs to the commit that put it where it is; `git blame -M` and `-C` have no counterpart (`copyNotFollowed`).
 * *Its own walk.* The generator creates a `RevWalk` of its own, which `RepositoryReader` cannot replace. In a

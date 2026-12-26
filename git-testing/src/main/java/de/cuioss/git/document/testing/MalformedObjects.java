@@ -52,6 +52,8 @@ import org.eclipse.jgit.lib.TreeFormatter;
  * fails with {@link org.eclipse.jgit.errors.IncorrectObjectTypeException} ({@link #treeIsBlobCommit}).</li>
  * <li>A tree that ends inside an entry: a {@code TreeWalk} over it reads past its end with
  * {@link ArrayIndexOutOfBoundsException} ({@link #truncatedTree}, {@link #truncatedDirectoryTree}).</li>
+ * <li>A tree that contains itself many times: each object is well formed and small, and a recursive walk yields every
+ * occurrence of every entry ({@link #repeatingTree}).</li>
  * <li>A tree entry whose raw mode is no canonical mode, such as {@code 100666}: a {@code TreeWalk} reads it, and
  * {@code getRawMode} keeps the raw mode while {@code getFileMode} canonicalises it ({@link #rawModeTree}).</li>
  * <li>A commit without an author or committer line, or with a committer line that is no identity: the commit parses,
@@ -211,6 +213,37 @@ public final class MalformedObjects {
             var id = inserter.insert(root);
             inserter.flush();
             return id;
+        }
+    }
+
+    /**
+     * Writes a tree that contains itself many times: {@code levels} trees, each naming the one below it {@code fanout}
+     * times, under different names, the lowest one naming one blob {@code fanout} times. Every tree is well formed, and
+     * the objects are few and small, but a walk over the root sees every occurrence:
+     * {@code fanout + fanout^2 + ... + fanout^levels} entries, one million and more for ten names on six levels. With a
+     * fanout of 1 it is a chain of directories with one file at the end.
+     *
+     * @param repository the repository
+     * @param fanout     the number of names in each tree, 1 to 100
+     * @param levels     the number of levels of the tree, at least 1; the files are on the last one
+     * @return the id of the root tree
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId repeatingTree(Repository repository, int fanout, int levels) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            ObjectId below = inserter.insert(Constants.OBJ_BLOB, "a".getBytes(US_ASCII));
+            FileMode mode = FileMode.REGULAR_FILE;
+            for (int level = 0; level < levels; level++) {
+                var tree = new TreeFormatter();
+                for (int name = 0; name < fanout; name++) {
+                    // two digits, so the names are in the order Git sorts a tree in
+                    tree.append("r" + name / 10 + name % 10, mode, below);
+                }
+                below = inserter.insert(tree);
+                mode = FileMode.TREE;
+            }
+            inserter.flush();
+            return below;
         }
     }
 

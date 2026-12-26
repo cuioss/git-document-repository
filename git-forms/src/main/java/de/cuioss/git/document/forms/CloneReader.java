@@ -718,7 +718,7 @@ final class CloneReader {
             String prefix = directory.isEmpty() ? "" : directory + "/";
             List<String> paths = new ArrayList<>();
             ObjectId id = ObjectId.fromString(commitId);
-            try (RevWalk walk = RepositoryReader.walk(repository); TreeWalk tree = new TreeWalk(repository)) {
+            try (RevWalk walk = RepositoryReader.walk(repository); TreeWalk tree = RepositoryReader.treeWalk(repository)) {
                 RevTree root = RepositoryReader.parseCommit(walk, id).getTree();
                 RepositoryReader.read(root, "tree", () -> {
                     tree.addTree(root);
@@ -766,7 +766,7 @@ final class CloneReader {
             String prefix = directory.isEmpty() ? "" : directory + "/";
             Map<String, V> files = new TreeMap<>();
             ObjectId id = ObjectId.fromString(commitId);
-            try (RevWalk walk = RepositoryReader.walk(repository); TreeWalk tree = new TreeWalk(repository)) {
+            try (RevWalk walk = RepositoryReader.walk(repository); TreeWalk tree = RepositoryReader.treeWalk(repository)) {
                 RevTree root = RepositoryReader.parseCommit(walk, id).getTree();
                 RepositoryReader.read(root, "tree", () -> {
                     tree.addTree(root);

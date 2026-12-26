@@ -110,7 +110,7 @@ final class SaveTrees {
      */
     private static List<PathChange> entries(Repository repository, RevTree tree) throws IOException {
         List<PathChange> entries = new ArrayList<>();
-        try (TreeWalk walk = new TreeWalk(repository)) {
+        try (TreeWalk walk = RepositoryReader.treeWalk(repository)) {
             walk.addTree(tree);
             walk.setRecursive(true);
             while (walk.next()) {
@@ -181,7 +181,7 @@ final class SaveTrees {
     /** Whether the tree holds a path below the path that the draft did not change. */
     private static boolean holdsUnchangedBelow(Repository repository, String path, Set<String> changed, RevTree tree)
             throws IOException {
-        try (TreeWalk below = new TreeWalk(repository)) {
+        try (TreeWalk below = RepositoryReader.treeWalk(repository)) {
             below.addTree(tree);
             below.setRecursive(true);
             below.setFilter(PathFilter.create(path));
@@ -511,7 +511,7 @@ final class SaveTrees {
             if (commit != null) {
                 try {
                     RepositoryReader.read(commit.getTree(), TREE, () -> {
-                        try (TreeWalk walk = new TreeWalk(repository)) {
+                        try (TreeWalk walk = RepositoryReader.treeWalk(repository)) {
                             walk.addTree(commit.getTree());
                             walk.setRecursive(true);
                             if (!directory.isEmpty()) {
@@ -622,7 +622,7 @@ final class SaveTrees {
             // ArrayIndexOutOfBoundsException of JGit 8.0.0 CanonicalTreeParser as its cause
             try {
                 RepositoryReader.read(commit.getTree(), TREE, () -> {
-                    try (TreeWalk walk = new TreeWalk(repository)) {
+                    try (TreeWalk walk = RepositoryReader.treeWalk(repository)) {
                         walk.addTree(commit.getTree());
                         walk.setRecursive(true);
                         if (!directory.isEmpty()) {

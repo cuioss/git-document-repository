@@ -2116,16 +2116,15 @@ class FinalizeVersionTest {
 
         /**
          * A fetched working branch whose tree holds a directory that ends inside its one entry, with no {@code main}: the
-         * version commit keeps the tree of the working branch, so the finalize walks it for a gitlink, and the
-         * {@code CanonicalTreeParser} of JGit 8.0.0 reads the truncated tree with {@link ArrayIndexOutOfBoundsException}.
-         * The finalize ends as the passed-on {@code FAILED} naming the class of the converted exception, and nothing
-         * escapes raw. The fetch of JGit 8.0.0 refuses such a tree itself, so the tip is written into the clone, as the
-         * branch and as its fetched tip, and the fetch of the attempt changes nothing.
+         * hold of the attempt cannot read the tree and holds the branch before the commit, so the finalize is
+         * {@code REFUSED} naming that commit, and nothing escapes raw. The fetch of JGit 8.0.0 refuses such a tree
+         * itself, so the tip is written into the clone, as the branch and as its fetched tip, and the fetch of the
+         * attempt changes nothing.
          */
         @ParameterizedTest(name = "{0}")
         @EnumSource(TreeCut.class)
-        @DisplayName("GDR-STORE-6: a fetched working branch with a truncated tree ends the finalize as FAILED")
-        void truncatedTreeOfTheSourceIsPassedOn(TreeCut shape, @Remote LocalRemote remote) throws Exception {
+        @DisplayName("GDR-STORE-6: a fetched working branch with a truncated tree is held and refuses the finalize")
+        void truncatedTreeOfTheSourceHoldsTheSource(TreeCut shape, @Remote LocalRemote remote) throws Exception {
             var key = document();
             var target = StoreReferences.target(key);
             var start = commit(remote.repository(), target, files(key.collection().name() + "/" + key.id() + ".json"));
@@ -2135,16 +2134,16 @@ class FinalizeVersionTest {
 
             try (var fixture = open(remote)) {
                 Repository clone = fixture.writer().repository();
-                FixtureRefs.writeFetchedTip(clone, target,
-                        FixtureRefs.truncatedDirectoryCommit(clone, target, directory, name, shape, start));
+                var broken = FixtureRefs.truncatedDirectoryCommit(clone, target, directory, name, shape, start);
+                FixtureRefs.writeFetchedTip(clone, target, broken);
                 fixture.operations().unchangedFetches(1);
 
                 var result = fixture.finalizeVersion(author, key);
 
                 assertAll(
-                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), result.outcome(), "failed"),
-                        () -> assertEquals(target + ": " + CorruptObjectException.class.getName(), result.detail(),
-                                "naming the converted class"),
+                        () -> assertEquals(StoreOutcome.REFUSED, result.outcome(), "refused"),
+                        () -> assertEquals(target + ": held before " + broken.name(), result.detail(),
+                                "naming the commit the branch is held before"),
                         () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing was pushed"),
                         () -> assertNull(tip(remote.repository(), StoreReferences.MAIN), "no main"),
                         () -> assertNothingLeaks(result.detail(), List.of(directory, name)));
@@ -2152,8 +2151,8 @@ class FinalizeVersionTest {
         }
 
         /**
-         * A working branch in the writer's clone that names a commit whose tree line is no object id: the finalize
-         * parses the source commit, which JGit 8.0.0 {@code RevCommit.parseCanonical} reads with an unchecked
+         * A working branch in the writer's clone that names a commit whose tree line is no object id: the hold of
+         * the attempt parses the commit, which JGit 8.0.0 {@code RevCommit.parseCanonical} reads with an unchecked
          * {@code InvalidObjectIdException}, and {@code RepositoryReader} converts it. The finalize ends as the
          * passed-on {@code FAILED} naming the class of the converted exception, and nothing escapes raw. A fetch never
          * brings such a commit in, so the reference is written into the clone directly, as the branch and as its
@@ -2178,7 +2177,8 @@ class FinalizeVersionTest {
 
                 assertAll(
                         () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), result.outcome(), "failed"),
-                        () -> assertEquals(target + ": " + CorruptObjectException.class.getName(), result.detail(),
+                        () -> assertEquals(target + ": hold: " + CorruptObjectException.class.getSimpleName(),
+                                result.detail(),
                                 "naming the converted class"),
                         () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing was pushed"),
                         () -> assertNull(tip(remote.repository(), StoreReferences.MAIN), "no main"));

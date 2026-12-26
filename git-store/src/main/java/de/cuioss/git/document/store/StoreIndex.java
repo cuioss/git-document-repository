@@ -499,7 +499,7 @@ public final class StoreIndex<E> implements AutoCloseable {
         String prefix = path.isEmpty() ? "" : path + "/";
         return RepositoryReader.read(tree, "tree", () -> {
             List<String> names = new ArrayList<>();
-            try (TreeWalk walk = new TreeWalk(repository)) {
+            try (TreeWalk walk = RepositoryReader.treeWalk(repository)) {
                 walk.addTree(tree);
                 walk.setRecursive(false);
                 if (!path.isEmpty()) {
@@ -1304,7 +1304,7 @@ public final class StoreIndex<E> implements AutoCloseable {
         List<String> directories = new ArrayList<>(scope.size());
         scope.forEach(collection -> directories.add(collection.directory()));
         return RepositoryReader.read(tree, "tree", () -> {
-            try (TreeWalk walk = new TreeWalk(repository)) {
+            try (TreeWalk walk = RepositoryReader.treeWalk(repository)) {
                 walk.addTree(tree);
                 walk.setRecursive(true);
                 walk.setFilter(directories.size() == 1 ? PathFilter.create(directories.getFirst())

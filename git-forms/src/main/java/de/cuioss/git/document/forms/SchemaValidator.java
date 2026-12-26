@@ -52,6 +52,11 @@ import org.jspecify.annotations.Nullable;
  * of a free-form map for example. In a field marked with {@value FormSchema#PERSONAL} it names declared properties and
  * positions only and ends at the object that holds such a key (GDR-FORMS-21).
  * <p>
+ * A match against {@code pattern} or a key of {@code patternProperties} is bounded, in the length of the text and in
+ * the reads of the whole check ({@link MatchBudget}). When one is refused, the result is {@link
+ * ValidationResult.Invalid} with a violation at each such value, or at the object that holds such a property name, and
+ * with no other: what the schema says about the rest rests on a match that was not decided.
+ * <p>
  * The keyword {@code format} is an annotation only and never asserted: the Draft 2020-12 dialect of the library enables
  * the vocabulary {@code format-annotation}, its default evaluators hold none for {@code format}, and its
  * {@code FormatEvaluatorFactory} is not registered here.
@@ -137,8 +142,13 @@ public final class SchemaValidator {
         Prepared prepared = schema.prepared();
         // the data model holds for the whole data, also for the reserved block the validator does not see
         DataNode.requireDataModel(data);
-        Validator.Result result = prepared.validator().validate(prepared.uri(),
-                DataNode.root(Reserved.without(data, schema.splitProperties())));
+        DataNode root = DataNode.root(Reserved.without(data, schema.splitProperties()));
+        MatchBudget budget = new MatchBudget();
+        Validator.Result result = budget.during(() -> prepared.validator().validate(prepared.uri(), root));
+        List<Violation> undecided = budget.refusals();
+        if (!undecided.isEmpty()) {
+            return new Evaluation(new ValidationResult.Invalid(schema.named(undecided, data)), List.of());
+        }
         if (result.isValid()) {
             List<FormatAnnotation> formats = new ArrayList<>();
             for (Annotation annotation : result.getAnnotations()) {
@@ -195,7 +205,8 @@ public final class SchemaValidator {
      * @param schema the schema of the kind
      * @param data   the data of the document
      * @return {@link ValidationResult.Valid} when no mandatory field is missing, otherwise
-     *         {@link ValidationResult.MandatoryFieldsMissing} with the JSON Pointers of the missing fields
+     *         {@link ValidationResult.MandatoryFieldsMissing} with the JSON Pointers of the missing fields, or
+     *         {@link ValidationResult.Invalid} when a match against a pattern was refused ({@link MatchBudget})
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if the data holds a value outside the JSON data model or is nested deeper than
      *                                  128 levels, checked before any schema is applied
@@ -204,8 +215,15 @@ public final class SchemaValidator {
         Objects.requireNonNull(schema, "schema");
         Objects.requireNonNull(data, "data");
         DataNode.requireDataModel(data);
-        List<String> missing = MandatoryFields.missing(schema, Reserved.without(data, schema.splitProperties()))
-                .stream().map(pointer -> schema.named(pointer, data)).toList();
+        MatchBudget budget = new MatchBudget();
+        List<String> found = budget.during(
+                () -> MandatoryFields.missing(schema, Reserved.without(data, schema.splitProperties())));
+        List<Violation> undecided = budget.refusals();
+        if (!undecided.isEmpty()) {
+            return new ValidationResult.Invalid(schema.named(undecided, data));
+        }
+        List<String> missing = MatchBudget.bounded(
+                () -> found.stream().map(pointer -> schema.named(pointer, data)).toList());
         return missing.isEmpty() ? new ValidationResult.Valid() : new ValidationResult.MandatoryFieldsMissing(missing);
     }
 
@@ -225,6 +243,7 @@ public final class SchemaValidator {
             Validator validator = new ValidatorFactory()
                     .withJsonNodeFactory(DataNode.FACTORY)
                     .withMessageProvider(KEY_ONLY)
+                    .withEvaluatorFactory(new BoundedPatterns())
                     .createValidator();
             URI uri = validator.registerSchema(SchemaResources.BASE, DataNode.root(withoutRequired));
             Map<String, @Nullable Object> definitions = new LinkedHashMap<>();

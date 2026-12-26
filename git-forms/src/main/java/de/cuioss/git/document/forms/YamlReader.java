@@ -124,9 +124,19 @@ final class YamlReader {
     private static final String TOO_LARGE_EXPONENT = "a number whose exponent exceeds " + MAX_EXPONENT
             + " in magnitude";
 
-    /** The load settings: comments not parsed, marks kept for the details, the limit of the text. */
-    private final LoadSettings settings = LoadSettings.builder().setUseMarks(true)
-            .setCodePointLimit(CODE_POINT_LIMIT).build();
+    /** The least buffer of the YAML library, its default. */
+    private static final int MIN_BUFFER_SIZE = 1024;
+
+    /**
+     * The load settings of a text: comments not parsed, marks kept for the details, the limit of the text, and a buffer
+     * that takes the whole text. snakeyaml-engine 3.2 copies all it holds of the current value each time it fills its
+     * buffer ({@code StreamReader.update}), so with a buffer of a fixed size the time to read a value without white
+     * space grows with the square of its length.
+     */
+    private static LoadSettings settings(String yaml) {
+        return LoadSettings.builder().setUseMarks(true).setCodePointLimit(CODE_POINT_LIMIT)
+                .setBufferSize(Math.clamp(yaml.length(), MIN_BUFFER_SIZE, CODE_POINT_LIMIT)).build();
+    }
 
     /**
      * Reads one YAML document.
@@ -167,6 +177,7 @@ final class YamlReader {
     /** Reads the one document of a text, keeping the mapping that built its root. */
     private FormsResult<Root> root(String yaml) {
         Objects.requireNonNull(yaml, "yaml");
+        LoadSettings settings = settings(yaml);
         try {
             return build(new ParserImpl(settings, new StreamReader(settings, yaml)));
         } catch (Refusal refusal) {
@@ -174,7 +185,9 @@ final class YamlReader {
         } catch (MarkedYamlEngineException e) {
             Optional<Mark> mark = e.getProblemMark().or(e::getContextMark);
             return malformed(position(mark) + ": not well-formed YAML");
-        } catch (YamlEngineException e) {
+        } catch (YamlEngineException | NumberFormatException _) {
+            // snakeyaml-engine 3.2 ScannerImpl parses the digits of a numbered escape with Integer.parseInt and lets
+            // its exception pass: for eight digits above the range of int, and for a text that ends behind the letter
             return malformed(UNKNOWN_POSITION + ": not well-formed YAML");
         }
     }
@@ -192,7 +205,7 @@ final class YamlReader {
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(content))
                     .toString();
-        } catch (CharacterCodingException e) {
+        } catch (CharacterCodingException _) {
             return null;
         }
     }

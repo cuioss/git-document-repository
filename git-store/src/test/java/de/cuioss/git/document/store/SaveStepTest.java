@@ -1465,21 +1465,18 @@ class SaveStepTest {
 
         try (var fixture = open(remote)) {
             fixture.draft(author, key, puts(Map.of(word() + "x", content())));
-            // the fetch of JGit 8.0.0 refuses such a tree itself, so it is written into the clone and not fetched
-            try (Repository clone = new FileRepositoryBuilder().setGitDir(fixture.gitDir().toFile()).setMustExist(true)
+            // the hold keeps a branch with a broken tree back, so the tree breaks after the hold of the attempt read it
+            Path clone = fixture.gitDir();
+            ObjectId whole;
+            try (Repository repository = new FileRepositoryBuilder().setGitDir(clone.toFile()).setMustExist(true)
                          .build()) {
-                FixtureRefs.truncatedDirectoryCommit(clone, target, directory, name, shape, start);
-                // as a fetch writes it: the hold moves the branch of the clone to its fetched tip (GDR-STORE-26)
-                RefUpdate fetched = clone.updateRef(StoreReferences.FETCHED_HEADS
-                        + target.substring(StoreReferences.HEADS.length()));
-                fetched.setNewObjectId(clone.exactRef(target).getObjectId());
-                fetched.setForceUpdate(true);
-                fetched.update();
+                whole = FixtureRefs.directoryTip(repository, target, directory, name, start);
             }
             fixture.operations().unchangedFetches(reads.size());
 
             for (Consumer<SaveStep.Attempt> read : reads) {
                 var result = fixture.save(author, key, attempt -> {
+                    FixtureRefs.breakTree(clone, whole, name, shape);
                     read.accept(attempt);
                     return new SaveStep.Edits(List.of());
                 });

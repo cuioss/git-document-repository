@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -54,6 +55,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -162,6 +164,65 @@ class RepositoryReaderBlameTest {
                                 created.line(3, before), changed.line(4, after))),
                         reader.blame(repository, changed.id(), after, null),
                         "a line changed after the rename carries the new path"));
+    }
+
+    /** Writes a tree of one file and, beside it, a directory. */
+    private static ObjectId beside(Repository repository, String file, String content, ObjectId directory)
+            throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var tree = new TreeFormatter();
+            tree.append(file, FileMode.REGULAR_FILE,
+                    inserter.insert(Constants.OBJ_BLOB, content.getBytes(StandardCharsets.UTF_8)));
+            tree.append("z", FileMode.TREE, directory);
+            var id = inserter.insert(tree);
+            inserter.flush();
+            return id;
+        }
+    }
+
+    @ParameterizedTest(name = "{0} names on {1} levels")
+    @CsvSource({"26, 4", "10, 60"})
+    @DisplayName("GDR-CORE-18: a rename whose search would read a tree above the bound is not followed, and the blame ends")
+    void renameBesideATreeAboveTheBound(int fanout, int levels, @InMemory Repository repository) throws Exception {
+        var content = text(line(), line());
+        var small = MalformedObjects.repeatingTree(repository, 1, 1);
+        var large = MalformedObjects.repeatingTree(repository, fanout, levels);
+        var created = MalformedObjects.commit(repository, beside(repository, "a", content, small), TestCommits.name());
+        var renamed = MalformedObjects.commit(repository, beside(repository, "b", content, large), TestCommits.name(),
+                created);
+        var removed = MalformedObjects.commit(repository, beside(repository, "b", content, small), TestCommits.name(),
+                renamed);
+
+        var blamed = reader.blame(repository, removed.name(), "b", null);
+
+        assertEquals(List.of(renamed.name() + " b", renamed.name() + " b"), sources(blamed),
+                "each line is of the commit that brought the file to its path");
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-18: a rename is followed also when another commit of the history has a tree above the bound")
+    void renameApartFromATreeAboveTheBound(@InMemory Repository repository) throws Exception {
+        var content = text(line(), line());
+        var small = MalformedObjects.repeatingTree(repository, 1, 1);
+        var large = MalformedObjects.repeatingTree(repository, 10, 60);
+        var created = MalformedObjects.commit(repository, beside(repository, "a", content, small), TestCommits.name());
+        var renamed = MalformedObjects.commit(repository, beside(repository, "b", content, small), TestCommits.name(),
+                created);
+        var added = MalformedObjects.commit(repository, beside(repository, "b", content, large), TestCommits.name(),
+                renamed);
+        var removed = MalformedObjects.commit(repository, beside(repository, "b", content, small), TestCommits.name(),
+                added);
+
+        var blamed = reader.blame(repository, removed.name(), "b", null);
+
+        assertEquals(List.of(created.name() + " a", created.name() + " a"), sources(blamed),
+                "each line is the first commit's, at its path there");
+    }
+
+    /** The commit and the path of every line. */
+    private static List<String> sources(GitResult<List<BlameLine>> blamed) {
+        return Objects.requireNonNull(blamed.value(), () -> "the blame has lines: " + blamed.detail()).stream()
+                .map(line -> line.commit() + " " + line.originalPath()).toList();
     }
 
     @Test

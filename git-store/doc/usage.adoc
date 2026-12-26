@@ -507,7 +507,8 @@ List<String> moved = value(writer.fetch());
 
 Source: `CommitListenerTest.fetchDeliversOldestFirst`. The value is the sorted list of the references the fetch
 moved. A branch held before a commit outside the paths of its key does not move past it
-(<<_restrict_a_signing_key_to_paths>>).
+(<<_restrict_a_signing_key_to_paths>>), nor does one held before a tree above the bound (<<_trees_above_the_bound>>).
+A branch that cannot be read ends the fetch as `FAILED` naming it, after every other branch was moved.
 
 `writer.schedules().fetchPeriodically(executor)` fetches every `fetch.interval` on the caller's `ScheduledExecutorService` and
 returns a `FetchSchedule` to cancel. A non-success is logged and the schedule goes on. A run that throws, for example
@@ -617,11 +618,24 @@ commit that puts the file back to what it held before the first of them
 file without offense: the repair then takes two commits, first the content the earlier offense asks for, then one the
 merge asks for (`BranchHoldTest.carriedOffenseDoesNotRestoreARollback`). Deleting the branch on the remote releases
 its hold as well (`BranchHoldTest.deletedBranchReleasesItsHold`). Without the file, or
-without a line that carries `paths`, nothing is checked (`BranchHoldTest.nothingCheckedWithoutFile`); a configured file
+without a line that carries `paths`, only the trees are checked (`BranchHoldTest.nothingCheckedWithoutFile`); a configured file
 that cannot be read ends `open` and `fetch` with its non-success (`BranchHoldTest.unreadableFileEndsOpenAndFetch`).
 
 The file is read only from the configuration, never from the repository, and again on every open and fetch: a changed
 file is applied to every commit at the next fetch.
+
+[#_trees_above_the_bound]
+*Trees above the bound.* A branch is held as well when its tree has more than 200,000 entries, files and directories
+together, or more than 64 levels, or cannot be read, with and without the file and a restricted key. The clone keeps
+the branch at its newest commit with a tree within the bound; every other branch is read, searched, saved and
+finalized as before (`OversizedTreeTest.othersGoOn`). Push a commit with a tree within the bound on top, or reset or
+delete the branch: the next fetch releases the hold (`OversizedTreeTest.released`). When a restricted key signed the
+commit with that tree or the commit after it, a commit of an unrestricted key has to bring back the whole tree the
+branch is held at (`OversizedTreeTest.restoredByTheWholeTree`); it settles every other offending commit since then as
+well (`OversizedTreeTest.stackedOffensesReleasedByTheHeldTree`). A save or finalize that would write such a tree is `REFUSED`, detail
+`<branch>: tree above 200000 entries or 64 levels or not readable, not pushed`
+(`OversizedTreeTest.ownCommitRefused`). So is a draft, detail `draft: tree above 200000 entries or 64 levels, not
+written`; the draft stays as it was (`OversizedTreeTest.draftStaysWithinTheBound`).
 
 *Give a restricted role a new key.* Do not narrow a key that already signed without restriction by ending its line
 with `valid-before` and adding a line with `paths`: the committer time is set by whoever signs, so the holder can date
@@ -891,7 +905,9 @@ callback holding a lock of the clone; call again after the callback returned. Wi
 `<branch>: held before <commit id>`, the branch is held (<<_restrict_a_signing_key_to_paths>>): the administrator
 restores the files. With the detail `<branch>: outside the paths of its key or above 16 MiB, not pushed`, the commit would leave the
 paths of the store's own key: the administrator widens them; or the commit would be above 16 MiB while a key is
-restricted: the application writes less, for example a shorter message.
+restricted: the application writes less, for example a shorter message. With the detail
+`<branch>: tree above 200000 entries or 64 levels or not readable, not pushed`, or
+`draft: tree above 200000 entries or 64 levels, not written`, the repository would grow above the bound of a tree: the application rolls the alias over to a further repository.
 |`UNAVAILABLE` |A key source or a provider cannot be reached, or a save step refused with it (detail
 `<target>: step: refused`); retry later.
 |`INCOMPLETE` |A finalize whose push of the version failed, or a due check that ended early: finalize again, or let
@@ -999,9 +1015,14 @@ configuration report the finding again; the stored proof is the operator's to ex
   save step. A blob within the bound stored as a delta against a larger object still loads that object, and the
   signature verification and the hold load a larger commit stored as a delta or delta base whole (JGit 8.0.0, accepted
   by the owner on 2026-12-03, xref:design.adoc#GDR-STORE-21[GDR-STORE-21]).
+* *Size of a repository.* The tree of a branch holds at most 200,000 entries, files and directories together, on 64
+  levels (`TreeBound` of `git-core`; no setting). A branch above it is held (<<_trees_above_the_bound>>). A document of
+  `git-forms` with its parts, texts and files takes about 14 entries, so a repository holds some 14,000 of
+  them on `main`; roll the alias over before.
 * *Drafts live in the clone only.* A draft is lost with the clone unless the operator backs up its storage.
 * *Validity at the committer time.* The signature verification checks a key at the committer time the commit states,
-  as `git verify-commit` does; the anchoring closes that gap.
+  as `git verify-commit` does; the anchoring closes that gap. A commit of a listed key whose time cannot be read is
+  `OUTSIDE_VALIDITY`.
 * *A pinned finalize of a numbered entry.* The returned `Version` cannot show whether the pinned save was finalized as
   a version of its own (see <<_a_pinned_finalize_can_complete_an_earlier_finalize>>).
 * *Lost race in an unknown wording.* A lost race in a wording `git-core` does not recognise ends the save or finalize

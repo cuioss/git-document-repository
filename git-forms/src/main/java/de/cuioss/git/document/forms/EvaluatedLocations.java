@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -52,7 +53,8 @@ import org.jspecify.annotations.Nullable;
  * the schemas applied in place, which the in-place chain of {@link InPlaceCycles#MAX_IN_PLACE_CHAIN} schemas and the
  * nesting limit of {@link DataNode#MAX_DEPTH} levels bound. That cost is accepted.
  * <p>
- * One instance serves one check and is not shared between threads.
+ * One instance serves one check and is not shared between threads. The matches of property names and those of the
+ * validator take the {@link MatchBudget} of the check, whose refusals decide its result.
  */
 final class EvaluatedLocations {
 
@@ -87,11 +89,12 @@ final class EvaluatedLocations {
      *
      * @param keywords the schema at the location of {@code unevaluatedProperties}
      * @param object   the value at that location
+     * @param pointer  the JSON Pointer of the value, for a match that is refused
      * @return the evaluated names
      */
-    Set<String> properties(Map<?, ?> keywords, Map<?, ?> object) {
+    Set<String> properties(Map<?, ?> keywords, Map<?, ?> object, String pointer) {
         Set<String> names = new HashSet<>();
-        addProperties(keywords, object, names, FormSchema.identitySet(), false);
+        addProperties(keywords, new Located(object, pointer), names, FormSchema.identitySet(), false);
         return names;
     }
 
@@ -101,26 +104,30 @@ final class EvaluatedLocations {
      *
      * @param keywords the schema at the location of {@code unevaluatedItems}
      * @param array    the value at that location
+     * @param pointer  the JSON Pointer of the value, for a match that is refused
      * @return the evaluated positions, from 0
      */
-    Set<Integer> items(Map<?, ?> keywords, List<?> array) {
+    Set<Integer> items(Map<?, ?> keywords, List<?> array, String pointer) {
         Set<Integer> positions = new HashSet<>();
-        addItems(keywords, array, positions, FormSchema.identitySet(), false);
+        addItems(keywords, new Located(array, pointer), positions, FormSchema.identitySet(), false);
         return positions;
     }
 
-    private void addProperties(Map<?, ?> keywords, Map<?, ?> object, Set<String> names, Set<Object> visited,
+    private void addProperties(Map<?, ?> keywords, Located object, Set<String> names, Set<Object> visited,
             boolean inPlace) {
         if (!visited.add(keywords)) {
             return;
         }
         Map<?, ?> named = keywords.get(PROPERTIES) instanceof Map<?, ?> properties ? properties : Map.of();
         List<Pattern> patterns = patterns(keywords);
+        MatchBudget budget = MatchBudget.current();
         boolean all = keywords.containsKey(ADDITIONAL_PROPERTIES)
                 || inPlace && keywords.containsKey(UNEVALUATED_PROPERTIES);
-        for (Object key : object.keySet()) {
+        for (Object key : ((Map<?, ?>) Objects.requireNonNull(object.value())).keySet()) {
             if (key instanceof String name && (all || named.containsKey(name)
-                    || patterns.stream().anyMatch(pattern -> pattern.matcher(name).find()))) {
+                    || patterns.stream()
+                    .anyMatch(pattern -> budget.name(pattern, name, object.pointer())
+                            == MatchBudget.Match.FOUND))) {
                 names.add(name);
             }
         }
@@ -129,7 +136,7 @@ final class EvaluatedLocations {
         }
     }
 
-    private void addItems(Map<?, ?> keywords, List<?> array, Set<Integer> positions, Set<Object> visited,
+    private void addItems(Map<?, ?> keywords, Located array, Set<Integer> positions, Set<Object> visited,
             boolean inPlace) {
         if (!visited.add(keywords)) {
             return;
@@ -137,8 +144,10 @@ final class EvaluatedLocations {
         int leading = keywords.get(PREFIX_ITEMS) instanceof List<?> prefixItems ? prefixItems.size() : 0;
         boolean all = keywords.containsKey(ITEMS) || inPlace && keywords.containsKey(UNEVALUATED_ITEMS);
         @Nullable Object contains = keywords.get(CONTAINS);
-        for (int index = 0; index < array.size(); index++) {
-            if (all || index < leading || contains != null && satisfies(contains, array.get(index))) {
+        List<?> items = (List<?>) Objects.requireNonNull(array.value());
+        for (int index = 0; index < items.size(); index++) {
+            if (all || index < leading || contains != null
+                    && satisfies(contains, new Located(items.get(index), array.pointer() + "/" + index))) {
                 positions.add(index);
             }
         }
@@ -152,7 +161,7 @@ final class EvaluatedLocations {
      * {@code anyOf} and {@code oneOf}, {@code if} and the branch it selects, the schemas of {@code dependentSchemas}
      * whose property an object holds, and the targets of the references.
      */
-    private List<Map<?, ?>> appliedSchemas(Map<?, ?> keywords, @Nullable Object value) {
+    private List<Map<?, ?>> appliedSchemas(Map<?, ?> keywords, Located value) {
         List<Map<?, ?>> candidates = new ArrayList<>();
         for (String keyword : IN_PLACE_LISTS) {
             if (keywords.get(keyword) instanceof List<?> members) {
@@ -164,7 +173,7 @@ final class EvaluatedLocations {
             FormSchema.addSchema(candidates, condition);
             FormSchema.addSchema(candidates, keywords.get(satisfies(condition, value) ? "then" : "else"));
         }
-        if (value instanceof Map<?, ?> object && keywords.get("dependentSchemas") instanceof Map<?, ?> dependent) {
+        if (value.value() instanceof Map<?, ?> object && keywords.get("dependentSchemas") instanceof Map<?, ?> dependent) {
             dependent.forEach((name, dependentSchema) -> {
                 if (object.containsKey(name)) {
                     FormSchema.addSchema(candidates, dependentSchema);
@@ -180,7 +189,7 @@ final class EvaluatedLocations {
      * boolean schema by its value, an object schema through the reference to it that the preparation registered, which
      * the validator resolves within the registered schema.
      */
-    private boolean satisfies(@Nullable Object subSchema, @Nullable Object value) {
+    private boolean satisfies(@Nullable Object subSchema, Located value) {
         if (subSchema instanceof Boolean bool) {
             return bool;
         }
@@ -194,8 +203,17 @@ final class EvaluatedLocations {
         }
         Map<Object, Boolean> byValue = satisfied.computeIfAbsent(subSchema, key -> new IdentityHashMap<>());
         // IdentityHashMap admits the null value as a key; the validation never calls back into this method
-        return byValue.computeIfAbsent(value,
-                key -> prepared.validator().validate(applied.get(), DataNode.root(key)).isValid());
+        return byValue.computeIfAbsent(value.value(), key -> prepared.validator()
+                .validate(applied.get(), DataNode.at(key, value.pointer())).isValid());
+    }
+
+    /**
+     * A value of the data with its place.
+     *
+     * @param value   the value
+     * @param pointer its JSON Pointer from the root of the data
+     */
+    private record Located(@Nullable Object value, String pointer) {
     }
 
     /**
@@ -209,7 +227,7 @@ final class EvaluatedLocations {
             for (Object pattern : byPattern.keySet()) {
                 try {
                     patterns.add(Pattern.compile((String) pattern));
-                } catch (PatternSyntaxException e) {
+                } catch (PatternSyntaxException _) {
                     // left out; the pattern is part of the schema and is not quoted
                 }
             }

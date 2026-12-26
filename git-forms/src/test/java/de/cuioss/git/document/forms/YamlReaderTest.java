@@ -21,7 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.lang.management.ManagementFactory;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -34,6 +36,7 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 
+import com.sun.management.ThreadMXBean;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.test.generator.Generators;
@@ -47,6 +50,7 @@ import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Reading YAML into the JSON data model of ADR-0008: mappings in the key order of the source, sequences, and plain
@@ -298,6 +302,51 @@ class YamlReaderTest {
                             () -> "the detail names the position and the problem: " + detail),
                     () -> assertFalse(detail.contains(key), "the detail carries no key"),
                     () -> assertFalse(detail.contains(value), "the detail carries no value"));
+        }
+
+        @ParameterizedTest(name = "ADR-0008: a text with {0} is MALFORMED")
+        @ValueSource(strings = {"\\U80000000\"", "\\UFFFFFFFF\"", "\\u", "\\U", "\\x"})
+        @DisplayName("ADR-0008: an escape whose number the YAML library cannot parse is MALFORMED, never an exception")
+        void escapeThatIsNoNumber(String escape) {
+            var value = marker();
+
+            var result = reader.read(name() + ": \"" + value + escape);
+
+            assertAll(
+                    () -> assertEquals(MALFORMED, result.outcome(), "the text is refused as MALFORMED"),
+                    () -> assertEquals("unknown position: not well-formed YAML", result.detail(),
+                            "the detail names the problem and no content"));
+        }
+    }
+
+    @Nested
+    @DisplayName("long values")
+    class LongValues {
+
+        /** What reading one value of the length allocates: copies of what was read before show here. */
+        private long allocated(int letters) {
+            var threads = assertInstanceOf(ThreadMXBean.class, ManagementFactory.getThreadMXBean());
+            assumeTrue(threads.isThreadAllocatedMemorySupported() && threads.isThreadAllocatedMemoryEnabled(),
+                    "the JVM measures the allocation per thread");
+            var letter = Generators.letterStrings(1, 1).next();
+            var yaml = "a: " + letter.repeat(letters);
+            long before = threads.getCurrentThreadAllocatedBytes();
+            var result = reader.read(yaml);
+            long after = threads.getCurrentThreadAllocatedBytes();
+            assertEquals(Map.of("a", letter.repeat(letters)), result.value(), "the value is read");
+            return after - before;
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-3: the memory a value without white space takes to read grows with its length, not with its square")
+        void linearInTheLength() {
+            allocated(1_000);
+
+            long quarter = allocated(750_000);
+            long whole = allocated(3_000_000);
+
+            // four times the length: four times the bytes when nothing is copied again, sixteen when all of it is
+            assertTrue(whole < 8 * quarter, () -> "750,000 letters took " + quarter + " bytes, 3,000,000 took " + whole);
         }
     }
 

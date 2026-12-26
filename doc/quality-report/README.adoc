@@ -93,23 +93,23 @@ These findings are of severity high. Each was reproduced by a test that asserts 
 
 |A small push whose tree contains itself many times stops the application, also after a restart.
 |A right to push to any branch
-|xref:security-input.adoc#SEC-D-1[SEC-D-1]
+|xref:security-input.adoc#SEC-D-1[SEC-D-1], fixed in #262
 
 |One signed commit with an unreadable time stops every open, fetch and save.
 |A right to push; a key restricted by `paths` is in use
-|xref:git-store-signatures.adoc#STORE-D-1[STORE-D-1]
+|xref:git-store-signatures.adoc#STORE-D-1[STORE-D-1], fixed in #262
 
 |One YAML escape makes the reader throw. Such a file stops the search, the periodic fetch and the person directory.
 |A right to push
-|xref:git-forms-schema.adoc#FORMS-B-1[FORMS-B-1]
+|xref:git-forms-schema.adoc#FORMS-B-1[FORMS-B-1], fixed in #262 for `git-forms`; the person directory is open
 
 |A long text under an ordinary `pattern` holds up every save and fetch.
 |A user of the application
-|xref:git-forms-schema.adoc#FORMS-B-2[FORMS-B-2]
+|xref:git-forms-schema.adoc#FORMS-B-2[FORMS-B-2], fixed in #262
 
 |One long value without white space holds up every save and fetch for many seconds.
 |A user of the application
-|xref:git-forms-schema.adoc#NEW-FORMS-B-1[NEW-FORMS-B-1]
+|xref:git-forms-schema.adoc#NEW-FORMS-B-1[NEW-FORMS-B-1], fixed in #262 for `git-forms`; `git-directory` is open
 
 |A key with a number nobody allocated creates an entry and later blocks the collection.
 |An application that passes a key on unchecked

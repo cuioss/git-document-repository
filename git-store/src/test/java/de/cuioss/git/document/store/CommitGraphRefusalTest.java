@@ -245,8 +245,8 @@ class CommitGraphRefusalTest {
             } else {
                 assertAll(
                         () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), opened.outcome(), "a failure"),
-                        () -> assertEquals(alias + ": hold: " + damage.failure, opened.detail(),
-                                "the detail names the exception of the read"),
+                        () -> assertEquals(StoreReferences.MAIN + ": hold: " + damage.failure,
+                                opened.detail(), "the detail names the branch and the exception of the read"),
                         () -> assertNull(opened.value(), "no value"),
                         () -> assertEquals(second, tip(repository), "the branch did not move"));
             }
