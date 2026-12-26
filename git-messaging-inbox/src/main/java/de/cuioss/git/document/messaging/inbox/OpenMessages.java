@@ -121,7 +121,8 @@ final class OpenMessages {
      * @param open  the open messages by recipient
      * @return the recipients whose inbox the target holds with exactly their open messages;
      *         {@link StoreOutcome#REFUSED} for an inbox that holds other files, also one that holds a file while its
-     *         recipient has no open message; or the passed-on outcome of an inbox that cannot be read. No detail names a recipient
+     *         recipient has no open message; or the passed-on outcome of an inbox that cannot be read. No detail
+     *         names a recipient
      */
     static StoreResult<Set<String>> carried(Repository clone, Map<String, List<InboxMessage>> open) {
         List<Ref> branches;

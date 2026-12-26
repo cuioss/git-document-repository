@@ -705,7 +705,8 @@ module strips its metadata before storing, replaces an image of another format a
 `PersonEntry.Image(format, id)`; the same image again writes no commit on an entry that holds initials and has no
 further image file beside it, however its entry file is written. The stored image holds the parts the module
 names and no other, so a part its format does not define goes as well, and so does every byte after the end of a
-PNG or a JPEG. A WebP whose `RIFF` size does not end with the file is refused. A PNG keeps the chunks of its image, palette, transparency, colour and animation; it loses its text chunks,
+PNG or a JPEG. A WebP whose `RIFF` size does not end with the file is refused. A PNG keeps the chunks of its image,
+palette, transparency, colour and animation; it loses its text chunks,
 `eXIf`, `bKGD`, `pHYs`, `hIST`, `sPLT` and `tIME`. A WebP keeps its bitstream, and in the extended format its
 canvas, colour profile, alpha and animation. Of a JPEG it
 keeps the table, frame and scan segments, the JFIF segment without its thumbnail, the ICC profile and the Adobe

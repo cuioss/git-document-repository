@@ -338,7 +338,8 @@ signed root commit holding the open messages and nothing else. Ids, contents and
 * *It compares what the new repository already holds.* Each inbox with a branch there must hold the open messages of
   its recipient in the old repository and no other file, by message id. This covers an inbox of the new repository
   that holds a file while its recipient has no open message in the old one; an inbox there that holds no file is
-  accepted for such a recipient, since nothing is missing or wrong in it. A difference refuses the whole call as `REFUSED`, with the detail
+  accepted for such a recipient, since nothing is missing or wrong in it. A difference refuses the whole call as
+  `REFUSED`, with the detail
   `target: an inbox holds other messages than the open ones of this repository`, before anything is written and
   naming no recipient. It means that the old repository was written to after an earlier call carried that inbox, or
   the new one by something else than this call: the
