@@ -194,7 +194,8 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-14[GDR-CORE-14].
   again.
 * With the reservation it must remove what that addition left: the working tree of that branch it registered and
   left locked, with everything in it, or else its claim of the target. Where it finds no such working tree it must
-  remove nothing another writer made, and it must keep the working tree of another addition.
+  remove nothing another writer made, and it must keep the working tree of another addition, also one added at the
+  same path since.
 * A release that fails must keep the reservation, so that it can be repeated.
 * The release must start no process (<<GDR-CORE-1>>).
 

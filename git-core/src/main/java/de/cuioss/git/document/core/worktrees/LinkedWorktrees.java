@@ -17,6 +17,7 @@ package de.cuioss.git.document.core.worktrees;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
@@ -34,6 +35,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -86,8 +88,14 @@ final class LinkedWorktrees {
     /** The first line of a recorded claim whose target directory the caller supplied. */
     private static final String SUPPLIED = "supplied";
 
-    /** The size above which a reservation file holds no claim this class wrote. */
+    /** The size above which a reservation file holds no claim this class wrote, and a {@code .git} file no path. */
     private static final long MAX_CLAIM_BYTES = 16L * 1024;
+
+    /** The character that starts an escape in a recorded path: itself, or {@code n} for a line break. */
+    private static final char ESCAPE = '\\';
+
+    /** The start of a {@code .git} file that names a git directory. */
+    private static final String GITDIR_PREFIX = "gitdir: ";
 
     /** The file of a rebase that names the branch being rebased, in each of the two directories of a rebase. */
     private static final List<String> REBASE_HEAD_NAMES = List.of("rebase-merge/head-name", "rebase-apply/head-name");
@@ -121,7 +129,7 @@ final class LinkedWorktrees {
             write(admin.resolve(Constants.GITDIR_FILE), worktree.resolve(Constants.DOT_GIT).toString());
             write(admin.resolve(COMMONDIR), "../..");
             write(admin.resolve(Constants.HEAD), head.startsWith(Constants.R_REFS) ? REF_PREFIX + head : head);
-            write(worktree.resolve(Constants.DOT_GIT), "gitdir: " + admin);
+            write(worktree.resolve(Constants.DOT_GIT), GITDIR_PREFIX + admin);
         } catch (IOException e) {
             try {
                 deleteTree(admin);
@@ -261,20 +269,107 @@ final class LinkedWorktrees {
         }
     }
 
-    /** The administration directories of a common git directory, ordered by name. */
+    /**
+     * The administration directories of a common git directory, ordered by name. Whether an entry is a directory is
+     * read from its attributes, so an entry that cannot be inspected, as every entry of a directory the process may
+     * list and not enter, fails the read, where {@link Files#isDirectory} answers {@code false} and would leave the
+     * entry out.
+     *
+     * @throws IOException if the entries cannot be listed or one of them cannot be inspected
+     */
     private static List<Path> adminDirectories(Path commonDir) throws IOException {
         Path base = commonDir.resolve(WORKTREES);
         var admins = new ArrayList<Path>();
-        if (!Files.isDirectory(base)) {
+        if (!isDirectory(base)) {
             return admins;
         }
-        try (DirectoryStream<Path> entries = Files.newDirectoryStream(base, Files::isDirectory)) {
-            entries.forEach(admins::add);
-        } catch (DirectoryIteratorException e) {
-            throw e.getCause();
+        for (Path entry : entries(base)) {
+            if (isDirectory(entry)) {
+                admins.add(entry);
+            }
         }
         admins.sort(null);
         return admins;
+    }
+
+    /** Whether an entry is a directory, a missing one being none; any other failure to inspect it propagates. */
+    private static boolean isDirectory(Path entry) throws IOException {
+        try {
+            return isPresent(entry) && Files.readAttributes(entry, BasicFileAttributes.class).isDirectory();
+        } catch (NoSuchFileException _) {
+            return false;
+        }
+    }
+
+    /**
+     * The entries of a directory. An I/O error while they are iterated surfaces from the iterator of the
+     * {@link DirectoryStream} as the unchecked {@link DirectoryIteratorException} (JDK 25 {@code DirectoryStream}) and
+     * is thrown here as the {@link IOException} it wraps.
+     *
+     * @param directory the directory
+     * @return its entries, in the order of the file system
+     * @throws IOException if the directory cannot be listed
+     */
+    static List<Path> entries(Path directory) throws IOException {
+        var held = new ArrayList<Path>();
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory)) {
+            entries.forEach(held::add);
+        } catch (DirectoryIteratorException e) {
+            throw e.getCause();
+        }
+        return held;
+    }
+
+    /**
+     * The git directory the {@code .git} entry of a working-tree root names: the entry itself when it is a directory,
+     * and for a file the path after {@code gitdir: }, without the line ends at its end and resolved against the root
+     * (the form of gitrepository-layout(5), which JGit 8.0.0 {@code BaseRepositoryBuilder.getSymRef} reads too).
+     *
+     * @param root the root of a working tree
+     * @return the named directory, or empty for a root without the entry and for a file that names none: an empty one,
+     *         as an addition claims its target with, one of another content, and one above 16 KiB
+     * @throws IOException if the entry cannot be inspected or read
+     */
+    static Optional<Path> gitDirectoryOf(Path root) throws IOException {
+        Path entry = root.resolve(Constants.DOT_GIT);
+        if (!isPresent(entry)) {
+            return Optional.empty();
+        }
+        try {
+            var attributes = Files.readAttributes(entry, BasicFileAttributes.class);
+            if (attributes.isDirectory()) {
+                return Optional.of(entry);
+            }
+            if (!attributes.isRegularFile() || attributes.size() > MAX_CLAIM_BYTES) {
+                return Optional.empty();
+            }
+            String content = new String(Files.readAllBytes(entry), StandardCharsets.UTF_8);
+            if (!content.startsWith(GITDIR_PREFIX)) {
+                return Optional.empty();
+            }
+            String named = content.substring(GITDIR_PREFIX.length());
+            int end = named.length();
+            while (end > 0 && (named.charAt(end - 1) == '\n' || named.charAt(end - 1) == '\r')) {
+                end--;
+            }
+            return end == 0 ? Optional.empty() : Optional.of(root.resolve(named.substring(0, end)).normalize());
+        } catch (NoSuchFileException | InvalidPathException _) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Whether the {@code .git} entry of a working-tree root names a git directory: the common directory for the main
+     * working tree, the administration directory for a linked one.
+     *
+     * @param root         the root of a working tree
+     * @param gitDirectory the git directory
+     * @return whether the entry names that directory ({@link Files#isSameFile})
+     * @throws IOException if the entry or the directory it names cannot be inspected
+     */
+    static boolean namesGitDirectory(Path root, Path gitDirectory) throws IOException {
+        Optional<Path> named = gitDirectoryOf(root);
+        return named.isPresent() && isPresent(named.get()) && Files.isSameFile(named.get(), gitDirectory);
     }
 
     /**
@@ -341,32 +436,41 @@ final class LinkedWorktrees {
     /**
      * What an addition claimed before it reserved its branch, as its reservation file records it.
      *
+     * @param root             the real root of the main working tree the addition was made at
      * @param target           the canonical target directory the addition claimed
      * @param createdDirectory whether the addition created that directory
      */
-    record Claim(Path target, boolean createdDirectory) {
+    record Claim(Path root, Path target, boolean createdDirectory) {
     }
 
     /**
      * Records the claim of an addition in its reservation file, so that
-     * {@link AbandonedAddition#release(Path, Path, String)} finds what the addition left when its process ended: two
-     * lines, {@code created} or {@code supplied} and the target directory. The file is written to a partial file and
-     * moved into place, so it is empty or holds the whole record, never a part of it.
+     * {@link AbandonedAddition#release(Path, String)} finds what the addition left when its process ended: three
+     * lines, {@code created} or {@code supplied}, the root of the main working tree and the target directory. In a
+     * path a backslash is written twice and a line break as a backslash and {@code n}, so every path keeps its line.
+     * The file is written to a partial file and moved into place, so it is empty or holds the whole record, never a
+     * part of it.
      *
      * @param reservation the reservation {@link #reserveBranch(Path, String)} returned
      * @param claim       the claim of the addition that holds the reservation
      * @throws IOException if the record cannot be written
      */
     static void recordClaim(Path reservation, Claim claim) throws IOException {
-        write(reservation, (claim.createdDirectory() ? CREATED : SUPPLIED) + "\n" + claim.target());
+        write(reservation, (claim.createdDirectory() ? CREATED : SUPPLIED) + "\n" + escaped(claim.root()) + "\n"
+                + escaped(claim.target()));
+    }
+
+    private static String escaped(Path path) {
+        return path.toString().replace("\\", "\\\\").replace("\n", "\\n");
     }
 
     /**
      * Reads the claim a reservation file records. A file that holds anything else than a whole record of
      * {@link #recordClaim(Path, Claim)} records no claim: an empty one, as {@link #reserveBranch(Path, String)} creates
      * it and as an addition leaves it whose process ended before the record was written, one without the line end
-     * after the target, one whose target is no absolute path of this file system or holds a line break, and one above
-     * 16 KiB. The content is decoded leniently, so no content makes the read fail.
+     * after the target, one with a path that is no absolute, normalized path of this file system or holds another
+     * escape than the two of a record, and one above 16 KiB. The content is decoded leniently, so no content makes the
+     * read fail.
      *
      * @param reservation the reservation file
      * @return the recorded claim, or empty if the file records none
@@ -378,14 +482,37 @@ final class LinkedWorktrees {
             return Optional.empty();
         }
         String[] lines = new String(Files.readAllBytes(reservation), StandardCharsets.UTF_8).split("\n", -1);
-        if (lines.length != 3 || !lines[2].isEmpty() || !CREATED.equals(lines[0]) && !SUPPLIED.equals(lines[0])) {
+        if (lines.length != 4 || !lines[3].isEmpty() || !CREATED.equals(lines[0]) && !SUPPLIED.equals(lines[0])) {
             return Optional.empty();
         }
+        Optional<Path> root = recordedPath(lines[1]);
+        Optional<Path> target = recordedPath(lines[2]);
+        return root.isPresent() && target.isPresent()
+                ? Optional.of(new Claim(root.get(), target.get(), CREATED.equals(lines[0])))
+                : Optional.empty();
+    }
+
+    /** The path a line of a record holds, or empty for a line {@link #escaped(Path)} did not write. */
+    private static Optional<Path> recordedPath(String line) {
+        var text = new StringBuilder();
+        int index = 0;
+        while (index < line.length()) {
+            char next = line.charAt(index++);
+            if (next == ESCAPE) {
+                if (index == line.length()) {
+                    return Optional.empty();
+                }
+                char escape = line.charAt(index++);
+                if (escape != ESCAPE && escape != 'n') {
+                    return Optional.empty();
+                }
+                next = escape == 'n' ? '\n' : ESCAPE;
+            }
+            text.append(next);
+        }
         try {
-            Path target = Path.of(lines[1]);
-            return target.isAbsolute() && target.equals(target.normalize())
-                    ? Optional.of(new Claim(target, CREATED.equals(lines[0])))
-                    : Optional.empty();
+            Path path = Path.of(text.toString());
+            return path.isAbsolute() && path.equals(path.normalize()) ? Optional.of(path) : Optional.empty();
         } catch (InvalidPathException _) {
             return Optional.empty();
         }
@@ -404,7 +531,8 @@ final class LinkedWorktrees {
      * @param target    the canonical target directory of the addition
      * @param branchRef the full name of the branch of the addition
      * @return the administration directories, ordered by name
-     * @throws IOException if the administration directories cannot be listed or a present file cannot be read
+     * @throws IOException if the administration directories cannot be listed or inspected, or a present file cannot
+     *                     be read
      */
     static List<Path> unfinished(Path commonDir, Path target, String branchRef) throws IOException {
         Path gitFile = target.resolve(Constants.DOT_GIT);
@@ -420,6 +548,44 @@ final class LinkedWorktrees {
             }
         }
         return left;
+    }
+
+    /**
+     * Tells whether an administration directory can be removed from the directory that holds it, before anything of
+     * it or of its working tree is deleted: a removal that cannot end leaves everything, and with it what
+     * {@link #unfinished} finds the directory by.
+     *
+     * @param admin the administration directory
+     * @throws AccessDeniedException if the process may not write to the directory that holds it
+     */
+    static void requireRemovable(Path admin) throws AccessDeniedException {
+        Path base = Objects.requireNonNull(admin.getParent(), "parent");
+        if (!Files.isWritable(base)) {
+            throw new AccessDeniedException(base.toString());
+        }
+    }
+
+    /**
+     * Deletes an administration directory {@link #unfinished} found, in an order that lets a deletion that fails be
+     * repeated: every other entry before {@code gitdir}, and {@code locked} last. So while one of the other entries is
+     * left, among them the {@code HEAD} by which the branch counts as checked out, {@link #unfinished} finds the
+     * directory again; one that fails after {@code gitdir} is gone leaves a directory that names no working tree and
+     * holds no branch.
+     *
+     * @param admin the administration directory
+     * @throws IOException if an entry cannot be deleted
+     */
+    static void deleteUnfinished(Path admin) throws IOException {
+        Path gitdir = admin.resolve(Constants.GITDIR_FILE);
+        Path lock = admin.resolve(LOCKED);
+        for (Path entry : entries(admin)) {
+            if (!entry.equals(gitdir) && !entry.equals(lock)) {
+                deleteTree(entry);
+            }
+        }
+        Files.deleteIfExists(gitdir);
+        Files.deleteIfExists(lock);
+        Files.deleteIfExists(admin);
     }
 
     /**

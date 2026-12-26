@@ -405,7 +405,8 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
                     return GitResult.of(GitOutcome.BRANCH_CHECKED_OUT, CHECKED_OUT);
                 }
                 // the reservation is this attempt's from here on, so a record that fails is rolled back with it
-                LinkedWorktrees.recordClaim(reservation, new LinkedWorktrees.Claim(target, createdDirectory));
+                LinkedWorktrees.recordClaim(reservation, new LinkedWorktrees.Claim(
+                        main.getWorkTree().toPath().toRealPath(), target, createdDirectory));
             }
             StartPoint resolved = existingBranch
                     ? existingBranchStart(main, commonDir, Objects.requireNonNull(branch), branchRef)
@@ -1428,8 +1429,9 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * only. The reservation file is named by the SHA-1 of the full branch name, so no caller string reaches a file name
      * of the repository; it is resolved in the real common directory, and a missing file is
      * {@link GitOutcome#NOT_FOUND}. What the addition left is removed before the reservation is deleted
-     * ({@link AbandonedAddition}); a repository without a main working tree holds no addition, so only the
-     * reservation is deleted there. The detail of a refusal names the field only, never the string (GDR-NFR-3), a
+     * ({@link AbandonedAddition}), at the root the reservation records, which must be the main working tree of this
+     * repository; so the release does the same at every root, also where the git directory lies apart from the main
+     * working tree. The detail of a refusal names the field only, never the string (GDR-NFR-3), a
      * failure its exception class, and the log message carries no argument.
      */
     @Override
@@ -1446,18 +1448,14 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
                 return GitResult.of(GitOutcome.REFUSED_BY_POLICY, INVALID_BRANCH);
             }
             Path commonDir = repository.getCommonDirectory().toPath().toRealPath();
-            Path mainRoot;
-            try (Repository main = mainRepository(commonDir)) {
-                mainRoot = main.isBare() ? null : main.getWorkTree().toPath().toRealPath();
-            }
-            if (!AbandonedAddition.release(commonDir, mainRoot, branchRef)) {
+            if (!AbandonedAddition.release(commonDir, branchRef)) {
                 return GitResult.of(GitOutcome.NOT_FOUND, BRANCH + ": no reservation");
             }
             LOGGER.info(INFO.BRANCH_RESERVATION_RELEASED);
             return GitResult.ok(branchRef);
         } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, root.toString());
-        } catch (IOException | JGitInternalException | IllegalArgumentException | NoWorkTreeException e) {
+        } catch (IOException | JGitInternalException | IllegalArgumentException e) {
             return failure(e);
         }
     }

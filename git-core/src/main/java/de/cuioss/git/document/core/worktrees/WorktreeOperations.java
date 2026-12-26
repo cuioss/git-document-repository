@@ -323,28 +323,30 @@ public interface WorktreeOperations {
      * of that branch ends
      * {@link GitOutcome#BRANCH_CHECKED_OUT} although no working tree has it checked out; this operation is the way out.
      * <p>
-     * <strong>What is removed.</strong> The reservation records the target its addition claimed and whether the
-     * addition created that directory. With it the operation removes what the rollback of that addition would have
-     * removed:
+     * <strong>What is removed.</strong> The reservation records the main working tree its addition was made at, the
+     * target it claimed and whether it created that directory. With it the operation removes what the rollback of
+     * that addition would have removed:
      * <ul>
-     * <li>the working tree of that branch the addition registered at that target and left locked while it checked
-     * out, with its administration directory: the target directory when the addition created it, else everything
-     * in it, also a file written there since. A working tree at that target that is registered for another branch
-     * or at a commit is the one of another addition and is kept;</li>
-     * <li>where no working tree is registered there and left locked that way, the claim: the empty {@code .git} file
-     * in the target, and the target directory when the addition created it and it is then empty. Whatever else the
-     * directory holds is kept, and so is a {@code .git} entry that is no empty file.</li>
+     * <li>the administration directory of that branch the addition registered for that target and left locked while
+     * it checked out, and with it the working tree at the target whose {@code .git} file names that directory:
+     * every file there, also one written since, and the target directory when the addition created it. A working
+     * tree at that target that is registered for another branch or at a commit, and one added there since, whose
+     * {@code .git} file names another administration directory, are kept;</li>
+     * <li>the claim: the empty {@code .git} file in the target, and the target directory when the addition created
+     * it and it is then empty. Whatever else the directory holds is kept, and so is a {@code .git} entry that is no
+     * empty file.</li>
      * </ul>
      * Afterwards the same addition can be made again. Nothing but the reservation is deleted when it records no
-     * target, as one of an addition that had not come that far, or a target that is no longer its own canonical path
-     * inside the main working tree and outside the git directory. The branch a new-branch addition created is kept:
+     * claim, as one of an addition that had not come that far, a root that is not the main working tree of this
+     * repository, or a target that is no longer its own canonical path inside that root and outside the git
+     * directory. The branch a new-branch addition created is kept:
      * the next addition names it as an existing branch. An administration directory the addition had only begun to
      * write, without the file that names its working tree, is kept as well; no listing shows it and no addition is
      * refused for it.
      * <p>
      * The reservation is deleted last, so a release that fails, {@link GitOutcome#FAILED} with the exception class,
      * has kept it and is repeated once its cause is gone. It fails also while an administration directory of the
-     * repository cannot be read, with nothing removed.
+     * repository cannot be inspected or read, or may not be removed, with nothing removed.
      * <p>
      * The caller guarantees that no addition of that branch, and none to the path the left addition named, runs in
      * any process from the call until it returns: a reservation held by a running addition cannot be told apart from a

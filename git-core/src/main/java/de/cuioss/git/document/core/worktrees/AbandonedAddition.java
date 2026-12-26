@@ -22,14 +22,12 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.util.List;
 import java.util.Optional;
 
 
 import de.cuioss.git.document.core.worktrees.LinkedWorktrees.Claim;
 import lombok.experimental.UtilityClass;
 import org.eclipse.jgit.lib.Constants;
-import org.jspecify.annotations.Nullable;
 
 /**
  * What an addition of a linked working tree on a branch left when its process ended before it rolled back, and the
@@ -38,20 +36,22 @@ import org.jspecify.annotations.Nullable;
  * {@code .git} file, or the working tree it registered, locked with the text of {@link LinkedWorktrees#create}.
  * <p>
  * The removal undoes what the rollback of that addition would have undone, in an order that lets a failed removal be
- * repeated: the reservation is deleted last, and a working tree before its administration directory, by which it is
- * found.
+ * repeated: the reservation is deleted last, a working tree before its administration directory, by which it is
+ * found, and in each of the two the file that names the other one after everything else.
  * <ul>
- * <li>A registered working tree of the branch at the recorded target that is still locked with the text of the
- * library is removed as the rollback removes it: the target directory when the addition created it, else everything
- * in it, then the administration directory. That includes a file written there since. A working tree at the target
- * whose {@code HEAD} names another branch or a commit is the one of another addition and is kept, with the claim it
- * holds ({@link LinkedWorktrees#unfinished}).</li>
- * <li>Without a registered working tree locked with that text, the claim is removed: the {@code .git} file of the
- * target when it is an empty file, and the target directory when the addition created it and it is then empty.
- * Whatever else the directory holds was written by someone else and is kept.</li>
- * <li>Nothing but the reservation is removed when it records no claim, or one whose target does not pass the guards
- * of an addition any more: a target that is not its own canonical path, that is not inside the main working tree or
- * is its root, or that lies in the git directory.</li>
+ * <li>An administration directory of the branch that names the recorded target and is still locked with the text of
+ * the library is removed ({@link LinkedWorktrees#unfinished}, {@link LinkedWorktrees#deleteUnfinished}). One whose
+ * {@code HEAD} names another branch or a commit is the one of another addition and is kept.</li>
+ * <li>The files of the target are removed with it when the {@code .git} file of the target names that
+ * administration directory: they are its working tree, also a file written there since. A {@code .git} file that
+ * names another directory belongs to a working tree added there later, which is kept with everything in it.</li>
+ * <li>The claim is removed: the {@code .git} file of the target when it is an empty file, and the target directory
+ * when the addition created it and it is then empty. Whatever else the directory holds was written by someone else
+ * and is kept.</li>
+ * <li>Nothing but the reservation is removed when it records no claim, or one that does not pass the guards of an
+ * addition any more: a root that is not the main working tree of this repository, a root or a target that is not
+ * its own canonical path, a target that is not inside the root or is the root, or one that lies in the git
+ * directory.</li>
  * </ul>
  * The branch the addition created is kept: no file records that the addition created it.
  */
@@ -62,61 +62,62 @@ final class AbandonedAddition {
      * Removes what an addition of a branch left, and its reservation.
      *
      * @param commonDir the real common git directory
-     * @param mainRoot  the real root of the main working tree, {@code null} for a repository without one, in which no
-     *                  addition claims a target
      * @param branchRef the full name of the branch, a valid reference name
      * @return whether a reservation was deleted; {@code false} if the branch had none
-     * @throws IOException if the reservation or an administration directory cannot be read, the recorded target cannot
-     *                     be resolved, or a file cannot be deleted; the reservation is then kept
+     * @throws IOException if the reservation, an administration directory or a {@code .git} entry cannot be read, a
+     *                     recorded path cannot be resolved, or a file cannot be deleted; the reservation is then kept
      */
-    static boolean release(Path commonDir, @Nullable Path mainRoot, String branchRef) throws IOException {
+    static boolean release(Path commonDir, String branchRef) throws IOException {
         Optional<Claim> recorded;
         try {
             recorded = LinkedWorktrees.readClaim(LinkedWorktrees.reservationFile(commonDir, branchRef));
         } catch (NoSuchFileException _) {
             return false;
         }
-        if (recorded.isPresent() && mainRoot != null && isTarget(commonDir, mainRoot, recorded.get().target())) {
+        if (recorded.isPresent() && isClaim(commonDir, recorded.get())) {
             remove(commonDir, recorded.get(), branchRef);
         }
         return LinkedWorktrees.releaseBranch(commonDir, branchRef);
     }
 
-    /** Whether a recorded target still passes the guards an addition applies to its target. */
-    private static boolean isTarget(Path commonDir, Path mainRoot, Path target) throws IOException {
-        return JGitWorktreeOperations.canonical(target).equals(target) && target.startsWith(mainRoot)
-                && !target.equals(mainRoot) && !target.startsWith(commonDir);
+    /**
+     * Whether a recorded claim still passes the guards an addition applies: its root is the main working tree of the
+     * repository, by the {@code .git} entry of the root and not by the place of the git directory, which may lie
+     * apart from it, and its target lies inside the root and outside the git directory.
+     */
+    private static boolean isClaim(Path commonDir, Claim claim) throws IOException {
+        Path root = claim.root();
+        Path target = claim.target();
+        return target.startsWith(root) && !target.equals(root) && !target.startsWith(commonDir)
+                && JGitWorktreeOperations.canonical(root).equals(root)
+                && JGitWorktreeOperations.canonical(target).equals(target)
+                && LinkedWorktrees.namesGitDirectory(root, commonDir);
     }
 
     private static void remove(Path commonDir, Claim claim, String branchRef) throws IOException {
-        List<Path> registered = LinkedWorktrees.unfinished(commonDir, claim.target(), branchRef);
-        if (registered.isEmpty()) {
-            removeClaim(claim);
-            return;
+        Path target = claim.target();
+        for (Path admin : LinkedWorktrees.unfinished(commonDir, target, branchRef)) {
+            LinkedWorktrees.requireRemovable(admin);
+            if (LinkedWorktrees.namesGitDirectory(target, admin)) {
+                removeTree(target);
+            }
+            LinkedWorktrees.deleteUnfinished(admin);
         }
-        removeTree(claim);
-        for (Path admin : registered) {
-            LinkedWorktrees.deleteTree(admin);
-        }
+        removeClaim(claim);
     }
 
-    /** Removes the working tree of the addition as its rollback does. */
-    private static void removeTree(Claim claim) throws IOException {
-        Path target = claim.target();
-        if (claim.createdDirectory()) {
-            LinkedWorktrees.deleteTree(target);
-            return;
+    /**
+     * Removes the files of a working tree whose {@code .git} file names the administration directory of the
+     * addition. That file is deleted last: while a file of the working tree is left, it still says whose it is.
+     */
+    private static void removeTree(Path target) throws IOException {
+        Path gitFile = target.resolve(Constants.DOT_GIT);
+        for (Path entry : LinkedWorktrees.entries(target)) {
+            if (!entry.equals(gitFile)) {
+                LinkedWorktrees.deleteTree(entry);
+            }
         }
-        if (!Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
-            return;
-        }
-        List<Path> held;
-        try (var entries = Files.list(target)) {
-            held = entries.toList();
-        }
-        for (Path entry : held) {
-            LinkedWorktrees.deleteTree(entry);
-        }
+        Files.deleteIfExists(gitFile);
     }
 
     /**

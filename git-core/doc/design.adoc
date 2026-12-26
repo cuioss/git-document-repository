@@ -1592,8 +1592,10 @@ exists only there. `worktreeRemove` therefore refuses a working tree that holds 
   `treeWithANestedRepositoryIsRefused`).
 
 Git 2.56.1 refuses the same removal: "working trees containing submodules cannot be moved or removed". The library has
-no operation that removes such a working tree; the submodule is deinitialised first, or the working tree is removed
-with git. A repository in the working tree that its index does not hold as a submodule, such as one an ignore rule
+no operation that removes such a working tree. Deinitialising the submodule changes nothing of that:
+`git submodule deinit` empties its directory and keeps its repository below `modules`, so the library and Git still
+refuse. `git worktree remove --force` removes the working tree with that repository (all observed with Git 2.56.1).
+A repository in the working tree that its index does not hold as a submodule, such as one an ignore rule
 excludes, is found by neither check and is deleted with the working tree, as every ignored file is.
 
 The administration area is read through a `DirectoryStream`, whose iterator reports an I/O error as the unchecked
@@ -1602,7 +1604,10 @@ The administration area is read through a `DirectoryStream`, whose iterator repo
 `DirectoryStream`]). `LinkedWorktrees.list` throws the wrapped `IOException`, so a failed listing ends `worktreeList`,
 `worktreeAdd` (rolled back) and `worktreeRemove` as `FAILED`, and no such exception escapes.
 `LinkedWorktreesTest.failedIterationIsIOException` forces the failure through a test file system;
-`JGitWorktreeOperationsTest.unlistableWorktreesFail` checks a listing denied by permissions.
+`JGitWorktreeOperationsTest.unlistableWorktreesFail` checks a listing denied by permissions. Whether an entry of
+`worktrees` is an administration directory is read from its attributes: entries the process may list and not inspect
+fail the read, where `Files.isDirectory` would answer `false` for each and the repository would seem to have no linked
+working tree (`CrashedAdditionTest.uninspectableAdministrationsFail`, for the listing and the release).
 
 [cols="1,3"]
 |===
@@ -1891,39 +1896,57 @@ working tree. With the reservation alone released, the next addition of the same
 `ALREADY_EXISTS` at the claim, and a commit of the main working tree would be refused at the directory with a `.git`
 entry that holds no commit (<<GDR-CORE-13>>). So the addition records its claim in the reservation file, as its
 first step after the reservation: one line `created` or `supplied`, whether it created the target
-directory, and one line with the real path of the target. The record is written to a partial file beside the
+directory, one line with the real root of the main working tree it was made at, and one with the real path of the
+target. In a path a backslash is written twice and a line break as a backslash and `n`, so a path that holds a line
+break keeps its line (`targetWithALineBreakIsReleased`). The record is written to a partial file beside the
 reservation and moved over it, so the reservation is empty or holds the whole record; the release deletes a partial
 file a process left. A reservation that holds anything else, such as one of another tool, records no claim.
 
 *What the release removes* (the package-private `AbandonedAddition`), in an order that lets a failed release be
-repeated: the working tree before the administration directory it is found by, the reservation last.
+repeated: the working tree before the administration directory it is found by, in each of the two the file that
+names the other one after everything else, and the reservation last.
 
-. A registered working tree of the branch at the recorded target that is still locked with the text `initializing`
-  is removed as the rollback removes it: the target directory when the addition created it, else every entry in it,
-  then the administration directory (`lockedTreeIsRemoved`, `suppliedDirectoryIsEmptied`). Such a working tree is an
-  administration directory whose `gitdir` names the `.git` file of the target and whose `HEAD`, where it is written,
-  names the branch; `HEAD` is the last file an addition writes there, so a directory without it is one whose
-  addition ended before (`registeredBeforeItsHeadIsRemoved`, `registeredBeforeTheGitFileIsRemoved`). The removal
-  takes every file of the working tree, also one written there after the process ended: a working tree left locked
-  with that text is unfinished, and no file records which of its files the checkout wrote. A working tree that is
-  not locked with that text is complete, or locked by its user, and is kept (`otherWorkingTreesAreKept`). So is one
-  at the target whose `HEAD` names another branch or a commit: another addition is checking it out, or left it
-  (`treeOfAnotherAdditionIsKept`).
-. Without a working tree locked with that text at the target, the claim is removed (owner's decision of 2026-12-26):
-  the `.git` file of the target
+. The administration directory the addition registered and left locked is removed: one whose `locked` holds the text
+  `initializing`, whose `gitdir` names the `.git` file of the recorded target and whose `HEAD`, where it is written,
+  names the branch. `HEAD` is the last file an addition writes there, so a directory without it is one whose
+  addition ended before (`registeredBeforeItsHeadIsRemoved`). A working tree that is not locked with that text is
+  complete, or locked by its user, and is kept (`otherWorkingTreesAreKept`). So is one at the target whose `HEAD`
+  names another branch or a commit: another addition is checking it out, or left it (`treeOfAnotherAdditionIsKept`).
+  Before anything is removed, the release tells whether the process may write to `worktrees`, from which the
+  directory is removed; if not, it fails with everything in place (`undeletableAdministrationIsRepeatable`). The
+  entries are deleted in the order every other entry, `gitdir`, `locked`: while `HEAD` or another entry is left, the
+  next release finds the directory again, and a deletion that fails after `gitdir` leaves a directory that names no
+  working tree and holds no branch.
+. With it, the files at the target are removed when the `.git` file of the target names that administration
+  directory: they are its working tree (`lockedTreeIsRemoved`; a caller-supplied directory is emptied and kept,
+  `suppliedDirectoryIsEmptied`). That takes every file there, also one written after the process ended: a working
+  tree left locked with that text is unfinished, and no file records which of its files the checkout wrote. The
+  `.git` file is deleted last, so a removal that fails half way is taken up by the next release
+  (`failedReleaseIsRepeatable`). A `.git` file that names another administration directory belongs to a working tree
+  added at that path since, as after a release that removed the target and failed before the administration
+  directory; it is kept with every file (`successorAtTheSamePathIsKept`). A `.git` file that is still empty is the
+  claim: the checkout had not begun, and what else the directory holds is kept
+  (`registeredBeforeTheGitFileIsRemoved`, `contentBesideAnEmptyClaimIsKept`).
+. The claim is removed (owner's decision of 2026-12-26): the `.git` file of the target
   when it is an empty file, and the target directory when the addition created it and it is then empty
   (`createdDirectoryIsRemoved`). A caller-supplied directory is kept (`suppliedDirectoryIsKept`), and so is whatever
   else the directory holds and a `.git` entry that is no empty file: another writer made them (`otherContentIsKept`).
-. Nothing but the reservation is removed when it records no claim, or a target that no longer passes the guards of an
-  addition: one that is not its own real path, as after a directory above it became a symbolic link, one outside the
-  main working tree, its root, or one in the git directory (`recordOutsideTheWorkingTreeRemovesNothing`,
-  `partialRecordIsDeleted`). The record is a file in the git directory; whoever can write there can already delete the
-  repository, and the guards keep a record from naming a directory outside the working tree.
+. Nothing but the reservation is removed when it records no claim, or one that no longer passes the guards of an
+  addition: a root that is not the main working tree of this repository, a root or a target that is not its own real
+  path, as after a directory above it became a symbolic link, a target outside the root, the root itself, or a target
+  in the git directory (`recordOutsideTheWorkingTreeRemovesNothing`, `partialRecordIsDeleted`). The root is the main
+  working tree when its `.git` entry is the common directory or a file that names it, the form of
+  gitrepository-layout(5). The place of the git directory does not tell it: `git init --separate-git-dir` puts the
+  git directory apart from the working tree and sets no `core.worktree` (observed with Git 2.56.1), and the release
+  removes the same at the main and at a linked root of such a repository (`separateGitDirectoryIsReleased`). The
+  record is a file in the git directory; whoever can write there can already delete the repository, and the guards
+  keep a record from naming a directory outside the working tree.
 
 The branch the addition created is kept: no file records that the addition created it, and the addition is repeated
 with the branch as an existing one (`createdBranchIsKept`). A failure on the way, such as a directory that cannot be
-deleted or an administration directory that cannot be read, ends `FAILED` with the reservation kept, and the release is
-repeated (`failedReleaseIsRepeatable`, `unreadableNeighbourFails`). An addition at a commit, without a branch, takes no
+deleted or an administration directory that cannot be inspected or read, ends `FAILED` with the reservation kept, and
+the release is repeated (`failedReleaseIsRepeatable`, `unreadableNeighbourFails`,
+`uninspectableAdministrationsFail`). An addition at a commit, without a branch, takes no
 reservation: what its process leaves is not found by this operation. Its administration directory stays locked, so
 `worktreeRemove` answers `WORKTREE_LOCKED`, and it is removed by hand or with `git worktree remove`, which takes
 `--force` twice for a locked working tree (observed with Git 2.56.1: with one `--force` it answers "cannot remove a
@@ -1935,8 +1958,8 @@ locked working tree"). Three further states are left to be removed by hand:
 * A process that ends inside the rollback of a failed addition, after the administration directory is deleted and
   before the target is, leaves a target whose `.git` file names a directory that is gone. The release finds no
   working tree and keeps a `.git` file that is not empty.
-* An administration directory the addition had only begun to write, without `gitdir`, names no working tree. No
-  listing shows it and no addition is refused for it.
+* An administration directory without `gitdir` names no working tree: one the addition had only begun to write, and
+  one of a release whose deletion failed after that file. No listing shows it and no addition is refused for it.
 
 The release guard is narrower than an addition's: `refs/heads/<branch>` must be a valid reference name by JGit 8.0.0
 `Repository.isValidRefName`, nothing more. Read from its source, that refuses
