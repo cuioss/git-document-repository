@@ -79,7 +79,8 @@ import org.jspecify.annotations.Nullable;
  * the most its own reader takes, is not written, logged as {@code GIT_STORE-118}, and the due check goes on, since the
  * next one meets the same list; one whose commit could not be written or kept, or whose local tag could not be
  * written, is logged as {@code GIT_STORE-118} and ends the due check as {@link StoreOutcome#INCOMPLETE} with a detail
- * once the proofs of the pending subjects were asked for, since no later due check repairs it while its cause remains. A provider that returns an empty proof is refused
+ * once the proofs of the pending subjects were asked for, since no later due check repairs it while its cause
+ * remains. A provider that returns an empty proof is refused
  * like one that returns none, and so is one whose proof is larger than {@link #PROOF_LIMIT}, before it is kept or
  * published, since its note would exceed the read bound of every note.
  * <p>
