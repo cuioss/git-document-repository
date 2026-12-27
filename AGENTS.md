@@ -173,7 +173,7 @@ given expected blob ids writes only onto the files its caller read (`CONFLICT` o
 `BinaryContent` stream; `upload` and `open` are bounded by
 `store.binaries.max-size` (default 16 MiB), a use may lower it and add a `BinaryCheck`; save and finalize copy every
 file by blob id. Anchoring:
-`anchor()`, `SignedAnchorProvider`, `VerifyAnchors`; the proofs are read with the limit of a notes tree (`GitNotes.notes` of `git-core`), so one more anchor never makes them unreadable. `TypedLink` (`DocumentLink`, `CatalogLink`, `parse`, `text`) is the link
+`anchor()`, `SignedAnchorProvider`, `VerifyAnchors`; the proofs are read with the limit of a notes tree (`GitNotes.notes` of `git-core`), and a due check that finds the most notes and a pending subject is `REFUSED` before a proof is asked for, so one more anchor never makes them unreadable. `TypedLink` (`DocumentLink`, `CatalogLink`, `parse`, `text`) is the link
 value of the modules above the store, a path of segments (ADR 0018): `<alias>/<kind>/<id>` with further pairs
 `/<name>/<id>` (`TypedLink.Part`) for a thing inside a document, and `catalogs/<catalog>/<id>`, which is also the form
 of a tag (`TagCriteria.reference`); a text with a colon is `MALFORMED`, and the alias `catalogs` is reserved;

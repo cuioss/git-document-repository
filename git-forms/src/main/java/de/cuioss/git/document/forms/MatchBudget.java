@@ -182,22 +182,26 @@ final class MatchBudget {
      * @param validation the validation, which runs on the calling thread and starts no other one apart
      * @param <T>        the type of its result
      * @return its result with the refusals, in the order of the validation
+     * @throws IllegalStateException if a validation apart is running: its refusals would be recorded at a place within
+     *                               the outer value
      */
     <T> Apart<T> apart(Supplier<T> validation) {
-        @Nullable Map<String, Violation> outer = within;
+        if (within != null) {
+            throw new IllegalStateException("a validation apart inside another one");
+        }
         Map<String, Violation> collected = new LinkedHashMap<>();
         within = collected;
         try {
             return new Apart<>(validation.get(), List.copyOf(collected.values()));
         } finally {
-            within = outer;
+            within = null;
         }
     }
 
     /**
      * Records the refusals of a validation that ran apart at a place of its value.
      *
-     * @param base    the JSON Pointer of the value from the root of the data
+     * @param base     the JSON Pointer of the value from the root of the data
      * @param refusals the refusals, with JSON Pointers within the value
      */
     void refuseBelow(String base, List<Violation> refusals) {

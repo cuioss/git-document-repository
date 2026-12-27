@@ -956,11 +956,16 @@ corrects the remote:
 * `<notes reference>: no proof predecessor is identified on the notes tip`: the newest notes commit that adds a note
   adds several notes, or one that is not base64 (`AnchorEngine`, `AnchorNotes.current`; `AnchorNotesTest`). The store
   writes exactly one note per notes commit.
-* A detail naming `TreeTooLargeException` from a due check or from `VerifyAnchors` (`anchors: TreeTooLargeException`):
-  the notes reference of the provider holds more than 1,000,000 notes, or as many entries that are no note
-  (`AnchorNotesLimitTest`). The store writes no note that passes the limit, so the proofs anchored before stay
-  verifiable; from then on a new subject stays pending. Start a new repository for the alias
-  (<<_place_an_alias_and_roll_it_over>>) before the limit is reached.
+* `REFUSED`, `<notes reference>: 1000000 notes, the most of a notes tree, nothing is anchored`: the notes of the
+  provider hold 1,000,000 notes, the limit of a notes tree, and a subject is pending
+  (`AnchorEngineTest.notesAtTheirLimit`). The store writes no note that passes the limit, so the proofs anchored
+  before stay verifiable; no proof is asked for, and every new version and checkpoint stays pending. Roll the alias
+  over to a further repository (<<_place_an_alias_and_roll_it_over>>) before the limit is reached. The run of
+  `VerifyAnchors` reads the notes of every notes commit, so its time grows with the square of the number of proofs:
+  measure it for the number of versions a repository is to hold.
+* `INCOMPLETE`, `anchor: TreeTooLargeException`, and from `VerifyAnchors` `anchors: TreeTooLargeException`: the notes
+  reference on the remote holds more than 1,000,000 notes, or as many entries that are no note, which the store never
+  writes (`AnchorNotesLimitTest.notesTreeAboveItsLimit`).
 * `anchor: BlobTooLargeException`: the note the newest notes commit adds is larger than the bound of 16 MiB
   (`AnchorNotes.current`, `ExplicitSave.BLOB_LIMIT`). Other reads of the store give this detail too, so it alone does
   not name the cause.

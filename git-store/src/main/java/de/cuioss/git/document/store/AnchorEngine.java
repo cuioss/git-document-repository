@@ -28,6 +28,7 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 
+import de.cuioss.git.document.core.GitNotes;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
@@ -105,6 +106,9 @@ final class AnchorEngine {
 
     /** The detail, after the notes reference, of a kept proof whose push failed again. */
     static final String KEPT_NOT_PUSHED = ": a kept proof was not pushed";
+
+    /** The detail, after the notes reference, of notes that hold the most notes while a subject is pending. */
+    static final String NOTES_FULL = ": " + GitNotes.MAX_NOTES + " notes, the most of a notes tree, nothing is anchored";
 
     /** The detail, after the notes reference, of a kept proof whose publication failed before its push. */
     static final String KEPT_NOT_PUBLISHED = ": a kept proof was not published";
@@ -351,7 +355,12 @@ final class AnchorEngine {
                 return StoreResult.of(StoreOutcome.INCOMPLETE, "anchor: the newest checkpoint tag points at no commit");
             }
             Map<ObjectId, Instant> subjects = subjects();
-            Optional<StoreResult<ObjectId>> failed = pushKept(proofs, subjects, proofs.annotated(), anchored);
+            Set<ObjectId> held = proofs.annotated();
+            if (held.size() >= GitNotes.MAX_NOTES && !held.containsAll(subjects.keySet())) {
+                // the write of one more note would be refused (GitNotes.write): no proof is asked for or kept
+                return StoreResult.of(StoreOutcome.REFUSED, proofs.notesRef() + NOTES_FULL);
+            }
+            Optional<StoreResult<ObjectId>> failed = pushKept(proofs, subjects, held, anchored);
             if (failed.isPresent()) {
                 // only a failed push was logged already (GIT_STORE-112); every other failure is logged by run()
                 String reason = AnchorNotes.pushFailed(failed.get()) ? KEPT_NOT_PUSHED : KEPT_NOT_PUBLISHED;

@@ -31,12 +31,12 @@ import java.util.TreeMap;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.core.TreeTooLargeException;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.InMemory;
-import de.cuioss.git.document.core.TreeTooLargeException;
 import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.test.generator.Generators;

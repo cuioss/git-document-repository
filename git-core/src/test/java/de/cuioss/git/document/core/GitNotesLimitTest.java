@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 
 
@@ -179,6 +180,25 @@ class GitNotesLimitTest {
                 () -> assertEquals(GitOutcome.FAILED, written.outcome(), "one more is refused"),
                 () -> assertEquals("TreeTooLargeException", written.detail(), "naming the exception"),
                 () -> assertEquals(full, repository.exactRef(notesRef).getObjectId(), "the reference did not move"));
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-10: a note is written onto more notes than a branch tree may hold entries")
+    void writesAboveTheBoundOfABranchTree(@InMemory Repository repository) throws Exception {
+        var large = notesCommit(repository, 4, 201, 250);
+        var notesRef = Constants.R_NOTES + TestCommits.name();
+        setRef(repository, notesRef, large);
+        var annotated = TestCommits.commit(repository, null);
+
+        var written = notes.write(repository, notesRef, annotated.name(), content().getBytes(UTF_8), metadata(), 1);
+
+        assertEquals(GitOutcome.OK, written.outcome(), "the bound of a branch tree does not apply");
+        var read = read(repository, ObjectId.fromString(Objects.requireNonNull(written.value())));
+        assertAll(
+                () -> assertEquals(201_001, read.size(), "the notes with the new one"),
+                () -> assertTrue(read.containsKey(annotated), "the new note"),
+                () -> assertEquals(written.value(), repository.exactRef(notesRef).getObjectId().name(),
+                        "the reference points at the new notes commit"));
     }
 
     @Test

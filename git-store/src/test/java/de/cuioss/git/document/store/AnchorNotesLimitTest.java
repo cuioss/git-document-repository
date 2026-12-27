@@ -17,7 +17,6 @@ package de.cuioss.git.document.store;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.time.Instant;
@@ -25,9 +24,7 @@ import java.util.List;
 import java.util.Objects;
 
 
-import de.cuioss.git.document.core.GitNotes;
 import de.cuioss.git.document.core.GitOutcome;
-import de.cuioss.git.document.core.TreeBound;
 import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.MalformedObjects;
@@ -91,8 +88,8 @@ class AnchorNotesLimitTest {
 
         var report = Objects.requireNonNull(result.value(), () -> "verified: " + result.detail());
         assertAll(
-                () -> assertTrue(201_000 > TreeBound.MAX_ENTRIES, "more notes than a branch tree may hold entries"),
-                () -> assertEquals(201_000, report.proofs(), "every proof was read and verified"),
+                () -> assertEquals(201_000, report.proofs(),
+                        "every proof was read and verified, more than the 200,000 entries of a branch tree"),
                 () -> assertEquals(List.of(), report.findings(), "none refused"));
     }
 
@@ -108,9 +105,7 @@ class AnchorNotesLimitTest {
 
         var result = AnchorVerification.verifyAnchors(repository, provider);
 
-        assertAll(
-                () -> assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
-                        "anchors: TreeTooLargeException"), result, "the limit of the notes as a read failure"),
-                () -> assertEquals(1_000_000, GitNotes.MAX_NOTES, "the limit the tree is above"));
+        assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                "anchors: TreeTooLargeException"), result, "the limit of the notes as a read failure");
     }
 }

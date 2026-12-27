@@ -192,7 +192,9 @@ final class SchemaFields {
         String[] segments = pointer.isEmpty() ? new String[0] : pointer.substring(1).split("/", -1);
         for (String segment : segments) {
             List<Map<?, ?>> below;
-            if (node instanceof List<?> && position(segment) instanceof Integer index) {
+            // a segment that is no index of the canonical form names no item: it is followed as a property name
+            int index = SchemaResources.itemIndex(segment);
+            if (node instanceof List<?> && index >= 0) {
                 below = ofItem(applied, index);
                 location = location.item(index);
             } else {
@@ -205,18 +207,6 @@ final class SchemaFields {
             marked |= applied.stream().anyMatch(SchemaFields::isMarked);
         }
         return marked ? location.pointer() : pointer;
-    }
-
-    /**
-     * The position a segment of a JSON Pointer names in a list (RFC 6901, section 4: digits without a leading zero).
-     *
-     * @return the position, or {@code null} for a segment that names none: the data does not hold the location then,
-     *         and the segment is followed as the name of a property
-     */
-    private static @Nullable Integer position(String segment) {
-        boolean digits = !segment.isEmpty() && segment.length() <= 9 && segment.chars().allMatch(Character::isDigit)
-                && (segment.length() == 1 || segment.charAt(0) != '0');
-        return digits ? Integer.valueOf(segment) : null;
     }
 
     /**

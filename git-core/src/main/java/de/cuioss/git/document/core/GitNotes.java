@@ -312,12 +312,10 @@ public final class GitNotes {
         CanonicalTreeParser entry = new CanonicalTreeParser(null, reader, tree);
         int rest = ID_LENGTH - prefix.length();
         for (; !entry.eof(); entry.next(1)) {
-            // a name of another length than a note or a fan-out directory has is never read as text
-            @Nullable String annotated = entry.getNameLength() == rest && isBlob(entry)
-                    ? prefix + entry.getEntryPathString() : null;
-            if (annotated != null && ObjectId.isId(annotated)) {
+            // a name is read as text only once its bytes are hex digits, so of ASCII, whatever the charset
+            if (entry.getNameLength() == rest && isBlob(entry) && isHexName(entry)) {
                 counted.note();
-                note.accept(ObjectId.fromString(annotated), entry.getEntryObjectId());
+                note.accept(ObjectId.fromString(prefix + entry.getEntryPathString()), entry.getEntryObjectId());
             } else {
                 counted.other();
                 if (rest > 2 && isFanOut(entry)) {
@@ -334,16 +332,20 @@ public final class GitNotes {
 
     /** Whether an entry is a directory whose name is two hex digits, in either case. */
     private static boolean isFanOut(CanonicalTreeParser entry) {
-        if (entry.getNameLength() != 2 || !FileMode.TREE.equals(entry.getEntryRawMode())) {
-            return false;
-        }
-        String name = entry.getEntryPathString();
-        return isHex(name.charAt(0)) && isHex(name.charAt(1));
+        return entry.getNameLength() == 2 && FileMode.TREE.equals(entry.getEntryRawMode()) && isHexName(entry);
     }
 
-    /** Whether a character is one of the hex digits {@code 0-9}, {@code a-f} and {@code A-F}. */
-    private static boolean isHex(char character) {
-        return character < 0x80 && Character.digit(character, 16) >= 0;
+    /** Whether every byte of the name of an entry is one of the hex digits {@code 0-9}, {@code a-f} and {@code A-F}. */
+    private static boolean isHexName(CanonicalTreeParser entry) {
+        // JGit 8.0.0 AbstractTreeIterator: the name is the last getNameLength() bytes of the path buffer in use
+        byte[] path = entry.getEntryPathBuffer();
+        int end = entry.getEntryPathLength();
+        for (int at = end - entry.getNameLength(); at < end; at++) {
+            if (path[at] < 0 || Character.digit(path[at], 16) < 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** The entries a walk of a notes tree met so far. */
