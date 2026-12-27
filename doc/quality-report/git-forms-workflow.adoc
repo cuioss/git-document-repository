@@ -145,7 +145,7 @@ as tests.
 
 *Severity:* medium. *Category:* security-claim. *Verified:* reproduced.
 
-*Fixed:* #278, for a transition that leaves a finalized state the rule counts from the version before the one that state made (the owner's decision of 2026-12-27), so in the workflow of ADR 0016 the author's `publish` after another person's approval is `SAME_PERSON`, `possible` reports it and `VerifyFourEyes` prints the version; with `editors` the approver is excluded as well, which ADR 0016, the concept and the usage guide state. Left: the bound reaches one version back, so behind a chain of finalized states the rule on a later transition does not see the people behind the first version of the chain, and where a finalized state is entered on `save` the rule refuses more people than it needs to; the usage guide names both under _Limits_.
+*Fixed:* #280, for a transition that leaves a finalized state the rule counts from the version before the one that state made (the owner's decision of 2026-12-27), so in the workflow of ADR 0016 the author's `publish` after another person's approval is `SAME_PERSON`, `possible` reports it and `VerifyFourEyes` prints the version; with `editors` the approver is excluded as well, which ADR 0016, the concept and the usage guide state. Left: the bound reaches one version back, so behind a chain of finalized states the rule on a later transition does not see the people behind the first version of the chain, and where a finalized state is entered on `save` the rule refuses more people than it needs to; the usage guide names both under _Limits_.
 
 *Where:* `VersionHistory.java:65-83`; `TransitionGuards.java:347-359`; ADR 0016, lines 194-206;
 `doc/concepts/schema-driven-documents.adoc:139-140`.
@@ -177,7 +177,7 @@ state the consequence in `usage.adoc`, _Distinct performers_.
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #278, every transition, stage operation, attaching and detaching of a file on a document whose state the workflow does not declare is the passed-on `MALFORMED` (`state: not declared by the workflow`) before anything is written and on every attempt of a save, `possible` offers no transition and no change of the content, and reading, listing and searching are unchanged.
+*Fixed:* #280, every transition, stage operation, attaching and detaching of a file on a document whose state the workflow does not declare is the passed-on `MALFORMED` (`state: not declared by the workflow`) before anything is written and on every attempt of a save, `possible` offers no transition and no change of the content, and reading, listing and searching are unchanged.
 
 *Where:* `Workflow.java:881-884, 894-897, 940-943`; `TransitionRunner.java:207-221`; `Attachments.java:299-302`.
 
@@ -204,7 +204,7 @@ value. Add renamed and removed states to the limits in `usage.adoc`.
 
 *Severity:* medium. *Category:* security-claim. *Verified:* reproduced.
 
-*Fixed:* #278, `VerifyFourEyes` applies the rule to every commit between two versions that names a transition with `distinct-from`, so a rule on a transition on `save` is reported. Left: the saves after the highest version of a document are checked with the version that will hold them, which the usage guide states.
+*Fixed:* #280, `VerifyFourEyes` applies the rule to every commit between two versions that names a transition with `distinct-from`, so a rule on a transition on `save` is reported. Left: the saves after the highest version of a document are checked with the version that will hold them, which the usage guide states.
 
 *Where:* `VerifyFourEyes.java:275-299`; `usage.adoc:965-988`.
 
@@ -230,7 +230,7 @@ print a line for each rule the check cannot read, and state the limit in the usa
 
 *Severity:* medium. *Category:* adoc. *Verified:* reproduced.
 
-*Fixed:* #278, the design states what the merge rule keeps and what a file sent without an expected blob id overwrites, and the usage guide has the paragraph and the example with the expected blob id, each naming `LoadedFileEditTest`, which shows both cases. The behaviour is unchanged.
+*Fixed:* #280, the design states what the merge rule keeps and what a file sent without an expected blob id overwrites, and the usage guide has the paragraph and the example with the expected blob id, each naming `LoadedFileEditTest`, which shows both cases. The behaviour is unchanged.
 
 *Where:* `design.adoc:1323-1324`; `usage.adoc:334-353`; `StateMerge.java:112-129`.
 
@@ -259,7 +259,7 @@ _Perform a transition_, as the normal way to save a file a user has loaded.
 
 *Severity:* medium. *Category:* test-gap. *Verified:* by trace.
 
-*Fixed:* #278, `UnusableCounterTest` seeds each of the four counters and asserts `MALFORMED`, the detail and the unchanged branch; with the last check removed its fourth case fails.
+*Fixed:* #280, `UnusableCounterTest` seeds each of the four counters and asserts `MALFORMED`, the detail and the unchanged branch; with the last check removed its fourth case fails.
 
 *Where:* `TransitionStep.java:301-328`; `design.adoc:2188-2195`.
 
@@ -281,7 +281,7 @@ branch.
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
 
-*Fixed:* #278, an edit of the part of its own stage is the content of the part `complete` or `reopen` writes, checked as that part (the owner's decision of 2026-12-27), so the edit is saved or the call refused and never dropped; the Javadoc and the usage guide say so.
+*Fixed:* #280, an edit of the part of its own stage is the content of the part `complete` or `reopen` writes, checked as that part (the owner's decision of 2026-12-27), so the edit is saved or the call refused and never dropped; the Javadoc and the usage guide say so.
 
 *Where:* `DraftStaging.java:399`; `DocumentTransitions.java:505-506, 569-570`; `usage.adoc:456-491`.
 

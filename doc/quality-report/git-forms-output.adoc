@@ -49,7 +49,7 @@ A class or test named without a path lies in the package `de.cuioss.git.document
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #278, `Deadlines.statuses` asks whether the index is current by the rule and in the order of the search and is the passed-on `UNAVAILABLE` (`documents: the index is stale`) for a stale index, a closed one and one a refresh changed while it asked.
+*Fixed:* #280, `Deadlines.statuses` asks whether the index is current by the rule and in the order of the search and is the passed-on `UNAVAILABLE` (`documents: the index is stale`) for a stale index, a closed one and one a refresh changed while it asked.
 
 *Where:* `Deadlines.java:126-142`; the missing question is asked at `DocumentIndex.java:231-233`.
 
@@ -80,7 +80,7 @@ closed index; two documents are due, listed: 1
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #278, `VerifyOutput` prints the number of outputs it checked on standard error (`checked: <n>`), and a run that checked none ends with the exit code `2` and `NOT_FOUND collection: the commit holds no document of it` (the owner's decision of 2026-12-27), also for a repository that holds no document of the collection yet.
+*Fixed:* #280, `VerifyOutput` prints the number of outputs it checked on standard error (`checked: <n>`), and a run that checked none ends with the exit code `2` and `NOT_FOUND collection: the commit holds no document of it` (the owner's decision of 2026-12-27), also for a repository that holds no document of the collection yet.
 
 *Where:* `VerifyOutput.java:184-190`; `OutputCheck.java:276-294`.
 
@@ -107,7 +107,7 @@ a forged output, a mistyped collection
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #278, `OutputCheck` takes every directory that holds `document.yaml` or `report.adoc`, as a file or as another entry, for a document: a report without a data file is `MALFORMED` (`missing file`), and a data file, a part or a fragment that is a symbolic link or a gitlink is `MALFORMED` (`not a regular file`) and never read as absent.
+*Fixed:* #280, `OutputCheck` takes every directory that holds `document.yaml` or `report.adoc`, as a file or as another entry, for a document: a report without a data file is `MALFORMED` (`missing file`), and a data file, a part or a fragment that is a symbolic link or a gitlink is `MALFORMED` (`not a regular file`) and never read as absent.
 
 *Where:* `OutputCheck.java:165-171`, `OutputCheck.java:276-294`; for parts `OutputCheck.java:317-326`.
 
@@ -138,7 +138,7 @@ a part that is a link counts as absent: Ran[code=0, out=, err=]
 
 *Severity:* medium. *Category:* security-claim. *Verified:* reproduced.
 
-*Fixed:* #278, by documents only: _Write a template_ and _Limits_ of the usage guide state that a value and a fragment are inserted as they are and can add headings, directives and passthroughs, and advise a `pattern` for a one-line field, a renderer without includes and a sanitiser for its output. Left: whether a template refuses a line feed in a value is not decided.
+*Fixed:* #280, by documents only: _Write a template_ and _Limits_ of the usage guide state that a value and a fragment are inserted as they are and can add headings, directives and passthroughs, and advise a `pattern` for a one-line field, a renderer without includes and a sanitiser for its output. Left: whether a template refuses a line feed in a value is not decided.
 
 *Where:* `DocumentTemplate.java:47-48`, `DocumentTemplate.java:398-405`; missing in `git-forms/doc/usage.adoc:725-749` and in its sections _Limits_ and _Known gaps_.
 
@@ -167,7 +167,7 @@ Approved by the board on 2026-12-01
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #278, `Definition.of` refuses a `when` of a stage, and of a deadline, that names a field the structure of the schema rules out (`stages[<n>].when: a field the schema cannot hold`). Left: over a schema that permits further properties a mistyped pointer loads, as does a pointer from the position of an item of a list on, which the usage guide names as a known gap for stages as for deadlines.
+*Fixed:* #280, `Definition.of` refuses a `when` of a stage, and of a deadline, that names a field the structure of the schema rules out (`stages[<n>].when: a field the schema cannot hold`). Left: over a schema that permits further properties a mistyped pointer loads, as does a pointer from the position of an item of a list on, which the usage guide names as a known gap for stages as for deadlines.
 
 *Where:* `DocumentTransitions.java:712-733`, `Stages.java:93-96`, `TransitionStep.java:569-583`, `StageChecks.java:235-248`.
 
