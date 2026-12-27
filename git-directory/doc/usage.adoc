@@ -1002,7 +1002,7 @@ The exceptions of each read: xref:design.adoc#failure-analysis[`git-directory` D
 * The text of a person or catalog search is at most 128 characters; an icon name at most 64.
 * An application catalog entry is validated against the schema of its catalog by the validator of `git-forms`, so its
   limit holds here too: a text matched against a `pattern` of the schema holds at most 4,096 characters, and the
-  matches of one entry share a budget of steps. An entry outside either does not match its schema, which makes its
+  matches of one check share a budget of steps. An entry outside either does not match its schema, which makes its
   catalog unreadable (`GIT_DIRECTORY-101`, `does not match the schema of the catalog`). So give a field for long text
   no `pattern` (xref:../../git-forms/doc/usage.adoc#_limits[`git-forms` Usage, Limits]).
 * A search returns every match in one list, without paging: at most the 10000 entry files of `persons/` or of a

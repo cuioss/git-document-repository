@@ -565,6 +565,63 @@ class NameAndMembershipsWriteTest {
     }
 
     @Test
+    // the hook confirms the entry between the check before the save and the attempt, as a confirm of the person does
+    @DisplayName("GDR-DIR-5: an administrator's write answers the date the entry holds on the tip it is saved on")
+    void shouldAnswerTheConfirmationOfTheTip(@Remote LocalRemote remote) throws Exception {
+        String pseudonym = new Pseudonyms().next();
+        commitOnMain(remote.repository(), filesWith(pseudonym, boundEntry(word(), word())));
+        AtomicReference<Runnable> beforeSign = new AtomicReference<>(() -> {
+        });
+        AtomicReference<ObjectId> moved = new AtomicReference<>();
+        LocalDate later = CONFIRMED.plusDays(7);
+
+        try (var instance = instance(remote, beforeSign)) {
+            var persons = instance.directory();
+            var administrator = boundAdministrator(persons, AUTHORITY);
+            beforeSign.set(DirectoryFixtures.changingMain(remote.repository(),
+                    files -> files.computeIfPresent(path(pseudonym), (_, entry) -> new String(entry, UTF_8)
+                            .replace(CONFIRMED_LINE, "confirmed: " + later + "\n").getBytes(UTF_8)), moved));
+
+            var result = recorded(persons.saveNameAndMemberships(administrator, attestation(), pseudonym, word(),
+                    NEW));
+            String file = fileOf(remote, pseudonym);
+
+            assertAll(
+                    () -> assertNotNull(moved.get(), "the control: main moved in the window"),
+                    () -> assertEquals(later, value(result), () -> "the date of the tip: " + result.detail()),
+                    () -> assertTrue(file.contains("confirmed: " + later + "\n"),
+                            () -> "the confirmation made meanwhile stays: " + file));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5: the person's write of the values the entry holds confirms it on a later day, in one commit")
+    void shouldConfirmWithUnchangedValuesOnALaterDay(@Remote LocalRemote remote) throws Exception {
+        String pseudonym = new Pseudonyms().next();
+        String subject = word();
+        String name = word();
+        commitOnMain(remote.repository(), filesWith(pseudonym, boundEntry(subject, name)));
+
+        try (var instance = instance(remote)) {
+            var persons = instance.directory();
+            var before = member(persons, pseudonym);
+            RevCommit tip = mainCommit(remote.repository());
+
+            var result = recorded(persons.saveNameAndMemberships(Caller.of(AUTHORITY, subject), attestation(),
+                    pseudonym, name, OLD));
+            RevCommit commit = mainCommit(remote.repository());
+            String file = fileOf(remote, pseudonym);
+
+            assertAll(
+                    () -> assertEquals(TODAY, value(result), () -> "confirmed today: " + result.detail()),
+                    () -> assertEquals(tip, commit.getParent(0), "one commit"),
+                    () -> assertTrue(file.contains("confirmed: \"" + TODAY + "\"\n"),
+                            () -> "the date is written: " + file),
+                    () -> assertEquals(before, member(persons, pseudonym), "the entry is otherwise as it was"));
+        }
+    }
+
+    @Test
     // the hook changes a line of the entry the write does not own between the check before the save and the attempt
     @DisplayName("GDR-DIR-2: a concurrent change of the entry is kept: the write sets name and memberships onto the entry of the tip")
     void shouldWriteOntoTheEntryOfTheTip(@Remote LocalRemote remote) throws Exception {

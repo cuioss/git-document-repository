@@ -37,6 +37,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -2946,52 +2947,73 @@ public final class GitPersonDirectory implements PersonDirectory {
     private DirectoryResult<LocalDate> nameAndMembershipsSaved(Caller author, Attestation attestation,
             String pseudonym, Renamed given) {
         synchronized (writeLock) {
-            StoreResult<String> resolved = authorPseudonym(author);
-            if (!resolved.isOk()) {
-                return DirectoryResult.passOn(resolved);
-            }
-            String authorPseudonym = Objects.requireNonNull(resolved.value());
-            StoreResult<PersonIndex.Entry> found = administered(pseudonym, authorPseudonym);
-            if (!found.isOk()) {
-                return DirectoryResult.passOn(found);
-            }
-            PersonIndex.Entry before = Objects.requireNonNull(found.value());
-            if (!before.bound()) {
-                return prefillRefused(PersonSave.Reason.ENTRY_UNBOUND);
-            }
-            StoreResult<String> refusal = checkPrefilled(given.name(), given.memberships());
-            if (refusal != null) {
-                return DirectoryResult.passOn(refusal);
-            }
-            Catalogs source = catalogs();
-            @Nullable List<String> tags = given.tags();
-            if (tags != null) {
-                StoreResult<List<String>> checked = checkedTags(source, tags, before.member().tags());
-                if (!checked.isOk()) {
-                    return DirectoryResult.passOn(checked);
-                }
-                tags = checked.value();
-            }
-            Renamed written = given.withTags(tags);
-            // the person's own write is a confirmation; an administrator's leaves the date the entry holds
-            @Nullable LocalDate today = authorPseudonym.equals(pseudonym) ? LocalDate.now(clock) : null;
-            PersonIndex.Entry after = written.applyTo(before, today == null ? before.confirmed() : today);
-            byte[] content = PersonYaml.entry(after.subjectHash(), after.confirmed(), after.member(), after.since());
-            if (tooLarge(content)) {
-                return entryTooLarge();
-            }
-            // the date the entry holds on the tip of the attempt that is saved
-            AtomicReference<@Nullable LocalDate> confirmed = new AtomicReference<>(after.confirmed());
-            PersonSave.Result result = saved("saveNameAndMemberships", author.expecting(authorPseudonym), pseudonym,
-                    List.of(new GitTreeEdit.Put(PersonSave.path(pseudonym), content)), attestation,
-                    tip -> nameAndMembershipsOnTip(tip, pseudonym, authorPseudonym, source, written, today,
-                            confirmed));
-            return switch (result) {
-                case PersonSave.Saved _ -> DirectoryResult.ok(Objects.requireNonNull(confirmed.get(), "confirmed"));
-                case PersonSave.Refused(PersonSave.Reason reason, _) -> prefillRefused(reason);
-                case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
-            };
+            return onBoundEntry(author, pseudonym, (authorPseudonym, before) -> nameAndMembershipsSaved(author,
+                    attestation, authorPseudonym, before, given));
         }
+    }
+
+    /**
+     * Runs a write of a bound entry behind the checks it shares with every attested write of an existing entry
+     * ({@link #administered(String, String)}) and the refusal of an unbound entry.
+     *
+     * @param write the write, given the pseudonym of the author and the entry of the published index
+     * @return the result of the write, or the refusal
+     */
+    private <V> DirectoryResult<V> onBoundEntry(Caller author, String pseudonym,
+            BiFunction<String, PersonIndex.Entry, DirectoryResult<V>> write) {
+        StoreResult<String> resolved = authorPseudonym(author);
+        if (!resolved.isOk()) {
+            return DirectoryResult.passOn(resolved);
+        }
+        String authorPseudonym = Objects.requireNonNull(resolved.value());
+        StoreResult<PersonIndex.Entry> found = administered(pseudonym, authorPseudonym);
+        if (!found.isOk()) {
+            return DirectoryResult.passOn(found);
+        }
+        PersonIndex.Entry before = Objects.requireNonNull(found.value());
+        return before.bound() ? write.apply(authorPseudonym, before)
+                : prefillRefused(PersonSave.Reason.ENTRY_UNBOUND);
+    }
+
+    /**
+     * The change of the name and the memberships of the bound entry {@code before} by the author of the pseudonym
+     * {@code authorPseudonym}, called while the write lock is held.
+     */
+    private DirectoryResult<LocalDate> nameAndMembershipsSaved(Caller author, Attestation attestation,
+            String authorPseudonym, PersonIndex.Entry before, Renamed given) {
+        String pseudonym = before.member().pseudonym();
+        StoreResult<String> refusal = checkPrefilled(given.name(), given.memberships());
+        if (refusal != null) {
+            return DirectoryResult.passOn(refusal);
+        }
+        Catalogs source = catalogs();
+        @Nullable List<String> tags = given.tags();
+        if (tags != null) {
+            StoreResult<List<String>> checked = checkedTags(source, tags, before.member().tags());
+            if (!checked.isOk()) {
+                return DirectoryResult.passOn(checked);
+            }
+            tags = checked.value();
+        }
+        Renamed written = given.withTags(tags);
+        // the person's own write is a confirmation; an administrator's leaves the date the entry holds
+        @Nullable LocalDate today = authorPseudonym.equals(pseudonym) ? LocalDate.now(clock) : null;
+        PersonIndex.Entry after = written.applyTo(before, today == null ? before.confirmed() : today);
+        byte[] content = PersonYaml.entry(after.subjectHash(), after.confirmed(), after.member(), after.since());
+        if (tooLarge(content)) {
+            return entryTooLarge();
+        }
+        // the date the entry holds on the tip of the attempt that is saved
+        AtomicReference<@Nullable LocalDate> confirmed = new AtomicReference<>(after.confirmed());
+        PersonSave.Result result = saved("saveNameAndMemberships", author.expecting(authorPseudonym), pseudonym,
+                List.of(new GitTreeEdit.Put(PersonSave.path(pseudonym), content)), attestation,
+                tip -> nameAndMembershipsOnTip(tip, pseudonym, authorPseudonym, source, written, today,
+                        confirmed));
+        return switch (result) {
+            case PersonSave.Saved _ -> DirectoryResult.ok(Objects.requireNonNull(confirmed.get(), "confirmed"));
+            case PersonSave.Refused(PersonSave.Reason reason, _) -> prefillRefused(reason);
+            case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
+        };
     }
 
     /**

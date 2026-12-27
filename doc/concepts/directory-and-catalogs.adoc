@@ -634,7 +634,7 @@ contacts are maintained there.
 
 === Staying Current
 
-Self-entered data age as teams change. Three measures counter this:
+Self-entered data age as teams change. Two measures reduce this, and one write corrects it:
 
 * *Groups from the login.* Known groups or departments, from the login or an organisation directory, prefill the
   form of a first login. SCIM 2.0 defines a `Group` resource and the enterprise user's `department` attribute
