@@ -364,12 +364,16 @@ unreadable the same way (`GIT_DIRECTORY-101`, `missing file` or `missing directo
 empty catalog is written `entries: []`.
 `GitPersonDirectory` is the default `PersonDirectory` of `git-store`: first login, prefilled entries, contacts checked
 against the catalog `communication-type`, a profile image (PNG, JPEG or WebP, stored with the parts of an allowlist only: image data, palette, transparency, colour and animation, a JPEG also keeping its colour segments and orientation, every other part dropped, 256 KiB) beside the
-entry, initials unique among the members, periodic confirmation and erasure, each write taking an `Attestation`. Its
+entry, initials unique among the members, periodic confirmation and erasure, each write taking an `Attestation`.
+`saveNameAndMemberships` sets the name and the memberships of a bound entry in one commit, by the person (then a
+confirmation, `confirmed` today) or an administrator (`confirmed` kept), with at least one membership, optionally with
+the tags, onto the entry of the tip of every attempt; it returns the date of the last confirmation and keeps every
+other line, so the pseudonym, the subject hash, `since`, contacts, initials and image. The directory's
 `find(PersonQuery)` is the person search (memberships with the teams below on request, tags, a text of at most 128
 characters over name and initials ignoring case and diacritics, binding, `confirmedBefore` with
 `confirmationDueBefore()`); a text with an unpaired surrogate is `MALFORMED` in both searches, and `withSubTeams()`
 without a membership changes nothing. A person holds `tags` of the tag catalogs
-that apply to `persons`: set by `saveUnbound`, `save`, the confirmation with tags and `saveTags`, the write of the
+that apply to `persons`: set by `saveUnbound`, `save`, the confirmation with tags, `saveNameAndMemberships` with tags and `saveTags`, the write of the
 tags of a bound entry alone, by the person or an administrator, which leaves `confirmed` and every other field
 (initials are assigned to an entry written by hand without them, as by every attested write);
 each writes exactly the list it is given and is checked before the save and on

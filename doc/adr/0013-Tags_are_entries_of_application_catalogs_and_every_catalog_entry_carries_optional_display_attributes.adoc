@@ -51,8 +51,10 @@ it?
 ** The tag criteria of `CatalogQuery` search the tags of an entry.
 ** An entry of a tag catalog holds no tags, so tag hierarchies stay open. Inheritance through teams stays open too.
 ** An invalid tag has the disposition of another invalid catalog value: its catalog is unreadable.
-* *A bound person's tags change by their own attested write*, by that user or an administrator, at any time. Name and
-  memberships of a bound entry stay as before.
+* *A bound person's tags change by their own attested write*, by that user or an administrator, at any time. This decision
+  leaves the name and the memberships of a bound entry untouched; they change by a write of their own
+  (xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2], owner's decision of 2026-12-26), which may set the
+  tags with them.
 * *A catalog search leaves out retired entries* unless the query asks for them.
 * *A retired tag is never newly set* on a person, an entry or a document. Existing references still resolve, and a
   document already holding one stays saveable. On catalog entries this binds whoever edits a catalog; the libraries

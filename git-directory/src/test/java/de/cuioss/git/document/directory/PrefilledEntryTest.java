@@ -78,7 +78,7 @@ import org.junit.jupiter.api.io.TempDir;
  * GDR-DIR-7: the prefilled, unbound entries of the person directory {@code git}, saved and changed by an administrator
  * through a real {@code StoreWriter} of the persons' repository over a {@code git-testing} local remote: an unbound entry
  * holds neither subject hash nor {@code confirmed}, resolves like a bound one and is a binding candidate; it holds at
- * least one membership; the administrator may change its name and memberships until a first login binds it, not after;
+ * least one membership; the administrator may change it with save until a first login binds it, not after;
  * and its pseudonym authors no save before its binding. No detail or log names the name (GDR-NFR-3).
  */
 @EnableGeneratorController
@@ -596,7 +596,7 @@ class PrefilledEntryTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-7: the administrator changes name and memberships until a first login binds the entry, not after")
+    @DisplayName("GDR-DIR-7: save changes name and memberships until a first login binds the entry, not after")
     void shouldChangeEntryUntilBound(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
         var alias = word();

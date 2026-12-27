@@ -78,7 +78,10 @@ import org.jspecify.annotations.Nullable;
  * {@link #confirmationDueBefore()},
  * {@link #confirm(String, Caller, Attestation)}, {@link #confirm(String, Caller, Attestation, List)}, which confirms
  * the contacts as well, and {@link #confirm(String, Caller, Attestation, List, List)}, which confirms the contacts and
- * the tags, the change of the contacts of a bound entry (GDR-DIR-16):
+ * the tags, the change of the name and the memberships of a bound entry (GDR-DIR-2):
+ * {@link #saveNameAndMemberships(Caller, Attestation, String, String, Set)} and
+ * {@link #saveNameAndMemberships(Caller, Attestation, String, String, Set, List)}, which sets the tags as well, the
+ * change of its contacts (GDR-DIR-16):
  * {@link #saveContacts(Caller, Attestation, String, List)}, the change of its tags (GDR-DIR-12):
  * {@link #saveTags(Caller, Attestation, String, List)}, the profile image (GDR-DIR-17):
  * {@link #saveImage(Caller, Attestation, String, InputStream, long)}, {@link #removeImage(Caller, Attestation, String)}
@@ -88,15 +91,17 @@ import org.jspecify.annotations.Nullable;
  * onto {@code main} of the persons' repository through the attached writer, which takes the {@link Caller} and resolves
  * the author pseudonym through its active person directory: the pair of the first login, without an address, for a
  * first login, the administrator for a prefilled entry and an erasure, and the person or an administrator for a
- * confirmation, the contacts and the tags of a bound entry, the image and the initials, one write of the instance at a
+ * confirmation, the name and the memberships, the contacts and the tags of a bound entry, the image and the initials,
+ * one write of the instance at a
  * time; after a save the published index is read again, so the next resolution returns the entry. Every write that
  * sets contacts checks them against the communication types of the catalogs ({@link Contacts}) before the save and on the tip of every attempt; no detail, log line or commit message names a
  * contact value. The tags of a person (GDR-DIR-12) are set by the saves of an unbound entry, by the confirmation
- * with tags and, at any time and with nothing else, by {@link #saveTags(Caller, Attestation, String, List)}, each
+ * with tags, by the change of the name and the memberships with tags and, at any time and with nothing else, by
+ * {@link #saveTags(Caller, Attestation, String, List)}, each
  * checked against the tag catalogs ({@link PersonTags}) before the save and on the tip of every attempt; a first
  * login takes none, a bind keeps those the prefilled entry stores, every write that sets no tags leaves the stored
  * ones as they are, and an erasure drops them with the entry. No detail, log line or commit message
- * names a tag. The name and the memberships of a bound entry are changed by no write. A profile image is checked and
+ * names a tag, a name or a membership. A profile image is checked and
  * stripped of its metadata in memory ({@link ProfileImage}), uploaded through {@link StoreWriter#binaries()} and saved
  * as the file {@code persons/<pseudonym>.<format>} beside the entry, which references it as {@code image: {format, id}}
  * only; the index never holds an image byte.
@@ -2169,8 +2174,9 @@ public final class GitPersonDirectory implements PersonDirectory {
      * it must exist and be unbound, the contacts must pass the check against the communication types, those the
      * entry holds on the tip counting as kept, and the tags must pass the check against the tag catalogs: the save
      * writes exactly the tags of the given entry, so a tag the entry stores and the given entry lacks is dropped, and
-     * a retired tag may stay only when the entry stores it on the tip. The edit of a bound entry is not offered, its
-     * contacts change through {@link #saveContacts(Caller, Attestation, String, List)}.
+     * a retired tag may stay only when the entry stores it on the tip. A bound entry is refused: its name and memberships change
+     * through {@link #saveNameAndMemberships(Caller, Attestation, String, String, Set)}, its contacts through
+     * {@link #saveContacts(Caller, Attestation, String, List)}.
      *
      * @param administrator the administrator who changes the entry, whose pseudonym the writer resolves through its
      *                      person directory; it must name a bound entry, before the save and on the tip of every
@@ -2599,8 +2605,7 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Changes the contacts of a bound entry (GDR-DIR-2, GDR-DIR-16): sets its {@code contacts} in one commit on
-     * {@code main}, keeping every other line of the file, so its name and memberships, which no write changes once it
-     * is bound, stay as they are. The person, the pair of the entry, or an administrator may call it at any time; the
+     * {@code main}, keeping every other line of the file, so its name and memberships stay as they are. The person, the pair of the entry, or an administrator may call it at any time; the
      * author's pseudonym must name a bound entry, which the pair's own pseudonym does. The contacts are checked against
      * the communication types before the save and on the tip of every attempt, those the entry holds counting as kept.
      * The step also checks on the tip of every attempt that the entry exists and is bound and that the author's

@@ -16,8 +16,8 @@ The module has two entry types, each built from the shared configuration map and
 * `Catalogs` resolves a reference `catalogs/<catalog>/<id>` of the directory's repository to a `CatalogEntry`; it is the
   `CatalogResolver` of `git-forms`. Its `saveStep()` checks a catalog save before the commit.
 * `GitPersonDirectory`, the person directory `git`, resolves persons and writes the first login, the prefilled
-  entries, the contacts, the profile image, the initials, the confirmation and the erasure onto `main` of the persons'
-  repository.
+  entries, the name and the memberships, the contacts, the tags, the profile image, the initials, the confirmation and
+  the erasure onto `main` of the persons' repository.
 
 Both read the tip of `main` when attached and on every new commit of `main` the store delivers, and answer every
 resolution from memory. Every expected outcome is a result: `DirectoryResult` for the operations of the module,
@@ -531,8 +531,9 @@ An administrator prepares entries for a first login to bind:
   (<<_set_tags_of_a_person>>).
 * `save(administrator, attestation, member)` changes the name, the memberships, the contacts and the tags of an entry
   that is still unbound and returns the entry as written. A bound entry is `REFUSED` with `entry: bound`: its name and
-  memberships stay fixed; its contacts, initials and image change by their own writes (<<_set_contacts>>), its tags
-  with `saveTags` or a confirmation (<<_set_tags_of_a_person>>).
+  memberships change with `saveNameAndMemberships` (<<_change_the_name_and_the_memberships>>), its contacts, initials
+  and image by their own writes (<<_set_contacts>>), its tags with `saveTags`, a confirmation or the name and the
+  memberships (<<_set_tags_of_a_person>>).
 
 [source,java]
 ----
@@ -594,40 +595,66 @@ The author of a confirmation, the person or an administrator, must name a bound 
 Without the interval, `confirmationDueBefore()` is empty and no entry is due. The module schedules nothing: the
 application decides when to list and how to ask.
 
-==== A confirmation cannot change a team
+A confirmation records the date and may replace the contacts and the tags. It does not change the name or the
+memberships (`ConfirmationTest#shouldKeepMembershipsOverConfirmationUntilCommitChangesThem`): the answer "no" to
+"Is your team still right?" is the write of <<_change_the_name_and_the_memberships>>, which is a confirmation when the
+person makes it.
 
-A confirmation records the date and may replace the contacts and the tags. It never changes the name or the
-memberships: those of a bound entry change by no write of the module
-(xref:../../doc/requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]). So do not ask "Is your team still right?" as
-a question the person can answer with a change. Ask the person to confirm what the entry holds, and give the answer
-"no" a way to the operator.
+[[_change_the_name_and_the_memberships]]
+=== Change the name and the memberships
 
-Until the operator acts, the entry holds the team it was bound with, confirmed or not
-(`ConfirmationTest#shouldKeepMembershipsOverConfirmationUntilCommitChangesThem`):
+`saveNameAndMemberships(author, attestation, pseudonym, name, memberships)` sets the name and the memberships of a
+bound entry in one commit on `main` (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]). Every other
+line of the file stays, and with it the pseudonym, the subject hash, `since`, the contacts, the initials, the image and
+the tags. The person or an administrator calls it at any time:
 
-* the person search returns the person for the role in that team and not for the new one (<<_search_persons>>);
-* `WorkflowTasks` of `git-messaging-inbox` lists the documents waiting for that role as tasks of the person, and
-  `holders` names the person as a recipient of a request to finalize
+[source,java]
+----
+var result = recorded(persons.saveNameAndMemberships(pair, value(Attestation.of(trailer)), pseudonym,
+        newName, planted));
+----
+
+Source: `NameAndMembershipsWriteTest#shouldChangeNameAndMembershipsAsThePerson`, whose `pair` is the pair bound to
+`pseudonym` and whose `planted` is a set of one membership.
+
+* *A confirmation, or none.* A write the person of the entry authors sets `confirmed` to today in the same commit; one
+  an administrator authors leaves `confirmed` as it is
+  (`NameAndMembershipsWriteTest#shouldChangeNameAndMembershipsAsAnAdministrator`). The result holds the date of the
+  last confirmation the entry holds after the write.
+* *The checks of a first login.* A blank name or one a file cannot hold is `MALFORMED` with
+  `name: blank or not writable`, a team or a role a file cannot hold with `membership: a blank team or role`, and a
+  write that would leave no membership with `memberships: at least one required`.
+* *With the tags.* `saveNameAndMemberships(author, attestation, pseudonym, name, memberships, tags)` also replaces the
+  tags in the same commit, checked as in <<_set_tags_of_a_person>>; the call without tags keeps them.
+* *The initials stay* when the name changes; <<_change_the_initials>> changes them. An entry written by hand without
+  initials is assigned them from the name the write sets.
+* *A concurrent change stays.* The write sets its values onto the entry of the tip of every attempt, so a change
+  another write made to another field meanwhile is kept
+  (`NameAndMembershipsWriteTest#shouldWriteOntoTheEntryOfTheTip`).
+* *No change, no commit.* The values the entry holds write nothing when an administrator gives them, or the person on
+  the day of the last confirmation; on a later day the person's write is a commit that confirms.
+* *Refused, nothing written:* an unbound entry (`REFUSED`, `entry: not bound`; <<_prefilled_entries>> changes it), a
+  pseudonym without an entry (`NOT_FOUND`), an entry whose file does not read (`MALFORMED`,
+  `entry: its file does not read`), an author who names no bound entry (`REFUSED`, `author: names no bound entry`),
+  also when that entry is erased between the check and the attempt, a file the change would make larger than 1 MiB
+  (`MALFORMED`) and one that cannot be edited without dropping a further key or a comment (`REFUSED`).
+* No detail, log line or commit message carries a name or a membership.
+
+The module derives no right from a membership and checks no right of the author: who may change whose entry is the
+application's decision, as for every write of the directory.
+
+What reads the memberships follows the commit, on the writing instance at once and on every other one with its next
+fetch (`NameAndMembershipsWriteTest#shouldAnswerTheNewHoldersOnEveryInstance`):
+
+* the person search returns the person for the new role and no longer for the old one (<<_search_persons>>);
+* `WorkflowTasks` of `git-messaging-inbox` lists the documents waiting for the new role as tasks of the person, and
+  `holders` names the person as a recipient of a request to finalize for it, since both ask the directory on every call
   (xref:../../git-messaging-inbox/doc/usage.adoc[`git-messaging-inbox` Usage]);
-* documents that name the pseudonym show the person with the memberships of the entry.
-
-What the operator does instead:
-
-. *With the module: erase and prefill.* `erase` the entry, `saveUnbound` a new one with the right memberships, and
-  let the person bind it at the next login (<<_erasure>>, <<_first_login>>). The person then has a new pseudonym: the
-  erased one resolves as a former member with the memberships the entry held at the erasure, in every document that
-  names it, and the person's inbox lies under the erased pseudonym until the application erases it. Whoever erases their
-  own entry authors no write until a first login of their own gives them a new one. So a single administrator who
-  replaces the own entry keeps this order: `saveUnbound` the new entry first, then `erase` the own one, then `login` and
-  `bind` the new one (`ErasureTest#shouldLetASingleAdministratorReplaceTheOwnEntry`).
-. *Outside the module: a commit on `main` of the persons' repository* that changes `memberships` in
-  `persons/<pseudonym>.yaml`. The pseudonym, the binding and the confirmation stay; every instance reads the change
-  with its next fetch (the same test). The module does not write this commit; it reads the file as it reads every
-  entry file. The commit needs the right to push to `main`, which the protection of
-  xref:../../doc/requirements/git-directory.adoc#GDR-DIR-8[GDR-DIR-8] gives to the technical user only, and a
-  signature of a listed key where the installation verifies signatures: `VerifySignatures` reports every other commit
-  (xref:../../git-store/doc/usage.adoc#_verify_signatures_and_anchors_from_ci[`git-store` Usage, Verify signatures and
-  anchors from CI]).
+* documents that name the pseudonym show the person with the memberships of today; the history of the entry file keeps
+  the earlier ones;
+* a later erasure records the memberships the entry held last
+  (`NameAndMembershipsWriteTest#shouldEraseWithTheNewMemberships`);
+* a rule on two different persons, such as `distinct-from` of `git-forms`, compares pseudonyms and is not affected.
 
 [[_repair_an_entry_that_does_not_read]]
 === Repair an entry that does not read
@@ -663,8 +690,11 @@ commit the file with the rule met. Keep the line `subject-hash` as it was: it is
 instance reads the repair with its next fetch, and the person logs in under the same pseudonym
 (`UnreadablePersonEntryTest#shouldLoginOnceTheEntryIsRepaired`). To erase the person instead, repair the file first and
 call `erase` then, so the pseudonym is recorded in `erasures.yaml` and stays a former member. The commit is the operator's
-own, as the one that changes memberships: it needs the same right to push and the same signature
-(<<_a_confirmation_cannot_change_a_team>>).
+own. The commit needs the right to push to `main`, which the protection of
+  xref:../../doc/requirements/git-directory.adoc#GDR-DIR-8[GDR-DIR-8] gives to the technical user only, and a
+  signature of a listed key where the installation verifies signatures: `VerifySignatures` reports every other commit
+  (xref:../../git-store/doc/usage.adoc#_verify_signatures_and_anchors_from_ci[`git-store` Usage, Verify signatures and
+  anchors from CI]).
 
 *A file whose name is no pseudonym*, such as a copy of an entry, keeps the person whose subject hash it holds from `login`,
 `create`, `bind` and `erase` too. When the person has an entry that reads, delete the file; otherwise rename it to the
@@ -745,7 +775,7 @@ make it `UNAVAILABLE` with `contacts: the communication types are not available 
 [#_set_tags_of_a_person]
 === Set tags of a person
 
-A person entry holds tags of the tag catalogs that apply to `persons` (<<_declare_tag_catalogs>>). Four attested
+A person entry holds tags of the tag catalogs that apply to `persons` (<<_declare_tag_catalogs>>). Five attested
 writes set them, each writing exactly the list it is given:
 
 [source,java]
@@ -786,8 +816,8 @@ written by hand without initials gets them in the same commit, the one other cha
 An unbound entry is `REFUSED` with `entry: not bound`, use `save` for it; the author is checked as for `saveContacts`
 (<<_set_contacts>>).
 
-* *Who sets what.* `saveUnbound` and `save` set the tags of a prefilled entry, the confirmation with tags and
-  `saveTags` those of a bound one. A first login (`create`) takes no tags, and `bind` keeps the tags of the prefilled
+* *Who sets what.* `saveUnbound` and `save` set the tags of a prefilled entry, the confirmation with tags,
+  `saveTags` and `saveNameAndMemberships` with tags those of a bound one. A first login (`create`) takes no tags, and `bind` keeps the tags of the prefilled
   entry (`PersonTagWritesTest#shouldKeepTagsOnBind`). Every write that takes no tags keeps them as stored.
 * *The check.* A tag must be an entry of a tag catalog that applies to `persons`, stand once, and be the only one of a
   catalog of the cardinality `one`. A retired tag stays with a person that holds it and is refused for anyone else.
@@ -806,7 +836,7 @@ An unbound entry is `REFUSED` with `entry: not bound`, use `save` for it; the au
 
 WARNING: A write that sets tags writes exactly the list it is given, and `entry()` returns only the tags the person
 holds, without the stored tags the read ignores. Reading an entry, editing its tags and writing them back with
-`save`, `saveTags` or the confirmation therefore removes the ignored stored tags from the file
+`save`, `saveTags`, `saveNameAndMemberships` or the confirmation therefore removes the ignored stored tags from the file
 (`SaveTagsTest#shouldWriteExactlyTheGivenTags`). A `save` of a `PersonEntry.Member` built without tags removes every
 tag of the entry (`PersonTagWritesTest#shouldWriteTagsOfPrefilledEntry`). To keep the tags of an entry in a `save`
 that changes something else, pass the tags `entry()` returned.
@@ -883,7 +913,7 @@ attested write.
 
 Every write takes the application's `Attestation` and saves onto `main` of the persons' repository, the trailer
 `Actor` naming the author: for `create` and `bind` the pair's own pseudonym, for the administrator writes, `confirm`,
-`saveContacts`, `saveTags`, `saveImage`, `removeImage` and `saveInitials` the pseudonym the writer resolves for the
+`saveNameAndMemberships`, `saveContacts`, `saveTags`, `saveImage`, `removeImage` and `saveInitials` the pseudonym the writer resolves for the
 `Caller` passed. Hold the instance as `GitPersonDirectory` to write and to compute the date a confirmation is due before
 (`confirmationDueBefore`): the `PersonDirectory` interface of `git-store` only reads (`id`, `pseudonym`, `entry`,
 `find`, `image`) and declares no write.
@@ -961,8 +991,8 @@ The exceptions of each read: xref:design.adoc#failure-analysis[`git-directory` D
 * The persons' and the catalogs' reads of `main` walk only their own paths: `persons/` and `erasures.yaml`, and the
   catalog files, directories and schemas of the configuration. Unrelated files of a shared repository, and files
   nested below an entry directory, cost them nothing. A save of a person entry reads, of the other entry files, only
-  those that changed since the last read of `main`; `save`, `bind`, `confirm`, `saveContacts`, `saveTags`,
-  `saveImage`, `removeImage` and `saveInitials` also read the entry file they edit, changed or not.
+  those that changed since the last read of `main`; `save`, `bind`, `confirm`, `saveNameAndMemberships`,
+  `saveContacts`, `saveTags`, `saveImage`, `removeImage` and `saveInitials` also read the entry file they edit, changed or not.
 * A failed read after a new commit of `main` marks the instance stale; a failed result logs `GIT_DIRECTORY-102`, an
   exception propagates unlogged. Every read then answers `UNAVAILABLE` with `directory: stale, the last read of main
   failed` until a later commit of `main` is read successfully (<<_unavailable_after_a_failed_read>>).
@@ -970,6 +1000,11 @@ The exceptions of each read: xref:design.adoc#failure-analysis[`git-directory` D
 * A contact value is at most 320 characters; a profile image at most 262144 bytes and 4096 pixels wide and high;
   initials 2 to 6 letters `A`-`Z`.
 * The text of a person or catalog search is at most 128 characters; an icon name at most 64.
+* An application catalog entry is validated against the schema of its catalog by the validator of `git-forms`, so its
+  limit holds here too: a text matched against a `pattern` of the schema holds at most 4,096 characters, and the
+  matches of one entry share a budget of steps. An entry outside either does not match its schema, which makes its
+  catalog unreadable (`GIT_DIRECTORY-101`, `does not match the schema of the catalog`). So give a field for long text
+  no `pattern` (xref:../../git-forms/doc/usage.adoc#_limits[`git-forms` Usage, Limits]).
 * A search returns every match in one list, without paging: at most the 10000 entry files of `persons/` or of a
   catalog of one file per entry, or the entries of a list file of at most 1 MiB.
 * An image upload a refused save did not consume stays in the writer's clone until the application runs
@@ -982,9 +1017,8 @@ What the application owes:
 * *Drop held pseudonyms* of first logins it ends, so the ceiling of 10000 is not reached; beyond it a `login` that
   would hold a new one is `REFUSED` (`pseudonym: too many held in memory`).
 * *Decide who may write another person's entry*: no write checks that the author is the person or an administrator.
-  `save`, `confirm`, `erase`, `saveContacts`, `saveTags`, `saveImage`, `removeImage` and `saveInitials` name the
-  entry by its
-  pseudonym, so the application decides who may call them for whom.
+  `save`, `confirm`, `erase`, `saveNameAndMemberships`, `saveContacts`, `saveTags`, `saveImage`, `removeImage` and
+  `saveInitials` name the entry by its pseudonym, so the application decides who may call them for whom.
 * *Declare the communication types* in `catalog/communication-types.yaml` before it writes contacts, and attach the
   catalogs the person directory takes.
 * *Derive no right from a tag*, and decide who may set the tags of whom: the module checks a tag against its catalog,

@@ -33,8 +33,13 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-1[GDR-DIR-1].
   A membership is a pair of team and role. The entry may hold `contacts` (<<GDR-DIR-16>>), `initials`
   (<<GDR-DIR-18>>), an `image` reference (<<GDR-DIR-17>>) and `tags` (<<GDR-DIR-12>>), and no other field unless the
   operator extends the schema. An unbound entry (<<GDR-DIR-7>>) lacks subject hash and `confirmed`.
-* The name and memberships of a bound entry must stay fixed. Its contacts, initials and image must change by attested
-  writes of their own, by that person or an administrator, at any time (owner's answer of 2026-12-18).
+* The name and memberships of a bound entry must change by one attested write, by that person or an administrator, at
+  any time (owner's decision of 2026-12-26). The write must keep the pseudonym, the subject hash, `since`, the
+  contacts, the initials and the image, must check the name and each team and role as a first login does, must leave
+  the entry at least one membership, and may set the tags (<<GDR-DIR-12>>) in the same commit. A concurrent change of
+  another field must stay: the write sets its values onto the entry of the tip.
+* Its contacts, initials and image must change by attested writes of their own, by that person or an administrator, at
+  any time (owner's answer of 2026-12-18).
 * The subject hash must be the lowercase-hex SHA-256 over the UTF-8 bytes of authority, a line feed and subject.
 * Two kinds of input must be refused as `MALFORMED`, the detail naming the field and the rule but no value:
 ** an authority containing a line feed, so distinct pairs never give the same input; a subject may contain one;
@@ -109,6 +114,8 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-4[GDR-DIR-4].
   interval; confirming sets `confirmed` to today.
 * The confirmation must cover the contacts (<<GDR-DIR-16>>) and the tags (<<GDR-DIR-12>>): a confirmation may replace
   them in the same commit.
+* A change of the name and memberships (<<GDR-DIR-2>>) by the person of the entry must count as a confirmation: it
+  sets `confirmed` to today in the same commit and returns that date. One by an administrator must leave `confirmed`.
 
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-5[GDR-DIR-5].
 
@@ -139,7 +146,8 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-6[GDR-DIR-6].
 * The module must save an unbound entry, without subject hash and `confirmed`, under a new pseudonym
   (<<GDR-DIR-2>>), as an administrator's save on `main` of the persons' repository.
 * It must hold at least one membership, so a first login finds it (<<GDR-DIR-3>>). An administrator may change
-  its name and memberships until binding.
+  its name and memberships with the save of an unbound entry until binding; afterwards the write of <<GDR-DIR-2>>
+  changes them.
 * It must resolve like a bound entry (<<GDR-DIR-4>>) and may be referenced by documents. Its pseudonym must author
   no save before its binding commit.
 * It must become bound only by a first login (<<GDR-DIR-3>>).

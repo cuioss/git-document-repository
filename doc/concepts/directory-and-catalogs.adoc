@@ -297,10 +297,12 @@ each catalog's `cardinality`.
 ** `confirm(pseudonym, author, attestation, contacts, tags)` writes those of a bound entry, by the person or an
    administrator, with the confirmation and the contacts;
 ** `saveTags(author, attestation, pseudonym, tags)` writes those of a bound entry alone, by the person or an
-   administrator.
+   administrator;
+** `saveNameAndMemberships(author, attestation, pseudonym, name, memberships, tags)` writes those of a bound entry
+   with its name and memberships, by the person or an administrator.
 * *When they change:* at any time, also on a bound entry (owner, 2026-12-09). `saveTags` changes the tags alone, so it
-  leaves the periodic confirmation as it is; a confirmation writes the contacts and the tags together. The name and
-  memberships of a bound entry stay. As every attested write of an entry, `saveTags` assigns initials to an entry
+  leaves the periodic confirmation as it is; a confirmation writes the contacts and the tags together, and the change of the name and
+  the memberships may write the tags with it (<<_staying_current>>). As every attested write of an entry, `saveTags` assigns initials to an entry
   written by hand without them (<<_initials>>).
 * *A write sets exactly the tags it is given.* The entry the directory returns holds no stored tag the read ignores,
   so an entry read, edited and written back loses those tags from its file.
@@ -488,9 +490,10 @@ team Y". Not only the name is personal: pseudonym, team and role together often 
 commits and documents carry only the pseudonym; xref:data-protection.adoc[Data Protection] covers protection and
 erasure. The field `tags` holds the tags of <<_tags_on_persons>>.
 
-The name and memberships of a bound entry stay as the first login entered them. Contacts, initials and image change
+The name and memberships of a bound entry change at any time by one attested write, by the person or an administrator
+(owner, 2026-12-26; <<_staying_current>>). Contacts, initials and image change
 at any time, each by an attested write of its own, by the person or an administrator (owner, 2026-12-18). So do the
-tags, which a confirmation may also write (<<_tags_on_persons>>).
+tags, which a confirmation and the change of the name and the memberships may also write (<<_tags_on_persons>>).
 
 === Communication Types and Contacts
 
@@ -614,9 +617,10 @@ session end, of which the module learns nothing. At most 10000 are held: without
 after 10000 distinct interrupted ones
 (xref:../../git-directory/doc/design.adoc#GDR-DIR-2[`git-directory`, GDR-DIR-2]).
 
-No write changes the name or memberships of a bound entry. Only confirmation, which may also write its contacts and
-tags, erasure and the writes of its contacts, initials and image change it; see <<_staying_current>>,
-<<_communication_types_and_contacts>>, <<_profile_image>>, <<_initials>> and <<_tags_on_persons>>.
+A bound entry changes by attested writes only: the write of its name and memberships, the confirmation, which may
+also write its contacts and tags, the writes of its contacts, initials, image and tags, and the erasure; see
+<<_staying_current>>, <<_communication_types_and_contacts>>, <<_profile_image>>, <<_initials>> and
+<<_tags_on_persons>>.
 
 [CAUTION]
 ====
@@ -630,7 +634,7 @@ contacts are maintained there.
 
 === Staying Current
 
-Self-entered data age as teams change. Two measures reduce this, and neither changes the team of a bound entry:
+Self-entered data age as teams change. Three measures counter this:
 
 * *Groups from the login.* Known groups or departments, from the login or an organisation directory, prefill the
   form of a first login. SCIM 2.0 defines a `Group` resource and the enterprise user's `department` attribute
@@ -644,30 +648,19 @@ Self-entered data age as teams change. Two measures reduce this, and neither cha
   (xref:../requirements/git-directory.adoc#GDR-DIR-5[GDR-DIR-5]). Asking again after a reorganisation is the
   application's call.
 
-*A confirmation cannot change a team.* No write changes the name or the memberships of a bound entry
-(xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]), a confirmation included: the person can state that
-the team is wrong, and the default provider has no call that records it. Until an operator acts, the entry holds the
-team it was bound with:
+*A change of the name and the memberships.* The person or an administrator changes the name and the memberships of a
+bound entry with one attested write, at any time (xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2];
+xref:../../git-directory/doc/usage.adoc#_change_the_name_and_the_memberships[`git-directory` Usage, Change the name
+and the memberships]). The pseudonym, the binding and `since` stay, and at least one membership stays. The person's own
+change counts as a confirmation; an administrator's does not. So the answer "no" to the question of a confirmation is
+this write. From its commit on:
 
-* the person search answers the person for the role in the team left, and not for the one joined (<<_search>>);
-* a document waiting for that role is a task of the person, and a request to finalize goes to the person
+* the person search answers the person for the role in the team joined, and no longer for the one left (<<_search>>);
+* a document waiting for the new role is a task of the person, and a request to finalize goes to the person
   (xref:messaging.adoc#_tasks_from_workflows[Messaging, Tasks from Workflows]);
-* a document naming the pseudonym shows the memberships of the entry.
+* a document naming the pseudonym shows the memberships of today, and an erasure records those the entry held last.
 
-An operator has two ways, each with its price
-(xref:../../git-directory/doc/usage.adoc#_a_confirmation_cannot_change_a_team[`git-directory` Usage, A confirmation
-cannot change a team]):
-
-* *Erase and prefill.* An administrator erases the entry and prefills a new one with the right memberships, which the
-  person binds at the next login (<<_first_login>>). The person receives a new pseudonym; the erased one resolves to
-  a former member with the memberships the entry held at the erasure. An erased author writes nothing until a new first
-  login, as soon as the instance they write on has fetched the erasure. So an administrator who replaces the own entry
-  prefills the new one first, then erases the own one and binds the new one at the next login; a second administrator is
-  not needed.
-* *A commit on `main` of the persons' repository, outside the libraries,* that changes the memberships in the entry
-  file. The pseudonym stays, and every instance reads the change with its next fetch. The commit is the operator's:
-  the libraries do not write it. They read its entry file as every other one, and `VerifySignatures` checks its
-  signature as that of every commit.
+Which person may change whose entry is the application's decision: the libraries derive no right from a membership.
 
 == What It Means for the Architecture
 
