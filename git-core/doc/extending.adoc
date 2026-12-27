@@ -121,9 +121,12 @@ the design (remote policy, refusing file system, read limit) hold for the JGit i
   closes it; an `IOException` of that stream ends the write `FAILED`, nothing kept. `copy` writes into the caller's
   stream and never closes it.
 * The read limit `JGitRepositoryOperations.READ_FILE_LIMIT_BYTES`, the transport timeout
-  `JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS`, the largest blob `BlobStreams.MAX_BLOB_BYTES` and the
-  stream-file threshold of a read `BlobStreams.STREAM_FILE_THRESHOLD_BYTES` are compiled in. The limit of a
-  `BlobStreams` call is an argument.
+  `JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS`, the deadlines of a transfer
+  `JGitRepositoryOperations.TRANSFER_DEADLINE_SECONDS` and `CLONE_DEADLINE_SECONDS`, the largest blob
+  `BlobStreams.MAX_BLOB_BYTES` and the stream-file threshold of a read `BlobStreams.STREAM_FILE_THRESHOLD_BYTES` are
+  compiled in. The limit of a `BlobStreams` call is an argument.
+* The rule for an existing clone or cache directory takes no predicate: `JGitRepositoryOperations.ForeignDirectories`
+  has the two values `REFUSED` and `ALLOWED`, chosen when the operations are created.
 
 == Known gaps
 

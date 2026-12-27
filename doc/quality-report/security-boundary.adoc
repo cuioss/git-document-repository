@@ -62,6 +62,8 @@ Java files are named without their package. The tests ran against a TLS server o
 
 *Severity:* medium. *Category:* resource. *Verified:* reproduced.
 
+*Fixed:* #272, for `git-core`: a fetch, a push and `fetchCommit` end at a deadline of 10 minutes for the whole transfer and the fetch of a clone at 60 minutes (owner's decision of 2026-12-27), beside the 60 seconds per read; an ended transfer is `UNREACHABLE` naming the deadline and the remote and is logged as `GIT_CORE-107`. What is left: the wait for the transport lock in `RepositoryGuard` of `git-store` has no limit of its own and returns no result, so an operation waits for every transfer ahead of it, each up to its deadline; the deadlines are compiled in; and with a JGit HTTP connection factory other than the default one a read or write that is under way at the deadline is not ended.
+
 *Attacker:* mostly none: an overloaded server or proxy is enough. The operator of the Git server, or somebody who slows the connection down, can cause it on purpose.
 
 *Class:* CWE-400, CWE-667; OWASP 2025 A10.
@@ -101,6 +103,8 @@ Until then, describe the effect in the limits of `git-store/doc/usage.adoc`.
 === SEC-A-2: An existing clone directory is used whoever made it, and its configuration can send the token to a false server
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced; with one account only.
+
+*Fixed:* #272, `cloneIfMissing`, `initCache` and `fetchCommit` refuse an existing directory of another account, or one its group or others may write to, as `REFUSED_BY_POLICY` before its configuration is read, unless the operations are created with `ForeignDirectories.ALLOWED` (owner's decision of 2026-12-27), and `git-store/doc/usage.adoc` names who owns the clone directory and its parent. What is left: the parent directory, the files below the directory and access control lists are not checked, without POSIX permissions only the owner is compared, and a process whose account has no name on the host must allow every directory.
 
 *Attacker:* another account of the host that may write to the parent directory of the clone. To read the token, the attacker also needs a position on the network.
 

@@ -30,6 +30,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -60,7 +61,6 @@ import org.eclipse.jgit.errors.TransportException;
 import org.eclipse.jgit.lib.ConfigConstants;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
-import org.eclipse.jgit.lib.NullProgressMonitor;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
@@ -117,7 +117,12 @@ import org.jspecify.annotations.Nullable;
  * repository; that is the recommended setup, and the one under which no process is started at all.
  * <p>
  * Every transport, the fetch of a clone, a fetch and a push included, runs with the compiled
- * {@link #TRANSPORT_TIMEOUT_SECONDS}.
+ * {@link #TRANSPORT_TIMEOUT_SECONDS} for each connect and read, and every transfer as a whole ends at a compiled
+ * deadline: {@link #CLONE_DEADLINE_SECONDS} for the fetch of a clone, {@link #TRANSFER_DEADLINE_SECONDS} for every
+ * other one. A transfer the deadline ends is {@link GitOutcome#UNREACHABLE} (GDR-CORE-7).
+ * <p>
+ * An existing clone or cache directory is used only when it belongs to the account of the process and nobody else may
+ * write to it, unless the operations were created with {@link ForeignDirectories#ALLOWED} (GDR-CORE-3, GDR-CORE-8).
  *
  * @since 0.1
  */
@@ -159,9 +164,51 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * {@link #cloneIfMissing(CloneInput)}, {@link #fetch(FetchInput)}, {@link #push(PushInput)} and
      * {@link #fetchCommit(GitFetchCommitInput)} (JGit 8.0.0 {@code TransportCommand.setTimeout} and
      * {@code Transport.setTimeout}). A remote that stops answering must not block a caller thread forever. The value
-     * bounds the connect and every single read, not the total duration of the operation.
+     * bounds the connect and every single read, not the total duration of the operation, which
+     * {@link #TRANSFER_DEADLINE_SECONDS} and {@link #CLONE_DEADLINE_SECONDS} bound.
      */
     public static final int TRANSPORT_TIMEOUT_SECONDS = 60;
+
+    /**
+     * The compiled deadline of a whole transfer, in seconds, from its start to its end: {@link #fetch(FetchInput)},
+     * {@link #push(PushInput)} and {@link #fetchCommit(GitFetchCommitInput)}. A remote that keeps answering, each
+     * piece within {@link #TRANSPORT_TIMEOUT_SECONDS}, must not hold a caller thread without an end. A transfer the
+     * deadline ends is {@link GitOutcome#UNREACHABLE} and logged as
+     * {@link GitCoreLogMessages.WARN#TRANSFER_PAST_DEADLINE}; it ends at the deadline or one
+     * {@link #TRANSPORT_TIMEOUT_SECONDS} later at most.
+     *
+     * @since 0.1
+     */
+    public static final int TRANSFER_DEADLINE_SECONDS = 600;
+
+    /**
+     * The compiled deadline of the fetch of {@link #cloneIfMissing(CloneInput)}, in seconds: the first transfer of a
+     * repository brings its whole history and is given more time than {@link #TRANSFER_DEADLINE_SECONDS}.
+     *
+     * @since 0.1
+     */
+    public static final int CLONE_DEADLINE_SECONDS = 3600;
+
+    /**
+     * Whether the operations use an existing clone or cache directory that belongs to another account than the one of
+     * the process, or that others than its owner may write to.
+     *
+     * @since 0.1
+     */
+    public enum ForeignDirectories {
+
+        /**
+         * Such a directory is {@link GitOutcome#REFUSED_BY_POLICY} before its configuration is read; the default.
+         */
+        REFUSED,
+
+        /**
+         * Such a directory is used as any other. For a platform on which the account of the process changes with a
+         * restart, as a container platform that assigns it; who may write to the directory is then the platform's to
+         * ensure.
+         */
+        ALLOWED
+    }
 
     /** The rendering of a path whose own rendering is blank, such as {@code Path.of("")}, in a detail. */
     static final String BLANK_PATH = "(blank path)";
@@ -177,6 +224,9 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
 
     /** The prefix of a detail that names a remote. */
     private static final String REMOTE_PREFIX = "remote ";
+
+    /** The detail of a transfer its deadline ended, between the remote and the deadline. */
+    static final String PAST_DEADLINE = ": not complete within the deadline of ";
 
     /** The input field of the start revision of {@code log}. */
     private static final String REVISION = "revision";
@@ -360,16 +410,53 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
 
     private final FS fs;
     private final RemotePolicy remotePolicy;
+    private final ForeignDirectories foreignDirectories;
+    private final OwnDirectory.Owners owners;
+    private final Duration transferDeadline;
+    private final Duration cloneDeadline;
 
     /**
-     * Creates the operations.
+     * Creates the operations, which refuse a clone or cache directory of another account
+     * ({@link ForeignDirectories#REFUSED}).
      *
      * @param remotePolicy the remotes the transport may contact
      * @throws NullPointerException if {@code remotePolicy} is {@code null}
      */
     public JGitRepositoryOperations(RemotePolicy remotePolicy) {
+        this(remotePolicy, ForeignDirectories.REFUSED);
+    }
+
+    /**
+     * Creates the operations.
+     *
+     * @param remotePolicy       the remotes the transport may contact
+     * @param foreignDirectories whether an existing clone or cache directory of another account, or one others may
+     *                           write to, is used
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public JGitRepositoryOperations(RemotePolicy remotePolicy, ForeignDirectories foreignDirectories) {
+        this(remotePolicy, foreignDirectories, OwnDirectory.FILE_SYSTEM,
+                Duration.ofSeconds(TRANSFER_DEADLINE_SECONDS), Duration.ofSeconds(CLONE_DEADLINE_SECONDS));
+    }
+
+    /**
+     * Creates the operations with given owners and deadlines, for the tests: a directory of another account needs no
+     * second account of the host, and no test waits for a compiled deadline.
+     *
+     * @param remotePolicy       the remotes the transport may contact
+     * @param foreignDirectories whether a clone or cache directory of another account is used
+     * @param owners             gives the owner of a directory
+     * @param transferDeadline   the deadline of a fetch, a push and the fetch of a commit, positive
+     * @param cloneDeadline      the deadline of the fetch of a clone, positive
+     */
+    JGitRepositoryOperations(RemotePolicy remotePolicy, ForeignDirectories foreignDirectories,
+            OwnDirectory.Owners owners, Duration transferDeadline, Duration cloneDeadline) {
         this.fs = new RefusingFS();
         this.remotePolicy = Objects.requireNonNull(remotePolicy, "remotePolicy");
+        this.foreignDirectories = Objects.requireNonNull(foreignDirectories, "foreignDirectories");
+        this.owners = owners;
+        this.transferDeadline = transferDeadline;
+        this.cloneDeadline = cloneDeadline;
     }
 
     @Override
@@ -412,10 +499,10 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     public GitResult<RepositoryInfo> cloneIfMissing(CloneInput input) {
         Objects.requireNonNull(input, INPUT_ARGUMENT);
         Path gitDir = input.gitDir();
-        boolean existed = Files.exists(gitDir);
         try {
-            if (existed && !isEmptyDirectory(gitDir)) {
-                return openExistingClone(gitDir);
+            Optional<GitResult<RepositoryInfo>> existing = existingClone(gitDir);
+            if (existing.isPresent()) {
+                return existing.get();
             }
         } catch (IOException | IllegalArgumentException e) {
             // an invalid value in the configuration of the clone is an IllegalArgumentException of JGit 8.0.0 Config
@@ -671,7 +758,29 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         }
     }
 
+    /**
+     * Answers for what exists at the place of a clone: nothing for a missing or an empty directory, which becomes the
+     * clone of the call. A directory that cannot be listed is not shown to be empty, so the rule of an existing
+     * directory decides before the listing is tried.
+     */
+    private Optional<GitResult<RepositoryInfo>> existingClone(Path gitDir) throws IOException {
+        if (!Files.exists(gitDir)) {
+            return Optional.empty();
+        }
+        if (!Files.isReadable(gitDir)) {
+            Optional<GitResult<RepositoryInfo>> foreign = refusedDirectory(gitDir);
+            if (foreign.isPresent()) {
+                return foreign;
+            }
+        }
+        return isEmptyDirectory(gitDir) ? Optional.empty() : Optional.of(openExistingClone(gitDir));
+    }
+
     private GitResult<RepositoryInfo> openExistingClone(Path gitDir) throws IOException {
+        Optional<GitResult<RepositoryInfo>> foreign = refusedDirectory(gitDir);
+        if (foreign.isPresent()) {
+            return foreign.get();
+        }
         if (!RepositoryCache.FileKey.isGitRepository(gitDir.toFile(), fs)) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, gitDir + " is no repository");
         }
@@ -696,14 +805,81 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             if (refused.isPresent()) {
                 return refused.get();
             }
-            FetchResult fetched = git.fetch().setRemote(ORIGIN)
-                    .setRecurseSubmodules(FetchRecurseSubmodulesMode.NO)
-                    .setTimeout(TRANSPORT_TIMEOUT_SECONDS)
-                    .setTransportConfigCallback(guardedTransport(input.credentials())).call();
-            requireMirroredRefs(fetched);
-            linkHead(repository, fetched.getAdvertisedRef(Constants.HEAD));
-            return GitResult.ok(info(repository));
+            return withinDeadline(cloneDeadline, ORIGIN, display(uri), deadline -> {
+                FetchResult fetched = git.fetch().setRemote(ORIGIN)
+                        .setRecurseSubmodules(FetchRecurseSubmodulesMode.NO)
+                        .setTimeout(TRANSPORT_TIMEOUT_SECONDS)
+                        .setProgressMonitor(deadline.monitor())
+                        .setTransportConfigCallback(guardedTransport(input.credentials(), deadline)).call();
+                requireMirroredRefs(fetched);
+                linkHead(repository, fetched.getAdvertisedRef(Constants.HEAD));
+                return GitResult.ok(info(repository));
+            });
         }
+    }
+
+    /** One transfer, run within its deadline. */
+    @FunctionalInterface
+    private interface Transfer<V> {
+
+        GitResult<V> run(TransferDeadline deadline) throws GitAPIException, IOException, URISyntaxException;
+    }
+
+    /**
+     * Runs one transfer within a deadline of its own, from here to its end (GDR-CORE-7). A transfer the deadline ends
+     * is {@link GitOutcome#UNREACHABLE}, whatever exception JGit made of the end, and also when JGit returned after it
+     * was told to cancel; every other failure is mapped by {@link #transportFailure(Exception, String, String)}, and a
+     * refusal by the policy or of a capability stays that refusal.
+     *
+     * @param length   the time the transfer has
+     * @param remote   the name of the remote
+     * @param target   the remote as a detail names it
+     * @param transfer the transfer
+     * @return the result of the transfer
+     */
+    private static <V> GitResult<V> withinDeadline(Duration length, String remote, String target,
+            Transfer<V> transfer) {
+        TransferDeadline deadline = TransferDeadline.start(length);
+        try (deadline) {
+            GitResult<V> result = transfer.run(deadline);
+            return deadline.cancelled() ? pastDeadline(deadline, target) : result;
+        } catch (GitAPIException | IOException | JGitInternalException | URISyntaxException
+                | IllegalArgumentException | RemoteRefusedException e) {
+            return endedByDeadline(e, deadline) ? pastDeadline(deadline, target)
+                    : transportFailure(e, remote, target);
+        }
+    }
+
+    /** Whether a failure is the end of a transfer at its deadline, and no refusal the transport made before. */
+    private static boolean endedByDeadline(Exception failure, TransferDeadline deadline) {
+        return deadline.ended() && cause(failure, RemoteRefusedException.class).isEmpty()
+                && cause(failure, CapabilityRefusedException.class).isEmpty();
+    }
+
+    /**
+     * The result of a transfer its deadline ended, logged once. The detail names the remote, without user
+     * information, and the deadline.
+     */
+    private static <V> GitResult<V> pastDeadline(TransferDeadline deadline, String target) {
+        LOGGER.warn(WARN.TRANSFER_PAST_DEADLINE, target, deadline.length());
+        return GitResult.of(GitOutcome.UNREACHABLE, target + PAST_DEADLINE + deadline.length());
+    }
+
+    /**
+     * Refuses an existing clone or cache directory that breaks the rule of {@link OwnDirectory}, unless the operations
+     * were created with {@link ForeignDirectories#ALLOWED}. The detail names the path the caller gave and the rule, no
+     * account.
+     *
+     * @param directory the directory, existing
+     * @return the refusal, or empty when the directory may be used
+     * @throws IOException if the owner or the permissions of the directory cannot be read
+     */
+    private <V> Optional<GitResult<V>> refusedDirectory(Path directory) throws IOException {
+        if (foreignDirectories == ForeignDirectories.ALLOWED) {
+            return Optional.empty();
+        }
+        return OwnDirectory.brokenRule(directory, owners)
+                .map(rule -> GitResult.of(GitOutcome.REFUSED_BY_POLICY, shown(directory) + rule));
     }
 
     /**
@@ -821,7 +997,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             if (hostile.isPresent()) {
                 return hostile.get();
             }
-            FetchResult result = git.fetch()
+            return withinDeadline(transferDeadline, input.remote(), target, deadline -> fetched(git.fetch()
                     .setRemote(input.remote())
                     .setRefSpecs(refSpecs)
                     .setRemoveDeletedRefs(input.prune())
@@ -829,28 +1005,33 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                     // remote that the policy check above never saw
                     .setRecurseSubmodules(FetchRecurseSubmodulesMode.NO)
                     .setTimeout(TRANSPORT_TIMEOUT_SECONDS)
-                    .setTransportConfigCallback(checkedTransport(checked, input.credentials()))
-                    .call();
-            var updates = new ArrayList<RefUpdate>();
-            for (TrackingRefUpdate update : result.getTrackingRefUpdates()) {
-                Optional<GitResult<List<RefUpdate>>> notWritten = notWritten(update);
-                if (notWritten.isPresent()) {
-                    return notWritten.get();
-                }
-                updates.add(RefUpdate.builder()
-                        .ref(update.getLocalName())
-                        .oldId(id(update.getOldObjectId()).orElse(null))
-                        .newId(id(update.getNewObjectId()).orElse(null))
-                        .status(update.getResult().name().toLowerCase(Locale.ROOT))
-                        .build());
-            }
-            return GitResult.ok(List.copyOf(updates));
+                    .setProgressMonitor(deadline.monitor())
+                    .setTransportConfigCallback(checkedTransport(checked, input.credentials(), deadline))
+                    .call()));
         } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(input.root()));
-        } catch (GitAPIException | IOException | JGitInternalException | URISyntaxException
+        } catch (IOException | JGitInternalException | URISyntaxException
                 | IllegalArgumentException | RemoteRefusedException e) {
             return transportFailure(e, input.remote(), target);
         }
+    }
+
+    /** The reference updates of a fetch, or the first one that was not written ({@link #notWritten}). */
+    private static GitResult<List<RefUpdate>> fetched(FetchResult result) {
+        var updates = new ArrayList<RefUpdate>();
+        for (TrackingRefUpdate update : result.getTrackingRefUpdates()) {
+            Optional<GitResult<List<RefUpdate>>> notWritten = notWritten(update);
+            if (notWritten.isPresent()) {
+                return notWritten.get();
+            }
+            updates.add(RefUpdate.builder()
+                    .ref(update.getLocalName())
+                    .oldId(id(update.getOldObjectId()).orElse(null))
+                    .newId(id(update.getNewObjectId()).orElse(null))
+                    .status(update.getResult().name().toLowerCase(Locale.ROOT))
+                    .build());
+        }
+        return GitResult.ok(List.copyOf(updates));
     }
 
     /**
@@ -956,24 +1137,30 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             var command = git.push()
                     .setRemote(input.remote())
                     .setRefSpecs(new RefSpec(source + ":" + input.remoteRef()))
-                    .setTimeout(TRANSPORT_TIMEOUT_SECONDS)
-                    .setTransportConfigCallback(guardedTransport(input.credentials()));
+                    .setTimeout(TRANSPORT_TIMEOUT_SECONDS);
             if (expectedRemoteHead != null) {
                 command.setRefLeaseSpecs(new RefLeaseSpec(input.remoteRef(), expectedRemoteHead));
             }
-            for (PushResult result : command.call()) {
-                RemoteRefUpdate update = result.getRemoteUpdate(input.remoteRef());
-                if (update != null) {
-                    return toPushResult(update, result.getAdvertisedRef(input.remoteRef()), expectedRemoteHead);
-                }
-            }
-            return GitResult.of(GitOutcome.FAILED, "remoteRef: no update reported");
+            return withinDeadline(transferDeadline, input.remote(), target, deadline -> pushed(command
+                    .setProgressMonitor(deadline.monitor())
+                    .setTransportConfigCallback(guardedTransport(input.credentials(), deadline)).call(), input));
         } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(input.root()));
-        } catch (GitAPIException | IOException | JGitInternalException | URISyntaxException
+        } catch (IOException | JGitInternalException | URISyntaxException
                 | IllegalArgumentException | RemoteRefusedException e) {
             return transportFailure(e, input.remote(), target);
         }
+    }
+
+    /** The result of the one reference update of a push, as the remote reported it. */
+    private static GitResult<RefUpdate> pushed(Iterable<PushResult> results, PushInput input) {
+        for (PushResult result : results) {
+            RemoteRefUpdate update = result.getRemoteUpdate(input.remoteRef());
+            if (update != null) {
+                return toPushResult(update, result.getAdvertisedRef(input.remoteRef()), input.expectedRemoteHead());
+            }
+        }
+        return GitResult.of(GitOutcome.FAILED, "remoteRef: no update reported");
     }
 
     /**
@@ -992,13 +1179,19 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     public GitResult<Path> initCache(Path cache) {
         Objects.requireNonNull(cache, "cache");
         try {
-            if (Files.exists(cache) && !isEmptyDirectory(cache)) {
-                try (Repository repository = openGitDir(cache)) {
-                    return repository.isBare() ? GitResult.ok(cache.toRealPath())
-                            : GitResult.of(GitOutcome.NOT_A_REPOSITORY, cache + NO_BARE_REPOSITORY);
+            // a directory this call creates is its owner's alone from the start; one another call created first is
+            // an existing one
+            boolean existed = Files.exists(cache) || !OwnDirectory.create(cache);
+            if (existed && Files.isDirectory(cache)) {
+                // an empty one as well: the cache created in it would be refused by the next call
+                Optional<GitResult<Path>> foreign = refusedDirectory(cache);
+                if (foreign.isPresent()) {
+                    return foreign.get();
                 }
             }
-            Files.createDirectories(cache);
+            if (existed && !isEmptyDirectory(cache)) {
+                return existingCache(cache);
+            }
             createRepository(cache.toFile(), true, null).close();
             return GitResult.ok(cache.toRealPath());
         } catch (RepositoryNotFoundException _) {
@@ -1008,6 +1201,13 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         } catch (InvalidRefNameException | IOException | JGitInternalException | IllegalArgumentException e) {
             // JGit 8.0.0 Config throws IllegalArgumentException for a value outside its type or range
             return failure(e);
+        }
+    }
+
+    private GitResult<Path> existingCache(Path cache) throws IOException {
+        try (Repository repository = openGitDir(cache)) {
+            return repository.isBare() ? GitResult.ok(cache.toRealPath())
+                    : GitResult.of(GitOutcome.NOT_A_REPOSITORY, cache + NO_BARE_REPOSITORY);
         }
     }
 
@@ -1034,6 +1234,36 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             return GitResult.of(GitOutcome.NOT_FOUND, COMMIT + NOT_A_FULL_COMMIT_ID);
         }
         var commit = ObjectId.fromString(input.commit());
+        try {
+            if (Files.isDirectory(input.cache())) {
+                Optional<GitResult<String>> foreign = refusedDirectory(input.cache());
+                if (foreign.isPresent()) {
+                    return foreign.get();
+                }
+            }
+            return fetchIntoCache(input, uri, commit);
+        } catch (RepositoryNotFoundException _) {
+            return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(input.cache()));
+        } catch (CapabilityRefusedException e) {
+            return refusedCapability(e);
+        } catch (RemoteRefusedException e) {
+            return refused(e);
+        } catch (TransportException e) {
+            return unservedOrFailed(e, uri, commit);
+        } catch (IOException | JGitInternalException | IllegalArgumentException e) {
+            // JGit 8.0.0 Config throws IllegalArgumentException for a value outside its type or range
+            return transportFailure(e, display(uri), display(uri));
+        }
+    }
+
+    /**
+     * Answers a commit from the cache, or fetches and pins it.
+     *
+     * @throws RemoteRefusedException if the transport is outside the policy or its URL carries user information
+     * @throws IOException            if the cache cannot be read or written, or the transfer failed
+     */
+    private GitResult<String> fetchIntoCache(GitFetchCommitInput input, URIish uri, ObjectId commit)
+            throws IOException {
         try (Repository repository = openCache(input.cache())) {
             if (!repository.isBare()) {
                 return noBareCache(input.cache());
@@ -1048,27 +1278,41 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             // wanted object it holds (askForIsComplete) and downloads only when something is missing. That walk
             // parses the objects of the cache outside the one reader, so it runs as a read of it: an ancestor or a
             // tree JGit cannot parse is the CorruptObjectException that ends the call as FAILED
-            RepositoryReader.read(commit, OBJECT, () -> {
-                fetchOverTransport(repository, uri, commit, input);
-                return commit;
-            });
+            Optional<GitResult<String>> ended = fetchWithinDeadline(repository, uri, commit, input);
+            if (ended.isPresent()) {
+                // without the pin: the commit is fetched again by the next call
+                return ended.get();
+            }
             if (!isCommit(repository, commit)) {
                 return GitResult.of(GitOutcome.UNSERVED, display(uri) + " did not serve " + commit.name());
             }
             pin(repository, commit);
             return GitResult.ok(commit.name());
-        } catch (RepositoryNotFoundException _) {
-            return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(input.cache()));
-        } catch (CapabilityRefusedException e) {
-            return refusedCapability(e);
-        } catch (RemoteRefusedException e) {
-            return refused(e);
-        } catch (TransportException e) {
-            return unservedOrFailed(e, uri, commit);
-        } catch (IOException | JGitInternalException | IllegalArgumentException e) {
-            // JGit 8.0.0 Config throws IllegalArgumentException for a value outside its type or range
-            return transportFailure(e, display(uri), display(uri));
         }
+    }
+
+    /**
+     * Fetches one commit within the deadline of a transfer (GDR-CORE-8).
+     *
+     * @return the result of a transfer the deadline ended, empty for a transfer that ended itself
+     * @throws RemoteRefusedException if the transport is outside the policy or its URL carries user information
+     * @throws IOException            if the transfer failed for another reason than its deadline
+     */
+    private Optional<GitResult<String>> fetchWithinDeadline(Repository repository, URIish uri, ObjectId commit,
+            GitFetchCommitInput input) throws IOException {
+        TransferDeadline deadline = TransferDeadline.start(transferDeadline);
+        try (deadline) {
+            RepositoryReader.read(commit, OBJECT, () -> {
+                fetchOverTransport(repository, uri, commit, input, deadline);
+                return commit;
+            });
+        } catch (IOException | JGitInternalException e) {
+            if (endedByDeadline(e, deadline)) {
+                return Optional.of(pastDeadline(deadline, display(uri)));
+            }
+            throw e;
+        }
+        return deadline.cancelled() ? Optional.of(pastDeadline(deadline, display(uri))) : Optional.empty();
     }
 
     /**
@@ -1107,15 +1351,15 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * @throws RemoteRefusedException if the transport is outside the policy or its URL carries user information
      */
     private static void fetchOverTransport(Repository repository, URIish uri, ObjectId commit,
-            GitFetchCommitInput input) throws NotSupportedException, TransportException {
+            GitFetchCommitInput input, TransferDeadline deadline) throws NotSupportedException, TransportException {
         try (Transport transport = Transport.open(repository, uri)) {
             // JGit 8.0.0 Transport starts with CredentialsProvider.getDefault(), the process-wide provider: the
             // guard sets exactly the credentials of the input, none for an anonymous fetch
-            guardedTransport(input.policy(), input.credentials()).configure(transport);
+            guardedTransport(input.policy(), input.credentials(), deadline).configure(transport);
             transport.setTimeout(TRANSPORT_TIMEOUT_SECONDS);
             transport.setTagOpt(TagOpt.NO_TAGS);
             transport.setCheckFetchedObjects(true);
-            transport.fetch(NullProgressMonitor.INSTANCE,
+            transport.fetch(deadline.monitor(),
                     List.of(new RefSpec("+" + commit.name() + ":" + PINNED_REFS + commit.name())));
         }
     }
@@ -1694,8 +1938,9 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * {@code TransportCommand} starts with {@code CredentialsProvider.getDefault()} and keeps it when given
      * {@code null}.
      */
-    private TransportConfigCallback guardedTransport(@Nullable CredentialsProvider credentials) {
-        return guardedTransport(remotePolicy, credentials);
+    private TransportConfigCallback guardedTransport(@Nullable CredentialsProvider credentials,
+            TransferDeadline deadline) {
+        return guardedTransport(remotePolicy, credentials, deadline);
     }
 
     /**
@@ -1709,13 +1954,19 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * remotes admits one origin, and {@link #guard} opens no connection outside it, so no request is sent to another
      * host at all.
      *
+     * <p>
+     * The transport is bound to the deadline of its transfer first ({@link TransferDeadline#bind}), so the factory of
+     * the policy is the outer one and the one of the deadline opens only a connection the policy admitted.
+     *
      * @param policy      the policy the transport is bound to
      * @param credentials the caller's credentials, or {@code null}
+     * @param deadline    the deadline of the transfer
      * @return the configuration of the transport
      */
     private static TransportConfigCallback guardedTransport(RemotePolicy policy,
-            @Nullable CredentialsProvider credentials) {
+            @Nullable CredentialsProvider credentials, TransferDeadline deadline) {
         return transport -> {
+            deadline.bind(transport);
             guard(transport, policy);
             transport.setCredentialsProvider(credentials == null ? null : new CallCredentials(credentials));
         };
@@ -1787,10 +2038,12 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      *
      * @param checked     the remote's configuration whose destinations were checked
      * @param credentials the caller's credentials, or {@code null}
+     * @param deadline    the deadline of the transfer
      * @return the configuration of the transport
      */
-    private TransportConfigCallback checkedTransport(RemoteConfig checked, @Nullable CredentialsProvider credentials) {
-        TransportConfigCallback guarded = guardedTransport(credentials);
+    private TransportConfigCallback checkedTransport(RemoteConfig checked, @Nullable CredentialsProvider credentials,
+            TransferDeadline deadline) {
+        TransportConfigCallback guarded = guardedTransport(credentials, deadline);
         return transport -> {
             transport.applyConfig(checked);
             transport.setTimeout(TRANSPORT_TIMEOUT_SECONDS);

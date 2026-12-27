@@ -79,6 +79,14 @@ public interface RepositoryOperations {
      * {@code +refs/heads/*:refs/heads/*}, {@code +refs/tags/*:refs/tags/*} and {@code +refs/notes/*:refs/notes/*} and
      * the caller's push reference specifications, and it is fetched. A clone that could not be completed is removed.
      * <p>
+     * An existing directory that is not empty is used only when it belongs to the account of the process and neither
+     * its group nor others may write to it: the configuration of a repository decides where its transports connect.
+     * Another one is {@link GitOutcome#REFUSED_BY_POLICY} before its configuration is read, with a detail naming the
+     * path and the rule, unless the implementation was told to allow it. The fetch of a new clone ends at a deadline
+     * for the whole transfer, beside the timeout per read: a clone that is not complete by then is
+     * {@link GitOutcome#UNREACHABLE}, its detail naming the deadline and the remote, and leaves no partial clone: a
+     * directory the caller prepared empty stays as it was.
+     * <p>
      * The origin is stored without user information, query data and fragment: scheme, host, port and path of the URL
      * only, so no secret the caller passed in the URL reaches the clone's configuration. A URL that cannot be stored
      * that way is refused with the detail {@code not a URL}, among them the two shapes JGit reads as a local path
@@ -90,7 +98,8 @@ public interface RepositoryOperations {
      * @param input the input
      * @return {@link GitOutcome#OK} with the repository facts, {@link GitOutcome#NOT_A_REPOSITORY} if the directory
      *         holds anything but a bare repository, {@link GitOutcome#REFUSED_BY_POLICY} if the URL is no URL that can
-     *         be stored without its user information, the policy does not admit the URL, the URL of the transport
+     *         be stored without its user information, the existing directory belongs to another account or others may
+     *         write to it, the policy does not admit the URL, the URL of the transport
      *         carries user information after the rewrites of the configuration (nothing was sent) or a
      *         capability was refused, {@link GitOutcome#UNREACHABLE},
      *         {@link GitOutcome#CREDENTIALS_INVALID} or {@link GitOutcome#FAILED}, also for a repository at the git
@@ -146,6 +155,12 @@ public interface RepositoryOperations {
      * {@link #cloneIfMissing(CloneInput)}; the detail names the URL without it. Every HTTPS connection verifies the
      * certificate of its server: {@code http.sslVerify} is ignored, and the credentials provider is never asked to
      * trust a certificate.
+     * <p>
+     * The fetch ends at a deadline for the whole transfer, beside the timeout per read: one that is not complete by
+     * then is {@link GitOutcome#UNREACHABLE}, its detail naming the deadline and the remote, as for
+     * {@link #push(PushInput)}, the fetch of {@link #cloneIfMissing(CloneInput)} and
+     * {@link #fetchCommit(GitFetchCommitInput)}. Such a fetch may have written some of its references, as one that
+     * ends at a reference update that was not written may have, and returns none of them.
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the updated references, {@link GitOutcome#REJECTED} for a reference update
@@ -192,6 +207,10 @@ public interface RepositoryOperations {
      * and then finds no lease for it, so such a push would run without its lease. A
      * refused pre-push hook is different: JGit 8.0.0 {@code PushProcess} runs the hook after it read the remote's
      * reference advertisement, so the remote was contacted, but before any reference update or object is sent.
+     * <p>
+     * The push ends at a deadline for the whole transfer, as {@link #fetch(FetchInput)} does. A push that is
+     * {@link GitOutcome#UNREACHABLE}, by the deadline or otherwise, may have reached the remote: the outcome says that
+     * its answer did not arrive, not that nothing was written.
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the reference update, {@link GitOutcome#REJECTED} for a permanent refusal,
@@ -209,18 +228,24 @@ public interface RepositoryOperations {
 
     /**
      * Creates the bare cache repository at the path, or opens the one there (GDR-CORE-8). A cache repository holds the
-     * pinned commits of a source outside every working tree.
+     * pinned commits of a source outside every working tree. An existing directory is used only when it belongs to the
+     * account of the process and neither its group nor others may write to it, as for
+     * {@link #cloneIfMissing(CloneInput)}.
      *
      * @param cache the git directory of the cache repository
      * @return {@link GitOutcome#OK} with the canonical git directory, {@link GitOutcome#NOT_A_REPOSITORY} if the path
-     *         holds anything but a bare repository, or {@link GitOutcome#FAILED}, also for a repository there whose
+     *         holds anything but a bare repository, {@link GitOutcome#REFUSED_BY_POLICY} if the directory belongs to
+     *         another account or others may write to it, or {@link GitOutcome#FAILED}, also for a repository there whose
      *         configuration JGit cannot use
      */
     GitResult<Path> initCache(Path cache);
 
     /**
      * Fetches one commit, by its full id, from a URL into a cache repository and pins it under
-     * {@code refs/pinned/<id>}, within a transport timeout per read (GDR-CORE-8). The pin is the sign of a complete
+     * {@code refs/pinned/<id>}, within a transport timeout per read and a deadline for the whole transfer
+     * (GDR-CORE-8). A fetch the deadline ends is {@link GitOutcome#UNREACHABLE} and writes no pin. The cache is used
+     * only when its directory belongs to the account of the process and neither its group nor others may write to it,
+     * as for {@link #cloneIfMissing(CloneInput)}. The pin is the sign of a complete
      * fetch: a commit with its pin is not fetched again, and no remote is contacted for it; a commit without it is
      * fetched, also when the cache holds its object, so a call that is {@link GitOutcome#OK} holds a commit
      * {@link #readFile(ReadFileInput)} can read, in a cache only this operation writes. The fetch is not shallow: the remote sends the history of the commit
@@ -235,13 +260,14 @@ public interface RepositoryOperations {
      * neither the credentials nor the question for them reaches that host.
      *
      * @param input the input
-     * @return {@link GitOutcome#OK} with the commit id, {@link GitOutcome#REFUSED_BY_POLICY} if the policy does not
-     *         admit the URL, the input carries credentials for a URL that is not {@code https}, the URL of the
+     * @return {@link GitOutcome#OK} with the commit id, {@link GitOutcome#REFUSED_BY_POLICY} if the directory of the
+     *         cache belongs to another account or others may write to it, the policy does not admit the URL, the input carries credentials for a URL that is not {@code https}, the URL of the
      *         transport carries user information after the rewrites of the configuration, or the transport would
      *         start a process (nothing was sent), or if the remote redirects to a host outside the policy (nothing was
      *         sent to that host), {@link GitOutcome#NOT_FOUND} if
      *         the commit is no full commit id, {@link GitOutcome#UNSERVED} if the remote does not serve the commit,
-     *         {@link GitOutcome#UNREACHABLE} if the remote did not answer, {@link GitOutcome#CREDENTIALS_INVALID} if
+     *         {@link GitOutcome#UNREACHABLE} if the remote did not answer or the fetch was not complete within the
+     *         deadline, {@link GitOutcome#CREDENTIALS_INVALID} if
      *         the remote refuses the credentials or asks for some and the input carries none,
      *         {@link GitOutcome#NOT_A_REPOSITORY} if the cache is no repository, or {@link GitOutcome#FAILED}
      */
