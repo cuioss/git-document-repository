@@ -1270,6 +1270,8 @@ Both are constants (the owner's decision of 2026-12-26). A tree above the bound 
   (<<GDR-CORE-18>>).
 * Outside it stay the trees JGit walks inside an API of its own: the note map of `GitNotes`, which loads the
   directories on the way to a note, and the checkout, the status and the staging of the package `worktrees`.
+* A notes tree is not read with this bound: it grows by one entry with every annotated commit. `GitNotes.notes` reads
+  it with the limit of the notes (<<GDR-CORE-10>>).
 
 `snapshot` and `changes` of a tree above the bound, in-core writing on or of such a tree and an in-core merge of or to
 such a tree are `FAILED`, detail `TreeTooLargeException` (`TreeBoundTest`).
@@ -1419,7 +1421,8 @@ The outcomes of `write`:
 
 * `NOT_FOUND` names the commit as for `read`; nothing is written.
 * `CONFLICT`: every attempt lost its race to another writer of the notes reference.
-* `FAILED`: an I/O or signing failure, an invalid `gpg.format`, or a notes tree too large to read in one piece. That is
+* `FAILED`: an I/O or signing failure, an invalid `gpg.format`, a notes tree above the limit of the notes with this
+  note (`TreeTooLargeException`, below), or a notes tree too large to read in one piece. That is
   the `LargeObjectException` of `NoteMap.readTree`, which parses each tree with `NoteParser` through
   `CanonicalTreeParser.reset` and `ObjectLoader.getCachedBytes()` (link:{jgit-src}/notes/NoteParser.java[`NoteParser`]).
 * `REJECTED`: a notes reference at no commit, every other result of the update, and an absent notes reference whose name
@@ -1435,6 +1438,26 @@ A write is the compare-and-swap of <<GDR-CORE-5>> through `compareAndSwapTree`. 
 reference points at (`NoteMap.newEmptyMap()` for an absent reference), inserts the note as a blob, sets it for the
 commit and commits the map's tree, with the reference's commit as only parent. A lost race re-reads the tree the
 concurrent writer left and sets the note again, keeping the other writer's notes.
+
+*The limit of a notes tree.* `GitNotes.notes(ObjectReader, RevCommit)` reads all notes of a notes commit: the id of the
+note's blob by the annotated object, in the order of the ids. It walks the tree by its form and not with `NoteMap`,
+whose iterator wraps an `IOException` in a raw `RuntimeException`. An entry is a note when it is a blob whose name,
+after the names of the fan-out directories above it, completes the 40 hex digits of an object id; a directory is
+entered only when its name is two hex digits and digits are left for the note below it. So the depth of the walk is at
+most 19 directories. The walk counts the notes and, apart from them, every other entry, the fan-out directories
+included, and ends with a `TreeTooLargeException` once either count passes `GitNotes.MAX_NOTES`, 1,000,000: a notes
+tree that names one subtree many times is refused after at most that many entries of each kind, whatever it would
+stand for (`GitNotesLimitTest.repeatedSubtreeRefusedWithinBoundedReads`, `#repeatedSubtreeWithoutNotesRefused`). The
+bound of a branch tree (<<tree-bound>>) is not applied: 201,000 notes are read (`#readsAboveTheBoundOfABranchTree`).
+
+The notes are returned in a sorted map, not a hash map: whoever writes a notes tree chooses its ids, and JGit 8.0.0
+`AnyObjectId.hashCode()` returns the second 32-bit word of an id (checked in the class file of `org.eclipse.jgit`
+8.0.0.202612020050-r), so ids that agree in those four bytes would land in one bucket (`#idsOfOneHash`).
+
+`write` measures the tree its `NoteMap` wrote with the same walk before it returns it to the compare-and-swap, so a
+note that would put the tree above the limit is `FAILED` with the detail `TreeTooLargeException`, and the reference
+stays where it was (`#writeAboveTheLimitRefused`). No write of the class makes the notes of a reference unreadable for
+`notes`. The measurement reads the whole notes tree on every write.
 
 Notes bypass `GitTreeEdit` because the map decides its own fan-out: JGit's `LeafBucket.set` splits a bucket already holding
 256 notes into a fan-out subtree before adding another (link:{jgit-src}/notes/LeafBucket.java[`LeafBucket`]). A note

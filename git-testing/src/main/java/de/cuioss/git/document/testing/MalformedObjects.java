@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Arrays;
+import java.util.HexFormat;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -53,7 +54,8 @@ import org.eclipse.jgit.lib.TreeFormatter;
  * <li>A tree that ends inside an entry: a {@code TreeWalk} over it reads past its end with
  * {@link ArrayIndexOutOfBoundsException} ({@link #truncatedTree}, {@link #truncatedDirectoryTree}).</li>
  * <li>A tree that contains itself many times: each object is well formed and small, and a recursive walk yields every
- * occurrence of every entry ({@link #repeatingTree}).</li>
+ * occurrence of every entry ({@link #repeatingTree}); in the form of a notes tree, {@link #fanOutTree} over
+ * {@link #noteLeafTree}.</li>
  * <li>A tree entry whose raw mode is no canonical mode, such as {@code 100666}: a {@code TreeWalk} reads it, and
  * {@code getRawMode} keeps the raw mode while {@code getFileMode} canonicalises it ({@link #rawModeTree}).</li>
  * <li>A commit without an author or committer line, or with a committer line that is no identity: the commit parses,
@@ -214,6 +216,68 @@ public final class MalformedObjects {
             inserter.flush();
             return id;
         }
+    }
+
+    /**
+     * Writes a tree of directories named as the fan-out directories of a notes tree are, by two hex digits from
+     * {@code 00} on, each naming the same tree. Stacked, and over a {@link #noteLeafTree}, a few such trees stand for a
+     * notes tree of any size: every path through them is the path of another note.
+     *
+     * @param repository the repository
+     * @param names      the number of directories, 1 to 256
+     * @param below      the tree every directory names
+     * @return the id of the tree
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId fanOutTree(Repository repository, int names, ObjectId below) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var tree = new TreeFormatter();
+            for (int name = 0; name < names; name++) {
+                tree.append(HexFormat.of().toHexDigits((byte) name), FileMode.TREE, below);
+            }
+            ObjectId id = inserter.insert(tree);
+            inserter.flush();
+            return id;
+        }
+    }
+
+    /**
+     * Writes a tree of files named as the notes of a notes tree are below its fan-out directories: by the rest of an
+     * object id, here the hex numbers from 0 on with {@code digits} digits, each naming one blob, whose content is
+     * base64 ({@code YQ==}).
+     *
+     * @param repository the repository
+     * @param names      the number of files, at least 1
+     * @param digits     the hex digits of a name: 40 less two for each fan-out directory above the tree; with
+     *                   fewer than twelve, the ids of the notes all have the hash JGit 8.0.0 gives an object id
+     * @return the id of the tree
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId noteLeafTree(Repository repository, int names, int digits) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            ObjectId note = inserter.insert(Constants.OBJ_BLOB, "YQ==".getBytes(US_ASCII));
+            var tree = new TreeFormatter();
+            for (int name = 0; name < names; name++) {
+                tree.append(noteName(name, digits), FileMode.REGULAR_FILE, note);
+            }
+            ObjectId id = inserter.insert(tree);
+            inserter.flush();
+            return id;
+        }
+    }
+
+    /**
+     * The name of a file of {@link #noteLeafTree}: the number in hex, in the order of the numbers. A name of twelve
+     * digits and more holds it in its fifth to twelfth digit, so that below two fan-out directories it lies in the
+     * bytes JGit 8.0.0 {@code AnyObjectId.hashCode()} reads and the ids of a leaf differ in their hash; a shorter name
+     * holds it at its end.
+     */
+    private static String noteName(int number, int digits) {
+        String hex = Integer.toHexString(number);
+        if (digits < 12) {
+            return "0".repeat(digits - hex.length()) + hex;
+        }
+        return "0".repeat(12 - hex.length()) + hex + "0".repeat(digits - 12);
     }
 
     /**

@@ -928,6 +928,93 @@ class AnchorEngineTest {
         }
 
         /**
+         * The notes of the provider hold the most notes a notes tree may hold: 16 fan-out directories over 250 over
+         * 250 notes, from three tree objects. The notes commit is written into the clone itself and the fetches are
+         * scripted to leave the clone unchanged, as for a truncated notes tree.
+         */
+        @Test
+        @DisplayName("GDR-STORE-17: with the most notes in the notes tree a due check anchors nothing, asks the provider for no proof and says so")
+        void notesAtTheirLimit(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN);
+
+            try (var fixture = open(remote)) {
+                Repository clone = fixture.writer().binaries().storeClone().repository();
+                String notesRef = StoreReferences.anchorNotes(fixture.anchors().id());
+                ObjectId full = MalformedObjects.commit(clone, MalformedObjects.fanOutTree(clone, 16,
+                        MalformedObjects.fanOutTree(clone, 250, MalformedObjects.noteLeafTree(clone, 250,
+                                Constants.OBJECT_ID_STRING_LENGTH - 4))), word());
+                RefUpdate update = clone.updateRef(notesRef);
+                update.setNewObjectId(full);
+                update.forceUpdate();
+                fixture.operations().unchangedFetches(2);
+
+                var first = fixture.writer().anchor();
+                var second = fixture.writer().anchor();
+
+                var refused = StoreResult.of(StoreOutcome.REFUSED,
+                        notesRef + ": 1000000 notes, the most of a notes tree, nothing is anchored");
+                assertAll(
+                        () -> assertEquals(refused, first, "the due check names the limit"),
+                        () -> assertEquals(refused, second, "and so does the next one"),
+                        () -> assertEquals(List.of(), fixture.anchors().calls(), "no proof was asked for"),
+                        () -> assertEquals(Map.of(), refs(clone, StoreReferences.retainedProofs(fixture.anchors().id())),
+                                "no proof is kept"),
+                        () -> assertEquals(full, clone.exactRef(notesRef).getObjectId(), "the notes are as they were"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-17: a due check at the limit of the notes still drops a kept proof that extends another tip")
+        void keptProofOfAnotherTipDroppedAtTheLimit(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN);
+
+            try (var fixture = open(remote)) {
+                Repository clone = fixture.writer().binaries().storeClone().repository();
+                String notesRef = StoreReferences.anchorNotes(fixture.anchors().id());
+                String keptPrefix = StoreReferences.retainedProofs(fixture.anchors().id());
+                fixture.operations().failPushTo(notesRef, GitOutcome.UNREACHABLE);
+                fixture.anchor();
+                assertEquals(1, refs(clone, keptPrefix).size(), "the proof whose push failed is kept");
+                // another writer filled the notes meanwhile: the kept proof extends a tip that is not the current one
+                RefUpdate update = clone.updateRef(notesRef);
+                update.setNewObjectId(MalformedObjects.commit(clone, MalformedObjects.fanOutTree(clone, 16,
+                        MalformedObjects.fanOutTree(clone, 250, MalformedObjects.noteLeafTree(clone, 250,
+                                Constants.OBJECT_ID_STRING_LENGTH - 4))), word()));
+                update.forceUpdate();
+                fixture.operations().unchangedFetches(1);
+
+                var refused = fixture.writer().anchor();
+
+                assertAll(
+                        () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED,
+                                notesRef + ": 1000000 notes, the most of a notes tree, nothing is anchored"), refused),
+                        () -> assertEquals(Map.of(), refs(clone, keptPrefix), "the proof of the other tip is dropped"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-17: a notes tree above the limit of the notes ends the due check INCOMPLETE, no exception")
+        void notesAboveTheirLimit(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN);
+
+            try (var fixture = open(remote)) {
+                Repository clone = fixture.writer().binaries().storeClone().repository();
+                // 17 fan-out directories over 250 over 250 notes: 1,062,500 notes, which the store never writes
+                RefUpdate update = clone.updateRef(StoreReferences.anchorNotes(fixture.anchors().id()));
+                update.setNewObjectId(MalformedObjects.commit(clone, MalformedObjects.fanOutTree(clone, 17,
+                        MalformedObjects.fanOutTree(clone, 250, MalformedObjects.noteLeafTree(clone, 250,
+                                Constants.OBJECT_ID_STRING_LENGTH - 4))), word()));
+                update.forceUpdate();
+                fixture.operations().unchangedFetches(1);
+
+                var incomplete = fixture.writer().anchor();
+
+                assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, "anchor: TreeTooLargeException"), incomplete,
+                        "the notes tree above its limit ends the due check as a result");
+            }
+        }
+
+        /**
          * A newest checkpoint whose tree ends inside its one entry {@code refs} ends phase one of a due check as
          * {@code INCOMPLETE}: JGit 8.0.0 {@code CanonicalTreeParser} reads past its end
          * ({@code ArrayIndexOutOfBoundsException}), which {@code Checkpoints.refsFileBlob} converts into a

@@ -495,8 +495,8 @@ ordering of `YamlDocumentCodec` and `YamlWriter` recurse once per level; 128 kee
 stack, and no form needs more.
 
 `YamlReader` gives snakeyaml-engine a read buffer as long as the text, between 1,024 characters and the code point
-limit. With its default of 1,024 the scanner of snakeyaml-engine 3.2 copies the part of a long scalar it has read with
-every refill, so the time grew with the square of the length of one value
+limit. The scanner of snakeyaml-engine 3.2 copies the part of a long scalar it has read with every refill of its
+buffer; with a buffer as long as the text a value is read without a refill, in a time that grows with its length
 (`YamlReaderTest.LongValues.linearInTheLength`).
 
 * For text, `YamlReader` refuses a mapping or sequence that would open a 129th level. A deeper document, schema file or
@@ -603,7 +603,9 @@ the root or to another embedded resource by its `$id` is followed as long as it 
 `oneOf`, `anyOf`, `not`, `if`, `then`, `else` and `contains` stays refused by `FormSchema.parse`.
 
 The result is `Valid`, or `MandatoryFieldsMissing` with the JSON Pointers of the missing fields, a referenced
-definition's exactly as an inline schema's. A schema applied again to the same value is not walked again, so each
+definition's exactly as an inline schema's, or `Invalid` when a match against a pattern was refused while the check
+decided whether a schema applies (`MatchBudget`): the finding then lies at the field whose match was refused, from the
+root of the data, and the check names no missing field (`RefusedMatchLocationTest`). A schema applied again to the same value is not walked again, so each
 missing field is named once; a recursive schema is checked as deep as the data goes. `Invalid` is the outcome
 `INVALID`, `MandatoryFieldsMissing` the outcome `MANDATORY_FIELDS_MISSING`. The detail names only the number of
 findings; the findings are data of the result.
@@ -2967,7 +2969,11 @@ A document or entry left out is reported on standard error as `MALFORMED <path>:
 
 Every other non-success is one line `<outcome> <detail>` on standard error, as for `VerifyOutput` (<<GDR-FORMS-4>>).
 An object the run cannot read outside a result of the reader, such as a missing blob or a commit JGit cannot parse in
-the history, is `FAILED read: <exception class>`. The log records of the library, such as `GIT_FORMS-1` for the kinds
+the history, is `FAILED read: <exception class>`. A commit in the history of a numbered kind whose comparison with its
+parents passes the bound of a tree is such a read as well (`TreeTooLargeException`,
+`ListDocumentsTest.treeAboveTheBoundInTheHistory`): the run fails while the history of a listed branch holds it, also
+when the tip is within the bound again. The kinds are listed one after the other, so a run that fails at a later
+kind has printed the lines of the earlier ones: the exit code 2 says that the output is not complete. The log records of the library, such as `GIT_FORMS-1` for the kinds
 it loaded, are no output of the class: they go where the logging of the run sends them, which for the default of
 `java.util.logging` is standard error too
 (link:https://docs.oracle.com/en/java/javase/25/docs/api/java.logging/java/util/logging/ConsoleHandler.html[`ConsoleHandler`]).

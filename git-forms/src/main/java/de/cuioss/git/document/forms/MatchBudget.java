@@ -43,7 +43,8 @@ import org.jspecify.annotations.Nullable;
  * length alone keeps it within a stack. Such a text can pass on a thread with a larger stack.</li>
  * </ul>
  * A match outside a limit is {@link Match#REFUSED} and recorded with the JSON Pointer of the value, or of the object
- * that holds the name. It says nothing about the text, so a check with a refusal has no other result: whoever runs the
+ * that holds the name, from the root of the data: for a value validated alone ({@link #apart}) its caller adds the place
+ * of that value. It says nothing about the text, so a check with a refusal has no other result: whoever runs the
  * check asks {@link #refusals()} first. That holds below {@code not}, {@code anyOf} and {@code if} too, where a match
  * read as failed would let the text pass.
  * <p>
@@ -81,6 +82,8 @@ final class MatchBudget {
     private final Map<String, Violation> refused = new LinkedHashMap<>();
     private long allowed = READS;
     private long used;
+    /** The refusals of the validation that runs apart, by their JSON Pointer within its value; {@code null} outside one. */
+    private @Nullable Map<String, Violation> within;
 
     /** The answer of a match. */
     enum Match {
@@ -165,8 +168,57 @@ final class MatchBudget {
     }
 
     private Match refuse(String pointer, String message) {
-        refused.putIfAbsent(pointer, new Violation(pointer, message));
+        Map<String, Violation> apart = within;
+        (apart == null ? refused : apart).putIfAbsent(pointer, new Violation(pointer, message));
         return Match.REFUSED;
+    }
+
+    /**
+     * Runs the validation of a value inside the data, which the validator reads as a root
+     * ({@link DataNode#root(Object)}): the matches take this budget, and their refusals are returned with the JSON
+     * Pointers within the value instead of being recorded, since only the caller knows the place of the value. The
+     * caller records them with {@link #refuseBelow(String, List)} for every place the value lies at.
+     *
+     * @param validation the validation, which runs on the calling thread and starts no other one apart
+     * @param <T>        the type of its result
+     * @return its result with the refusals, in the order of the validation
+     * @throws IllegalStateException if a validation apart is running: its refusals would be recorded at a place within
+     *                               the outer value
+     */
+    <T> Apart<T> apart(Supplier<T> validation) {
+        if (within != null) {
+            throw new IllegalStateException("a validation apart inside another one");
+        }
+        Map<String, Violation> collected = new LinkedHashMap<>();
+        within = collected;
+        try {
+            return new Apart<>(validation.get(), List.copyOf(collected.values()));
+        } finally {
+            within = null;
+        }
+    }
+
+    /**
+     * Records the refusals of a validation that ran apart at a place of its value.
+     *
+     * @param base     the JSON Pointer of the value from the root of the data
+     * @param refusals the refusals, with JSON Pointers within the value
+     */
+    void refuseBelow(String base, List<Violation> refusals) {
+        for (Violation refusal : refusals) {
+            String pointer = base + refusal.pointer();
+            refused.putIfAbsent(pointer, new Violation(pointer, refusal.message()));
+        }
+    }
+
+    /**
+     * The answer of a validation that ran apart.
+     *
+     * @param result  the result of the validation
+     * @param refused the refused matches, with JSON Pointers within the validated value
+     * @param <T>     the type of the result
+     */
+    record Apart<T>(T result, List<Violation> refused) {
     }
 
     /**

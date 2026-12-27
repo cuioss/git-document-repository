@@ -725,7 +725,8 @@ Details: xref:design.adoc#attached-files[Design, Attached Files].
 A transition validates, encodes and lays out by itself; these classes serve an application that reads a document.
 
 * `new SchemaValidator().validate(schema, data)` returns `Valid` or `Invalid` with every `Violation`.
-  `required(schema, data)` checks `required` alone: `Valid` or `MandatoryFieldsMissing`.
+  `required(schema, data)` checks `required` alone: `Valid` or `MandatoryFieldsMissing`, or `Invalid` when a match
+  against a pattern of the schema was refused for its cost (<<_write_a_schema>>).
 * `new YamlDocumentCodec(schema)` encodes and decodes `document.yaml` in the declaration order of the schema;
   `part(property)` gives the codec of a split part.
 * `new DocumentLayout(kind, schema)` gives the paths of a kind, and splits and joins the data.
@@ -955,7 +956,9 @@ of the later one is `R-003`, and `register/entry/R-002` and `register/entry/R-00
   counter the call is `MALFORMED` and writes nothing (`AliasRolloverTest#closingWithoutAKnownCounter`): give the
   definition `within` for the first repository of the alias and `continuing` for a later one. It is `MALFORMED` as well
   while an entry already has the next number of the counter, as after an import without a counter file
-  (`#closingBehindTheEntries`). The kind lies at the path of the writer (`Kind.at`); another one is an
+  (`#closingBehindTheEntries`). The call looks at that one number only: entries with higher numbers after a gap are
+  not found, and the later repository would give their numbers again. So an import that writes entries writes the
+  counter file first, with the highest number it brings, before the repository is closed. The kind lies at the path of the writer (`Kind.at`); another one is an
   `IllegalArgumentException`. From that commit on every transition that would allocate a number there is refused as the
   passed-on `REFUSED`, also by an instance that still runs with the wiring from before the rollover. A second call
   writes nothing and answers the same counter. With a definition given the registry, the call is refused as the
@@ -1153,6 +1156,18 @@ Exit codes:
 * `0`: every document and entry found is listed;
 * `1`: one was left out as unreadable and named on standard error as `MALFORMED <path>: <problem>`;
 * `2`: every other failure.
+
+The creation time of an entry of a numbered kind is read from the history of the commit its file is read at: the tool
+compares the collection of every commit of that history with its parents. While that history holds a commit whose
+comparison passes the bound of a tree (200,000 entries, 64 levels), the run ends with the exit code 2 and
+`FAILED read: de.cuioss.git.document.core.TreeTooLargeException`
+(`ListDocumentsTest.treeAboveTheBoundInTheHistory`). The lines of the kinds it listed before that one are printed by
+then: discard the output of a run that ends with the exit code 2. This holds also after the store released its hold of the branch
+for a commit with a tree within the bound on top
+(xref:../../git-store/doc/usage.adoc#_trees_above_the_bound[`git-store` Usage, Trees above the bound]): that commit
+leaves the earlier one in the history. The way out is the other release the store names: reset the branch on the
+remote to the commit before the offending one, and bring the later changes onto it again, so that no commit of the
+branch has such a tree.
 
 The tool lists what a branch or `main` holds: a draft is not listed. It writes nothing into the repository. Details:
 xref:design.adoc#GDR-FORMS-16[`git-forms` Design, GDR-FORMS-16].

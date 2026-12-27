@@ -22,13 +22,14 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeSet;
 
 
 import de.cuioss.git.document.core.GitCommitMetadata;
@@ -49,7 +50,6 @@ import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
-import org.eclipse.jgit.treewalk.TreeWalk;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -284,7 +284,8 @@ final class AnchorNotes {
      * @throws IOException if the notes cannot be read
      */
     Set<ObjectId> annotated() throws IOException {
-        Set<ObjectId> annotated = new HashSet<>();
+        // ordered, as the notes are read: the ids of a fetched notes tree are not to be trusted with a hash set
+        Set<ObjectId> annotated = new TreeSet<>();
         Repository repository = clone.repository();
         @Nullable ObjectId tip = tip();
         if (tip == null) {
@@ -297,53 +298,19 @@ final class AnchorNotes {
     }
 
     /**
-     * Reads the notes of a notes commit by a recursive walk of its tree: every blob whose path, without the fan-out
-     * directories of two hex digits each, is a full object id is the note on that object. JGit 8.0.0 {@code NoteMap}
-     * is not iterated, since its iterator ({@code NoteMap.iterator}, {@code FanoutBucket}) wraps an
-     * {@link IOException} of a lazily loaded fan-out bucket in a raw {@link RuntimeException}; the walk reports it as
-     * the {@link IOException} it is.
-     * <p>
-     * A notes tree is fetched from the remote, so it may be malformed. JGit 8.0.0 {@code CanonicalTreeParser.parseEntry}
-     * reads the mode and the name of an entry without a bound and sets the end of the entry 20 bytes after the name
-     * without checking that the object id is there, so a tree that ends inside an entry raises
-     * {@link ArrayIndexOutOfBoundsException} at the next entry or at {@code getObjectId}; it means the tree is corrupt
-     * and is converted by {@link RepositoryReader#read} into the {@link CorruptObjectException} it is, keeping it as the
-     * cause.
+     * Reads the notes of a notes commit ({@link GitNotes#notes}): every blob whose path, without the fan-out
+     * directories of two hex digits each, is a full object id is the note on that object. The notes have a limit of
+     * their own, {@value GitNotes#MAX_NOTES} notes, and not the bound of a branch tree: an anchored version adds a
+     * note, and the write of a note is refused before that limit is passed ({@link GitNotes#write}).
      *
      * @param reader the reader of the clone
      * @param commit the parsed notes commit
-     * @return the id of the note's blob by the annotated object, in the order of the tree
+     * @return the id of the note's blob by the annotated object, in the order of the object ids
      * @throws CorruptObjectException if a tree of the notes is malformed, named by the notes commit
-     * @throws IOException            if a tree of the notes cannot be read
+     * @throws IOException            if a tree of the notes cannot be read or is above the limit of the notes
      */
-    static Map<ObjectId, ObjectId> notes(ObjectReader reader, RevCommit commit) throws IOException {
-        return RepositoryReader.read(commit, "notes tree", () -> {
-            Map<ObjectId, ObjectId> notes = new LinkedHashMap<>();
-            try (TreeWalk walk = RepositoryReader.treeWalk(reader)) {
-                walk.addTree(commit.getTree());
-                walk.setRecursive(true);
-                while (walk.next()) {
-                    String path = walk.getPathString();
-                    int name = path.lastIndexOf('/') + 1;
-                    String id = path.replace("/", "");
-                    if (walk.getFileMode(0).getObjectType() == Constants.OBJ_BLOB && ObjectId.isId(id)
-                            && fanOut(path.substring(0, name))) {
-                        notes.put(ObjectId.fromString(id), walk.getObjectId(0));
-                    }
-                }
-            }
-            return notes;
-        });
-    }
-
-    /** Whether a directory part of a path, with its trailing slash, consists of fan-out directories only. */
-    private static boolean fanOut(String directories) {
-        for (int start = 0; start < directories.length(); start += 3) {
-            if (directories.length() < start + 3 || directories.charAt(start + 2) != '/') {
-                return false;
-            }
-        }
-        return true;
+    static SortedMap<ObjectId, ObjectId> notes(ObjectReader reader, RevCommit commit) throws IOException {
+        return GitNotes.notes(reader, commit);
     }
 
     /**

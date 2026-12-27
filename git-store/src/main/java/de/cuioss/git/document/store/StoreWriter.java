@@ -880,6 +880,10 @@ public final class StoreWriter implements AutoCloseable {
      *         fetch cannot read (GDR-STORE-26), {@link StoreOutcome#INCOMPLETE} with the detail
      *         {@code anchor: <class name of the exception>} for an {@link java.io.IOException} or a JGit
      *         {@code LargeObjectException} of the clone while it repaired or planned, {@link StoreOutcome#REFUSED} with
+     *         the detail {@code <notes reference>: 1000000 notes, the most of a notes tree, nothing is anchored} while
+     *         a subject is pending and the notes of the provider hold the most notes of a notes tree
+     *         ({@link de.cuioss.git.document.core.GitNotes#MAX_NOTES}), before a proof is asked for,
+     *         {@link StoreOutcome#REFUSED} with
      *         the detail {@code anchor: the writer is closed} after {@link #close()}, or {@link StoreOutcome#REFUSED}
      *         with the detail {@code anchor: refused inside a callback that holds a lock of the clone} for a call from a
      *         thread that holds a lock of the clone

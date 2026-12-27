@@ -179,7 +179,8 @@ final class SchemaFields {
      * object that holds the first such key.
      *
      * @param root    the root of the schema file
-     * @param data    the data the pointer was reported for, which need not hold the location
+     * @param data    the data the pointer was reported for, which need not hold the location: a segment that names no
+     *                position in a list there is followed as the name of a property
      * @param pointer the JSON Pointer of the location
      * @return the pointer to name
      */
@@ -191,8 +192,9 @@ final class SchemaFields {
         String[] segments = pointer.isEmpty() ? new String[0] : pointer.substring(1).split("/", -1);
         for (String segment : segments) {
             List<Map<?, ?>> below;
-            if (node instanceof List<?>) {
-                int index = Integer.parseInt(segment);
+            // a segment that is no index of the canonical form names no item: it is followed as a property name
+            int index = SchemaResources.itemIndex(segment);
+            if (node instanceof List<?> && index >= 0) {
                 below = ofItem(applied, index);
                 location = location.item(index);
             } else {

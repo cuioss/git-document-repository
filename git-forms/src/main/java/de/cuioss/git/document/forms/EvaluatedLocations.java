@@ -48,7 +48,8 @@ import org.jspecify.annotations.Nullable;
  * ({@link FormSchema#prepared()}): each sub-schema is applied by the reference to it that the preparation registered,
  * so a check registers nothing and the validator stays shared.
  * <p>
- * Whether a value satisfies a sub-schema is decided once per pair of sub-schema and value, so the walk of the applied
+ * Whether a value satisfies a sub-schema is decided once per pair of sub-schema and value, the value taken by its
+ * identity and the answer kept with the matches refused in it, so the walk of the applied
  * schemas re-validates a value at most once per sub-schema; within one location the cost grows with the square of
  * the schemas applied in place, which the in-place chain of {@link InPlaceCycles#MAX_IN_PLACE_CHAIN} schemas and the
  * nesting limit of {@link DataNode#MAX_DEPTH} levels bound. That cost is accepted.
@@ -72,7 +73,7 @@ final class EvaluatedLocations {
     private static final List<String> IN_PLACE_LISTS = List.of("allOf", "anyOf", "oneOf");
 
     private final FormSchema schema;
-    private final Map<Object, Map<Object, Boolean>> satisfied = new IdentityHashMap<>();
+    private final Map<Object, Map<Object, MatchBudget.Apart<Boolean>>> satisfied = new IdentityHashMap<>();
 
     /**
      * Creates the evaluation of one check.
@@ -188,6 +189,10 @@ final class EvaluatedLocations {
      * Tells whether a value satisfies a sub-schema, as the validator evaluates the schema without {@code required}: a
      * boolean schema by its value, an object schema through the reference to it that the preparation registered, which
      * the validator resolves within the registered schema.
+     * <p>
+     * The validator reads the value as a root, so a match it refuses is located within the value; the place of the
+     * value is added here. The answer is kept by the identity of the value with those refusals, so a value that lies
+     * at several places of the data is validated once and refused at each of them.
      */
     private boolean satisfies(@Nullable Object subSchema, Located value) {
         if (subSchema instanceof Boolean bool) {
@@ -201,10 +206,14 @@ final class EvaluatedLocations {
         if (applied.isEmpty()) {
             return false;
         }
-        Map<Object, Boolean> byValue = satisfied.computeIfAbsent(subSchema, key -> new IdentityHashMap<>());
+        Map<Object, MatchBudget.Apart<Boolean>> byValue = satisfied.computeIfAbsent(subSchema,
+                _ -> new IdentityHashMap<>());
+        MatchBudget budget = MatchBudget.current();
         // IdentityHashMap admits the null value as a key; the validation never calls back into this method
-        return byValue.computeIfAbsent(value.value(), key -> prepared.validator()
-                .validate(applied.get(), DataNode.at(key, value.pointer())).isValid());
+        MatchBudget.Apart<Boolean> answer = byValue.computeIfAbsent(value.value(), key -> budget.apart(
+                () -> prepared.validator().validate(applied.get(), DataNode.root(key)).isValid()));
+        budget.refuseBelow(value.pointer(), answer.refused());
+        return answer.result();
     }
 
     /**

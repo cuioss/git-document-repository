@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 
@@ -51,6 +52,7 @@ import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
@@ -466,6 +468,7 @@ class OversizedTreeTest {
             save(writer, document);
             var main = BranchHoldTest.commitTree(bare, StoreReferences.MAIN, keys.unrestricted(),
                     flat(bare, TreeBound.MAX_ENTRIES), small);
+            var drafts = references(writer.repository(), StoreReferences.DRAFTS);
 
             var saved = writer.save(author, ATTESTATION, key, Map.of(), word());
             var finalized = writer.finalizeVersion(author, ATTESTATION, document);
@@ -482,8 +485,22 @@ class OversizedTreeTest {
                     () -> assertEquals(StoreOutcome.REFUSED, drafted.outcome(), "the draft is refused"),
                     () -> assertEquals("draft: tree above 200000 entries or 64 levels, not written", drafted.detail(),
                             "the detail names the bound"),
-                    () -> assertEquals(main, BranchHoldTest.tip(bare, StoreReferences.MAIN), "the remote is unchanged"));
+                    () -> assertEquals(main, BranchHoldTest.tip(bare, StoreReferences.MAIN), "the remote is unchanged"),
+                    () -> assertEquals(1, drafts.size(), "the draft of the refused save"),
+                    () -> assertEquals(drafts, references(writer.repository(), StoreReferences.DRAFTS),
+                            "the draft is kept as it was, and the refused one is not written"),
+                    () -> assertEquals(Map.of(), references(writer.repository(), StoreReferences.APPLYING),
+                            "the refused save records no draft as applied"));
         }
+    }
+
+    /** The references of a clone below a prefix, with the object each points at. */
+    private static Map<String, ObjectId> references(Repository clone, String prefix) throws IOException {
+        Map<String, ObjectId> references = new TreeMap<>();
+        for (Ref ref : clone.getRefDatabase().getRefsByPrefix(prefix)) {
+            references.put(ref.getName(), ref.getObjectId());
+        }
+        return references;
     }
 
     @Test

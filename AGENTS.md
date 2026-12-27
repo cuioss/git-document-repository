@@ -66,7 +66,10 @@ A leased push is `LEASE_REFUSED` when the advertised reference differs from the 
 `refs/` is `REFUSED_BY_POLICY` before the transport. A fetch with an explicit destination outside `refs/` or of no
 valid reference name is `REFUSED_BY_POLICY` before the transport, and every repository the operations create has the
 `files` reference format whatever the host sets. In core: `InCoreWriter`, `ReferenceUpdater` (compare-and-swap),
-`InCoreMerger`, `RepositoryReader`, `GitNotes`. `RepositoryReader` is the one reader of the commits, objects, blobs and
+`InCoreMerger`, `RepositoryReader`, `GitNotes`. `GitNotes.notes` reads all notes of a notes commit by the form of a
+notes tree, with a limit of its own (`MAX_NOTES`: 1,000,000 notes and as many entries that are no note) and not the
+bound of a tree, and `write` refuses a note that would pass it before the reference moves (`FAILED`,
+`TreeTooLargeException`). `RepositoryReader` is the one reader of the commits, objects, blobs and
 paths every module reads itself (static members on the caller's `RevWalk` or `ObjectReader`; its `walk` gives the one
 walk every module walks with, which reads every commit from its object and never from a commit-graph file, and the
 members that take a walk refuse another one whose reader has such a file in use; its `update` and `delete` run a
@@ -78,8 +81,8 @@ reads `log` and `readFile` through it, `log` also the author and committer of ev
 asks the size before it opens a blob. Its `treeWalk` is the one walk over trees: it ends with a `TreeTooLargeException`
 above the bound of a tree (`TreeBound`: 200,000 entries, 64 levels, no setting), and `InCoreWriter` and `InCoreMerger`
 measure a tree before JGit reads it, and the tree they write. Its `mergeBases` and `mergeBase` are the one merge-base read of every module
-(several bases: newest commit time, then lowest id; none: `NO_COMMON_ANCESTOR`), its `blame` follows renames
-(`BINARY_FILE`, `RANGE_REFUSED`), its `snapshot` lists every entry that is no directory with its `FileKind`
+(several bases: newest commit time, then lowest id; none: `NO_COMMON_ANCESTOR`), its `blame` follows renames while
+its rename search stays within the bound of a tree and follows none otherwise (`BINARY_FILE`, `RANGE_REFUSED`), its `history` ends as `FAILED` at a commit whose comparison passes the bound, its `snapshot` lists every entry that is no directory with its `FileKind`
 (`isFile()` for the two that hold content) and takes a literal path prefix, and `isRepositoryPath` is the one path
 rule. Reads JGit makes inside an API the reader cannot wrap stay outside it; their
 catches of `LargeObjectException` are the other ones in main sources, result mappings in `git-core`: `GitNotes` (note
@@ -170,7 +173,7 @@ given expected blob ids writes only onto the files its caller read (`CONFLICT` o
 `BinaryContent` stream; `upload` and `open` are bounded by
 `store.binaries.max-size` (default 16 MiB), a use may lower it and add a `BinaryCheck`; save and finalize copy every
 file by blob id. Anchoring:
-`anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. `TypedLink` (`DocumentLink`, `CatalogLink`, `parse`, `text`) is the link
+`anchor()`, `SignedAnchorProvider`, `VerifyAnchors`; the proofs are read with the limit of a notes tree (`GitNotes.notes` of `git-core`), and a due check that finds the most notes and a pending subject is `REFUSED` before a proof is asked for, so one more anchor never makes them unreadable. `TypedLink` (`DocumentLink`, `CatalogLink`, `parse`, `text`) is the link
 value of the modules above the store, a path of segments (ADR 0018): `<alias>/<kind>/<id>` with further pairs
 `/<name>/<id>` (`TypedLink.Part`) for a thing inside a document, and `catalogs/<catalog>/<id>`, which is also the form
 of a tag (`TagCriteria.reference`); a text with a colon is `MALFORMED`, and the alias `catalogs` is reserved;
@@ -249,7 +252,8 @@ tab-separated line each (key, creation time in UTC, kind, state, name); it write
 `MALFORMED`; the `id` of a kind is fixed once a document is saved under it. In a schema the prefix `gdr-` is
 reserved: an unknown keyword or `format` value starting with it is `MALFORMED`. A match of a schema's pattern is bounded
 (package-private `MatchBudget`, put into the validator by `BoundedPatterns`): a text above 4,096 characters or a match
-above the budget of the check is `INVALID` at the field and the only finding of that check.
+above the budget of the check is `INVALID` at the field and the only finding of that check, in the validation and in
+the check of mandatory fields (`required`, a stage completion included), each naming the field from the root of the data.
 Tags and search: a field of the format `gdr-tag` (a string, or an array with the format on it or on its items) holds a
 tag; every save checks it through `CatalogResolver` (`tagCatalog`, `resolve`, `retired`): no reference, a catalog that
 is no tag catalog applying to `documents`, an unknown entry, a further tag of a catalog of the cardinality `one`

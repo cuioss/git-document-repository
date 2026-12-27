@@ -209,8 +209,9 @@ public final class AliasDocuments {
      *         branch of the clone and not asked of a contributor, at a cost that grows with the documents times the
      *         branches, so a document its contributor leaves out
      *         ({@link IndexContributor#contribute}) and one the kind of an indexed collection does not reach name
-     *         their collection, and a repository that holds a document is never listed with empty keys and an empty
-     *         {@code unread}; {@link StoreOutcome#UNAVAILABLE} while an index
+     *         their collection, and a repository that holds a document on a branch of its clone is never listed
+     *         with empty keys and an empty {@code unread}. A document only a tag still holds, on no branch, is in
+     *         neither; {@link StoreOutcome#UNAVAILABLE} while an index
      *         of the alias is stale ({@link StoreIndex#isStale()}), is refreshed while the listing reads it, or the
      *         references of its clone or the commit of a branch cannot be read; or {@link StoreOutcome#REFUSED} while
      *         a branch of the clone of a repository of the alias is behind its fetched tip, as a branch any writer of

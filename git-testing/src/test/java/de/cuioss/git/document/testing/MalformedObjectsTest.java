@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.testing;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -30,6 +31,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.InvalidObjectIdException;
 import org.eclipse.jgit.errors.LargeObjectException;
@@ -161,6 +164,36 @@ class MalformedObjectsTest {
 
         assertEquals(fanout + fanout * fanout, directories, "the directories of the two upper levels");
         assertEquals(fanout * fanout * fanout, files, "the files of the last level");
+    }
+
+    @Test
+    @DisplayName("A fan-out tree names the tree below it under two hex digits, a note leaf its blobs by hex numbers")
+    void notesTrees(@InMemory Repository repository) throws Exception {
+        var shortLeaf = MalformedObjects.noteLeafTree(repository, 17, 2);
+        var longLeaf = MalformedObjects.noteLeafTree(repository, 17, 36);
+        var fanOut = MalformedObjects.fanOutTree(repository, 17, longLeaf);
+
+        assertAll(
+                () -> assertEquals(List.of("00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "0a", "0b",
+                        "0c", "0d", "0e", "0f", "10"), names(repository, shortLeaf, false), "a leaf of short names"),
+                () -> assertEquals("0".repeat(10) + "10" + "0".repeat(24), names(repository, longLeaf, false).getLast(),
+                        "a long name holds the number in its eleventh and twelfth digit"),
+                () -> assertEquals(17, names(repository, longLeaf, false).size(), "the files of a leaf"),
+                () -> assertEquals(names(repository, shortLeaf, false), names(repository, fanOut, true),
+                        "the directories of a fan-out tree"));
+    }
+
+    /** The names of the entries of a tree, all of them directories or none. */
+    private static List<String> names(Repository repository, ObjectId tree, boolean directories) throws IOException {
+        List<String> names = new ArrayList<>();
+        try (var walk = new TreeWalk(repository)) {
+            walk.addTree(tree);
+            while (walk.next()) {
+                assertEquals(directories, walk.isSubtree(), "the kind of the entry");
+                names.add(walk.getNameString());
+            }
+        }
+        return names;
     }
 
     @Test

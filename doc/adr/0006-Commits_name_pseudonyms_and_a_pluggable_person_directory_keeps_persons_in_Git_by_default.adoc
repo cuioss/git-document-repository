@@ -83,7 +83,11 @@ provider without images answers as not found. An entry holds, besides name and m
 initials and the reference to a profile image kept beside it as `persons/<pseudonym>.<format>`. `pseudonym` answers
 only the pseudonym of an entry: a pair without one is refused, also while its first login is in progress, except to
 the save of its own running `create` or `bind`, on that call's thread, which writes the entry; so no write is authored
-under a pseudonym that names no entry (operator's decision of 2026-12-16). With the operator's own source the contacts
+under a pseudonym that names no entry in the directory as the instance has read it (operator's decision of
+2026-12-16). The bound is the reading at the moment a save resolves its author: an instance that has not fetched an
+erasure by then still authors a save of another writer under the erased pseudonym, also when the fetch arrives before
+that save commits
+(xref:../../git-directory/doc/usage.adoc[`git-directory` Usage]). With the operator's own source the contacts
 lie there as well. The writes of `git` also set the contacts, the profile image and the initials, and confirm an entry
 periodically. Erasure with `git` also deletes
 the contacts and the image file; the history keeps them as it keeps the entry

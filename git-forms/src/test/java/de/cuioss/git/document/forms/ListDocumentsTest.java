@@ -644,6 +644,31 @@ class ListDocumentsTest {
                         "the parent of the tip of the collection branch is such a commit"));
     }
 
+    @Test
+    @DisplayName("GDR-FORMS-16: a commit above the bound of a tree in the history of a listed branch ends the run with exit code 2")
+    void treeAboveTheBoundInTheHistory(@LocalRepository Repository repository) throws Exception {
+        ObjectId content;
+        ObjectId large;
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            content = inserter.insert(Constants.OBJ_BLOB, bytes("gdr:\n  kind: risk\n  state: open\n"));
+            // 100 names on three levels below the collection: 1,010,100 entries, above the 200,000 of a tree
+            var root = new TreeFormatter();
+            root.append("risks", FileMode.TREE, MalformedObjects.repeatingTree(repository, 100, 3));
+            large = inserter.insert(root);
+            inserter.flush();
+        }
+        // the tip is within the bound, as after the commit that took the files away again
+        point(repository, RISKS, MalformedObjects.commit(repository,
+                tree(repository, "risks", "R-001", FileMode.REGULAR_FILE, content), "fixture",
+                MalformedObjects.commit(repository, large, "fixture")));
+
+        var ran = list(repository);
+
+        assertEquals(new Ran(ListDocuments.FAILED, "",
+                        "FAILED read: de.cuioss.git.document.core.TreeTooLargeException\n"), ran,
+                "the exception class is named, nothing listed");
+    }
+
     /** Writes the tree of a collection that holds one document or entry whose file is an entry of a mode and object. */
     private static ObjectId tree(Repository repository, String collection, String id, FileMode mode, ObjectId file)
             throws IOException {

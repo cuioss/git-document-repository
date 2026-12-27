@@ -18,8 +18,9 @@ package de.cuioss.git.document.core;
 import java.io.IOException;
 
 /**
- * A tree holds more entries or more levels than a read of the libraries takes ({@link TreeBound}, GDR-CORE-9). The
- * message names the bound only, never a path or an id (GDR-NFR-3).
+ * A tree holds more entries or more levels than a read of the libraries takes ({@link TreeBound}, GDR-CORE-9), or a
+ * notes tree more notes than {@link GitNotes#MAX_NOTES}. The message names the bound only, never a path or an id
+ * (GDR-NFR-3).
  *
  * @since 0.1
  */
