@@ -577,7 +577,7 @@ class AnchorVerificationTest {
                                 value(SignatureVerification.verify(repository, notes, commitSigners)),
                                 "and that of the notes reference finds every notes commit signed by the store"),
                         () -> assertEquals(1, warnings(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK).stream()
-                                .filter(message -> message.endsWith(replaced.tag())).count(),
+                                        .filter(message -> message.endsWith(replaced.tag())).count(),
                                 "the fetch that moved the checkpoint tag is logged once"));
             }
         }
