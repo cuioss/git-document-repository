@@ -185,12 +185,26 @@ final class SubjectHashText {
 
     /** Whether a value is the header of a block text, behind a tag or an anchor too: the deeper lines are its text. */
     private static boolean opensBlockText(String value) {
-        String header = value;
-        while (header.startsWith("!") || header.startsWith("&")) {
-            int blank = header.indexOf(' ');
-            header = blank < 0 ? "" : header.substring(blank).stripLeading();
+        // the header is found by its position: a copy of the rest for every tag or anchor would take a time that
+        // grows with the square of the length of a line of them
+        int at = 0;
+        while (at < value.length() && (value.charAt(at) == '!' || value.charAt(at) == '&')) {
+            int blank = value.indexOf(' ', at);
+            if (blank < 0) {
+                return false;
+            }
+            at = afterWhitespace(value, blank);
         }
-        return header.startsWith("|") || header.startsWith(">");
+        return value.startsWith("|", at) || value.startsWith(">", at);
+    }
+
+    /** The position of the first character at or behind a position that is no white space, or the length of the text. */
+    private static int afterWhitespace(String text, int from) {
+        int at = from;
+        while (at < text.length() && Character.isWhitespace(text.charAt(at))) {
+            at++;
+        }
+        return at;
     }
 
     /**
