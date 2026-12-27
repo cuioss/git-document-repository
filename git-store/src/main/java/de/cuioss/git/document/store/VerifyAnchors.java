@@ -61,8 +61,8 @@ import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
  * <li>{@code 2} for a usage error, an argument that is no valid path, a repository that cannot be opened, or any other
  * non-success, printed to standard error as {@code <outcome> <detail>}; a repository with a shallow boundary is such a
  * non-success ({@link StoreOutcome#INCOMPLETE}), and so is a repository without any subject, neither a version nor a
- * checkpoint ({@value #NO_SUBJECT}): a clone made without its tags is then no passed check, and its counts and
- * findings are printed all the same.</li>
+ * checkpoint, and without a finding ({@value #NO_SUBJECT}): a clone made without its tags is then no passed check.
+ * With a finding such a repository prints the same diagnostic and exits {@code 1}.</li>
  * </ul>
  * The repository must hold every branch, tag and note of the remote, as a mirror clone does.
  * Nothing printed names a key, a principal or a path. Standard output and standard error are written in UTF-8 and
@@ -165,9 +165,9 @@ public final class VerifyAnchors {
                 out.println(line(finding));
             }
             if (report.subjects() == 0) {
-                // no subject to verify: never a passed check, whatever the findings
+                // no subject to verify: never a passed check; a finding keeps its exit code
                 err.println(NO_SUBJECT);
-                return FAILED;
+                return report.clean() ? FAILED : FINDINGS;
             }
             return report.clean() ? VERIFIED : FINDINGS;
         }

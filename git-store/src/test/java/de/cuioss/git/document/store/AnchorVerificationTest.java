@@ -59,12 +59,12 @@ import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
-import de.cuioss.tools.logging.LogRecord;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import de.cuioss.tools.logging.LogRecord;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
@@ -555,11 +555,11 @@ class AnchorVerificationTest {
                                     SignatureVerification.Reason.UNSIGNED)), unsigned,
                             "the signature verification of the newest checkpoint tag finds who did not make it"),
                     () -> assertEquals(List.of(), value(SignatureVerification.verify(repository,
-                                    StoreReferences.anchorNotes(SignedAnchorProvider.PROVIDER_ID),
-                                    signers(commitKeys.key(), ""))),
+                            StoreReferences.anchorNotes(SignedAnchorProvider.PROVIDER_ID),
+                            signers(commitKeys.key(), ""))),
                             "and that of the notes reference finds every notes commit signed by the store"),
                     () -> assertEquals(1, warnings(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK).stream()
-                            .filter(message -> message.endsWith(tag)).count(),
+                                    .filter(message -> message.endsWith(tag)).count(),
                             "the fetch that moved the checkpoint tag is logged once"));
         }
     }

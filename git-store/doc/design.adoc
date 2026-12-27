@@ -2362,8 +2362,10 @@ opens the repository read-only on `RefusingFS` and prints first the line
 reference or the outcome where the finding has one, and for `PROVEN_AGAIN` by the earliest and the latest time; a
 tag that is no version is the line `NOT_A_VERSION <object id> <tag>`. A repository without a version and without a
 checkpoint was not verified: the run prints the counts and the findings, then
-`INCOMPLETE anchors: no version and no checkpoint to verify` on standard error, and exits `2`, whatever
-it found (owner's decision of 2026-12-27; `VerifyAnchorsTest.noSubjectExitsTwo`). A clone made without the tags and an
+`INCOMPLETE anchors: no version and no checkpoint to verify` on standard error, and exits `2` (owner's decision of
+2026-12-27; `VerifyAnchorsTest.noSubjectExitsTwo`), or `1` when it has a finding, as the proof a deleted checkpoint
+left or a tag that is no version (`VerifyAnchorsTest.allSubjectsRemovedExitsOne`, `ForeignVersionTagTest` of
+`git-forms`). A clone made without the tags and an
 empty repository end there instead of as a passed check. The guards a change must not remove
 have a test each: a shallow repository (`Guards#shallowRepository`), a deleted Git tag a checkpoint lists
 (`Guards#deletedListedTag`) and a listed notes reference (`Guards#listedNotesReference`, all in

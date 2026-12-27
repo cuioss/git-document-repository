@@ -207,7 +207,7 @@ Log a WARN when a fetch removes or rewinds the notes reference or a checkpoint t
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #278, `VerifyAnchors` prints `checkpoints=<n> subjects=<n> proofs=<n>` first, and a repository without a version and without a checkpoint exits `2` with a message of its own (owner's decision of 2026-12-27; `VerifyAnchorsTest.noSubjectExitsTwo`).
+*Fixed:* #278, `VerifyAnchors` prints `checkpoints=<n> subjects=<n> proofs=<n>` first, and a repository without a version, a checkpoint and a finding exits `2` with a message of its own (owner's decision of 2026-12-27; `VerifyAnchorsTest.noSubjectExitsTwo`).
 
 *Where:* `store/VerifyAnchors.java:149-153`; `store/AnchorVerification.java:208-210`; `git-store/doc/usage.adoc:712-726`.
 

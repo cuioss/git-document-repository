@@ -211,8 +211,8 @@ class VerifyAnchorsTest {
     }
 
     @Test
-    @DisplayName("GDR-STORE-17: after every checkpoint tag was deleted the run exits 2 and still prints the proofs left behind")
-    void allSubjectsRemovedExitsTwo(@Remote LocalRemote remote) throws Exception {
+    @DisplayName("GDR-STORE-17: after every checkpoint tag was deleted the run says that no subject is left and exits 1 for the proof left behind")
+    void allSubjectsRemovedExitsOne(@Remote LocalRemote remote) throws Exception {
         var repository = remote.repository();
         commit(repository, StoreReferences.MAIN);
         anchor(remote);
@@ -226,7 +226,7 @@ class VerifyAnchorsTest {
         var run = run(gitDir(remote), signers);
 
         assertAll(
-                () -> assertEquals(VerifyAnchors.FAILED, run.code(), "exit 2: no subject is left"),
+                () -> assertEquals(VerifyAnchors.FINDINGS, run.code(), "exit 1: a finding keeps its exit code"),
                 () -> assertEquals(List.of("checkpoints=0 subjects=0 proofs=1",
                         "PROOF_WITHOUT_SUBJECT " + checkpoint.name()), run.lines(), "the counts and the finding"),
                 () -> assertEquals(VerifyAnchors.NO_SUBJECT + "\n", run.err(), "the message"));

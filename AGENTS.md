@@ -180,7 +180,7 @@ version: a list of references above 16 MiB makes none (`GIT_STORE-118`), one not
 as `INCOMPLETE` after the proofs of the pending versions were asked for, and a newest checkpoint dated after the clock does not make the next
 one wait (`GIT_STORE-119`). The verification report holds the time of every proof (`Report.times()`) and the findings
 `PROOF_WITHOUT_SUBJECT`, a stored proof whose commit is no version commit and no checkpoint, and `PROVEN_AGAIN`;
-`VerifyAnchors` prints its counts first and exits `2` for a repository without a subject; a fetch that removes or sets
+`VerifyAnchors` prints its counts first and exits `2` for a repository without a subject and without a finding; a fetch that removes or sets
 back a checkpoint tag or the notes of a provider is logged (`GIT_STORE-120`, package-private `FetchedAnchoring`). `TypedLink` (`DocumentLink`, `CatalogLink`, `parse`, `text`) is the link
 value of the modules above the store, a path of segments (ADR 0018): `<alias>/<kind>/<id>` with further pairs
 `/<name>/<id>` (`TypedLink.Part`) for a thing inside a document, and `catalogs/<catalog>/<id>`, which is also the form

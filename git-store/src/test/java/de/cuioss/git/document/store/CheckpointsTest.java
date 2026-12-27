@@ -672,7 +672,7 @@ class CheckpointsTest {
             var told = fixture.writer().anchor();
 
             assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, AnchorEngine.CHECKPOINT_UNTAGGED
-                    + AnchorEngine.SUBJECT_PENDING + "REFUSED: " + AnchorEngine.NO_REASON), told,
+                            + AnchorEngine.SUBJECT_PENDING + "REFUSED: " + AnchorEngine.NO_REASON), told,
                     "the detail names the checkpoint and why the version stays pending");
         }
     }

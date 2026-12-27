@@ -937,7 +937,7 @@ finalized.
 `checkpoints=<n> subjects=<n> proofs=<n>`, the numbers it read, so a log shows what a passed run covered. A
 repository without a version and without a checkpoint was not verified: the run prints
 `INCOMPLETE anchors: no version and no checkpoint to verify` on standard error and exits `2`
-(`VerifyAnchorsTest.noSubjectExitsTwo`). Then it prints `<kind> <subject>` per finding, followed by the reference or
+(`VerifyAnchorsTest.noSubjectExitsTwo`), or `1` when it has a finding. Then it prints `<kind> <subject>` per finding, followed by the reference or
 the outcome where the finding has one, and for `PROVEN_AGAIN` by the earliest and the latest time of the proofs. A
 Git tag that has the name of a version and is none is the line `NOT_A_VERSION <object id> <tag>`
 (`ForeignVersionTagTest` of `git-forms`, `AnchorVerificationTest#versionReferenceOnBlobIsReported`).

@@ -1290,9 +1290,9 @@ class AnchorEngineTest {
                                 "the outcome alone: the detail is not among those the provider declares"),
                         () -> assertEquals(passedOn, declared.reason(), "the declared detail after the outcome"),
                         () -> assertEquals(1, List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
-                                .map(logRecord -> String.valueOf(logRecord.getMessage()))
-                                .filter(message -> message.contains(GitStoreLogMessages.WARN.ANCHORING_PENDING
-                                        .resolveIdentifierString()) && message.endsWith(passedOn)).count(),
+                                        .map(logRecord -> String.valueOf(logRecord.getMessage()))
+                                        .filter(message -> message.contains(GitStoreLogMessages.WARN.ANCHORING_PENDING
+                                                .resolveIdentifierString()) && message.endsWith(passedOn)).count(),
                                 "and GIT_STORE-111 names it"));
             }
         }
