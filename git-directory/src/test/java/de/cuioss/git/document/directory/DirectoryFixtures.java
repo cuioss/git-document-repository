@@ -48,6 +48,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 
 import de.cuioss.git.document.core.JGitRepositoryOperations;
@@ -378,12 +379,34 @@ final class DirectoryFixtures {
      */
     static ObjectId commitBytesOnMain(Repository repository, Map<String, byte[]> files, Set<String> symlinks)
             throws IOException {
+        return commitBytesOnMain(repository, files,
+                path -> symlinks.contains(path) ? FileMode.SYMLINK : FileMode.REGULAR_FILE);
+    }
+
+    /**
+     * Writes a commit holding exactly the files onto {@code main} of a repository, one of them as a submodule, whose
+     * commit no repository holds.
+     *
+     * @param repository the repository
+     * @param files      the content of every file by its repository-relative path
+     * @param submodule  the path among {@code files} written as a submodule
+     * @return the id of the commit
+     */
+    static ObjectId commitSubmoduleOnMain(Repository repository, Map<String, byte[]> files, String submodule)
+            throws IOException {
+        return commitBytesOnMain(repository, files,
+                path -> path.equals(submodule) ? FileMode.GITLINK : FileMode.REGULAR_FILE);
+    }
+
+    /** Writes a commit holding exactly the files, each with the mode of its path, onto {@code main} of a repository. */
+    private static ObjectId commitBytesOnMain(Repository repository, Map<String, byte[]> files,
+            Function<String, FileMode> modes) throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             DirCache index = DirCache.newInCore();
             DirCacheBuilder builder = index.builder();
             for (Map.Entry<String, byte[]> file : new TreeMap<>(files).entrySet()) {
                 var entry = new DirCacheEntry(file.getKey());
-                entry.setFileMode(symlinks.contains(file.getKey()) ? FileMode.SYMLINK : FileMode.REGULAR_FILE);
+                entry.setFileMode(modes.apply(file.getKey()));
                 entry.setObjectId(inserter.insert(Constants.OBJ_BLOB, file.getValue()));
                 builder.add(entry);
             }

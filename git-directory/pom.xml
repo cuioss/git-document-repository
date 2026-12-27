@@ -116,6 +116,27 @@
                     <useModulePath>false</useModulePath>
                 </configuration>
             </plugin>
+            <!-- DirectoryYamlTest measures the bytes a read allocates through com.sun.management.ThreadMXBean of the
+                 module jdk.management, part of the JDK and no dependency. The tests are compiled into the module
+                 de.cuioss.git.document.directory, which reads neither java.management nor jdk.management, so the test
+                 compilation adds the read edges; the tests run on the class path, where both modules resolve. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>default-testCompile</id>
+                        <configuration>
+                            <compilerArgs combine.children="append">
+                                <arg>--add-modules</arg>
+                                <arg>jdk.management</arg>
+                                <arg>--add-reads</arg>
+                                <arg>de.cuioss.git.document.directory=java.management,jdk.management</arg>
+                            </compilerArgs>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
 </project>
