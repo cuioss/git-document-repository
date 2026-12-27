@@ -356,9 +356,13 @@ public final class AnchorVerification {
                 }
                 byte @Nullable [] proof = AnchorNotes.decode(raw);
                 // the provider is called outside the handler above, so its exceptions propagate unchanged
-                verified.add(stored.subject(), proof == null ? null : provider.verify(stored.subject(), proof.clone(),
-                        previous.clone()));
-                previous = proof == null ? raw : proof;
+                if (proof == null) {
+                    verified.add(stored.subject(), null);
+                    previous = raw;
+                } else {
+                    verified.add(stored.subject(), provider.verify(stored.subject(), proof.clone(), previous.clone()));
+                    previous = proof;
+                }
             }
         }
         List<Finding> findings = verified.findings();

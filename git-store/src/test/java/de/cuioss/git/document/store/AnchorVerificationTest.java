@@ -514,53 +514,72 @@ class AnchorVerificationTest {
                     () -> assertEquals(VerifyAnchors.FINDINGS, exitCode(remote), "exit 1"));
         }
 
+        /** Replaces the newest of two checkpoints by an unsigned commit with the right parent and the right list. */
+        private Replaced replaceNewest(StoreWriter writer, Repository repository) throws IOException {
+            checkpoints(writer, repository, 2);
+            String tag = StoreReferences.checkpoint(2);
+            ObjectId original = tip(repository, tag);
+            ObjectId replacement = checkpointCommit(repository, 2, tip(repository, StoreReferences.checkpoint(1)),
+                    Checkpoints.refsFile(repository), clock.instant());
+            setRef(repository, tag, replacement);
+            return new Replaced(tag, original, replacement);
+        }
+
+        private record Replaced(String tag, ObjectId original, ObjectId replacement) {
+        }
+
         @Test
         @DisplayName("GDR-STORE-16, GDR-STORE-17: a replaced newest checkpoint is not clean after the due check that anchors it")
         void replacedNewestCheckpoint(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
-            String tag = StoreReferences.checkpoint(2);
-            ObjectId replaced;
-            ObjectId forged;
-            List<Finding> before;
-            List<SignatureVerification.UnverifiedCommit> unsigned;
+            Replaced replaced;
             StoreWriter.Anchoring anchoring;
             try (var writer = open(remote)) {
-                checkpoints(writer, repository, 2);
-                replaced = tip(repository, tag);
-                forged = checkpointCommit(repository, 2, tip(repository, StoreReferences.checkpoint(1)),
-                        Checkpoints.refsFile(repository), clock.instant());
-                setRef(repository, tag, forged);
-                before = verify(remote).findings();
-                unsigned = value(SignatureVerification.verify(repository, tag, signers(commitKeys.key(), "")));
+                replaced = replaceNewest(writer, repository);
 
                 anchoring = value(writer.anchor());
             }
 
             var report = verify(remote);
 
-            var replacement = forged;
-            var original = replaced;
             assertAll(
-                    () -> assertEquals(Set.of(new Finding(Kind.NO_PROOF, replacement.name(), null, null),
-                                    withoutSubject(original)), Set.copyOf(before),
-                            "before the due check the replacement has no proof, and the proof of the original no subject"),
-                    () -> assertEquals(List.of(replacement.name()), anchoring.anchored(),
+                    () -> assertEquals(List.of(replaced.replacement().name()), anchoring.anchored(),
                             "the due check anchors the replacement, which proves no more than that it exists"),
-                    () -> assertEquals(List.of(withoutSubject(original)), report.findings(),
+                    () -> assertEquals(List.of(withoutSubject(replaced.original())), report.findings(),
                             "the proof of the replaced checkpoint stays behind"),
                     () -> assertFalse(report.clean(), "not clean"),
-                    () -> assertEquals(VerifyAnchors.FINDINGS, exitCode(remote), "exit 1"),
-                    () -> assertEquals(List.of(new SignatureVerification.UnverifiedCommit(replacement.name(),
-                                    SignatureVerification.Reason.UNSIGNED)), unsigned,
-                            "the signature verification of the newest checkpoint tag finds who did not make it"),
-                    () -> assertEquals(List.of(), value(SignatureVerification.verify(repository,
-                            StoreReferences.anchorNotes(SignedAnchorProvider.PROVIDER_ID),
-                            signers(commitKeys.key(), ""))),
-                            "and that of the notes reference finds every notes commit signed by the store"),
-                    () -> assertEquals(1, warnings(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK).stream()
-                                    .filter(message -> message.endsWith(tag)).count(),
-                            "the fetch that moved the checkpoint tag is logged once"));
+                    () -> assertEquals(VerifyAnchors.FINDINGS, exitCode(remote), "exit 1"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-16, GDR-STORE-17: a replaced newest checkpoint shows before the due check, to the signature verification and in the log of the fetch")
+        void replacedNewestCheckpointBeforeTheDueCheck(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            String notes = StoreReferences.anchorNotes(SignedAnchorProvider.PROVIDER_ID);
+            var commitSigners = signers(commitKeys.key(), "");
+            try (var writer = open(remote)) {
+                var replaced = replaceNewest(writer, repository);
+
+                var before = verify(remote).findings();
+                var unsigned = value(SignatureVerification.verify(repository, replaced.tag(), commitSigners));
+                value(writer.fetch());
+
+                assertAll(
+                        () -> assertEquals(Set.of(new Finding(Kind.NO_PROOF, replaced.replacement().name(), null, null),
+                                        withoutSubject(replaced.original())), Set.copyOf(before),
+                                "the replacement has no proof yet, and the proof of the original no subject"),
+                        () -> assertEquals(List.of(new SignatureVerification.UnverifiedCommit(
+                                        replaced.replacement().name(), SignatureVerification.Reason.UNSIGNED)), unsigned,
+                                "the signature verification of the newest checkpoint tag finds who did not make it"),
+                        () -> assertEquals(List.of(),
+                                value(SignatureVerification.verify(repository, notes, commitSigners)),
+                                "and that of the notes reference finds every notes commit signed by the store"),
+                        () -> assertEquals(1, warnings(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK).stream()
+                                .filter(message -> message.endsWith(replaced.tag())).count(),
+                                "the fetch that moved the checkpoint tag is logged once"));
+            }
         }
     }
 
