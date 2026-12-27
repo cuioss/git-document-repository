@@ -55,8 +55,9 @@ image::../doc/resources/diagrams/person-entry-structure.svg["The person entry: m
   within the catalog's cardinality `one` or `many`. A stored tag that is invalid is ignored and the entry stays
   usable; no right derives from a tag (xref:doc/design.adoc#GDR-DIR-12[design]).
 
-The name and memberships of a bound entry stay as the first login wrote them; contacts, initials, image and tags
-change by their own attested writes, the tags also with a confirmation.
+The name and memberships of a bound entry change by one attested write of the person or an administrator, which
+keeps the pseudonym and counts as a confirmation when the person makes it; contacts, initials, image and tags change
+by their own attested writes, the tags also with a confirmation or with the name and memberships.
 
 A person is named by a random pseudonym, `p-` and 26 Crockford base32 characters over 128 bits, never derived from the
 authority or the subject; the pair reaches the repository only as its SHA-256 subject hash. The pseudonym is held in
@@ -136,7 +137,7 @@ criteria
 |`CatalogTexts` |The texts of a catalog itself: its plain name and description and those per language
 |`Translations` |The names and descriptions per language of a catalog or an entry
 |`GitPersonDirectory` |The person directory `git`, built by `GitPersonDirectory.from` and attached with the catalogs;
-its attested writes include `saveContacts`, `saveTags`, `saveImage`, `removeImage` and `saveInitials`, its reads
+its attested writes include `saveNameAndMemberships`, `saveContacts`, `saveTags`, `saveImage`, `removeImage` and `saveInitials`, its reads
 `image` and the person search `find`, with `confirmationDueBefore` for the periodic confirmation; provided to
 `ServiceLoader` unconfigured
 |`DirectoryResult` |The result of an operation: a `DirectoryOutcome` or a store outcome as `DirectoryResult.PassedOn`

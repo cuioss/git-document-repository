@@ -87,7 +87,11 @@ class ErasedAuthorTest {
                 List.of())),
         SAVE((persons, author, entries) -> persons.save(author, attestation(),
                 member(entries.unbound(), word(), MEMBERSHIPS))),
-        PLAIN_CONFIRM((persons, author, entries) -> persons.confirm(entries.bound(), author, attestation()));
+        PLAIN_CONFIRM((persons, author, entries) -> persons.confirm(entries.bound(), author, attestation())),
+        SAVE_NAME_AND_MEMBERSHIPS((persons, author, entries) -> persons.saveNameAndMemberships(author, attestation(),
+                entries.bound(), word(), MEMBERSHIPS)),
+        SAVE_NAME_AND_MEMBERSHIPS_WITH_TAGS((persons, author, entries) -> persons.saveNameAndMemberships(author,
+                attestation(), entries.bound(), word(), MEMBERSHIPS, List.of()));
 
         private final Write write;
 

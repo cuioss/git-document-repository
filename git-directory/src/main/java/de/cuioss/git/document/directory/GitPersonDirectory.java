@@ -37,6 +37,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -78,7 +79,10 @@ import org.jspecify.annotations.Nullable;
  * {@link #confirmationDueBefore()},
  * {@link #confirm(String, Caller, Attestation)}, {@link #confirm(String, Caller, Attestation, List)}, which confirms
  * the contacts as well, and {@link #confirm(String, Caller, Attestation, List, List)}, which confirms the contacts and
- * the tags, the change of the contacts of a bound entry (GDR-DIR-16):
+ * the tags, the change of the name and the memberships of a bound entry (GDR-DIR-2):
+ * {@link #saveNameAndMemberships(Caller, Attestation, String, String, Set)} and
+ * {@link #saveNameAndMemberships(Caller, Attestation, String, String, Set, List)}, which sets the tags as well, the
+ * change of its contacts (GDR-DIR-16):
  * {@link #saveContacts(Caller, Attestation, String, List)}, the change of its tags (GDR-DIR-12):
  * {@link #saveTags(Caller, Attestation, String, List)}, the profile image (GDR-DIR-17):
  * {@link #saveImage(Caller, Attestation, String, InputStream, long)}, {@link #removeImage(Caller, Attestation, String)}
@@ -88,15 +92,17 @@ import org.jspecify.annotations.Nullable;
  * onto {@code main} of the persons' repository through the attached writer, which takes the {@link Caller} and resolves
  * the author pseudonym through its active person directory: the pair of the first login, without an address, for a
  * first login, the administrator for a prefilled entry and an erasure, and the person or an administrator for a
- * confirmation, the contacts and the tags of a bound entry, the image and the initials, one write of the instance at a
+ * confirmation, the name and the memberships, the contacts and the tags of a bound entry, the image and the initials,
+ * one write of the instance at a
  * time; after a save the published index is read again, so the next resolution returns the entry. Every write that
  * sets contacts checks them against the communication types of the catalogs ({@link Contacts}) before the save and on the tip of every attempt; no detail, log line or commit message names a
  * contact value. The tags of a person (GDR-DIR-12) are set by the saves of an unbound entry, by the confirmation
- * with tags and, at any time and with nothing else, by {@link #saveTags(Caller, Attestation, String, List)}, each
+ * with tags, by the change of the name and the memberships with tags and, at any time and with nothing else, by
+ * {@link #saveTags(Caller, Attestation, String, List)}, each
  * checked against the tag catalogs ({@link PersonTags}) before the save and on the tip of every attempt; a first
  * login takes none, a bind keeps those the prefilled entry stores, every write that sets no tags leaves the stored
  * ones as they are, and an erasure drops them with the entry. No detail, log line or commit message
- * names a tag. The name and the memberships of a bound entry are changed by no write. A profile image is checked and
+ * names a tag, a name or a membership. A profile image is checked and
  * stripped of its metadata in memory ({@link ProfileImage}), uploaded through {@link StoreWriter#binaries()} and saved
  * as the file {@code persons/<pseudonym>.<format>} beside the entry, which references it as {@code image: {format, id}}
  * only; the index never holds an image byte.
@@ -351,6 +357,9 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /** The name of the subject argument, for its null check. */
     private static final String SUBJECT_ARGUMENT = "subject";
+
+    /** The name of the name argument, for its null check. */
+    private static final String NAME_ARGUMENT = "name";
 
     /** The name of the memberships argument, for its null check. */
     private static final String MEMBERSHIPS_ARGUMENT = "memberships";
@@ -1518,7 +1527,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             List<PersonEntry.Contact> contacts, Attestation attestation) {
         Objects.requireNonNull(authority, AUTHORITY_ARGUMENT);
         Objects.requireNonNull(subject, SUBJECT_ARGUMENT);
-        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(name, NAME_ARGUMENT);
         Objects.requireNonNull(memberships, MEMBERSHIPS_ARGUMENT);
         Objects.requireNonNull(contacts, CONTACTS_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
@@ -1665,7 +1674,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
         Objects.requireNonNull(authority, AUTHORITY_ARGUMENT);
         Objects.requireNonNull(subject, SUBJECT_ARGUMENT);
-        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(name, NAME_ARGUMENT);
         Objects.requireNonNull(memberships, MEMBERSHIPS_ARGUMENT);
         Objects.requireNonNull(contacts, CONTACTS_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
@@ -2093,7 +2102,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             Set<Membership> memberships, List<PersonEntry.Contact> contacts, List<String> tags) {
         Objects.requireNonNull(administrator, ADMINISTRATOR_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
-        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(name, NAME_ARGUMENT);
         Objects.requireNonNull(memberships, MEMBERSHIPS_ARGUMENT);
         Objects.requireNonNull(contacts, CONTACTS_ARGUMENT);
         Objects.requireNonNull(tags, PersonIndex.TAGS);
@@ -2166,8 +2175,9 @@ public final class GitPersonDirectory implements PersonDirectory {
      * it must exist and be unbound, the contacts must pass the check against the communication types, those the
      * entry holds on the tip counting as kept, and the tags must pass the check against the tag catalogs: the save
      * writes exactly the tags of the given entry, so a tag the entry stores and the given entry lacks is dropped, and
-     * a retired tag may stay only when the entry stores it on the tip. The edit of a bound entry is not offered, its
-     * contacts change through {@link #saveContacts(Caller, Attestation, String, List)}.
+     * a retired tag may stay only when the entry stores it on the tip. A bound entry is refused: its name and memberships change
+     * through {@link #saveNameAndMemberships(Caller, Attestation, String, String, Set)}, its contacts through
+     * {@link #saveContacts(Caller, Attestation, String, List)}.
      *
      * @param administrator the administrator who changes the entry, whose pseudonym the writer resolves through its
      *                      person directory; it must name a bound entry, before the save and on the tip of every
@@ -2596,8 +2606,7 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Changes the contacts of a bound entry (GDR-DIR-2, GDR-DIR-16): sets its {@code contacts} in one commit on
-     * {@code main}, keeping every other line of the file, so its name and memberships, which no write changes once it
-     * is bound, stay as they are. The person, the pair of the entry, or an administrator may call it at any time; the
+     * {@code main}, keeping every other line of the file, so its name and memberships stay as they are. The person, the pair of the entry, or an administrator may call it at any time; the
      * author's pseudonym must name a bound entry, which the pair's own pseudonym does. The contacts are checked against
      * the communication types before the save and on the tip of every attempt, those the entry holds counting as kept.
      * The step also checks on the tip of every attempt that the entry exists and is bound and that the author's
@@ -2798,6 +2807,250 @@ public final class GitPersonDirectory implements PersonDirectory {
         return tagsOnTip(source, tags, bound.member().tags())
                 .orElseGet(() -> ownedKeysWrittenOn(tip, path, file.get(), new PersonIndex.Entry(bound.subjectHash(),
                         bound.confirmed(), bound.since(), bound.member().withTags(tags)), TAGS_KEYS));
+    }
+
+    /**
+     * Changes the name and the memberships of a bound entry (GDR-DIR-2): sets its {@code name} and its
+     * {@code memberships} in one commit on {@code main}, keeping every other line of the file, so the pseudonym, the
+     * subject hash, {@code since}, the contacts, the initials, the image and the tags stay as they are. The person,
+     * the pair of the entry, or an administrator may call it at any time; the author's pseudonym must name a bound
+     * entry, which the pair's own pseudonym does. The name and the memberships are checked as a first login checks
+     * them, and at least one membership must stay. A write the person of the entry authors is a confirmation
+     * (GDR-DIR-5): it sets {@code confirmed} to today in the same commit; a write an administrator authors leaves
+     * {@code confirmed} as it is. The initials stay when the name changes,
+     * {@link #saveInitials(Caller, Attestation, String, String)} changes them; an entry written by hand without
+     * initials is assigned them with the write, as every attested write of an entry does (GDR-DIR-18). The given
+     * values are written onto the entry of the tip of every attempt, so a change of another field made meanwhile
+     * stays. A write that changes no value writes no commit: the values the entry holds, by an administrator, or by
+     * the person on the day of the last confirmation. The step also checks on the tip of every attempt that the entry
+     * exists and is bound and that the author's pseudonym names a bound entry; a file that would then be larger than
+     * the reading reads is refused as {@value #ENTRY_TOO_LARGE}, and one that can neither be edited line by line nor be
+     * rewritten in the canonical form without dropping a further key or a comment as
+     * {@value #ENTRY_NOT_EDITABLE_DETAIL}. No detail, log line or commit message names a name or a membership.
+     *
+     * @param author      the caller of the commit, the person of the entry or an administrator, whose pseudonym the
+     *                    writer resolves through its person directory
+     * @param attestation what the application attests about the author
+     * @param pseudonym   the pseudonym of the bound entry
+     * @param name        the name, non-blank
+     * @param memberships the memberships, at least one, which replace those of the entry
+     * @return {@link DirectoryOutcome#OK} with the date of the last confirmation the entry holds after the write,
+     *         today for a write the person of the entry authors; the passed-on non-success of the resolution of the
+     *         author's pseudonym, nothing written; the passed-on {@link GitOutcome#NOT_FOUND} with the detail
+     *         {@value #NO_ENTRY} for a missing entry; the passed-on {@link StoreOutcome#MALFORMED} with the detail
+     *         {@value #ENTRY_UNREADABLE_DETAIL} for an entry whose file does not read; the passed-on
+     *         {@link StoreOutcome#REFUSED} with the detail {@value #NOT_BOUND_DETAIL} for an unbound entry,
+     *         {@value #AUTHOR_NOT_BOUND_DETAIL} for an author whose pseudonym names no bound entry, or
+     *         {@value #ENTRY_NOT_EDITABLE_DETAIL}, nothing written; the passed-on {@link StoreOutcome#MALFORMED} with
+     *         the detail {@value #NOT_A_PSEUDONYM}, {@value #BLANK_NAME}, {@value #NO_MEMBERSHIP},
+     *         {@value #BLANK_MEMBERSHIP} or {@value #ENTRY_TOO_LARGE}, nothing written; the passed-on
+     *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save
+     *         that failed or conflicted
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public DirectoryResult<LocalDate> saveNameAndMemberships(Caller author, Attestation attestation, String pseudonym,
+            String name, Set<Membership> memberships) {
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
+        Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
+        Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
+        Objects.requireNonNull(name, NAME_ARGUMENT);
+        Objects.requireNonNull(memberships, MEMBERSHIPS_ARGUMENT);
+        return nameAndMembershipsSaved(author, attestation, pseudonym, new Renamed(name, memberships, null));
+    }
+
+    /**
+     * Changes the name, the memberships and the tags of a bound entry in one commit (GDR-DIR-2, GDR-DIR-12): as
+     * {@link #saveNameAndMemberships(Caller, Attestation, String, String, Set)}, and sets its {@code tags} as
+     * {@link #saveTags(Caller, Attestation, String, List)} does. The tags must pass the check against the tag
+     * catalogs before the save and on the tip of every attempt, those the entry holds counting as kept, and the write
+     * sets exactly the given tags, so an empty list removes the field. No detail, log line or commit message names a
+     * name, a membership or a tag.
+     *
+     * @param author      the caller of the commit, the person of the entry or an administrator, whose pseudonym the
+     *                    writer resolves through its person directory
+     * @param attestation what the application attests about the author
+     * @param pseudonym   the pseudonym of the bound entry
+     * @param name        the name, non-blank
+     * @param memberships the memberships, at least one, which replace those of the entry
+     * @param tags        the tags, possibly none, which replace those of the entry
+     * @return as {@link #saveNameAndMemberships(Caller, Attestation, String, String, Set)}; and the passed-on
+     *         {@link StoreOutcome#MALFORMED} with {@code tags[<index>]: } and the rule of the first tag
+     *         {@link PersonTags} refuses, or with the detail {@value #TAGS_REFUSED_DETAIL} for tags refused on the tip
+     *         of an attempt, or the passed-on {@link StoreOutcome#UNAVAILABLE} while the catalogs are detached or
+     *         stale or the tag catalog of a tag is unreadable, nothing written
+     * @throws NullPointerException if an argument is {@code null}, or a tag the check of the tags reaches
+     */
+    public DirectoryResult<LocalDate> saveNameAndMemberships(Caller author, Attestation attestation, String pseudonym,
+            String name, Set<Membership> memberships, List<String> tags) {
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
+        Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
+        Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
+        Objects.requireNonNull(name, NAME_ARGUMENT);
+        Objects.requireNonNull(memberships, MEMBERSHIPS_ARGUMENT);
+        Objects.requireNonNull(tags, PersonIndex.TAGS);
+        return nameAndMembershipsSaved(author, attestation, pseudonym, new Renamed(name, memberships, tags));
+    }
+
+    /**
+     * What a change of the name and the memberships writes: the name, the memberships and the tags.
+     *
+     * @param name        the name
+     * @param memberships the memberships
+     * @param tags        the tags, in their given order, or {@code null} for a write that sets none and keeps those
+     *                    the entry stores
+     */
+    private record Renamed(String name, Set<Membership> memberships, @Nullable List<String> tags) {
+
+        Renamed {
+            memberships = Set.copyOf(memberships);
+        }
+
+        /** Returns this change with the checked tags. */
+        Renamed withTags(@Nullable List<String> checked) {
+            return new Renamed(name, memberships, checked);
+        }
+
+        /**
+         * Returns the keys the change writes.
+         *
+         * @param confirming whether the change sets {@code confirmed} as well
+         */
+        Set<PersonYaml.Key> keys(boolean confirming) {
+            Set<PersonYaml.Key> keys = EnumSet.of(PersonYaml.Key.NAME, PersonYaml.Key.MEMBERSHIPS);
+            if (tags != null) {
+                keys.add(PersonYaml.Key.TAGS);
+            }
+            if (confirming) {
+                keys.add(PersonYaml.Key.CONFIRMED);
+            }
+            return keys;
+        }
+
+        /**
+         * Returns an entry with the name, the memberships and, when given, the tags of the change, keeping everything
+         * else it holds.
+         *
+         * @param confirmed the date of the last confirmation the entry holds afterwards
+         */
+        PersonIndex.Entry applyTo(PersonIndex.Entry entry, @Nullable LocalDate confirmed) {
+            PersonEntry.Member member = entry.member();
+            return new PersonIndex.Entry(entry.subjectHash(), confirmed, entry.since(),
+                    new PersonEntry.Member(member.pseudonym(), name, memberships, member.contacts(),
+                            member.initials(), member.image(), tags == null ? member.tags() : tags));
+        }
+    }
+
+    /**
+     * Changes the name and the memberships of a bound entry, with the given tags or keeping those it holds; the
+     * person's own write sets {@code confirmed} to today.
+     */
+    private DirectoryResult<LocalDate> nameAndMembershipsSaved(Caller author, Attestation attestation,
+            String pseudonym, Renamed given) {
+        synchronized (writeLock) {
+            return onBoundEntry(author, pseudonym, (authorPseudonym, before) -> nameAndMembershipsSaved(author,
+                    attestation, authorPseudonym, before, given));
+        }
+    }
+
+    /**
+     * Runs a write of a bound entry behind the checks it shares with every attested write of an existing entry
+     * ({@link #administered(String, String)}) and the refusal of an unbound entry.
+     *
+     * @param write the write, given the pseudonym of the author and the entry of the published index
+     * @return the result of the write, or the refusal
+     */
+    private <V> DirectoryResult<V> onBoundEntry(Caller author, String pseudonym,
+            BiFunction<String, PersonIndex.Entry, DirectoryResult<V>> write) {
+        StoreResult<String> resolved = authorPseudonym(author);
+        if (!resolved.isOk()) {
+            return DirectoryResult.passOn(resolved);
+        }
+        String authorPseudonym = Objects.requireNonNull(resolved.value());
+        StoreResult<PersonIndex.Entry> found = administered(pseudonym, authorPseudonym);
+        if (!found.isOk()) {
+            return DirectoryResult.passOn(found);
+        }
+        PersonIndex.Entry before = Objects.requireNonNull(found.value());
+        return before.bound() ? write.apply(authorPseudonym, before)
+                : prefillRefused(PersonSave.Reason.ENTRY_UNBOUND);
+    }
+
+    /**
+     * The change of the name and the memberships of the bound entry {@code before} by the author of the pseudonym
+     * {@code authorPseudonym}, called while the write lock is held.
+     */
+    private DirectoryResult<LocalDate> nameAndMembershipsSaved(Caller author, Attestation attestation,
+            String authorPseudonym, PersonIndex.Entry before, Renamed given) {
+        String pseudonym = before.member().pseudonym();
+        StoreResult<String> refusal = checkPrefilled(given.name(), given.memberships());
+        if (refusal != null) {
+            return DirectoryResult.passOn(refusal);
+        }
+        Catalogs source = catalogs();
+        @Nullable List<String> tags = given.tags();
+        if (tags != null) {
+            StoreResult<List<String>> checked = checkedTags(source, tags, before.member().tags());
+            if (!checked.isOk()) {
+                return DirectoryResult.passOn(checked);
+            }
+            tags = checked.value();
+        }
+        Renamed written = given.withTags(tags);
+        // the person's own write is a confirmation; an administrator's leaves the date the entry holds
+        @Nullable LocalDate today = authorPseudonym.equals(pseudonym) ? LocalDate.now(clock) : null;
+        PersonIndex.Entry after = written.applyTo(before, today == null ? before.confirmed() : today);
+        byte[] content = PersonYaml.entry(after.subjectHash(), after.confirmed(), after.member(), after.since());
+        if (tooLarge(content)) {
+            return entryTooLarge();
+        }
+        // the date the entry holds on the tip of the attempt that is saved
+        AtomicReference<@Nullable LocalDate> confirmed = new AtomicReference<>(after.confirmed());
+        PersonSave.Result result = saved("saveNameAndMemberships", author.expecting(authorPseudonym), pseudonym,
+                List.of(new GitTreeEdit.Put(PersonSave.path(pseudonym), content)), attestation,
+                tip -> nameAndMembershipsOnTip(tip, pseudonym, authorPseudonym, source, written, today,
+                        confirmed));
+        return switch (result) {
+            case PersonSave.Saved _ -> DirectoryResult.ok(Objects.requireNonNull(confirmed.get(), "confirmed"));
+            case PersonSave.Refused(PersonSave.Reason reason, _) -> prefillRefused(reason);
+            case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
+        };
+    }
+
+    /**
+     * The decision of a change of the name and the memberships on one attempt: the author's pseudonym must name a
+     * bound entry, the entry must exist on the tip and be bound, and given tags must pass the check against the tag
+     * catalogs published then, those the entry holds on the tip counting as kept; then the name, the memberships and
+     * the given tags are written onto the entry of the tip, keeping every other line of the file, and
+     * {@code confirmed} with them for the person's own write.
+     *
+     * @param source    the catalogs of the attachment, or {@code null} before the attach
+     * @param written   the name, the memberships and the tags the write sets, checked before the save already
+     * @param today     today for the person's own write, which confirms the entry, or {@code null} for a write that
+     *                  leaves {@code confirmed}
+     * @param confirmed receives the date of the last confirmation the entry holds after this attempt
+     */
+    // the seven arguments are the tip, the entry, the author, the catalogs, the change, its date and where it is told
+    @SuppressWarnings("java:S107")
+    private static PersonSave.Decision nameAndMembershipsOnTip(PersonSave.TipView tip, String pseudonym,
+            String author, @Nullable Catalogs source, Renamed written, @Nullable LocalDate today,
+            AtomicReference<@Nullable LocalDate> confirmed) {
+        if (!namesBound(tip, author)) {
+            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
+        }
+        Optional<byte[]> file = tip.entryContent(pseudonym);
+        Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
+        if (file.isEmpty() || onTip.isEmpty()) {
+            return missing(tip, pseudonym);
+        }
+        PersonIndex.Entry bound = onTip.get();
+        if (!bound.bound()) {
+            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_UNBOUND, null);
+        }
+        PersonIndex.Entry after = written.applyTo(bound, today == null ? bound.confirmed() : today);
+        confirmed.set(after.confirmed());
+        return tagsOnTip(source, written.tags(), bound.member().tags())
+                .orElseGet(() -> ownedKeysWrittenOn(tip, PersonSave.path(pseudonym), file.get(), after,
+                        written.keys(today != null)));
     }
 
     /**

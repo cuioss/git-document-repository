@@ -37,8 +37,8 @@ new commit of `main`: the repository alias, the full commit id, the number of en
 |Logged when a write of the person directory `git` was saved onto `main` of the persons' repository
 (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3],
 xref:../../doc/requirements/git-directory.adoc#GDR-DIR-5[GDR-DIR-5] to
-xref:../../doc/requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]): the operation (`create`, `bind`,
-`saveUnbound`, `save`, `confirm` or `erase`), the repository alias, the pseudonym of the entry and the full commit id;
+xref:../../doc/requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]): the operation (such as `create`, `bind`,
+`saveUnbound`, `save`, `confirm`, `saveNameAndMemberships` or `erase`), the repository alias, the pseudonym of the entry and the full commit id;
 never a name, a subject or a subject hash.
 |===
 

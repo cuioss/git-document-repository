@@ -64,7 +64,7 @@ In the paths below, `GitPersonDirectory`, `PersonIndex`, `PersonSave` and the ot
 
 *Severity:* high. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #266, while an entry file that does not read holds the subject hash of a pair, `login`, `create`, `bind` and `erase` of that pair are `MALFORMED` before the save and on the tip of every attempt, `entry` of the file's pseudonym is `UNAVAILABLE`, every other person is answered as before, and a file that does not tell whose it is blocks nobody and is logged as `GIT_DIRECTORY-104`.
+*Fixed:* #266, while an entry file that does not read holds the subject hash of a pair, `login`, `create`, `bind` and `erase` of that pair are `MALFORMED` before the save and on the tip of every attempt, `entry` of the file's pseudonym is `UNAVAILABLE`, every other person is answered as before, and a file that does not tell whose it is blocks nobody and is logged as `GIT_DIRECTORY-104`. Left: in a file that is no YAML the search errs towards not finding (`SubjectHashText`); a hash without the blank after the colon, on the line after its key, in a file encoded as UTF-16 or behind another key on its line is not found, so such a file is logged as `GIT_DIRECTORY-104`, blocks nobody, and its person can create a second entry.
 
 *Where:* `PersonIndex.java:264-270, 297-302`; `GitPersonDirectory.java:1371-1386` (`login`), `1475-1502` (`create`),
 `1646-1651` (`bind`), `3171-3174, 3192-3196` (`erase`); `PersonSave.java:1010-1027, 1074-1089`.
@@ -230,7 +230,7 @@ the author then replaces two.
 
 *Severity:* medium. *Category:* adoc. *Verified:* by reading.
 
-*Fixed:* #259, _Staying Current_ of the concept and _Periodic confirmation_ of `usage.adoc` state that a confirmation cannot change a team, what the search and the tasks of a role do meanwhile, and the two ways an operator has instead; no write of the memberships is built (owner's answer of 2026-12-26).
+*Fixed:* #259, _Staying Current_ of the concept and _Periodic confirmation_ of `usage.adoc` state that a confirmation cannot change a team, what the search and the tasks of a role do meanwhile, and the two ways an operator has instead. #275, `saveNameAndMemberships` changes the name and the memberships of a bound entry in one attested write, which records the answer "no" and is a confirmation when the person makes it (owner's decision of 2026-12-26); both documents describe it.
 
 *Where:* `doc/concepts/directory-and-catalogs.adoc:630-644`; `git-directory/doc/usage.adoc:524-563`.
 
