@@ -571,6 +571,51 @@ an unreadable file and answers `entry` of a pseudonym without an entry as `UNAVA
 which is equal to an erased one with a chance of 2^-128^; this is accepted, and such an entry resolves to the new
 member, since a member wins over an erasure item.
 
+[#name-and-memberships]
+*The name and the memberships of a bound entry.*
+`saveNameAndMemberships(author, attestation, pseudonym, name, memberships)` sets both in one commit on `main`; its
+overload with a further list `tags` also sets the tags, checked as every write of tags is (<<GDR-DIR-12>>), so one
+request of an application is one commit. The author is the person of the entry or an administrator; the module checks
+no right of the author (`NameAndMembershipsWriteTest`).
+
+* *What stays.* The write owns the keys `name` and `memberships`, with tags given also `tags`, and for the person's own
+  write `confirmed` (<<GDR-DIR-5>>). Every other line of the file stays as on the tip: `subject-hash`, `since`,
+  `contacts`, `initials`, `image` and every key and comment an operator added, by the edit of the owned keys that every
+  write of an entry uses (<<GDR-DIR-3>>): line by line, or, for a file that cannot be edited so, anew in the canonical
+  form when that drops no key and no comment. So the pair stays bound to its pseudonym.
+* *The checks.* Before the save: the name and each team and role as a first login checks them (`MALFORMED` with
+  `name: blank or not writable` or `membership: a blank team or role`), at least one membership (`MALFORMED` with
+  `memberships: at least one required`), the given tags, and the size of the entry file. `Membership` itself refuses a
+  blank team or role, so the rule of the membership is reached by one a file cannot hold, an unpaired surrogate.
+* *On the tip of every attempt* the step checks that the author's pseudonym names a bound entry, that the entry
+  exists, reads and is bound, and the given tags; then it writes the given values onto the entry of that tip. A change
+  another write made to another field meanwhile therefore stays, and the write reports no conflict for it
+  (`NameAndMembershipsWriteTest#shouldWriteOntoTheEntryOfTheTip`, `#shouldRefuseOnTheTipOfAnAttempt`). An author
+  erased on another instance is refused on the fetched tip (`ErasedAuthorTest`).
+* *The result* is the date of the last confirmation the entry holds on the tip the save was made on: today for the
+  person's own write, else the date the entry held.
+* *The initials stay* when the name changes; an entry written by hand without initials is assigned them from the new
+  name (<<GDR-DIR-18>>).
+* *No change, no commit.* Values the file reads as already change no byte, so an administrator's write of the values
+  the entry holds, and the person's on the day of the last confirmation, write nothing; on a later day the person's is the commit of
+  the confirmation (`NameAndMembershipsWriteTest#shouldConfirmWithUnchangedValuesOnALaterDay`). As for every write of
+  an entry, the assignment of initials to an entry without them is a commit, and so is a write with tags for a file whose
+  `tags` stores more than the reading returns (<<GDR-DIR-12>>).
+* *Refused, nothing written:* an unbound entry (`REFUSED`, `entry: not bound`), a missing one (`NOT_FOUND`), one whose
+  file does not read (`MALFORMED`, `entry: its file does not read`; <<unreadable-entry>>), a file the change would make
+  larger than the 1 MiB the reading reads (`MALFORMED`), and one not editable without dropping a further key or a
+  comment (`REFUSED`), such as a comment inside the block of the memberships
+  (`NameAndMembershipsWriteTest#shouldRefuseEntriesItCannotWrite`).
+* *What follows.* The index is read again after the save, so the person search and the resolution answer the new
+  memberships at once, and another instance after its fetch
+  (`NameAndMembershipsWriteTest#shouldAnswerTheNewHoldersOnEveryInstance`). `git-forms` and `git-messaging-inbox` ask
+  the directory on every call (`TransitionStep`, `WorkflowTasks`) and keep no membership of their own. An erasure
+  records the memberships the entry holds on the tip of its attempt
+  (`NameAndMembershipsWriteTest#shouldEraseWithTheNewMemberships`).
+* No detail, log line or commit message carries a name or a membership
+  (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]); the commit message names the operation and the
+  pseudonym.
+
 [#GDR-DIR-3]
 == GDR-DIR-3: First Login
 
@@ -713,8 +758,8 @@ another file is sized, from its object header by its blob id with the one `Objec
 (JGit 8.0.0 `ObjectReader.getObjectSize`), and then read by the same blob id through the same reader (JGit 8.0.0
 `ObjectReader.open(AnyObjectId, int)`), not with `Attempt.tipContent`, which finds a file with a `TreeWalk` of its
 own. So the holder checks of an attempt read only the entry files that changed since the published index, and open no
-`RevWalk` or `TreeWalk` per file. Besides them, `save`, `bind`, `confirm`, `saveContacts`, `saveTags`, `saveImage`,
-`removeImage` and `saveInitials` read the one entry file they write on every attempt, changed or not, since they
+`RevWalk` or `TreeWalk` per file. Besides them, `save`, `bind`, `confirm`, `saveNameAndMemberships`, `saveContacts`,
+`saveTags`, `saveImage`, `removeImage` and `saveInitials` read the one entry file they write on every attempt, changed or not, since they
 write their keys into its lines (`TipView.content`); it is read the same way, by the blob id the listing gave, without
 its size asked first. `create` and `saveUnbound` look for the file of their
 new entry, which the tip normally lacks, in the listing, and read nothing when it is absent. The one lookup outside
@@ -843,10 +888,12 @@ same commit sets `confirmed` and replaces the entry's contacts with the given on
 is (<<GDR-DIR-16>>); the confirmation without contacts keeps those the entry holds.
 `confirm(pseudonym, caller, attestation, contacts, tags)` confirms the tags as well: the same commit also replaces the
 entry's `tags` with the given ones, checked as every write of tags is (<<GDR-DIR-12>>); a confirmation without tags
-keeps the field as the entry stores it. No confirmation changes the name or the memberships (<<GDR-DIR-2>>): the
-person search answers the person for the confirmed team until a commit on `main` changes the entry file
-(`ConfirmationTest#shouldKeepMembershipsOverConfirmationUntilCommitChangesThem`;
-xref:usage.adoc#_a_confirmation_cannot_change_a_team[Usage, A confirmation cannot change a team]). Its save step
+keeps the field as the entry stores it. A confirmation changes neither the name nor the memberships
+(`ConfirmationTest#shouldKeepMembershipsOverConfirmationUntilCommitChangesThem`); the write that changes them is a
+confirmation itself when the person of the entry authors it: `saveNameAndMemberships` then sets `confirmed` to today
+in its commit and returns that date, and leaves `confirmed` for an administrator (<<GDR-DIR-2>>;
+xref:usage.adoc#_change_the_name_and_the_memberships[Usage, Change the name and the memberships];
+`NameAndMembershipsWriteTest`). Its save step
 checks the tip of every attempt. Refused, nothing written:
 
 * a contact the communication types refuse: `MALFORMED` (`ConfirmationTest`);
@@ -971,7 +1018,7 @@ written (`PrefilledEntryTest`).
 * `saveUnbound` refuses the new file as `REFUSED`, the detail naming the bound only and nothing written, when the tip
   of the attempt holds 10000 entry files already (<<GDR-DIR-2>>). `save` adds no file.
 * The step of `save` checks on every attempt that the entry exists and is still unbound. A bound entry is `REFUSED`
-  with `entry: bound`, since its edit is not offered. So is a file not editable line by line whose canonical form
+  with `entry: bound`: `save` changes unbound entries only, and `saveNameAndMemberships` a bound one (<<GDR-DIR-2>>). So is a file not editable line by line whose canonical form
   would drop a further key or a comment (<<GDR-DIR-3>>); nothing is written.
 * The author of `saveUnbound`, `save`, `confirm` and `erase` must name a bound entry, in the published index before
   the save and on the tip of every attempt, else `REFUSED` with `author: names no bound entry`, nothing written. This
@@ -1229,7 +1276,9 @@ unbound entry
 or an administrator, with `confirmed` and the contacts (<<GDR-DIR-5>>)
 |`saveTags(author, attestation, pseudonym, tags)` |writes the given tags into the bound entry, by the person or an
 administrator, and nothing else
-|every other write: the confirmations without tags, `saveContacts`, `saveInitials`, `saveImage`, `removeImage`
+|`saveNameAndMemberships(author, attestation, pseudonym, name, memberships, tags)` |writes the given tags into the
+bound entry, by the person or an administrator, with the name and the memberships (<<GDR-DIR-2>>)
+|every other write: the confirmations without tags, `saveNameAndMemberships` without tags, `saveContacts`, `saveInitials`, `saveImage`, `removeImage`
 |sets no tags and keeps the field as stored, an ignored tag included (owner's answer of 2026-12-22)
 |===
 
@@ -1621,11 +1670,11 @@ not available at the save`, `UNAVAILABLE`. A write with contacts while the catal
 `saveContacts` takes a bound entry only, else `REFUSED` with `entry: not bound`. The author, the person or an
 administrator, must name a bound entry, else `REFUSED` with `author: names no bound entry`; both checks run on the tip
 of every attempt as well. Every other attested write of an existing or a prefilled entry checks the author the same
-way, before the save and on the tip of every attempt: `confirm` with and without contacts, `saveUnbound`, `save` and
-`erase` (<<GDR-DIR-7>>). So an administrator whose entry another instance erased or removed, not yet fetched here,
+way, before the save and on the tip of every attempt: `confirm` with and without contacts, `saveNameAndMemberships`, `saveUnbound`,
+`save` and `erase` (<<GDR-DIR-7>>). So an administrator whose entry another instance erased or removed, not yet fetched here,
 writes nothing. An author pair without any entry has no pseudonym and
 is refused before them, `pseudonym: the pair has no entry`. The name and the memberships of a bound entry change by
-no write: `save` of a bound entry stays `REFUSED` (<<GDR-DIR-7>>).
+`saveNameAndMemberships` (<<GDR-DIR-2>>): `save` of a bound entry stays `REFUSED` (<<GDR-DIR-7>>).
 
 *Tests.* `ContactsTest` (every rule, the cap at 320 and 321 characters, kept contacts on a retired type, the unreadable
 catalog, a costly pattern refused at the budget within a bounded time, usual patterns matching and missing values of
@@ -1861,7 +1910,8 @@ values, which `InitialsTest` supplies.
 tip of an attempt that finds them taken meanwhile, so two instances saving colliding names end with distinct initials
 (`InitialsAssignmentTest`). A bind keeps those of the prefilled entry. Every other attested write of an entry that holds
 none, a file written by hand, assigns them on the tip of its attempt, writing the key `initials` with its own. The
-reading refuses no duplicate initials: only a hand-written file can hold them. A former member holds none, so an
+reading refuses no duplicate initials. A hand-written file can hold them, and so can a repair: while an entry file does
+not read, its initials count as free, so another entry may be assigned them before the file reads again. A former member holds none, so an
 erasure frees them.
 
 *A chosen value.* `saveInitials(author, attestation, pseudonym, initials)` sets the initials of a bound or unbound

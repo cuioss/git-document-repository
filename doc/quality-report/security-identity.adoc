@@ -228,7 +228,7 @@ The rights of a workflow cover changes only. A document whose every state declar
 The exact name of another member is accepted. So are a direction override, a line break, and a name of invisible characters only.
 Pseudonyms cannot be confused, but people read names. A reviewer can take two persons for one, or choose the wrong one in a person field.
 
-No operation changes the name of a bound entry afterwards; an administrator can only erase the entry. The unique initials are the one visible difference.
+`saveNameAndMemberships` changes the name of a bound entry afterwards, under the same check of the name. The unique initials are the one visible difference.
 The library is stricter elsewhere: a transition id refuses bidirectional characters (`Workflow.java:845-848`).
 
 *Evidence:* `PocSECCTest.namesNobodyCanTellApart`: each of five such names is accepted, `expected: <false> but was: <true>`.

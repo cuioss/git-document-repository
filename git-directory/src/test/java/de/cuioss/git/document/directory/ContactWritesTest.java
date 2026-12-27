@@ -78,7 +78,7 @@ import org.junit.jupiter.api.io.TempDir;
  * through a real {@code StoreWriter} of the persons' repository over a {@code git-testing} local remote whose
  * {@code main} holds the catalog {@code communication-type} as well: {@code create}, {@code bind}, {@code saveUnbound},
  * {@code save}, {@code confirm} and {@code saveContacts} write the contacts they are given; the contacts of a bound entry
- * are changed by its pair and by a bound administrator, while its name and memberships stay unchangeable;
+ * are changed by its pair and by a bound administrator, while its name and memberships stay as they are;
  * {@code saveContacts} assigns initials to an entry written by hand without them; a contact the
  * communication types refuse is refused before the save and on the tip of an attempt; an entry deleted or unbound and an
  * author no longer bound since the check before the save are refused on the tip of an attempt; catalogs detached before
@@ -388,7 +388,7 @@ class ContactWritesTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-2: a change of the name or the memberships of a bound entry stays REFUSED and writes nothing")
+    @DisplayName("GDR-DIR-2: save, the write of an unbound entry, refuses a bound one and writes nothing")
     void shouldRefuseChangeOfNameAndMembershipsOfBoundEntry(@Remote LocalRemote remote) throws Exception {
         var alias = word();
         var persons = directoryOf(alias);

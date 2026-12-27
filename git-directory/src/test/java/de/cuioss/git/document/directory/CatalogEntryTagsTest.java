@@ -327,12 +327,12 @@ class CatalogEntryTagsTest {
         String planted = GitGenerators.distinctTexts().next();
         return Stream.of(
                 Arguments.of("malformed: a scalar", "tags: catalogs/company/gip", "tags: not a sequence", "catalogs/company/gip"),
-                Arguments.of("malformed: no value", "tags:", "tags: not a sequence", "null"),
-                Arguments.of("malformed: a mapping", "tags: {company: gip}", "tags: not a sequence", "gip"),
+                Arguments.of("malformed: no value", "tags: # " + planted, "tags: not a sequence", planted),
+                Arguments.of("malformed: a mapping", "tags: {company: " + planted + "}", "tags: not a sequence", planted),
                 Arguments.of("malformed: a text that is no reference", "tags: [catalogs/region/emea, Company " + planted + "]",
                         "tags[1]: not of the form catalogs/<catalog>/<id>", planted),
-                Arguments.of("malformed: an item that is no text", "tags: [4711]",
-                        "tags[0]: not of the form catalogs/<catalog>/<id>", "4711"),
+                Arguments.of("malformed: an item that is no text", "tags: [[" + planted + "]]",
+                        "tags[0]: not of the form catalogs/<catalog>/<id>", planted),
                 Arguments.of("malformed: a tag twice", "tags: [catalogs/region/emea, catalogs/region/apac, catalogs/region/emea]",
                         "tags[2]: a duplicate", "catalogs/region/emea"),
                 Arguments.of("unknown: no entry of its tag catalog", "tags: [catalogs/company/gip, catalogs/region/" + planted + "]",
