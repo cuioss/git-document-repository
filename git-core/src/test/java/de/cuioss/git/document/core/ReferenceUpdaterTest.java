@@ -55,6 +55,7 @@ import java.util.concurrent.TimeUnit;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRepository;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.easymock.EasyMock;
 import org.eclipse.jgit.dircache.DirCache;
@@ -198,6 +199,30 @@ class ReferenceUpdaterTest {
                             "the operation is called once, without a tree"),
                     () -> assertEquals(Map.of(operation.path, operation.content), files(repository, commit),
                             "the commit holds the operation's edit"));
+        }
+
+        @ParameterizedTest(name = "[a file and a directory: {0}]")
+        @ValueSource(booleans = {false, true})
+        @DisplayName("GDR-CORE-5: a reference whose tree holds one name twice is a failure naming the class only")
+        void treeWithOneNameTwice(boolean directory, @InMemory Repository repository) throws Exception {
+            var refName = GitIdentity.branchRef(TestCommits.name());
+            var name = TestCommits.name();
+            var tip = MalformedObjects.commit(repository, directory
+                    ? MalformedObjects.fileAndDirectoryOfOneNameTree(repository, name, TestCommits.name())
+                    : MalformedObjects.twoFilesOfOneNameTree(repository, name), "m");
+            TestCommits.setRef(repository, refName, tip);
+            var operation = new Recording();
+
+            var result = updater.compareAndSwap(repository, refName, metadata(), operation, 3);
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.FAILED,
+                                    directory ? "DirCacheNameConflictException" : "IllegalStateException"), result,
+                            "the tree is a failure, the detail naming the exception class, never the path"),
+                    () -> assertEquals(tip, refId(repository, refName), "the reference stays where it was"),
+                    () -> assertEquals(1, operation.treeIds().size(), "a failure is not attempted again"),
+                    () -> assertFalse(repository.getObjectDatabase().has(InCoreWriterTest.blobId(operation.content)),
+                            "the content of the put is not written"));
         }
 
         @Test

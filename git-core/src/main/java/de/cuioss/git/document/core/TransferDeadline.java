@@ -49,10 +49,12 @@ import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManager;
 
 
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.EmptyProgressMonitor;
 import org.eclipse.jgit.lib.ProgressMonitor;
 import org.eclipse.jgit.transport.Transport;
 import org.eclipse.jgit.transport.TransportHttp;
+import org.eclipse.jgit.transport.URIish;
 import org.eclipse.jgit.transport.http.HttpConnection;
 import org.eclipse.jgit.transport.http.HttpConnectionFactory;
 import org.eclipse.jgit.transport.http.HttpConnectionFactory2;
@@ -107,6 +109,15 @@ import org.jspecify.annotations.Nullable;
 final class TransferDeadline implements AutoCloseable {
 
     private static final String PAST_DEADLINE = "the deadline of the transfer has passed";
+
+    /** The content type of the reply a server of the smart protocol gives the first request of a fetch. */
+    static final String UPLOAD_PACK_ADVERTISEMENT = "application/x-git-upload-pack-advertisement";
+
+    /** The path JGit 8.0.0 {@code TransportHttp} asks for the references of a remote at. */
+    private static final String INFO_REFS = "/" + Constants.INFO_REFS;
+
+    /** The query parameter that names the service of a push in the first request of one. */
+    private static final String RECEIVE_PACK_SERVICE = "service=git-receive-pack";
 
     /** The name of the thread that closes the sockets of one transfer at its deadline. */
     static final String THREAD_NAME = "git-core-transfer-deadline";
@@ -215,7 +226,7 @@ final class TransferDeadline implements AutoCloseable {
      */
     void bind(Transport transport) {
         if (transport instanceof TransportHttp http) {
-            http.setHttpConnectionFactory(bound(http.getHttpConnectionFactory()));
+            http.setHttpConnectionFactory(bound(http.getHttpConnectionFactory(), transport.getURI()));
         }
     }
 
@@ -223,10 +234,11 @@ final class TransferDeadline implements AutoCloseable {
      * The factory of the deadline around another one.
      *
      * @param factory the factory the connections come from
+     * @param remote  the URL of the transport, which names the refusal of a server without the smart protocol
      * @return the factory that opens every connection as one of this transfer
      */
-    HttpConnectionFactory bound(HttpConnectionFactory factory) {
-        return new BoundConnectionFactory(factory);
+    HttpConnectionFactory bound(HttpConnectionFactory factory, URIish remote) {
+        return new BoundConnectionFactory(factory, remote);
     }
 
     /**
@@ -364,20 +376,23 @@ final class TransferDeadline implements AutoCloseable {
 
         private final HttpConnectionFactory delegate;
 
-        BoundConnectionFactory(HttpConnectionFactory delegate) {
+        private final URIish remote;
+
+        BoundConnectionFactory(HttpConnectionFactory delegate, URIish remote) {
             this.delegate = delegate;
+            this.remote = remote;
         }
 
         @Override
         public HttpConnection create(URL url) throws IOException {
             check();
-            return new BoundConnection(delegate.create(seeing(url)));
+            return new BoundConnection(delegate.create(seeing(url)), remote);
         }
 
         @Override
         public HttpConnection create(URL url, Proxy proxy) throws IOException {
             check();
-            return new BoundConnection(delegate.create(seeing(url), proxy));
+            return new BoundConnection(delegate.create(seeing(url), proxy), remote);
         }
 
         /** Lets the transfer see a connection of the JDK before it is used: an HTTPS one opens its sockets through it. */
@@ -441,7 +456,7 @@ final class TransferDeadline implements AutoCloseable {
                 return session.configure(connection, sslVerify);
             }
             HttpConnection configured = session.configure(bound.delegate, sslVerify);
-            return configured == bound.delegate ? bound : new BoundConnection(configured);
+            return configured == bound.delegate ? bound : new BoundConnection(configured, bound.remote);
         }
 
         @Override
@@ -455,13 +470,19 @@ final class TransferDeadline implements AutoCloseable {
     /**
      * A connection of the transfer: every step that waits for the server is refused after the deadline, and its
      * timeouts are no longer than the time the deadline leaves.
+     * <p>
+     * It is also where a server without the smart protocol is refused ({@link #getContentType()}): the transfer of
+     * such a server is a walk the deadline cannot end without leaving references on objects the repository lacks.
      */
     private final class BoundConnection implements HttpConnection {
 
         private final HttpConnection delegate;
 
-        BoundConnection(HttpConnection delegate) {
+        private final URIish remote;
+
+        BoundConnection(HttpConnection delegate, URIish remote) {
             this.delegate = delegate;
+            this.remote = remote;
         }
 
         /** The time left in milliseconds, at least one: a timeout of zero is an infinite one. */
@@ -536,9 +557,40 @@ final class TransferDeadline implements AutoCloseable {
             return timeout <= 0 ? remaining : Math.min(timeout, remaining);
         }
 
+        /**
+         * The content type of the reply, refused for the reply to the first request of a fetch unless it is the
+         * advertisement of the smart protocol.
+         * <p>
+         * JGit 8.0.0 {@code TransportHttp.getConnection} reads the type of the reply to {@code GET info/refs} once
+         * ({@code isSmartHttp}) and, for any other type than {@value #UPLOAD_PACK_ADVERTISEMENT}, falls back to
+         * {@code WalkFetchConnection}, which asks the server for one object after the other.
+         * {@code WalkFetchConnection.doFetch} leaves its loop on a cancellation without an exception, and
+         * {@code FetchProcess} then writes the references, so a walk the deadline ends leaves a branch on objects the
+         * repository does not have, and the next fetch skips a reference that has not moved. The same comparison is
+         * made here first: no object is asked for. The reply to the first request of a push is left to JGit, whose
+         * {@code openPush} refuses a server without the smart protocol itself ({@code NotSupportedException}).
+         *
+         * @throws JGitRepositoryOperations.RemoteRefusedException if the reply to the first request of a fetch is
+         *                                                         not the advertisement of the smart protocol
+         */
         @Override
         public String getContentType() {
-            return delegate.getContentType();
+            String type = delegate.getContentType();
+            if (asksForTheReferencesOfAFetch() && !UPLOAD_PACK_ADVERTISEMENT.equals(type)) {
+                throw JGitRepositoryOperations.RemoteRefusedException.notSmartHttp(remote);
+            }
+            return type;
+        }
+
+        /**
+         * Whether the request is the first one of a fetch: a {@code GET} of {@code info/refs} that does not name the
+         * service of a push (JGit 8.0.0 {@code TransportHttp.getServiceURL} appends {@code info/refs} to the URL of
+         * the transport and then the service). A smart transfer makes no other {@code GET}.
+         */
+        private boolean asksForTheReferencesOfAFetch() {
+            String file = delegate.getURL().getFile();
+            return "GET".equals(delegate.getRequestMethod()) && file.contains(INFO_REFS)
+                    && !file.contains(RECEIVE_PACK_SERVICE);
         }
 
         @Override

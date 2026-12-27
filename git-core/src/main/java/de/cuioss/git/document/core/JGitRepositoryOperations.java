@@ -396,6 +396,12 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     /** The detail suffix of a transport whose own URL carries user information, after the URL without it. */
     static final String USER_INFORMATION_IN_URL = ": user information in the URL of the transport";
 
+    /**
+     * The detail suffix of an HTTP transport whose server does not answer in the smart protocol, after the URL of the
+     * transport.
+     */
+    static final String NOT_SMART_HTTP = ": the server does not speak the smart HTTP protocol";
+
     /** The detail of a path that is no repository path. */
     private static final String NOT_A_VALID_PATH = "path: not a valid path";
 
@@ -2156,57 +2162,83 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         }
     }
 
-    /** Aborts a command whose transport would contact a destination outside the policy, before it connects. */
+    /**
+     * Aborts a command whose transport would contact a destination outside the policy, before it connects, or whose
+     * HTTP server answered its first request in another protocol than the smart one.
+     */
     static final class RemoteRefusedException extends RuntimeException {
 
         @Serial
         private static final long serialVersionUID = 1L;
 
+        /** Why a destination is refused. */
+        private enum Reason {
+            /** The URL of the transport is outside the policy. */
+            OUTSIDE_POLICY,
+            /** An HTTP connection other than the transport's own URL, such as a redirect, is outside the policy. */
+            REDIRECT,
+            /** The URL of the transport carries user information. */
+            USER_INFORMATION,
+            /** The server of an HTTP transport does not speak the smart protocol. */
+            NOT_SMART_HTTP
+        }
+
         /** The refused destination. */
         private final URIish uri;
 
-        /** Whether the destination is an HTTP connection other than the transport's own URL, such as a redirect. */
-        private final boolean redirect;
-
-        /** Whether the destination is refused for the user information of its URL, not by the policy. */
-        private final boolean userInformation;
+        private final Reason reason;
 
         RemoteRefusedException(URIish uri, boolean redirect) {
-            this(uri, redirect, false, "remote outside the remote policy");
+            this(uri, redirect ? Reason.REDIRECT : Reason.OUTSIDE_POLICY, "remote outside the remote policy");
         }
 
-        private RemoteRefusedException(URIish uri, boolean redirect, boolean userInformation, String message) {
+        private RemoteRefusedException(URIish uri, Reason reason, String message) {
             super(message, null, false, false);
             this.uri = uri;
-            this.redirect = redirect;
-            this.userInformation = userInformation;
+            this.reason = reason;
         }
 
         /** The refusal of a transport whose own URL carries user information. */
         static RemoteRefusedException userInformation(URIish uri) {
-            return new RemoteRefusedException(uri, false, true, "user information in the URL of the transport");
+            return new RemoteRefusedException(uri, Reason.USER_INFORMATION,
+                    "user information in the URL of the transport");
         }
 
+        /** The refusal of an HTTP transport whose server does not speak the smart protocol. */
+        static RemoteRefusedException notSmartHttp(URIish uri) {
+            return new RemoteRefusedException(uri, Reason.NOT_SMART_HTTP, "no server of the smart HTTP protocol");
+        }
+
+        /** Whether the destination is refused for the user information of its URL, not by the policy. */
         boolean userInformation() {
-            return userInformation;
+            return reason == Reason.USER_INFORMATION;
+        }
+
+        /** Whether the server of the destination is refused for the protocol it answered in. */
+        boolean notSmartHttp() {
+            return reason == Reason.NOT_SMART_HTTP;
         }
 
         URIish uri() {
             return uri;
         }
 
+        /** Whether the destination is an HTTP connection other than the transport's own URL, such as a redirect. */
         boolean redirect() {
-            return redirect;
+            return reason == Reason.REDIRECT;
         }
     }
 
     /**
-     * The refusal of a destination: a redirect is named by its host only, and a URL with user information without it
-     * (GDR-NFR-3).
+     * The refusal of a destination: a redirect is named by its host only, a URL with user information without it
+     * (GDR-NFR-3), and a server that does not speak the smart HTTP protocol by the URL of its transport.
      */
     private static <V> GitResult<V> refused(RemoteRefusedException refusal) {
         if (refusal.userInformation()) {
             return GitResult.of(GitOutcome.REFUSED_BY_POLICY, display(refusal.uri()) + USER_INFORMATION_IN_URL);
+        }
+        if (refusal.notSmartHttp()) {
+            return GitResult.of(GitOutcome.REFUSED_BY_POLICY, display(refusal.uri()) + NOT_SMART_HTTP);
         }
         if (!refusal.redirect()) {
             return refusedRemote(refusal.uri());

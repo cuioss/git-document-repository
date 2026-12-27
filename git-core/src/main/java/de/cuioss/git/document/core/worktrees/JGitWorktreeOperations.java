@@ -121,7 +121,11 @@ import org.jspecify.annotations.Nullable;
  * {@link JGitInternalException}, {@link CapabilityRefusedException} included; the {@link IllegalArgumentException} of an
  * invalid configuration value or of {@code RevisionSyntaxException}; the {@link NoWorkTreeException} of a repository
  * without a working tree, which the list reaches for a linked working tree of a bare repository; in {@link #worktreeAdd}, the {@link LargeObjectException} of the tree reads of
- * {@code DirCacheCheckout} and the {@link UncheckedIOException} of a directory stream. The start commit of
+ * {@code DirCacheCheckout} and the {@link UncheckedIOException} of a directory stream. A start commit of
+ * {@link #worktreeAdd} whose tree holds one name twice ends {@link GitOutcome#FAILED} before the checkout, through
+ * {@link RepositoryReader#readIndex}, the detail naming the class JGit 8.0.0 {@code DirCacheBuilder} throws
+ * ({@code IllegalStateException} for two files, {@code DirCacheNameConflictException} for a file and a directory); no
+ * other {@link IllegalStateException} is a result. The start commit of
  * {@link #worktreeAdd} is parsed through {@link RepositoryReader#parseCommit}, so a start commit JGit cannot parse, one
  * above the 5 MiB cache limit of {@code RevWalk} included, is a {@link org.eclipse.jgit.errors.CorruptObjectException}
  * with the JGit exception as its cause, and ends {@link GitOutcome#FAILED} after the rollback. Every other exception,
@@ -431,6 +435,13 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             admin = created;
             try (Repository linked = openRepository(target); RevWalk walk = RepositoryReader.walk(linked)) {
                 RevCommit commit = RepositoryReader.parseCommit(walk, start);
+                // JGit 8.0.0 DirCacheCheckout builds the index through a DirCacheBuilder, which throws an
+                // IllegalStateException for a tree that holds one name twice; the tree is read once before, so that
+                // this failure alone is a result and every other IllegalStateException of the checkout propagates
+                GitResult<DirCache> readable = RepositoryReader.readIndex(walk.getObjectReader(), commit.getTree());
+                if (!readable.isOk()) {
+                    return withoutValue(readable);
+                }
                 var checkout = new DirCacheCheckout(linked, linked.lockDirCache(), commit.getTree());
                 checkout.setFailOnConflict(true);
                 checkout.checkout();

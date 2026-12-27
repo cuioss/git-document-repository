@@ -100,6 +100,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -834,6 +836,34 @@ class JGitWorktreeOperationsTest {
                         () -> assertEquals(List.of(), reservations(main), "no branch reservation is left"),
                         () -> assertEquals(1, listed(main).size(), "no working tree is registered"));
             }));
+        }
+
+        @ParameterizedTest(name = "[a file and a directory: {0}]")
+        @ValueSource(booleans = {false, true})
+        @DisplayName("GDR-CORE-12: a start point whose tree holds one name twice is a failure naming the class only and leaves nothing behind")
+        void startCommitWithOneNameTwice(boolean directory, @LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            ObjectId commit;
+            try (Repository repository = open(main.root())) {
+                var twice = name();
+                commit = MalformedObjects.commit(repository, directory
+                        ? MalformedObjects.fileAndDirectoryOfOneNameTree(repository, twice, name())
+                        : MalformedObjects.twoFilesOfOneNameTree(repository, twice), "m");
+            }
+            var path = main.root().resolve(name());
+            var branch = name();
+
+            var result = operations.worktreeAdd(WorktreeAddInput.builder().root(main.root())
+                    .path(path).branch(branch).createBranch(true).startPoint(commit.name()).build());
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.FAILED,
+                                    directory ? "DirCacheNameConflictException" : "IllegalStateException"), result,
+                            "the tree is a failure, the detail naming the exception class, never the path"),
+                    () -> assertFalse(Files.exists(path), "the target is removed again"),
+                    () -> assertNull(refId(main.root(), Constants.R_HEADS + branch), "no branch is created"),
+                    () -> assertEquals(List.of(), reservations(main), "no branch reservation is left"),
+                    () -> assertEquals(1, listed(main).size(), "no working tree is registered"));
         }
 
         @Test
