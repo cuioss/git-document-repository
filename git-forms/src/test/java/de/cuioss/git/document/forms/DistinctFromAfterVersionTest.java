@@ -98,7 +98,7 @@ class DistinctFromAfterVersionTest {
             var byApprover = perform(fixture, REVIEWER, key, "publish");
             var unchanged = tip(remote.repository(), StoreReferences.target(key));
             var noSecondVersion = tip(remote.repository(), StoreReferences.version(key, 2));
-            var byThird = performed(perform(fixture, THIRD, key, "publish"));
+            var byThird = perform(fixture, THIRD, key, "publish");
 
             assertAll(
                     () -> assertEquals(SAME_PERSON, ownApproval, "the author does not approve"),
@@ -111,7 +111,7 @@ class DistinctFromAfterVersionTest {
                     () -> assertEquals(SAME_PERSON, byApprover, "the approver saved the commit that entered the state"),
                     () -> assertEquals(saved, unchanged, "nothing saved by the refused calls"),
                     () -> assertNull(noSecondVersion, "and no version made"),
-                    () -> assertEquals(2, Objects.requireNonNull(byThird.version()).number(),
+                    () -> assertEquals(2, Objects.requireNonNull(performed(byThird).version()).number(),
                             "a person who saved nothing since the version before publishes"));
         }
     }
