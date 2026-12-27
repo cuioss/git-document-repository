@@ -288,8 +288,8 @@ public sealed interface Condition permits Condition.Equals, Condition.In, Condit
         Deque<Condition> pending = new ArrayDeque<>(List.of(condition));
         while (!pending.isEmpty()) {
             switch (pending.removeFirst()) {
-                case Equals(String pointer, var _) -> pointers.add(pointer);
-                case In(String pointer, var _) -> pointers.add(pointer);
+                case Equals(String pointer, _) -> pointers.add(pointer);
+                case In(String pointer, _) -> pointers.add(pointer);
                 case Any(List<Condition> conditions) -> pending.addAll(conditions);
                 case All(List<Condition> conditions) -> pending.addAll(conditions);
             }

@@ -179,7 +179,7 @@ final class TransitionGuards {
      * @return the refusal of {@link #undeclared(String)} or of {@link #frozenIn(String)}, else empty
      */
     Optional<Refused> notWritableIn(String state) {
-        return undeclared(state).or(() -> frozenIn(state));
+        return notDeclared(state).or(() -> frozenIn(state));
     }
 
     /**
@@ -191,7 +191,7 @@ final class TransitionGuards {
      * @return the passed-on {@link StoreOutcome#MALFORMED} with {@value #UNDECLARED}, which names no state, for a
      *         name the workflow does not have, else empty
      */
-    Optional<Refused> undeclared(String state) {
+    Optional<Refused> notDeclared(String state) {
         return workflow.states().contains(state) ? Optional.empty()
                 : Optional.of(new Refused(new FormsResult.PassedOn(StoreOutcome.MALFORMED), UNDECLARED));
     }

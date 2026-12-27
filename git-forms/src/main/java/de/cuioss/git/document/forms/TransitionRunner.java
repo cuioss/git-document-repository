@@ -191,7 +191,7 @@ final class TransitionRunner {
      * {@link DocumentTransitions#reopen}: the current state, the lookup of the stage, a stage the workflow does not have
      * refused as {@link FormsOutcome#TRANSITION_REFUSED}, a state the workflow does not declare refused as the
      * passed-on {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED}
-     * ({@link TransitionGuards#undeclared}), a frozen state refused as {@link FormsOutcome#DOCUMENT_FROZEN}, the rights of the operation and, for a call that changes the content, of
+     * ({@link TransitionGuards#notDeclared}), a frozen state refused as {@link FormsOutcome#DOCUMENT_FROZEN}, the rights of the operation and, for a call that changes the content, of
      * the current state ({@link AccessGate}), a draft that changes a file outside the directory of the document
      * ({@link OwnFiles}), the one call of the verifier when the stage declares
      * {@code step-up} for the operation, before anything is written, then the save of the self-loop of the
@@ -311,7 +311,7 @@ final class TransitionRunner {
             return new FormsResult<>(current.outcome(), null, current.detail());
         }
         String state = Objects.requireNonNull(current.value());
-        if (context.guards().undeclared(state).isPresent()) {
+        if (context.guards().notDeclared(state).isPresent()) {
             // no rule of the workflow can be read for the state: nothing is offered, and no right is asked
             return FormsResult.ok(new PossibleTransitions(state, false, false, List.of()));
         }
@@ -524,7 +524,7 @@ final class TransitionRunner {
      * versions, then the saved tip no version holds, whose state was entered from the transition's {@code from}.
      *
      * A state the workflow does not declare ends every call with the passed-on
-     * {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} ({@link TransitionGuards#undeclared}): no
+     * {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} ({@link TransitionGuards#notDeclared}): no
      * transition leaves or enters it. A state marked {@code frozen} ends every call that resumes nothing with
      * {@link FormsOutcome#DOCUMENT_FROZEN} (GDR-FORMS-17), and before the access check and the verification when the
      * clone already shows that ({@link #resumesNothing}). The commit that entered the state must carry the id of the

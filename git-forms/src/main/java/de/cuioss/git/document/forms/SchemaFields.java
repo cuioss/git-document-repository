@@ -287,7 +287,10 @@ final class SchemaFields {
     /** Whether the {@code type} of a schema permits neither an object nor a list, so its value holds no member. */
     private static boolean holdsNoMember(Map<?, ?> schema) {
         Object type = schema.get("type");
-        List<?> types = type instanceof List<?> several ? several : type == null ? List.of() : List.of(type);
+        if (type == null) {
+            return false;
+        }
+        List<?> types = type instanceof List<?> several ? several : List.of(type);
         return !types.isEmpty() && !types.contains("object") && !types.contains("array");
     }
 
