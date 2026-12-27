@@ -1,11 +1,11 @@
 {
-  "id": "PLAN-46",
-  "slug": "refused-matches-and-anchor-notes",
+  "id": "PLAN-48",
+  "slug": "anchoring-reports-what-it-finds",
   "workstream": "WS-08",
   "status": "staged",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "",
   "pr": "",
   "landing": "",
-  "seq": 46
+  "seq": 48
 }

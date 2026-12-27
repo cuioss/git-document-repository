@@ -3320,3 +3320,23 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
 - **An unreadable person entry gives a second pseudonym** (DIR-A-1, the last open high finding of the report). PLAN-44.
   [keep: open_item — retire when PLAN-44 ships]
 
+## Queue annotations settled up to the landings of PLAN-45, PLAN-46 and PLAN-47 (2026-12-27)
+
+- **PLAN-44 shipped 2026-12-27** (#266 `1910dc2e`, landings/PLAN-44.md) and **PLAN-43 shipped 2026-12-27** (#268 `aab95b36`,
+  landings/PLAN-43.md): no blocker, no major; the small points went into PLAN-46 (text) and PLAN-47.
+- **PLAN-45 runs since 2026-12-27** (lane `rb-45-transfer-deadline-and-clone-owner`; the part of SEC-A-1 in `git-core`, SEC-A-2; 3 deliverables): two questions to the owner come before its code. The limit of the wait for the transport lock
+  (`RepositoryGuard` of `git-store`) is left for a later plan.
+- **PLAN-46 staged 2026-12-27** (M1 and M2 of landings/PLAN-35.md with the minors of PLAN-35, 43 and 44; 4 deliverables; `git-forms`, `git-store`); emitted
+  2026-12-27 beside PLAN-45, whose overlap the operator accepted.
+- **PLAN-47 staged 2026-12-27** (the name and the memberships of a bound entry can change; 4 deliverables; `git-directory`): the
+  requirement of Audit Notary (#264), with what PLAN-44 left; emitted 2026-12-27.
+- TS-1 (`AnchorVerification`, `git-timestamp.adoc`) can be planned; never beside PLAN-46.
+
+
+## PLAN-46 closed the two majors of PLAN-35 (#276)
+
+- **Two majors of the merged PLAN-35, disclosed nowhere** (landings/PLAN-35.md M1, M2): a refused match loses its place in the check of
+  mandatory fields, so a finding names the wrong field, can show a key of a marked map or ends in an exception; the anchor notes are read
+  with the limit of 200,000 entries and written without one. PLAN-46, deliverables 1 and 2.
+  [keep: open_item — retire when PLAN-46 ships]
+

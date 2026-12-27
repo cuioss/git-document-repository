@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-46",
+  "slug": "refused-matches-and-anchor-notes",
+  "workstream": "WS-08",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "rb-46-refused-matches-and-anchor-notes",
+  "pr": "#276",
+  "landing": "landings/PLAN-46.md",
+  "seq": 46
+}
