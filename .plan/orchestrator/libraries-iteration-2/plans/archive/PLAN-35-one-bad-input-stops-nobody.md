@@ -105,7 +105,7 @@ entry (DIR-A-1) and the same reader in `DirectoryYaml` are PLAN-44, because PLAN
   - verdict: corroborated | checked_at: 2f05c866 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: read at 2f05c866: YamlReader.java:168-180, three catches: Refusal, MarkedYamlEngineException, YamlEngineException
 - HYPOTHESIS: the JSON Schema validator takes an own evaluator of `pattern` through `ValidatorFactory.withEvaluatorFactory`; confirm in the
   version the module uses.
-  - verdict: unverifiable | checked_at: 2f05c866 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: a question about the validator library the run settles
+  - verdict: corroborated | checked_at: 458e3c72 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: SchemaValidator.java:246 uses ValidatorFactory.withEvaluatorFactory of json-schema 1.9.1
 
 ## Expected Surface
 

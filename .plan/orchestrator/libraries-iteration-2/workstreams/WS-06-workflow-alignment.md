@@ -31,8 +31,9 @@ application owns presentation and its domain** (lenses, grouping, redirects, dom
 | PLAN-16-workflow-integrity | shipped | #220; frozen state, reopen on save, reviewed revision, four-eyes, deadline rules |
 | PLAN-30-call-paths-and-deadline-pointers | shipped | #227 `a6a79fed`, landings/PLAN-30.md |
 | PLAN-31-held-branches-and-applied-drafts | shipped | #229 `dd55ab74`, landings/PLAN-31.md |
-| PLAN-24-logical-aliases-and-path-links | staged | logical aliases, path links, rollover (Audit Notary R7) |
+| PLAN-24-logical-aliases-and-path-links | shipped | #242, landings/PLAN-24.md; logical aliases, path links, rollover (Audit Notary R7) |
 | PLAN-32-java-27-back-in-the-matrix | retired | 2026-12-25 (operator): the Adoptium API is back, #228 closed unmerged |
+| PLAN-47-name-and-memberships-change | staged | the name and memberships of a bound entry (Audit Notary, #264); after PLAN-44 |
 
 ## Sequencing and Surface Notes
 
