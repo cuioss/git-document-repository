@@ -47,6 +47,9 @@ final class SubjectHashText {
     /** What may stand before the key on its line. */
     private static final String BEFORE_KEY = " \t?-{";
 
+    /** What a text of a flow mapping or sequence may follow. */
+    private static final String BEFORE_FLOW_TEXT = "{[,:";
+
     /** The starts of the lines an unfinished merge leaves between its sides. */
     private static final List<String> CONFLICT_MARKERS = List.of("<<<<<<<", "|||||||", "=======", ">>>>>>>");
 
@@ -121,23 +124,35 @@ final class SubjectHashText {
         return new Found(search.key, search.hashes);
     }
 
-    private void line(String line) {
+    /** The position of the first character of a line that is none of {@link #BEFORE_KEY}. */
+    private static int start(String line) {
         int start = 0;
         while (start < line.length() && BEFORE_KEY.indexOf(line.charAt(start)) >= 0) {
             start++;
         }
+        return start;
+    }
+
+    private void line(String line) {
+        int start = start(line);
         String rest = line.substring(start);
         if (rest.isEmpty() || rest.startsWith("#") || CONFLICT_MARKERS.stream().anyMatch(rest::startsWith)) {
             return;
         }
-        if (textBelow >= 0 && start > textBelow) {
+        int indentation = line.length() - line.stripLeading().length();
+        if (textBelow >= 0 && indentation > textBelow) {
+            return;
+        }
+        if (isQuote(rest.charAt(0)) && closingQuote(rest, 0) < 0) {
+            // a text that starts on a line of its own goes on in lines as deep as its first one
+            textBelow = start == indentation ? indentation - 1 : indentation;
             return;
         }
         int colon = colon(rest);
         String value = rest.substring(colon + 1).strip();
-        // the text of an item without a key is indented against its dash
-        int indentation = colon >= 0 ? start : line.length() - line.stripLeading().length();
-        textBelow = opensText(value) ? indentation : -1;
+        boolean keyOfBlock = colon >= 0 && line.substring(0, start).indexOf('{') < 0;
+        int parent = keyOfBlock ? start : indentation;
+        textBelow = opensBlockText(value) || opensQuotedText(value) ? parent : -1;
         if (colon >= 0 && isKey(rest.substring(0, colon).strip())) {
             held(value);
         }
@@ -168,16 +183,66 @@ final class SubjectHashText {
         return PersonIndex.SUBJECT_HASH.equals(quoted ? name.substring(1, name.length() - 1) : name);
     }
 
-    /**
-     * Whether the deeper lines below a value belong to its text: a block text, or a quoted one that does not end on its
-     * line. A key indented by mistake below any other value is a key.
-     */
-    private static boolean opensText(String value) {
-        if (value.isEmpty()) {
-            return false;
+    /** Whether a value is the header of a block text, behind a tag or an anchor too: the deeper lines are its text. */
+    private static boolean opensBlockText(String value) {
+        String header = value;
+        while (header.startsWith("!") || header.startsWith("&")) {
+            int blank = header.indexOf(' ');
+            header = blank < 0 ? "" : header.substring(blank).stripLeading();
         }
-        char first = value.charAt(0);
-        return first == '|' || first == '>' || (isQuote(first) && value.indexOf(first, 1) < 0);
+        return header.startsWith("|") || header.startsWith(">");
+    }
+
+    /**
+     * Whether a quoted text starts in a value, also further in a flow mapping or sequence, and does not end on its line:
+     * the deeper lines belong to it. A key indented by mistake below any other value is a key.
+     */
+    private static boolean opensQuotedText(String value) {
+        boolean textMayStart = true;
+        int at = 0;
+        while (at < value.length()) {
+            char character = value.charAt(at);
+            if (textMayStart && isQuote(character)) {
+                at = closingQuote(value, at);
+                if (at < 0) {
+                    return true;
+                }
+                textMayStart = false;
+            } else if (Character.isWhitespace(character)) {
+                if (value.startsWith("#", at + 1)) {
+                    return false;
+                }
+            } else {
+                textMayStart = BEFORE_FLOW_TEXT.indexOf(character) >= 0;
+            }
+            at++;
+        }
+        return false;
+    }
+
+    /**
+     * The position of the quote that ends a quoted text: not one behind a backslash in double quotes, and not a doubled
+     * one in single quotes.
+     *
+     * @param text  the text
+     * @param start the position of the quote that starts it
+     * @return the position, or -1 when the text does not end on the line
+     */
+    private static int closingQuote(String text, int start) {
+        char quote = text.charAt(start);
+        int at = start + 1;
+        while (at < text.length()) {
+            char character = text.charAt(at);
+            boolean escapes = quote == '"' ? character == '\\' : character == quote && text.startsWith("'", at + 1);
+            if (escapes) {
+                at += 2;
+            } else if (character == quote) {
+                return at;
+            } else {
+                at++;
+            }
+        }
+        return -1;
     }
 
     private void held(String value) {

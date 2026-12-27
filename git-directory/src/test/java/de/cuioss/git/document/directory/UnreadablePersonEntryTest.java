@@ -253,6 +253,10 @@ class UnreadablePersonEntryTest {
                 broken("a flow mapping below a further key", entry -> "person: {name: a, "
                         + entry.substring(0, entry.indexOf('\n')) + "}\n"),
                 broken("an entry indented below a quoted name", entry -> "name: \"a\"\n" + entry.indent(2)),
+                broken("an entry indented below a name with quotes in it",
+                        entry -> "name: it's \"a\n" + entry.indent(2)),
+                broken("an entry indented below a quoted name with an escaped quote",
+                        entry -> "name: \"a \\\" b\" # \"c\n" + entry.indent(2)),
                 broken("an entry behind a block text", entry -> "x-note: |\n  a\n\n  b\n" + entry + "initials: a\nx-end: \"\\u"),
                 broken("a byte order mark and carriage returns before an anchor",
                         entry -> "\u00ef\u00bb\u00bf" + entry.replace("\n", "\r\n") + "x-note: &note a\r\n"));
@@ -510,7 +514,15 @@ class UnreadablePersonEntryTest {
                 broken("a flow mapping in the text of a value", hash -> "x-note: \"{subject-hash: " + hash + "}\""),
                 broken("a block text", hash -> "x-note: |\n  a\n\n  subject-hash: " + hash),
                 broken("a folded block text of an item", hash -> "x-notes:\n  - >-\n    subject-hash: " + hash),
-                broken("a quoted text of several lines", hash -> "x-note: \"a\n  subject-hash: " + hash + "\""));
+                broken("a quoted text of several lines", hash -> "x-note: \"a\n  subject-hash: " + hash + "\""),
+                broken("a quoted text with an escaped quote",
+                        hash -> "x-note: \"a \\\"\n  subject-hash: " + hash + "\n  b\""),
+                broken("a single-quoted text with a doubled quote",
+                        hash -> "x-note: 'a ''\n  subject-hash: " + hash + "\n  b'"),
+                broken("a quoted text below its key", hash -> "x-note:\n  \"a: b\n  subject-hash: " + hash + "\""),
+                broken("a quoted text further in a flow mapping",
+                        hash -> "x-note: {a: b, c: \"d\n  subject-hash: " + hash + "\"}"),
+                broken("a block text with a tag", hash -> "x-note: !!str |\n  subject-hash: " + hash));
     }
 
     @ParameterizedTest(name = "GDR-DIR-3: {0}")

@@ -946,7 +946,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         // holds in memory is not answered from there, so no write but that save, which writes the entry, is authored
         // under a pseudonym that names no entry
         String forSave = heldForThisBind(subjectHash);
-        StoreResult<String> boundMeanwhile = boundMeanwhile(subjectHash, null);
+        StoreResult<String> boundMeanwhile = boundMeanwhile(subjectHash);
         if (boundMeanwhile != null) {
             return boundMeanwhile;
         }
@@ -968,33 +968,51 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Decides a resolution against the index published after the held lookup: an index published meanwhile may bind
-     * the pair, so the bound entry always wins and the pseudonym a first login held for the pair is dropped, with
-     * {@code remove(key, value)}, so only the value the lookup saw goes; a failed attach or a failed read running
-     * meanwhile makes the instance answer as an unattached or stale one.
+     * Decides a resolution against the index published after the lookup of the hold: an index published meanwhile may
+     * bind the pair, so the bound entry always wins; a failed attach or a failed read running meanwhile makes the
+     * instance answer as an unattached or stale one.
      *
      * @param subjectHash the subject hash of the pair
-     * @param held        the pseudonym the lookup found held for the pair, or {@code null}
      * @return the unavailability, or {@link StoreOutcome#OK} with the pseudonym of the entry bound meanwhile, or
      *         {@link StoreOutcome#MALFORMED} when only an entry file that does not read holds the pair, or {@code null}
      *         when the pair is still unbound
      */
-    private @Nullable StoreResult<String> boundMeanwhile(String subjectHash, @Nullable String held) {
+    private @Nullable StoreResult<String> boundMeanwhile(String subjectHash) {
         Published latest = state.get();
         StoreResult<String> unavailableMeanwhile = unavailable(latest);
         if (unavailableMeanwhile != null) {
             return unavailableMeanwhile;
         }
         Optional<String> bound = Objects.requireNonNull(latest).index().pseudonymOf(subjectHash);
-        if (bound.isEmpty()) {
-            // an entry file that does not read holds the pair: it has an entry, which is not the same as none
-            return latest.index().unreadableHolds(subjectHash)
-                    ? StoreResult.of(StoreOutcome.MALFORMED, PAIR_UNREADABLE_DETAIL) : null;
+        if (bound.isPresent()) {
+            return StoreResult.ok(bound.get());
         }
-        if (held != null) {
+        // an entry file that does not read holds the pair: it has an entry, which is not the same as none
+        return latest.index().unreadableHolds(subjectHash)
+                ? StoreResult.of(StoreOutcome.MALFORMED, PAIR_UNREADABLE_DETAIL) : null;
+    }
+
+    /**
+     * Decides a login against the index published after its hold, as {@link #boundMeanwhile(String)} does a resolution,
+     * but an entry file that does not read refuses the pair also beside the entry bound meanwhile
+     * ({@link #holder(PersonIndex, String)}). Every answer comes from one published state. When a bound entry wins, the
+     * pseudonym held for the pair is dropped, with {@code remove(key, value)}, so only the value the login saw goes.
+     *
+     * @param subjectHash the subject hash of the pair
+     * @param held        the pseudonym the login holds for the pair, or {@code null}
+     * @return the answer of the login, or {@code null} when no entry holds the pair
+     */
+    private @Nullable DirectoryResult<String> holderMeanwhile(String subjectHash, @Nullable String held) {
+        Published latest = state.get();
+        StoreResult<String> unavailableMeanwhile = unavailable(latest);
+        if (unavailableMeanwhile != null) {
+            return DirectoryResult.passOn(unavailableMeanwhile);
+        }
+        DirectoryResult<String> holder = holder(Objects.requireNonNull(latest).index(), subjectHash);
+        if (held != null && holder != null && holder.isOk()) {
             heldInMemory.remove(subjectHash, held);
         }
-        return StoreResult.ok(bound.get());
+        return holder;
     }
 
     /**
@@ -1438,15 +1456,9 @@ public final class GitPersonDirectory implements PersonDirectory {
         String held = held(subjectHash);
         // the hold and the check of the index published after it close the check-then-act window: a bound entry wins,
         // and a pair bound meanwhile is never refused for want of a slot it does not need
-        StoreResult<String> boundMeanwhile = boundMeanwhile(subjectHash, held);
-        if (boundMeanwhile != null && !boundMeanwhile.isOk()) {
-            return DirectoryResult.passOn(boundMeanwhile);
-        }
-        if (boundMeanwhile != null) {
-            PersonIndex latest = index();
-            // a file that does not read refuses the login also beside the entry bound meanwhile
-            return latest != null && latest.unreadableHolds(subjectHash) ? pairUnreadable()
-                    : DirectoryResult.ok(Objects.requireNonNull(boundMeanwhile.value()));
+        DirectoryResult<String> holderMeanwhile = holderMeanwhile(subjectHash, held);
+        if (holderMeanwhile != null) {
+            return holderMeanwhile;
         }
         if (held == null) {
             return DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, TOO_MANY_HELD));
