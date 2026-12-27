@@ -665,7 +665,7 @@ class ListDocumentsTest {
         var ran = list(repository);
 
         assertEquals(new Ran(ListDocuments.FAILED, "",
-                "FAILED read: de.cuioss.git.document.core.TreeTooLargeException\n"), ran,
+                        "FAILED read: de.cuioss.git.document.core.TreeTooLargeException\n"), ran,
                 "the exception class is named, nothing listed");
     }
 

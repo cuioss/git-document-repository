@@ -241,7 +241,8 @@ public final class GitNotes {
             ObjectId written = notes.writeTree(inserter);
             // measured before the commit is written, so the reference never moves to a tree notes() refuses
             try (ObjectReader ofInserter = inserter.newReader()) {
-                walk(ofInserter, written, (_, _) -> { });
+                walk(ofInserter, written, (_, _) -> {
+                });
             }
             return written;
         }, attempts);
