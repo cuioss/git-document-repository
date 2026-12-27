@@ -71,6 +71,8 @@ import org.jspecify.annotations.Nullable;
 final class SchemaFields {
 
     private static final String PROPERTIES = "properties";
+    private static final String TYPE = "type";
+    private static final String OBJECT = "object";
     private static final String PATTERN_PROPERTIES = "patternProperties";
     private static final String ADDITIONAL_PROPERTIES = "additionalProperties";
     private static final String UNEVALUATED_PROPERTIES = "unevaluatedProperties";
@@ -292,19 +294,19 @@ final class SchemaFields {
 
     /** Whether a schema declares the type {@code object} alone, as a text or as the only entry of a list. */
     private static boolean declaresObjectAlone(Map<?, ?> schema) {
-        Object type = schema.get("type");
-        return "object".equals(type)
-                || type instanceof List<?> types && types.size() == 1 && "object".equals(types.getFirst());
+        Object type = schema.get(TYPE);
+        return OBJECT.equals(type)
+                || type instanceof List<?> types && types.size() == 1 && OBJECT.equals(types.getFirst());
     }
 
     /** Whether the {@code type} of a schema permits neither an object nor a list, so its value holds no member. */
     private static boolean holdsNoMember(Map<?, ?> schema) {
-        Object type = schema.get("type");
+        Object type = schema.get(TYPE);
         if (type == null) {
             return false;
         }
         List<?> types = type instanceof List<?> several ? several : List.of(type);
-        return !types.isEmpty() && !types.contains("object") && !types.contains("array");
+        return !types.isEmpty() && !types.contains(OBJECT) && !types.contains("array");
     }
 
     /** The entries of {@code properties} that name a property, boolean schemas included. */

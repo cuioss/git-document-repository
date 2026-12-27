@@ -30,7 +30,6 @@ import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
@@ -54,7 +53,7 @@ import org.junit.jupiter.api.io.TempDir;
  * A file a user loaded, changed in one field and sends back whole, after another writer saved the same file
  * (GDR-FORMS-5, GDR-STORE-5), against a {@code git-testing} local remote: without the blob id the user loaded the
  * file at, the call succeeds and writes the loaded values back over the other writer's change; with it, the call is
- * a conflict and nothing is written.
+ * a conflict: nothing is saved onto the branch, and the draft of the caller keeps the edit.
  * <p>
  * The titles and owners are the contract of the two cases and kept as literals; ULIDs are generated.
  */
@@ -103,7 +102,8 @@ class LoadedFileEditTest {
                             "the file changed since the user loaded it"),
                     () -> assertEquals(before, tip(remote.repository(), StoreReferences.target(key)),
                             "nothing saved"),
-                    () -> assertNotNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key))),
+                    () -> assertTrue(files(fixture.bareClone(), value(StoreReferences.draft("p-author", key)))
+                            .get(documentPath(key)).contains("owner: new owner"),
                             "the draft of the caller keeps the edit of the call"));
         }
     }
