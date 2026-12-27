@@ -182,7 +182,7 @@ class TransferDeadlineTest {
 
     private static void assertNoDeadlineThread() {
         assertEquals(List.of(), Thread.getAllStackTraces().keySet().stream()
-                .filter(thread -> TransferDeadline.THREAD_NAME.equals(thread.getName())).toList(),
+                        .filter(thread -> TransferDeadline.THREAD_NAME.equals(thread.getName())).toList(),
                 "the closed deadline leaves no thread");
     }
 

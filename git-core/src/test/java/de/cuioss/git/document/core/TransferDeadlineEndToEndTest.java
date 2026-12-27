@@ -31,11 +31,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import java.util.logging.SimpleFormatter;
-import java.util.logging.Level;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import java.util.logging.SimpleFormatter;
 import java.util.zip.GZIPInputStream;
 import javax.net.ssl.SSLContext;
 
@@ -48,8 +48,8 @@ import de.cuioss.git.document.core.RepositoryOperations.PushInput;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
-import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import de.cuioss.test.mockwebserver.EnableMockWebServer;
 import de.cuioss.test.mockwebserver.dispatcher.HttpMethodMapper;
@@ -245,7 +245,7 @@ class TransferDeadlineEndToEndTest {
 
     private static void assertNoDeadlineThread() {
         assertEquals(List.of(), Thread.getAllStackTraces().keySet().stream()
-                .filter(thread -> TransferDeadline.THREAD_NAME.equals(thread.getName())).toList(),
+                        .filter(thread -> TransferDeadline.THREAD_NAME.equals(thread.getName())).toList(),
                 "no thread of a deadline is left");
     }
 
