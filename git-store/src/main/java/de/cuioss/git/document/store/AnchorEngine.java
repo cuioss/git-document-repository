@@ -79,7 +79,7 @@ import org.jspecify.annotations.Nullable;
  * the most its own reader takes, is not written, logged as {@code GIT_STORE-118}, and the due check goes on, since the
  * next one meets the same list; one whose commit could not be written or kept, or whose local tag could not be
  * written, is logged as {@code GIT_STORE-118} and ends the due check as {@link StoreOutcome#INCOMPLETE} with a detail
- * once the pending subjects were anchored, since no later due check repairs it while its cause remains. A provider that returns an empty proof is refused
+ * once the proofs of the pending subjects were asked for, since no later due check repairs it while its cause remains. A provider that returns an empty proof is refused
  * like one that returns none, and so is one whose proof is larger than {@link #PROOF_LIMIT}, before it is kept or
  * published, since its note would exceed the read bound of every note.
  * <p>
@@ -133,6 +133,9 @@ final class AnchorEngine {
 
     /** The detail, before the outcome, of a due checkpoint that could not be written. */
     static final String CHECKPOINT_NOT_WRITTEN = "anchor: a due checkpoint was not written: ";
+
+    /** Between the detail of a checkpoint that was not made and the reason a subject of that due check got no proof. */
+    static final String SUBJECT_PENDING = "; a subject stays pending: ";
 
     /** The reason of a due checkpoint whose list of references is above {@link ExplicitSave#BLOB_LIMIT}. */
     static final String LIST_TOO_LARGE = "the list of references is above " + ExplicitSave.BLOB_LIMIT + " bytes";
@@ -231,7 +234,8 @@ final class AnchorEngine {
      *         got no proof, both lists empty without a provider; {@link StoreOutcome#INCOMPLETE} with
      *         {@value #CHECKPOINT_UNTAGGED}, {@code anchor: <checkpoint tag>: not kept} or
      *         {@code anchor: a due checkpoint was not written: <outcome>} for a due checkpoint that was not made, after
-     *         the pending subjects were anchored;
+     *         the proofs of the pending subjects were asked for, followed by {@value #SUBJECT_PENDING} and the reason
+     *         when one of them got none;
      *         {@link StoreOutcome#REFUSED} with {@value #ANCHOR_IN_CALLBACK} for a calling thread that holds a lock of
      *         the clone, with or without a provider;
      *         {@link StoreOutcome#REFUSED} with {@value #CLOSED} for a closed clone, with or without a provider; or the
@@ -305,8 +309,9 @@ final class AnchorEngine {
         }
         @Nullable String notMade = plan.checkpointNotMade();
         if (notMade != null) {
-            // told once the pending subjects were anchored: a checkpoint that is not made stops no version
-            return StoreResult.of(StoreOutcome.INCOMPLETE, notMade);
+            // told once the proofs of the pending subjects were asked for: a checkpoint that is not made stops no
+            // version, and a subject that got no proof all the same is named with its reason
+            return StoreResult.of(StoreOutcome.INCOMPLETE, reason == null ? notMade : notMade + SUBJECT_PENDING + reason);
         }
         List<String> left = pending.subList(index, pending.size()).stream().map(subject -> subject.id().name())
                 .toList();
@@ -523,7 +528,7 @@ final class AnchorEngine {
      *
      * @param standing how they stand
      * @param notMade  the detail of a due checkpoint that was not made and that ends the due check once the pending
-     *                 subjects were anchored; {@code null} otherwise
+     *                 subjects were asked for; {@code null} otherwise
      */
     private record Checkpointed(Checkpoints.Standing standing, @Nullable String notMade) {
     }

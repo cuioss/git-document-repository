@@ -127,20 +127,6 @@ public final class VersionTags {
     }
 
     /**
-     * Reads every reference of the name form of a version against the chain of another reference than
-     * {@code refs/heads/main}: the anchoring reads the fetched {@code main} of a clone this way
-     * ({@link StoreReferences#fetched}), which the store's own {@code main} is behind while it is held.
-     *
-     * @param repository the repository
-     * @param main       the full name of the reference whose first-parent chain holds the version commits
-     * @return the versions and the foreign references, each in the order of the reference names
-     * @throws IOException as {@link #read(Repository)}
-     */
-    static VersionTags read(Repository repository, String main) throws IOException {
-        return below(repository, StoreReferences.GIT_TAGS, main);
-    }
-
-    /**
      * Reads every reference of the name form of a version as the anchoring sees them: against the chain of
      * {@code refs/heads/main} and, in a clone of the store whose fetched {@code main}
      * ({@link StoreReferences#fetched}) is another commit, against that chain too. While {@code main} is held the

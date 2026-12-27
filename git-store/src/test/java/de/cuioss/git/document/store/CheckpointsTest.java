@@ -658,6 +658,26 @@ class CheckpointsTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-15, GDR-STORE-16: a checkpoint that is not made and a subject that got no proof are both told")
+    void untaggedCheckpointAndRefusedProof(@Remote LocalRemote remote) throws Exception {
+        commit(remote.repository(), StoreReferences.MAIN);
+        FixtureRefs.versionCommit(remote.repository(), versionReference(), Instant.ofEpochSecond(200_000));
+
+        try (var fixture = open(remote)) {
+            Path lock = fixture.gitDir().resolve(StoreReferences.checkpoint(1) + ".lock");
+            Files.createDirectories(lock.getParent());
+            Files.createFile(lock);
+            fixture.provider().fail(StoreOutcome.REFUSED);
+
+            var told = fixture.writer().anchor();
+
+            assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, AnchorEngine.CHECKPOINT_UNTAGGED
+                    + AnchorEngine.SUBJECT_PENDING + "REFUSED: " + AnchorEngine.NO_REASON), told,
+                    "the detail names the checkpoint and why the version stays pending");
+        }
+    }
+
+    @Test
     @DisplayName("GDR-STORE-16: a list of references above the bound of its reader makes no checkpoint, and the versions are anchored")
     void listAboveTheBoundMakesNoCheckpoint(@Remote LocalRemote remote) throws Exception {
         var repository = remote.repository();

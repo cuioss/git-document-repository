@@ -59,6 +59,7 @@ import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
+import de.cuioss.tools.logging.LogRecord;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
@@ -312,7 +313,7 @@ class AnchorVerificationTest {
     }
 
     /** The WARN records of the test log that carry the identifier of a record. */
-    private static List<String> warnings(de.cuioss.tools.logging.LogRecord warning) {
+    private static List<String> warnings(LogRecord warning) {
         return List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
                 .map(logRecord -> String.valueOf(logRecord.getMessage()))
                 .filter(message -> message.contains(warning.resolveIdentifierString())).toList();
@@ -522,6 +523,7 @@ class AnchorVerificationTest {
             ObjectId replaced;
             ObjectId forged;
             List<Finding> before;
+            List<SignatureVerification.UnverifiedCommit> unsigned;
             StoreWriter.Anchoring anchoring;
             try (var writer = open(remote)) {
                 checkpoints(writer, repository, 2);
@@ -530,6 +532,7 @@ class AnchorVerificationTest {
                         Checkpoints.refsFile(repository), clock.instant());
                 setRef(repository, tag, forged);
                 before = verify(remote).findings();
+                unsigned = value(SignatureVerification.verify(repository, tag, signers(commitKeys.key(), "")));
 
                 anchoring = value(writer.anchor());
             }
@@ -548,6 +551,13 @@ class AnchorVerificationTest {
                             "the proof of the replaced checkpoint stays behind"),
                     () -> assertFalse(report.clean(), "not clean"),
                     () -> assertEquals(VerifyAnchors.FINDINGS, exitCode(remote), "exit 1"),
+                    () -> assertEquals(List.of(new SignatureVerification.UnverifiedCommit(replacement.name(),
+                                    SignatureVerification.Reason.UNSIGNED)), unsigned,
+                            "the signature verification of the newest checkpoint tag finds who did not make it"),
+                    () -> assertEquals(List.of(), value(SignatureVerification.verify(repository,
+                                    StoreReferences.anchorNotes(SignedAnchorProvider.PROVIDER_ID),
+                                    signers(commitKeys.key(), ""))),
+                            "and that of the notes reference finds every notes commit signed by the store"),
                     () -> assertEquals(1, warnings(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK).stream()
                             .filter(message -> message.endsWith(tag)).count(),
                             "the fetch that moved the checkpoint tag is logged once"));
@@ -750,7 +760,7 @@ class AnchorVerificationTest {
     }
 
     @Nested
-    @DisplayName("The reason of a refused proof (GDR-STORE-15, GDR-STORE-18)")
+    @DisplayName("The reason of a refused proof (GDR-STORE-15)")
     class Refused {
 
         @Test

@@ -1943,9 +1943,11 @@ An anchor provider obtains and verifies proofs, bytes the store does not interpr
 The provider id, of the form `[a-z0-9-]+`, names its notes reference `refs/notes/anchors/<id>`, a valid reference
 name by construction (<<GDR-STORE-20>>).
 
-*The reason of a subject left pending.* `StoreWriter.Anchoring.reason()` and the record `GIT_STORE-111` carry the same
-text: the name of the outcome and, after a colon, a detail. A detail the store wrote itself is passed on, for example
-`INCOMPLETE: refs/notes/anchors/signed: not pushed (UNREACHABLE)`. A provider is foreign code whose detail may hold
+*The reason of a subject left pending.* `StoreWriter.Anchoring.reason()` tells why the first pending subject got no
+proof: the name of the outcome and, after a colon, a detail. The record `GIT_STORE-111` carries the same text, except
+for a failed push, which is logged as `GIT_STORE-112` with the name of the outcome. A detail the store wrote itself
+is passed on, for example `INCOMPLETE: refs/notes/anchors/signed: not pushed (UNREACHABLE)`; a publication that
+failed with a detail of Git or of the signing key source is the name of its outcome alone. A provider is foreign code whose detail may hold
 an address, a credential or a text of its authority, so the store passes on the detail of a non-success of `obtain`
 only when it equals a text the provider declares in `AnchorProvider.refusalDetails()`, a fixed set of constants
 (<<GDR-NFR-3>>). For every other detail the reason reads
@@ -2007,8 +2009,8 @@ the remote nor for a checked tip past the held one (the owner's decision q6 of 2
 and is created by the first due check after every hold is released. Versions are anchored as before, pending proofs
 included; a finalize onto a held branch is refused anyway (<<GDR-STORE-6>>). `AnchorEngineTest` shows both.
 
-*A checkpoint that is not made.* A due checkpoint stops no version: the due check anchors the pending subjects in
-every case below, and tells the checkpoint afterwards (`CheckpointsTest`).
+*A checkpoint that is not made.* A due checkpoint stops no version: the due check asks for the proofs of the pending
+subjects in every case below, and tells the checkpoint afterwards (`CheckpointsTest`).
 
 * *The list is too large.* The file `refs` is read again by every later due check and by the verification, each
   bounded at 16 MiB (`ExplicitSave.BLOB_LIMIT`). The due check measures the list before it writes it: above the
@@ -2018,11 +2020,13 @@ every case below, and tells the checkpoint afterwards (`CheckpointsTest`).
 * *The commit is not kept, or its local tag is not written.* The checkpoint commit must be held by the local-only
   reference `refs/anchoring/checkpoints/<n>` before its tag is pushed, and the local tag is written before the push.
   When one of them cannot be written, or the commit cannot be signed or written, the due check ends as `INCOMPLETE`
-  once the pending subjects are anchored, with `anchor: refs/tags/checkpoints/<n>: not kept`,
+  once the proofs of the pending subjects were asked for, with `anchor: refs/tags/checkpoints/<n>: not kept`,
   `anchor: the local tag of a kept checkpoint was not written` or
   `anchor: a due checkpoint was not written: <outcome>`, and logs the same reason as `GIT_STORE-118`. The outcome of a
   signing key source is named, its detail is not. A non-success carries no value, so this result does not list the
-  subjects anchored; their notes are pushed, and the record `GIT_STORE-9` names each. Every due check ends this way
+  subjects anchored; their notes are pushed, and the record `GIT_STORE-9` names each. When a subject got no proof in
+  that due check, the detail goes on with `; a subject stays pending: ` and the reason (<<GDR-STORE-15>>,
+  `CheckpointsTest.untaggedCheckpointAndRefusedProof`). Every due check ends this way
   while the cause remains, and the first one after it makes the checkpoint.
 * *The newest checkpoint is dated ahead.* Whether the interval has passed is decided from the committer time of the
   newest checkpoint and the clock of the store, the `Clock` given to `StoreWriter.open`. A committer time more than
@@ -2129,7 +2133,7 @@ Proofs are Git notes on their subjects, so the pending work is read from Git. Wr
   (package-private `FetchedAnchoring`, called by the hold of the clone, <<GDR-STORE-26>>). A checkpoint tag that was
   removed or moved, and a reference below `refs/notes/anchors/` that was removed or whose new commit does not have
   the commit before in its history (`RepositoryReader.isMergedInto` of `git-core`), is logged as `GIT_STORE-120`
-  with the alias and the reference. The fetch goes on as before: the record tells, it refuses nothing, since the
+  with the alias and the reference. The fetch itself is unchanged by it: the record tells, it refuses nothing, since the
   clone mirrors the remote and the store cannot restore what the remote dropped
   (`AnchorVerificationTest.Fetched`).
 * *Notes tree:* `AnchorNotes.notes` reads a notes tree JGit `NoteMap` wrote with enough notes to fan out, as well as a
@@ -2151,6 +2155,8 @@ Proofs are Git notes on their subjects, so the pending work is read from Git. Wr
   check is refused as above. A fetched notes tree above the limit, such as one that names a subtree many times, ends
   the due check as `INCOMPLETE` (`anchor: TreeTooLargeException`) and the verification as the passed-on `FAILED`
   (`anchors: TreeTooLargeException`, `AnchorNotesLimitTest.notesTreeAboveItsLimit`).
+* *Cost of the report:* the verification keeps one time per verified proof and one id per proven commit, beside the
+  ids of the stored notes, so its memory grows with the number of proofs; the proofs themselves are not kept.
 * *Cost of the notes:* a due check reads the whole notes tree several times, and once more for every note it writes.
   The verification reads the notes of every notes commit to find the note it added, and the store writes one note per
   notes commit, so its work grows with the square of the number of proofs.
@@ -2254,8 +2260,8 @@ request a proof for one subject. Saves, finalizes and fetches take no anchoring 
 
 The first failure ends the due check; its subject and every later one stay pending:
 
-* A provider refusal or failed push is logged once with alias and reason (<<GDR-STORE-15>>): a failed push as
-  `GIT_STORE-112` by the part that pushed, anything else as `GIT_STORE-111`. An empty proof and one above `AnchorEngine.PROOF_LIMIT` (three
+* A provider refusal or failed push is logged once: a failed push as `GIT_STORE-112` by the part that pushed, with
+  alias and outcome, anything else as `GIT_STORE-111` with alias and reason (<<GDR-STORE-15>>). An empty proof and one above `AnchorEngine.PROOF_LIMIT` (three
   quarters of the blob read bound) are refused before they are kept.
 * An exception of the provider propagates (<<failure-analysis>>).
 * The preparation fetches through the hold (<<GDR-STORE-26>>), whose non-success ends the due check unchanged, the
@@ -2356,7 +2362,7 @@ opens the repository read-only on `RefusingFS` and prints first the line
 reference or the outcome where the finding has one, and for `PROVEN_AGAIN` by the earliest and the latest time; a
 tag that is no version is the line `NOT_A_VERSION <object id> <tag>`. A repository without a version and without a
 checkpoint was not verified: the run prints the counts and the findings, then
-`INCOMPLETE anchors: no version and no checkpoint, nothing was verified` on standard error, and exits `2`, whatever
+`INCOMPLETE anchors: no version and no checkpoint to verify` on standard error, and exits `2`, whatever
 it found (owner's decision of 2026-12-27; `VerifyAnchorsTest.noSubjectExitsTwo`). A clone made without the tags and an
 empty repository end there instead of as a passed check. The guards a change must not remove
 have a test each: a shallow repository (`Guards#shallowRepository`), a deleted Git tag a checkpoint lists
@@ -3005,7 +3011,7 @@ next fetch then holds the branch.
 
 *Checkpoints.* While any branch is held, a due check creates no new checkpoint; versions are still anchored, also
 those above the commit `main` is held before, which the anchoring finds on the chain of the fetched `main`
-(`VersionTags.read(repository, main)`), and the due checkpoint is created by the first due check after every hold is released (<<GDR-STORE-16>>, owner's decision q6).
+(`VersionTags.anchored`), and the due checkpoint is created by the first due check after every hold is released (<<GDR-STORE-16>>, owner's decision q6).
 
 *Log records.* A new or changed hold is logged once as `GIT_STORE-115` (WARN) with the alias, the held commit
 (`none` for an absent branch) and the offending commit; a release as `GIT_STORE-11` (INFO) with the alias, the

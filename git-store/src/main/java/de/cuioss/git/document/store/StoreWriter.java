@@ -865,8 +865,9 @@ public final class StoreWriter implements AutoCloseable {
      * ({@code GIT_STORE-111}); an empty proof counts as a refusal of the provider. {@link Anchoring#reason()} tells why
      * the first pending subject got no proof: the outcome and, after a colon, a detail of the store or one the provider
      * declares ({@link AnchorProvider#refusalDetails()}). A due checkpoint that is not made stops no version: the
-     * pending subjects are anchored first, and the due check then ends as {@link StoreOutcome#INCOMPLETE}, logged as
-     * {@code GIT_STORE-118}. An exception of the provider is not
+     * proofs of the pending subjects are asked for first, and the due check then ends as
+     * {@link StoreOutcome#INCOMPLETE}, logged as {@code GIT_STORE-118}; its detail names the checkpoint and, when a
+     * subject got no proof in that due check, the reason of that too. An exception of the provider is not
      * caught: it ends the due check with the subject pending and propagates unchanged to the caller. The references the
      * fetch of the due check moved reach the indexes and the listeners also when the due check ends early or by an
      * exception, and an exception of an {@link IndexContributor} or a {@link CommitListener} called there propagates
@@ -882,7 +883,8 @@ public final class StoreWriter implements AutoCloseable {
      *         got no proof; {@link StoreOutcome#INCOMPLETE} with the detail
      *         {@code anchor: <checkpoint tag>: not kept}, {@code anchor: the local tag of a kept checkpoint was not
      *         written} or {@code anchor: a due checkpoint was not written: <outcome>} for a due checkpoint that was not
-     *         made, after the pending subjects were anchored; or the non-success that ended the
+     *         made, after the proofs of the pending subjects were asked for, followed by
+     *         {@code ; a subject stays pending: <reason>} when one of them got none; or the non-success that ended the
      *         due check before any subject was asked for, for example the passed-on outcome of its fetch, the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} for a clone or a fetched commit the hold of that
      *         fetch cannot read (GDR-STORE-26), {@link StoreOutcome#INCOMPLETE} with the detail
@@ -906,11 +908,13 @@ public final class StoreWriter implements AutoCloseable {
      * @param anchored the full ids of the commits whose note this due check pushed, in order
      * @param pending  the full ids of the commits left without a pushed proof, oldest first, retried by the next due
      *                 check
-     * @param reason   why the first pending commit got no proof, {@code null} when nothing is pending: the outcome of
-     *                 the provider or of the publication and, after a colon, its detail when the store may pass it on,
-     *                 a detail of the store itself or one the provider declares in
-     *                 {@link AnchorProvider#refusalDetails()}; for example
-     *                 {@code REFUSED: signed: clock behind the previous proof}. A refusal that does not end by itself,
+     * @param reason   why the first pending commit got no proof, {@code null} when nothing is pending: the name of the
+     *                 outcome of the provider or of the publication and, after a colon, a detail. The detail is one of
+     *                 the store itself, one the provider declares in {@link AnchorProvider#refusalDetails()}, for
+     *                 example {@code REFUSED: signed: clock behind the previous proof}, or
+     *                 {@code anchor: the provider declares no such detail} for every other detail of a provider. A
+     *                 publication that failed with a detail of Git or of the signing key source is the name of its
+     *                 outcome alone. A refusal that does not end by itself,
      *                 as that one, is repaired by the operator
      * @since 0.1
      */

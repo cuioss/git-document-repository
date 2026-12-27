@@ -251,8 +251,8 @@ them]):
 file it names.
 |`UNAVAILABLE` |`obtain`: see <<_read_what_an_obtain_answers>>
 |The store leaves the subject pending, ends the due check and logs `GIT_STORE-111`. That record and
-`Anchoring.reason()` name the outcome and no detail of this provider, which declares none to the store
-(`AnchorProvider.refusalDetails()`): the detail is in the records of `git-timestamp`. A later due check asks again: one
+`Anchoring.reason()` name the outcome, followed by `anchor: the provider declares no such detail`: this provider declares none to the
+store (`AnchorProvider.refusalDetails()`), and its detail is in the records of `git-timestamp`. A later due check asks again: one
 the application runs with `anchor()`, or, while a schedule of `anchorPeriodically` is registered, one of that schedule
 at `anchor.retry-interval` or after a save, a finalize or a fetch. `rfc3161: the HTTPS client cannot be built` for an
 unavailable default TLS context repeats until the JVM restarts with a readable key store and trust store: the JDK keeps

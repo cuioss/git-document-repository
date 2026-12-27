@@ -205,7 +205,7 @@ class VerifyAnchorsTest {
         assertAll(
                 () -> assertEquals(VerifyAnchors.FAILED, run.code(), "exit 2: nothing was verified"),
                 () -> assertEquals("checkpoints=0 subjects=0 proofs=0\n", run.out(), "the counts on standard output"),
-                () -> assertEquals("INCOMPLETE anchors: no version and no checkpoint, nothing was verified\n",
+                () -> assertEquals("INCOMPLETE anchors: no version and no checkpoint to verify\n",
                         run.err(), "the message of a run without a subject"));
         assertNoSecret(run, gitDir(remote), signers);
     }

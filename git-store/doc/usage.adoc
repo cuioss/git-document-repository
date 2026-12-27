@@ -701,10 +701,11 @@ Source: `AnchorEngineTest.open` and its helper that calls `writer.anchor()`.
 * `writer.anchor()` runs one due check and returns the commits anchored, those left pending and
   `Anchoring.reason()`: why the first pending one got no proof, as the name of the outcome and a detail, for example
   `REFUSED: signed: clock behind the previous proof` (`AnchorVerificationTest.Refused#reasonOfARefusedProof`). The
-  record `GIT_STORE-111` carries the same text. A detail of a provider is passed on only when the provider declares
+  record `GIT_STORE-111` carries the same text; a failed push is `GIT_STORE-112` instead. A detail of a provider is passed on only when the provider declares
   it (xref:extending.adoc[Extending `git-store`], `AnchorProvider`); otherwise the reason ends with
   `anchor: the provider declares no such detail`, and the log of the provider says more.
-* A due check whose due checkpoint was not made ends as `INCOMPLETE` after it anchored the pending versions
+* A due check whose due checkpoint was not made ends as `INCOMPLETE` after it asked for the proofs of the pending
+  versions
   (<<_incomplete_endings_a_retry_does_not_repair>>).
 * `writer.schedules().anchorPeriodically(executor)` runs the due check every `anchor.retry-interval`. While a provider is active it
   also runs one after a save that saved, a finalize that is `OK` or `INCOMPLETE` and a successful fetch.
@@ -920,7 +921,8 @@ tags exits `2`, and on a shallow one too (`AnchorVerificationTest.Guards#shallow
 *What CI runs.* Beside `VerifySignatures` on `refs/heads/main` and `VerifyAnchors`, run `VerifySignatures` with the
 commit-signing allowed signers on the newest checkpoint tag, `refs/tags/checkpoints/<n>` with the highest `n`, which
 reaches every checkpoint through its parents, and on the notes reference `refs/notes/anchors/<provider>`: the store
-signs every checkpoint commit and every notes commit, and a commit somebody else put there is then a finding. The
+signs every checkpoint commit and every notes commit, and a commit somebody else put there is then a finding
+(`AnchorVerificationTest.WithoutSubject#replacedNewestCheckpoint`). The
 anchor verification alone does not tell who made a checkpoint.
 
 `VerifySignatures` prints `<commit id> <reason>` per finding. It follows a version to its source: every commit a
@@ -934,7 +936,7 @@ finalized.
 `VerifyAnchors` verifies the proofs of the provider `signed`. It prints first the line
 `checkpoints=<n> subjects=<n> proofs=<n>`, the numbers it read, so a log shows what a passed run covered. A
 repository without a version and without a checkpoint was not verified: the run prints
-`INCOMPLETE anchors: no version and no checkpoint, nothing was verified` on standard error and exits `2`
+`INCOMPLETE anchors: no version and no checkpoint to verify` on standard error and exits `2`
 (`VerifyAnchorsTest.noSubjectExitsTwo`). Then it prints `<kind> <subject>` per finding, followed by the reference or
 the outcome where the finding has one, and for `PROVEN_AGAIN` by the earliest and the latest time of the proofs. A
 Git tag that has the name of a version and is none is the line `NOT_A_VERSION <object id> <tag>`
@@ -1023,7 +1025,8 @@ corrects the remote:
   not name the cause.
 * `anchor: refs/tags/checkpoints/<n>: not kept`, `anchor: the local tag of a kept checkpoint was not written` and
   `anchor: a due checkpoint was not written: <outcome>`: a due checkpoint was not made, logged as `GIT_STORE-118`.
-  The pending versions were anchored before the due check ended, and every due check ends this way while the cause
+  The proofs of the pending versions were asked for before the due check ended; when one of them got none, the
+  detail goes on with `; a subject stays pending: ` and the reason. Every due check ends this way while the cause
   remains. The first two are a reference of the local clone that cannot be written, such as a `.lock` file a killed
   process left below `refs/` of the git directory or a file at the path of a directory: remove it. The third names
   the outcome of the signing key source or of the write of the commit: `UNAVAILABLE` and `REFUSED` are the key
@@ -1037,7 +1040,7 @@ it again; the store logs the change as `GIT_STORE-120`.
 
 A due check that logs `GIT_STORE-118` with `the list of references is above 16777216 bytes` is a success and makes no
 checkpoint: the list of the branches, tags and notes of the repository no longer fits the file a checkpoint holds
-(`CheckpointsTest.listAboveTheBoundMakesNoCheckpoint`). Versions are anchored as before. No later due check makes a
+(`CheckpointsTest.listAboveTheBoundMakesNoCheckpoint`). Versions are still anchored. No later due check makes a
 checkpoint while the list stays that long; roll the alias over to a further repository
 (<<_place_an_alias_and_roll_it_over>>). The record `GIT_STORE-119` tells that the newest checkpoint is dated after
 the clock of the store by more than five minutes: the next checkpoint is then made without waiting for

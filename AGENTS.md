@@ -177,7 +177,7 @@ file by blob id. Anchoring:
 `StoreWriter.Anchoring.reason()` and `GIT_STORE-111` tell why a subject got no proof; a detail of a provider is passed
 on only when it declares that text (`AnchorProvider.refusalDetails()`). A due checkpoint that is not made stops no
 version: a list of references above 16 MiB makes none (`GIT_STORE-118`), one not kept or not tagged ends the due check
-as `INCOMPLETE` after the versions were anchored, and a newest checkpoint dated after the clock does not make the next
+as `INCOMPLETE` after the proofs of the pending versions were asked for, and a newest checkpoint dated after the clock does not make the next
 one wait (`GIT_STORE-119`). The verification report holds the time of every proof (`Report.times()`) and the findings
 `PROOF_WITHOUT_SUBJECT`, a stored proof whose commit is no version commit and no checkpoint, and `PROVEN_AGAIN`;
 `VerifyAnchors` prints its counts first and exits `2` for a repository without a subject; a fetch that removes or sets

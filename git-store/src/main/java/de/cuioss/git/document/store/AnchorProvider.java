@@ -45,7 +45,8 @@ import org.eclipse.jgit.lib.ObjectId;
  * The detail of a non-success of {@link #obtain} is not trusted with a secret: the store passes it on, to the caller
  * of {@link StoreWriter#anchor()} in {@link StoreWriter.Anchoring#reason()} and to the log record
  * {@code GIT_STORE-111}, only when it equals one of the texts the provider declares in {@link #refusalDetails()}.
- * Every other detail is dropped, and the caller and the log learn the outcome alone. The detail of {@link #verify} is
+ * Every other detail is dropped: the caller and the log learn the outcome, followed by
+ * {@code anchor: the provider declares no such detail}. The detail of {@link #verify} is
  * never passed on.
  *
  * @since 0.1

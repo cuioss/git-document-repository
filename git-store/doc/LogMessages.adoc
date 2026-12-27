@@ -205,7 +205,7 @@ exception. A new commit of the source retries the document; a change of its file
 |Logged by a due check whose due checkpoint was not made
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-16[GDR-STORE-16]): the repository alias and the reason. The
 reasons are `the list of references is above 16777216 bytes`, after which the due check goes on and ends as a
-success, and those that end it as `INCOMPLETE` once the pending versions are anchored:
+success, and those that end it as `INCOMPLETE` once the proofs of the pending versions were asked for:
 `anchor: refs/tags/checkpoints/<n>: not kept`, `anchor: the local tag of a kept checkpoint was not written` and
 `anchor: a due checkpoint was not written: <outcome>`. Never the detail of the signing key source. Every due check
 logs it again while the cause remains; a failed push of the tag is `GIT_STORE-112` and not this record.

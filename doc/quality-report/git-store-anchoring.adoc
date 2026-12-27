@@ -329,7 +329,7 @@ Say in the design which clock decides the interval and what a wrong one does.
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #278, a checkpoint whose commit is not kept or whose local tag is not written ends the due check as `INCOMPLETE` with a detail, after the pending versions were anchored, logged as `GIT_STORE-118` (`CheckpointsTest.unkeptCheckpointNotPushed`, `untaggedCheckpointIsTold`).
+*Fixed:* #278, a checkpoint whose commit is not kept or whose local tag is not written ends the due check as `INCOMPLETE` with a detail, after the proofs of the pending versions were asked for, logged as `GIT_STORE-118` (`CheckpointsTest.unkeptCheckpointNotPushed`, `untaggedCheckpointIsTold`).
 
 *Where:* `store/AnchorEngine.java:411-413`; `store/Checkpoints.java:297-299` and `:350-352`.
 

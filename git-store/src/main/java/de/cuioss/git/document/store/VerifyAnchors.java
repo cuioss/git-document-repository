@@ -91,8 +91,8 @@ public final class VerifyAnchors {
     /** The diagnostic of an argument that is no valid path; it names neither the argument nor the path. */
     static final String INVALID_PATH = "MALFORMED arguments: not a valid path";
 
-    /** The diagnostic of a repository without any subject; nothing was verified. */
-    static final String NO_SUBJECT = "INCOMPLETE anchors: no version and no checkpoint, nothing was verified";
+    /** The diagnostic of a repository without any subject. */
+    static final String NO_SUBJECT = "INCOMPLETE anchors: no version and no checkpoint to verify";
 
     private VerifyAnchors() {
     }
@@ -165,7 +165,7 @@ public final class VerifyAnchors {
                 out.println(line(finding));
             }
             if (report.subjects() == 0) {
-                // nothing was verified: never a passed check, whatever the findings
+                // no subject to verify: never a passed check, whatever the findings
                 err.println(NO_SUBJECT);
                 return FAILED;
             }
