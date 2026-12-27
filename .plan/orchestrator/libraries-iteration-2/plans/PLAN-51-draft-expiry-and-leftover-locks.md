@@ -81,7 +81,7 @@ killed process left does not stop the writes of a repository after a restart, an
 - A claim about JGit is checked in the source of JGit 8.0.0 and names the file and line.
 - Each behaviour starts with a test that asserts the right behaviour and fails before the fix. A test that takes the rights from a directory
   gives them back, and is skipped where the file system or the account ignores them.
-- No source or test below `git-core/`, `git-forms/`, `git-directory/`, `git-messaging/` or `git-messaging-inbox/` is changed: PLAN-49 works in
+- No source or test below `git-core/`, `git-forms/`, `git-directory/`, `git-messaging/` or `git-messaging-inbox/` is changed: PLAN-52 works in
   `git-forms`. A need for it is a question to the owner.
 - Every read of a commit, tree or blob goes through `RepositoryReader` of `git-core`.
 - **GDR-NFR-3 is the measure:** a detail names a position, a key or a rule, never a value. The name of a draft reference holds the pseudonym
@@ -154,7 +154,7 @@ killed process left does not stop the writes of a repository after a restart, an
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-48
-- After PLAN-48 (#279), which works in the same package and the same documents. Beside PLAN-49 it shares
+- After PLAN-48 (#279), which works in the same package and the same documents. Beside PLAN-52 it shares
   `AGENTS.md` alone: whoever lands second takes `main` in.
 
 ## Hand-Off Command
