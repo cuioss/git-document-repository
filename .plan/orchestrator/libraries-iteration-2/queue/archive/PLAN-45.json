@@ -2,10 +2,10 @@
   "id": "PLAN-45",
   "slug": "transfer-deadline-and-clone-owner",
   "workstream": "WS-08",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "rb-45-transfer-deadline-and-clone-owner",
-  "pr": "",
-  "landing": "",
+  "pr": "#272",
+  "landing": "landings/PLAN-45.md",
   "seq": 45
 }

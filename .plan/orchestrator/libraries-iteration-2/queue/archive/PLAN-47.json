@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-47",
+  "slug": "name-and-memberships-change",
+  "workstream": "WS-06",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "rb-47-name-and-memberships-change",
+  "pr": "#275",
+  "landing": "landings/PLAN-47.md",
+  "seq": 47
+}
