@@ -2972,7 +2972,8 @@ An object the run cannot read outside a result of the reader, such as a missing 
 the history, is `FAILED read: <exception class>`. A commit in the history of a numbered kind whose comparison with its
 parents passes the bound of a tree is such a read as well (`TreeTooLargeException`,
 `ListDocumentsTest.treeAboveTheBoundInTheHistory`): the run fails while the history of a listed branch holds it, also
-when the tip is within the bound again. The log records of the library, such as `GIT_FORMS-1` for the kinds
+when the tip is within the bound again. The kinds are listed one after the other, so a run that fails at a later
+kind has printed the lines of the earlier ones: the exit code 2 says that the output is not complete. The log records of the library, such as `GIT_FORMS-1` for the kinds
 it loaded, are no output of the class: they go where the logging of the run sends them, which for the default of
 `java.util.logging` is standard error too
 (link:https://docs.oracle.com/en/java/javase/25/docs/api/java.logging/java/util/logging/ConsoleHandler.html[`ConsoleHandler`]).

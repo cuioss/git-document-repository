@@ -1160,8 +1160,9 @@ Exit codes:
 The creation time of an entry of a numbered kind is read from the history of the commit its file is read at: the tool
 compares the collection of every commit of that history with its parents. While that history holds a commit whose
 comparison passes the bound of a tree (200,000 entries, 64 levels), the run ends with the exit code 2 and
-`FAILED read: de.cuioss.git.document.core.TreeTooLargeException` and lists nothing
-(`ListDocumentsTest.treeAboveTheBoundInTheHistory`). This holds also after the store released its hold of the branch
+`FAILED read: de.cuioss.git.document.core.TreeTooLargeException`
+(`ListDocumentsTest.treeAboveTheBoundInTheHistory`). The lines of the kinds it listed before that one are printed by
+then: discard the output of a run that ends with the exit code 2. This holds also after the store released its hold of the branch
 for a commit with a tree within the bound on top
 (xref:../../git-store/doc/usage.adoc#_trees_above_the_bound[`git-store` Usage, Trees above the bound]): that commit
 leaves the earlier one in the history. The way out is the other release the store names: reset the branch on the

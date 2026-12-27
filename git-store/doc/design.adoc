@@ -2062,7 +2062,11 @@ Proofs are Git notes on their subjects, so the pending work is read from Git. Wr
   (`AnchorNotesLimitTest.verifiesAboveTheBoundOfABranchTree`). One more anchor never makes the stored proofs
   unreadable: a due check that finds 1,000,000 notes and a pending subject ends as `REFUSED`,
   `<notes reference>: 1000000 notes, the most of a notes tree, nothing is anchored`, before it pushes a kept proof or
-  asks the provider for one, and so does every later one (`AnchorEngineTest.notesAtTheirLimit`). A due check that
+  asks the provider for one, and so does every later one (`AnchorEngineTest.notesAtTheirLimit`). It still drops a
+  kept proof that no longer applies, as one that extends another tip
+  (`AnchorEngineTest.keptProofOfAnotherTipDroppedAtTheLimit`), and it still makes a due checkpoint, which then stays
+  without a proof. A rollover of the alias moves new documents only: the earlier repository keeps anchoring the
+  versions of its documents and its checkpoints, so its notes go on growing after it. A due check that
   reaches the limit while it anchors several subjects has the write of the note that would pass it refused by
   `GitNotes.write` before the notes reference moves: that subject stays pending with its proof kept, and the next due
   check is refused as above. A fetched notes tree above the limit, such as one that names a subtree many times, ends

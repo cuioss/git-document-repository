@@ -964,6 +964,35 @@ class AnchorEngineTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-17: a due check at the limit of the notes still drops a kept proof that extends another tip")
+        void keptProofOfAnotherTipDroppedAtTheLimit(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN);
+
+            try (var fixture = open(remote)) {
+                Repository clone = fixture.writer().binaries().storeClone().repository();
+                String notesRef = StoreReferences.anchorNotes(fixture.anchors().id());
+                String keptPrefix = StoreReferences.retainedProofs(fixture.anchors().id());
+                fixture.operations().failPushTo(notesRef, GitOutcome.UNREACHABLE);
+                fixture.anchor();
+                assertEquals(1, refs(clone, keptPrefix).size(), "the proof whose push failed is kept");
+                // another writer filled the notes meanwhile: the kept proof extends a tip that is not the current one
+                RefUpdate update = clone.updateRef(notesRef);
+                update.setNewObjectId(MalformedObjects.commit(clone, MalformedObjects.fanOutTree(clone, 16,
+                        MalformedObjects.fanOutTree(clone, 250, MalformedObjects.noteLeafTree(clone, 250,
+                                Constants.OBJECT_ID_STRING_LENGTH - 4))), word()));
+                update.forceUpdate();
+                fixture.operations().unchangedFetches(1);
+
+                var refused = fixture.writer().anchor();
+
+                assertAll(
+                        () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED,
+                                notesRef + ": 1000000 notes, the most of a notes tree, nothing is anchored"), refused),
+                        () -> assertEquals(Map.of(), refs(clone, keptPrefix), "the proof of the other tip is dropped"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-17: a notes tree above the limit of the notes ends the due check INCOMPLETE, no exception")
         void notesAboveTheirLimit(@Remote LocalRemote remote) throws Exception {
             commit(remote.repository(), StoreReferences.MAIN);

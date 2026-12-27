@@ -357,7 +357,9 @@ final class AnchorEngine {
             Map<ObjectId, Instant> subjects = subjects();
             Set<ObjectId> held = proofs.annotated();
             if (held.size() >= GitNotes.MAX_NOTES && !held.containsAll(subjects.keySet())) {
-                // the write of one more note would be refused (GitNotes.write): no proof is asked for or kept
+                // the write of one more note would be refused (GitNotes.write): no proof is asked for or kept, and
+                // a kept one is only dropped
+                dropStale(proofs, subjects, held);
                 return StoreResult.of(StoreOutcome.REFUSED, proofs.notesRef() + NOTES_FULL);
             }
             Optional<StoreResult<ObjectId>> failed = pushKept(proofs, subjects, held, anchored);
@@ -433,17 +435,12 @@ final class AnchorEngine {
      */
     private Optional<StoreResult<ObjectId>> pushKept(AnchorNotes proofs, Map<ObjectId, Instant> subjects,
             Set<ObjectId> annotated, List<String> anchored) throws IOException {
-        Map<ObjectId, AnchorNotes.Kept> kept = proofs.kept();
+        Map<ObjectId, AnchorNotes.Kept> kept = dropStale(proofs, subjects, annotated);
         List<ObjectId> order = new ArrayList<>(kept.keySet());
         order.sort(Comparator.comparing((ObjectId id) -> subjects.getOrDefault(id, Instant.MIN))
                 .thenComparing(ObjectId::name));
         for (ObjectId subject : order) {
             AnchorNotes.Kept proof = Objects.requireNonNull(kept.get(subject));
-            if (!subjects.containsKey(subject) || annotated.contains(subject)
-                    || !Objects.equals(proof.basis(), proofs.tip())) {
-                proofs.drop(subject);
-                continue;
-            }
             var published = proofs.publish(subject, proof);
             if (!published.isOk()) {
                 return Optional.of(published);
@@ -452,6 +449,28 @@ final class AnchorEngine {
             LOGGER.info(GitStoreLogMessages.INFO.SUBJECT_ANCHORED, clone.alias(), subject.name());
         }
         return Optional.empty();
+    }
+
+    /**
+     * Drops every kept proof whose subject is no subject of the anchoring any more, got a note from the remote
+     * meanwhile, or extends another tip than the current one.
+     *
+     * @return the kept proofs that stay, by subject
+     */
+    private static Map<ObjectId, AnchorNotes.Kept> dropStale(AnchorNotes proofs, Map<ObjectId, Instant> subjects,
+            Set<ObjectId> annotated) throws IOException {
+        Map<ObjectId, AnchorNotes.Kept> kept = new LinkedHashMap<>(proofs.kept());
+        var entries = kept.entrySet().iterator();
+        while (entries.hasNext()) {
+            var entry = entries.next();
+            ObjectId subject = entry.getKey();
+            if (!subjects.containsKey(subject) || annotated.contains(subject)
+                    || !Objects.equals(entry.getValue().basis(), proofs.tip())) {
+                proofs.drop(subject);
+                entries.remove();
+            }
+        }
+        return kept;
     }
 
     /**

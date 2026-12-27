@@ -959,8 +959,11 @@ corrects the remote:
 * `REFUSED`, `<notes reference>: 1000000 notes, the most of a notes tree, nothing is anchored`: the notes of the
   provider hold 1,000,000 notes, the limit of a notes tree, and a subject is pending
   (`AnchorEngineTest.notesAtTheirLimit`). The store writes no note that passes the limit, so the proofs anchored
-  before stay verifiable; no proof is asked for, and every new version and checkpoint stays pending. Roll the alias
-  over to a further repository (<<_place_an_alias_and_roll_it_over>>) before the limit is reached. The run of
+  before stay verifiable; no proof is asked for, and every new version and checkpoint stays pending, which
+  `VerifyAnchors` reports as `NO_PROOF`. Roll the alias over to a further repository
+  (<<_place_an_alias_and_roll_it_over>>) well before the limit is reached: the rollover moves new documents only, and
+  the earlier repository goes on writing one note for every further version of its documents and for every checkpoint
+  it makes. Leave it the notes that work still needs; the later repository anchors none of its subjects. The run of
   `VerifyAnchors` reads the notes of every notes commit, so its time grows with the square of the number of proofs:
   measure it for the number of versions a repository is to hold.
 * `INCOMPLETE`, `anchor: TreeTooLargeException`, and from `VerifyAnchors` `anchors: TreeTooLargeException`: the notes
