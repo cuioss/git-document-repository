@@ -2,10 +2,10 @@
   "id": "PLAN-35",
   "slug": "one-bad-input-stops-nobody",
   "workstream": "WS-08",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "rb-35-one-bad-input-stops-nobody",
-  "pr": "",
-  "landing": "",
+  "pr": "#262",
+  "landing": "landings/PLAN-35.md",
   "seq": 35
 }
