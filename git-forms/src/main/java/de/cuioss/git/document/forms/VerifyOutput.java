@@ -45,12 +45,15 @@ import org.jspecify.annotations.Nullable;
  * template files, read from the file system, never through a symbolic link in any component of the path as given, the
  * parent directories included, and bounded at {@value DocumentTemplate#MAX_TEMPLATE_BYTES} bytes each (the
  * package-private {@code LocalFiles}). It opens the repository at {@code <git-dir>} on a {@link RefusingFS},
- * runs {@link OutputCheck} on the commit of {@code <revision>}, and prints one line per mismatching output path to
- * standard output. It exits with
+ * runs {@link OutputCheck} on the commit of {@code <revision>}, prints one line per mismatching output path to
+ * standard output and, once the outputs are compared, the number of outputs it checked to standard error, as
+ * {@code checked: <n>}. A run that checked no output is no passed check: a collection the commit holds no document
+ * of, a mistyped or renamed one included, ends it with {@code 2} and the line {@value #NOTHING_CHECKED}, also for a
+ * repository that holds no document of the collection yet. It exits with
  * <ul>
- * <li>{@code 0} when every checked output matches its data,</li>
+ * <li>{@code 0} when it checked at least one output and every checked output matches its data,</li>
  * <li>{@code 1} when an output mismatches or is missing, and</li>
- * <li>{@code 2} for a usage error, an argument that is no valid path, a schema or template file that is missing, a
+ * <li>{@code 2} for a run that checked no output, a usage error, an argument that is no valid path, a schema or template file that is missing, a
  * symbolic link or reached through one, larger than {@value DocumentTemplate#MAX_TEMPLATE_BYTES} bytes or refused, a collection that is no
  * name segment, a repository that cannot be opened, or any other non-success, printed to standard error as
  * {@code <outcome> <detail>}.</li>
@@ -66,14 +69,20 @@ import org.jspecify.annotations.Nullable;
  */
 public final class VerifyOutput {
 
-    /** The exit code of a check whose outputs all match. */
+    /** The exit code of a check that checked at least one output and whose outputs all match. */
     public static final int MATCHING = 0;
 
     /** The exit code of a check that found a mismatching output. */
     public static final int MISMATCHING = 1;
 
-    /** The exit code of a usage error or a non-success. */
+    /** The exit code of a usage error, a non-success or a check that checked no output. */
     public static final int FAILED = 2;
+
+    /** The start of the line that tells how many outputs a run checked, followed by the number. */
+    static final String CHECKED = "checked: ";
+
+    /** The diagnostic of a run whose commit holds no document of the collection; it does not carry the argument. */
+    static final String NOTHING_CHECKED = GitOutcome.NOT_FOUND + " collection: the commit holds no document of it";
 
     /** The layout argument of a per-document kind. */
     public static final String PER_DOCUMENT = "per-document";
@@ -126,8 +135,9 @@ public final class VerifyOutput {
      * @param args {@code [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file>
      *             <template-file>}
      * @param out  where the mismatching output paths are printed
-     * @param err  where a usage error or a non-success is printed
-     * @return {@value #MATCHING}, {@value #MISMATCHING} or {@value #FAILED}
+     * @param err  where the number of checked outputs, a usage error or a non-success is printed
+     * @return {@value #MATCHING} when at least one output was checked and all match, {@value #MISMATCHING} when one
+     *         mismatches, {@value #FAILED} for a run that checked none, a usage error or a non-success
      * @throws NullPointerException if an argument is {@code null}
      */
     public static int run(String[] args, PrintStream out, PrintStream err) {
@@ -191,8 +201,15 @@ public final class VerifyOutput {
             if (!compared.isOk()) {
                 return failed(err, compared);
             }
-            var mismatching = Objects.requireNonNull(compared.value()).mismatching();
+            OutputCheck.Comparison comparison = Objects.requireNonNull(compared.value());
+            var mismatching = comparison.mismatching();
             mismatching.forEach(path -> out.println(printable(path)));
+            err.println(CHECKED + comparison.checked().size());
+            if (comparison.checked().isEmpty()) {
+                // a check that saw nothing does not answer that all is well
+                err.println(NOTHING_CHECKED);
+                return FAILED;
+            }
             return mismatching.isEmpty() ? MATCHING : MISMATCHING;
         }
     }

@@ -1,11 +1,11 @@
 {
-  "id": "PLAN-50",
-  "slug": "malformed-trees-and-merge-base",
+  "id": "PLAN-51",
+  "slug": "draft-expiry-and-leftover-locks",
   "workstream": "WS-08",
   "status": "staged",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "",
   "pr": "",
   "landing": "",
-  "seq": 50
+  "seq": 51
 }

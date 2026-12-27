@@ -189,8 +189,9 @@ final class TransitionRunner {
     /**
      * Runs a {@code complete} or {@code reopen} of a stage (GDR-FORMS-5), see {@link DocumentTransitions#complete} and
      * {@link DocumentTransitions#reopen}: the current state, the lookup of the stage, a stage the workflow does not have
-     * refused as {@link FormsOutcome#TRANSITION_REFUSED}, a frozen state refused as
-     * {@link FormsOutcome#DOCUMENT_FROZEN}, the rights of the operation and, for a call that changes the content, of
+     * refused as {@link FormsOutcome#TRANSITION_REFUSED}, a state the workflow does not declare refused as the
+     * passed-on {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED}
+     * ({@link TransitionGuards#notDeclared}), a frozen state refused as {@link FormsOutcome#DOCUMENT_FROZEN}, the rights of the operation and, for a call that changes the content, of
      * the current state ({@link AccessGate}), a draft that changes a file outside the directory of the document
      * ({@link OwnFiles}), the one call of the verifier when the stage declares
      * {@code step-up} for the operation, before anything is written, then the save of the self-loop of the
@@ -244,7 +245,7 @@ final class TransitionRunner {
         boolean verify = required.stepUp();
         var selfLoop = new Transition(operation.label(), state, state, Mechanism.SAVE, verify, required.right());
         String mechanism = Mechanism.SAVE.fileName();
-        Optional<TransitionGuards.Refused> barred = context.guards().frozenIn(state)
+        Optional<TransitionGuards.Refused> barred = context.guards().notWritableIn(state)
                 .or(() -> context.guards().finalizedBeforeReopening(state))
                 .or(() -> TransitionGuards.reviewedForm(change.reviewedCommitId(), Mechanism.SAVE));
         if (barred.isPresent()) {
@@ -284,7 +285,8 @@ final class TransitionRunner {
      * Answers what a caller may do with a document or entry in its current state, see
      * {@link DocumentTransitions#possible}: the pseudonym of the caller, the current state, then one call of the
      * {@link AccessCheck} per distinct right, first the right of the state, then the rights of the transitions that
-     * leave the state, in the order of the workflow file. Nothing is written, fetched or logged.
+     * leave the state, in the order of the workflow file. For a state the workflow does not declare nothing is offered
+     * and no right is asked: no transition, and no change of the content. Nothing is written, fetched or logged.
      *
      * @param caller the caller
      * @param key    the document or entry
@@ -309,6 +311,10 @@ final class TransitionRunner {
             return new FormsResult<>(current.outcome(), null, current.detail());
         }
         String state = Objects.requireNonNull(current.value());
+        if (context.guards().notDeclared(state).isPresent()) {
+            // no rule of the workflow can be read for the state: nothing is offered, and no right is asked
+            return FormsResult.ok(new PossibleTransitions(state, false, false, List.of()));
+        }
         Map<String, Boolean> decided = new HashMap<>();
         FormsResult<Boolean> editable = held(decided, pseudonym, key, context.stateRight(state));
         if (!editable.isOk()) {
@@ -517,7 +523,9 @@ final class TransitionRunner {
      * before the fetch and before anything is written, then a fetch of the writer, so the clone mirrors the remote's
      * versions, then the saved tip no version holds, whose state was entered from the transition's {@code from}.
      *
-     * A state marked {@code frozen} ends every call that resumes nothing with
+     * A state the workflow does not declare ends every call with the passed-on
+     * {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} ({@link TransitionGuards#notDeclared}): no
+     * transition leaves or enters it. A state marked {@code frozen} ends every call that resumes nothing with
      * {@link FormsOutcome#DOCUMENT_FROZEN} (GDR-FORMS-17), and before the access check and the verification when the
      * clone already shows that ({@link #resumesNothing}). The commit that entered the state must carry the id of the
      * resumed transition in its trailer {@code Transition}; with a reviewed commit it must have been saved onto the
@@ -540,7 +548,7 @@ final class TransitionRunner {
      */
     private Resolution resume(Invocation caller, String transition, String state, Change change,
             FormsResult<Transition> found) {
-        Result notResumed = context.guards().frozenIn(state)
+        Result notResumed = context.guards().notWritableIn(state)
                 .map(frozen -> TransitionOutcomes.notPerformed(frozen.result()))
                 .orElseGet(() -> TransitionOutcomes.notPerformed(found));
         Optional<Transition> resumable = context.resumable(transition, state);

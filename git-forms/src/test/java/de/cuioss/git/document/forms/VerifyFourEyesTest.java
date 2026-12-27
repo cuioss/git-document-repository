@@ -196,6 +196,63 @@ class VerifyFourEyesTest {
                         "nothing written"));
     }
 
+    private static String line(LocalRemote remote, DocumentKey key, int number, String rest) {
+        String reference = StoreReferences.version(key, number);
+        return reference + " " + Objects.requireNonNull(tip(remote.repository(), reference)).name() + " " + rest;
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a rule on a transition out of a finalized state is checked against the commits since"
+            + " the version before: the workflow of ADR 0016, published by its author")
+    void transitionOutOfAFinalizedState(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var byAuthor = document();
+        var byThird = document();
+        String withoutRule = DistinctFromAfterVersionTest.ADR_0016.replace(", distinct-from: [submit]", "")
+                .replace(", distinct-from: [editors]", "");
+        try (var fixture = IntegrityFixtures.open(temp, remote, withoutRule)) {
+            for (DocumentKey key : List.of(byAuthor, byThird)) {
+                performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", IntegrityFixtures.complete(key, "First")));
+                performed(perform(fixture, REVIEWER, key, "approve"));
+            }
+            performed(perform(fixture, AUTHOR, byAuthor, "publish"));
+            performed(perform(fixture, THIRD, byThird, "publish"));
+        }
+
+        var ran = run(gitDir(remote), configuration("adr", PER_DOCUMENT, DistinctFromAfterVersionTest.ADR_0016), ALIAS);
+
+        assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(line(remote, byAuthor, 2, "SAME_PERSON publish")),
+                List.of()), ran, "the version its author published, not the one a third person published, and no"
+                + " first version, which another person approved");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a rule on a transition on save is checked on every commit between two versions that"
+            + " names it")
+    void ruleOnASave(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var signedOffBySubmitter = document();
+        var signedOffByAnother = document();
+        try (var fixture = withoutRule(remote)) {
+            submitted(fixture, signedOffBySubmitter);
+            performed(fixture.perform(AUTHOR, ATTESTATION, signedOffBySubmitter, "note",
+                    List.of(summary(signedOffBySubmitter, "Signed off.\n"))));
+            performed(perform(fixture, REVIEWER, signedOffBySubmitter, "approve"));
+            submitted(fixture, signedOffByAnother);
+            performed(fixture.perform(REVIEWER, ATTESTATION, signedOffByAnother, "note",
+                    List.of(summary(signedOffByAnother, "Signed off.\n"))));
+            performed(perform(fixture, THIRD, signedOffByAnother, "approve"));
+        }
+        String signOff = WORKFLOW.replace("- { id: note,    from: review,   to: review }",
+                "- { id: note,    from: review,   to: review, distinct-from: [submit] }");
+
+        var ran = run(gitDir(remote), configuration("sign-off", PER_DOCUMENT, signOff), ALIAS);
+
+        assertEquals(new Ran(VerifyFourEyes.SAME_PERSON,
+                        List.of(line(remote, signedOffBySubmitter, 1, "SAME_PERSON note")), List.of()), ran,
+                "the version whose sign-off its submitter saved, named with the transition on save");
+    }
+
     @Test
     @DisplayName("GDR-FORMS-20: with editors, the commit of the transition itself counts when it changed content")
     void contentInTheCommitOfTheTransitionItself(@Remote LocalRemote remote) throws Exception {

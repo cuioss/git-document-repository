@@ -19,14 +19,17 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.NavigableSet;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -47,12 +50,17 @@ import org.jspecify.annotations.Nullable;
  * The check of the generated output of a kind (GDR-FORMS-4): it regenerates the output of every document or entry of a
  * commit from the data and the fragments of that commit and compares it byte for byte with the committed output file.
  * <p>
- * A kind is checked for every {@code <collection>/<id>/}{@value DocumentLayout#DOCUMENT_FILE} of the commit, the id
- * the ULID of a document of a per-document kind or the running number of an entry of a numbered kind: its data are
+ * A kind is checked for every directory {@code <collection>/<id>/} of the commit that holds
+ * {@value DocumentLayout#DOCUMENT_FILE} or {@value DocumentLayout#OUTPUT_FILE}, as a file or as any other entry, the
+ * id the ULID of a document of a per-document kind or the running number of an entry of a numbered kind: its data are
  * {@value DocumentLayout#DOCUMENT_FILE} joined with its split parts, its fragments every {@code narrative/<name>.adoc}
  * of its directory, and its output {@code <collection>/<id>/}{@value DocumentLayout#OUTPUT_FILE}. An attached file is
- * never read. A missing output file mismatches. A kind without a template, which only a numbered kind may be,
- * generates nothing and checks nothing.
+ * never read. A missing output file mismatches. An output without its data is not passed over: a directory that
+ * holds the output and no {@value DocumentLayout#DOCUMENT_FILE} is refused as the passed-on
+ * {@link StoreOutcome#MALFORMED} ({@code <path>: missing file}), and a {@value DocumentLayout#DOCUMENT_FILE} or a
+ * part or a fragment that the commit holds as a symbolic link or a gitlink is refused the same way
+ * ({@code <path>: }{@value #NOT_A_FILE}) and never read as absent. A kind without a template, which only a numbered
+ * kind may be, generates nothing and checks nothing.
  * <p>
  * The check reads the commit through {@link RepositoryReader#snapshot(Repository, String)} of {@code git-core} and
  * writes nothing; it needs neither the application nor a network. A file larger than {@value #MAX_FILE_BYTES} bytes is
@@ -71,6 +79,9 @@ public final class OutputCheck {
 
     /** The largest file of a document the check reads, in bytes (16 MiB); a larger one is refused unread. */
     public static final int MAX_FILE_BYTES = 16 * 1024 * 1024;
+
+    /** The problem of data, a part or a fragment that the commit holds as a symbolic link or a gitlink. */
+    static final String NOT_A_FILE = "not a regular file";
 
     private static final String ADOC = ".adoc";
 
@@ -109,7 +120,9 @@ public final class OutputCheck {
      * @return {@link FormsOutcome#OK} with the checked output paths, sorted, when every output matches (none for a
      *         kind without a template); {@link FormsOutcome#MISMATCH} whose detail names the mismatching output paths;
      *         the Git outcome of the snapshot passed on when the revision cannot be resolved; the passed-on
-     *         {@link StoreOutcome#MALFORMED} for data, a part or a fragment that cannot be read, for data that,
+     *         {@link StoreOutcome#MALFORMED} for data, a part or a fragment that cannot be read, for an output whose
+     *         directory holds no data file, for data, a part or a fragment that is a symbolic link or a gitlink,
+     *         for data that,
      *         joined with its parts, are nested deeper than the nesting limit of the data model, and for a file that
      *         records another kind than the kind of the check (GDR-FORMS-15), with the detail
      *         {@code <path>: gdr.kind: not the kind of the collection}, which names neither kind; the passed-on
@@ -163,17 +176,21 @@ public final class OutputCheck {
             return FormsResult.passOn(StoreResult.passOn(snapshot));
         }
         NavigableMap<String, String> blobs = new TreeMap<>();
+        NavigableSet<String> others = new TreeSet<>();
         for (SnapshotFile file : Objects.requireNonNull(snapshot.value()).files()) {
-            // a symbolic link and a gitlink are no file of a document: their object is no content to compare
+            // a symbolic link and a gitlink are no file of a document: their object is no content to compare, and
+            // where the data or a part is expected they are reported
             if (file.kind().isFile()) {
                 blobs.put(file.path(), file.blobId());
+            } else {
+                others.add(file.path());
             }
         }
         try (ObjectReader reader = repository.newObjectReader()) {
-            DocumentFiles files = new SnapshotFiles(blobs, reader);
+            DocumentFiles files = new SnapshotFiles(blobs, others, reader);
             List<String> checked = new ArrayList<>();
             List<String> mismatching = new ArrayList<>();
-            for (String unit : units(blobs.keySet())) {
+            for (String unit : units(blobs.keySet(), others)) {
                 String output = Objects.requireNonNull(outputPath(unit).value());
                 FormsResult<byte[]> generated = generate(files, unit, recordedKind);
                 if (!generated.isOk()) {
@@ -273,22 +290,22 @@ public final class OutputCheck {
         return layout;
     }
 
-    /** The ULIDs of the documents or the numbers of the entries of the kind among the paths of a commit, sorted. */
-    private List<String> units(Iterable<String> paths) {
+    /**
+     * The ULIDs of the documents or the numbers of the entries of the kind among the paths of a commit, sorted: every
+     * directory of the collection that holds the data file or the output, as a file or as another entry, so an
+     * output whose data file was deleted or replaced by a link is found.
+     */
+    private List<String> units(Collection<String> files, Collection<String> others) {
         String prefix = layout.collectionDirectory() + "/";
-        String document = "/" + DocumentLayout.DOCUMENT_FILE;
         TreeSet<String> units = new TreeSet<>();
-        for (String path : paths) {
-            if (!path.startsWith(prefix)) {
-                continue;
-            }
-            String rest = path.substring(prefix.length());
-            if (rest.endsWith(document)) {
-                String unit = rest.substring(0, rest.length() - document.length());
-                if (!unit.isEmpty() && unit.indexOf('/') < 0 && unit.charAt(0) != '.') {
-                    units.add(unit);
-                }
-            }
+        for (String name : List.of(DocumentLayout.DOCUMENT_FILE, DocumentLayout.OUTPUT_FILE)) {
+            String suffix = "/" + name;
+            Stream.concat(files.stream(), others.stream())
+                    .filter(path -> path.length() > prefix.length() + suffix.length() && path.startsWith(prefix)
+                            && path.endsWith(suffix))
+                    .map(path -> path.substring(prefix.length(), path.length() - suffix.length()))
+                    .filter(unit -> !unit.isEmpty() && unit.indexOf('/') < 0 && unit.charAt(0) != '.')
+                    .forEach(units::add);
         }
         return List.copyOf(units);
     }
@@ -300,8 +317,9 @@ public final class OutputCheck {
      * @param files the files
      * @param unit  the ULID of a document of a per-document kind, or the running number of an entry
      * @return {@link FormsOutcome#OK} with the data; {@link FormsOutcome#INVALID} for a unit that is no name segment;
-     *         the passed-on {@link StoreOutcome#MALFORMED} for data or a part that is missing or cannot be read, and for
-     *         data that, joined with its parts, are nested deeper than the nesting limit of the data model
+     *         the passed-on {@link StoreOutcome#MALFORMED} for data that are missing, for data or a part that the
+     *         files hold as another entry than a regular file ({@link DocumentFiles#irregular}) or that cannot be read,
+     *         and for data that, joined with its parts, are nested deeper than the nesting limit of the data model
      *         ({@link DocumentLayout#join})
      */
     FormsResult<Map<String, @Nullable Object>> data(DocumentFiles files, String unit) {
@@ -316,6 +334,10 @@ public final class OutputCheck {
         Map<String, Map<String, @Nullable Object>> parts = new LinkedHashMap<>();
         for (String property : schema.splitProperties()) {
             String partPath = Objects.requireNonNull(layout.part(unit, property).value());
+            if (files.irregular(partPath)) {
+                // a part that is a link is no absent part: the output would match data without it
+                return malformed(partPath, NOT_A_FILE);
+            }
             if (files.content(partPath).isPresent()) {
                 FormsResult<Map<String, @Nullable Object>> part = decode(files, partPath, codec.part(property));
                 if (!part.isOk()) {
@@ -329,6 +351,9 @@ public final class OutputCheck {
 
     private static FormsResult<Map<String, @Nullable Object>> decode(DocumentFiles files, String path,
             YamlDocumentCodec codec) {
+        if (files.irregular(path)) {
+            return malformed(path, NOT_A_FILE);
+        }
         Optional<byte[]> content = files.content(path);
         if (content.isEmpty()) {
             return malformed(path, "missing file");
@@ -345,6 +370,13 @@ public final class OutputCheck {
         Map<String, String> fragments = new TreeMap<>();
         String directory = layout.collectionDirectory() + "/" + unit + "/" + DocumentLayout.NARRATIVE_DIRECTORY;
         String prefix = directory + "/";
+        for (String path : files.irregularPaths(directory)) {
+            String name = path.substring(prefix.length());
+            if (name.endsWith(ADOC) && name.indexOf('/') < 0) {
+                // a fragment that is a link is no absent fragment: the output would match a document without it
+                return malformed(path, NOT_A_FILE);
+            }
+        }
         for (String path : files.paths(directory)) {
             String name = path.substring(prefix.length());
             if (!name.endsWith(ADOC) || name.indexOf('/') >= 0) {
@@ -404,17 +436,51 @@ public final class OutputCheck {
          * @return the file paths, sorted and distinct
          */
         List<String> paths(String directory);
+
+        /**
+         * Whether a path holds an entry that is no regular file, a symbolic link or a gitlink: no file whose content
+         * is data, and no absent one either.
+         *
+         * @param path the repository-relative path
+         * @return whether the files hold such an entry there; {@code false} for files that tell no such entry apart
+         */
+        default boolean irregular(String path) {
+            return false;
+        }
+
+        /**
+         * The paths below a directory, at any depth, that hold an entry that is no file whose content is data.
+         *
+         * @param directory the repository-relative directory
+         * @return the paths, sorted; none for files that tell no such entry apart
+         */
+        default List<String> irregularPaths(String directory) {
+            return List.of();
+        }
     }
 
     /** The files of a snapshot, read through an object reader. */
     private static final class SnapshotFiles implements DocumentFiles {
 
         private final NavigableMap<String, String> blobs;
+        private final NavigableSet<String> others;
         private final ObjectReader reader;
 
-        SnapshotFiles(NavigableMap<String, String> blobs, ObjectReader reader) {
+        SnapshotFiles(NavigableMap<String, String> blobs, NavigableSet<String> others, ObjectReader reader) {
             this.blobs = blobs;
+            this.others = others;
             this.reader = reader;
+        }
+
+        @Override
+        public boolean irregular(String path) {
+            return others.contains(path);
+        }
+
+        @Override
+        public List<String> irregularPaths(String directory) {
+            String prefix = directory + "/";
+            return others.tailSet(prefix, true).stream().takeWhile(path -> path.startsWith(prefix)).toList();
         }
 
         @Override

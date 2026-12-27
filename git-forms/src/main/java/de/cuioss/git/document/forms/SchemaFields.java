@@ -71,6 +71,8 @@ import org.jspecify.annotations.Nullable;
 final class SchemaFields {
 
     private static final String PROPERTIES = "properties";
+    private static final String TYPE = "type";
+    private static final String OBJECT = "object";
     private static final String PATTERN_PROPERTIES = "patternProperties";
     private static final String ADDITIONAL_PROPERTIES = "additionalProperties";
     private static final String UNEVALUATED_PROPERTIES = "unevaluatedProperties";
@@ -234,6 +236,109 @@ final class SchemaFields {
             applied = inPlace(below);
         }
         return applied.stream().anyMatch(SchemaFields::isMarked);
+    }
+
+    /**
+     * Whether a document that matches the schema can hold a value at a location, by the structure of the schema
+     * alone. A location is refused only where the structure rules it out: one of its segments names a property that
+     * no schema applied to the holding value declares in {@code properties}, while none of them has
+     * {@code patternProperties} or leaves further properties to a schema, and one that applies for certain, the root
+     * or a schema reached from it through {@code properties}, {@code allOf} and a reference with one target, forbids
+     * them with {@code "additionalProperties": false} or {@code "unevaluatedProperties": false}; or such a schema
+     * declares the property as {@code false}; or the value that
+     * would hold the segment has, by such a schema, a {@code type} that permits neither an object nor a list.
+     * The walk ends, with the location counted as reachable, at the first segment that may be the position of an
+     * item: nothing after it is checked. Everything else
+     * counts as reachable: a schema that permits further properties, a property only a branch of {@code anyOf},
+     * {@code oneOf} or a conditional declares, a segment that may be the position of an item, since no schema that
+     * applies for certain declares the type {@code object} alone, and the reserved key, which no schema declares.
+     *
+     * @param root the root of the schema file
+     * @param path the member names and item positions from the root of the data to the field
+     * @return {@code false} exactly when the structure of the schema rules the location out
+     */
+    boolean reaches(Map<?, ?> root, List<String> path) {
+        List<Map<?, ?>> applied = inPlace(List.of(root));
+        List<Map<?, ?>> sure = certain(root);
+        boolean mapping = true;
+        for (String segment : path) {
+            if (Reserved.KEY.equals(segment)) {
+                return true;
+            }
+            if (sure.stream().anyMatch(SchemaFields::holdsNoMember)) {
+                return false;
+            }
+            if (!mapping && SchemaResources.itemIndex(segment) >= 0
+                    && sure.stream().noneMatch(SchemaFields::declaresObjectAlone)) {
+                return true;
+            }
+            List<Object> declared = declaredAs(applied, segment);
+            if (declared.isEmpty()) {
+                return leavesFurther(applied) || sure.stream().noneMatch(SchemaFields::forbidsFurther);
+            }
+            List<Object> sureDeclared = declaredAs(sure, segment);
+            if (sureDeclared.contains(Boolean.FALSE)) {
+                return false;
+            }
+            // a boolean schema describes no value: true constrains nothing, and false in a branch rules out the branch
+            List<Map<?, ?>> below = new ArrayList<>();
+            declared.forEach(schema -> FormSchema.addSchema(below, schema));
+            if (below.isEmpty()) {
+                return true;
+            }
+            List<Map<?, ?>> sureBelow = new ArrayList<>();
+            sureDeclared.forEach(schema -> FormSchema.addSchema(sureBelow, schema));
+            applied = inPlace(below);
+            sure = closure(sureBelow, this::certain);
+            mapping = false;
+        }
+        return true;
+    }
+
+    /** Whether a schema declares the type {@code object} alone, as a text or as the only entry of a list. */
+    private static boolean declaresObjectAlone(Map<?, ?> schema) {
+        Object type = schema.get(TYPE);
+        return OBJECT.equals(type)
+                || type instanceof List<?> types && types.size() == 1 && OBJECT.equals(types.getFirst());
+    }
+
+    /** Whether the {@code type} of a schema permits neither an object nor a list, so its value holds no member. */
+    private static boolean holdsNoMember(Map<?, ?> schema) {
+        Object type = schema.get(TYPE);
+        if (type == null) {
+            return false;
+        }
+        List<?> types = type instanceof List<?> several ? several : List.of(type);
+        return !types.isEmpty() && !types.contains(OBJECT) && !types.contains("array");
+    }
+
+    /** The entries of {@code properties} that name a property, boolean schemas included. */
+    private static List<Object> declaredAs(List<Map<?, ?>> schemas, String name) {
+        List<Object> declared = new ArrayList<>();
+        for (Map<?, ?> schema : schemas) {
+            if (schema.get(PROPERTIES) instanceof Map<?, ?> named && named.containsKey(name)) {
+                declared.add(named.get(name));
+            }
+        }
+        return declared;
+    }
+
+    /** Whether one of the schemas may accept a property no {@code properties} names. */
+    private static boolean leavesFurther(List<Map<?, ?>> applied) {
+        return applied.stream().anyMatch(schema -> schema.get(PATTERN_PROPERTIES) instanceof Map<?, ?> patterns
+                && !patterns.isEmpty() || permitsWith(schema, ADDITIONAL_PROPERTIES)
+                || permitsWith(schema, UNEVALUATED_PROPERTIES));
+    }
+
+    /** Whether a schema holds the keyword with another value than {@code false}. */
+    private static boolean permitsWith(Map<?, ?> schema, String keyword) {
+        return schema.containsKey(keyword) && !Boolean.FALSE.equals(schema.get(keyword));
+    }
+
+    /** Whether a schema forbids every property it does not select. */
+    private static boolean forbidsFurther(Map<?, ?> schema) {
+        return Boolean.FALSE.equals(schema.get(ADDITIONAL_PROPERTIES))
+                || Boolean.FALSE.equals(schema.get(UNEVALUATED_PROPERTIES));
     }
 
     /**

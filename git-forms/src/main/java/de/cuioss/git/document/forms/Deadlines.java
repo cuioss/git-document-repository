@@ -71,7 +71,9 @@ import org.jspecify.annotations.Nullable;
  * at the first commit whose file holds another state, or no file, and reads the history in pages of
  * {@value #FIRST_PAGE} commits that double while the run goes on.
  * <p>
- * Nothing is stored and nothing is written: no file, reference or object. A document whose current file cannot be
+ * Nothing is stored and nothing is written: no file, reference or object. {@code statuses} answers from an index
+ * known to be current only, by the rule of the document search: a stale or closed index ends the call as the
+ * passed-on {@code UNAVAILABLE}. A document whose current file cannot be
  * decoded, or whose history cannot be read, ends the call with the passed-on outcome, never with an exception; a detail names the
  * key and the problem, never a data value or a pseudonym (GDR-NFR-3). An instance holds no state of its own beyond the
  * definition and may serve every thread; {@code statuses} reads the clone and the index only.
@@ -117,7 +119,10 @@ public final class Deadlines {
      * @param clone the bare clone of the writer the index reads, only read, for the history of a document file
      * @param at    the instant
      * @return {@link FormsOutcome#OK} with every deadline that has a due instant, sorted by due instant and then by
-     *         key; the passed-on {@link StoreOutcome#MALFORMED} for a document whose file cannot be read, or the Git
+     *         key; the passed-on {@link StoreOutcome#UNAVAILABLE} for an index that is not known to be current, by the
+     *         rule and in the order of the document search ({@link DocumentIndex#find}): one that is stale, a closed
+     *         one included, or that a refresh changed while the listing asked, asked before a document is read; the
+     *         passed-on {@link StoreOutcome#MALFORMED} for a document whose file cannot be read, or the Git
      *         outcome of a history that cannot be read passed on; the detail names the key and the problem, never a
      *         value. The first such failure ends the whole listing: one unreadable document yields no partial list,
      *         so a caller never takes an incomplete listing for a complete one
@@ -129,7 +134,13 @@ public final class Deadlines {
         Objects.requireNonNull(at, "at");
         CloneReader files = new CloneReader(clone);
         List<Tracked> tracked = new ArrayList<>();
-        for (Map.Entry<DocumentKey, DocumentIndex.Indexed> current : DocumentIndex.current(index.view(),
+        // the rule and the order of the search: an index that is not known to be current answers nothing
+        Optional<StoreIndex.View<DocumentEntry>> published = DocumentIndex.current(index::view, index::isStale,
+                List.of(collection));
+        if (published.isEmpty()) {
+            return FormsResult.passOn(StoreResult.of(StoreOutcome.UNAVAILABLE, DocumentIndex.STALE));
+        }
+        for (Map.Entry<DocumentKey, DocumentIndex.Indexed> current : DocumentIndex.current(published.get(),
                 collection).entrySet()) {
             FormsResult<List<Tracked>> found = tracked(clone, files, current.getKey(), current.getValue(), at);
             if (!found.isOk()) {

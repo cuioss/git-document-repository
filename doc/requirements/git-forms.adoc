@@ -74,6 +74,9 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[GDR-FORMS-3].
   data, after re-applying the draft onto the remote tip (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]). The output
   file is never merged.
 * A check must report whether a committed output matches its data and run from CI without the application.
+* The check must find every output of the commit, also one whose data file is missing or a link, and must
+  report data, a part or a fragment that is a link and never read it as absent. It must tell how many outputs it
+  checked, and a run that checked none must not end as a passed check.
 * A kind without a template must skip generation and its check.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
@@ -93,6 +96,10 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
   A transition may declare it. Without a declaration, a transition into a state the workflow marks as finalized must
   be a `finalize` and every other a `save`.
 * A disallowed transition must be refused with the outcome transition refused.
+* A document whose state the workflow does not declare, as after a state was renamed or removed, must not be written:
+  every transition, stage operation, attaching and detaching of a file must be refused as malformed before any write
+  and on every attempt of a save, with a detail that names no state, and the answer about the possible transitions
+  must offer none and no change of the content. Reading, listing and searching such a document must stay possible.
 * A state may name the holders of a role in a team that a document in that state is brought to. The library must make
   the declaration available and must not interpret it.
 * A transition, a stage operation and a state may each declare a right, a name the library never interprets. The
@@ -125,6 +132,11 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
 * The stage operations complete and reopen must run as saves. Completion must be refused while a predecessor stage is
   open (outcome stages open) or a mandatory field of its part is missing. A completed part must be read-only until
   reopened.
+* An edit of the part of its own stage that a stage operation carries must be the content of the part the operation
+  writes, checked as that part. No edit of a caller may be left out of a call that succeeds.
+* An applicability condition of a stage that can never hold, since it needs a field the structure of the schema
+  rules out, must be refused as malformed when the kind is loaded, naming the stage: such a stage would never apply. A schema that permits further
+  properties rules no field out.
 
 Source: the format, the rights and the query are the features of the application's user interface, placed by
 xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016];
@@ -156,8 +168,12 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[GDR-FORMS-5].
   ends it holds a value.
 * An earlier version of a document that cannot be decoded must neither end nor date the time the document has been in
   its state. A document whose current version cannot be decoded, and a history Git cannot read, must fail the call.
+* The status must be answered only from an index known to be current, by the rule of the document search
+  (<<GDR-FORMS-11>>): from a stale or closed index the call must end as unavailable and list nothing.
 * Deadlines and their status must not be stored as separate data.
-* A deadline may carry a data condition (`when`); for a document where it does not hold, it gives none.
+* A deadline may carry a data condition (`when`); for a document where it does not hold, it gives none. A condition
+  that can never hold, since it needs a field the structure of the schema rules out, must be refused as malformed when the kind is loaded,
+  naming the deadline.
 * One condition language must serve the `when` of deadlines and stages (<<GDR-FORMS-5>>). A condition must be bounded
   in size and depth and refused as a result when malformed; its evaluation must never throw for data of the data
   model.
@@ -416,6 +432,8 @@ of a save that records nothing the owner's decision of 2026-12-24.
 * Such a transition must be refused with the outcome same person when its performer is the author of the newest
   commit since the last version that carries one of the declared transitions, or with `editors` the author of any save
   since the last version. Nothing must be saved.
+* For a transition that leaves a finalized state the commits must count from the version before the one that state
+  made: the performers of the version the document is in must not perform it either.
 * The rule must hold for the commit the transition writes: every attempt of its save must apply it to the tip it
   commits on.
 * The rule must be read from the repository alone: the author and the transition of a commit are its trailers
@@ -423,7 +441,9 @@ of a save that records nothing the owner's decision of 2026-12-24.
 * A transition on `save` that another one declares must be refused with the outcome nothing recorded when its save
   changes nothing, since no commit would then name its performer. The same transition with a change must be performed.
 * A check must report every version in the history of a repository whose performer its workflow's rule names, and run
-  from CI without the application. It must read only the workflows that declare the rule.
+  from CI without the application. It must read only the workflows that declare the rule. It must apply the rule to
+  every commit between two versions that names a transition with the declaration, on `save` or on `finalize`, and
+  not to the version commit alone.
 * What a version is must be decided by the rule of the store (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]), for the
   transition and for the check alike: a Git tag that has the name of a version and is none must end no range of
   commits the rule reads.

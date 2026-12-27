@@ -367,6 +367,25 @@ history names the transition of each commit (`OperationTrailerTest`); a draft co
 `approve` performed on a document in `draft` returns `NotPerformed` with `TRANSITION_REFUSED` and the detail
 `transition: not allowed in the current state` (`DocumentTransitionsTest#transitionRefused`).
 
+*Save a file a user loaded.* A file passed as an edit is written whole. When a user loads a document, changes one
+field and the application sends the file back, another person may have saved the same file in between. Without an
+expected blob id the call succeeds and writes the loaded values back over that change: the other person's new title
+is gone, and the result is `Performed` (`LoadedFileEditTest#withoutTheLoadedBlobId`). The same holds for two fields of
+one object, which is one key of the file. So pass, for every file the user loaded, the blob id it was loaded at:
+
+[source,java]
+----
+String path = directory + DocumentLayout.DOCUMENT_FILE;
+DocumentTransitions.Result result = transitions.perform(caller, attestation, key, "submit",
+        new DocumentTransitions.Change(edits, Map.of(path, loadedBlobId), "Transition submit"));
+----
+
+Source: `LoadedFileEditTest#withTheLoadedBlobId`; `loadedBlobId` is the blob id of the file in the revision the user
+was shown, as `RepositoryReader.snapshot` of `git-core` returns it per file. The call is then
+`Conflicting` with the path when the file changed since, and nothing is saved onto the branch; the draft of the
+caller keeps the edits of the call. Show the user the current revision.
+A call without edits needs none (xref:design.adoc#GDR-FORMS-5[Design, GDR-FORMS-5, The Merge Rule]).
+
 [#rules-for-every-writer]
 === Declare the rules that hold for every writer
 
@@ -437,7 +456,13 @@ a call without `reviewed` finalizes the tip its save finds (xref:design.adoc#GDR
 
 *Distinct performers.* `distinct-from` on a transition lists transitions: the person who performed the newest of
 them since the last version may not perform it. `editors` in the list stands for every author of a save since the
-last version. With the two keys above,
+last version, whatever wrote the save: an edit, a stage operation or another transition. For a transition that leaves
+a finalized state, both count from the version before the one that state made, so the rule covers the people behind
+the version the document is in. `publish` from `approved` with `distinct-from: [submit]` is refused for the person who
+submitted the approved version (`VerifyFourEyesTest#transitionOutOfAFinalizedState` reads such a history); with
+`[editors]` it is refused for everyone who saved since the version before, the
+approver included, whose approval saved the commit that entered `approved`
+(`DistinctFromAfterVersionTest`). With the two keys above,
 `approve` is refused for the person who submitted, `release` for everyone who saved the document since its last
 version, each as
 `SAME_PERSON`, before the identity verification and nothing saved. A call on a transition with `editors` carries no
@@ -487,6 +512,15 @@ Source: `IdentityVerificationTest#stageOperationIsVerified`.
   `Stage: <stage> complete` or `Stage: <stage> reopen`.
 * A stage may require a right or identity verification for either operation:
   `complete: { right: assess }`, `reopen: { right: reopen-stage, step-up: true }`.
+* An edit of the stage's own part in the change of `complete` or `reopen` is the content of the part the operation
+  writes: one call saves the part and completes its stage, and `complete` is refused as `MANDATORY_FIELDS_MISSING`
+  when that content lacks a mandatory field, whatever the branch holds (`StageOperationOwnPartTest`).
+* A `when` that can never hold, since it needs a field the schema cannot hold, is refused when the kind is loaded
+  (`stages[<n>].when: a field the schema cannot hold`, `WhenReachabilityTest`): such a stage would never apply, and
+  the finalize would not wait for it. A `when` that can hold through another alternative of an `any` loads. For a
+  property no schema declares, only a schema that forbids further properties, with `"additionalProperties": false`
+  or `"unevaluatedProperties": false`, lets the library tell; a field below a text, a number or a boolean and a
+  property declared as `false` are refused without it; see <<_known_gaps>>.
 * A completed part and its fragments are read-only until reopened.
 * While an applicable stage is open, the transition out of the initial state and every finalize are refused with
   `STAGES_OPEN`.
@@ -763,6 +797,24 @@ Source: `DocumentTransitionsTest.TEMPLATE`.
 |===
 
 `DocumentTemplate.render(data, fragments)` returns the output; a transition renders it on every save.
+
+A value and a fragment are inserted as they are: the template escapes nothing, since the output is AsciiDoc source
+and no text of one fixed context. A value that holds a line feed can therefore start a line of its own in the
+output, and a line that starts with `=` is a heading, one such as `include::...[]` a directive and `++++` a
+passthrough block; a fragment is AsciiDoc by purpose and can hold all of them. The output check compares bytes and
+says nothing about what a renderer makes of them. The measures below lower that risk; none of them guarantees the
+structure of the template:
+
+* declare a field that the template inserts with a `pattern` that permits no line feed, such as
+  `"pattern": "^[^\r\n]*$"`, so a save with a multi-line value is `INVALID` at the field. A value of one line still
+  takes the meaning of its place: inserted on a line of its own, `= Title` is a heading and `include::...[]` a
+  directive. So insert such a field within a line of the template, after a label for example, or restrict its
+  `pattern` to the characters the field needs;
+* render the output without includes and without passthroughs reaching a reader. In Asciidoctor the safe mode
+  `secure` disables the include directive and reads no file for it. No safe mode limits what a passthrough puts into
+  the output or sanitises it, so pass the rendered HTML through a sanitiser before it is embedded into a page of the
+  application (link:https://docs.asciidoctor.org/asciidoctor/latest/safe-modes/[Asciidoctor, Safe Modes], read on
+  2026-12-27).
 
 === Link documents and catalog entries
 
@@ -1043,11 +1095,21 @@ xref:design.adoc#transition-receipt[`git-forms` Design, The Receipt of a Transit
 java ... de.cuioss.git.document.forms.VerifyOutput [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file>
 ----
 
-Source: the Javadoc of `VerifyOutput` (xref:design.adoc#GDR-FORMS-4[`git-forms` Design, GDR-FORMS-4]). Exit codes:
+Source: the Javadoc of `VerifyOutput` (xref:design.adoc#GDR-FORMS-4[`git-forms` Design, GDR-FORMS-4]). The run
+prints the number of outputs it checked on standard error, as `checked: <n>`, once the comparison is complete; a
+failure that ends the comparison ends the run without that line. Exit codes:
 
-* `0`: every output matches;
+* `0`: at least one output was checked, and every checked output matches;
 * `1`: an output mismatches or is missing, each path on one line of standard output;
-* `2`: every other failure.
+* `2`: the run checked no output, since the commit holds no document of the collection
+  (`NOT_FOUND collection: the commit holds no document of it` after `checked: 0`,
+  `VerifyOutputTest#mistypedCollection`), and every other failure, a non-success as one line `<outcome> <detail>` on
+  standard error.
+
+So a job that names a mistyped or renamed collection fails. A job for a collection that holds no document yet fails
+too: add it with the first document. A report whose `document.yaml` is missing, or is a symbolic link, and a part or
+a fragment that is a symbolic link end the run with `2` and `MALFORMED` naming the path
+(`OutputCheckForgedReportTest`).
 
 In code, `new OutputCheck(kind, schema, template).check(repository, revision)` returns the checked paths or `MISMATCH`
 (`OutputCheckTest.check`). For a kind with a template it refuses a document whose `gdr.kind` records another kind than `kind` as the passed-on
@@ -1076,7 +1138,7 @@ repository, run it once per repository with the path of that entry. Exit codes:
 
 * `0`: no checked version breaks the rule, and the run read every version;
 * `1`: at least one version breaks the rule, each as one line `<reference> <version commit> SAME_PERSON <transition>`
-  on standard output; or the run left something unread:
+  per transition on standard output; or the run left something unread:
 ** a tag of the name of a version that is none, one line `<reference> <object id> NOT_A_VERSION` on standard output
    (`ForeignVersionTagTest`);
 ** a version whose version commit holds no file of its document at a path of the run, one line
@@ -1091,6 +1153,12 @@ repository, run it once per repository with the path of that entry. Exit codes:
 
 A version whose version commit names no transition of the workflow, or no performer, has no rule to apply: it is
 reported on standard error as `not checked` and does not change the exit code. No line names a person.
+
+The rule is applied to the transition of the version commit and to every commit between the version before and it
+that names a transition with `distinct-from`, so a rule on a transition on `save` is checked as well
+(`VerifyFourEyesTest#ruleOnASave`), and one on a transition out of a finalized state from the version before the one
+that state made (`VerifyFourEyesTest#transitionOutOfAFinalizedState`). The saves after the highest version of a
+document belong to no version yet and are checked with the version that will hold them.
 
 *The limit.* The check applies the workflow of `<configuration-dir>` as it is when the check runs. The repository of
 the documents does not hold the workflow, so the check cannot know the rule that was in force when a version was
@@ -1227,7 +1295,8 @@ content of its own.
 |Nothing saved. Show the reviewer the current revision and perform again with its commit, without edits. The retry of a
 finalize that failed after its save is the exception: it passes the commit first reviewed, not the current tip.
 |`SAME_PERSON` |`distinct-from` of the transition names the caller: the last performer of a listed transition, or
-with `editors` an author of a save, since the last version.
+with `editors` an author of a save, since the last version, or since the version before it for a transition that
+leaves a finalized state.
 |Nothing saved, and the verifier was not called on a first call. Another person performs the transition; `possible`
 answers `samePerson()`.
 |`NOTHING_RECORDED` |A `distinct-from` lists the transition, and its save changed nothing, so no commit would name its
@@ -1279,7 +1348,8 @@ written again after a save deleted it. Either way, read the draft before perform
   again once the directory is attached or has reread its source.
 * *`FAILED` of the access check or of the verifier*: draft and branches unchanged.
 * *`FAILED` of a catalog resolver*: ends the save; the draft is handled as after any unsuccessful save.
-* *`MALFORMED`*: refused again with the same input. With the detail `edits: a path outside the directory of the
+* *`MALFORMED`*: refused again with the same input. With the detail `state: not declared by the workflow`, the
+  workflow file no longer declares the state the document is in: declare it again (<<_limits>>). With the detail `edits: a path outside the directory of the
   document`, pass only paths of the document or entry the call names. With `draft: a changed file outside the directory
   of the document`, put that file back through `StoreWriter.draft`, or discard the draft. That also happens to the draft
   of a new document when another writer creates its branch meanwhile from an older commit of `main`: discard the draft
@@ -1369,7 +1439,24 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   through references; a `format` under `anyOf` or `oneOf` is not read. A JSON Pointer leads there through `properties`
   only, so the field is no item of a list. A property whose name is a number, below the root, needs a parent whose
   `type` permits an object and rules out a list, such as `"object"` or `["object", "null"]`.
-* `VerifyFourEyes` judges every version by the workflow as configured when it runs; `--since` bounds it.
+* `VerifyFourEyes` judges every version by the workflow as configured when it runs; `--since` bounds it. It reads
+  the commits a version holds: a save after the highest version of a document is not checked before the next version.
+* `distinct-from` on a transition out of a finalized state reaches one version back. Behind a chain of finalized
+  states, such as `approved`, `signed`, `published`, the rule on the transition out of the second does not see the
+  people behind the first: declare the rule on the transition into each of them. Where a finalized state is entered
+  on `save`, or its finalize was left unfinished, the rule counts the commits of the version before as well and
+  refuses more people than it needs to.
+* A state that is renamed or removed in a workflow file leaves the documents that are in it without a declared
+  state. Such a document is read, listed and found as before, and written by nothing: every transition, stage
+  operation, attaching and detaching of a file is `MALFORMED` with the detail `state: not declared by the workflow`,
+  and `possible` offers no transition and no change of the content (`UndeclaredStateTest`). So keep the former state
+  in the file, with a transition into the new one, until no document is in it; a frozen state stays unwritable
+  either way (xref:design.adoc#undeclared-state[Design, A State the Workflow Does Not Declare]).
+* A template inserts a value and a fragment as they are and escapes nothing: a value with a line feed, and every
+  fragment, can add headings, directives and passthroughs to the output. Restrict a one-line field with a `pattern`,
+  render the output without includes and sanitise what the renderer returns (<<_write_a_template>>).
+* `Deadlines.statuses` and the due search answer from an index known to be current only: from a stale or closed one
+  they are `UNAVAILABLE` and list nothing.
 * The tests run on the class path only; a run on the module path, with `dev.harrel:json-schema` as an automatic module,
   is not exercised.
 
@@ -1383,7 +1470,14 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   commit, or later writes changed every path. A restore after a step or a save that threw is not logged either.
 * `format` other than `gdr-link`, `gdr-person` and `gdr-tag` is an annotation only: `"format": "date"` accepts any string, also in
   a field a deadline with `offset` reads, where a value of another form gives no deadline.
-* A `when`, a `field` without `offset` or a `met-by` of a deadline that names no property the schema declares is not
+* A `field` without `offset` or a `met-by` of a deadline that names no property the schema declares is not
   refused. The deadline reads that property when the document holds it, which a schema that permits additional
-  properties allows; where the document holds none, the deadline never applies, is never due or is never met.
+  properties allows; where the document holds none, the deadline is never due or is never met.
+* A `when` of a stage or of a deadline that names no property the schema declares is refused only where the
+  structure of the schema rules the field out: a schema that permits further properties at that place, which is the
+  default of JSON Schema, lets a mistyped pointer load, and so does every pointer from the position of an item of a
+  list on (`/reviewers/0/role`), which is not checked. The condition then never holds: the stage never applies, so
+  the finalize does not wait for it and does not ask for the mandatory fields of its part, and the deadline is never
+  due. Close the objects a `when` reads with `"additionalProperties": false`, or check a new workflow with one
+  document for which the condition is meant to hold.
 * The YAML output is YAML 1.2; a YAML 1.1 reader reads strings such as `yes` or `2026-11-23` as other types.

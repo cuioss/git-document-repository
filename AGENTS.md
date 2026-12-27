@@ -256,7 +256,10 @@ counts. `Attachments` with
 `Attachment` attaches a file of
 any type through `Binaries` of `git-store`, bounded by `store.binaries.max-size` or the lower `attachments.max-size`
 of the kind; its name, media type and size are `gdr.files.<ulid>`, and every save checks that entry and file belong
-together. Output: `DocumentTemplate`, `OutputCheck` and the main class `VerifyOutput`. The main class
+together. Output: `DocumentTemplate`, `OutputCheck` and the main class `VerifyOutput`. `OutputCheck` takes every
+directory that holds `document.yaml` or `report.adoc` for a document: a report without a data file, and a data file, a
+part or a fragment that is a symbolic link or a gitlink, is `MALFORMED`. `VerifyOutput` prints the number of outputs it checked (`checked: <n>`) once the
+comparison is complete, not after a failure that ends it, and exits `2` when it checked none. The main class
 `ListDocuments [--path <path>] [--names] <git-dir> <configuration-dir> <alias>` lists the documents and entries of a repository, one
 tab-separated line each (key, creation time in UTC, kind, state, name); it writes nothing and prints a name only with
 `--names` (GDR-FORMS-16). The main classes read their files through the package-private `LocalFiles`. In
@@ -313,20 +316,26 @@ and `detach`. Rules for every writer, each off unless declared and checked on ev
 `reopen-on-save: <state>` adds the transition `gdr-reopen` (`Workflow.REOPEN_ID`) for the first save of a finalized
 document (GDR-FORMS-18); `Change.reviewed(commitId)` binds a call to the commit its reviewer saw
 (`CHANGED_SINCE_REVIEW`, GDR-FORMS-19); `distinct-from` on a transition lists transitions and `editors` whose
-performers may not perform it (`SAME_PERSON`, GDR-FORMS-20), a listed transition on `save` that changes nothing is
+performers may not perform it (`SAME_PERSON`, GDR-FORMS-20), counted since the last version and, for a transition that
+leaves a finalized state, since the version before it, a listed transition on `save` that changes nothing is
 refused (`NOTHING_RECORDED`), and the main class
-`VerifyFourEyes [--path <path>]... [--since <commit>] <git-dir> <configuration-dir> <alias>` reports the versions that break it, by the
+`VerifyFourEyes [--path <path>]... [--since <commit>] <git-dir> <configuration-dir> <alias>` reports the versions that break it, in
+their version commit or in a commit between two versions that names a transition with the rule, by the
 workflow as configured when it runs; it takes `--path` once per path of the alias in the repository, as after a
 rollover to a further path, and checks a version at the one path its version commit holds its document below; it also
 reports every tag of the name of a version that is none (`NOT_A_VERSION`)
 and every version whose version commit holds no file of its document at a path of the run, or holds it below several
 of them, and exits `1` for each.
-What a version is, the rule and the check read from `VersionTags` of `git-store`. A call accepts changes only to files in the directory of the document or entry it
+What a version is, the rule and the check read from `VersionTags` of `git-store`. A document whose state the workflow
+does not declare is written by nothing: every transition, stage operation and attached file is `MALFORMED`
+(`TransitionGuards.UNDECLARED`), before anything is written and on every attempt, and `possible` offers nothing. A
+stage operation writes an edit of the part of its own stage as that part. A call accepts changes only to files in the directory of the document or entry it
 names: an edit or a changed draft file outside it is `MALFORMED` naming no path, checked before anything is written and on
 every attempt of a save (package-private `OwnFiles`, GDR-FORMS-22). A deadline may be `field` with `offset` and carry `met-by`, each naming a
 top-level property or, with a JSON Pointer, a field at any depth, also in a part (package-private `DataField`); an earlier
 version that cannot be decoded neither ends nor dates the time in a state;
-`Deadlines.statuses` computes `OPEN`, `MET` or `MISSED` over the library index entry (GDR-FORMS-6); the documents
+`Deadlines.statuses` computes `OPEN`, `MET` or `MISSED` over the library index entry (GDR-FORMS-6), from an index
+known to be current only (`UNAVAILABLE` otherwise, as the search); the documents
 with a due deadline are a search. A finalize left unfinished is resumed only by
 the transition its entering commit names in the trailer `Transition`; a finalize is complete when a version holds
 that entering commit, and a completed one is not performed again after a save within the finalized state
@@ -334,7 +343,8 @@ that entering commit, and a completed one is not performed again after a save wi
 collection branch nor on `main`, is refused as the passed-on `NOT_FOUND` before anything is written and on every attempt
 (GDR-FORMS-9). `DocumentTransitions` runs a transition or a
 stage operation over `StoreWriter`, on a `Definition` built by `Definition.of`, which returns a stage that does not
-match the schema or the template as `MALFORMED`; its `possible(caller, key)` answers the transitions of the current
+match the schema or the template as `MALFORMED`, as it does a `when` of a stage or a deadline that can never hold, since it needs a field the
+structure of the schema rules out (`Condition.canHold`, `SchemaFields.reaches`; an object that permits further properties rules out none of its own); its `possible(caller, key)` answers the transitions of the current
 state with whether the caller holds their rights (`PossibleTransitions`), and its save and version commits carry the
 trailer `Transition: <id>` or `Stage: <stage> complete|reopen` after `Actor`, both keys reserved by `git-store`.
 `OutputCheck.check` of a kind with a template refuses a document that records another kind (`MALFORMED`); a kind

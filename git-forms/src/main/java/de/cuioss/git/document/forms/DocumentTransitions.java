@@ -123,6 +123,13 @@ import org.jspecify.annotations.Nullable;
  * {@link FormsOutcome#DOCUMENT_FROZEN} when the version exists already. A write through
  * {@link StoreWriter} that does not pass these calls is not checked.
  * <p>
+ * A document or entry whose file holds a state the workflow does not declare, as after the state was renamed in or
+ * removed from the workflow file, is written by nothing either: the workflow answers no frozen mark and no right for
+ * such a name, so {@link #perform}, {@link #complete} and {@link #reopen} end with the passed-on
+ * {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} and a detail that names no state, before a right is
+ * asked and before anything is written, and on every attempt of a save. {@link #possible} offers no transition for it
+ * and answers that the content cannot be changed. Reading, listing and searching such a document stay as they are.
+ * <p>
  * A call writes only files in the directory of the document or entry it names (GDR-FORMS-22). An edit outside it ends
  * {@link #perform}, {@link #complete} and {@link #reopen} right after the attestation is checked, before the state of
  * the document is read, and a draft of the caller that changes a file outside it ends them after the rights and before
@@ -497,7 +504,9 @@ public final class DocumentTransitions {
      * {@link FormsOutcome#TRANSITION_REFUSED} with the detail {@value TransitionOutcomes#STAGE_NOT_IN_WORKFLOW}. When
      * the stage declares {@code complete.right}, and when the call changes the content, by its edits or by changed
      * content of the caller's draft, and the current state declares a right, the {@link AccessCheck} is asked as for
-     * {@link #perform}, before the verifier. A document in a frozen state is {@link FormsOutcome#DOCUMENT_FROZEN}. When
+     * {@link #perform}, before the verifier. A document in a state the workflow does not declare is the passed-on
+     * {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED}, and one in a frozen state is
+     * {@link FormsOutcome#DOCUMENT_FROZEN}. When
      * the stage declares {@code complete.step-up}, the {@link IdentityVerifier} is called once, with a
      * {@link VerificationRequest} whose transition is the self-loop of the current state on {@code save} with the id
      * {@code complete} and whose {@code stage} names the stage, before anything is written (GDR-FORMS-7), with the
@@ -524,8 +533,9 @@ public final class DocumentTransitions {
      * @param attestation what the caller attests about themselves, as for {@link #perform}
      * @param key         the document, of the collection of the kind
      * @param stage       the name of the stage
-     * @param change      the edits of other files, the expected blob ids and the message; an edit of the part of the
-     *                    stage is replaced by the part the operation writes
+     * @param change      the edits, the expected blob ids and the message; an edit of the part of the stage is the
+     *                    content of the part the operation writes, saved and validated with it, so one call saves
+     *                    the part and operates on its stage
      * @return {@link Result.Performed} with the save commit; {@link Result.Refused} with the findings of
      *         {@link FormsOutcome#INVALID} or {@link FormsOutcome#MANDATORY_FIELDS_MISSING}; {@link Result.Conflicting}
      *         with the conflicting paths; or {@link Result.NotPerformed} with {@link FormsOutcome#TRANSITION_REFUSED},
@@ -552,7 +562,7 @@ public final class DocumentTransitions {
      * @param attestation what the caller attests about themselves, as for {@link #perform}
      * @param key         the document, of the collection of the kind
      * @param stage       the name of the stage
-     * @param change      the edits of other files, the expected blob ids and the message
+     * @param change      the edits, the expected blob ids and the message
      * @param receipt     the receipt of this call, confined to its thread
      * @return the results of {@link #complete(Caller, Attestation, DocumentKey, String, Change)}
      * @throws NullPointerException     if an argument is {@code null}
@@ -588,8 +598,9 @@ public final class DocumentTransitions {
      * @param attestation what the caller attests about themselves, as for {@link #perform}
      * @param key         the document, of the collection of the kind
      * @param stage       the name of the stage
-     * @param change      the edits of other files, the expected blob ids and the message; an edit of the part of the
-     *                    stage is replaced by the part the operation writes
+     * @param change      the edits, the expected blob ids and the message; an edit of the part of the stage is the
+     *                    content of the part the operation writes, saved and validated with it, so one call saves
+     *                    the part and operates on its stage
      * @return {@link Result.Performed} with the save commit; {@link Result.Refused} with the findings of
      *         {@link FormsOutcome#INVALID}; {@link Result.Conflicting} with the conflicting paths; or
      *         {@link Result.NotPerformed} with {@link FormsOutcome#TRANSITION_REFUSED},
@@ -611,7 +622,7 @@ public final class DocumentTransitions {
      * @param attestation what the caller attests about themselves, as for {@link #perform}
      * @param key         the document, of the collection of the kind
      * @param stage       the name of the stage
-     * @param change      the edits of other files, the expected blob ids and the message
+     * @param change      the edits, the expected blob ids and the message
      * @param receipt     the receipt of this call, confined to its thread
      * @return the results of {@link #reopen(Caller, Attestation, DocumentKey, String, Change)}
      * @throws NullPointerException     if an argument is {@code null}
@@ -634,7 +645,8 @@ public final class DocumentTransitions {
      * transition or a state without a right is granted without a call. A denied right is no refusal of the query: the
      * transition is listed with {@code granted} {@code false}. The answer is a statement about the moment of the call:
      * {@link #perform} asks the check again. A finalize that a retry would resume is not listed, since its
-     * {@code from} is not the current state. Nothing is written and nothing is logged.
+     * {@code from} is not the current state. For a state the workflow does not declare the answer holds no transition
+     * and {@code editable} {@code false}, and no right is asked. Nothing is written and nothing is logged.
      *
      * @param caller the caller, whose pseudonym the access check is asked for
      * @param key    the document or entry, of the collection of the kind
@@ -679,6 +691,9 @@ public final class DocumentTransitions {
     public static final class Definition {
 
         private static final String FORMAT = "format";
+
+        /** The problem of a {@code when} that needs a field the structure of the schema rules out. */
+        private static final String UNREACHABLE = "a field the schema cannot hold";
 
         private static final String MARKED = "marked with " + FormSchema.PERSONAL + ", whose value the index would hold";
 
@@ -808,8 +823,13 @@ public final class DocumentTransitions {
          * @return {@link FormsOutcome#OK} with the definition; or the passed-on
          *         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a stage that does not match, with the
          *         detail {@code stages: a numbered kind has no stages},
-         *         {@code stages[<n>].part: not a split object property of the schema} or
-         *         {@code stages[<n>].narrative[<m>]: a fragment the template does not insert}, and for a deadline with
+         *         {@code stages[<n>].part: not a split object property of the schema},
+         *         {@code stages[<n>].narrative[<m>]: a fragment the template does not insert} or, for a {@code when}
+         *         that can never hold, since the structure of the schema rules out the field of a condition, of every
+         *         alternative of an {@code any} or of one condition of an {@code all}, so that
+         *         the stage would never apply, {@code stages[<n>].when: a field the schema cannot hold} (a schema that permits
+         *         further properties rules no field out), the same for the {@code when} of a deadline
+         *         ({@code deadlines[<n>].when: ...}), and for a deadline with
          *         an {@code offset} whose field the schema declares neither with {@code "format": "date-time"} nor,
          *         for an offset of whole days, with {@code "format": "date"} (GDR-FORMS-6, detail
          *         {@code deadlines[<n>].offset: ...}), and for a field the schema marks with
@@ -827,7 +847,8 @@ public final class DocumentTransitions {
             if ((kind.template() == null) != (template == null)) {
                 throw new IllegalArgumentException("template: given exactly when the kind declares one");
             }
-            return stageMismatch(kind, schema, workflow, template).or(() -> offsetMismatch(schema, workflow))
+            return stageMismatch(kind, schema, workflow, template).or(() -> unreachableWhen(schema, workflow))
+                    .or(() -> offsetMismatch(schema, workflow))
                     .or(() -> markedField(schema, workflow))
                     .<FormsResult<Definition>>map(detail -> FormsResult.passOn(
                             StoreResult.of(StoreOutcome.MALFORMED, detail)))
@@ -855,6 +876,32 @@ public final class DocumentTransitions {
                 }
             }
             return Optional.empty();
+        }
+
+        /**
+         * The first {@code when} of a stage, then of a deadline, that can never hold ({@link Condition#canHold}),
+         * since it needs a field the structure of the schema rules out ({@link FormSchema#reaches}): the stage would
+         * never apply and leave the gate of the finalize, and the deadline would never be due. A condition that can
+         * hold through another alternative of an {@code any} is not refused.
+         */
+        private static Optional<String> unreachableWhen(FormSchema schema, Workflow workflow) {
+            List<Stage> stages = workflow.stages();
+            for (int index = 0; index < stages.size(); index++) {
+                if (namesUnreachable(schema, stages.get(index).when())) {
+                    return Optional.of("stages[" + index + "].when: " + UNREACHABLE);
+                }
+            }
+            List<Deadline> deadlines = workflow.deadlines();
+            for (int index = 0; index < deadlines.size(); index++) {
+                if (namesUnreachable(schema, deadlines.get(index).when())) {
+                    return Optional.of("deadlines[" + index + "].when: " + UNREACHABLE);
+                }
+            }
+            return Optional.empty();
+        }
+
+        private static boolean namesUnreachable(FormSchema schema, @Nullable Condition when) {
+            return when != null && !Condition.canHold(when, schema::reaches);
         }
 
         /**
