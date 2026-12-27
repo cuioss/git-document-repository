@@ -46,8 +46,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Checks the versions of a repository against the rule {@code distinct-from} of their workflow (GDR-FORMS-20), for a
- * run in CI beside the check of the signatures: every version commit whose transition declares the rule and whose
- * performer the rule names is reported.
+ * run in CI beside the check of the signatures: every version is reported whose version commit, or a commit between
+ * the version before and it, names a transition that declares the rule and a performer the rule names.
  * <p>
  * It is called as
  * {@code VerifyFourEyes [--path <path>]... [--since <commit>] <git-dir> <configuration-dir> <alias>}. {@code <path>}
@@ -77,6 +77,14 @@ import org.jspecify.annotations.Nullable;
  * What counts as content is decided as for a save ({@link ContentChange}), with the stages and the template of the
  * configuration directory.
  * <p>
+ * The rule is applied in the same way to every commit that changed that directory between the version before and the
+ * commit the version finalized and that names a transition with the rule, so one declared on a transition on
+ * {@code save} is checked too: its performer is the {@code Actor} of that commit, and the commits it is held against
+ * are those before it. For a transition that leaves a finalized state the commits count from the version before the
+ * one that state made, as when the transition is performed. A version is printed once per transition whose rule one
+ * of its commits breaks. The commits after the highest version of a document belong to no version yet and are checked
+ * with the version that will hold them.
+ * <p>
  * <strong>The check applies the workflow of the configuration directory, not the workflow that was in force when a
  * version was finalized.</strong> A version finalized before the rule was declared, or under another list, is judged
  * by the rule as it is configured now. {@value #SINCE} with the full id of a commit leaves out every version whose
@@ -84,8 +92,8 @@ import org.jspecify.annotations.Nullable;
  * commit of {@code main} from which the rule holds; without the option every version is checked. A transition the
  * workflow no longer declares has no rule to apply.
  * <p>
- * A version whose performer the rule names is printed on standard output as
- * {@code <reference> <version commit> SAME_PERSON <transition>}, one line each, kinds in the order of the
+ * A version with a commit whose performer the rule names is printed on standard output as
+ * {@code <reference> <version commit> SAME_PERSON <transition>}, one line per transition, kinds in the order of the
  * configuration, documents and entries in the order of their ids, versions in the order of their numbers. A version
  * whose version commit names no transition of the workflow, or no performer, cannot be checked and is printed on
  * standard error as {@code <reference> <version commit> not checked: <reason>}; it does not change the exit code.

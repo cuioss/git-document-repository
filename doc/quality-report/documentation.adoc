@@ -321,6 +321,8 @@ says otherwise (<<DOCS-3,DOCS-3>>)
 === DOCS-1: Generated output takes user text as it is, and no guide tells the application to render it safely
 *Severity:* medium. *Category:* security claim. *Verified:* by reading.
 
+*Fixed:* #278, _Write a template_ and _Limits_ of the usage guide of `git-forms` state that a value and a fragment are inserted as they are, with the advice of a `pattern` for a one-line field, of a renderer without includes and of a sanitiser for its output, since no safe mode of Asciidoctor limits a passthrough. Counted once with FORMS-C-4.
+
 *Where:* `git-forms/doc/usage.adoc:725-749` (Write a template) and `:1186-1232` (Limits, Known gaps).
 
 *Claimed:* "Nothing is escaped: the output is AsciiDoc, not HTML" (`DocumentTemplate.java:47-48`).

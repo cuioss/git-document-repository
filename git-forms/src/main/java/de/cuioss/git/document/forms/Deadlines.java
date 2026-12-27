@@ -71,7 +71,9 @@ import org.jspecify.annotations.Nullable;
  * at the first commit whose file holds another state, or no file, and reads the history in pages of
  * {@value #FIRST_PAGE} commits that double while the run goes on.
  * <p>
- * Nothing is stored and nothing is written: no file, reference or object. A document whose current file cannot be
+ * Nothing is stored and nothing is written: no file, reference or object. {@code statuses} answers from an index
+ * known to be current only, by the rule of the document search: a stale or closed index ends the call as the
+ * passed-on {@code UNAVAILABLE}. A document whose current file cannot be
  * decoded, or whose history cannot be read, ends the call with the passed-on outcome, never with an exception; a detail names the
  * key and the problem, never a data value or a pseudonym (GDR-NFR-3). An instance holds no state of its own beyond the
  * definition and may serve every thread; {@code statuses} reads the clone and the index only.
