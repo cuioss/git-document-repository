@@ -569,12 +569,12 @@ class GitPersonDirectoryTest {
 
             assertAll(
                     () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(good)), "a good entry"),
-                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), persons.entry(noName).outcome(),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, persons.entry(noName).outcome(),
                             "an entry without a name"),
-                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND),
-                            persons.entry(halfBound).outcome(), "a subject hash without confirmed"),
-                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND),
-                            persons.entry(badDate).outcome(), "since outside ISO 8601"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, persons.entry(halfBound).outcome(),
+                            "a subject hash without confirmed"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, persons.entry(badDate).outcome(),
+                            "since outside ISO 8601"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                             "GIT_DIRECTORY-100: Skipped the entry " + path(noName)),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,

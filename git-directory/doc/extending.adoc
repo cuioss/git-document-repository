@@ -152,8 +152,12 @@ The provider `git` shows what a provider must do beyond the interface:
 * *Resolve an erased pseudonym as a former member*, with the memberships it still knows.
 * *Answer `NOT_FOUND` only for a pseudonym known to have no entry.* The passed-on `NOT_FOUND` of `entry` says that the
   text names no entry; every other non-success says nothing about it. While `git` cannot read `erasures.yaml` or one
-  of its items, it answers a pseudonym without an entry as `UNAVAILABLE`, since that pseudonym may be an erased one
+  of its items, it answers a pseudonym without an entry as `UNAVAILABLE`, since that pseudonym may be an erased one, and
+  so it does for a pseudonym whose entry file does not read
   (xref:design.adoc#GDR-DIR-4[Design, GDR-DIR-4]).
+* *Take an entry you cannot read for an entry, not for a missing one.* A pair whose record is damaged gets no second
+  pseudonym: `git` refuses its first login and its writes as `MALFORMED` until the file is repaired
+  (xref:design.adoc#unreadable-entry[Design, An entry that does not read]).
 * *Keep person data out of every detail, log message and `toString`*
   (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]): `git` renders its id, the alias of the persons'
   repository and its index, never an entry.

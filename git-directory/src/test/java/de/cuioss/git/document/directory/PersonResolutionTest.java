@@ -278,8 +278,8 @@ class PersonResolutionTest {
             value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             assertAll(
-                    () -> assertEquals(GitPersonDirectory.NO_ENTRY, persons.entry(numbered).detail(),
-                            "the entry is left out"),
+                    () -> assertEquals(GitPersonDirectory.ENTRY_UNREADABLE_DETAIL, persons.entry(numbered).detail(),
+                            "the entry is left out, which is not the same as none"),
                     () -> assertEquals(BOUND, value(persons.entry(BOUND)).pseudonym(), "the others are read"),
                     () -> assertEquals(List.of(BOUND, UNBOUND), value(holdersOf(persons, PAYMENTS, CHAMPION)),
                             "the holders without the entry left out"),
@@ -329,7 +329,7 @@ class PersonResolutionTest {
             for (int index = 0; index < malformed.size(); index++) {
                 String pseudonym = pseudonyms.get(index);
                 String position = malformed.get(index).get(1);
-                checks.add(() -> assertEquals(GitPersonDirectory.NO_ENTRY, persons.entry(pseudonym).detail(),
+                checks.add(() -> assertEquals(GitPersonDirectory.ENTRY_UNREADABLE_DETAIL, persons.entry(pseudonym).detail(),
                         () -> "the entry breaking " + position + " is left out"));
                 checks.add(() -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                         "GIT_DIRECTORY-100: Skipped the entry " + PersonIndex.PERSONS + pseudonym + ".yaml: "

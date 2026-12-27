@@ -457,6 +457,37 @@ class ErasureTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-6, GDR-DIR-7: a single administrator replaces the own entry: prefills the new one first, erases the own, logs in and binds")
+    void shouldLetASingleAdministratorReplaceTheOwnEntry(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), withAdministrator(Map.of()));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, opened);
+            var administrator = administrator(persons);
+
+            String prefilled = value(persons.saveUnbound(administrator, attestation(), seeded.name(), MEMBERSHIPS,
+                    List.of()));
+            var erased = persons.erase(seeded.pseudonym(), administrator, attestation());
+            var login = persons.login(seeded.authority(), seeded.subject());
+            var bound = persons.bind(prefilled, seeded.authority(), seeded.subject(), seeded.name(), MEMBERSHIPS,
+                    List.of(), attestation());
+            var confirmed = persons.confirm(prefilled, administrator, attestation());
+
+            assertAll(
+                    () -> assertEquals(seeded.pseudonym(), value(erased), "the own entry is erased"),
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, login.outcome(), "a first login"),
+                    () -> assertEquals(prefilled, value(bound), "the prefilled entry is bound"),
+                    () -> assertEquals(prefilled, value(confirmed), "and authors the next write"),
+                    () -> assertEquals(MEMBERSHIPS, value(persons.entry(prefilled)).memberships(),
+                            "with the new memberships"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-6: after the erasure the same authority and subject get a new pseudonym only through a login; the history of main links both through the subject hash")
     void shouldGiveNewPseudonymAfterErasure(@Remote LocalRemote remote) throws Exception {
         String erased = new Pseudonyms().next();

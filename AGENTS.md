@@ -373,7 +373,11 @@ carries a tag of a person or the text of a query. Its
 pair's own `create` or `bind` on its thread, so a new user writes nothing before `create` or `bind`. While
 `erasures.yaml` or one of its items does not read, or a link or a directory lies at its path, `entry` of a pseudonym without an entry is `UNAVAILABLE` with a
 detail naming the rule (`ERASURES_UNREADABLE_DETAIL`, `ERASURE_ITEM_UNREADABLE_DETAIL`), the members and the former
-members of the readable items still answered. Every attested write other than a first login, `erase`, `saveUnbound`,
+members of the readable items still answered. An entry file that does not read is no missing entry: `entry` and `image` of its
+pseudonym are `UNAVAILABLE` and every write of the entry is `MALFORMED` (`ENTRY_UNREADABLE_DETAIL`), and `login`, `create`,
+`bind` and `erase` of the pair whose subject hash it holds are `MALFORMED` (`PAIR_UNREADABLE_DETAIL`), before the save and on
+the tip of every attempt; it blocks nobody else, and one that does not tell whose it is is logged as `GIT_DIRECTORY-104` and
+blocks nobody. Every attested write other than a first login, `erase`, `saveUnbound`,
 `save` and every `confirm` included, refuses an author whose pseudonym names no bound entry (`REFUSED`,
 `AUTHOR_NOT_BOUND_DETAIL`), before the save and on the tip of every attempt, so no write of the person directory is
 authored by an erased pseudonym, also on an instance that has not fetched the erasure. A write discards
