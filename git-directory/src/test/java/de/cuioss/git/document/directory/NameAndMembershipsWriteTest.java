@@ -377,17 +377,15 @@ class NameAndMembershipsWriteTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-2: the write refuses no membership, a blank name or membership, an unbound and a missing entry, a text that is no pseudonym and an author without a bound entry, and writes nothing")
-    void shouldRefuseAndWriteNothing(@Remote LocalRemote remote) throws Exception {
+    @DisplayName("GDR-DIR-2: the write refuses no membership, a blank name and a team or role a file cannot hold, and writes nothing")
+    void shouldRefuseValuesAFirstLoginRefuses(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), TagFixtures.files());
 
         try (var instance = instance(remote)) {
             var persons = instance.directory();
             var administrator = boundAdministrator(persons, AUTHORITY);
-            String unbound = value(persons.saveUnbound(administrator, attestation(), word(), OLD, List.of()));
             var pair = created(persons);
             String bound = pseudonymOf(persons, pair);
-            var withoutEntry = loggedIn(persons, AUTHORITY);
             var before = member(persons, bound);
             ObjectId tip = mainCommit(remote.repository()).getId();
             String name = word();
@@ -402,14 +400,6 @@ class NameAndMembershipsWriteTest {
             var ofBlankTeam = recorded(persons.saveNameAndMemberships(pair, attestation(), bound, name, blankTeam));
             var ofBlankRole = recorded(persons.saveNameAndMemberships(administrator, attestation(), bound, name,
                     blankRole));
-            var ofUnbound = recorded(persons.saveNameAndMemberships(administrator, attestation(), unbound, name,
-                    NEW));
-            var ofMissing = recorded(persons.saveNameAndMemberships(administrator, attestation(),
-                    new Pseudonyms().next(), name, NEW));
-            var ofNoPseudonym = recorded(persons.saveNameAndMemberships(administrator, attestation(), "no pseudonym",
-                    name, NEW));
-            var byAuthorWithoutEntry = recorded(persons.saveNameAndMemberships(withoutEntry, attestation(), bound,
-                    name, NEW));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), noMembership.outcome(),
@@ -430,6 +420,37 @@ class NameAndMembershipsWriteTest {
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), ofBlankRole.outcome(),
                             "a role a file cannot hold"),
                     () -> assertEquals(GitPersonDirectory.BLANK_MEMBERSHIP, ofBlankRole.detail(), "its rule"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(before, member(persons, bound), "the entry is as it was"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: the write refuses an unbound and a missing entry, a text that is no pseudonym and an author without a bound entry, and writes nothing")
+    void shouldRefuseAndWriteNothing(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), TagFixtures.files());
+
+        try (var instance = instance(remote)) {
+            var persons = instance.directory();
+            var administrator = boundAdministrator(persons, AUTHORITY);
+            String unbound = value(persons.saveUnbound(administrator, attestation(), word(), OLD, List.of()));
+            var pair = created(persons);
+            String bound = pseudonymOf(persons, pair);
+            var withoutEntry = loggedIn(persons, AUTHORITY);
+            var before = member(persons, bound);
+            ObjectId tip = mainCommit(remote.repository()).getId();
+            String name = word();
+
+            var ofUnbound = recorded(persons.saveNameAndMemberships(administrator, attestation(), unbound, name,
+                    NEW));
+            var ofMissing = recorded(persons.saveNameAndMemberships(administrator, attestation(),
+                    new Pseudonyms().next(), name, NEW));
+            var ofNoPseudonym = recorded(persons.saveNameAndMemberships(administrator, attestation(), "no pseudonym",
+                    name, NEW));
+            var byAuthorWithoutEntry = recorded(persons.saveNameAndMemberships(withoutEntry, attestation(), bound,
+                    name, NEW));
+
+            assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), ofUnbound.outcome(),
                             "an unbound entry changes through save"),
                     () -> assertEquals(GitPersonDirectory.NOT_BOUND_DETAIL, ofUnbound.detail(), "the detail"),

@@ -581,7 +581,8 @@ no right of the author (`NameAndMembershipsWriteTest`).
 * *What stays.* The write owns the keys `name` and `memberships`, with tags given also `tags`, and for the person's own
   write `confirmed` (<<GDR-DIR-5>>). Every other line of the file stays as on the tip: `subject-hash`, `since`,
   `contacts`, `initials`, `image` and every key and comment an operator added, by the edit of the owned keys that every
-  write of an entry uses (<<GDR-DIR-3>>). So the pair stays bound to its pseudonym.
+  write of an entry uses (<<GDR-DIR-3>>): line by line, or, for a file that cannot be edited so, anew in the canonical
+  form when that drops no key and no comment. So the pair stays bound to its pseudonym.
 * *The checks.* Before the save: the name and each team and role as a first login checks them (`MALFORMED` with
   `name: blank or not writable` or `membership: a blank team or role`), at least one membership (`MALFORMED` with
   `memberships: at least one required`), the given tags, and the size of the entry file. `Membership` itself refuses a
@@ -596,7 +597,10 @@ no right of the author (`NameAndMembershipsWriteTest`).
 * *The initials stay* when the name changes; an entry written by hand without initials is assigned them from the new
   name (<<GDR-DIR-18>>).
 * *No change, no commit.* Values the file reads as already change no byte, so an administrator's write of the values
-  the entry holds, and the person's on the day of the last confirmation, write nothing.
+  the entry holds, and the person's on the day of the last confirmation, write nothing; on a later day the person's is the commit of
+  the confirmation (`NameAndMembershipsWriteTest#shouldConfirmWithUnchangedValuesOnALaterDay`). As for every write of
+  an entry, the assignment of initials to an entry without them is a commit, and so is a write with tags for a file whose
+  `tags` stores more than the reading returns (<<GDR-DIR-12>>).
 * *Refused, nothing written:* an unbound entry (`REFUSED`, `entry: not bound`), a missing one (`NOT_FOUND`), one whose
   file does not read (`MALFORMED`, `entry: its file does not read`; <<unreadable-entry>>), a file the change would make
   larger than the 1 MiB the reading reads (`MALFORMED`), and one not editable without dropping a further key or a

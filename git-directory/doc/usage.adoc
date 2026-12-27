@@ -605,8 +605,10 @@ person makes it.
 
 `saveNameAndMemberships(author, attestation, pseudonym, name, memberships)` sets the name and the memberships of a
 bound entry in one commit on `main` (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]). Every other
-line of the file stays, and with it the pseudonym, the subject hash, `since`, the contacts, the initials, the image and
-the tags. The person or an administrator calls it at any time:
+key keeps the value the file holds, and with it stay the pseudonym, the subject hash, `since`, the contacts, the
+initials, the image and the tags. The file is edited line by line, so the lines and comments an operator added stay; one
+that cannot be edited so, such as a flow mapping, is written anew in the canonical form when that drops no key and no
+comment, and is refused otherwise. The person or an administrator calls it at any time:
 
 [source,java]
 ----
@@ -632,7 +634,11 @@ Source: `NameAndMembershipsWriteTest#shouldChangeNameAndMembershipsAsThePerson`,
   another write made to another field meanwhile is kept
   (`NameAndMembershipsWriteTest#shouldWriteOntoTheEntryOfTheTip`).
 * *No change, no commit.* The values the entry holds write nothing when an administrator gives them, or the person on
-  the day of the last confirmation; on a later day the person's write is a commit that confirms.
+  the day of the last confirmation; on a later day the person's write is a commit that confirms
+  (`NameAndMembershipsWriteTest#shouldConfirmWithUnchangedValuesOnALaterDay`). Two writes of the held values are a
+  commit all the same: one that assigns initials to an entry written by hand without them, and one with tags for an
+  entry whose `tags` stores more than the read returns, such as an ignored tag, which it removes
+  (<<_set_tags_of_a_person>>).
 * *Refused, nothing written:* an unbound entry (`REFUSED`, `entry: not bound`; <<_prefilled_entries>> changes it), a
   pseudonym without an entry (`NOT_FOUND`), an entry whose file does not read (`MALFORMED`,
   `entry: its file does not read`), an author who names no bound entry (`REFUSED`, `author: names no bound entry`),
@@ -642,6 +648,11 @@ Source: `NameAndMembershipsWriteTest#shouldChangeNameAndMembershipsAsThePerson`,
 
 The module derives no right from a membership and checks no right of the author: who may change whose entry is the
 application's decision, as for every write of the directory.
+
+WARNING: An application that lets a person change the own memberships makes them self-asserted. The directory tells no
+membership an administrator set from one the person set: the person search, `WorkflowTasks.holders` and a resolved
+entry answer both alike. Where a membership decides who receives a document or holds a right of an `AccessCheck`, let
+the application approve the team and role before it calls the write, or allow the call to an administrator only.
 
 What reads the memberships follows the commit, on the writing instance at once and on every other one with its next
 fetch (`NameAndMembershipsWriteTest#shouldAnswerTheNewHoldersOnEveryInstance`):

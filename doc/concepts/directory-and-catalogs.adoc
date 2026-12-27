@@ -653,14 +653,16 @@ bound entry with one attested write, at any time (xref:../requirements/git-direc
 xref:../../git-directory/doc/usage.adoc#_change_the_name_and_the_memberships[`git-directory` Usage, Change the name
 and the memberships]). The pseudonym, the binding and `since` stay, and at least one membership stays. The person's own
 change counts as a confirmation; an administrator's does not. So the answer "no" to the question of a confirmation is
-this write. From its commit on:
+this write. Once an instance has read its commit, the writing one at once and every other one with its next fetch:
 
 * the person search answers the person for the role in the team joined, and no longer for the one left (<<_search>>);
 * a document waiting for the new role is a task of the person, and a request to finalize goes to the person
   (xref:messaging.adoc#_tasks_from_workflows[Messaging, Tasks from Workflows]);
 * a document naming the pseudonym shows the memberships of today, and an erasure records those the entry held last.
 
-Which person may change whose entry is the application's decision: the libraries derive no right from a membership.
+Which person may change whose entry is the application's decision: the libraries derive no right from a membership
+and tell no membership a person set from one an administrator set. An application whose memberships decide who receives
+a document or holds a right approves a change before it calls the write, or leaves the call to an administrator.
 
 == What It Means for the Architecture
 

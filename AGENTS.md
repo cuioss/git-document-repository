@@ -367,8 +367,8 @@ against the catalog `communication-type`, a profile image (PNG, JPEG or WebP, st
 entry, initials unique among the members, periodic confirmation and erasure, each write taking an `Attestation`.
 `saveNameAndMemberships` sets the name and the memberships of a bound entry in one commit, by the person (then a
 confirmation, `confirmed` today) or an administrator (`confirmed` kept), with at least one membership, optionally with
-the tags, onto the entry of the tip of every attempt; it returns the date of the last confirmation and keeps every
-other line, so the pseudonym, the subject hash, `since`, contacts, initials and image. The directory's
+the tags, onto the entry of the tip of every attempt; it returns the date of the last confirmation and keeps the value of every
+other key, so the pseudonym, the subject hash, `since`, contacts, initials and image. The directory's
 `find(PersonQuery)` is the person search (memberships with the teams below on request, tags, a text of at most 128
 characters over name and initials ignoring case and diacritics, binding, `confirmedBefore` with
 `confirmationDueBefore()`); a text with an unpaired surrogate is `MALFORMED` in both searches, and `withSubTeams()`
