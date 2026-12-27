@@ -347,12 +347,14 @@ The check reads the directory itself, a symbolic link followed. It reads neither
 below the directory, and it does not apply to `open`, `fetch`, `push`, `log` and `readFile`, which take a repository
 their caller opened or names.
 
-* `cloneIfMissing` checks a directory that is not empty, before it tells whether it is a repository; an empty or
+* `cloneIfMissing` checks a directory that is not empty, before it tells whether it is a repository, and one it
+  cannot list before it tries to; an empty or
   missing one becomes the clone of the call, whose staging directory `Files.createTempDirectory` creates for its owner
   alone, so a clone the operations made keeps the rule.
-* `initCache` checks every existing directory, an empty one included, and takes every permission of group and
-  others from a directory it creates, as the staging directory has none: a cache the operations made keeps the rule
-  whatever the file mode mask of the process is, and nobody else reaches the files below it.
+* `initCache` checks every existing directory, an empty one included, and creates a missing one for its owner
+  alone (`Files.createDirectory` with the permissions as an attribute of the creation), as the staging directory is:
+  from the moment it exists nobody else can put a file into it, and a cache the operations made keeps the rule
+  whatever the file mode mask of the process is.
 * `fetchCommit` checks the cache before it opens it.
 
 An application that runs under changing accounts, as on a container platform that assigns the account at start, or
@@ -367,7 +369,8 @@ configuration JGit cannot read, group-writable, writable by others and owned by 
 `REFUSED_BY_POLICY` (with the check off the same directory is `FAILED` for its configuration), and `OK` for a readable
 one with `ForeignDirectories.ALLOWED`. `createdDirectoriesKeepTheRule` opens a cache and a clone the operations
 created again, `existingDirectoryThatIsNoRepository` is refused before it is told what the directory holds,
-`emptyDirectoryOfTheCache` covers the empty directory and `accountWithoutAName` the account the file
+`unlistableDirectoryOfAnotherAccount` before it is listed, `createdForItsOwner` reads the permissions of a created
+directory, `emptyDirectoryOfTheCache` covers the empty directory and `accountWithoutAName` the account the file
 system does not find.
 
 `HEAD` of a new clone is linked to the branch the remote's `HEAD` points to, when the remote advertises one and the
@@ -913,9 +916,11 @@ the fetch of a clone, which brings a whole repository (owner's decision of 2026-
 
 A transfer the deadline ends is `UNREACHABLE` with the detail
 `<remote URL>: not complete within the deadline of <duration>`, the URL without user information and the duration in
-ISO 8601 form (`PT10M`), and is logged once as `GIT_CORE-107`. It leaves nothing half done locally: a clone leaves
-neither its git directory nor its staging directory (<<GDR-CORE-3>>), and `fetchCommit` writes no pin, so the commit
-counts as not fetched (<<complete-fetch>>). A push the deadline ends may have reached the remote: its outcome says
+ISO 8601 form (`PT10M`), and is logged once as `GIT_CORE-107`. A clone and a fetched commit are left whole or not at all: a clone leaves no partial clone, neither a git directory
+it would have created nor its staging directory, and a directory the caller prepared empty stays as it was
+(<<GDR-CORE-3>>); `fetchCommit` writes no pin, so the commit counts as not fetched (<<complete-fetch>>). A `fetch`
+the deadline ended may have written some of its references, as one that ends `REJECTED` or `FAILED` at a single
+update may have, and reports none; the next fetch reports the updates it makes then. A push the deadline ends may have reached the remote: its outcome says
 that the answer did not arrive in time, not that nothing was written, as for every `UNREACHABLE` push. A refusal of
 the remote policy or of the file system that surfaces after the deadline stays `REFUSED_BY_POLICY`.
 

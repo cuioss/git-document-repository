@@ -84,7 +84,8 @@ public interface RepositoryOperations {
      * Another one is {@link GitOutcome#REFUSED_BY_POLICY} before its configuration is read, with a detail naming the
      * path and the rule, unless the implementation was told to allow it. The fetch of a new clone ends at a deadline
      * for the whole transfer, beside the timeout per read: a clone that is not complete by then is
-     * {@link GitOutcome#UNREACHABLE}, its detail naming the deadline and the remote, and leaves no directory.
+     * {@link GitOutcome#UNREACHABLE}, its detail naming the deadline and the remote, and leaves no partial clone: a
+     * directory the caller prepared empty stays as it was.
      * <p>
      * The origin is stored without user information, query data and fragment: scheme, host, port and path of the URL
      * only, so no secret the caller passed in the URL reaches the clone's configuration. A URL that cannot be stored
@@ -158,7 +159,8 @@ public interface RepositoryOperations {
      * The fetch ends at a deadline for the whole transfer, beside the timeout per read: one that is not complete by
      * then is {@link GitOutcome#UNREACHABLE}, its detail naming the deadline and the remote, as for
      * {@link #push(PushInput)}, the fetch of {@link #cloneIfMissing(CloneInput)} and
-     * {@link #fetchCommit(GitFetchCommitInput)}.
+     * {@link #fetchCommit(GitFetchCommitInput)}. Such a fetch may have written some of its references, as one that
+     * ends at a reference update that was not written may have, and returns none of them.
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the updated references, {@link GitOutcome#REJECTED} for a reference update

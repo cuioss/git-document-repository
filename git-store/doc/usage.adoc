@@ -1039,8 +1039,9 @@ configuration report the finding again; the stored proof is the operator's to ex
 * *Lost race in an unknown wording.* A lost race in a wording `git-core` does not recognise ends the save or finalize
   as `REJECTED` without a retry.
 * *A slow Git server.* Each fetch and push of a save, a finalize, a fetch and an anchoring ends at the deadline
-  `git-core` gives a transfer, 10 minutes, and the clone of an opening at 60 minutes; the operation then ends with the
-  passed-on `UNREACHABLE` (xref:../../git-core/doc/design.adoc#transfer-deadline[`git-core` Design, The Deadline of a
+  `git-core` gives a transfer, 10 minutes, and the clone of an opening at 60 minutes; the transfer is then
+  `UNREACHABLE`, and its operation ends as for every unreachable remote: with the passed-on `UNREACHABLE`, or, for a
+  finalize whose first push was made, as `INCOMPLETE` (xref:../../git-core/doc/design.adoc#transfer-deadline[`git-core` Design, The Deadline of a
   Transfer]). The wait for the transport lock of a repository has no limit of its own: an operation waits for the
   transfers ahead of it, each of which ends at its deadline, so several waiting operations wait one after the other.
 * *Close does not wait.* `close()` waits for a running due check only, not for a save, finalize, draft write, draft

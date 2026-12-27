@@ -501,6 +501,13 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         Path gitDir = input.gitDir();
         boolean existed = Files.exists(gitDir);
         try {
+            if (existed && !Files.isReadable(gitDir)) {
+                // what cannot be listed is not shown to be empty: the rule of an existing directory decides first
+                Optional<GitResult<RepositoryInfo>> foreign = refusedDirectory(gitDir);
+                if (foreign.isPresent()) {
+                    return foreign.get();
+                }
+            }
             if (existed && !isEmptyDirectory(gitDir)) {
                 return openExistingClone(gitDir);
             }
@@ -1161,8 +1168,10 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     public GitResult<Path> initCache(Path cache) {
         Objects.requireNonNull(cache, "cache");
         try {
-            boolean existed = Files.exists(cache);
-            if (Files.isDirectory(cache)) {
+            // a directory this call creates is its owner's alone from the start; one another call created first is
+            // an existing one
+            boolean existed = Files.exists(cache) || !OwnDirectory.create(cache);
+            if (existed && Files.isDirectory(cache)) {
                 // an empty one as well: the cache created in it would be refused by the next call
                 Optional<GitResult<Path>> foreign = refusedDirectory(cache);
                 if (foreign.isPresent()) {
@@ -1171,10 +1180,6 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             }
             if (existed && !isEmptyDirectory(cache)) {
                 return existingCache(cache);
-            }
-            Files.createDirectories(cache);
-            if (!existed) {
-                OwnDirectory.keepToOwner(cache);
             }
             createRepository(cache.toFile(), true, null).close();
             return GitResult.ok(cache.toRealPath());

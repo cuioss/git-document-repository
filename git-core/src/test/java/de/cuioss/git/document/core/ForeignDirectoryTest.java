@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -181,6 +182,25 @@ class ForeignDirectoryTest {
                         "allowed, it is no repository: " + allowed.detail()));
     }
 
+    @Test
+    @DisplayName("SEC-A-2: a directory of another account that cannot be listed is REFUSED_BY_POLICY, not FAILED for its listing")
+    void unlistableDirectoryOfAnotherAccount() throws Exception {
+        Path directory = Files.createDirectory(temp.resolve(TestCommits.name()));
+        Files.writeString(directory.resolve(TestCommits.name()), TestCommits.name());
+        Set<PosixFilePermission> before = Files.getPosixFilePermissions(directory);
+        Files.setPosixFilePermissions(directory, EnumSet.noneOf(PosixFilePermission.class));
+        var input = CloneInput.builder().gitDir(directory).url(url()).pushRefSpecs(List.of()).build();
+        try {
+            assumeFalse(Files.isReadable(directory), "an account that reads every directory cannot show this");
+
+            var refused = operations(ForeignDirectories.REFUSED, Breach.OTHER_ACCOUNT).cloneIfMissing(input);
+
+            assertEquals(refused(directory, Breach.OTHER_ACCOUNT), refused, "refused before it is listed");
+        } finally {
+            Files.setPosixFilePermissions(directory, before);
+        }
+    }
+
     @ParameterizedTest(name = "{0}")
     @EnumSource(Breach.class)
     @DisplayName("SEC-A-2: an existing cache that breaks the rule is REFUSED_BY_POLICY for initCache and fetchCommit, and OK when allowed")
@@ -210,7 +230,7 @@ class ForeignDirectoryTest {
 
     @Test
     @DisplayName("SEC-A-2: the directories the operations create keep the rule, so they are opened again")
-    void createdDirectoriesKeepTheRule() throws Exception {
+    void createdDirectoriesKeepTheRule() {
         var operations = operations(ForeignDirectories.REFUSED, Breach.GROUP_WRITE);
         Path created = temp.resolve(TestCommits.name()).resolve(TestCommits.name() + ".git");
 
@@ -236,8 +256,8 @@ class ForeignDirectoryTest {
         var operations = operations(ForeignDirectories.REFUSED, Breach.OTHERS_WRITE);
         Path open = Files.createDirectory(temp.resolve(TestCommits.name()));
         breach(open, Breach.OTHERS_WRITE);
-        Path kept = Files.createDirectory(temp.resolve(TestCommits.name()));
-        OwnDirectory.keepToOwner(kept);
+        Path kept = temp.resolve(TestCommits.name());
+        boolean made = OwnDirectory.create(kept);
 
         var refused = operations.initCache(open);
         var created = operations.initCache(kept);
@@ -247,7 +267,8 @@ class ForeignDirectoryTest {
             assertAll(
                     () -> assertEquals(refused(open, Breach.OTHERS_WRITE), refused, "refused"),
                     () -> assertEquals(List.of(), left, "nothing is created in the refused directory"),
-                    () -> assertEquals(GitResult.ok(kept.toRealPath()), created, "created in the kept one"));
+                    () -> assertTrue(made, "the other directory is created for its owner"),
+                    () -> assertEquals(GitResult.ok(kept.toRealPath()), created, "the cache is created in it"));
         }
     }
 
@@ -266,21 +287,24 @@ class ForeignDirectoryTest {
     }
 
     @Test
-    @DisplayName("SEC-A-2: keeping a directory to its owner takes the write permission of group and others, and nothing else")
-    void keepToOwner() throws Exception {
-        Path directory = Files.createDirectory(temp.resolve(TestCommits.name()));
-        Files.setPosixFilePermissions(directory, EnumSet.allOf(PosixFilePermission.class));
+    @DisplayName("SEC-A-2: a directory the operations create is its owner's alone from the start, and an existing one is not created")
+    void createdForItsOwner() throws Exception {
+        Path directory = temp.resolve(TestCommits.name()).resolve(TestCommits.name());
         var expected = EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE,
                 PosixFilePermission.OWNER_EXECUTE);
 
-        OwnDirectory.keepToOwner(directory);
-        var once = Files.getPosixFilePermissions(directory);
-        OwnDirectory.keepToOwner(directory);
+        boolean first = OwnDirectory.create(directory);
+        boolean second = OwnDirectory.create(directory);
+        Path cacheOfTheCall = temp.resolve(TestCommits.name());
+        var created = operations(ForeignDirectories.REFUSED, Breach.GROUP_WRITE).initCache(cacheOfTheCall);
 
         assertAll(
-                () -> assertEquals(expected, once, "group and others have no permission left"),
-                () -> assertEquals(expected, Files.getPosixFilePermissions(directory), "a second call changes nothing"),
-                () -> assertFalse(OwnDirectory.brokenRule(directory, OwnDirectory.FILE_SYSTEM).isPresent(),
-                        "the directory keeps the rule"));
+                () -> assertTrue(first, "created with its parent"),
+                () -> assertFalse(second, "what exists is not created again"),
+                () -> assertEquals(expected, Files.getPosixFilePermissions(directory),
+                        "group and others have no permission"),
+                () -> assertTrue(created.isOk(), "the cache is created: " + created.detail()),
+                () -> assertEquals(expected, Files.getPosixFilePermissions(cacheOfTheCall),
+                        "the directory of a created cache is its owner's alone"));
     }
 }

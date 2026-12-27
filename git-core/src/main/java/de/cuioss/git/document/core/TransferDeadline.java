@@ -168,11 +168,6 @@ final class TransferDeadline implements AutoCloseable {
         return System.nanoTime() - end >= 0;
     }
 
-    /** The time left in milliseconds, at least one: a timeout of zero is an infinite one. */
-    private int remainingMillis() {
-        return (int) Math.clamp((end - System.nanoTime()) / 1_000_000, 1L, Integer.MAX_VALUE);
-    }
-
     /**
      * Refuses a step of a connection once the deadline has passed.
      *
@@ -262,39 +257,6 @@ final class TransferDeadline implements AutoCloseable {
         }
         ended.set(true);
         sockets.values().forEach(TransferSockets::close);
-    }
-
-    /** Lets the transfer see a connection of the JDK before it is used: an HTTPS one opens its sockets through it. */
-    private URLConnection seen(URLConnection connection) {
-        if (connection instanceof HttpsURLConnection https) {
-            https.setSSLSocketFactory(
-                    sockets.computeIfAbsent(https.getSSLSocketFactory(), TransferSockets::new));
-        }
-        return connection;
-    }
-
-    /**
-     * The URL a factory is handed in place of the original: equal in every part, with a stream handler that opens the
-     * connection of the original and lets the transfer see it.
-     */
-    private URL seeing(URL url) {
-        try {
-            return URL.of(url.toURI(), new URLStreamHandler() {
-
-                @Override
-                protected URLConnection openConnection(URL ignored) throws IOException {
-                    return seen(url.openConnection());
-                }
-
-                @Override
-                protected URLConnection openConnection(URL ignored, Proxy proxy) throws IOException {
-                    return seen(url.openConnection(proxy));
-                }
-            });
-        } catch (URISyntaxException | MalformedURLException | IllegalArgumentException _) {
-            // a URL that is no URI is opened as it is, its connection unknown to the deadline
-            return url;
-        }
     }
 
     /**
@@ -418,6 +380,39 @@ final class TransferDeadline implements AutoCloseable {
             return new BoundConnection(delegate.create(seeing(url), proxy));
         }
 
+        /** Lets the transfer see a connection of the JDK before it is used: an HTTPS one opens its sockets through it. */
+        private URLConnection seen(URLConnection connection) {
+            if (connection instanceof HttpsURLConnection https) {
+                https.setSSLSocketFactory(
+                        sockets.computeIfAbsent(https.getSSLSocketFactory(), TransferSockets::new));
+            }
+            return connection;
+        }
+
+        /**
+         * The URL a factory is handed in place of the original: equal in every part, with a stream handler that opens the
+         * connection of the original and lets the transfer see it.
+         */
+        private URL seeing(URL url) {
+            try {
+                return URL.of(url.toURI(), new URLStreamHandler() {
+
+                    @Override
+                    protected URLConnection openConnection(URL ignored) throws IOException {
+                        return seen(url.openConnection());
+                    }
+
+                    @Override
+                    protected URLConnection openConnection(URL ignored, Proxy proxy) throws IOException {
+                        return seen(url.openConnection(proxy));
+                    }
+                });
+            } catch (URISyntaxException | MalformedURLException | IllegalArgumentException _) {
+                // a URL that is no URI is opened as it is, its connection unknown to the deadline
+                return url;
+            }
+        }
+
         @Override
         public GitSession newSession() {
             return new BoundSession(delegate instanceof HttpConnectionFactory2 sessions ? sessions.newSession() : null);
@@ -467,6 +462,11 @@ final class TransferDeadline implements AutoCloseable {
 
         BoundConnection(HttpConnection delegate) {
             this.delegate = delegate;
+        }
+
+        /** The time left in milliseconds, at least one: a timeout of zero is an infinite one. */
+        private int remainingMillis() {
+            return (int) Math.clamp((end - System.nanoTime()) / 1_000_000, 1L, Integer.MAX_VALUE);
         }
 
         /** Refuses the reply after the deadline. */

@@ -16,10 +16,12 @@
 package de.cuioss.git.document.core;
 
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.util.EnumSet;
@@ -111,23 +113,29 @@ final class OwnDirectory {
     }
 
     /**
-     * Takes every permission of the group and of others from a directory the operations created, as the staging
-     * directory of a clone has none: the directory keeps the rule whatever the file mode creation mask of the process
-     * is, and nobody else reaches a file below it, which that mask may have left writable. Without a POSIX view nothing
-     * is changed.
+     * Creates a directory, with its missing parents, for its owner alone: on a file system with POSIX permissions
+     * it has none for its group and for others from the moment it exists, whatever the file mode creation mask of the
+     * process is, so nobody else can put a file into it before a repository is created there. A file system without
+     * them creates the directory with its defaults.
      *
-     * @param directory the directory, created by the caller
-     * @throws IOException if the permissions cannot be read or written
+     * @param directory the directory to create
+     * @return {@code true} if this call created the directory, {@code false} if something exists at its path
+     * @throws IOException if the directory or a parent cannot be created
      */
-    static void keepToOwner(Path directory) throws IOException {
-        var posix = Files.getFileAttributeView(directory, PosixFileAttributeView.class);
-        if (posix == null) {
-            return;
+    static boolean create(Path directory) throws IOException {
+        Path parent = directory.toAbsolutePath().getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
         }
-        Set<PosixFilePermission> permissions = EnumSet.noneOf(PosixFilePermission.class);
-        permissions.addAll(posix.readAttributes().permissions());
-        if (permissions.retainAll(OF_THE_OWNER)) {
-            posix.setPermissions(permissions);
+        try {
+            if (directory.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+                Files.createDirectory(directory, PosixFilePermissions.asFileAttribute(OF_THE_OWNER));
+            } else {
+                Files.createDirectory(directory);
+            }
+            return true;
+        } catch (FileAlreadyExistsException _) {
+            return false;
         }
     }
 }

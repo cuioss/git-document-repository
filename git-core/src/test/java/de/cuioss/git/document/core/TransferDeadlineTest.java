@@ -284,7 +284,7 @@ class TransferDeadlineTest {
 
     @Test
     @DisplayName("SEC-A-1: after the deadline JGit is told to cancel, which also ends a transfer that opens no connection")
-    void monitorCancelsAfterTheDeadline() throws Exception {
+    void monitorCancelsAfterTheDeadline() {
         TransferDeadline deadline = TransferDeadline.start(Duration.ofNanos(1));
         try (deadline) {
             ProgressMonitor monitor = deadline.monitor();
