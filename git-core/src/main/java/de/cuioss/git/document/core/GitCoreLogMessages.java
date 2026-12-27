@@ -147,5 +147,14 @@ public final class GitCoreLogMessages {
                 .prefix(PREFIX)
                 .identifier(106)
                 .build();
+
+        /**
+         * A transfer was ended by its deadline: the remote, its URL without user information, and the deadline.
+         */
+        public static final LogRecord TRANSFER_PAST_DEADLINE = LogRecordModel.builder()
+                .template("Ended the transfer with %s: not complete within the deadline of %s")
+                .prefix(PREFIX)
+                .identifier(107)
+                .build();
     }
 }
