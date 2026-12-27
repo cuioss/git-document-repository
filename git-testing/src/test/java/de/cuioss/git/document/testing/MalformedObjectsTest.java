@@ -18,6 +18,7 @@ package de.cuioss.git.document.testing;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -33,6 +34,8 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import org.eclipse.jgit.dircache.DirCache;
+import org.eclipse.jgit.errors.DirCacheNameConflictException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.InvalidObjectIdException;
 import org.eclipse.jgit.errors.LargeObjectException;
@@ -212,6 +215,38 @@ class MalformedObjectsTest {
             assertEquals(0100666, walk.getRawMode(0), "the raw mode as written");
             assertEquals(FileMode.REGULAR_FILE, walk.getFileMode(0), "the canonical mode");
             assertEquals(blob, walk.getObjectId(0), "the object the entry names");
+        }
+    }
+
+    @Test
+    @DisplayName("A tree with two files of one name is walked, and DirCache.read fails with IllegalStateException")
+    void twoFilesOfOneName(@InMemory Repository repository) throws Exception {
+        var name = word();
+        var tree = MalformedObjects.twoFilesOfOneNameTree(repository, name);
+
+        assertEquals(List.of(name, name), names(repository, tree, false), "a walk reads both entries");
+        try (ObjectReader reader = repository.newObjectReader()) {
+            var failure = assertThrows(IllegalStateException.class, () -> DirCache.read(reader, tree));
+            assertAll(
+                    () -> assertEquals(IllegalStateException.class, failure.getClass(), "the class itself"),
+                    () -> assertTrue(failure.getMessage().contains(name), "the message holds the name"));
+        }
+    }
+
+    @Test
+    @DisplayName("A tree with a file and a directory of one name fails DirCache.read with DirCacheNameConflictException")
+    void fileAndDirectoryOfOneName(@InMemory Repository repository) throws Exception {
+        var name = word();
+        var below = word();
+        var tree = MalformedObjects.fileAndDirectoryOfOneNameTree(repository, name, below);
+
+        assertDoesNotThrow(() -> walkTree(repository, tree), "a walk reads the tree");
+        try (ObjectReader reader = repository.newObjectReader()) {
+            var failure = assertThrows(DirCacheNameConflictException.class, () -> DirCache.read(reader, tree));
+            assertAll(
+                    () -> assertInstanceOf(IllegalStateException.class, failure, "a subclass"),
+                    () -> assertTrue(failure.getMessage().contains(name + "/" + below),
+                            "the message holds the paths"));
         }
     }
 

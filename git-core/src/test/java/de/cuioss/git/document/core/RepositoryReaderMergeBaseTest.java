@@ -18,6 +18,8 @@ package de.cuioss.git.document.core;
 import static de.cuioss.git.document.core.InCoreMergerTest.annotatedTag;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -44,6 +46,7 @@ import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
+import org.eclipse.jgit.revwalk.RevWalk;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -268,6 +271,72 @@ class RepositoryReaderMergeBaseTest {
                             RepositoryReader.mergeBases(objects, history.otherMerge(), history.oneMerge()),
                             "the same order when swapped"));
         }
+    }
+
+    /**
+     * A history in which an older commit has a later commit time than its successors: {@code older}, two commits on it,
+     * then {@code best}; two side commits on {@code older}, each merged with {@code best}. The two merges have
+     * {@code best} as their one merge base, and both also reach {@code older} around it. JGit 8.0.0
+     * {@code MergeBaseGenerator} takes commits by commit time and so visits {@code older} before the commits between it
+     * and {@code best} carry the mark of an ancestor of a merge base.
+     */
+    private static OutOfOrder outOfOrder(Repository repository, long time) throws IOException {
+        ObjectId older = commitAt(repository, time + 1000);
+        ObjectId best = commitAt(repository, time + 30,
+                commitAt(repository, time + 20, commitAt(repository, time + 10, older)));
+        ObjectId one = commitAt(repository, time + 50, commitAt(repository, time + 40, older), best);
+        ObjectId other = commitAt(repository, time + 51, commitAt(repository, time + 41, older), best);
+        return new OutOfOrder(older, best, one, other);
+    }
+
+    private record OutOfOrder(ObjectId older, ObjectId best, ObjectId oneMerge, ObjectId otherMerge) {
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-17: an ancestor of the merge base with a later commit time is no merge base, in either order")
+    void ancestorWithLaterCommitTime(@InMemory Repository repository) throws Exception {
+        var history = outOfOrder(repository, start());
+        var one = history.oneMerge();
+        var other = history.otherMerge();
+
+        try (ObjectReader objects = repository.newObjectReader()) {
+            assertAll(
+                    () -> {
+                        try (RevWalk walk = RepositoryReader.walk(objects)) {
+                            var older = walk.parseCommit(history.older());
+                            var best = walk.parseCommit(history.best());
+                            assertAll(
+                                    () -> assertTrue(RepositoryReader.isMergedInto(walk, older, best),
+                                            "the commit of the later time is an ancestor of the merge base"),
+                                    () -> assertFalse(RepositoryReader.isMergedInto(walk, best, older),
+                                            "and the merge base none of it"));
+                        }
+                    },
+                    () -> assertEquals(List.of(history.best()), RepositoryReader.mergeBases(objects, one, other),
+                            "the best merge base alone"),
+                    () -> assertEquals(List.of(history.best()), RepositoryReader.mergeBases(objects, other, one),
+                            "the best merge base alone, with the arguments swapped"),
+                    () -> assertEquals(GitResult.ok(history.best().name()),
+                            reader.mergeBase(repository, one.name(), other.name()), "the merge base"),
+                    () -> assertEquals(GitResult.ok(history.best().name()),
+                            reader.mergeBase(repository, other.name(), one.name()),
+                            "the merge base, with the arguments swapped"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-6: two commits whose merge base has an ancestor of a later commit time merge, in either order")
+    void mergesAcrossAnAncestorWithLaterCommitTime(@InMemory Repository repository) throws Exception {
+        var history = outOfOrder(repository, start());
+        var merger = new InCoreMerger();
+
+        assertAll(
+                () -> assertInstanceOf(MergeResult.Merged.class,
+                        merger.merge(repository, history.oneMerge().name(), history.otherMerge().name()),
+                        "one merge base, so the merge is made"),
+                () -> assertInstanceOf(MergeResult.Merged.class,
+                        merger.merge(repository, history.otherMerge().name(), history.oneMerge().name()),
+                        "with the arguments swapped"));
     }
 
     @Test

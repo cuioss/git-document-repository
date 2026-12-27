@@ -160,7 +160,13 @@ public interface RepositoryOperations {
      * then is {@link GitOutcome#UNREACHABLE}, its detail naming the deadline and the remote, as for
      * {@link #push(PushInput)}, the fetch of {@link #cloneIfMissing(CloneInput)} and
      * {@link #fetchCommit(GitFetchCommitInput)}. Such a fetch may have written some of its references, as one that
-     * ends at a reference update that was not written may have, and returns none of them.
+     * ends at a reference update that was not written may have, and returns none of them; no reference is
+     * written for objects whose transfer the deadline ended.
+     * <p>
+     * A remote reached over HTTP must speak the smart protocol: a server that answers the first request otherwise,
+     * as one that only serves the files of a repository, is {@link GitOutcome#REFUSED_BY_POLICY} before an object is
+     * asked for, its detail naming the URL, as for the fetch of {@link #cloneIfMissing(CloneInput)} and
+     * {@link #fetchCommit(GitFetchCommitInput)}. Nothing is written.
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the updated references, {@link GitOutcome#REJECTED} for a reference update

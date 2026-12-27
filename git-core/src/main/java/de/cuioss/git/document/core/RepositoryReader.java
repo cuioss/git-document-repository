@@ -44,6 +44,7 @@ import org.eclipse.jgit.blame.BlameResult;
 import org.eclipse.jgit.diff.DiffEntry;
 import org.eclipse.jgit.diff.RawText;
 import org.eclipse.jgit.diff.RenameDetector;
+import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.InvalidObjectIdException;
@@ -708,12 +709,56 @@ public final class RepositoryReader {
     }
 
     /**
+     * Reads a tree with every level below it into an in-core index, and answers a tree that holds one name twice as a
+     * result (checked against JGit 8.0.0).
+     * <p>
+     * {@code DirCache.read(ObjectReader, AnyObjectId)} adds every entry to a {@code DirCacheBuilder} and ends in its
+     * {@code finish}, which throws an {@link IllegalStateException} for two files of one name
+     * ({@code DirCacheBuilder.bad}: "Duplicate stages not allowed") and its subclass
+     * {@code DirCacheNameConflictException} for a file and a directory of one name
+     * ({@code BaseDirCacheEditor.checkNameConflicts}); the message of either holds the path. Such a tree is no tree Git
+     * writes, but an object database stores it and a fetch brings it. The {@link IllegalStateException} of this one
+     * call is {@link GitOutcome#FAILED} with the name of its class as the detail, never its message (GDR-NFR-3).
+     * <p>
+     * A name held twice that the index can hold is read without a failure: a directory that holds no file gives the
+     * index no entry, also beside a file of its name, and two directories of one name give it the files of both.
+     * <p>
+     * The caller measures the tree first where a bound applies ({@link TreeBound}): the read visits every entry.
+     *
+     * @param reader the caller's reader, left open
+     * @param tree   the tree, which names the exception
+     * @return the index, or {@link GitOutcome#FAILED} for a tree that holds one name twice
+     * @throws CorruptObjectException if JGit cannot parse the tree or one below it, with the JGit exception as its
+     *                                cause
+     * @throws IOException            as {@code DirCache.read}: a missing object, one that is no tree, or an I/O
+     *                                failure
+     * @throws NullPointerException   if an argument is {@code null}
+     */
+    public static GitResult<DirCache> readIndex(ObjectReader reader, AnyObjectId tree) throws IOException {
+        Objects.requireNonNull(reader, READER);
+        Objects.requireNonNull(tree, TREE);
+        try {
+            return GitResult.ok(read(tree, TREE, () -> DirCache.read(reader, tree)));
+        } catch (IllegalStateException e) {
+            return JGitRepositoryOperations.failure(e);
+        }
+    }
+
+    /**
      * The merge bases of two commits, read from the commit objects: the one merge-base walk of every module.
      * <p>
      * The walk is a second one of this class over the caller's reader, set to JGit 8.0.0
      * {@code RevFilter.MERGE_BASE}, so the flags of a walk of the caller stay as they are. It returns every merge base:
      * none for two commits without a common ancestor, one in a history without a criss-cross merge, the commit itself
      * for a commit and one of its descendants, and several for a criss-cross history.
+     * <p>
+     * No returned commit is an ancestor of another returned one, whatever the commit times are. JGit 8.0.0
+     * {@code MergeBaseGenerator} takes the commits by commit time and so returns, beside the merge base, an ancestor of
+     * it whose commit time is later than that of the commits between the two; when the walk returns more than one
+     * commit, each that is merged into another one ({@link #isMergedInto}) is dropped. A walk that returns one commit
+     * or none is followed by no further read. The comparison of several commits reads the history below them as far
+     * as JGit's walk of two of them goes, so a commit there that is missing or cannot be parsed ends the read as one
+     * above them does.
      * <p>
      * The order is fixed, so that a repeated call and a call with the two commits swapped give the same list: the
      * newest commit time first, and among equal commit times the lowest commit id first. JGit 8.0.0
@@ -748,12 +793,52 @@ public final class RepositoryReader {
             }
             List<ObjectId> ids = new ArrayList<>(found.stream().map(RevCommit::copy).toList());
             if (ids.size() > 1) {
+                ids = withoutAncestors(reader, ids);
+            }
+            if (ids.size() > 1) {
                 Map<ObjectId, Long> times = commitTimes(reader, ids);
                 ids.sort(Comparator.<ObjectId, Long>comparing(times::get).reversed()
                         .thenComparing(Comparator.naturalOrder()));
             }
             return List.copyOf(ids);
         }
+    }
+
+    /**
+     * The commits of the list that are no ancestor of another one of it, in the order of the list. JGit 8.0.0
+     * {@code MergeBaseGenerator._next} takes the commits from a queue ordered by commit time and marks the ancestors
+     * of a merge base only among the commits it has parsed by then ({@code carryOntoHistoryInnerLoop} ends at a commit
+     * whose parents are not parsed), so a commit with a later commit time than its descendants is returned before the
+     * walk reaches the merge base it is an ancestor of. Each pair is asked through {@link #isMergedInto}, on one
+     * further walk over the reader; a commit that reaches the asked one gives it the mark of the other start commit
+     * whenever it is taken from the queue ({@code carryOntoOne}), so that answer does not depend on the commit times.
+     */
+    private static List<ObjectId> withoutAncestors(ObjectReader reader, List<ObjectId> candidates)
+            throws IOException {
+        try (RevWalk ancestry = walk(reader)) {
+            ancestry.setRetainBody(false);
+            List<RevCommit> commits = new ArrayList<>(candidates.size());
+            for (ObjectId candidate : candidates) {
+                commits.add(parseCommit(ancestry, candidate));
+            }
+            List<ObjectId> kept = new ArrayList<>(candidates.size());
+            for (RevCommit commit : commits) {
+                if (!isAncestorOfAnother(ancestry, commit, commits)) {
+                    kept.add(commit.copy());
+                }
+            }
+            return kept;
+        }
+    }
+
+    private static boolean isAncestorOfAnother(RevWalk ancestry, RevCommit commit, List<RevCommit> commits)
+            throws IOException {
+        for (RevCommit other : commits) {
+            if (!other.equals(commit) && isMergedInto(ancestry, commit, other)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

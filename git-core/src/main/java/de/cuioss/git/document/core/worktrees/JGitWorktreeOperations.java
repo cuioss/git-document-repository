@@ -121,7 +121,11 @@ import org.jspecify.annotations.Nullable;
  * {@link JGitInternalException}, {@link CapabilityRefusedException} included; the {@link IllegalArgumentException} of an
  * invalid configuration value or of {@code RevisionSyntaxException}; the {@link NoWorkTreeException} of a repository
  * without a working tree, which the list reaches for a linked working tree of a bare repository; in {@link #worktreeAdd}, the {@link LargeObjectException} of the tree reads of
- * {@code DirCacheCheckout} and the {@link UncheckedIOException} of a directory stream. The start commit of
+ * {@code DirCacheCheckout} and the {@link UncheckedIOException} of a directory stream. A start commit of
+ * {@link #worktreeAdd} whose tree holds one name twice ends {@link GitOutcome#FAILED} before the checkout, through
+ * {@link RepositoryReader#readIndex}, the detail naming the class JGit 8.0.0 {@code DirCacheBuilder} throws
+ * ({@code IllegalStateException} for two files, {@code DirCacheNameConflictException} for a file and a directory); no
+ * other {@link IllegalStateException} is a result. The start commit of
  * {@link #worktreeAdd} is parsed through {@link RepositoryReader#parseCommit}, so a start commit JGit cannot parse, one
  * above the 5 MiB cache limit of {@code RevWalk} included, is a {@link org.eclipse.jgit.errors.CorruptObjectException}
  * with the JGit exception as its cause, and ends {@link GitOutcome#FAILED} after the rollback. Every other exception,
@@ -390,6 +394,46 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             this.target = target;
         }
 
+        /**
+         * Checks the start commit out into the target. JGit 8.0.0 {@code DirCacheCheckout} builds the index through a
+         * {@code DirCacheBuilder}, which throws an {@link IllegalStateException} for a tree JGit's index refuses for
+         * a name it holds twice; the tree is read once before, so that this failure alone is a result and every other
+         * {@link IllegalStateException} of the checkout propagates.
+         *
+         * @param start the start commit
+         * @return the index of the start commit as read before the checkout, or {@link GitOutcome#FAILED} for a tree
+         *         {@link RepositoryReader#readIndex} refuses, nothing checked out
+         */
+        private GitResult<DirCache> checkOut(ObjectId start) throws IOException {
+            try (Repository linked = openRepository(target); RevWalk walk = RepositoryReader.walk(linked)) {
+                RevCommit commit = RepositoryReader.parseCommit(walk, start);
+                GitResult<DirCache> readable = RepositoryReader.readIndex(walk.getObjectReader(), commit.getTree());
+                if (readable.isOk()) {
+                    var checkout = new DirCacheCheckout(linked, linked.lockDirCache(), commit.getTree());
+                    checkout.setFailOnConflict(true);
+                    checkout.checkout();
+                }
+                return readable;
+            }
+        }
+
+        /**
+         * Reserves the branch for this attempt and records its target in the reservation.
+         *
+         * @param branchRef the full name of the branch
+         * @return whether the branch is reserved; {@code false} when another addition or working tree holds it
+         */
+        private boolean reserve(String branchRef) throws IOException {
+            reservation = LinkedWorktrees.reserveBranch(commonDir, branchRef).orElse(null);
+            if (reservation == null) {
+                return false;
+            }
+            // the reservation is this attempt's from here on, so a record that fails is rolled back with it
+            LinkedWorktrees.recordClaim(reservation, new LinkedWorktrees.Claim(
+                    main.getWorkTree().toPath().toRealPath(), target, createdDirectory));
+            return true;
+        }
+
         GitResult<Worktree> run(GitIdentity.Lookup startLookup) throws IOException {
             if (!claimTarget()) {
                 return GitResult.of(GitOutcome.ALREADY_EXISTS, target.toString());
@@ -399,14 +443,8 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             boolean existingBranch = branchRef != null && !input.createBranch();
             // every branch, new or existing, is reserved before it is checked, so of two additions for one branch
             // exactly one gets past the check (the atomic Files.createFile reservation in the common directory)
-            if (branchRef != null) {
-                reservation = LinkedWorktrees.reserveBranch(commonDir, branchRef).orElse(null);
-                if (reservation == null) {
-                    return GitResult.of(GitOutcome.BRANCH_CHECKED_OUT, CHECKED_OUT);
-                }
-                // the reservation is this attempt's from here on, so a record that fails is rolled back with it
-                LinkedWorktrees.recordClaim(reservation, new LinkedWorktrees.Claim(
-                        main.getWorkTree().toPath().toRealPath(), target, createdDirectory));
+            if (branchRef != null && !reserve(branchRef)) {
+                return GitResult.of(GitOutcome.BRANCH_CHECKED_OUT, CHECKED_OUT);
             }
             StartPoint resolved = existingBranch
                     ? existingBranchStart(main, commonDir, Objects.requireNonNull(branch), branchRef)
@@ -429,11 +467,9 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             }
             Path created = LinkedWorktrees.create(commonDir, target, branchRef != null ? branchRef : start.name());
             admin = created;
-            try (Repository linked = openRepository(target); RevWalk walk = RepositoryReader.walk(linked)) {
-                RevCommit commit = RepositoryReader.parseCommit(walk, start);
-                var checkout = new DirCacheCheckout(linked, linked.lockDirCache(), commit.getTree());
-                checkout.setFailOnConflict(true);
-                checkout.checkout();
+            GitResult<DirCache> checkedOut = checkOut(start);
+            if (!checkedOut.isOk()) {
+                return withoutValue(checkedOut);
             }
             LinkedWorktrees.unlock(created);
             // the reservation is held until the working tree is complete, so no other addition registers the branch
