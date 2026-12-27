@@ -202,6 +202,44 @@ class GitNotesLimitTest {
     }
 
     @Test
+    @DisplayName("GDR-CORE-10: only a blob whose path gives the 40 hex digits of an id is a note, and only a directory of two hex digits is entered")
+    void formOfANotesTree(@InMemory Repository repository) throws Exception {
+        String flat = "1".repeat(40);
+        String lower = "a".repeat(38);
+        String upper = "B".repeat(38);
+        ObjectId blob;
+        ObjectId root;
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            blob = inserter.insert(Constants.OBJ_BLOB, content().getBytes(UTF_8));
+            var leaf = new TreeFormatter();
+            leaf.append(lower, FileMode.REGULAR_FILE, blob);
+            leaf.append(upper, FileMode.EXECUTABLE_FILE, blob);
+            // 38 characters that are no hex digits, and 38 hex digits that name a directory
+            leaf.append("g".repeat(38), FileMode.REGULAR_FILE, blob);
+            ObjectId empty = inserter.insert(new TreeFormatter());
+            leaf.append("c".repeat(38), FileMode.TREE, empty);
+            ObjectId notesBelow = inserter.insert(leaf);
+            var top = new TreeFormatter();
+            top.append(flat, FileMode.REGULAR_FILE, blob);
+            top.append("ab", FileMode.TREE, notesBelow);
+            // not entered: a name that is no hex, one of a byte above ASCII, one of three digits
+            top.append("zz", FileMode.TREE, notesBelow);
+            top.append("\u00e9", FileMode.TREE, notesBelow);
+            top.append("abc", FileMode.TREE, notesBelow);
+            // two hex digits that name a file
+            top.append("cd", FileMode.REGULAR_FILE, blob);
+            root = inserter.insert(top);
+            inserter.flush();
+        }
+        var commit = MalformedObjects.commit(repository, root, TestCommits.name());
+
+        var read = read(repository, commit);
+
+        assertEquals(Map.of(ObjectId.fromString(flat), blob, ObjectId.fromString("ab" + lower), blob,
+                ObjectId.fromString("ab" + upper), blob), read, "the three notes, and nothing else");
+    }
+
+    @Test
     @DisplayName("GDR-CORE-9: a notes tree above the limit is refused, naming the limit and no path")
     void readAboveTheLimitRefused(@InMemory Repository repository) throws Exception {
         var above = notesCommit(repository, 17, 250, 250);

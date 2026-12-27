@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -240,5 +241,18 @@ class RefusedMatchLocationTest {
                     () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
                             "nothing saved"));
         }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-3: a validation apart inside another one is refused, and the budget serves the next one")
+    void validationApartInsideAnother() {
+        var budget = new MatchBudget();
+
+        var thrown = assertThrows(IllegalStateException.class, () -> budget.apart(() -> budget.apart(() -> true)));
+
+        assertAll(
+                () -> assertEquals("a validation apart inside another one", thrown.getMessage()),
+                () -> assertEquals(new MatchBudget.Apart<>(true, List.of()), budget.apart(() -> true),
+                        "the failed one left nothing behind"));
     }
 }
