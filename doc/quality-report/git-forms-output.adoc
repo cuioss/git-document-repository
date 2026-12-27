@@ -107,7 +107,7 @@ a forged output, a mistyped collection
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #278, `OutputCheck` takes every directory that holds `document.yaml` or `report.adoc`, as a file or as another entry, for a document: a report without a data file is `MALFORMED` (`missing file`), and a data file or a part that is no regular file is `MALFORMED` (`not a regular file`) and never read as absent.
+*Fixed:* #278, `OutputCheck` takes every directory that holds `document.yaml` or `report.adoc`, as a file or as another entry, for a document: a report without a data file is `MALFORMED` (`missing file`), and a data file, a part or a fragment that is a symbolic link or a gitlink is `MALFORMED` (`not a regular file`) and never read as absent.
 
 *Where:* `OutputCheck.java:165-171`, `OutputCheck.java:276-294`; for parts `OutputCheck.java:317-326`.
 
@@ -167,7 +167,7 @@ Approved by the board on 2026-12-01
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #278, `Definition.of` refuses a `when` of a stage, and of a deadline, that names a field the structure of the schema rules out (`stages[<n>].when: a field the schema cannot hold`). Left: over a schema that permits further properties a mistyped pointer loads, which the usage guide names as a known gap for stages as for deadlines.
+*Fixed:* #278, `Definition.of` refuses a `when` of a stage, and of a deadline, that names a field the structure of the schema rules out (`stages[<n>].when: a field the schema cannot hold`). Left: over a schema that permits further properties a mistyped pointer loads, as does a pointer from the position of an item of a list on, which the usage guide names as a known gap for stages as for deadlines.
 
 *Where:* `DocumentTransitions.java:712-733`, `Stages.java:93-96`, `TransitionStep.java:569-583`, `StageChecks.java:235-248`.
 

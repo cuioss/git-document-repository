@@ -1033,7 +1033,8 @@ What the application owes:
 * *Declare the communication types* in `catalog/communication-types.yaml` before it writes contacts, and attach the
   catalogs the person directory takes.
 * *Derive no right from a membership or a contact* of the provider `git`: a user enters the memberships and the
-  contacts of the entry alone at the first login (`create`, `bind`), and nobody confirms them. A membership says
+  contacts of the entry alone at the first login (`create`, `bind`) and changes them alone afterwards
+  (`saveNameAndMemberships`, `saveContacts`), and nobody confirms them. A membership says
   whom a message for a role reaches (`WorkflowTasks` of `git-messaging-inbox`), never who may approve, read or
   write. The application decides rights from its own login and the groups its identity provider or its
   administrators assign, in the `AccessCheck` of `git-forms` as everywhere else

@@ -245,8 +245,8 @@ counts. `Attachments` with
 any type through `Binaries` of `git-store`, bounded by `store.binaries.max-size` or the lower `attachments.max-size`
 of the kind; its name, media type and size are `gdr.files.<ulid>`, and every save checks that entry and file belong
 together. Output: `DocumentTemplate`, `OutputCheck` and the main class `VerifyOutput`. `OutputCheck` takes every
-directory that holds `document.yaml` or `report.adoc` for a document: a report without a data file, and a data file or
-a part that is no regular file, is `MALFORMED`. `VerifyOutput` prints the number of outputs it checked (`checked: <n>`)
+directory that holds `document.yaml` or `report.adoc` for a document: a report without a data file, and a data file, a
+part or a fragment that is a symbolic link or a gitlink, is `MALFORMED`. `VerifyOutput` prints the number of outputs it checked (`checked: <n>`)
 and exits `2` when it checked none. The main class
 `ListDocuments [--path <path>] [--names] <git-dir> <configuration-dir> <alias>` lists the documents and entries of a repository, one
 tab-separated line each (key, creation time in UTC, kind, state, name); it writes nothing and prints a name only with

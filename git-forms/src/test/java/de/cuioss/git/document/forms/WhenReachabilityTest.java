@@ -115,6 +115,9 @@ class WhenReachabilityTest {
                 Arguments.of("an escaped name the closed part does not declare", CLOSED_TRIAGE, "",
                         "/triage/rel~1evant"),
                 Arguments.of("a position in a part that is an object only", CLOSED_TRIAGE, "", "/triage/0"),
+                Arguments.of("a member of a field that is a text", """
+                        {"type": "object", "gdr-split": true, "properties": {"relevant": {"type": "string"}}}""", "",
+                        "/triage/relevant/value"),
                 Arguments.of("a part closed through a reference", """
                         {"type": "object", "gdr-split": true, "properties": {"relevant": {"type": "boolean"},
                          "detail": {"$ref": "#/$defs/detail"}}}""", """
@@ -152,6 +155,14 @@ class WhenReachabilityTest {
                 Arguments.of("a property declared beside unevaluatedProperties through allOf", """
                         {"type": "object", "gdr-split": true, "unevaluatedProperties": false,
                          "allOf": [{"properties": {"relevant": {"type": "boolean"}}}]}""", "", "/triage/relevant"),
+                Arguments.of("a member of a field that may be an object", """
+                        {"type": "object", "gdr-split": true,
+                         "properties": {"relevant": {"type": ["object", "null"]}}}""", "", "/triage/relevant/value"),
+                Arguments.of("a field of an item of a list, which is not checked", """
+                        {"type": "object", "gdr-split": true, "additionalProperties": false,
+                         "properties": {"flags": {"type": "array", "items": {"type": "object",
+                             "additionalProperties": false, "properties": {"set": {"type": "boolean"}}}}}}""", "",
+                        "/triage/flags/0/sett"),
                 Arguments.of("an item of a list", """
                         {"type": "object", "gdr-split": true, "additionalProperties": false,
                          "properties": {"flags": {"type": "array", "items": {"type": "boolean"}}}}""", "",

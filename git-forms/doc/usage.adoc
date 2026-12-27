@@ -458,7 +458,8 @@ them since the last version may not perform it. `editors` in the list stands for
 last version, whatever wrote the save: an edit, a stage operation or another transition. For a transition that leaves
 a finalized state, both count from the version before the one that state made, so the rule covers the people behind
 the version the document is in. `publish` from `approved` with `distinct-from: [submit]` is refused for the person who
-submitted the approved version; with `[editors]` it is refused for everyone who saved since the version before, the
+submitted the approved version (`VerifyFourEyesTest#transitionOutOfAFinalizedState` reads such a history); with
+`[editors]` it is refused for everyone who saved since the version before, the
 approver included, whose approval saved the commit that entered `approved`
 (`DistinctFromAfterVersionTest`). With the two keys above,
 `approve` is refused for the person who submitted, `release` for everyone who saved the document since its last
@@ -1093,12 +1094,14 @@ prints the number of outputs it checked on standard error, as `checked: <n>`. Ex
 * `0`: at least one output was checked, and every checked output matches;
 * `1`: an output mismatches or is missing, each path on one line of standard output;
 * `2`: the run checked no output, since the commit holds no document of the collection
-  (`NOT_FOUND collection: the commit holds no document of it`, `VerifyOutputTest#mistypedCollection`), and every other
-  failure, each with one line `<outcome> <detail>` on standard error.
+  (`NOT_FOUND collection: the commit holds no document of it` after `checked: 0`,
+  `VerifyOutputTest#mistypedCollection`), and every other failure, a non-success as one line `<outcome> <detail>` on
+  standard error.
 
 So a job that names a mistyped or renamed collection fails. A job for a collection that holds no document yet fails
-too: add it with the first document. A report whose `document.yaml` is missing, or is a symbolic link, and a part that
-is a symbolic link end the run with `2` and `MALFORMED` naming the path (`OutputCheckForgedReportTest`).
+too: add it with the first document. A report whose `document.yaml` is missing, or is a symbolic link, and a part or
+a fragment that is a symbolic link end the run with `2` and `MALFORMED` naming the path
+(`OutputCheckForgedReportTest`).
 
 In code, `new OutputCheck(kind, schema, template).check(repository, revision)` returns the checked paths or `MISMATCH`
 (`OutputCheckTest.check`). For a kind with a template it refuses a document whose `gdr.kind` records another kind than `kind` as the passed-on
@@ -1430,6 +1433,11 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   `type` permits an object and rules out a list, such as `"object"` or `["object", "null"]`.
 * `VerifyFourEyes` judges every version by the workflow as configured when it runs; `--since` bounds it. It reads
   the commits a version holds: a save after the highest version of a document is not checked before the next version.
+* `distinct-from` on a transition out of a finalized state reaches one version back. Behind a chain of finalized
+  states, such as `approved`, `signed`, `published`, the rule on the transition out of the second does not see the
+  people behind the first: declare the rule on the transition into each of them. Where a finalized state is entered
+  on `save`, or its finalize was left unfinished, the rule counts the commits of the version before as well and
+  refuses more people than it needs to.
 * A state that is renamed or removed in a workflow file leaves the documents that are in it without a declared
   state. Such a document is read, listed and found as before, and written by nothing: every transition, stage
   operation, attaching and detaching of a file is `MALFORMED` with the detail `state: not declared by the workflow`,
@@ -1459,7 +1467,8 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   properties allows; where the document holds none, the deadline is never due or is never met.
 * A `when` of a stage or of a deadline that names no property the schema declares is refused only where the
   structure of the schema rules the field out: a schema that permits further properties at that place, which is the
-  default of JSON Schema, lets a mistyped pointer load. The condition then never holds: the stage never applies, so
+  default of JSON Schema, lets a mistyped pointer load, and so does every pointer from the position of an item of a
+  list on (`/reviewers/0/role`), which is not checked. The condition then never holds: the stage never applies, so
   the finalize does not wait for it and does not ask for the mandatory fields of its part, and the deadline is never
   due. Close the objects a `when` reads with `"additionalProperties": false`, or check a new workflow with one
   document for which the condition is meant to hold.

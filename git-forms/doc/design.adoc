@@ -1004,9 +1004,10 @@ read through `RepositoryReader.snapshot` of `git-core`, and compares it byte for
 
 A document or entry is every directory `<collection>/<id>/` of the commit that holds `document.yaml` or `report.adoc`,
 as a file or as any other entry. So a report is found also when its data file was deleted or replaced by a symbolic
-link, and such a report is not passed over: it is the passed-on `MALFORMED`. A split part that the commit holds as a
-symbolic link or a gitlink is reported the same way and never read as an absent part, since the report of a document
-without that part would otherwise match (`OutputCheckForgedReportTest`).
+link, and such a report is not passed over: it is the passed-on `MALFORMED`. A split part or a fragment that the
+commit holds as a symbolic link or a gitlink is reported the same way and never read as absent, since the report of a
+document without it would otherwise match (`OutputCheckForgedReportTest`). An executable file is a file: its content
+is read.
 
 [cols="1,3",options="header"]
 |===
@@ -1018,7 +1019,8 @@ and reads nothing.
 | passed on from the snapshot | The revision cannot be resolved.
 | `MALFORMED` (passed on) | Data, a part or a fragment cannot be read, or data is nested deeper than 128 levels once
 joined with its parts; never an exception. A directory that holds a report and no `document.yaml`
-(`<path>: missing file`), and a `document.yaml` or a part that is no regular file (`<path>: not a regular file`). Also a `document.yaml` that records another kind than the kind of the
+(`<path>: missing file`), and a `document.yaml`, a part or a fragment that is a symbolic link or a gitlink
+(`<path>: not a regular file`). Also a `document.yaml` that records another kind than the kind of the
 check as `gdr.kind` (<<GDR-FORMS-15>>), with the detail `<path>: gdr.kind: not the kind of the collection`, which
 names neither kind.
 | `FAILED` (passed on) | An I/O failure.
@@ -1478,7 +1480,7 @@ A document can record a state its workflow does not declare: the state was renam
 while documents were in it. The workflow then says nothing about that document, neither a transition nor a `frozen`
 mark nor a `right`, so the library writes nothing to it (`TransitionGuards.notWritableIn`):
 
-* `perform`, `complete`, `reopen`, `Attachments.attach` and `detach` end as the passed-on `MALFORMED` with the detail
+* `perform`, `complete`, `reopen`, `Attachments.attach` and `detach` (one check, `Attachments.denied`) end as the passed-on `MALFORMED` with the detail
   `state: not declared by the workflow`, which names no state
   (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The refusal comes where a frozen state is refused:
   after the state is read, before a right is asked, before the verifier is called and before a draft is written, and
@@ -1784,11 +1786,15 @@ value that would hold it:
 * a schema that applies to the value for certain, the root or one reached from it through `properties`, `allOf` and
   a reference with one target, has `"additionalProperties": false` or `"unevaluatedProperties": false`.
 
+A segment is also ruled out below a value whose `type`, by a schema that applies for certain, permits neither an
+object nor a list: a text holds no member.
+
 Everything else is left to the data, so the check refuses no workflow that a document could satisfy: a schema that
 permits further properties rules no field out, and a mistyped pointer over such a schema loads and never holds. That
-gap is the one of a deadline's `field` and `met-by` (<<GDR-FORMS-6>>). A segment that may be the position of an item
-of a list is not ruled out either, unless a schema that applies for certain declares `"type": "object"`, nor is the
-reserved key `gdr`. The same check applies to the `when` of a deadline (`deadlines[<n>].when: ...`).
+gap is the one of a deadline's `field` and `met-by` (<<GDR-FORMS-6>>). The walk ends at the first segment that may be
+the position of an item of a list, unless a schema that applies for certain declares `"type": "object"`: nothing
+after such a segment is checked, so a mistyped field of an item loads. The reserved key `gdr` and everything below
+it is not checked either. The same check applies to the `when` of a deadline (`deadlines[<n>].when: ...`).
 
 `WorkflowStagesTest#crossFileRules` asserts each of the first three details as the passed-on `MALFORMED`,
 `WhenReachabilityTest` the fourth with the schemas it is and is not refused over, and
@@ -3331,7 +3337,12 @@ read failure (`CloneReader.ReadFailure` with a `CorruptObjectException`), never 
 without a version has every such commit. A transition that leaves a finalized state reads from the version before the
 highest one instead (`TransitionGuards.leavesVersion`, `VersionHistory.since` with `leavesVersion`): the highest
 version is the one that state made, and the people who wrote and approved it are the ones the rule is about, so
-without a version before it every commit counts (the owner's decision of 2026-12-27). The history is walked from the tip with the
+without a version before it every commit counts (the owner's decision of 2026-12-27). The bound is one version
+back, whatever made the highest version. So it is stricter than the rule needs where the finalized state did not
+make the highest version, a state entered on `save` or by a finalize left unfinished: the commits of the cycle before
+count then too. And it reaches one version back only: behind a chain of finalized states, `approved`, `signed`,
+`published` for example, the rule on the transition out of the second sees the commits since the first and not the
+people behind the first. The history is walked from the tip with the
 commits the version holds marked uninteresting (`CloneReader.changedOutside`), so a commit outside the version is
 read wherever the commit times place it, also behind a newer commit of the version that a merge brings in. Of each
 commit two trailers are read, both

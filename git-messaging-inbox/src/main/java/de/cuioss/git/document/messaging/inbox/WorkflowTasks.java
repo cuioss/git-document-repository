@@ -149,7 +149,7 @@ public final class WorkflowTasks implements Finder<WorkflowTask, TaskQuery> {
      * {@code Messaging.send}.
      * <p>
      * A holder is a person whose entry of the person directory names the role, and so a recipient, not a person with
-     * a right: with the provider {@code git} a user enters the memberships of the entry alone at the first login, and
+     * a right: with the provider {@code git} a user enters and changes the memberships of the entry alone, and
      * nobody confirms them. No right, approval or access derives from being a holder; who may perform the transition
      * the application's {@code AccessCheck} of {@code git-forms} decides from its own login and groups.
      *

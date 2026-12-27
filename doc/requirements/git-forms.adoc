@@ -74,8 +74,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[GDR-FORMS-3].
   data, after re-applying the draft onto the remote tip (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]). The output
   file is never merged.
 * A check must report whether a committed output matches its data and run from CI without the application.
-* The check must find every output of the commit, also one whose data file is missing or no regular file, and must
-  report data or a part that is no regular file and never read it as absent. It must tell how many outputs it
+* The check must find every output of the commit, also one whose data file is missing or a link, and must
+  report data, a part or a fragment that is a link and never read it as absent. It must tell how many outputs it
   checked, and a run that checked none must not end as a passed check.
 * A kind without a template must skip generation and its check.
 

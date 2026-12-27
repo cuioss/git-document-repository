@@ -37,7 +37,7 @@ package de.cuioss.git.document.forms;
  * </ul>
  * The application decides from its own rights model: its own login and the groups its identity provider or its
  * administrators assign. No right derives from a membership of the person directory {@code git} of
- * {@code git-directory}: a user enters the memberships of that entry alone at the first login, and nobody confirms
+ * {@code git-directory}: a user enters and changes the memberships of that entry alone, and nobody confirms
  * them, so a check that grants by such a membership grants to everyone who enters it.
  * <p>
  * The check runs after the transition or the stage was looked up, before the {@link IdentityVerifier} and before

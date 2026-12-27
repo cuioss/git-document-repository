@@ -24,9 +24,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.NavigableSet;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Stream;
@@ -58,7 +58,7 @@ import org.jspecify.annotations.Nullable;
  * never read. A missing output file mismatches. An output without its data is not passed over: a directory that
  * holds the output and no {@value DocumentLayout#DOCUMENT_FILE} is refused as the passed-on
  * {@link StoreOutcome#MALFORMED} ({@code <path>: missing file}), and a {@value DocumentLayout#DOCUMENT_FILE} or a
- * part that is no regular file, a symbolic link for example, is refused the same way
+ * part or a fragment that the commit holds as a symbolic link or a gitlink is refused the same way
  * ({@code <path>: }{@value #NOT_A_FILE}) and never read as absent. A kind without a template, which only a numbered
  * kind may be, generates nothing and checks nothing.
  * <p>
@@ -80,7 +80,7 @@ public final class OutputCheck {
     /** The largest file of a document the check reads, in bytes (16 MiB); a larger one is refused unread. */
     public static final int MAX_FILE_BYTES = 16 * 1024 * 1024;
 
-    /** The problem of data or a part that the commit holds as another entry than a regular file. */
+    /** The problem of data, a part or a fragment that the commit holds as a symbolic link or a gitlink. */
     static final String NOT_A_FILE = "not a regular file";
 
     private static final String ADOC = ".adoc";
@@ -121,7 +121,8 @@ public final class OutputCheck {
      *         kind without a template); {@link FormsOutcome#MISMATCH} whose detail names the mismatching output paths;
      *         the Git outcome of the snapshot passed on when the revision cannot be resolved; the passed-on
      *         {@link StoreOutcome#MALFORMED} for data, a part or a fragment that cannot be read, for an output whose
-     *         directory holds no data file, for data or a part that is no regular file, for data that,
+     *         directory holds no data file, for data, a part or a fragment that is a symbolic link or a gitlink,
+     *         for data that,
      *         joined with its parts, are nested deeper than the nesting limit of the data model, and for a file that
      *         records another kind than the kind of the check (GDR-FORMS-15), with the detail
      *         {@code <path>: gdr.kind: not the kind of the collection}, which names neither kind; the passed-on
@@ -175,7 +176,7 @@ public final class OutputCheck {
             return FormsResult.passOn(StoreResult.passOn(snapshot));
         }
         NavigableMap<String, String> blobs = new TreeMap<>();
-        Set<String> others = new TreeSet<>();
+        NavigableSet<String> others = new TreeSet<>();
         for (SnapshotFile file : Objects.requireNonNull(snapshot.value()).files()) {
             // a symbolic link and a gitlink are no file of a document: their object is no content to compare, and
             // where the data or a part is expected they are reported
@@ -368,6 +369,13 @@ public final class OutputCheck {
         Map<String, String> fragments = new TreeMap<>();
         String directory = layout.collectionDirectory() + "/" + unit + "/" + DocumentLayout.NARRATIVE_DIRECTORY;
         String prefix = directory + "/";
+        for (String path : files.irregularPaths(directory)) {
+            String name = path.substring(prefix.length());
+            if (name.endsWith(ADOC) && name.indexOf('/') < 0) {
+                // a fragment that is a link is no absent fragment: the output would match a document without it
+                return malformed(path, NOT_A_FILE);
+            }
+        }
         for (String path : files.paths(directory)) {
             String name = path.substring(prefix.length());
             if (!name.endsWith(ADOC) || name.indexOf('/') >= 0) {
@@ -438,16 +446,26 @@ public final class OutputCheck {
         default boolean irregular(String path) {
             return false;
         }
+
+        /**
+         * The paths below a directory, at any depth, that hold an entry that is no file whose content is data.
+         *
+         * @param directory the repository-relative directory
+         * @return the paths, sorted; none for files that tell no such entry apart
+         */
+        default List<String> irregularPaths(String directory) {
+            return List.of();
+        }
     }
 
     /** The files of a snapshot, read through an object reader. */
     private static final class SnapshotFiles implements DocumentFiles {
 
         private final NavigableMap<String, String> blobs;
-        private final Set<String> others;
+        private final NavigableSet<String> others;
         private final ObjectReader reader;
 
-        SnapshotFiles(NavigableMap<String, String> blobs, Set<String> others, ObjectReader reader) {
+        SnapshotFiles(NavigableMap<String, String> blobs, NavigableSet<String> others, ObjectReader reader) {
             this.blobs = blobs;
             this.others = others;
             this.reader = reader;
@@ -456,6 +474,12 @@ public final class OutputCheck {
         @Override
         public boolean irregular(String path) {
             return others.contains(path);
+        }
+
+        @Override
+        public List<String> irregularPaths(String directory) {
+            String prefix = directory + "/";
+            return others.tailSet(prefix, true).stream().takeWhile(path -> path.startsWith(prefix)).toList();
         }
 
         @Override

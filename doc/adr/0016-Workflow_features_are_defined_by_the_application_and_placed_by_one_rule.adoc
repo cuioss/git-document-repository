@@ -221,7 +221,8 @@ transitions:
   before the one that state made, so the rule covers the people behind the approved version (owner, 2026-12-27): in
   the example the person who wrote or submitted it does not publish it, and neither does the person who approved it,
   whose approval saved the commit that entered `approved`. With `distinct-from: [submit]` only the submitter is kept
-  from it. It is off unless a transition declares it. A listed transition on `save` that changes nothing is refused
+  from it. The bound reaches one version back, so behind a chain of finalized states each transition declares the
+  rule itself. It is off unless a transition declares it. A listed transition on `save` that changes nothing is refused
   as `NOTHING_RECORDED`, since no commit would name its performer (owner, 2026-12-24). The rule reads the trailers `Actor` and `Transition`, so the
   main class `VerifyFourEyes` checks the versions of a repository against it in CI, without the application, for
   every commit between two versions that names a transition with the rule, on `save` or on `finalize`. That

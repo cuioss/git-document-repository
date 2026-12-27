@@ -242,7 +242,10 @@ final class SchemaFields {
      * no schema applied to the holding value declares in {@code properties}, while none of them has
      * {@code patternProperties} or leaves further properties to a schema, and one that applies for certain, the root
      * or a schema reached from it through {@code properties}, {@code allOf} and a reference with one target, forbids
-     * them with {@code "additionalProperties": false} or {@code "unevaluatedProperties": false}. Everything else
+     * them with {@code "additionalProperties": false} or {@code "unevaluatedProperties": false}; or the value that
+     * would hold the segment has, by such a schema, a {@code type} that permits neither an object nor a list.
+     * The walk ends, with the location counted as reachable, at the first segment that may be the position of an
+     * item: nothing after it is checked. Everything else
      * counts as reachable: a schema that permits further properties, a property only a branch of {@code anyOf},
      * {@code oneOf} or a conditional declares, a segment that may be the position of an item, since no schema that
      * applies for certain declares the type {@code object} alone, and the reserved key, which no schema declares.
@@ -260,6 +263,9 @@ final class SchemaFields {
                     && sure.stream().noneMatch(schema -> "object".equals(schema.get("type")))) {
                 return true;
             }
+            if (sure.stream().anyMatch(SchemaFields::holdsNoMember)) {
+                return false;
+            }
             List<Object> declared = declaredAs(applied, segment);
             if (declared.isEmpty()) {
                 return leavesFurther(applied) || sure.stream().noneMatch(SchemaFields::forbidsFurther);
@@ -276,6 +282,13 @@ final class SchemaFields {
             mapping = false;
         }
         return true;
+    }
+
+    /** Whether the {@code type} of a schema permits neither an object nor a list, so its value holds no member. */
+    private static boolean holdsNoMember(Map<?, ?> schema) {
+        Object type = schema.get("type");
+        List<?> types = type instanceof List<?> several ? several : type == null ? List.of() : List.of(type);
+        return !types.isEmpty() && !types.contains("object") && !types.contains("array");
     }
 
     /** The entries of {@code properties} that name a property, boolean schemas included. */

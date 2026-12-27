@@ -145,7 +145,7 @@ as tests.
 
 *Severity:* medium. *Category:* security-claim. *Verified:* reproduced.
 
-*Fixed:* #278, for a transition that leaves a finalized state the rule counts from the version before the one that state made (the owner's decision of 2026-12-27), so in the workflow of ADR 0016 the author's `publish` after another person's approval is `SAME_PERSON`, `possible` reports it and `VerifyFourEyes` prints the version; with `editors` the approver is excluded as well, which ADR 0016, the concept and the usage guide state.
+*Fixed:* #278, for a transition that leaves a finalized state the rule counts from the version before the one that state made (the owner's decision of 2026-12-27), so in the workflow of ADR 0016 the author's `publish` after another person's approval is `SAME_PERSON`, `possible` reports it and `VerifyFourEyes` prints the version; with `editors` the approver is excluded as well, which ADR 0016, the concept and the usage guide state. Left: the bound reaches one version back, so behind a chain of finalized states the rule on a later transition does not see the people behind the first version of the chain, and where a finalized state is entered on `save` the rule refuses more people than it needs to; the usage guide names both under _Limits_.
 
 *Where:* `VersionHistory.java:65-83`; `TransitionGuards.java:347-359`; ADR 0016, lines 194-206;
 `doc/concepts/schema-driven-documents.adoc:139-140`.

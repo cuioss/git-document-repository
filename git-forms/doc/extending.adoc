@@ -79,7 +79,8 @@ Source: `AccessCheckTest.Recording#check`, which also records each request; `dec
 `Map<String, AccessResult>`. An application decides from its own rights model: from its own login and the groups
 its identity provider or its administrators assign to the person behind `request.pseudonym()`, and the document
 behind `request.key()`. It derives no right from a membership of the person directory `git` of `git-directory`: a
-user enters the memberships of that entry alone at the first login, and nobody confirms them
+user enters the memberships of that entry alone at the first login and changes them alone afterwards
+(`create`, `bind`, `saveNameAndMemberships`), and nobody confirms them
 (xref:../../doc/concepts/directory-and-catalogs.adoc[Directory and Catalogs]).
 
 *Registration.* The last argument of
