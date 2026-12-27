@@ -137,8 +137,10 @@ whatever a user interface allows: a state marked `frozen` ends every change of a
 document the start of its next version (xref:../requirements/git-forms.adoc#GDR-FORMS-18[GDR-FORMS-18]); a finalize
 may name the commit its reviewer saw and is refused when the branch has moved on
 (xref:../requirements/git-forms.adoc#GDR-FORMS-19[GDR-FORMS-19]); and `distinct-from` keeps a transition from the
-person who performed an earlier one or edited the document
-(xref:../requirements/git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20]).
+person who performed an earlier one or edited the document since the last version, and a transition out of a
+finalized state from the people behind the version that state made
+(xref:../requirements/git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20]). A document whose state the workflow no longer
+declares is written by nothing (xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]).
 
 == Stages Within a Document
 

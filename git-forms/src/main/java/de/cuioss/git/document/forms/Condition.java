@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Predicate;
 
 
 import org.jspecify.annotations.Nullable;
@@ -273,6 +274,25 @@ public sealed interface Condition permits Condition.Equals, Condition.In, Condit
         }
     }
 
+    /**
+     * Whether a condition can hold when only some fields can hold a value. A field condition cannot hold on a field
+     * that holds none, an {@link Any} can hold when one of its conditions can, an {@link All} when every one can.
+     *
+     * @param condition the condition
+     * @param reachable whether the field of a JSON Pointer can hold a value
+     * @return {@code false} exactly when the condition holds for no data
+     */
+    static boolean canHold(Condition condition, Predicate<String> reachable) {
+        return switch (condition) {
+            case Equals(String pointer, _) -> reachable.test(pointer);
+            case In(String pointer, _) -> reachable.test(pointer);
+            case Any(List<Condition> conditions) ->
+                conditions.stream().anyMatch(alternative -> canHold(alternative, reachable));
+            case All(List<Condition> conditions) ->
+                conditions.stream().allMatch(required -> canHold(required, reachable));
+        };
+    }
+
     private static void requirePointer(String pointer) {
         Objects.requireNonNull(pointer, "pointer");
         if (pointer.length() > MAX_POINTER_LENGTH) {
@@ -343,7 +363,7 @@ public sealed interface Condition permits Condition.Equals, Condition.In, Condit
     }
 
     /** The decoded reference tokens of a pointer: {@code ~1} is {@code /}, {@code ~0} is {@code ~}. */
-    private static List<String> tokens(String pointer) {
+    static List<String> tokens(String pointer) {
         List<String> tokens = new ArrayList<>();
         int start = 1;
         while (start <= pointer.length()) {

@@ -35,6 +35,11 @@ package de.cuioss.git.document.forms;
  * saved under it. A state without a right stays open to every caller;</li>
  * <li>for both, on {@link DocumentTransitions#possible}, which reports what a user may do without doing it.</li>
  * </ul>
+ * The application decides from its own rights model: its own login and the groups its identity provider or its
+ * administrators assign. No right derives from a membership of the person directory {@code git} of
+ * {@code git-directory}: a user enters and changes the memberships of that entry alone, and nobody confirms
+ * them, so a check that grants by such a membership grants to everyone who enters it.
+ * <p>
  * The check runs after the transition or the stage was looked up, before the {@link IdentityVerifier} and before
  * anything is written, outside every lock of the store, so it may ask a service. A call asks once per right it needs;
  * it is never called for a transition, an operation or a state that declares no right.

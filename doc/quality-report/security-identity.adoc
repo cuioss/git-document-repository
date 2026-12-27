@@ -53,6 +53,8 @@ Java files are named without their package. No finding carries a CVSS score, bec
 
 *Severity:* medium. *Category:* security claim. *Verified:* reproduced.
 
+*Fixed:* #280, the example of the guide on `AccessCheck` decides from the application's own login and groups, and the Javadoc of `AccessCheck` and of `WorkflowTasks.holders` and the duties in the usage guide of `git-directory` state that no right derives from a membership or a contact of the provider `git`. The behaviour is unchanged: a first login still writes the memberships the user enters.
+
 *Attacker:* a user of the application at the first login.
 
 *Class:* CWE-269, CWE-863; OWASP 2025 A01, A06.

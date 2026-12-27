@@ -77,8 +77,11 @@ import org.jspecify.annotations.Nullable;
  * {@link AccessCheck} of the application is asked for the right of that state, after the pseudonym of the caller was
  * resolved and before anything is uploaded or written. {@link AccessResult#DENIED} is
  * {@link FormsOutcome#ACCESS_DENIED}, {@link AccessResult#UNAVAILABLE} the passed-on {@link StoreOutcome#UNAVAILABLE};
- * a state without a right stays open to every caller, and a workflow none of whose states declares a right or is
- * marked {@code frozen} reads no state. A document or entry whose state is marked {@code frozen: true} takes no
+ * a state without a right stays open to every caller. Every call reads the state: a document or entry whose
+ * state the workflow does not declare takes no attached file and loses none, the passed-on
+ * {@link StoreOutcome#MALFORMED} with {@value TransitionGuards#UNDECLARED}. The state is read once, before the draft
+ * is written; the save of a transition checks it again on every attempt. A document or entry whose state is marked
+ * {@code frozen: true} takes no
  * attached file and loses none (GDR-FORMS-17): both calls end {@link FormsOutcome#DOCUMENT_FROZEN} before the right
  * is asked and before anything is uploaded or written. {@link #open} asks nothing: it reads. A detail names a path or an argument, never a
  * display name (GDR-NFR-3). An instance is immutable and may serve every thread.
@@ -101,8 +104,6 @@ public final class Attachments {
     private final YamlDocumentCodec codec;
     private final CloneReader clone;
     private final Workflow workflow;
-    /** Whether a state of the workflow declares a right or is frozen, so a change reads the current state. */
-    private final boolean readsState;
     private final AccessGate gate;
 
     /**
@@ -134,7 +135,6 @@ public final class Attachments {
             throw new IllegalArgumentException("access: the state " + declaring.get()
                     + " declares a right and no access check was passed");
         }
-        this.readsState = declaring.isPresent() || workflow.hasFrozenState();
         this.gate = new AccessGate(access);
     }
 
@@ -271,22 +271,20 @@ public final class Attachments {
     }
 
     /**
-     * Refuses a change of the attached files of a document or entry in a frozen state (GDR-FORMS-17) and asks for the
-     * right of its current state (GDR-FORMS-5), which such a change needs. A workflow none of whose states declares a
-     * right or is frozen reads no state and asks nothing.
+     * Refuses a change of the attached files of a document or entry in a state the workflow does not declare, as one
+     * renamed in or removed from the workflow file, and in a frozen state (GDR-FORMS-17), and asks for the right of
+     * its current state (GDR-FORMS-5), which such a change needs.
      *
      * @param pseudonym the pseudonym of the caller
      * @param key       the document or entry
-     * @return empty when the state is not frozen and declares no right or the check granted it; otherwise the
-     *         non-success that ends the call: {@link FormsOutcome#DOCUMENT_FROZEN},
-     *         {@link FormsOutcome#ACCESS_DENIED}, the non-success of the check, the passed-on
-     *         {@link StoreOutcome#MALFORMED} for a file whose state cannot be read, or the passed-on
+     * @return empty when the workflow declares the state, the state is not frozen and declares no right or the check
+     *         granted it; otherwise the non-success that ends the call: the passed-on {@link StoreOutcome#MALFORMED}
+     *         for a state the workflow does not declare, with a detail that names no state,
+     *         {@link FormsOutcome#DOCUMENT_FROZEN}, {@link FormsOutcome#ACCESS_DENIED}, the non-success of the check,
+     *         the passed-on {@link StoreOutcome#MALFORMED} for a file whose state cannot be read, or the passed-on
      *         {@link GitOutcome#FAILED} for an I/O failure while reading the clone
      */
     private Optional<FormsResult<Boolean>> denied(String pseudonym, DocumentKey key) {
-        if (!readsState) {
-            return Optional.empty();
-        }
         String documentPath = Objects.requireNonNull(layout.document(key.id()).value(), VALID_KEY);
         FormsResult<String> state;
         try {
@@ -299,6 +297,9 @@ public final class Attachments {
             return Optional.of(new FormsResult<>(state.outcome(), null, state.detail()));
         }
         String current = Objects.requireNonNull(state.value());
+        if (!workflow.states().contains(current)) {
+            return Optional.of(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, TransitionGuards.UNDECLARED)));
+        }
         if (workflow.isFrozen(current)) {
             return Optional.of(FormsResult.of(FormsOutcome.DOCUMENT_FROZEN, TransitionGuards.FROZEN));
         }

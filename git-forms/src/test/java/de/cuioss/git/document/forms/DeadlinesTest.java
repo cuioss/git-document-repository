@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -45,6 +46,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -462,6 +464,95 @@ class DeadlinesTest {
                             "due from the commit that entered the state, over the version that cannot be read");
                 }
             }
+        }
+    }
+
+    @Nested
+    @DisplayName("statuses over an index that is not current")
+    class NotCurrent {
+
+        private DocumentKey inReview(LocalRemote remote) {
+            var main = DocumentTransitionsTest.seedMain(remote);
+            var key = new DocumentKey(value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.PER_DOCUMENT)),
+                    Ulid.next());
+            DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
+                    Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                            DocumentTransitionsTest.data("First", "owner", "review")), main);
+            return key;
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-6: a closed index is UNAVAILABLE: it no longer follows its clone")
+        void closedIndex(@Remote LocalRemote remote) {
+            var key = inReview(remote);
+            var definition = definition();
+            var at = Instant.now().plus(Duration.ofDays(365));
+            try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
+                         new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
+                value(fixture.writer().fetch());
+                StoreIndex<DocumentEntry> index = value(StoreIndex.open(fixture.writer(),
+                        Map.of(key.collection(), DocumentIndex.contributor(definition))));
+                var open = new Deadlines(definition).statuses(index, fixture.bareClone(), at);
+                index.close();
+
+                var closed = new Deadlines(definition).statuses(index, fixture.bareClone(), at);
+
+                assertAll(
+                        () -> assertEquals(List.of(key), Objects.requireNonNull(open.value()).stream()
+                                .map(Deadlines.Tracked::key).toList(), "an open index answers"),
+                        () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.UNAVAILABLE), closed.outcome(),
+                                "a closed one may lag behind every later save"),
+                        () -> assertEquals("documents: the index is stale", closed.detail(),
+                                "the detail of the search"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-6: a stale index is UNAVAILABLE, not the list it still holds")
+        void staleIndex(@Remote LocalRemote remote) {
+            var key = inReview(remote);
+            var definition = definition();
+            var at = Instant.now().plus(Duration.ofDays(365));
+            var failing = new AtomicBoolean();
+            var contributor = DocumentIndex.contributor(definition);
+            IndexContributor<DocumentEntry> wrapped = document -> {
+                if (failing.get()) {
+                    throw new IllegalStateException("contributor fixture");
+                }
+                return contributor.contribute(document);
+            };
+            try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
+                         new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
+                value(fixture.writer().fetch());
+                try (StoreIndex<DocumentEntry> index = value(StoreIndex.open(fixture.writer(),
+                             Map.of(key.collection(), wrapped)))) {
+                    var current = new Deadlines(definition).statuses(index, fixture.bareClone(), at);
+                    failing.set(true);
+                    inReviewBeside(remote, key);
+                    var writer = fixture.writer();
+                    assertThrows(IllegalStateException.class, writer::fetch,
+                            "the contributor throws for the new document");
+
+                    var stale = new Deadlines(definition).statuses(index, fixture.bareClone(), at);
+
+                    assertAll(
+                            () -> assertEquals(List.of(key), Objects.requireNonNull(current.value()).stream()
+                                    .map(Deadlines.Tracked::key).toList(), "a current index answers"),
+                            () -> assertTrue(index.isStale(), "the refresh held a failure"),
+                            () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.UNAVAILABLE), stale.outcome(),
+                                    "a stale index lists no deadline, since it may lack a document"),
+                            () -> assertEquals("documents: the index is stale", stale.detail(),
+                                    "the detail of the search"));
+                }
+            }
+        }
+
+        private void inReviewBeside(LocalRemote remote, DocumentKey present) {
+            var added = new DocumentKey(present.collection(), Ulid.next());
+            DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(added),
+                    Map.of(directory(added) + DocumentLayout.DOCUMENT_FILE,
+                            DocumentTransitionsTest.data("Second", "owner", "review")),
+                    Objects.requireNonNull(DocumentTransitionsTest.tip(remote.repository(), "refs/heads/main")));
         }
     }
 

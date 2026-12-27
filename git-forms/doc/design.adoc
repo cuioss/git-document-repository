@@ -999,8 +999,15 @@ larger ends the save with the passed-on `FAILED` of the store, nothing committed
 `OutputCheck.check(repository, revision)` regenerates the output of every document or entry of the kind in a commit,
 read through `RepositoryReader.snapshot` of `git-core`, and compares it byte for byte with the committed file:
 
-every `<collection>/<id>/document.yaml`, of a document or a numbered entry, joined with its split parts and every
+`<collection>/<id>/document.yaml`, of a document or a numbered entry, joined with its split parts and every
 `narrative/<name>.adoc` of its directory, against `<collection>/<id>/report.adoc`. An attached file is never read.
+
+A document or entry is every directory `<collection>/<id>/` of the commit that holds `document.yaml` or `report.adoc`,
+as a file or as any other entry. So a report is found also when its data file was deleted or replaced by a symbolic
+link, and such a report is not passed over: it is the passed-on `MALFORMED`. A split part or a fragment that the
+commit holds as a symbolic link or a gitlink is reported the same way and never read as absent, since the report of a
+document without it would otherwise match (`OutputCheckForgedReportTest`). An executable file is a file: its content
+is read.
 
 [cols="1,3",options="header"]
 |===
@@ -1011,7 +1018,9 @@ and reads nothing.
 | `MISMATCH` | An output mismatches or is missing; the detail names those output paths only.
 | passed on from the snapshot | The revision cannot be resolved.
 | `MALFORMED` (passed on) | Data, a part or a fragment cannot be read, or data is nested deeper than 128 levels once
-joined with its parts; never an exception. Also a `document.yaml` that records another kind than the kind of the
+joined with its parts; never an exception. A directory that holds a report and no `document.yaml`
+(`<path>: missing file`), and a `document.yaml`, a part or a fragment that is a symbolic link or a gitlink
+(`<path>: not a regular file`). Also a `document.yaml` that records another kind than the kind of the
 check as `gdr.kind` (<<GDR-FORMS-15>>), with the detail `<path>: gdr.kind: not the kind of the collection`, which
 names neither kind.
 | `FAILED` (passed on) | An I/O failure.
@@ -1038,16 +1047,24 @@ gives exit code `2` with the passed-on `MALFORMED` and the detail `<argument>: a
 argument, never the path or the linked component.
 
 The template file is required, so the main class does not check a
-numbered kind without a template; its check checks nothing. The repository at `<git-dir>` is opened on `RefusingFS`
+numbered kind without a template; its check checks nothing.
+
+Once the outputs are compared, the run prints the number of outputs it checked on standard error, as `checked: <n>`;
+a failure that ends the comparison, as a document that cannot be decoded, ends the run without that line.
+A run that checked none is no passed check (the owner's decision of 2026-12-27): a collection the commit holds no
+document of, a mistyped or renamed one included, ends the run with the exit code `2` and the line
+`NOT_FOUND collection: the commit holds no document of it`, which does not carry the argument. So a CI job that names
+the wrong collection fails, and one for a repository that holds no document of the collection yet fails until the
+first one is saved (`VerifyOutputTest#mistypedCollection`). The repository at `<git-dir>` is opened on `RefusingFS`
 (xref:../../doc/requirements/git-core.adoc#GDR-CORE-1[GDR-CORE-1]).
 
 [cols="1,4",options="header"]
 |===
 | Exit code | When
 
-| `0` | Every checked output matches.
+| `0` | At least one output was checked, and every checked output matches.
 | `1` | An output mismatches or is missing; each such output path is printed on one line of standard output.
-| `2` | A usage error; an argument that is no valid path; a schema or template file that is missing, a symbolic link or
+| `2` | A run that checked no output; a usage error; an argument that is no valid path; a schema or template file that is missing, a symbolic link or
 reached through one, too large or refused; a collection that is no name segment; a repository that cannot be opened;
 any other non-success. Printed to standard error as `<outcome> <detail>`.
 |===
@@ -1245,7 +1262,8 @@ that names the transition (<<operation-trailer>>).
   draft through `StoreWriter.save` with the `TransitionStep`
   (xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]). On every attempt the step:
 ** refuses an attempt that changes a file outside the directory of the document or entry (<<GDR-FORMS-22>>);
-** reads the state on the remote tip the attempt commits on, refusing the attempt as `DOCUMENT_FROZEN` when that state
+** reads the state on the remote tip the attempt commits on, refusing the attempt as `MALFORMED` when the workflow
+   does not declare that state (<<undeclared-state>>), as `DOCUMENT_FROZEN` when it
    is frozen (<<GDR-FORMS-17>>) and as `TRANSITION_REFUSED` when it is not the transition's `from`;
 ** writes `document.yaml` by the merge rule below;
 ** applies the rules of the attempt to the merged files: content the call was not asked the right of the state for
@@ -1390,8 +1408,9 @@ commit.
 
 === The Merge Rule
 
-The merge rule decides what the step writes into `document.yaml`, so a transition never undoes
-another writer's change on the tip. Its inputs:
+The merge rule decides what the step writes into `document.yaml`: a transition keeps every change another writer
+made on the tip to a key its own draft did not change. A key the draft changed is written with the value of the
+draft, also over a change another writer saved meanwhile. Its inputs:
 
 * TIP: the decoded file on the attempt's tip;
 * DRAFT: the file the draft stages, with the new state;
@@ -1430,8 +1449,15 @@ different files both keep theirs (`attachedFilesMergePerFile`), and a draft writ
 
 The rule applies on every
 attempt, so a re-applied attempt merges again. A file the caller edits in the call is explicit whole-file intent and
-is DRAFT under the same rule. A caller that needs a concurrent change of the file detected passes its expected blob id
-(xref:../../doc/requirements/git-store.adoc#GDR-STORE-5[GDR-STORE-5]).
+is DRAFT under the same rule. For a caller without a draft BASE is the branch as the clone holds it when the call
+runs, not the revision the user loaded. So a file that a user loaded, changed in one field and sends back whole
+differs from BASE in every key another writer saved since, and the step writes the loaded values back over them: the
+call is `Performed` and the other change is gone, as
+xref:../../doc/requirements/git-store.adoc#GDR-STORE-5[GDR-STORE-5] requires of a file saved without an expected
+blob id. The same holds within one object, which is one key. A caller that saves a file a user loaded therefore
+passes the blob id the user loaded it at as its expected blob id; the call is then `Conflicting` and saves nothing
+onto the branch when the file changed meanwhile. The draft of the caller keeps the edits of the call, as after every
+save that did not succeed (`LoadedFileEditTest#withTheLoadedBlobId`).
 
 === Saves Without a Step
 
@@ -1448,6 +1474,28 @@ transition continues with, and finalizes, that commit. A save that ran the step 
 
 A transition on `save` that a `distinct-from` lists is not performed this way: without a commit it is
 `NOTHING_RECORDED` (<<GDR-FORMS-20>>).
+
+[#undeclared-state]
+=== A State the Workflow Does Not Declare
+
+A document can record a state its workflow does not declare: the state was renamed or removed in the workflow file
+while documents were in it. The workflow then says nothing about that document, neither a transition nor a `frozen`
+mark nor a `right`, so the library writes nothing to it (`TransitionGuards.notWritableIn`):
+
+* `perform`, `complete`, `reopen`, `Attachments.attach` and `detach` (one check, `Attachments.denied`, made once
+  before the draft is written, as for a frozen state) end as the passed-on `MALFORMED` with the detail
+  `state: not declared by the workflow`, which names no state
+  (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The refusal comes where a frozen state is refused:
+  after the state is read, before a right is asked, before the verifier is called and before a draft is written, and
+  again on every attempt of a save for the state on the tip the attempt commits on;
+* `possible` answers `OK` with no transition, `editable()` and `frozen()` both `false`, and asks no right;
+* reading, `ListDocuments`, the index and the search answer the document as before, with the state it records.
+
+The document is written again once the workflow declares its state: the state is added back, or the documents are
+moved to a declared state by a writer outside `DocumentTransitions`. A state that was frozen under its former name
+thus stays unwritable, and one that carried a right is not opened to everybody by the rename.
+
+Tests: `UndeclaredStateTest#renamedFrozenStateWithARight` and `undeclaredStateOnTheAttempt`.
 
 [#rights]
 === Rights and the Access Check
@@ -1724,9 +1772,38 @@ configuration of the kind causes. The stage details are:
   (`stages[1].part: not a split object property of the schema`);
 * a narrative name the template does not insert with `{{>name}}` (<<GDR-FORMS-4>>); a kind without a template inserts
   none (`stages[1].narrative[0]: a fragment the template does not insert`). `DocumentTemplate` gives the package the
-  names it inserts for this check.
+  names it inserts for this check;
+* a `when` that can never hold, since it needs a field the structure of the schema rules out
+  (`stages[1].when: a field the schema cannot hold`). A field condition on such a field never holds, an `any` when
+  none of its alternatives can and an `all` when one of its conditions cannot (`Condition.canHold`); a `when` that can
+  hold through another alternative loads (`WhenReachabilityTest#alternatives`). So the stage would never apply: the finalize would not wait for it and
+  would not ask for the mandatory fields of its part, and one wrong letter in the workflow file would show only to
+  somebody who works on the stage, never to somebody who skips it.
 
-`WorkflowStagesTest#crossFileRules` asserts each detail as the passed-on `MALFORMED`, and
+*What the structure rules out.* `SchemaFields.reaches` walks the pointer through the schema as the lookup of the
+marked fields does (<<GDR-FORMS-21>>), without a validation. A segment is ruled out when all of this holds for the
+value that would hold it:
+
+* no schema applied to that value declares the segment in `properties`, the schemas of `allOf`, `anyOf`, `oneOf`,
+  `if`, `then`, `else` and `dependentSchemas` and the targets of references included;
+* none of them has `patternProperties`, and none has `additionalProperties` or `unevaluatedProperties` with another
+  value than `false`;
+* a schema that applies to the value for certain, the root or one reached from it through `properties`, `allOf` and
+  a reference with one target, has `"additionalProperties": false` or `"unevaluatedProperties": false`.
+
+A segment is also ruled out below a value whose `type`, by a schema that applies for certain, permits neither an
+object nor a list: a text holds no member. So is a property that such a schema declares as `false`; a declaration as
+`true` constrains nothing, and `false` in a branch of `anyOf` rules out the branch only.
+
+Everything else is left to the data, so the check refuses no workflow that a document could satisfy: a schema that
+permits further properties rules no field out, and a mistyped pointer over such a schema loads and never holds. That
+gap is the one of a deadline's `field` and `met-by` (<<GDR-FORMS-6>>). The walk ends at the first segment that may be
+the position of an item of a list, unless a schema that applies for certain declares `"type": "object"`: nothing
+after such a segment is checked, so a mistyped field of an item loads. The reserved key `gdr` and everything below
+it is not checked either. The same check applies to the `when` of a deadline (`deadlines[<n>].when: ...`).
+
+`WorkflowStagesTest#crossFileRules` asserts each of the first three details as the passed-on `MALFORMED`,
+`WhenReachabilityTest` the fourth with the schemas it is and is not refused over, and
 `WorkflowStagesTest#templateMismatchThrows` the exception of a template that does not match the kind.
 
 A stage's status is derived from the document's data joined with its parts, never stored apart. It is one of the enum
@@ -1765,7 +1842,8 @@ pseudonym (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 . refuses an edit outside the directory of the document or entry (<<GDR-FORMS-22>>);
 . reads the current state as `perform` does;
 . refuses a stage the workflow does not have with `TRANSITION_REFUSED` and the detail `stage: not in the workflow`;
-. refuses a document in a frozen state with `DOCUMENT_FROZEN` (<<GDR-FORMS-17>>);
+. refuses a document in a state the workflow does not declare as `MALFORMED` (<<undeclared-state>>) and one in a
+  frozen state with `DOCUMENT_FROZEN` (<<GDR-FORMS-17>>);
 . asks the access check for the right the stage declares for the operation and, for a call that changes the content,
   the right of the state (<<rights>>);
 . refuses a draft that changes a file outside that directory (<<GDR-FORMS-22>>);
@@ -1774,8 +1852,12 @@ pseudonym (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 . writes the caller's edits together with the stage's part as a draft, so the save always has a change;
 . saves that draft through `StoreWriter.save` with the `TransitionStep`.
 
-The call's change carries the message, the expected blob ids and the edits of other files; the step writes the stage's
-part. On every attempt the step reads the attempt's tip. It refuses the attempt with `DOCUMENT_FROZEN` when the state
+The call's change carries the message, the expected blob ids and the edits; the step writes the stage's
+part. An edit of that part is the content of the part the operation writes (`DraftStaging.stagePart`): the last such
+edit of the call counts, a deletion gives a part without fields, and the step checks and completes, or reopens, that
+content and not the one the draft or the branch held. So one call saves a part and completes its stage, and no edit of
+a caller is left out of a call that succeeds. An edit that puts the part by a blob id stays `MALFORMED`, and one that
+cannot be decoded is `MALFORMED` before anything is written (`StageOperationOwnPartTest`). On every attempt the step reads the attempt's tip. It refuses the attempt with `DOCUMENT_FROZEN` when the state
 there is frozen and with `TRANSITION_REFUSED` when it is no longer the one the call read, as for a transition whose
 `from` no longer matches the tip. It derives
 the stage statuses from the tip's data joined with its parts, and:
@@ -2082,7 +2164,10 @@ declares without one of the two formats included, is
 the passed-on `MALFORMED` with the detail `deadlines[<n>].offset: the field is not declared with the format date-time,
 or with the format date for an offset of whole days` (the owner's decision of 2026-12-08). The validator does not
 assert `format` (<<GDR-FORMS-2>>), so a value of another form in such a field is no validation error: it gives no
-deadline. A `field` rule without `offset` and a `met-by` are not checked against the schema.
+deadline. A `field` rule without `offset` and a `met-by` are not checked against the schema. A `when` is checked as
+the `when` of a stage is (<<stages>>): one that can never hold, since it needs a field the structure of the schema rules out, is the passed-on
+`MALFORMED` with the detail `deadlines[<n>].when: a field the schema cannot hold`, since such a deadline would never be
+due (`WhenReachabilityTest#deadlineCondition`).
 
 A `java.time.Period` is added in UTC, as calendar months and days of an `OffsetDateTime` at `ZoneOffset.UTC`, so `P1M`
 from 31 January ends on the last day of February. A `java.time.Duration` is added to the instant. A `within` whose sum
@@ -2092,7 +2177,11 @@ search thus ends on the latest occurrence that exists, and a due `review-interva
 `at` lies to the end of the range.
 
 `due` and `statuses` read the index and the clone only; they write no file, reference or object and keep nothing
-between calls. A
+between calls. Both answer only from an index known to be current, by one rule in one order (`DocumentIndex.current`,
+<<GDR-FORMS-11>>): `statuses` asks it before it reads a document, and a stale index, a closed one included, or one a
+refresh changed while the call asked ends it as the passed-on `UNAVAILABLE` with the detail
+`documents: the index is stale` and no list, since such an index may lack a document or hold an earlier state
+(`DeadlinesTest.NotCurrent`). A
 document whose current file cannot be read ends the call with the passed-on `MALFORMED`
 (`deadlines: <id>: the file cannot be read`); a history or an earlier version Git cannot read ends it with its Git
 outcome passed on; never an exception. By the lane design decision of PLAN-29 the first such failure ends the whole listing, so a caller never
@@ -2316,6 +2405,10 @@ committed, for a counter that:
 * needs more digits than the numbering has;
 * is behind its entries: the tip already holds a file in the next number's directory
   (`<collection>/.counter: behind the entries of the collection`).
+
+The last refusal protects data: without it the new entry would be written into the directory of the entry that is
+there. `UnusableCounterTest` seeds each of the four counters and asserts the outcome, the detail and the unchanged
+branch.
 
 *A key that names no entry.* A new entry is saved under the ULID of its draft and receives its number from the
 counter. A key of a numbered kind that is no ULID names an entry that exists. One whose directory neither the tip of
@@ -3032,6 +3125,8 @@ document:
   asked of the access check or the verifier, and no draft is written. The one id that is asked is that of the
   finalize transition that entered the state while its finalize is unfinished, by the resume rule below;
 * `complete` and `reopen` end the same way after the stage was found, before a right is asked;
+* a state that was renamed or removed in the workflow file is no longer marked frozen by it, and a document in it is
+  refused all the same, as `MALFORMED` (<<undeclared-state>>);
 * `Attachments.attach` and `detach` end the same way before the right of the state is asked and before the content
   is read. `Attachments` reads the state when the workflow has a frozen state, also when no state declares a right;
 * `possible` answers `frozen` `true`, `editable` `false` and no transition (<<possible-transitions>>).
@@ -3245,7 +3340,15 @@ onto the submit commit for example, is none and ends no such range. The submitte
 `SAME_PERSON`, with `editors` as well, for a document and for a numbered entry (`ForeignVersionTagTest`). The trailer
 is read through `CloneReader.trailerIds`: a value that is no full commit id is a
 read failure (`CloneReader.ReadFailure` with a `CorruptObjectException`), never an id passed on to JGit. A key
-without a version has every such commit. The history is walked from the tip with the
+without a version has every such commit. A transition that leaves a finalized state reads from the version before the
+highest one instead (`TransitionGuards.leavesVersion`, `VersionHistory.since` with `leavesVersion`): the highest
+version is the one that state made, and the people who wrote and approved it are the ones the rule is about, so
+without a version before it every commit counts (the owner's decision of 2026-12-27). The bound is one version
+back, whatever made the highest version. So it is stricter than the rule needs where the finalized state did not
+make the highest version, a state entered on `save` or by a finalize left unfinished: the commits of the cycle before
+count then too. And it reaches one version back only: behind a chain of finalized states, `approved`, `signed`,
+`published` for example, the rule on the transition out of the second sees the commits since the first and not the
+people behind the first. The history is walked from the tip with the
 commits the version holds marked uninteresting (`CloneReader.changedOutside`), so a commit outside the version is
 read wherever the commit times place it, also behind a newer commit of the version that a merge brings in. Of each
 commit two trailers are read, both
@@ -3263,6 +3366,9 @@ written by the store under reserved keys
   keeps a retry possible: the save commit of an unfinished finalize carries the id of its own transition and the
   pseudonym of its performer, who resumes it. A commit that carries that id is such a save only while it changed no
   content against its first parent (`ContentChange`); with content it counts like every other commit.
+  So `editors` names the performer of every other transition since the bounding version as well: on a transition out
+  of a finalized state it excludes the person who approved the version, whose approval saved the commit that entered
+  the state, beside the people who wrote it.
 
 With `editors`, a call that would save changed content itself makes its performer an editor of the commit it writes,
 so it is refused too (`distinct-from: the call saves content of its own`). So `DocumentTransitions` never writes a
@@ -3332,6 +3438,16 @@ of the configuration directory declares it, is applied to the commits that chang
 entry between the version before and the commit the version finalized (`Source-Commit`): the commits
 `DocumentTransitions` read when the transition was performed.
 
+The check does not stop at the version commit. Every commit in that range that names a transition with the rule is
+checked the same way, its `Actor` against the commits before it, so a rule declared on a transition on `save` is
+checked, which no version commit names. For a transition that leaves a finalized state the range starts at the
+version before the one that state made, as when the transition is performed. A version is printed once per transition
+whose rule one of its commits breaks. The commits after the highest version of a document belong to no version yet:
+they are checked by the run that finds the version holding them.
+
+Tests: `VerifyFourEyesTest#transitionOutOfAFinalizedState` and `ruleOnASave`; the rule itself on the workflow of
+ADR-0016 in `DistinctFromAfterVersionTest`.
+
 *The limit.* The check applies the workflow as it is configured when it runs, not the workflow that was in force when
 a version was finalized: the repository of the documents does not hold the workflow. A version finalized before the
 rule was declared, or under another list, is judged by the rule of the run. `--since <commit>`, the full id of a
@@ -3344,7 +3460,8 @@ every version is checked (the owner's decision of 2026-12-08).
 | Output | When
 
 | standard output: `<reference> <version commit> SAME_PERSON <transition>`
-| The performer of the version is a person the rule of the transition names. Kinds in the order of `kinds.yaml`,
+| The performer of the version, or of a commit between the version before and it that names the transition, is a
+person the rule of the transition names. One line per transition. Kinds in the order of `kinds.yaml`,
 documents and entries in the order of their ids, versions in the order of their numbers.
 
 | standard error: `<reference> <version commit> not checked: names no transition of the workflow`

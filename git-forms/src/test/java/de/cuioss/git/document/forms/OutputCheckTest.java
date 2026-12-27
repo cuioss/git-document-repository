@@ -148,7 +148,7 @@ class OutputCheckTest {
     }
 
     /** As {@link #commit(Repository, Map)}, the named paths committed as symbolic links. */
-    private static ObjectId commit(Repository repository, Map<String, byte[]> files, Set<String> links)
+    static ObjectId commit(Repository repository, Map<String, byte[]> files, Set<String> links)
             throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             DirCache index = DirCache.newInCore();

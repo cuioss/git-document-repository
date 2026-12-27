@@ -50,6 +50,9 @@ final class TransitionGuards {
     /** The detail of a write to a document or entry whose state is frozen. */
     static final String FROZEN = "document: frozen";
 
+    /** The detail of a write to a document or entry whose state the workflow does not declare. */
+    static final String UNDECLARED = "state: not declared by the workflow";
+
     /** The detail of a reviewed transition whose branch no longer points at the reviewed commit. */
     static final String TIP_MOVED = "review: the branch has moved since the reviewed commit";
 
@@ -158,15 +161,39 @@ final class TransitionGuards {
             return call.transition();
         }
 
-        /** {@link TransitionGuards#frozenIn(String)} for the state on the tip of an attempt. */
-        Optional<Refused> frozenIn(String state) {
-            return guards.frozenIn(state);
+        /** {@link TransitionGuards#notWritableIn(String)} for the state on the tip of an attempt. */
+        Optional<Refused> notWritableIn(String state) {
+            return guards.notWritableIn(state);
         }
 
         /** {@link TransitionGuards#attempt(TransitionCall, SaveStep.Attempt, String, byte[])} for the call. */
         Optional<Refused> attempt(SaveStep.Attempt attempt, String directory, byte[] written) {
             return guards.attempt(call, attempt, directory, written);
         }
+    }
+
+    /**
+     * The state no call writes a document or entry in: one the workflow does not declare, then a frozen one.
+     *
+     * @param state the state of the document or entry on the tip
+     * @return the refusal of {@link #notDeclared(String)} or of {@link #frozenIn(String)}, else empty
+     */
+    Optional<Refused> notWritableIn(String state) {
+        return notDeclared(state).or(() -> frozenIn(state));
+    }
+
+    /**
+     * The state the workflow does not declare, as the file of a document keeps it after its state was renamed in or
+     * removed from the workflow file. The workflow answers neither a frozen mark nor a right for such a name, so a
+     * write would pass the rules the state had: no transition, stage operation or attached file changes the document.
+     *
+     * @param state the state of the document or entry on the tip
+     * @return the passed-on {@link StoreOutcome#MALFORMED} with {@value #UNDECLARED}, which names no state, for a
+     *         name the workflow does not have, else empty
+     */
+    Optional<Refused> notDeclared(String state) {
+        return workflow.states().contains(state) ? Optional.empty()
+                : Optional.of(new Refused(new FormsResult.PassedOn(StoreOutcome.MALFORMED), UNDECLARED));
     }
 
     /**
@@ -369,7 +396,9 @@ final class TransitionGuards {
 
     /**
      * The persons the performer of a transition must differ from (GDR-FORMS-20, {@link Transition.Distinct}), read
-     * from the commits of the document or entry since its last version ({@link VersionHistory}).
+     * from the commits of the document or entry since its last version ({@link VersionHistory}). A transition that
+     * leaves a finalized state is performed right after the version that state made, so its commits are read since
+     * the version before the highest one: the persons who wrote, submitted and finalized that version count.
      *
      * @param transition the performed transition
      * @param pseudonym  the pseudonym of the performer
@@ -389,16 +418,27 @@ final class TransitionGuards {
             return Optional.of(new Refused(FormsOutcome.SAME_PERSON, EDITOR_CONTENT));
         }
         String directory = directory(key);
-        return names(transition, pseudonym, history.since(key, directory, tip), directory)
+        return names(transition, pseudonym, history.since(key, directory, tip, leavesVersion(transition)), directory)
                 ? Optional.of(new Refused(FormsOutcome.SAME_PERSON, SAME_PERSON)) : Optional.empty();
+    }
+
+    /**
+     * Whether a transition leaves a finalized state, so the rule {@code distinct-from} reads its commits since the
+     * version before the highest one ({@link VersionHistory}).
+     *
+     * @param transition the transition
+     * @return whether its {@code from} is a state marked {@code finalized}
+     */
+    boolean leavesVersion(Transition transition) {
+        return workflow.isFinalized(transition.from());
     }
 
     /**
      * Whether a call must leave a commit that names its performer (GDR-FORMS-20): a transition on {@code save} that the
      * {@code distinct-from} of another one lists. The rule reads the performer from that commit, so a save that
      * changes nothing would be a performed transition the rule never sees. A stage operation is no transition, whatever
-     * its name. A listed {@code finalize} is not held to it: it ends in a version, and the rule counts since the last
-     * version only.
+     * its name. A listed {@code finalize} is not held to it: its save writes a commit whenever it enters another
+     * state.
      *
      * @param call the call
      * @return whether a save without a commit refuses the call

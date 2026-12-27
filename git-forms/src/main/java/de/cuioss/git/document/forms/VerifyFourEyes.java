@@ -23,10 +23,12 @@ import java.io.PrintStream;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 
 
@@ -44,8 +46,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Checks the versions of a repository against the rule {@code distinct-from} of their workflow (GDR-FORMS-20), for a
- * run in CI beside the check of the signatures: every version commit whose transition declares the rule and whose
- * performer the rule names is reported.
+ * run in CI beside the check of the signatures: every version is reported whose version commit, or a commit between
+ * the version before and it, names a transition that declares the rule and a performer the rule names.
  * <p>
  * It is called as
  * {@code VerifyFourEyes [--path <path>]... [--since <commit>] <git-dir> <configuration-dir> <alias>}. {@code <path>}
@@ -75,6 +77,14 @@ import org.jspecify.annotations.Nullable;
  * What counts as content is decided as for a save ({@link ContentChange}), with the stages and the template of the
  * configuration directory.
  * <p>
+ * The rule is applied in the same way to every commit that changed that directory between the version before and the
+ * commit the version finalized and that names a transition with the rule, so one declared on a transition on
+ * {@code save} is checked too: its performer is the {@code Actor} of that commit, and the commits it is held against
+ * are those before it. For a transition that leaves a finalized state the commits count from the version before the
+ * one that state made, as when the transition is performed. A version is printed once per transition whose rule one
+ * of its commits breaks. The commits after the highest version of a document belong to no version yet and are checked
+ * with the version that will hold them.
+ * <p>
  * <strong>The check applies the workflow of the configuration directory, not the workflow that was in force when a
  * version was finalized.</strong> A version finalized before the rule was declared, or under another list, is judged
  * by the rule as it is configured now. {@value #SINCE} with the full id of a commit leaves out every version whose
@@ -82,8 +92,8 @@ import org.jspecify.annotations.Nullable;
  * commit of {@code main} from which the rule holds; without the option every version is checked. A transition the
  * workflow no longer declares has no rule to apply.
  * <p>
- * A version whose performer the rule names is printed on standard output as
- * {@code <reference> <version commit> SAME_PERSON <transition>}, one line each, kinds in the order of the
+ * A version with a commit whose performer the rule names is printed on standard output as
+ * {@code <reference> <version commit> SAME_PERSON <transition>}, one line per transition, kinds in the order of the
  * configuration, documents and entries in the order of their ids, versions in the order of their numbers. A version
  * whose version commit names no transition of the workflow, or no performer, cannot be checked and is printed on
  * standard error as {@code <reference> <version commit> not checked: <reason>}; it does not change the exit code.
@@ -257,8 +267,11 @@ public final class VerifyFourEyes {
      * @param commitId  the full id of its version commit
      * @param id        the id of the document or entry, a name segment of a directory
      * @param before    the full id of the version commit of the version before it, or {@code null} for the first one
+     * @param earlier   the full id of the version commit of the version before that one, or {@code null} for the first
+     *                  two
      */
-    private record Version(String reference, String commitId, String id, @Nullable String before) {
+    private record Version(String reference, String commitId, String id, @Nullable String before,
+    @Nullable String earlier) {
     }
 
     /**
@@ -361,11 +374,14 @@ public final class VerifyFourEyes {
                     continue;
                 }
                 @Nullable String before = null;
+                @Nullable String earlier = null;
                 for (Map.Entry<Integer, String> numbered : stored.getValue().entrySet()) {
                     String commitId = numbered.getValue();
                     if (since == null || !source.files().contains(since, commitId)) {
-                        versions.add(new Version(prefix + numbered.getKey(), commitId, stored.getKey(), before));
+                        versions.add(new Version(prefix + numbered.getKey(), commitId, stored.getKey(), before,
+                                earlier));
                     }
+                    earlier = before;
                     before = commitId;
                 }
             }
@@ -373,51 +389,86 @@ public final class VerifyFourEyes {
         }
 
         /**
-         * Checks one version: the transitions its version commit names, each against the commits between the version
-         * before and the commit the version finalized.
+         * Checks one version: the transitions its version commit names, and every transition a commit between the
+         * version before and the commit the version finalized names, each against the commits its rule reads. A
+         * version is printed once per transition, however many of its commits broke the rule of that transition.
          *
          * @throws ReadFailure for an I/O failure while reading the repository
          */
         private void check(Placed placement, Workflow workflow, Version version) {
             CloneReader clone = source.files();
-            List<Transition> named = clone.trailerValues(version.commitId(), Attestation.TRANSITION).stream()
-                    .flatMap(id -> workflow.transitions().stream().filter(declared -> declared.id().equals(id)))
-                    .toList();
+            String directory = placement.directory(version);
+            Set<String> broken = new LinkedHashSet<>();
+            List<Transition> named = declared(workflow, clone.trailerValues(version.commitId(), Attestation.TRANSITION));
             List<String> performers = clone.trailerValues(version.commitId(), VersionHistory.ACTOR);
             if (named.isEmpty() || performers.isEmpty()) {
                 err.println(VerifyOutput.printable(version.reference() + " " + version.commitId() + " "
                         + (named.isEmpty() ? NO_TRANSITION : NO_PERFORMER)));
-                return;
             }
-            List<Transition> ruled = named.stream().filter(declared -> declared.distinct().declared()).toList();
-            if (ruled.isEmpty()) {
-                return;
-            }
-            String directory = placement.directory(version);
-            List<Saved> commits = commits(version, directory);
-            for (Transition transition : ruled) {
+            for (Transition transition : ruled(named)) {
+                List<Saved> commits = commits(version, directory, bound(placement, transition, version));
                 if (performers.stream().anyMatch(
                         performer -> placement.rules().names(transition, performer, commits, directory))) {
-                    samePerson = true;
-                    out.println(VerifyOutput.printable(version.reference() + " " + version.commitId() + " "
-                            + FormsOutcome.SAME_PERSON + " " + transition.id()));
+                    broken.add(transition.id());
                 }
+            }
+            VersionHistory history = source.history();
+            for (Saved saved : commits(version, directory, version.before())) {
+                for (Transition transition : ruled(declared(workflow, saved.transitions()))) {
+                    List<Saved> commits = history.since(holding(bound(placement, transition, version)), directory,
+                            saved.commitId());
+                    if (saved.actors().stream().anyMatch(
+                            performer -> placement.rules().names(transition, performer, commits, directory))) {
+                        broken.add(transition.id());
+                    }
+                }
+            }
+            for (String transition : broken) {
+                samePerson = true;
+                out.println(VerifyOutput.printable(version.reference() + " " + version.commitId() + " "
+                        + FormsOutcome.SAME_PERSON + " " + transition));
             }
         }
 
+        /** The transitions of a workflow that ids name, in the order of the ids. */
+        private static List<Transition> declared(Workflow workflow, List<String> ids) {
+            return ids.stream()
+                    .flatMap(id -> workflow.transitions().stream().filter(declared -> declared.id().equals(id)))
+                    .toList();
+        }
+
+        /** The transitions among given ones that declare the rule. */
+        private static List<Transition> ruled(List<Transition> transitions) {
+            return transitions.stream().filter(declared -> declared.distinct().declared()).toList();
+        }
+
         /**
-         * The commits that changed the directory of a version between the version before and the commits the version
+         * The version commit that bounds the commits the rule of a transition reads for a version: the version
+         * before it, or the one before that for a transition that leaves a finalized state, as
+         * {@link VersionHistory} bounds them when the transition is performed.
+         *
+         * @return the full id of the version commit, or {@code null} for no bound
+         */
+        private static @Nullable String bound(Placed placement, Transition transition, Version version) {
+            return placement.rules().leavesVersion(transition) ? version.earlier() : version.before();
+        }
+
+        /** The commits whose history a bounding version holds; none for no bound. */
+        private List<String> holding(@Nullable String bound) {
+            return bound == null ? List.of() : source.history().holding(bound);
+        }
+
+        /**
+         * The commits that changed the directory of a version between a bounding version and the commits the version
          * finalized, which its trailer {@value TransitionContext#SOURCE_COMMIT} names; a version commit without the
          * trailer is read from itself.
          */
-        private List<Saved> commits(Version version, String directory) {
-            VersionHistory history = source.history();
-            @Nullable String before = version.before();
-            List<String> holding = before == null ? List.of() : history.holding(before);
+        private List<Saved> commits(Version version, String directory, @Nullable String bound) {
+            List<String> holding = holding(bound);
             List<String> tips = source.files().trailerIds(version.commitId(), TransitionContext.SOURCE_COMMIT);
             List<Saved> commits = new ArrayList<>();
             for (String tip : tips.isEmpty() ? List.of(version.commitId()) : tips) {
-                commits.addAll(history.since(holding, directory, tip));
+                commits.addAll(source.history().since(holding, directory, tip));
             }
             return commits;
         }
