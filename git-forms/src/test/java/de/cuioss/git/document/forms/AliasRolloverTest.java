@@ -56,6 +56,7 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
@@ -867,6 +868,32 @@ class AliasRolloverTest {
                     () -> assertEquals("R-005", first.id(), "the first entry of the later repository"),
                     () -> assertEquals("R-006", performed(second).id(), "an unreadable earlier counter"),
                     () -> assertEquals("R-007", performed(third).id(), "no earlier counter"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-24: an I/O failure an earlier counter throws ends the first entry as the passed-on FAILED "
+            + "without its message, and is no failure once the repository has a counter of its own")
+    void earlierCounterThatThrows(@Remote LocalRemote earlier, @Remote LocalRemote later) throws Exception {
+        var rolled = Rolled.of(earlier, later, "");
+        RunningNumbers.Earlier throwing = () -> {
+            throw new UncheckedIOException(new IOException("a secret"));
+        };
+        try (var old = site(rolled.start(), NUMBERED, "earlier"); var current = site(rolled.next(), NUMBERED, "later");
+             var behind = site(rolled.next(), NUMBERED, "behind")) {
+            var links = links(rolled.registry(), NUMBERED, old, current);
+
+            var failed = submit(behind, transitions(behind, links, throwing), null);
+            var drafts = behind.bare().getRefDatabase().getRefsByPrefix(StoreReferences.DRAFTS);
+            performed(submit(current, transitions(current, links, () -> FormsResult.ok(4L)), null));
+            var second = submit(behind, transitions(behind, links, throwing), null);
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
+                            failed.outcome()),
+                    () -> assertEquals(Optional.of(ENTRIES + ": step: java.io.UncheckedIOException"), failed.detail()),
+                    () -> assertEquals(List.of(), drafts, "no draft is written"),
+                    () -> assertEquals("R-006", performed(second).id(), "decided again after a fetch"));
         }
     }
 

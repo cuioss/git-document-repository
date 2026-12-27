@@ -512,6 +512,27 @@ class AliasDocumentsTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-31: two views of an index opened for no contributor are not the same once a source "
+                + "moved, so no listing answers for the commits of an earlier one")
+        void viewsOfAnIndexWithoutContributors(@Remote LocalRemote remote) {
+            var entry = new StoreRepository(word(), remote.uri().toString(), "", word(), null, null);
+            var collection = value(DocumentCollection.of(word(), Kind.MAIN));
+            try (var writer = value(opening(entry, List.of(collection)));
+                 var index = value(StoreIndex.<String>open(writer, Map.of()))) {
+                saved(writer, value(DocumentKey.of(collection, "one")));
+                var before = index.view();
+                saved(writer, value(DocumentKey.of(collection, "two")));
+                var after = index.view();
+
+                assertAll(
+                        () -> assertEquals(before.sources(), after.sources(), "the same sources"),
+                        () -> assertFalse(AliasDocuments.holdSame(before, after, index.collections()),
+                                "at another commit"),
+                        () -> assertTrue(AliasDocuments.holdSame(after, index.view(), index.collections())));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-31: an unknown alias and indexes that are not those of the alias are MALFORMED")
         void refusesOtherIndexes(@Remote LocalRemote earlier, @Remote LocalRemote later) {
             var alias = word();
@@ -650,20 +671,20 @@ class AliasDocumentsTest {
             }
         }
 
+        /** An id a collection of the kind takes. */
+        private static String idOf(Kind kind) {
+            return switch (kind) {
+                case PER_DOCUMENT -> Ulid.next();
+                case NUMBERED, MAIN -> "R-001";
+                case PER_KEY -> "p-" + word() + "/" + Ulid.next();
+            };
+        }
+
+        /** Every kind indexed as every other one, but for an entry on main, which an index of a numbered one reads. */
         static Stream<Arguments> otherKinds() {
-            var key = "p-" + word();
-            return Stream.of(
-                    Arguments.of(Kind.NUMBERED, "R-001", Kind.PER_DOCUMENT),
-                    Arguments.of(Kind.NUMBERED, "R-001", Kind.MAIN),
-                    Arguments.of(Kind.NUMBERED, "R-001", Kind.PER_KEY),
-                    Arguments.of(Kind.PER_DOCUMENT, Ulid.next(), Kind.NUMBERED),
-                    Arguments.of(Kind.PER_DOCUMENT, Ulid.next(), Kind.MAIN),
-                    Arguments.of(Kind.PER_DOCUMENT, Ulid.next(), Kind.PER_KEY),
-                    Arguments.of(Kind.MAIN, "R-001", Kind.PER_DOCUMENT),
-                    Arguments.of(Kind.MAIN, "R-001", Kind.PER_KEY),
-                    Arguments.of(Kind.PER_KEY, key + "/" + Ulid.next(), Kind.PER_DOCUMENT),
-                    Arguments.of(Kind.PER_KEY, key + "/" + Ulid.next(), Kind.NUMBERED),
-                    Arguments.of(Kind.PER_KEY, key + "/" + Ulid.next(), Kind.MAIN));
+            return Stream.of(Kind.values()).flatMap(written -> Stream.of(Kind.values())
+                    .filter(read -> read != written && !(written == Kind.MAIN && read == Kind.NUMBERED))
+                    .map(read -> Arguments.of(written, idOf(written), read)));
         }
 
         @ParameterizedTest(name = "{0} indexed as {2}")
@@ -752,10 +773,8 @@ class AliasDocumentsTest {
         }
 
         static Stream<Arguments> forms() {
-            return Stream.of(Arguments.of(Kind.PER_DOCUMENT, Ulid.next()), Arguments.of(Kind.NUMBERED, "R-001"),
-                    Arguments.of(Kind.MAIN, "R-001"), Arguments.of(Kind.PER_KEY, "p-key/" + Ulid.next()))
-                    .flatMap(kind -> Stream.of("", ".yaml", "/document.yaml", "/files/a.b")
-                            .map(form -> Arguments.of(kind.get()[0], kind.get()[1], form)));
+            return Stream.of(Kind.values()).flatMap(kind -> Stream.of("", ".yaml", "/document.yaml", "/files/a.b")
+                    .map(form -> Arguments.of(kind, idOf(kind), form)));
         }
 
         @ParameterizedTest(name = "{0} at <id>{2}")

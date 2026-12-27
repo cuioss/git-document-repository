@@ -3705,10 +3705,9 @@ is not meant for a request of a user.
 Tests: `LogicalAliasTest.Rollover`, `AliasDocumentsTest.Rollover` (a new document lands in the later repository, the
 earlier one stays readable, both are located, the listing names the documents per repository,
 `namesTheCollectionsNoContributorReads`, `namesNoCollectionOfAnotherAlias`, `namesTheUnreadCollectionsOfTheRoot`,
-`namesTheCollectionOfADocumentLeftOut`, `namesNoCollectionForItsCounter`,
-`namesNoCollectionWithoutContentOfItsOwn`, `namesTheCollectionOfADocumentOnAnotherBranch`, `listedOrNamed`,
-`unreadableBranch`,
-`refusesAnIndexOfAnotherPath`, `refusesSwappedIndexes`, `collectionOfAnotherKind`); in `git-forms`
+`namesTheCollectionOfADocumentLeftOut`, `namesNoCollectionForItsCounter`, `namesNoCollectionWithoutContentOfItsOwn`,
+`namesTheCollectionOfADocumentOnAnotherBranch`, `listedOrNamed`, `unreadableBranch`, `refusesAnIndexOfAnotherPath`,
+`refusesSwappedIndexes`, `collectionOfAnotherKind`, `viewsOfAnIndexWithoutContributors`); in `git-forms`
 `AliasRolloverTest.listingOfADirectoryWithoutItsDocument`.
 
 [#GDR-GEN-1]

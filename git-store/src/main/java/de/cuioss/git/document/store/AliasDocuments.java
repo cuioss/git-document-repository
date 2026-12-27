@@ -25,7 +25,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.TreeSet;
 
 
@@ -341,14 +340,17 @@ public final class AliasDocuments {
             }
             return StoreResult.ok(new Listed(List.copyOf(keys), unread));
         }
+    }
 
-        /** Whether two views hold the same sources at the same commits with the same entries. */
-        private static <E> boolean holdSame(StoreIndex.View<E> one, StoreIndex.View<E> other,
-                Collection<DocumentCollection> collections) {
-            Set<String> sources = one.sources();
-            return sources.equals(other.sources()) && sources.stream().allMatch(source -> collections.stream()
-                    .allMatch(collection -> one.sourceEntries(source, collection)
-                            .equals(other.sourceEntries(source, collection))));
-        }
+    /**
+     * Whether two views hold the same sources at the same commits with the same entries. The commits are compared
+     * apart from the entries: an index opened for no contributor holds none, and the listing reads its sources all
+     * the same.
+     */
+    static <E> boolean holdSame(StoreIndex.View<E> one, StoreIndex.View<E> other,
+            Collection<DocumentCollection> collections) {
+        return one.commits().equals(other.commits()) && one.sources().stream().allMatch(source -> collections.stream()
+                .allMatch(collection -> one.sourceEntries(source, collection)
+                        .equals(other.sourceEntries(source, collection))));
     }
 }

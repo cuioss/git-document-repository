@@ -161,18 +161,31 @@ final class TransitionSave {
      *         and for a key that is given none
      */
     private @Nullable Result notAllocated(DocumentKey key) {
+        @Nullable Result refused = refusedAllocation(key);
         try {
-            Optional<TransitionGuards.Refused> refused = context.noAllocation(key);
-            if (refused.isPresent() && context.needsEarlierCounter(key)) {
-                StoreResult<List<String>> fetched = writer.fetch();
-                if (!fetched.isOk()) {
-                    return TransitionOutcomes.passOn(fetched);
-                }
-                refused = context.noAllocation(key);
+            if (refused == null || !context.needsEarlierCounter(key)) {
+                return refused;
             }
-            return refused.map(refusal -> TransitionOutcomes.notPerformed(refusal.<String>result())).orElse(null);
         } catch (ReadFailure e) {
             return TransitionOutcomes.readFailed(e);
+        }
+        StoreResult<List<String>> fetched = writer.fetch();
+        return fetched.isOk() ? refusedAllocation(key) : TransitionOutcomes.passOn(fetched);
+    }
+
+    /**
+     * Refuses a new entry its repository allocates no number for, on the clone as it is. An
+     * {@link UncheckedIOException} of the {@link RunningNumbers.Earlier} is the passed-on
+     * {@link de.cuioss.git.document.core.GitOutcome#FAILED}, as the store ends a save whose step throws one.
+     */
+    private @Nullable Result refusedAllocation(DocumentKey key) {
+        try {
+            return context.noAllocation(key)
+                    .map(refusal -> TransitionOutcomes.notPerformed(refusal.<String>result())).orElse(null);
+        } catch (ReadFailure e) {
+            return TransitionOutcomes.readFailed(e);
+        } catch (UncheckedIOException e) {
+            return TransitionOutcomes.stepFailed(key, e);
         }
     }
 

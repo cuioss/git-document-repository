@@ -303,7 +303,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-18[GDR-STORE-18].
 * A pseudonym must be stable for the same authority and subject while its entry exists.
 * After an erasure the provider must resolve that pseudonym as a former member, no longer the person. The same
   authority and subject later receive a new pseudonym that itself reveals no link to the erased one. The subject hash
-  in the history of the persons' repository links both until that repository is rotated.
+  in the history of the persons' repository links both until that repository is rotated and the old repository, its
+  clones and its backups are deleted.
 * Outside the provider's own entries, the store must write no data from the provider into a repository except
   pseudonyms.
 

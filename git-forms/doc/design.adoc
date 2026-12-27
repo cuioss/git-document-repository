@@ -3644,7 +3644,9 @@ the per-attempt step of its save, for a repository without a counter file.
 For an alias that rolled over more than once, the closing record of the latest closed repository answers for every
 repository before it: a repository that allocated no number is closed at the counter its definition continues, so
 the definition of the third repository continues the second one alone. `RunningNumbers.highest(readings)` answers the
-highest of several readings, for an application whose definition continues more than one of them.
+highest of several readings, for an alias whose latest closed repository does not answer for those before it: its
+closing record is below the counter of an earlier repository, or an `Earlier` of the application reads its own
+repository only. A closing record is final, so such a one is not repaired by closing the repository again.
 
 *What the library refuses.* An entry saved in the earlier repository after the later one allocated would receive a
 number the later repository also assigns. Two checks keep that from happening. Each is made with one rule
@@ -3780,9 +3782,9 @@ Tests: `AliasRolloverTest` (`numbersContinueAcrossARollover`, `numbersContinueAc
 `definitionWithinTheOtherRepositoryOfThePath`, `closingIsRepeatable`, `closingTheCurrentRepository`,
 `closingThatWritesNothing`, `closingDraftThatIsNotDiscarded`, `closingDefaults`, `closingWithoutAKnownCounter`,
 `noNumberTwiceWhateverClosesTheSecond`, `closingWithAKindOfAnotherPath`, `closingBehindTheEntries`,
-`closingAcrossTheDayOfTheRollover`,
-`transitionAcrossTheDayOfTheRollover`, `clonePredatesTheFirstEntry`, `firstEntryWithoutTheRemote`, `closingAnUnreadableCounter`,
-`unreadableEarlierCounter`, `highestEarlierCounter`).
+`closingAcrossTheDayOfTheRollover`, `transitionAcrossTheDayOfTheRollover`, `clonePredatesTheFirstEntry`,
+`firstEntryWithoutTheRemote`, `earlierCounterThatThrows`, `closingAnUnreadableCounter`, `unreadableEarlierCounter`,
+`highestEarlierCounter`).
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-forms`

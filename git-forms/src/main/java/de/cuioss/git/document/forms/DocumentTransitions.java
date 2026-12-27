@@ -748,11 +748,12 @@ public final class DocumentTransitions {
          * {@link StoreOutcome#REFUSED}. A later repository of the alias
          * allocates its first number only with the counter of the earlier one
          * ({@link #continuing(RunningNumbers.Earlier)}); without it the transition ends with the passed-on
-         * {@link StoreOutcome#MALFORMED}, once a fetch showed no counter file of that repository either, so no
-         * numbering starts again at 1. The entries a repository holds keep
-         * their saves, transitions and attached files. The definition is used with the writer of that entry only
-         * ({@link StoreWriter#entry()}): {@link DocumentTransitions} and {@link RunningNumbers#close} refuse another
-         * one, and the closing refuses the repository that is the current one.
+         * {@link StoreOutcome#MALFORMED}, once the clone holds no counter file of that repository after a fetch
+         * either, so no numbering starts again at 1. A branch the store holds back stays behind its fetched tip after a
+         * fetch ({@link StoreWriter#heldBranches()}), so the refusal then says nothing about the remote. The entries a
+         * repository holds keep their saves, transitions and attached files. The definition is used with the writer of
+         * that entry only ({@link StoreWriter#entry()}): {@link DocumentTransitions} and {@link RunningNumbers#close}
+         * refuse another one, and the closing refuses the repository that is the current one.
          *
          * @param registry the registry that holds the entries of the alias
          * @param entry    the entry of the repository the definition is used in: its alias and its path are those of

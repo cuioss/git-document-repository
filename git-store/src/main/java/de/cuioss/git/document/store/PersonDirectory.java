@@ -38,9 +38,9 @@ import java.util.List;
  * this interface. After an erasure, an operation of the provider, the provider no longer returns the person for that
  * pseudonym and resolves it as a {@link PersonEntry.FormerMember}; a later first login with the same authority and
  * subject receives a new pseudonym. The pseudonym itself reveals no link to the erased one; for the provider
- * {@code git} the subject hash in the history of the persons' repository links both until that repository is rotated.
- * Outside the provider's own entries, the store writes no data it obtains from the provider into a repository except
- * pseudonyms.
+ * {@code git} the subject hash in the history of the persons' repository links both until that repository is rotated
+ * and the old repository, its clones and its backups are deleted. Outside the provider's own entries, the store writes
+ * no data it obtains from the provider into a repository except pseudonyms.
  * <p>
  * Every operation returns a {@link StoreResult}. A detail never carries a name, a subject, an e-mail address or a
  * contact value (GDR-NFR-3).

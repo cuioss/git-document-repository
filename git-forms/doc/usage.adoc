@@ -979,6 +979,10 @@ After a second rollover, close the second repository with its definition, wired 
 closed at the counter of the alias also when it allocated no number, and the third repository continues the second
 one alone (`AliasRolloverTest#numbersContinueAcrossTwoRollovers`). A definition that was given neither the registry nor
 the earlier counter does not close it (`#noNumberTwiceWhateverClosesTheSecond`).
+Compare the counter `close` answers with the numbers of every earlier repository before the later one takes its first
+entry: a closing record is final, also one below an earlier counter. In that case pass
+`RunningNumbers.highest(List.of(...))` over the readings of every earlier repository to `continuing`
+(`#highestEarlierCounter`).
 While the earlier counter cannot be read, the first entry of the later repository is refused. Once another instance
 saved that entry, a transition that finds no counter in its clone fetches before it is refused, so it needs the earlier
 counter no more (`#clonePredatesTheFirstEntry`, xref:design.adoc#GDR-FORMS-24[Design, GDR-FORMS-24]).

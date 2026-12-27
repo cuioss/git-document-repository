@@ -574,6 +574,13 @@ public final class StoreIndex<E> implements AutoCloseable {
             return new TreeSet<>(published.keySet());
         }
 
+        /** The commit every source is indexed at, by the full name of the source. */
+        Map<String, ObjectId> commits() {
+            Map<String, ObjectId> commits = new HashMap<>();
+            published.forEach((source, indexed) -> commits.put(source, indexed.commit()));
+            return commits;
+        }
+
         /**
          * Returns the commit a source reference is indexed at together with the entries of one collection on it.
          *

@@ -653,8 +653,9 @@ public final class RunningNumbers {
 
     /**
      * The highest of the counters several earlier repositories of an alias reached (GDR-FORMS-24): the reading for an
-     * alias that rolled over more than once whose later definition continues several of them, as where an
-     * {@link Earlier} of the application does not answer for the repositories before its own.
+     * alias that rolled over more than once and whose latest closed repository does not answer for those before it,
+     * as with a closing record below the counter of an earlier one or with an {@link Earlier} of the application that
+     * reads its own repository only.
      *
      * @param counters the readings of the earlier repositories, in any order
      * @return a reading that answers the highest counter, 0 for no reading, and the first result that is no valid
@@ -696,7 +697,9 @@ public final class RunningNumbers {
          *         with its outcome and a detail that names the counter path and the rule, never the detail of this
          *         result. An implementation is called before the draft of a transition is written and inside the
          *         per-attempt step of a save, of a transition or of a closing, so it must not call the writer of that
-         *         save; an exception it throws leaves the call
+         *         save. An {@link java.io.UncheckedIOException} it throws ends the transition or the closing as the
+         *         passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}; every other exception leaves the
+         *         call
          */
         FormsResult<Long> counter();
     }
