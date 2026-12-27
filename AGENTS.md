@@ -246,8 +246,8 @@ any type through `Binaries` of `git-store`, bounded by `store.binaries.max-size`
 of the kind; its name, media type and size are `gdr.files.<ulid>`, and every save checks that entry and file belong
 together. Output: `DocumentTemplate`, `OutputCheck` and the main class `VerifyOutput`. `OutputCheck` takes every
 directory that holds `document.yaml` or `report.adoc` for a document: a report without a data file, and a data file, a
-part or a fragment that is a symbolic link or a gitlink, is `MALFORMED`. `VerifyOutput` prints the number of outputs it checked (`checked: <n>`)
-and exits `2` when it checked none. The main class
+part or a fragment that is a symbolic link or a gitlink, is `MALFORMED`. `VerifyOutput` prints the number of outputs it checked (`checked: <n>`) once the
+comparison is complete, not after a failure that ends it, and exits `2` when it checked none. The main class
 `ListDocuments [--path <path>] [--names] <git-dir> <configuration-dir> <alias>` lists the documents and entries of a repository, one
 tab-separated line each (key, creation time in UTC, kind, state, name); it writes nothing and prints a name only with
 `--names` (GDR-FORMS-16). The main classes read their files through the package-private `LocalFiles`. In
@@ -331,8 +331,8 @@ that entering commit, and a completed one is not performed again after a save wi
 collection branch nor on `main`, is refused as the passed-on `NOT_FOUND` before anything is written and on every attempt
 (GDR-FORMS-9). `DocumentTransitions` runs a transition or a
 stage operation over `StoreWriter`, on a `Definition` built by `Definition.of`, which returns a stage that does not
-match the schema or the template as `MALFORMED`, as it does a `when` of a stage or a deadline that names a field the
-structure of the schema rules out (`SchemaFields.reaches`; a schema that permits further properties rules none out); its `possible(caller, key)` answers the transitions of the current
+match the schema or the template as `MALFORMED`, as it does a `when` of a stage or a deadline that can never hold, since it needs a field the
+structure of the schema rules out (`Condition.canHold`, `SchemaFields.reaches`; an object that permits further properties rules out none of its own); its `possible(caller, key)` answers the transitions of the current
 state with whether the caller holds their rights (`PossibleTransitions`), and its save and version commits carry the
 trailer `Transition: <id>` or `Stage: <stage> complete|reopen` after `Actor`, both keys reserved by `git-store`.
 `OutputCheck.check` of a kind with a template refuses a document that records another kind (`MALFORMED`); a kind

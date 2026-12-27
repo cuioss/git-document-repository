@@ -1049,7 +1049,8 @@ argument, never the path or the linked component.
 The template file is required, so the main class does not check a
 numbered kind without a template; its check checks nothing.
 
-Once the outputs are compared, the run prints the number of outputs it checked on standard error, as `checked: <n>`.
+Once the outputs are compared, the run prints the number of outputs it checked on standard error, as `checked: <n>`;
+a failure that ends the comparison, as a document that cannot be decoded, ends the run without that line.
 A run that checked none is no passed check (the owner's decision of 2026-12-27): a collection the commit holds no
 document of, a mistyped or renamed one included, ends the run with the exit code `2` and the line
 `NOT_FOUND collection: the commit holds no document of it`, which does not carry the argument. So a CI job that names
@@ -1454,8 +1455,9 @@ differs from BASE in every key another writer saved since, and the step writes t
 call is `Performed` and the other change is gone, as
 xref:../../doc/requirements/git-store.adoc#GDR-STORE-5[GDR-STORE-5] requires of a file saved without an expected
 blob id. The same holds within one object, which is one key. A caller that saves a file a user loaded therefore
-passes the blob id the user loaded it at as its expected blob id; the call is then `Conflicting` and writes nothing
-when the file changed meanwhile.
+passes the blob id the user loaded it at as its expected blob id; the call is then `Conflicting` and saves nothing
+onto the branch when the file changed meanwhile. The draft of the caller keeps the edits of the call, as after every
+save that did not succeed (`LoadedFileEditTest#withTheLoadedBlobId`).
 
 === Saves Without a Step
 
@@ -1480,7 +1482,8 @@ A document can record a state its workflow does not declare: the state was renam
 while documents were in it. The workflow then says nothing about that document, neither a transition nor a `frozen`
 mark nor a `right`, so the library writes nothing to it (`TransitionGuards.notWritableIn`):
 
-* `perform`, `complete`, `reopen`, `Attachments.attach` and `detach` (one check, `Attachments.denied`) end as the passed-on `MALFORMED` with the detail
+* `perform`, `complete`, `reopen`, `Attachments.attach` and `detach` (one check, `Attachments.denied`, made once
+  before the draft is written, as for a frozen state) end as the passed-on `MALFORMED` with the detail
   `state: not declared by the workflow`, which names no state
   (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The refusal comes where a frozen state is refused:
   after the state is read, before a right is asked, before the verifier is called and before a draft is written, and
@@ -1770,8 +1773,10 @@ configuration of the kind causes. The stage details are:
 * a narrative name the template does not insert with `{{>name}}` (<<GDR-FORMS-4>>); a kind without a template inserts
   none (`stages[1].narrative[0]: a fragment the template does not insert`). `DocumentTemplate` gives the package the
   names it inserts for this check;
-* a `when` that names a field the structure of the schema rules out (`stages[1].when: a field the schema cannot hold`).
-  A condition on such a field never holds, so the stage would never apply: the finalize would not wait for it and
+* a `when` that can never hold, since it needs a field the structure of the schema rules out
+  (`stages[1].when: a field the schema cannot hold`). A field condition on such a field never holds, an `any` when
+  none of its alternatives can and an `all` when one of its conditions cannot (`Condition.canHold`); a `when` that can
+  hold through another alternative loads (`WhenReachabilityTest#alternatives`). So the stage would never apply: the finalize would not wait for it and
   would not ask for the mandatory fields of its part, and one wrong letter in the workflow file would show only to
   somebody who works on the stage, never to somebody who skips it.
 
@@ -1787,7 +1792,8 @@ value that would hold it:
   a reference with one target, has `"additionalProperties": false` or `"unevaluatedProperties": false`.
 
 A segment is also ruled out below a value whose `type`, by a schema that applies for certain, permits neither an
-object nor a list: a text holds no member.
+object nor a list: a text holds no member. So is a property that such a schema declares as `false`; a declaration as
+`true` constrains nothing, and `false` in a branch of `anyOf` rules out the branch only.
 
 Everything else is left to the data, so the check refuses no workflow that a document could satisfy: a schema that
 permits further properties rules no field out, and a mistyped pointer over such a schema loads and never holds. That
@@ -2159,7 +2165,7 @@ the passed-on `MALFORMED` with the detail `deadlines[<n>].offset: the field is n
 or with the format date for an offset of whole days` (the owner's decision of 2026-12-08). The validator does not
 assert `format` (<<GDR-FORMS-2>>), so a value of another form in such a field is no validation error: it gives no
 deadline. A `field` rule without `offset` and a `met-by` are not checked against the schema. A `when` is checked as
-the `when` of a stage is (<<stages>>): one that names a field the structure of the schema rules out is the passed-on
+the `when` of a stage is (<<stages>>): one that can never hold, since it needs a field the structure of the schema rules out, is the passed-on
 `MALFORMED` with the detail `deadlines[<n>].when: a field the schema cannot hold`, since such a deadline would never be
 due (`WhenReachabilityTest#deadlineCondition`).
 

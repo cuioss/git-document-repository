@@ -30,6 +30,7 @@ import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
@@ -101,7 +102,9 @@ class LoadedFileEditTest {
                     () -> assertEquals(new Result.Conflicting(List.of(documentPath(key))), result,
                             "the file changed since the user loaded it"),
                     () -> assertEquals(before, tip(remote.repository(), StoreReferences.target(key)),
-                            "nothing saved"));
+                            "nothing saved"),
+                    () -> assertNotNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key))),
+                            "the draft of the caller keeps the edit of the call"));
         }
     }
 

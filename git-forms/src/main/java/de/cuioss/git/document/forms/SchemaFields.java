@@ -242,7 +242,8 @@ final class SchemaFields {
      * no schema applied to the holding value declares in {@code properties}, while none of them has
      * {@code patternProperties} or leaves further properties to a schema, and one that applies for certain, the root
      * or a schema reached from it through {@code properties}, {@code allOf} and a reference with one target, forbids
-     * them with {@code "additionalProperties": false} or {@code "unevaluatedProperties": false}; or the value that
+     * them with {@code "additionalProperties": false} or {@code "unevaluatedProperties": false}; or such a schema
+     * declares the property as {@code false}; or the value that
      * would hold the segment has, by such a schema, a {@code type} that permits neither an object nor a list.
      * The walk ends, with the location counted as reachable, at the first segment that may be the position of an
      * item: nothing after it is checked. Everything else
@@ -260,7 +261,7 @@ final class SchemaFields {
         boolean mapping = true;
         for (String segment : path) {
             if (Reserved.KEY.equals(segment) || !mapping && SchemaResources.itemIndex(segment) >= 0
-                    && sure.stream().noneMatch(schema -> "object".equals(schema.get("type")))) {
+                    && sure.stream().noneMatch(SchemaFields::declaresObjectAlone)) {
                 return true;
             }
             if (sure.stream().anyMatch(SchemaFields::holdsNoMember)) {
@@ -270,18 +271,30 @@ final class SchemaFields {
             if (declared.isEmpty()) {
                 return leavesFurther(applied) || sure.stream().noneMatch(SchemaFields::forbidsFurther);
             }
-            if (declared.stream().anyMatch(Boolean.class::isInstance)) {
-                return true;
+            List<Object> sureDeclared = declaredAs(sure, segment);
+            if (sureDeclared.contains(Boolean.FALSE)) {
+                return false;
             }
+            // a boolean schema describes no value: true constrains nothing, and false in a branch rules out the branch
             List<Map<?, ?>> below = new ArrayList<>();
             declared.forEach(schema -> FormSchema.addSchema(below, schema));
+            if (below.isEmpty()) {
+                return true;
+            }
             List<Map<?, ?>> sureBelow = new ArrayList<>();
-            declaredAs(sure, segment).forEach(schema -> FormSchema.addSchema(sureBelow, schema));
+            sureDeclared.forEach(schema -> FormSchema.addSchema(sureBelow, schema));
             applied = inPlace(below);
             sure = closure(sureBelow, this::certain);
             mapping = false;
         }
         return true;
+    }
+
+    /** Whether a schema declares the type {@code object} alone, as a text or as the only entry of a list. */
+    private static boolean declaresObjectAlone(Map<?, ?> schema) {
+        Object type = schema.get("type");
+        return "object".equals(type)
+                || type instanceof List<?> types && types.size() == 1 && "object".equals(types.getFirst());
     }
 
     /** Whether the {@code type} of a schema permits neither an object nor a list, so its value holds no member. */

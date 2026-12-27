@@ -66,6 +66,10 @@ class WhenReachabilityTest {
     }
 
     private static Workflow workflow(String pointer, String deadlines) {
+        return workflowWhen("{ field: %s, equals: true }".formatted(pointer), deadlines);
+    }
+
+    private static Workflow workflowWhen(String when, String deadlines) {
         var parsed = Workflow.parse("workflows/stages.yaml", bytes("""
                 states: [draft, review, approved]
                 transitions:
@@ -76,8 +80,8 @@ class WhenReachabilityTest {
                   - name: assessment
                     part: assessment
                     after: [triage]
-                    when: { field: %s, equals: true }
-                """.formatted(pointer) + deadlines));
+                    when: %s
+                """.formatted(when) + deadlines));
         assertTrue(parsed.isOk(), () -> "the workflow is read: " + parsed.detail());
         return Objects.requireNonNull(parsed.value());
     }
@@ -118,6 +122,18 @@ class WhenReachabilityTest {
                 Arguments.of("a member of a field that is a text", """
                         {"type": "object", "gdr-split": true, "properties": {"relevant": {"type": "string"}}}""", "",
                         "/triage/relevant/value"),
+                Arguments.of("a position in a part whose type lists the object alone", """
+                        {"type": "object", "gdr-split": true, "properties": {"detail": {"type": ["object"],
+                         "additionalProperties": false, "properties": {"level": {"type": "boolean"}}}}}""", "",
+                        "/triage/detail/0"),
+                Arguments.of("a property the part declares as false", """
+                        {"type": "object", "gdr-split": true, "additionalProperties": false,
+                         "properties": {"relevant": false, "urgent": {"type": "boolean"}}}""", "",
+                        "/triage/relevant"),
+                Arguments.of("a member of a text that another declaration permits as true", """
+                        {"type": "object", "gdr-split": true, "properties": {"relevant": true},
+                         "allOf": [{"properties": {"relevant": {"type": "string"}}}]}""", "",
+                        "/triage/relevant/value"),
                 Arguments.of("a part closed through a reference", """
                         {"type": "object", "gdr-split": true, "properties": {"relevant": {"type": "boolean"},
                          "detail": {"$ref": "#/$defs/detail"}}}""", """
@@ -155,6 +171,10 @@ class WhenReachabilityTest {
                 Arguments.of("a property declared beside unevaluatedProperties through allOf", """
                         {"type": "object", "gdr-split": true, "unevaluatedProperties": false,
                          "allOf": [{"properties": {"relevant": {"type": "boolean"}}}]}""", "", "/triage/relevant"),
+                Arguments.of("a property only a branch declares as false", """
+                        {"type": "object", "gdr-split": true,
+                         "anyOf": [{"properties": {"relevant": false}},
+                                   {"properties": {"relevant": {"type": "boolean"}}}]}""", "", "/triage/relevant"),
                 Arguments.of("a member of a field that may be an object", """
                         {"type": "object", "gdr-split": true,
                          "properties": {"relevant": {"type": ["object", "null"]}}}""", "", "/triage/relevant/value"),
@@ -178,6 +198,30 @@ class WhenReachabilityTest {
         var result = defined(schema(triage, rest), workflow(pointer, ""));
 
         assertTrue(result.isOk(), () -> name + ": " + result.detail());
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a when that can hold through one alternative loads, one that cannot is MALFORMED")
+    void alternatives() {
+        var schema = schema(CLOSED_TRIAGE, "");
+
+        var oneAlternative = defined(schema, workflowWhen("""
+                { any: [ { field: /triage/relevent, equals: true }, { field: /triage/relevant, equals: true } ] }""",
+                ""));
+        var noAlternative = defined(schema, workflowWhen("""
+                { any: [ { field: /triage/relevent, equals: true }, { field: /triage/relevnt, equals: true } ] }""",
+                ""));
+        var oneOfAll = defined(schema, workflowWhen("""
+                { all: [ { field: /triage/relevent, equals: true }, { field: /triage/relevant, equals: true } ] }""",
+                ""));
+
+        assertAll(
+                () -> assertTrue(oneAlternative.isOk(),
+                        () -> "the condition holds through the declared field: " + oneAlternative.detail()),
+                () -> assertEquals(refused("stages[1].when: a field the schema cannot hold"), noAlternative,
+                        "no alternative can hold"),
+                () -> assertEquals(refused("stages[1].when: a field the schema cannot hold"), oneOfAll,
+                        "every condition of all must hold, and one cannot"));
     }
 
     @Test

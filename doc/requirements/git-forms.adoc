@@ -134,8 +134,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
   reopened.
 * An edit of the part of its own stage that a stage operation carries must be the content of the part the operation
   writes, checked as that part. No edit of a caller may be left out of a call that succeeds.
-* An applicability condition of a stage that names a field the structure of the schema rules out must be refused as
-  malformed when the kind is loaded, naming the stage: such a stage would never apply. A schema that permits further
+* An applicability condition of a stage that can never hold, since it needs a field the structure of the schema
+  rules out, must be refused as malformed when the kind is loaded, naming the stage: such a stage would never apply. A schema that permits further
   properties rules no field out.
 
 Source: the format, the rights and the query are the features of the application's user interface, placed by
@@ -172,7 +172,7 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[GDR-FORMS-5].
   (<<GDR-FORMS-11>>): from a stale or closed index the call must end as unavailable and list nothing.
 * Deadlines and their status must not be stored as separate data.
 * A deadline may carry a data condition (`when`); for a document where it does not hold, it gives none. A condition
-  that names a field the structure of the schema rules out must be refused as malformed when the kind is loaded,
+  that can never hold, since it needs a field the structure of the schema rules out, must be refused as malformed when the kind is loaded,
   naming the deadline.
 * One condition language must serve the `when` of deadlines and stages (<<GDR-FORMS-5>>). A condition must be bounded
   in size and depth and refused as a result when malformed; its evaluation must never throw for data of the data

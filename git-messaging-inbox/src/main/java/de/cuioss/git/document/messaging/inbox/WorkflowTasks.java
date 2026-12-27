@@ -150,8 +150,9 @@ public final class WorkflowTasks implements Finder<WorkflowTask, TaskQuery> {
      * <p>
      * A holder is a person whose entry of the person directory names the role, and so a recipient, not a person with
      * a right: with the provider {@code git} a user enters and changes the memberships of the entry alone, and
-     * nobody confirms them. No right, approval or access derives from being a holder; who may perform the transition
-     * the application's {@code AccessCheck} of {@code git-forms} decides from its own login and groups.
+     * nobody confirms them. No right, approval or access derives from being a holder; where the workflow declares
+     * a right on the transition or the state, the application's {@code AccessCheck} of {@code git-forms} decides it
+     * from its own login and groups, and a transition without a right is open to every caller.
      *
      * @param kind  the id of the kind of the document
      * @param state the state of the document

@@ -167,7 +167,7 @@ Approved by the board on 2026-12-01
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #280, `Definition.of` refuses a `when` of a stage, and of a deadline, that names a field the structure of the schema rules out (`stages[<n>].when: a field the schema cannot hold`). Left: over a schema that permits further properties a mistyped pointer loads, as does a pointer from the position of an item of a list on, which the usage guide names as a known gap for stages as for deadlines.
+*Fixed:* #280, `Definition.of` refuses a `when` of a stage, and of a deadline, that can never hold, since it needs a field the structure of the schema rules out (`stages[<n>].when: a field the schema cannot hold`). Left: over a schema that permits further properties a mistyped pointer loads, as does a pointer from the position of an item of a list on, which the usage guide names as a known gap for stages as for deadlines.
 
 *Where:* `DocumentTransitions.java:712-733`, `Stages.java:93-96`, `TransitionStep.java:569-583`, `StageChecks.java:235-248`.
 

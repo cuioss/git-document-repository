@@ -301,7 +301,8 @@ public final class OutputCheck {
         for (String name : List.of(DocumentLayout.DOCUMENT_FILE, DocumentLayout.OUTPUT_FILE)) {
             String suffix = "/" + name;
             Stream.concat(files.stream(), others.stream())
-                    .filter(path -> path.startsWith(prefix) && path.endsWith(suffix))
+                    .filter(path -> path.length() > prefix.length() + suffix.length() && path.startsWith(prefix)
+                            && path.endsWith(suffix))
                     .map(path -> path.substring(prefix.length(), path.length() - suffix.length()))
                     .filter(unit -> !unit.isEmpty() && unit.indexOf('/') < 0 && unit.charAt(0) != '.')
                     .forEach(units::add);

@@ -18,6 +18,7 @@ package de.cuioss.git.document.forms;
 import static de.cuioss.git.document.forms.OutputCheckTest.BRANCH;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Map;
 import java.util.Set;
@@ -74,6 +75,21 @@ class OutputCheckForgedReportTest {
         assertAll(
                 () -> assertEquals(expected, erased(checked), "the report is no output of data the commit holds"),
                 () -> assertEquals(expected, erased(compared), "the comparison of the main class"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-4: a file of those names in the collection directory itself is no document")
+    void fileInTheCollectionDirectory(@InMemory Repository repository) throws Exception {
+        var matching = Document.generate();
+        var collection = matching.directory().substring(0, matching.directory().indexOf('/') + 1);
+        Map<String, byte[]> files = new TreeMap<>(matching.files(matching.output()));
+        files.put(collection + "report.adoc", files.get(matching.directory() + "report.adoc"));
+        files.put(collection + "document.yaml", files.get(matching.directory() + "document.yaml"));
+        OutputCheckTest.commit(repository, files);
+
+        var checked = check().check(repository, BRANCH);
+
+        assertTrue(checked.isOk(), () -> "the document beside them is checked: " + checked.detail());
     }
 
     @Test

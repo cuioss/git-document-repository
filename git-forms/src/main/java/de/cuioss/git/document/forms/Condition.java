@@ -16,14 +16,11 @@
 package de.cuioss.git.document.forms;
 
 import java.math.BigDecimal;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
+import java.util.function.Predicate;
 
 
 import org.jspecify.annotations.Nullable;
@@ -278,23 +275,22 @@ public sealed interface Condition permits Condition.Equals, Condition.In, Condit
     }
 
     /**
-     * The JSON Pointers of the fields a condition names, each once, in the order of the condition.
+     * Whether a condition can hold when only some fields can hold a value. A field condition cannot hold on a field
+     * that holds none, an {@link Any} can hold when one of its conditions can, an {@link All} when every one can.
      *
      * @param condition the condition
-     * @return the pointers, unmodifiable
+     * @param reachable whether the field of a JSON Pointer can hold a value
+     * @return {@code false} exactly when the condition holds for no data
      */
-    static List<String> pointers(Condition condition) {
-        Set<String> pointers = new LinkedHashSet<>();
-        Deque<Condition> pending = new ArrayDeque<>(List.of(condition));
-        while (!pending.isEmpty()) {
-            switch (pending.removeFirst()) {
-                case Equals(String pointer, _) -> pointers.add(pointer);
-                case In(String pointer, _) -> pointers.add(pointer);
-                case Any(List<Condition> conditions) -> pending.addAll(conditions);
-                case All(List<Condition> conditions) -> pending.addAll(conditions);
-            }
-        }
-        return List.copyOf(pointers);
+    static boolean canHold(Condition condition, Predicate<String> reachable) {
+        return switch (condition) {
+            case Equals(String pointer, _) -> reachable.test(pointer);
+            case In(String pointer, _) -> reachable.test(pointer);
+            case Any(List<Condition> conditions) ->
+                conditions.stream().anyMatch(alternative -> canHold(alternative, reachable));
+            case All(List<Condition> conditions) ->
+                conditions.stream().allMatch(required -> canHold(required, reachable));
+        };
     }
 
     private static void requirePointer(String pointer) {

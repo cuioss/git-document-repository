@@ -692,7 +692,7 @@ public final class DocumentTransitions {
 
         private static final String FORMAT = "format";
 
-        /** The problem of a {@code when} that names a field the structure of the schema rules out. */
+        /** The problem of a {@code when} that needs a field the structure of the schema rules out. */
         private static final String UNREACHABLE = "a field the schema cannot hold";
 
         private static final String MARKED = "marked with " + FormSchema.PERSONAL + ", whose value the index would hold";
@@ -825,7 +825,8 @@ public final class DocumentTransitions {
          *         detail {@code stages: a numbered kind has no stages},
          *         {@code stages[<n>].part: not a split object property of the schema},
          *         {@code stages[<n>].narrative[<m>]: a fragment the template does not insert} or, for a {@code when}
-         *         that names a field the structure of the schema rules out, so that the condition could never hold and
+         *         that can never hold, since the structure of the schema rules out the field of a condition, of every
+         *         alternative of an {@code any} or of one condition of an {@code all}, so that
          *         the stage would never apply, {@code stages[<n>].when: a field the schema cannot hold} (a schema that permits
          *         further properties rules no field out), the same for the {@code when} of a deadline
          *         ({@code deadlines[<n>].when: ...}), and for a deadline with
@@ -878,9 +879,10 @@ public final class DocumentTransitions {
         }
 
         /**
-         * The first {@code when} of a stage, then of a deadline, that names a field the structure of the schema rules
-         * out ({@link FormSchema#reaches}): a condition on it never holds, so the stage would never apply and leave
-         * the gate of the finalize, and the deadline would never be due.
+         * The first {@code when} of a stage, then of a deadline, that can never hold ({@link Condition#canHold}),
+         * since it needs a field the structure of the schema rules out ({@link FormSchema#reaches}): the stage would
+         * never apply and leave the gate of the finalize, and the deadline would never be due. A condition that can
+         * hold through another alternative of an {@code any} is not refused.
          */
         private static Optional<String> unreachableWhen(FormSchema schema, Workflow workflow) {
             List<Stage> stages = workflow.stages();
@@ -899,7 +901,7 @@ public final class DocumentTransitions {
         }
 
         private static boolean namesUnreachable(FormSchema schema, @Nullable Condition when) {
-            return when != null && Condition.pointers(when).stream().anyMatch(pointer -> !schema.reaches(pointer));
+            return when != null && !Condition.canHold(when, schema::reaches);
         }
 
         /**

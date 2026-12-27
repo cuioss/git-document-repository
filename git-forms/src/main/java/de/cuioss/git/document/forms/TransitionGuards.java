@@ -176,7 +176,7 @@ final class TransitionGuards {
      * The state no call writes a document or entry in: one the workflow does not declare, then a frozen one.
      *
      * @param state the state of the document or entry on the tip
-     * @return the refusal of {@link #undeclared(String)} or of {@link #frozenIn(String)}, else empty
+     * @return the refusal of {@link #notDeclared(String)} or of {@link #frozenIn(String)}, else empty
      */
     Optional<Refused> notWritableIn(String state) {
         return notDeclared(state).or(() -> frozenIn(state));

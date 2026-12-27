@@ -382,7 +382,8 @@ DocumentTransitions.Result result = transitions.perform(caller, attestation, key
 
 Source: `LoadedFileEditTest#withTheLoadedBlobId`; `loadedBlobId` is the blob id of the file in the revision the user
 was shown, as `RepositoryReader.snapshot` of `git-core` returns it per file. The call is then
-`Conflicting` with the path when the file changed since, and nothing is written: show the user the current revision.
+`Conflicting` with the path when the file changed since, and nothing is saved onto the branch; the draft of the
+caller keeps the edits of the call. Show the user the current revision.
 A call without edits needs none (xref:design.adoc#GDR-FORMS-5[Design, GDR-FORMS-5, The Merge Rule]).
 
 [#rules-for-every-writer]
@@ -514,9 +515,9 @@ Source: `IdentityVerificationTest#stageOperationIsVerified`.
 * An edit of the stage's own part in the change of `complete` or `reopen` is the content of the part the operation
   writes: one call saves the part and completes its stage, and `complete` is refused as `MANDATORY_FIELDS_MISSING`
   when that content lacks a mandatory field, whatever the branch holds (`StageOperationOwnPartTest`).
-* A `when` that names a field the schema cannot hold is refused when the kind is loaded
+* A `when` that can never hold, since it needs a field the schema cannot hold, is refused when the kind is loaded
   (`stages[<n>].when: a field the schema cannot hold`, `WhenReachabilityTest`): such a stage would never apply, and
-  the finalize would not wait for it. Only a schema that forbids further properties, with
+  the finalize would not wait for it. A `when` that can hold through another alternative of an `any` loads. Only a schema that forbids further properties, with
   `"additionalProperties": false` or `"unevaluatedProperties": false`, lets the library tell; see <<_known_gaps>>.
 * A completed part and its fragments are read-only until reopened.
 * While an applicable stage is open, the transition out of the initial state and every finalize are refused with
@@ -799,10 +800,14 @@ A value and a fragment are inserted as they are: the template escapes nothing, s
 and no text of one fixed context. A value that holds a line feed can therefore start a line of its own in the
 output, and a line that starts with `=` is a heading, one such as `include::...[]` a directive and `++++` a
 passthrough block; a fragment is AsciiDoc by purpose and can hold all of them. The output check compares bytes and
-says nothing about what a renderer makes of them. Two measures keep a report to the structure of its template:
+says nothing about what a renderer makes of them. The measures below lower that risk; none of them guarantees the
+structure of the template:
 
-* declare a field that the template inserts on a line of its own, or within a line, with a `pattern` that permits no
-  line feed, such as `"pattern": "^[^\r\n]*$"`, so a save with a multi-line value is `INVALID` at the field;
+* declare a field that the template inserts with a `pattern` that permits no line feed, such as
+  `"pattern": "^[^\r\n]*$"`, so a save with a multi-line value is `INVALID` at the field. A value of one line still
+  takes the meaning of its place: inserted on a line of its own, `= Title` is a heading and `include::...[]` a
+  directive. So insert such a field within a line of the template, after a label for example, or restrict its
+  `pattern` to the characters the field needs;
 * render the output without includes and without passthroughs reaching a reader. In Asciidoctor the safe mode
   `secure` disables the include directive and reads no file for it. No safe mode limits what a passthrough puts into
   the output or sanitises it, so pass the rendered HTML through a sanitiser before it is embedded into a page of the
@@ -1089,7 +1094,8 @@ java ... de.cuioss.git.document.forms.VerifyOutput [--path <path>] <git-dir> <re
 ----
 
 Source: the Javadoc of `VerifyOutput` (xref:design.adoc#GDR-FORMS-4[`git-forms` Design, GDR-FORMS-4]). The run
-prints the number of outputs it checked on standard error, as `checked: <n>`. Exit codes:
+prints the number of outputs it checked on standard error, as `checked: <n>`, once the comparison is complete; a
+failure that ends the comparison ends the run without that line. Exit codes:
 
 * `0`: at least one output was checked, and every checked output matches;
 * `1`: an output mismatches or is missing, each path on one line of standard output;

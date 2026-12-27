@@ -77,8 +77,11 @@ import org.jspecify.annotations.Nullable;
  * {@link AccessCheck} of the application is asked for the right of that state, after the pseudonym of the caller was
  * resolved and before anything is uploaded or written. {@link AccessResult#DENIED} is
  * {@link FormsOutcome#ACCESS_DENIED}, {@link AccessResult#UNAVAILABLE} the passed-on {@link StoreOutcome#UNAVAILABLE};
- * a state without a right stays open to every caller, and a workflow none of whose states declares a right or is
- * marked {@code frozen} reads no state. A document or entry whose state is marked {@code frozen: true} takes no
+ * a state without a right stays open to every caller. Every call reads the state: a document or entry whose
+ * state the workflow does not declare takes no attached file and loses none, the passed-on
+ * {@link StoreOutcome#MALFORMED} with {@value TransitionGuards#UNDECLARED}. The state is read once, before the draft
+ * is written; the save of a transition checks it again on every attempt. A document or entry whose state is marked
+ * {@code frozen: true} takes no
  * attached file and loses none (GDR-FORMS-17): both calls end {@link FormsOutcome#DOCUMENT_FROZEN} before the right
  * is asked and before anything is uploaded or written. {@link #open} asks nothing: it reads. A detail names a path or an argument, never a
  * display name (GDR-NFR-3). An instance is immutable and may serve every thread.
