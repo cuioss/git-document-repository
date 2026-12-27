@@ -922,7 +922,7 @@ tags exits `2`, and on a shallow one too (`AnchorVerificationTest.Guards#shallow
 commit-signing allowed signers on the newest checkpoint tag, `refs/tags/checkpoints/<n>` with the highest `n`, which
 reaches every checkpoint through its parents, and on the notes reference `refs/notes/anchors/<provider>`: the store
 signs every checkpoint commit and every notes commit, and a commit somebody else put there is then a finding
-(`AnchorVerificationTest.WithoutSubject#replacedNewestCheckpoint`). The
+(`AnchorVerificationTest.WithoutSubject#replacedNewestCheckpointBeforeTheDueCheck`). The
 anchor verification alone does not tell who made a checkpoint.
 
 `VerifySignatures` prints `<commit id> <reason>` per finding. It follows a version to its source: every commit a
