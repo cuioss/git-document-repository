@@ -103,7 +103,7 @@ class LoadedFileEditTest {
                     () -> assertEquals(before, tip(remote.repository(), StoreReferences.target(key)),
                             "nothing saved"),
                     () -> assertTrue(files(fixture.bareClone(), value(StoreReferences.draft("p-author", key)))
-                            .get(documentPath(key)).contains("owner: new owner"),
+                                    .get(documentPath(key)).contains("owner: new owner"),
                             "the draft of the caller keeps the edit of the call"));
         }
     }
