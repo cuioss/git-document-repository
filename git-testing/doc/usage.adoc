@@ -151,6 +151,9 @@ the name (`TreeCut.IN_NAME`) or the object id (`TreeCut.IN_ID`) of its one entry
 `ArrayIndexOutOfBoundsException`
 |`rawModeTree` |A tree whose one entry carries a raw mode that is no canonical mode, such as `100666` |A `TreeWalk`
 reads it; `getRawMode` keeps the raw mode, `getFileMode` canonicalises it to `REGULAR_FILE`
+|`twoFilesOfOneNameTree`, `fileAndDirectoryOfOneNameTree` |A tree that holds one name twice, as two files or as a
+file and a directory |A `TreeWalk` reads it; `DirCache.read` throws `IllegalStateException` for two files and its
+subclass `DirCacheNameConflictException` for a file and a directory
 |`withoutAuthorCommit`, `withoutCommitterCommit` |A commit without an author or a committer line |The commit parses;
 `getAuthorIdent` or `getCommitterIdent` returns `null`, a commit without a committer has commit time 0
 |`malformedCommitterCommit` |A commit whose committer line, the last of its header, has no e-mail address |The commit

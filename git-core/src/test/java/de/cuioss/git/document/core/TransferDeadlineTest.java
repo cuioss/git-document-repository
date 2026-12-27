@@ -42,6 +42,7 @@ import javax.net.ssl.SSLSocket;
 import okhttp3.tls.HandshakeCertificates;
 import okhttp3.tls.HeldCertificate;
 import org.eclipse.jgit.lib.ProgressMonitor;
+import org.eclipse.jgit.transport.URIish;
 import org.eclipse.jgit.transport.http.HttpConnection;
 import org.eclipse.jgit.transport.http.JDKHttpConnectionFactory;
 import org.junit.jupiter.api.AfterEach;
@@ -174,7 +175,7 @@ class TransferDeadlineTest {
     }
 
     private HttpConnection open(TransferDeadline deadline, String method) throws IOException {
-        HttpConnection connection = deadline.bound(new JDKHttpConnectionFactory()).create(url());
+        HttpConnection connection = deadline.bound(new JDKHttpConnectionFactory(), new URIish(url())).create(url());
         connection.setRequestMethod(method);
         connection.setReadTimeout((int) LONG.toMillis());
         return connection;
@@ -209,7 +210,7 @@ class TransferDeadlineTest {
 
         assertThrows(IOException.class, () -> readToTheEnd(in), "the answer is read no further at the deadline");
         deadline.close();
-        var factory = deadline.bound(new JDKHttpConnectionFactory());
+        var factory = deadline.bound(new JDKHttpConnectionFactory(), new URIish(url()));
         URL url = url();
 
         assertAll(
@@ -227,7 +228,7 @@ class TransferDeadlineTest {
         long started = System.nanoTime();
         TransferDeadline deadline = TransferDeadline.start(SHORT);
         try (deadline) {
-            HttpConnection connection = deadline.bound(new JDKHttpConnectionFactory()).create(url(SLOW_HEAD));
+            HttpConnection connection = deadline.bound(new JDKHttpConnectionFactory(), new URIish(url())).create(url(SLOW_HEAD));
             connection.setRequestMethod("GET");
             connection.setReadTimeout((int) LONG.toMillis());
 

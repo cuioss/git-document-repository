@@ -85,6 +85,7 @@ import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * In-core writing (GDR-CORE-4) against the in-memory and the local-repository fixtures of {@code git-testing}: a root
@@ -1281,6 +1282,35 @@ class InCoreWriterTest {
                             "the cut tree is a failure, not an exception"),
                     () -> assertFalse(repository.getObjectDatabase().has(blobId(content)),
                             "the content of the put is not written"));
+        }
+
+        /**
+         * Two entries of one name in the tree of the parent: JGit 8.0.0 {@code DirCache.read} throws an
+         * {@code IllegalStateException} for two files ({@code DirCacheBuilder.bad}, whose message holds the path) and
+         * its subclass {@code DirCacheNameConflictException} for a file and a directory
+         * ({@code BaseDirCacheEditor.checkNameConflicts}).
+         */
+        @ParameterizedTest(name = "[a file and a directory: {0}]")
+        @ValueSource(booleans = {false, true})
+        @DisplayName("GDR-CORE-4: a parent tree holding one name twice is a failure naming the class only")
+        void parentTreeWithOneNameTwice(boolean directory, @InMemory Repository repository) throws Exception {
+            var name = TestCommits.name();
+            var parent = MalformedObjects.commit(repository, directory
+                    ? MalformedObjects.fileAndDirectoryOfOneNameTree(repository, name, TestCommits.name())
+                    : MalformedObjects.twoFilesOfOneNameTree(repository, name), "m");
+            var content = distinctContent();
+            var before = refs(repository);
+
+            var result = writer.write(repository, List.of(parent.name()), metadata(),
+                    List.of(put(TestCommits.name(), content)));
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.FAILED,
+                                    directory ? "DirCacheNameConflictException" : "IllegalStateException"), result,
+                            "the tree is a failure, the detail naming the exception class, never the path"),
+                    () -> assertFalse(repository.getObjectDatabase().has(blobId(content)),
+                            "the content of the put is not written"),
+                    () -> assertEquals(before, refs(repository), "no reference moved"));
         }
 
         @Test

@@ -58,6 +58,10 @@ import org.eclipse.jgit.lib.TreeFormatter;
  * {@link #noteLeafTree}.</li>
  * <li>A tree entry whose raw mode is no canonical mode, such as {@code 100666}: a {@code TreeWalk} reads it, and
  * {@code getRawMode} keeps the raw mode while {@code getFileMode} canonicalises it ({@link #rawModeTree}).</li>
+ * <li>A tree that holds one name twice: a {@code TreeWalk} reads both entries, and {@code DirCache.read} of the tree
+ * fails with {@link IllegalStateException} for two files ({@link #twoFilesOfOneNameTree}) and with its subclass
+ * {@link org.eclipse.jgit.errors.DirCacheNameConflictException} for a file and a directory
+ * ({@link #fileAndDirectoryOfOneNameTree}); the message of either holds the name.</li>
  * <li>A commit without an author or committer line, or with a committer line that is no identity: the commit parses,
  * and {@code RevCommit.getAuthorIdent} or {@code getCommitterIdent} returns {@code null} ({@link #withoutAuthorCommit},
  * {@link #withoutCommitterCommit}, {@link #malformedCommitterCommit}).</li>
@@ -335,6 +339,55 @@ public final class MalformedObjects {
             var tree = inserter.insert(Constants.OBJ_TREE, entry);
             inserter.flush();
             return tree;
+        }
+    }
+
+    /**
+     * Writes a tree with two files of the given name, each with content of its own. JGit 8.0.0 {@code TreeFormatter}
+     * appends what it is given and compares no names, and {@code DirCache.read} of the tree fails with an
+     * {@link IllegalStateException} whose message holds the name ({@code DirCacheBuilder.finish}: "Duplicate stages not
+     * allowed").
+     *
+     * @param repository the repository
+     * @param name       the name both entries carry
+     * @return the id of the tree
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId twoFilesOfOneNameTree(Repository repository, String name) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var tree = new TreeFormatter();
+            tree.append(name, FileMode.REGULAR_FILE, inserter.insert(Constants.OBJ_BLOB, "a".getBytes(US_ASCII)));
+            tree.append(name, FileMode.REGULAR_FILE, inserter.insert(Constants.OBJ_BLOB, "b".getBytes(US_ASCII)));
+            ObjectId id = inserter.insert(tree);
+            inserter.flush();
+            return id;
+        }
+    }
+
+    /**
+     * Writes a tree with a file and a directory of the given name, the directory holding one file {@code below}, in
+     * the order Git sorts a tree in: the file first. {@code DirCache.read} of the tree fails with a
+     * {@link org.eclipse.jgit.errors.DirCacheNameConflictException}, a subclass of {@link IllegalStateException}, whose
+     * message holds both paths (JGit 8.0.0 {@code DirCacheBuilder.finish}).
+     *
+     * @param repository the repository
+     * @param name       the name both entries carry
+     * @param below      the name of the file in the directory
+     * @return the id of the tree
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId fileAndDirectoryOfOneNameTree(Repository repository, String name, String below)
+            throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            ObjectId blob = inserter.insert(Constants.OBJ_BLOB, "a".getBytes(US_ASCII));
+            var directory = new TreeFormatter();
+            directory.append(below, FileMode.REGULAR_FILE, blob);
+            var tree = new TreeFormatter();
+            tree.append(name, FileMode.REGULAR_FILE, blob);
+            tree.append(name, FileMode.TREE, inserter.insert(directory));
+            ObjectId id = inserter.insert(tree);
+            inserter.flush();
+            return id;
         }
     }
 
