@@ -743,7 +743,7 @@ class AnchorVerificationTest {
             }
 
             assertEquals(1, warnings(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK).stream()
-                    .filter(message -> message.endsWith(notesRef)).count(),
+                            .filter(message -> message.endsWith(notesRef)).count(),
                     "the verification reads the first parents, which no longer hold the earlier tip");
         }
 
