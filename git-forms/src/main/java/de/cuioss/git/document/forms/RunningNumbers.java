@@ -697,9 +697,11 @@ public final class RunningNumbers {
          *         with its outcome and a detail that names the counter path and the rule, never the detail of this
          *         result. An implementation is called before the draft of a transition is written and inside the
          *         per-attempt step of a save, of a transition or of a closing, so it must not call the writer of that
-         *         save. An {@link java.io.UncheckedIOException} it throws ends the transition or the closing as the
-         *         passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}; every other exception leaves the
-         *         call
+         *         save. An {@link java.io.UncheckedIOException} it throws counts as the passed-on
+         *         {@link de.cuioss.git.document.core.GitOutcome#FAILED}; every other exception leaves the call. Before
+         *         the draft of a transition is written, a result or such an exception that refuses it is decided once
+         *         more after a fetch: the transition goes on when the repository then has a counter of its own, and
+         *         ends as the fetch when that fails
          */
         FormsResult<Long> counter();
     }

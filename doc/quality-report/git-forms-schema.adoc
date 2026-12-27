@@ -81,7 +81,7 @@ The times were measured on a machine that ran other builds. Their growth matters
 
 *Severity:* high. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #262, `YamlReader` returns both inputs as `MALFORMED`, `unknown position: not well-formed YAML`, without the digits; `DirectoryYaml` of `git-directory` still throws.
+*Fixed:* #262, `YamlReader` returns both inputs as `MALFORMED`, `unknown position: not well-formed YAML`, without the digits; #266, `DirectoryYaml` of `git-directory` does the same.
 
 *Where:* `forms/YamlReader.java:168-180`; the same code again in `git-directory/src/main/java/de/cuioss/git/document/directory/DirectoryYaml.java:133-146`.
 
@@ -174,7 +174,7 @@ Bound the length of a matched text as well, since a budget does not stop the sta
 
 *Severity:* high. *Category:* resource. *Verified:* reproduced.
 
-*Fixed:* #262, `YamlReader` reads a value in time growing with its length, its read buffer being as long as the text; `DirectoryYaml` of `git-directory` still takes time growing with the square of the length.
+*Fixed:* #262, `YamlReader` reads a value in time growing with its length, its read buffer being as long as the text; #266, `DirectoryYaml` of `git-directory` does the same.
 
 *Where:* `forms/YamlReader.java:128-129`; `forms/TransitionStep.java:443`, `:449`.
 

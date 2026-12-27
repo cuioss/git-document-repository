@@ -153,8 +153,9 @@ final class TransitionSave {
     /**
      * Refuses a new entry its repository allocates no number for (GDR-FORMS-24) before anything is written. A clone
      * without the counter file of the repository may predate the first entry another instance saved there, which
-     * needs no earlier counter any more, so such a refusal is decided once more after a fetch; the step of the save
-     * asks again on every attempt.
+     * needs no earlier counter any more, so such a refusal, one for an exception of the earlier counter included, is
+     * decided once more after a fetch, and a fetch that fails is the result; the step of the save asks again on every
+     * attempt.
      *
      * @param key the key of the call
      * @return the result of a call that is not performed, or {@code null} for a repository that allocates the number
