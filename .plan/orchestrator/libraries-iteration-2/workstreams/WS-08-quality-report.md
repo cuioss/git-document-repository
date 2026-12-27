@@ -22,9 +22,9 @@ grouped by their shared cause; a low one is fixed only where a plan rewrites the
 |------|--------|-------|
 | PLAN-33, 34, 36 to 42 | shipped | landings/ of each |
 | PLAN-35-one-bad-input-stops-nobody | shipped | #262, landings/PLAN-35.md |
-| PLAN-43-rollover-closing-and-listing | running | the majors of PLAN-37 |
-| PLAN-44-unreadable-person-entry | running | DIR-A-1 |
-| PLAN-45-transfer-deadline-and-clone-owner | staged | SEC-A-1 (part of `git-core`), SEC-A-2 |
+| PLAN-43-rollover-closing-and-listing | shipped | #268, landings/PLAN-43.md; the majors of PLAN-37 |
+| PLAN-44-unreadable-person-entry | shipped | #266, landings/PLAN-44.md; DIR-A-1 |
+| PLAN-45-transfer-deadline-and-clone-owner | running | SEC-A-1 (part of `git-core`), SEC-A-2 |
 | PLAN-46-refused-matches-and-anchor-notes | staged | the majors of PLAN-35; after PLAN-43 |
 
 ## Sequencing and Surface Notes

@@ -43,17 +43,16 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 
 > ↪ Archived to history.md § "Queue annotations settled up to the landing of PLAN-37 (2026-12-26)" — the annotations of PLAN-24, 30, 31, 33, 34 and 36 to 42 up to their landings and emits
 > ↪ Archived to history.md § "Queue annotations settled up to the landing of PLAN-35 (2026-12-27)" — the landings of PLAN-37, 41 and 42, the split of PLAN-35, the staging of PLAN-43 and PLAN-44
-- **PLAN-35 shipped 2026-12-26** (#262 `458e3c72`, landings/PLAN-35.md): five of the six high findings are fixed and marked; no blocker, two
-  majors no document discloses, to PLAN-46 (operator, 2026-12-27).
-- **PLAN-43 and PLAN-44 run since 2026-12-26** (lanes `rb-43-rollover-closing-and-listing`, `rb-44-unreadable-person-entry`); they share two
-  text files, accepted by the operator.
-- **PLAN-45 staged 2026-12-26** (the part of SEC-A-1 in `git-core`, SEC-A-2; 3 deliverables): beside PLAN-43 it shares four text files,
-  accepted by the operator on 2026-12-27. Two questions to the owner come before its code. The limit of the wait for the transport lock
-  (`RepositoryGuard` of `git-store`) is left for a plan after PLAN-43.
-- **PLAN-46 staged 2026-12-27** (M1 and M2 of landings/PLAN-35.md with six minors; 4 deliverables; `git-forms`, `git-store`): after PLAN-43.
-- **PLAN-47 staged 2026-12-27** (the name and the memberships of a bound entry can change; 3 deliverables; `git-directory`): the
-  requirement of Audit Notary (#264), after PLAN-44.
-- TS-1 (`AnchorVerification`, `git-timestamp.adoc`) can be planned; never beside PLAN-43 or PLAN-46.
+> ↪ Archived to history.md § "Queue annotations settled up to the landings of PLAN-43 and PLAN-44 (2026-12-27)" — the landing of PLAN-35, the start of PLAN-43 and PLAN-44
+- **PLAN-44 shipped 2026-12-27** (#266 `1910dc2e`, landings/PLAN-44.md) and **PLAN-43 shipped 2026-12-27** (#268 `aab95b36`,
+  landings/PLAN-43.md): no blocker, no major; the small points went into PLAN-46 (text) and PLAN-47.
+- **PLAN-45 runs since 2026-12-27** (lane `rb-45-transfer-deadline-and-clone-owner`; the part of SEC-A-1 in `git-core`, SEC-A-2; 3 deliverables): two questions to the owner come before its code. The limit of the wait for the transport lock
+  (`RepositoryGuard` of `git-store`) is left for a later plan.
+- **PLAN-46 staged 2026-12-27** (M1 and M2 of landings/PLAN-35.md with the minors of PLAN-35, 43 and 44; 4 deliverables; `git-forms`, `git-store`); emitted
+  2026-12-27 beside PLAN-45, whose overlap the operator accepted.
+- **PLAN-47 staged 2026-12-27** (the name and the memberships of a bound entry can change; 4 deliverables; `git-directory`): the
+  requirement of Audit Notary (#264), with what PLAN-44 left; emitted 2026-12-27.
+- TS-1 (`AnchorVerification`, `git-timestamp.adoc`) can be planned; never beside PLAN-46.
 - **Then the medium findings** of the quality report, grouped by cause, with the leftovers in landings/PLAN-30.md § Routing.
 - The Audit-Notary side of WS-06 is `handover-audit-notary.md`, carried by the operator; nothing is written there from this epic.
 - Closed: the emit of PLAN-30 and PLAN-31, the landings of PLAN-10 and PLAN-29 (history.md:2637-2653).
@@ -568,6 +567,8 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 - **2026-12-27 — the two majors of the merged PLAN-35 get a fix plan after PLAN-43; the change of name and memberships gets a plan after
   PLAN-44** (question tool: "New fix plan after PLAN-43", "Stage a plan after PLAN-44"): PLAN-46 and PLAN-47. The second carries the owner's
   decision of 2026-12-26 that a user may change both after the first login; GDR-DIR-2 changes with it. WS-06 is open again for it.
+- **2026-12-27 — PLAN-46 runs beside PLAN-45** (question tool: "Emit with the overlap"): they share `AGENTS.md`, two documents, `git-core/doc/`
+  and the test package of `git-core`, no declared production file. PLAN-47 shares `AGENTS.md` alone and is emitted with it.
 
 ## Open Defects
 
@@ -575,23 +576,23 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
 
 > ↪ Archived to history.md § "PLAN-36 closed the two majors of PLAN-33 (#243)" — PLAN-36 shipped 2026-12-25 (#243 `e939632e`, landings/PLAN-36.md), five minors in the record
 > ↪ Archived to history.md § "PLAN-37 closed the majors of PLAN-24 and PLAN-34 (#256)" — PLAN-37 shipped 2026-12-26 (#256 `2f05c866`, landings/PLAN-37.md); what is left is the entry on its two majors
-- **Two majors of the merged PLAN-37, disclosed by the guides** (landings/PLAN-37.md M1, M2): a repository can be closed at 0, so a number
-  is given twice after a second rollover; a listing for the retention can be `OK` and leave documents out. PLAN-43, deliverables 1 and 2.
-  [keep: open_item — retire when PLAN-43 ships]
+> ↪ Archived to history.md § "PLAN-43 closed the two majors of PLAN-37 (#268)" — PLAN-43 shipped 2026-12-27 (#268 `aab95b36`, landings/PLAN-43.md)
 > ↪ Archived to history.md § "PLAN-34 closed the four-eyes findings, the restore and M3 of PLAN-24 (#249)" — PLAN-34 shipped 2026-12-26 (#249 `aa9d3b97`, landings/PLAN-34.md); its two majors are PLAN-37 deliverables 4 and 5
 > ↪ Archived to history.md § "PLAN-35 closed five of the six high findings on one bad input (#262)" — PLAN-35 shipped 2026-12-26 (#262 `458e3c72`, landings/PLAN-35.md); what is left are the next two entries
-- **An unreadable person entry gives a second pseudonym** (DIR-A-1, the last open high finding of the report). PLAN-44.
-  [keep: open_item — retire when PLAN-44 ships]
+> ↪ Archived to history.md § "PLAN-44 closed the last high finding of the report (#266)" — PLAN-44 shipped 2026-12-27 (#266 `1910dc2e`, landings/PLAN-44.md)
 - **Two majors of the merged PLAN-35, disclosed nowhere** (landings/PLAN-35.md M1, M2): a refused match loses its place in the check of
   mandatory fields, so a finding names the wrong field, can show a key of a marked map or ends in an exception; the anchor notes are read
   with the limit of 200,000 entries and written without one. PLAN-46, deliverables 1 and 2.
   [keep: open_item — retire when PLAN-46 ships]
-- **65 medium findings of the report carry no `*Fixed:*` line at `458e3c72`** (counted 2026-12-27 over `doc/quality-report/`; operator, 2026-12-25: after the high ones, of which one is open).
-  Two of the 65 have a plan (SEC-A-1, SEC-A-2: PLAN-45). The largest groups are in `git-store` (anchoring 9, drafts 7, save 6) and `git-forms` (workflow 6, output 5), which wait for PLAN-43 and PLAN-46.
+- **65 medium findings of the report carry no `*Fixed:*` line at `aab95b36`, and no high one is open** (counted 2026-12-27 over `doc/quality-report/`; operator, 2026-12-25: after the high ones).
+  Two of the 65 have a plan (SEC-A-1, SEC-A-2: PLAN-45). The largest groups are in `git-store` (anchoring 9, drafts 7, save 6) and `git-forms` (workflow 6, output 5), which wait for PLAN-46.
   [decided 2026-12-25, handle-open (5): stays; the next group is staged on the operator's word when a slot is free; see Decisions]
   [keep: open_item — retire when they are planned]
+- **`StoreIndex.open` grows with the square of the documents that have a working branch:** 4.4 s for 1,000, 45 to 51 s for 3,000, measured by
+  the run of PLAN-43 (landings/PLAN-43.md); in no finding of the report, and no document states it. No plan.
+  [keep: open_item — staged on the operator's word]
 - **Landing records are incomplete:** the `/land-spec` runs send `total_tokens` unknown by design, and `review-gate` counts 0 review-body
-  findings where the runs handled some (#227: 7, #229: 3, #234: 4, #236 and #242: 13, #243: 3, #248: 2, #249: 2, #250: 2; for #255, #256, #259, #260 and #262 the gate counts 6, 2, 2, 2 and 8 but reads none as handled after the merge). For #236, #242, #248, #249, #250, #255, #256, #259, #260 and #262 the Sonar count was
+  findings where the runs handled some (#227: 7, #229: 3, #234: 4, #236 and #242: 13, #243: 3, #248: 2, #249: 2, #250: 2; for #255, #256, #259, #260, #262 and #268 the gate counts 6, 2, 2, 2, 8 and 3 but reads none as handled after the merge). For #236, #242, #248, #249, #250, #255, #256, #259, #260, #262, #266 and #268 the Sonar count was
   not re-verified either: the read is `undecidable` after a merge. plan-marshall's to fix; reconcile by re-reading `review-gate` and the PR.
   [decided 2026-12-25, handle-open (6): stays, plan-marshall's to fix; see Decisions]
   [keep: open_item — recurs for every landing until the lane and the gate record them]

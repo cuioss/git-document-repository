@@ -43,7 +43,17 @@ the requirement came from Audit Notary (#264, `inbox/archive/`, sender `audit-no
    `git-directory`; a needed change of another module is a question to the owner.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
-3. **Documents.** GDR-DIR-2, GDR-DIR-5 and GDR-DIR-7 with their design sections; the section _A confirmation cannot change a team_ of
+3. **What PLAN-44 left in the same package** (#266, `landings/PLAN-44.md` m1 to m3). (a) `SubjectHashText.opensBlockText` copies the rest of a
+   line for every anchor or tag in it (`SubjectHashText.java:187-193`), so a file of nearly 1 MiB with one line of `&` and blanks holds a
+   refresh for a time that grows with the square of its length: the search is linear, shown by allocated bytes as in
+   `DirectoryYamlTest`. (b) `CatalogEntryTagsTest#shouldRefuseInvalidTag`, case "malformed: a mapping", looks for the absence of `gip`,
+   which a generated repository name can contain, and failed a build: it takes a planted value of `GitGenerators.distinctTexts()`, as
+   other cases do. (c) Text: the initials of an entry that does not read count as free, so a repair can leave two holders
+   (`git-directory/doc/design.adoc:1864` says that only a hand-written file can); the `*Fixed:*` line of DIR-A-1 says what is left: the
+   person of a file whose hash cannot be found can create a second entry.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-documents:ref-asciidoc
+   - Persona: implementer
+4. **Documents.** GDR-DIR-2, GDR-DIR-5 and GDR-DIR-7 with their design sections; the section _A confirmation cannot change a team_ of
    `git-directory/doc/usage.adoc`, _Staying Current_ of `doc/concepts/directory-and-catalogs.adoc` and the sentence of
    `doc/resources/diagrams/person-entry-structure.svg` that repeat the old rule; the Javadoc and `AGENTS.md`. The section anchors other
    documents link to stay or every link follows; Audit Notary links to requirements, concepts and design documents. Left by PLAN-35 (#262,
@@ -54,8 +64,8 @@ the requirement came from Audit Notary (#264, `inbox/archive/`, sender `audit-no
 
 ## Standing Constraints
 
-- What PLAN-41 (#259) and PLAN-44 guarantee stays: no write is authored by an erased pseudonym, and an entry that cannot be read is no
-  missing entry.
+- What PLAN-41 (#259) and PLAN-44 (#266) guarantee stays: no write is authored by an erased pseudonym, and an entry that cannot be read is no
+  missing entry: the new write of an entry that does not read is `MALFORMED` (`ENTRY_UNREADABLE_DETAIL`), as every other one.
 - No right derives from a membership in the libraries; who may call the write for whom is the application's decision, as for the other
   writes of the directory.
 - Each behaviour starts with a test that fails before the change.
@@ -90,6 +100,8 @@ the requirement came from Audit Notary (#264, `inbox/archive/`, sender `audit-no
   entry is erased between the check and the attempt; nothing is written.
 - A test searches the holders of the old and of the new role after the change, on the writing instance and on one that fetched it.
 - A test erases the entry afterwards: the former member carries the new memberships.
+- A test shows that the search for the subject hash in a line of anchors allocates in proportion to its length; it fails at `1910dc2e`.
+- `CatalogEntryTagsTest` looks for no value a generated name can contain.
 - No document of the repository says any more that the name or the memberships of a bound entry stay fixed.
 - `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
@@ -97,11 +109,11 @@ the requirement came from Audit Notary (#264, `inbox/archive/`, sender `audit-no
 ## Claim Labels
 
 - OBSERVED: GDR-DIR-2 says "The name and memberships of a bound entry must stay fixed." (`doc/requirements/git-directory.adoc:36`), at `458e3c72`.
-  - verdict: corroborated | checked_at: 458e3c72 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: read: git-directory.adoc:36
+  - verdict: corroborated | checked_at: aab95b36 | by: libraries-iteration-2/next | rescoped: n/a | evidence: re-read: git-directory.adoc:36
 - OBSERVED: no public write of `GitPersonDirectory` changes the name or the memberships of a bound entry (`saveContacts` :2512, `saveTags` :2613, `saveInitials` :2715, `saveImage` :2832, `confirm` :2290-2349; `save` :2106 is for unbound entries), at `458e3c72`.
-  - verdict: corroborated | checked_at: 458e3c72 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: read: the public writes of GitPersonDirectory.java
+  - verdict: corroborated | checked_at: aab95b36 | by: libraries-iteration-2/next | rescoped: n/a | evidence: re-read after #266: no public write of GitPersonDirectory added; lines moved (saveContacts :2627, saveTags :2730, saveInitials :2834, saveImage :2953, confirm :2403-2462, save :2197)
 - HYPOTHESIS: `git-messaging-inbox` and `git-forms` follow a changed membership without a change of their own, since they ask the directory on every call; deliverable 2 shows it.
-  - verdict: unverifiable | checked_at: 458e3c72 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: deliverable 2 shows it by tests
+  - verdict: unverifiable | checked_at: aab95b36 | by: libraries-iteration-2/next | rescoped: n/a | evidence: deliverable 2 shows it by tests
 
 ## Expected Surface
 
@@ -112,13 +124,14 @@ the requirement came from Audit Notary (#264, `inbox/archive/`, sender `audit-no
 - OBSERVED: `doc/requirements/git-directory.adoc`
 - OBSERVED: `doc/concepts/directory-and-catalogs.adoc`
 - OBSERVED: `doc/resources/diagrams/person-entry-structure.svg`
+- OBSERVED: `doc/quality-report/git-directory-persons.adoc`
 - OBSERVED: `AGENTS.md`
 
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-44
-- After PLAN-44 (the same package of `git-directory`; operator, 2026-12-27). Beside PLAN-43, PLAN-45 and PLAN-46 it shares `AGENTS.md`
-  alone. Read it again at `main` before its emit: PLAN-44 changes how an entry is read.
+- After PLAN-44 (the same package of `git-directory`; operator, 2026-12-27), which landed with #266 `1910dc2e`; read again at `aab95b36`.
+  Beside PLAN-45 and PLAN-46 it shares `AGENTS.md` alone.
 
 ## Hand-Off Command
 
