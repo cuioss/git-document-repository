@@ -26,9 +26,10 @@ grouped by their shared cause; a low one is fixed only where a plan rewrites the
 | PLAN-44-unreadable-person-entry | shipped | #266, landings/PLAN-44.md; DIR-A-1 |
 | PLAN-45-transfer-deadline-and-clone-owner | shipped | #272, landings/PLAN-45.md; SEC-A-1 (part of `git-core`), SEC-A-2 |
 | PLAN-46-refused-matches-and-anchor-notes | shipped | #276, landings/PLAN-46.md; the majors of PLAN-35 |
-| PLAN-48-anchoring-reports-what-it-finds | staged | STORE-E-1 to 6, 8, 9, 18, TS-1 |
-| PLAN-49-workflow-rules-and-output-checks | staged | FORMS-A-2, 3, 4, 7, 8, NEW-forms-a-1, FORMS-C-1 to 5, SEC-C-1, DOCS-1 |
-| PLAN-50-malformed-trees-and-merge-base | staged | CORE-B-1, CORE-B-4, m1 to m3 of landings/PLAN-45.md |
+| PLAN-48-anchoring-reports-what-it-finds | running | STORE-E-1 to 6, 8, 9, 18, TS-1 |
+| PLAN-49-workflow-rules-and-output-checks | running | FORMS-A-2, 3, 4, 7, 8, NEW-forms-a-1, FORMS-C-1 to 5, SEC-C-1, DOCS-1 |
+| PLAN-50-malformed-trees-and-merge-base | shipped | #278, landings/PLAN-50.md; CORE-B-1, CORE-B-4, m1 to m3 of landings/PLAN-45.md |
+| PLAN-51-draft-expiry-and-leftover-locks | staged | STORE-B-1, 4, 5, 6, 7, SEC-B-6, SEC-A-7; after PLAN-48 |
 
 ## Sequencing and Surface Notes
 

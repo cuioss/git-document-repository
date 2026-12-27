@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-50",
+  "slug": "malformed-trees-and-merge-base",
+  "workstream": "WS-08",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "rb-50-malformed-trees-and-merge-base",
+  "pr": "#278",
+  "landing": "landings/PLAN-50.md",
+  "seq": 50
+}
