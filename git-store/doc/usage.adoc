@@ -633,8 +633,9 @@ file is applied to every commit at the next fetch.
 [#_trees_above_the_bound]
 *Trees above the bound.* A branch is held as well when its tree has more than 200,000 entries, files and directories
 together, or more than 64 levels, or cannot be read, with and without the file and a restricted key. The clone keeps
-the branch at its newest commit with a tree within the bound; every other branch is read, searched, saved and
-finalized as before (`OversizedTreeTest.othersGoOn`). Push a commit with a tree within the bound on top, or reset or
+the branch at its newest commit with a tree within the bound; every other branch is read, searched and saved as
+before, and finalized as before unless the held branch is `main` (`OversizedTreeTest.othersGoOn`): a finalize writes
+onto `main`, so while `main` is held no document is finalized. Push a commit with a tree within the bound on top, or reset or
 delete the branch: the next fetch releases the hold (`OversizedTreeTest.released`). When a restricted key signed the
 commit with that tree or the commit after it, a commit of an unrestricted key has to bring back the whole tree the
 branch is held at (`OversizedTreeTest.restoredByTheWholeTree`); it settles every other offending commit since then as
@@ -955,6 +956,11 @@ corrects the remote:
 * `<notes reference>: no proof predecessor is identified on the notes tip`: the newest notes commit that adds a note
   adds several notes, or one that is not base64 (`AnchorEngine`, `AnchorNotes.current`; `AnchorNotesTest`). The store
   writes exactly one note per notes commit.
+* A detail naming `TreeTooLargeException` from a due check or from `VerifyAnchors` (`anchors: TreeTooLargeException`):
+  the notes reference of the provider holds more than 1,000,000 notes, or as many entries that are no note
+  (`AnchorNotesLimitTest`). The store writes no note that passes the limit, so the proofs anchored before stay
+  verifiable; from then on a new subject stays pending. Start a new repository for the alias
+  (<<_place_an_alias_and_roll_it_over>>) before the limit is reached.
 * `anchor: BlobTooLargeException`: the note the newest notes commit adds is larger than the bound of 16 MiB
   (`AnchorNotes.current`, `ExplicitSave.BLOB_LIMIT`). Other reads of the store give this detail too, so it alone does
   not name the cause.

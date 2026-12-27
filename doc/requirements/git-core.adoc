@@ -125,7 +125,7 @@ The library must:
 * bound every tree it walks: the number of entries, directories included and counted once per path, and the number of
   nested levels. A tree above the bound must end the read with a failure of its own type, before the walk visits more
   than the bound allows. In-core writing (<<GDR-CORE-4>>) and merging (<<GDR-CORE-6>>) must keep the same bound, for the
-  trees they read and for the one they write.
+  trees they read and for the one they write. The tree of a notes reference has the limit of <<GDR-CORE-10>> instead.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-9[GDR-CORE-9].
 
@@ -135,6 +135,11 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-9[GDR-CORE-9].
 * The library must read and write notes on a commit under a caller-named notes reference, such as
   `refs/notes/anchors/rfc3161`.
 * Writing a note must use the compare-and-swap of <<GDR-CORE-5>> on the notes reference.
+* The library must read all notes of a notes commit, by the form of a notes tree, up to a limit of its own on the
+  number of notes and on the number of entries that are no note. A notes tree above the limit must end the read with
+  the failure of a tree above the bound (<<GDR-CORE-9>>), after a number of reads the limit bounds.
+* A write that would put a notes tree above that limit must be refused before the notes reference moves, so no write
+  of the library makes the notes of a reference unreadable.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-10[GDR-CORE-10].
 

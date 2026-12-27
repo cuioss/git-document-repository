@@ -172,9 +172,10 @@ final class StageChecks {
      * @param tipData the data of the tip, joined with its parts
      * @param values  the data of the attempt, joined with its parts
      * @param attempt the attempt, for the narrative fragments of the tip and of the attempt
-     * @return {@link ValidationResult.Invalid} with the violations of the two rules,
-     *         {@link ValidationResult.MandatoryFieldsMissing} with the missing fields of the part of a {@code complete},
-     *         or empty when the attempt passes
+     * @return {@link ValidationResult.Invalid} with the violations of the two rules, or, for a {@code complete}, with
+     *         the field whose match against a pattern was refused while its mandatory fields were checked
+     *         ({@link SchemaValidator#required}), {@link ValidationResult.MandatoryFieldsMissing} with the missing
+     *         fields of the part of a {@code complete}, or empty when the attempt passes
      */
     Optional<ValidationResult> check(Map<String, @Nullable Object> tipData, Map<String, @Nullable Object> values,
             SaveStep.Attempt attempt) {

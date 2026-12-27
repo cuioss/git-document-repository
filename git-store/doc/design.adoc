@@ -2055,7 +2055,15 @@ Proofs are Git notes on their subjects, so the pending work is read from Git. Wr
   verifies each stored proof as it reads it, holding only the current proof and its predecessor, never every proof at
   once; the order of the findings is unchanged (`AnchorVerificationTest`).
 * *Notes tree:* `AnchorNotes.notes` reads a notes tree JGit `NoteMap` wrote with enough notes to fan out, as well as a
-  flat one (`AnchorNotesTest`).
+  flat one (`AnchorNotesTest`). It reads through `GitNotes.notes` of `git-core`, with the limit of a notes tree,
+  1,000,000 notes, and not with the bound of a branch tree
+  (xref:../../git-core/doc/design.adoc#GDR-CORE-10[`git-core` Design, GDR-CORE-10]): the proofs of 201,000 subjects,
+  more than a branch tree may hold entries, are read and verified
+  (`AnchorNotesLimitTest.verifiesAboveTheBoundOfABranchTree`). The write of a note that would pass the limit is
+  refused by `GitNotes.write` before the notes reference moves, so one more anchor never makes the stored proofs
+  unreadable; the due check then ends with the passed-on `FAILED` of that write and the subject stays pending. A
+  fetched notes tree above the limit, such as one that names a subtree many times, ends the due check and the
+  verification as the passed-on `FAILED` (`anchors: TreeTooLargeException`, `AnchorNotesLimitTest.notesTreeAboveItsLimit`).
 
 [#GDR-STORE-18]
 == GDR-STORE-18: Own Timestamp
@@ -2289,9 +2297,12 @@ pushed). An exception of the directory propagates unchanged.
 
 *Contract of `pseudonym`.* It returns the pseudonym of the pair's entry and assigns none. A pair without an entry has
 no pseudonym, also while its first login is in progress: the provider answers a non-success, which the store passes
-on, so no write is authored under a pseudonym that names no entry (operator's decision of 2026-12-16). The one
-exception is the provider's own save that writes the pair's entry, at the end of its first login, which may resolve
-its author to the pseudonym it writes. A provider that assigns pseudonyms assigns one to a pair in its own first login,
+on, so no write is authored under a pseudonym that names no entry in the directory as the provider has read it
+(operator's decision of 2026-12-16). The one exception is the provider's own save that writes the pair's entry, at the
+end of its first login, which may resolve its author to the pseudonym it writes. The rule is as current as the
+provider's reading: with the provider `git`, an instance that has not fetched an erasure still answers the erased
+pseudonym, and a save of another writer, of a document, a catalog or an inbox, is authored under it
+(xref:../../git-directory/doc/usage.adoc[`git-directory` Usage]). A provider that assigns pseudonyms assigns one to a pair in its own first login,
 outside the interface; for the provider `git` that is `login`, whose pseudonym is held for `create` and answered by
 `pseudonym` only to that save (xref:../../git-directory/doc/design.adoc#pseudonyms[`git-directory` Design, Pseudonyms]).
 
@@ -3128,7 +3139,7 @@ inside the phase). A commit of the clone is malformed, or its committer line can
 `Instant.MAX`. A notes tree or the newest checkpoint's tree ends inside an entry. A commit, tree or blob is too large
 to load: the unchecked `LargeObjectException` of JGit 8.0.0 `ObjectLoader.getCachedBytes` and `getBytes(int)`.
 | Every read of the phase (`AnchorEngine`, `Checkpoints`, `AnchorNotes`) goes through `RepositoryReader`.
-`AnchorNotes.notes` walks the notes tree through `RepositoryReader.read`, `Checkpoints.refsFileBlob` looks the file
+`AnchorNotes.notes` reads the notes tree through `GitNotes.notes`, which walks it through `RepositoryReader.read`, `Checkpoints.refsFileBlob` looks the file
 `refs` up with `RepositoryReader.findObjectId`, and a blob is read by `ExplicitSave.readBlob` through
 `RepositoryReader.readBlob`, so a truncated tree is a `CorruptObjectException`
 (`truncatedCheckpointTreeEndsIncomplete`), and so is a commit, tree or blob too large to load. A reference update of
@@ -3159,7 +3170,8 @@ and raises nothing (`org/eclipse/jgit/util/RawParseUtils.java`).
 | `AnchorNotes`, the notes of a notes commit
 | JGit `NoteMap.iterator()` and `FanoutBucket` wrap an `IOException` in a raw `RuntimeException`, which no specific
 catch could take. A fetched notes tree may be malformed.
-| `AnchorNotes.notes` reads the notes with a `TreeWalk`, whose `IOException` is checked; no `NoteMap` is iterated.
+| `AnchorNotes.notes` reads the notes with the walk of `GitNotes.notes`, whose `IOException` is checked; no `NoteMap`
+is iterated.
 JGit 8.0.0 `CanonicalTreeParser.parseEntry` reads an entry's mode and name unbounded and sets its end 20 bytes after
 the name without checking the object id is there (`org/eclipse/jgit/treewalk/CanonicalTreeParser.java`). A tree ending
 inside an entry thus raises `ArrayIndexOutOfBoundsException` at the next entry or at `getObjectId`; the walk runs

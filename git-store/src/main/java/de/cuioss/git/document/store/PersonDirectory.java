@@ -65,8 +65,10 @@ public interface PersonDirectory extends Finder<PersonEntry.Member, PersonQuery>
      * Returns the pseudonym of an authority and a subject: that of the pair's entry only. It assigns none. A pair
      * without an entry has no pseudonym, also while a first login of the pair is in progress: the provider answers a
      * non-success, which the store passes on with nothing written, so no save is authored under a pseudonym that names
-     * no entry. The one exception is the provider's own save that writes the pair's entry, the end of its first login,
-     * whose author the provider may resolve to the pseudonym that save writes.
+     * no entry in the directory as the provider has read it. The one exception is the provider's own save that writes
+     * the pair's entry, the end of its first login, whose author the provider may resolve to the pseudonym that save
+     * writes. The rule is as current as the provider's reading: a provider that reads a repository answers an erased
+     * pseudonym until it has fetched the erasure, and a save of another writer is then authored under it.
      *
      * @param authority the authority the subject belongs to
      * @param subject   the subject within that authority

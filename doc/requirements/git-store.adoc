@@ -257,6 +257,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-16[GDR-STORE-16].
 * A subject without a pushed proof must stay pending and be retried, pushing its stored proof instead of requesting a
   new one. If the notes tip moved since that proof was obtained, the locally kept proof must be dropped and a new one
   requested, so no proof forks the chain.
+* The proofs must be read with the limit of a notes tree (xref:git-core.adoc#GDR-CORE-10[GDR-CORE-10]), not with the
+  bound of the tree of a branch: one more anchored subject must never make the stored proofs unreadable.
 * A verification must check every stored proof and list every missing checkpoint number, every break of the
   checkpoint chain (<<GDR-STORE-16>>), and every reference a checkpoint lists whose object id is no longer reachable
   from it or, for a Git tag, no longer its target.
@@ -302,9 +304,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-18[GDR-STORE-18].
   every save must come from it.
 * A pseudonym must be stable for the same authority and subject while its entry exists.
 * After an erasure the provider must resolve that pseudonym as a former member, no longer the person. The same
-  authority and subject later receive a new pseudonym that itself reveals no link to the erased one. The subject hash
-  in the history of the persons' repository links both until that repository is rotated and the old repository, its
-  clones and its backups are deleted.
+  authority and subject later receive a new pseudonym that itself reveals no link to the erased one. What else links
+  both is the provider's: with the provider `git`, the subject hash in the history of the persons' repository links
+  both until that repository is rotated and the old repository, its clones and its backups are deleted.
 * Outside the provider's own entries, the store must write no data from the provider into a repository except
   pseudonyms.
 
@@ -466,7 +468,8 @@ decision of 2026-12-26.
   restricted key signed that commit or the one after it, a later commit of a key valid and without restriction at its
   time must bring back the whole tree the branch is held at. That commit must settle every offending commit the branch
   reached since.
-* A held branch must not stop another: every other branch must be moved, read, searched, saved and finalized.
+* A held branch must not stop another: every other branch must be moved, read, searched and saved. A finalize writes
+  onto `main`, so every other branch must be finalized as well unless `main` is the held one.
 * A branch with a commit that cannot be read, or whose reference cannot be moved, must end the opening, fetch, save or
   finalize with a failure that names it, after the other branches were moved.
 * Every other unverified commit must only be listed by the verification, never hold a branch.

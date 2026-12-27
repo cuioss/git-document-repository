@@ -306,6 +306,12 @@ var read = notes.read(repository, notesRef, commit.name());
 Source: `GitNotesTest.WritingAndReading#writeThenRead`. The caller names the notes reference; the write is a
 compare-and-swap of that reference.
 
+`GitNotes.notes(reader, notesCommit)` gives all notes of a notes commit, the id of each note's blob by the annotated
+object. A notes tree holds at most 1,000,000 notes (`GitNotes.MAX_NOTES`) and as many entries that are no note: a
+read above that limit throws a `TreeTooLargeException`, and a `write` that would pass it is `FAILED` with the detail
+`TreeTooLargeException` and leaves the reference where it was (`GitNotesLimitTest`). Every write measures the whole
+notes tree, so its cost grows with the number of notes.
+
 === Take a snapshot of a revision
 
 [source,java]

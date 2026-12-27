@@ -1650,9 +1650,15 @@ public final class RepositoryReader {
      * <li>{@link GitOutcome#NOT_FOUND} with detail {@code path: not a valid path}: the path is outside the path rule of
      * the class description: blank, starting or ending with {@code /}, or with an empty, {@code .} or {@code ..}
      * segment;</li>
-     * <li>{@link GitOutcome#FAILED}: an I/O failure, a commit or tree the walk reads that JGit cannot parse, or a commit
-     * that changed the path whose author or committer line cannot be read; the detail names the exception class.</li>
+     * <li>{@link GitOutcome#FAILED}: an I/O failure, a commit or tree the walk reads that JGit cannot parse, a commit
+     * that changed the path whose author or committer line cannot be read, or a tree above the bound
+     * ({@link TreeBound}), then with the detail {@code TreeTooLargeException}; the detail names the exception
+     * class.</li>
      * </ul>
+     * <p>
+     * Whether a commit changed the path is read on the bounded walk ({@link #treeWalk(ObjectReader)}), which counts
+     * the entries it visits on the way to the path and below it, in the tree of the commit and of each parent: a
+     * commit whose comparison passes the bound ends the history, however many commits were found before it.
      * <p>
      * Once the revision is resolved, every commit and tree the walk reads, the resolved commit itself included, is read
      * through the conversion of the class description, and a commit the history returns is described with both
