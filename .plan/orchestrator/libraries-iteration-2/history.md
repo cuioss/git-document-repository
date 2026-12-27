@@ -3340,3 +3340,13 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
   with the limit of 200,000 entries and written without one. PLAN-46, deliverables 1 and 2.
   [keep: open_item — retire when PLAN-46 ships]
 
+## Queue annotations settled up to the landing of PLAN-50 (2026-12-27)
+
+- **PLAN-45 (#272 `9e72367a`), PLAN-47 (#275 `342a1c10`) and PLAN-46 (#276 `12ca8979`) shipped 2026-12-27** (landings/ of each): no blocker, no
+  major. The points m1 to m3 of PLAN-45 went into PLAN-50, m1 of PLAN-47 into PLAN-49.
+- **PLAN-48, PLAN-49 and PLAN-50 run since 2026-12-27**, emitted together (operator: all three; lanes `rb-<nn>-<slug>`): the anchoring (`git-store`, `git-timestamp`;
+  STORE-E-1 to 6, 8, 9, 18 and TS-1; 6 deliverables), the workflow and the output (`git-forms`; FORMS-A-2, 3, 4, 7, 8, NEW-forms-a-1, FORMS-C-1
+  to 5, SEC-C-1, DOCS-1; 6 deliverables), the malformed trees and the merge base (`git-core`; CORE-B-1, CORE-B-4 and a gap of #272; 4
+  deliverables). They share `AGENTS.md` alone. PLAN-48 and PLAN-49 have six deliverables and stay whole: each has one module and one
+  cause, and a second plan in the same package could not run beside it.
+
