@@ -698,7 +698,14 @@ AnchorSchedule schedule = writer.schedules().anchorPeriodically(executor);
 
 Source: `AnchorEngineTest.open` and its helper that calls `writer.anchor()`.
 
-* `writer.anchor()` runs one due check and returns the commits anchored and those left pending.
+* `writer.anchor()` runs one due check and returns the commits anchored, those left pending and
+  `Anchoring.reason()`: why the first pending one got no proof, as the name of the outcome and a detail, for example
+  `REFUSED: signed: clock behind the previous proof` (`AnchorVerificationTest.Refused#reasonOfARefusedProof`). The
+  record `GIT_STORE-111` carries the same text. A detail of a provider is passed on only when the provider declares
+  it (xref:extending.adoc[Extending `git-store`], `AnchorProvider`); otherwise the reason ends with
+  `anchor: the provider declares no such detail`, and the log of the provider says more.
+* A due check whose due checkpoint was not made ends as `INCOMPLETE` after it anchored the pending versions
+  (<<_incomplete_endings_a_retry_does_not_repair>>).
 * `writer.schedules().anchorPeriodically(executor)` runs the due check every `anchor.retry-interval`. While a provider is active it
   also runs one after a save that saved, a finalize that is `OK` or `INCOMPLETE` and a successful fetch.
 
@@ -838,18 +845,21 @@ every commit without a valid signature.
 |The version tags `refs/tags/<collection>/<id>/v<n>`
 |Only the technical user creates one; nobody moves or deletes one.
 |`VerifyAnchors`: `NOT_A_VERSION <object id> <tag>` for a tag that does not point at the version commit of that
-document and number on `main`, `GIT_TAG_RETARGETED` for a moved tag a checkpoint lists. `VerifyFourEyes` of
+document and number on `main`, `GIT_TAG_RETARGETED` for a moved or deleted tag a checkpoint lists,
+`PROOF_WITHOUT_SUBJECT` for the commit of a deleted or moved version that was anchored. `VerifyFourEyes` of
 `git-forms`: `<tag> <object id> NOT_A_VERSION`.
 
 |The checkpoint tags `refs/tags/checkpoints/<n>`
 |Only the technical user creates one; nobody moves or deletes one.
 |`VerifyAnchors`: `CHECKPOINT_MISSING`, `CHECKPOINT_CHAIN_BROKEN`, `CHECKPOINT_DUPLICATE` or
-`CHECKPOINT_UNREADABLE`.
+`CHECKPOINT_UNREADABLE`, and `PROOF_WITHOUT_SUBJECT` for the commit of a deleted, moved or replaced checkpoint that
+was anchored. The store logs `GIT_STORE-120` when a fetch removes or moves one.
 
 |The anchor notes `refs/notes/anchors/<provider>`
 |Only the technical user pushes; nobody force-pushes or deletes.
 |`VerifyAnchors`: `NO_PROOF` for a subject whose note is gone, `PROOF_REJECTED` for a proof that no longer verifies
-in its chain.
+in its chain, `PROVEN_AGAIN` for a commit whose note was removed and that a due check proved again. The store logs
+`GIT_STORE-120` when a fetch removes the notes or sets them back.
 
 |The working, collection and per-key branches `refs/heads/<collection>...`
 |Only the technical user pushes; nobody force-pushes.
@@ -860,6 +870,28 @@ source commit without a valid signature, `UNSIGNED` for one without a signature.
 
 Where a server cannot protect one of these references, notes for example, the checks above run from CI on every
 change of the repository, and a copy outside the server shows what was removed (below).
+
+*What the verification sees of a removal, and what it does not.* A proof stays in the notes when its commit stops
+being a subject, so `VerifyAnchors` reports `PROOF_WITHOUT_SUBJECT` for:
+
+* a deleted checkpoint tag, the newest included;
+* a deleted version that was anchored, also one made after the last checkpoint;
+* a version tag moved to another commit;
+* a repository set back to an earlier state while its notes stayed;
+* a newest checkpoint replaced by another commit. The replacement itself is `NO_PROOF` only until the next due check
+  anchors it, since an anchor proves that a commit existed and not who made it: run `VerifySignatures` on the newest
+  checkpoint tag and on the notes reference of the provider (<<_verify_signatures_and_anchors_from_ci>>).
+
+It does not see a removal that takes the proof along:
+
+* a version deleted before its proof was pushed and after the last checkpoint;
+* notes set back or deleted together with the tags they prove. A notes reference deleted alone shows as `NO_PROOF`
+  for every subject, but only until the next due check proves them again, with the time of that day and no trace of
+  the earlier proofs.
+
+These need a copy outside the server: the record `GIT_STORE-120` in the log of a store that fetched the removal, the
+records `GIT_STORE-7` and `GIT_STORE-9` of every proof in a log pipeline, or a mirror of the repository under another
+administration (xref:../../doc/concepts/evidence-and-companion-stores.adoc[Evidence and Companion Stores]).
 
 A tag that is no version changes nothing the library decides: it ends no range of commits a rule reads, it is not
 anchored, and the next finalize takes the next free number. The checks report it so that the operator finds who may
@@ -879,6 +911,18 @@ Source: the Javadoc of `VerifySignatures` and `VerifyAnchors`; tests: `VerifySig
 `VerifyAnchorsTest`. Both exit `0` without a finding, `1` with one, and `2` for a usage error or another non-success.
 The allowed-signers file must come from the trusted CI configuration, never from the checkout under verification.
 
+*The repository CI verifies is a mirror clone.* Both classes read the references of `<git-dir>` as they are:
+`refs/heads/`, `refs/tags/` and `refs/notes/`. An ordinary clone holds the branches of the remote below
+`refs/remotes/` and no notes, and a shallow one no history; `git clone --mirror` maps every reference of the remote,
+notes included (https://git-scm.com/docs/git-clone[git-clone(1)], `--mirror`). `VerifyAnchors` on a clone without the
+tags exits `2`, and on a shallow one too (`AnchorVerificationTest.Guards#shallowRepository`).
+
+*What CI runs.* Beside `VerifySignatures` on `refs/heads/main` and `VerifyAnchors`, run `VerifySignatures` with the
+commit-signing allowed signers on the newest checkpoint tag, `refs/tags/checkpoints/<n>` with the highest `n`, which
+reaches every checkpoint through its parents, and on the notes reference `refs/notes/anchors/<provider>`: the store
+signs every checkpoint commit and every notes commit, and a commit somebody else put there is then a finding. The
+anchor verification alone does not tell who made a checkpoint.
+
 `VerifySignatures` prints `<commit id> <reason>` per finding. It follows a version to its source: every commit a
 checked commit names in its trailer `Source-Commit` is checked like a parent, with the commits behind it, so a run
 over `refs/heads/main` also checks the saves behind the version of a numbered entry, which no parent of `main`
@@ -887,8 +931,13 @@ reaches. A named commit the repository does not hold is the line `<commit id> SO
 branch, are reached only from that branch: name it as a further `<reference>` to verify them before they are
 finalized.
 
-`VerifyAnchors` prints `<kind> <subject>` per finding, followed by the reference or the outcome where the finding
-has one. A Git tag that has the name of a version and is none is the line `NOT_A_VERSION <object id> <tag>`
+`VerifyAnchors` verifies the proofs of the provider `signed`. It prints first the line
+`checkpoints=<n> subjects=<n> proofs=<n>`, the numbers it read, so a log shows what a passed run covered. A
+repository without a version and without a checkpoint was not verified: the run prints
+`INCOMPLETE anchors: no version and no checkpoint, nothing was verified` on standard error and exits `2`
+(`VerifyAnchorsTest.noSubjectExitsTwo`). Then it prints `<kind> <subject>` per finding, followed by the reference or
+the outcome where the finding has one, and for `PROVEN_AGAIN` by the earliest and the latest time of the proofs. A
+Git tag that has the name of a version and is none is the line `NOT_A_VERSION <object id> <tag>`
 (`ForeignVersionTagTest` of `git-forms`, `AnchorVerificationTest#versionReferenceOnBlobIsReported`).
 
 Inside an application, `SignatureVerification.verify` and `AnchorVerification.verifyAnchors` return the same results.
@@ -972,6 +1021,28 @@ corrects the remote:
 * `anchor: BlobTooLargeException`: the note the newest notes commit adds is larger than the bound of 16 MiB
   (`AnchorNotes.current`, `ExplicitSave.BLOB_LIMIT`). Other reads of the store give this detail too, so it alone does
   not name the cause.
+* `anchor: refs/tags/checkpoints/<n>: not kept`, `anchor: the local tag of a kept checkpoint was not written` and
+  `anchor: a due checkpoint was not written: <outcome>`: a due checkpoint was not made, logged as `GIT_STORE-118`.
+  The pending versions were anchored before the due check ended, and every due check ends this way while the cause
+  remains. The first two are a reference of the local clone that cannot be written, such as a `.lock` file a killed
+  process left below `refs/` of the git directory or a file at the path of a directory: remove it. The third names
+  the outcome of the signing key source or of the write of the commit: `UNAVAILABLE` and `REFUSED` are the key
+  source's (`CheckpointsTest.unkeptCheckpointNotPushed`, `untaggedCheckpointIsTold`).
+
+For a newest proof that cannot be continued, the endings `no proof predecessor is identified on the notes tip` and
+`anchor: BlobTooLargeException` of a note, the repair is to set the
+notes reference of the provider on the remote back to the notes commit before the one that added that note, as the
+one deliberate exception to its protection. The subject of that note is then pending, and the next due check proves
+it again; the store logs the change as `GIT_STORE-120`.
+
+A due check that logs `GIT_STORE-118` with `the list of references is above 16777216 bytes` is a success and makes no
+checkpoint: the list of the branches, tags and notes of the repository no longer fits the file a checkpoint holds
+(`CheckpointsTest.listAboveTheBoundMakesNoCheckpoint`). Versions are anchored as before. No later due check makes a
+checkpoint while the list stays that long; roll the alias over to a further repository
+(<<_place_an_alias_and_roll_it_over>>). The record `GIT_STORE-119` tells that the newest checkpoint is dated after
+the clock of the store by more than five minutes: the next checkpoint is then made without waiting for
+`anchor.checkpoint-interval`. Compare the clock of the instance and the date of that checkpoint
+(`git log -1 refs/tags/checkpoints/<n>`); a date nobody of the store wrote is a checkpoint somebody else pushed.
 
 Other endings of a due check, such as a kept proof not yet published or a failure of the local clone, are repaired by
 a later due check or by correcting the local cause.
@@ -987,6 +1058,20 @@ boundary changed` from `SignatureVerification.verify`, `anchors: history is shal
 provider on the remote: checkpoint commits and, unless `anchor.versions` is false, version commits. A later due check
 with that provider active obtains their proofs. With `anchor.versions` false, versions are never pending: the
 verification reports one lasting `NO_PROOF` per version, which the caller filters (<<_limits>>).
+
+*`PROOF_WITHOUT_SUBJECT`.* A commit has a proof and is neither a version commit nor a checkpoint: its tag was
+deleted or moved, or the repository was set back (<<_protect_the_references_on_the_git_server>>). No due check
+removes the finding, because the store deletes no note. Find who changed the tag, and restore it from the commit id
+the finding names where the commit is still in the repository.
+
+*`PROVEN_AGAIN`.* A commit has several proofs: its note was removed, and a later due check obtained a new proof with
+a later time. `Finding.times()` holds the times of all of them, and the line of `VerifyAnchors` the earliest and the
+latest. The earliest is the time the commit was first proven.
+
+*The time of a proof.* `Report.times()` lists subject and time of every verified proof, in the order the proofs were
+added. The verification compares no time with the commit time of its subject: a proof obtained long after its commit
+is no finding, since an authority may be out of reach for long. An application that needs a limit compares the times
+itself (`AnchorVerificationTest.ProvenTimes#timeOfEachSubject`).
 
 *`PROOF_REJECTED`.* A `verify` that throws ends the verification with its exception. The verification writes nothing,
 and no due check replaces the proof, since a commit with a note is not pending. The same provider and trust

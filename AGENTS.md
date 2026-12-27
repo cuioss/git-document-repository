@@ -173,7 +173,15 @@ given expected blob ids writes only onto the files its caller read (`CONFLICT` o
 `BinaryContent` stream; `upload` and `open` are bounded by
 `store.binaries.max-size` (default 16 MiB), a use may lower it and add a `BinaryCheck`; save and finalize copy every
 file by blob id. Anchoring:
-`anchor()`, `SignedAnchorProvider`, `VerifyAnchors`; the proofs are read with the limit of a notes tree (`GitNotes.notes` of `git-core`), and a due check that finds the most notes and a pending subject is `REFUSED` before a proof is asked for, so one more anchor never makes them unreadable. `TypedLink` (`DocumentLink`, `CatalogLink`, `parse`, `text`) is the link
+`anchor()`, `SignedAnchorProvider`, `VerifyAnchors`; the proofs are read with the limit of a notes tree (`GitNotes.notes` of `git-core`), and a due check that finds the most notes and a pending subject is `REFUSED` before a proof is asked for, so one more anchor never makes them unreadable.
+`StoreWriter.Anchoring.reason()` and `GIT_STORE-111` tell why a subject got no proof; a detail of a provider is passed
+on only when it declares that text (`AnchorProvider.refusalDetails()`). A due checkpoint that is not made stops no
+version: a list of references above 16 MiB makes none (`GIT_STORE-118`), one not kept or not tagged ends the due check
+as `INCOMPLETE` after the versions were anchored, and a newest checkpoint dated after the clock does not make the next
+one wait (`GIT_STORE-119`). The verification report holds the time of every proof (`Report.times()`) and the findings
+`PROOF_WITHOUT_SUBJECT`, a stored proof whose commit is no version commit and no checkpoint, and `PROVEN_AGAIN`;
+`VerifyAnchors` prints its counts first and exits `2` for a repository without a subject; a fetch that removes or sets
+back a checkpoint tag or the notes of a provider is logged (`GIT_STORE-120`, package-private `FetchedAnchoring`). `TypedLink` (`DocumentLink`, `CatalogLink`, `parse`, `text`) is the link
 value of the modules above the store, a path of segments (ADR 0018): `<alias>/<kind>/<id>` with further pairs
 `/<name>/<id>` (`TypedLink.Part`) for a thing inside a document, and `catalogs/<catalog>/<id>`, which is also the form
 of a tag (`TagCriteria.reference`); a text with a colon is `MALFORMED`, and the alias `catalogs` is reserved;
