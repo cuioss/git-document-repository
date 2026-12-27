@@ -16,10 +16,14 @@
 package de.cuioss.git.document.forms;
 
 import java.math.BigDecimal;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 
 import org.jspecify.annotations.Nullable;
@@ -273,6 +277,26 @@ public sealed interface Condition permits Condition.Equals, Condition.In, Condit
         }
     }
 
+    /**
+     * The JSON Pointers of the fields a condition names, each once, in the order of the condition.
+     *
+     * @param condition the condition
+     * @return the pointers, unmodifiable
+     */
+    static List<String> pointers(Condition condition) {
+        Set<String> pointers = new LinkedHashSet<>();
+        Deque<Condition> pending = new ArrayDeque<>(List.of(condition));
+        while (!pending.isEmpty()) {
+            switch (pending.removeFirst()) {
+                case Equals(String pointer, var _) -> pointers.add(pointer);
+                case In(String pointer, var _) -> pointers.add(pointer);
+                case Any(List<Condition> conditions) -> pending.addAll(conditions);
+                case All(List<Condition> conditions) -> pending.addAll(conditions);
+            }
+        }
+        return List.copyOf(pointers);
+    }
+
     private static void requirePointer(String pointer) {
         Objects.requireNonNull(pointer, "pointer");
         if (pointer.length() > MAX_POINTER_LENGTH) {
@@ -343,7 +367,7 @@ public sealed interface Condition permits Condition.Equals, Condition.In, Condit
     }
 
     /** The decoded reference tokens of a pointer: {@code ~1} is {@code /}, {@code ~0} is {@code ~}. */
-    private static List<String> tokens(String pointer) {
+    static List<String> tokens(String pointer) {
         List<String> tokens = new ArrayList<>();
         int start = 1;
         while (start <= pointer.length()) {

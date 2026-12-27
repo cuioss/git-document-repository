@@ -237,6 +237,77 @@ final class SchemaFields {
     }
 
     /**
+     * Whether a document that matches the schema can hold a value at a location, by the structure of the schema
+     * alone. A location is refused only where the structure rules it out: one of its segments names a property that
+     * no schema applied to the holding value declares in {@code properties}, while none of them has
+     * {@code patternProperties} or leaves further properties to a schema, and one that applies for certain, the root
+     * or a schema reached from it through {@code properties}, {@code allOf} and a reference with one target, forbids
+     * them with {@code "additionalProperties": false} or {@code "unevaluatedProperties": false}. Everything else
+     * counts as reachable: a schema that permits further properties, a property only a branch of {@code anyOf},
+     * {@code oneOf} or a conditional declares, a segment that may be the position of an item, since no schema that
+     * applies for certain declares the type {@code object} alone, and the reserved key, which no schema declares.
+     *
+     * @param root the root of the schema file
+     * @param path the member names and item positions from the root of the data to the field
+     * @return {@code false} exactly when the structure of the schema rules the location out
+     */
+    boolean reaches(Map<?, ?> root, List<String> path) {
+        List<Map<?, ?>> applied = inPlace(List.of(root));
+        List<Map<?, ?>> sure = certain(root);
+        boolean mapping = true;
+        for (String segment : path) {
+            if (Reserved.KEY.equals(segment) || !mapping && SchemaResources.itemIndex(segment) >= 0
+                    && sure.stream().noneMatch(schema -> "object".equals(schema.get("type")))) {
+                return true;
+            }
+            List<Object> declared = declaredAs(applied, segment);
+            if (declared.isEmpty()) {
+                return leavesFurther(applied) || sure.stream().noneMatch(SchemaFields::forbidsFurther);
+            }
+            if (declared.stream().anyMatch(Boolean.class::isInstance)) {
+                return true;
+            }
+            List<Map<?, ?>> below = new ArrayList<>();
+            declared.forEach(schema -> FormSchema.addSchema(below, schema));
+            List<Map<?, ?>> sureBelow = new ArrayList<>();
+            declaredAs(sure, segment).forEach(schema -> FormSchema.addSchema(sureBelow, schema));
+            applied = inPlace(below);
+            sure = closure(sureBelow, this::certain);
+            mapping = false;
+        }
+        return true;
+    }
+
+    /** The entries of {@code properties} that name a property, boolean schemas included. */
+    private static List<Object> declaredAs(List<Map<?, ?>> schemas, String name) {
+        List<Object> declared = new ArrayList<>();
+        for (Map<?, ?> schema : schemas) {
+            if (schema.get(PROPERTIES) instanceof Map<?, ?> named && named.containsKey(name)) {
+                declared.add(named.get(name));
+            }
+        }
+        return declared;
+    }
+
+    /** Whether one of the schemas may accept a property no {@code properties} names. */
+    private static boolean leavesFurther(List<Map<?, ?>> applied) {
+        return applied.stream().anyMatch(schema -> schema.get(PATTERN_PROPERTIES) instanceof Map<?, ?> patterns
+                && !patterns.isEmpty() || permitsWith(schema, ADDITIONAL_PROPERTIES)
+                || permitsWith(schema, UNEVALUATED_PROPERTIES));
+    }
+
+    /** Whether a schema holds the keyword with another value than {@code false}. */
+    private static boolean permitsWith(Map<?, ?> schema, String keyword) {
+        return schema.containsKey(keyword) && !Boolean.FALSE.equals(schema.get(keyword));
+    }
+
+    /** Whether a schema forbids every property it does not select. */
+    private static boolean forbidsFurther(Map<?, ?> schema) {
+        return Boolean.FALSE.equals(schema.get(ADDITIONAL_PROPERTIES))
+                || Boolean.FALSE.equals(schema.get(UNEVALUATED_PROPERTIES));
+    }
+
+    /**
      * A tag field a mark covers, whatever the data are: a schema object declares the format of a tag field for a value
      * that a schema applied to it, or to a value that holds it, marks as personal data.
      * <p>

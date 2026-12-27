@@ -108,7 +108,7 @@ class VerifyOutputTest {
 
         var ran = runOn(repository, VerifyOutput.PER_DOCUMENT);
 
-        assertEquals(new Ran(VerifyOutput.MATCHING, "", ""), ran, "matching");
+        assertEquals(new Ran(VerifyOutput.MATCHING, "", "checked: 1\n"), ran, "matching, and how many it checked");
     }
 
     @Test
@@ -131,7 +131,8 @@ class VerifyOutputTest {
         var refused = run(invalid.toArray(String[]::new));
 
         assertAll(
-                () -> assertEquals(new Ran(VerifyOutput.MISMATCHING, "isms/" + edited.outputPath() + "\n", ""), ran,
+                () -> assertEquals(new Ran(VerifyOutput.MISMATCHING, "isms/" + edited.outputPath() + "\n",
+                        "checked: 1\n"), ran,
                         "the output below the path"),
                 () -> assertEquals(new Ran(VerifyOutput.FAILED, "", PathOption.NOT_A_PATH + "\n"), refused,
                         "a value that is no path, not named"));
@@ -154,7 +155,7 @@ class VerifyOutputTest {
         assertAll(
                 () -> assertEquals(VerifyOutput.MISMATCHING, ran.code(), "mismatching"),
                 () -> assertEquals(String.join("\n", expected.keySet()) + "\n", ran.out(), "one line per path"),
-                () -> assertEquals("", ran.err(), "no diagnostic"),
+                () -> assertEquals("checked: 3\n", ran.err(), "the number of checked outputs, no diagnostic"),
                 () -> assertFalse(ran.out().contains(edited.title()), "no data"));
     }
 
@@ -198,7 +199,22 @@ class VerifyOutputTest {
 
         var ran = runOn(repository, VerifyOutput.NUMBERED);
 
-        assertEquals(new Ran(VerifyOutput.MATCHING, "", ""), ran, "the per-document files hold no entry");
+        assertEquals(new Ran(VerifyOutput.MATCHING, "", "checked: 1\n"), ran,
+                "a directory with a data file is an entry, whatever its name");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-4: a run on a mistyped collection checked nothing: exit code 2, saying so")
+    void mistypedCollection(@LocalRepository Repository repository) throws Exception {
+        var edited = OutputCheckTest.Document.generate();
+        OutputCheckTest.commit(repository, edited.files(edited.output() + "x\n"));
+
+        var ran = run(repository.getDirectory().toString(), OutputCheckTest.BRANCH, VerifyOutput.PER_DOCUMENT,
+                OutputCheckTest.COLLECTION + "x", file("schema.json", SchemaValidatorTest.SCHEMA).toString(),
+                file("template.adoc.tpl", OutputCheckTest.TEMPLATE).toString());
+
+        assertEquals(new Ran(2, "", "checked: 0\nNOT_FOUND collection: the commit holds no document of it\n"), ran,
+                "no passed check of a collection the commit does not hold, and the argument not named");
     }
 
     @Test
@@ -266,7 +282,7 @@ class VerifyOutputTest {
                 () -> assertEquals(
                         new Ran(VerifyOutput.FAILED, "", "MALFORMED template-file: a symbolic link, not read\n"),
                         linkedTemplate, "a linked parent of the template file, no path printed"),
-                () -> assertEquals(new Ran(VerifyOutput.MATCHING, "", ""), ordinary,
+                () -> assertEquals(new Ran(VerifyOutput.MATCHING, "", "checked: 1\n"), ordinary,
                         "the same files in an ordinary directory are read"));
     }
 

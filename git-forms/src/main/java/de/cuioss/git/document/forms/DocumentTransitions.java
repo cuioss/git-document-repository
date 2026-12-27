@@ -692,6 +692,9 @@ public final class DocumentTransitions {
 
         private static final String FORMAT = "format";
 
+        /** The problem of a {@code when} that names a field the structure of the schema rules out. */
+        private static final String UNREACHABLE = "a field the schema cannot hold";
+
         private static final String MARKED = "marked with " + FormSchema.PERSONAL + ", whose value the index would hold";
 
         private final Kind kind;
@@ -820,8 +823,12 @@ public final class DocumentTransitions {
          * @return {@link FormsOutcome#OK} with the definition; or the passed-on
          *         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a stage that does not match, with the
          *         detail {@code stages: a numbered kind has no stages},
-         *         {@code stages[<n>].part: not a split object property of the schema} or
-         *         {@code stages[<n>].narrative[<m>]: a fragment the template does not insert}, and for a deadline with
+         *         {@code stages[<n>].part: not a split object property of the schema},
+         *         {@code stages[<n>].narrative[<m>]: a fragment the template does not insert} or, for a {@code when}
+         *         that names a field the structure of the schema rules out, so that the condition could never hold and
+         *         the stage would never apply, {@code stages[<n>].when: a field the schema cannot hold} (a schema that permits
+         *         further properties rules no field out), the same for the {@code when} of a deadline
+         *         ({@code deadlines[<n>].when: ...}), and for a deadline with
          *         an {@code offset} whose field the schema declares neither with {@code "format": "date-time"} nor,
          *         for an offset of whole days, with {@code "format": "date"} (GDR-FORMS-6, detail
          *         {@code deadlines[<n>].offset: ...}), and for a field the schema marks with
@@ -839,7 +846,8 @@ public final class DocumentTransitions {
             if ((kind.template() == null) != (template == null)) {
                 throw new IllegalArgumentException("template: given exactly when the kind declares one");
             }
-            return stageMismatch(kind, schema, workflow, template).or(() -> offsetMismatch(schema, workflow))
+            return stageMismatch(kind, schema, workflow, template).or(() -> unreachableWhen(schema, workflow))
+                    .or(() -> offsetMismatch(schema, workflow))
                     .or(() -> markedField(schema, workflow))
                     .<FormsResult<Definition>>map(detail -> FormsResult.passOn(
                             StoreResult.of(StoreOutcome.MALFORMED, detail)))
@@ -867,6 +875,31 @@ public final class DocumentTransitions {
                 }
             }
             return Optional.empty();
+        }
+
+        /**
+         * The first {@code when} of a stage, then of a deadline, that names a field the structure of the schema rules
+         * out ({@link FormSchema#reaches}): a condition on it never holds, so the stage would never apply and leave
+         * the gate of the finalize, and the deadline would never be due.
+         */
+        private static Optional<String> unreachableWhen(FormSchema schema, Workflow workflow) {
+            List<Stage> stages = workflow.stages();
+            for (int index = 0; index < stages.size(); index++) {
+                if (namesUnreachable(schema, stages.get(index).when())) {
+                    return Optional.of("stages[" + index + "].when: " + UNREACHABLE);
+                }
+            }
+            List<Deadline> deadlines = workflow.deadlines();
+            for (int index = 0; index < deadlines.size(); index++) {
+                if (namesUnreachable(schema, deadlines.get(index).when())) {
+                    return Optional.of("deadlines[" + index + "].when: " + UNREACHABLE);
+                }
+            }
+            return Optional.empty();
+        }
+
+        private static boolean namesUnreachable(FormSchema schema, @Nullable Condition when) {
+            return when != null && Condition.pointers(when).stream().anyMatch(pointer -> !schema.reaches(pointer));
         }
 
         /**

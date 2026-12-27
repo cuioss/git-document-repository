@@ -471,6 +471,14 @@ public final class FormSchema {
     }
 
     /**
+     * Whether a document that matches the schema can hold a value at a JSON Pointer from the root of its data, by the
+     * structure of the schema ({@link SchemaFields#reaches}): {@code false} exactly when the structure rules it out.
+     */
+    boolean reaches(String pointer) {
+        return lookup.reaches(schema, Condition.tokens(pointer));
+    }
+
+    /**
      * The first tag field the schema marks as personal data, which {@link DocumentTransitions.Definition#of} refuses.
      *
      * @return the JSON Pointer within the schema file of the schema object that declares the format, or empty
