@@ -517,8 +517,10 @@ Source: `IdentityVerificationTest#stageOperationIsVerified`.
   when that content lacks a mandatory field, whatever the branch holds (`StageOperationOwnPartTest`).
 * A `when` that can never hold, since it needs a field the schema cannot hold, is refused when the kind is loaded
   (`stages[<n>].when: a field the schema cannot hold`, `WhenReachabilityTest`): such a stage would never apply, and
-  the finalize would not wait for it. A `when` that can hold through another alternative of an `any` loads. Only a schema that forbids further properties, with
-  `"additionalProperties": false` or `"unevaluatedProperties": false`, lets the library tell; see <<_known_gaps>>.
+  the finalize would not wait for it. A `when` that can hold through another alternative of an `any` loads. For a
+  property no schema declares, only a schema that forbids further properties, with `"additionalProperties": false`
+  or `"unevaluatedProperties": false`, lets the library tell; a field below a text, a number or a boolean and a
+  property declared as `false` are refused without it; see <<_known_gaps>>.
 * A completed part and its fragments are read-only until reopened.
 * While an applicable stage is open, the transition out of the initial state and every finalize are refused with
   `STAGES_OPEN`.

@@ -134,6 +134,9 @@ class WhenReachabilityTest {
                         {"type": "object", "gdr-split": true, "properties": {"relevant": true},
                          "allOf": [{"properties": {"relevant": {"type": "string"}}}]}""", "",
                         "/triage/relevant/value"),
+                Arguments.of("a position in a field that is a text", """
+                        {"type": "object", "gdr-split": true, "properties": {"relevant": {"type": "string"}}}""", "",
+                        "/triage/relevant/0"),
                 Arguments.of("a part closed through a reference", """
                         {"type": "object", "gdr-split": true, "properties": {"relevant": {"type": "boolean"},
                          "detail": {"$ref": "#/$defs/detail"}}}""", """

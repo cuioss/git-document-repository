@@ -262,12 +262,15 @@ final class SchemaFields {
         List<Map<?, ?>> sure = certain(root);
         boolean mapping = true;
         for (String segment : path) {
-            if (Reserved.KEY.equals(segment) || !mapping && SchemaResources.itemIndex(segment) >= 0
-                    && sure.stream().noneMatch(SchemaFields::declaresObjectAlone)) {
+            if (Reserved.KEY.equals(segment)) {
                 return true;
             }
             if (sure.stream().anyMatch(SchemaFields::holdsNoMember)) {
                 return false;
+            }
+            if (!mapping && SchemaResources.itemIndex(segment) >= 0
+                    && sure.stream().noneMatch(SchemaFields::declaresObjectAlone)) {
+                return true;
             }
             List<Object> declared = declaredAs(applied, segment);
             if (declared.isEmpty()) {
