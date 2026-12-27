@@ -251,7 +251,8 @@ Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-3[GDR-CORE-3].
 
 `cloneIfMissing` creates a bare clone that mirrors branches, tags and notes, stores no secret of the URL, and appears
 complete or not at all. An existing bare repository at the git directory is opened without contacting the remote; a
-directory holding anything else is `NOT_A_REPOSITORY`. Otherwise the URL is checked against the remote policy
+directory holding anything else is `NOT_A_REPOSITORY`, and one of another account or one others may write to is
+`REFUSED_BY_POLICY` before its configuration is read (<<foreign-directory>>). Otherwise the URL is checked against the remote policy
 (`REFUSED_BY_POLICY` without contact), a bare repository is initialised, and its remote `origin` is configured and
 fetched.
 
@@ -321,7 +322,52 @@ or a complete clone, never a partial one.
 * Each attempt removes only its own staging directory. An attempt that finds a clone published concurrently opens it,
   also when its own move failed because of it.
 * A clone that could not be completed leaves the git directory as it was. Transport failures are reported, and the fetch
-  is timed out, as in <<GDR-CORE-7>>.
+  is timed out and ended at its deadline, as in <<GDR-CORE-7>> (<<transfer-deadline>>).
+* An attempt that finds a clone published concurrently opens it by the rule of an existing directory
+  (<<foreign-directory>>).
+
+[#foreign-directory]
+=== A Directory of Another Account
+
+`cloneIfMissing`, `initCache` and `fetchCommit` use an existing directory only when it belongs to the account of the
+process and nobody else may write to it. The configuration of a repository decides where its transports connect, so a
+directory another account prepared or may change is not opened: the call is `REFUSED_BY_POLICY` before JGit reads a
+file of the directory, with a detail that names the path the caller gave and the rule, never an account:
+
+* `<path>: belongs to another account than the one of the process`: the owner of the directory
+  (`Files.getOwner`) is not the account of the process, which is the principal the file system of the directory finds
+  for the system property `user.name`.
+* `<path>: others than its owner may write to it`: the POSIX permissions of the directory grant write to its group
+  or to others. A file system without POSIX permissions is compared by owner only; its access control lists are not
+  read.
+* `<path>: the account of the process cannot be compared with its owner`: the file system finds no principal of that
+  name, or looks none up.
+
+The check reads the directory itself, a symbolic link followed. It reads neither the parent directory nor the files
+below the directory, and it does not apply to `open`, `fetch`, `push`, `log` and `readFile`, which take a repository
+their caller opened or names.
+
+* `cloneIfMissing` checks a directory that is not empty, before it tells whether it is a repository; an empty or
+  missing one becomes the clone of the call, whose staging directory `Files.createTempDirectory` creates for its owner
+  alone, so a clone the operations made keeps the rule.
+* `initCache` checks every existing directory, an empty one included, and takes the write permission of group and
+  others from a directory it creates, so a cache the operations made keeps the rule whatever the file mode mask of the
+  process is.
+* `fetchCommit` checks the cache before it opens it.
+
+An application that runs under changing accounts, as on a container platform that assigns the account at start, or
+that shares a directory with a group on purpose, creates the operations with
+`new JGitRepositoryOperations(policy, ForeignDirectories.ALLOWED)`: no directory is then checked. The default,
+`ForeignDirectories.REFUSED`, checks. This is a compiled choice of the application, not a setting of a repository, so
+no configuration a directory holds can turn the check off.
+
+`ForeignDirectoryTest` gives the operations the owner through the package-private seam `OwnDirectory.Owners`, so the
+other account needs no second account of the host: `existingClone` and `existingCache` open a repository whose
+configuration JGit cannot read, group-writable, writable by others and owned by another account, and are
+`REFUSED_BY_POLICY` (with the check off the same directory is `FAILED` for its configuration), and `OK` for a readable
+one with `ForeignDirectories.ALLOWED`. `createdDirectoriesKeepTheRule` opens a cache and a clone the operations
+created again, `emptyDirectoryOfTheCache` covers the empty directory and `accountWithoutAName` the account the file
+system does not find.
 
 `HEAD` of a new clone is linked to the branch the remote's `HEAD` points to, when the remote advertises one and the
 clone holds that branch. The target is a name the remote sent, so it is linked only when it is a valid reference name
@@ -853,7 +899,64 @@ so a reference outside every destination, such as a draft below `refs/drafts/` o
 Every transport of a clone, a fetch and a push runs with a compiled timeout of 60 seconds
 (`JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS`, set through `TransportCommand.setTimeout`;
 link:{jgit-src}/api/TransportCommand.java[`TransportCommand`]), as `fetchCommit` does (<<GDR-CORE-8>>), so a silent
-remote cannot block a caller thread forever. It bounds the connect and every single read, not the whole operation.
+remote cannot block a caller thread forever. It bounds the connect and every single read. The whole transfer is
+bounded by its deadline.
+
+[#transfer-deadline]
+=== The Deadline of a Transfer
+
+The timeout starts again with every read, so a remote that sends one octet per second never reaches it. Each transfer
+therefore has one deadline from its start to its end: `JGitRepositoryOperations.TRANSFER_DEADLINE_SECONDS`, 10
+minutes, for `fetch`, `push` and `fetchCommit`, and `JGitRepositoryOperations.CLONE_DEADLINE_SECONDS`, 60 minutes, for
+the fetch of a clone, which brings a whole repository (owner's decision of 2026-12-27). Both are compiled in.
+
+A transfer the deadline ends is `UNREACHABLE` with the detail
+`<remote URL>: not complete within the deadline of <duration>`, the URL without user information and the duration in
+ISO 8601 form (`PT10M`), and is logged once as `GIT_CORE-107`. It leaves nothing half done locally: a clone leaves
+neither its git directory nor its staging directory (<<GDR-CORE-3>>), and `fetchCommit` writes no pin, so the commit
+counts as not fetched (<<complete-fetch>>). A push the deadline ends may have reached the remote: its outcome says
+that the answer did not arrive in time, not that nothing was written, as for every `UNREACHABLE` push. A refusal of
+the remote policy or of the file system that surfaces after the deadline stays `REFUSED_BY_POLICY`.
+
+The package-private `TransferDeadline` of one transfer ends it by three means, because JGit 8.0.0 offers no bound of
+a whole transfer:
+
+* *Between two steps of an HTTP connection.* The connection factory of the transport is wrapped
+  (`TransportHttp.setHttpConnectionFactory`, below the factory that checks the remote policy): after the deadline
+  every connect, read and write of a connection of the transfer fails with an `IOException`, and before it the connect
+  and read timeouts of a connection are no longer than the time left. A slow remote is therefore ended with the read
+  that returns after the deadline, at the latest one read timeout after it.
+* *A blocked write.* A write has no timeout: a remote that stops reading leaves the writer blocked in the socket. A
+  daemon thread of the transfer, `git-core-transfer-deadline`, closes at the deadline the sockets of a transfer whose
+  request is still being written. `HttpURLConnection.disconnect()` does not do this for HTTPS: the JDK (25.0.3
+  `SSLSocketImpl.closeNotify`) sends an alert first and waits for the lock the blocked writer holds. The transfer
+  therefore gives each `HttpsURLConnection` a socket factory around its own, which layers the TLS socket of the
+  wrapped factory over a TCP socket it keeps (`HttpsClient.createSocket` and `afterConnect`), and closes that TCP
+  socket. Trust and host name verification are those of the wrapped factory and of the JDK, unchanged. The JDK
+  reuses an idle connection only for the same socket factory (`KeepAliveCache`), so a transfer reuses its own
+  connections only.
+* *Between two steps of JGit.* The progress monitor of the transfer reports a cancellation after the deadline, which
+  ends a transfer that uses no HTTP connection, the one from a local remote, at the next place JGit asks
+  (link:{jgit-src}/transport/BasePackFetchConnection.java[`BasePackFetchConnection`],
+  link:{jgit-src}/transport/PackParser.java[`PackParser`]). A fetch that JGit ends without an exception after a
+  cancellation, as `WalkFetchConnection` does, is still `UNREACHABLE`.
+
+When a transfer ends, the thread is stopped and joined, and after an ended transfer every socket it opened is closed:
+no thread and no connection of it is left. A transfer that ends before the deadline is not touched.
+
+The sockets are reached through `JDKHttpConnectionFactory`, the connection factory of JGit 8.0.0 unless an application
+sets another one process-wide (link:{jgit-src}/transport/http/JDKHttpConnection.java[`JDKHttpConnection`] opens its
+connection with `URL.openConnection`, which the transfer observes through the stream handler of the URL it hands
+over). With another factory the first and the third means hold, and a blocked write is not ended.
+
+`TransferDeadlineEndToEndTest` serves a repository over HTTPS and sends the advertisement in small parts, faster than
+the read timeout: `fetchEndsAtTheDeadline`, `pushEndsAtTheDeadline`, `cloneEndsAtTheDeadline` and
+`fetchCommitEndsAtTheDeadline` each end `UNREACHABLE` at a deadline of 500 milliseconds with the one log record, the
+clone leaving no directory and the commit no pin, and `transfersBeforeTheDeadlineAreNotTouched` runs the four against
+the same server with a long deadline. `TransferDeadlineTest` holds the parts: `endlessAnswerEndsAndItsConnectionIsClosed`
+(the server can write no more after the transfer ended), `blockedWriteEndsAtTheDeadline` (a request body the server
+never reads), `transferBeforeTheDeadlineKeepsItsConnection` and `monitorCancelsAfterTheDeadline`. Each of the tests of
+an ended transfer also asserts that no thread of the deadline is alive afterwards.
 
 A call uses exactly the caller's `CredentialsProvider`, and none for `null`. JGit's `TransportCommand` and `Transport`
 start with the process-wide `CredentialsProvider.getDefault()` and keep it when given `null`
@@ -911,7 +1014,8 @@ A bare cache repository holds single commits fetched by id, anonymously or with 
 
 The operations are `initCache` (create or open a bare cache repository), `fetchCommit` and `readFile`:
 
-* `fetchCommit` fetches one commit by full id from a URL the call's remote policy admits, within a transport timeout,
+* `fetchCommit` fetches one commit by full id from a URL the call's remote policy admits, within a transport timeout
+  per read and the deadline of a transfer (<<transfer-deadline>>),
   and keeps it reachable under `refs/pinned/<id>`. The pin is the sign of a complete fetch (<<complete-fetch>>): a
   commit with its pin is not fetched again, a commit without it is. A cached commit is parsed through
   `RepositoryReader` (<<one-reader>>) before any transport, so one JGit cannot parse is `FAILED` with the detail
@@ -920,13 +1024,14 @@ The operations are `initCache` (create or open a bare cache repository), `fetchC
   information is removed from the URL before the transport sees it, and a transport URL that carries some after the
   rewrites of the configuration is refused (<<url-user-information>>). Without credentials in the input no credentials provider is set and the fetch is anonymous; with
   them the rules of <<GDR-CORE-21>> hold. A commit the remote does not serve is `UNSERVED`, a URL outside the policy or
-  a process start `REFUSED_BY_POLICY`, a silent remote `UNREACHABLE`.
+  a process start `REFUSED_BY_POLICY`, a silent remote and one that does not finish within the deadline `UNREACHABLE`.
 * `readFile` reads the raw blob of a path at a commit, without any filter. A commit the repository does not hold is
   `NOT_FOUND`, a path at which the commit holds no regular or executable file `PATH_NOT_FOUND` (<<GDR-CORE-22>>).
 
 `initCache` and `fetchCommit` open the cache as its configuration describes it and refuse anything but a bare
 repository as `NOT_A_REPOSITORY`, so a fetch never writes a pin into the git directory of a working tree
-(`workingTreeIsNoCache`); JGit's `BaseRepositoryBuilder.setBare()` would override `core.bare`
+(`workingTreeIsNoCache`), and refuse an existing directory of another account or one others may write to before they
+open it (<<foreign-directory>>); JGit's `BaseRepositoryBuilder.setBare()` would override `core.bare`
 (link:{jgit-src}/lib/BaseRepositoryBuilder.java[`BaseRepositoryBuilder`]). `readFile` writes nothing and reads any git
 directory (<<GDR-CORE-22>>).
 
@@ -949,7 +1054,7 @@ complete.
 
 The fetch is not shallow. The remote sends the commit with its history, every ancestor with its trees and blobs that
 the cache does not hold, and the library bounds neither the number of objects nor their size; the transport timeout
-bounds each read, not the total. Only the fetched commit is pinned: an ancestor is in the object database of the cache
+bounds each read and the deadline the time of the whole fetch (<<transfer-deadline>>), not its volume. Only the fetched commit is pinned: an ancestor is in the object database of the cache
 and `readFile` reads it, without a pin of its own. A caller that fetches from a source it does not control accounts
 for that volume itself.
 

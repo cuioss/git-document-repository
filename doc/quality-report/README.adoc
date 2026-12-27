@@ -236,7 +236,7 @@ These points cannot be decided by a review. The first five concern the guarantee
 |xref:security-input.adoc#SEC-D-1[SEC-D-1]
 
 |How long may a whole transfer and the wait for it take?
-|xref:security-boundary.adoc#SEC-A-1[SEC-A-1]
+|xref:security-boundary.adoc#SEC-A-1[SEC-A-1], fixed in #271 for the transfer: 10 minutes, 60 for the fetch of a clone (owner's decision of 2026-12-27); the wait for the transport lock is open
 
 |Does a repeated finalize of the same source commit return the existing version?
 |xref:git-store-save.adoc#STORE-A-1[STORE-A-1], xref:git-store-save.adoc#STORE-A-9[STORE-A-9]
@@ -248,7 +248,7 @@ These points cannot be decided by a review. The first five concern the guarantee
 |xref:security-boundary.adoc#SEC-A-7[SEC-A-7]
 
 |Is a clone directory of another account refused, or is the duty only documented?
-|xref:security-boundary.adoc#SEC-A-2[SEC-A-2]
+|xref:security-boundary.adoc#SEC-A-2[SEC-A-2], fixed in #271: refused, with an exception the application sets (owner's decision of 2026-12-27)
 
 |Is `http.sslVerify=false` ignored, or documented?
 |xref:git-core-transport.adoc#CORE-A-7[CORE-A-7], fixed in #248; xref:security-boundary.adoc#SEC-A-4[SEC-A-4]

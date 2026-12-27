@@ -91,7 +91,11 @@ Source: the Javadoc of `RefusingFS.systemReader`.
 . Choose the `RemotePolicy`: `RemotePolicy.httpsOrigin(URI)` admits one HTTPS origin, `RemotePolicy.localOnly()`
   admits local remotes only.
 . Build the operations on it: `new JGitRepositoryOperations(policy)`. Every repository they open is built on
-  `RefusingFS`.
+  `RefusingFS`. The directories of a clone and of a cache belong to the account of the application, and nobody else
+  may write to them: an existing one of another account, or one its group or others may write to, is
+  `REFUSED_BY_POLICY`. An application whose account changes between starts, or that shares the directory on purpose,
+  builds them with `new JGitRepositoryOperations(policy, JGitRepositoryOperations.ForeignDirectories.ALLOWED)`
+  (xref:design.adoc#foreign-directory[Design, A Directory of Another Account]).
 . Build the in-core writing parts, none of which takes configuration: `new InCoreWriter()`, then
   `new ReferenceUpdater(writer)`, then `new GitNotes(updater)`. `new InCoreMerger()`, `new RepositoryReader()` and
   `new BlobStreams()` stand alone.
@@ -529,8 +533,18 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
 * *Blob streams.* `BlobStreams.write` accepts at most `BlobStreams.MAX_BLOB_BYTES` (`Integer.MAX_VALUE - 8`), the cap
   of the JGit 8.0.0 pack parser. A read holds a blob below `BlobStreams.STREAM_FILE_THRESHOLD_BYTES`, 64 KiB,
   whole (xref:design.adoc#GDR-CORE-16[Design, GDR-CORE-16]).
-* *Transport timeout.* `JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS` (60 seconds) bounds the connect and every
-  read of fetch, push, clone and `fetchCommit`, not their total duration.
+* *Transport timeout and deadline.* `JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS` (60 seconds) bounds the
+  connect and every read of fetch, push, clone and `fetchCommit`. Their total duration is bounded by
+  `TRANSFER_DEADLINE_SECONDS` (10 minutes) for fetch, push and `fetchCommit` and by `CLONE_DEADLINE_SECONDS` (60
+  minutes) for the fetch of a clone; a transfer that takes longer is `UNREACHABLE` and logged as `GIT_CORE-107`. A push
+  ended that way may have reached the remote. Neither value is configurable, so a repository whose first clone takes
+  longer than 60 minutes cannot be cloned through the operations. With a JGit HTTP connection factory other than its
+  default `JDKHttpConnectionFactory`, a request the remote stops reading is not ended at the deadline
+  (xref:design.adoc#transfer-deadline[Design, The Deadline of a Transfer]).
+* *Directory of another account.* The check of a clone and a cache directory reads the directory itself: its owner
+  and, where the file system has them, its POSIX permissions. It reads no access control list, not the parent
+  directory and not the files below, and `open`, `fetch`, `push`, `log` and `readFile` do not make it
+  (xref:design.adoc#foreign-directory[Design, A Directory of Another Account]).
 * *Exclusive use of a working tree.* The caller of `worktreeRemove` and `releaseBranchReservation` guarantees that no
   other writer uses the working tree or the branch until the call returns. The caller of `commit` guarantees the same
   for the index: a call that finds nothing to commit, and a commit of every change whose staging fails, writes the

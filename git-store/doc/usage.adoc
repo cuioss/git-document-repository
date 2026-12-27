@@ -136,7 +136,13 @@ Source: `SaveStepTest.open`, which passes a transport double, a fixed clock and
 `new StoreProviders(signing, persons, null)`. `current` answers the entry of the alias that takes new content at that
 instant (<<_place_an_alias_and_roll_it_over>>). This is the only `open`: the writer always holds the person directory,
 which resolves the author of every draft, save and finalize, and an active anchor provider enables the anchoring.
-`collections` are the repository's declared collections.
+`collections` are the repository's declared collections. The bare clone directory `gitDir` and its parent directory
+belong to the account of the application, and nobody else may write to either: the configuration of the clone decides
+where the token of the technical user is sent. `git-core` refuses an existing clone directory of another account, or
+one its group or others may write to, so the open ends as the passed-on `REFUSED_BY_POLICY`; it does not check the
+parent directory, which stays the operator's duty. An application whose account changes between starts passes
+`new JGitRepositoryOperations(policy, JGitRepositoryOperations.ForeignDirectories.ALLOWED)`
+(xref:../../git-core/doc/design.adoc#foreign-directory[`git-core` Design, A Directory of Another Account]).
 . Obtain the bare clone the writer opened when a component attached to the writer reads it, such as the person
   directory `git` of `git-directory`:
 +
@@ -1027,6 +1033,11 @@ configuration report the finding again; the stored proof is the operator's to ex
   a version of its own (see <<_a_pinned_finalize_can_complete_an_earlier_finalize>>).
 * *Lost race in an unknown wording.* A lost race in a wording `git-core` does not recognise ends the save or finalize
   as `REJECTED` without a retry.
+* *A slow Git server.* Each fetch and push of a save, a finalize, a fetch and an anchoring ends at the deadline
+  `git-core` gives a transfer, 10 minutes, and the clone of an opening at 60 minutes; the operation then ends with the
+  passed-on `UNREACHABLE` (xref:../../git-core/doc/design.adoc#transfer-deadline[`git-core` Design, The Deadline of a
+  Transfer]). The wait for the transport lock of a repository has no limit of its own: an operation waits for the
+  transfers ahead of it, each of which ends at its deadline, so several waiting operations wait one after the other.
 * *Close does not wait.* `close()` waits for a running due check only, not for a save, finalize, draft write, draft
   expiry or event delivery on another thread.
 * *`anchor.versions` false.* The anchor verification reads no configuration, so it reports a `NO_PROOF` per version of

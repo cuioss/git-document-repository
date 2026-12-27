@@ -44,6 +44,8 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-2[GDR-CORE-2].
   repository.
 * The library must work on a bare clone of it, cloning it when missing.
 * A new clone must restore every pushed state below `refs/heads/`, `refs/tags/` and `refs/notes/`.
+* An existing directory that belongs to another account than the one of the process, or that others than its owner
+  may write to, must be refused before its configuration is read, unless the application allows such directories.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-3[GDR-CORE-3].
 
@@ -88,6 +90,9 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-6[GDR-CORE-6].
   transport.
 * Rejected push, refused lease, unreachable remote and expired or invalid credentials must each be a distinct
   outcome.
+* A fetch, a push and the fetch of a clone must each end within a deadline for the whole transfer, beside the timeout
+  of a single read. A transfer the deadline ends must be reported as an unreachable remote, naming the deadline and
+  the remote, and must be logged.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-7[GDR-CORE-7].
 
@@ -101,7 +106,11 @@ The library must:
 * answer a commit from the cache without contacting the remote only when a fetch of it completed, and fetch it again
   otherwise;
 * read the content of one file at a given commit of the cache;
-* report a commit the remote does not serve as an outcome.
+* report a commit the remote does not serve as an outcome;
+* end the fetch of a commit within a deadline for the whole transfer, as in
+  xref:#GDR-CORE-7[GDR-CORE-7], and take a commit whose fetch the deadline ended as not fetched;
+* refuse an existing cache directory of another account, or one others than its owner may write to, as in
+  xref:#GDR-CORE-3[GDR-CORE-3].
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-8[GDR-CORE-8].
 

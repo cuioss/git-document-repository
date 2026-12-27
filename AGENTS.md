@@ -52,7 +52,12 @@ answered from the cache only with its pin `refs/pinned/<id>`, the sign of a comp
 without it; the fetch brings the history along and bounds no volume. A transport whose URL carries user information,
 also added through `insteadOf`, is `REFUSED_BY_POLICY` before it connects in `fetch`, `push`, a clone and
 `fetchCommit`. Every HTTPS connection verifies the certificate of its server: `http.sslVerify` is ignored and the
-credentials provider is never asked to trust one (`CallCredentials`). `init`, a clone and a cache read no Git variable
+credentials provider is never asked to trust one (`CallCredentials`). Beside the timeout of 60 seconds per read, a
+`fetch`, a `push` and `fetchCommit` end at a deadline of 10 minutes for the whole transfer and the fetch of a clone at
+60 (package-private `TransferDeadline`): `UNREACHABLE` naming the deadline and the remote, WARN `GIT_CORE-107`, no
+half clone and no pin. `cloneIfMissing`, `initCache` and `fetchCommit` refuse an existing directory of another account
+or one its group or others may write to (`REFUSED_BY_POLICY` before its configuration is read, package-private
+`OwnDirectory`), unless the operations are created with `ForeignDirectories.ALLOWED`. `init`, a clone and a cache read no Git variable
 of the environment that names a directory, and a configuration JGit cannot use ends `init`, `cloneIfMissing`,
 `initCache`, `fetchCommit` and `readFile` as `FAILED`; `readFile` checks its path with `isRepositoryPath` before it
 opens the repository.

@@ -64,6 +64,10 @@ left behind keeps later additions of the branch `BRANCH_CHECKED_OUT` until `rele
 of the rollback of a refused or failed `worktreeAdd` threw an exception that is neither an `IOException` nor an
 `UncheckedIOException` and an I/O failure of an earlier step suppressed it; it is logged and not propagated. The message
 carries the simple class name of the suppressed exception, neither the branch name nor a path.
+|GIT_CORE-107 |GIT_CORE |Ended the transfer with %s: not complete within the deadline of %s |Logged once when a fetch,
+a push, the fetch of a clone or `fetchCommit` was ended because the whole transfer took longer than its deadline; the
+message carries the URL of the remote without user information and the deadline as an ISO 8601 duration. The result is
+`UNREACHABLE`.
 |===
 
 == ERROR Level (200-299)
