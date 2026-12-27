@@ -28,7 +28,11 @@ import org.jspecify.annotations.Nullable;
  * changed a file of its directory and that the highest version of its key does not hold, each with the persons and
  * the transitions its trailers name.
  * <p>
- * The highest version holds a commit when the commit is in the history of the version commit or of the commit its
+ * A transition that leaves a finalized state is performed right after the version that state made, so for it the
+ * commits are read since the version before the highest one: the commits that led to the highest version and those
+ * saved after it. A key with one version then has every commit of its history.
+ * <p>
+ * A version holds a commit when the commit is in the history of the version commit or of the commit its
  * trailer {@value TransitionContext#SOURCE_COMMIT} names, the finalized source commit ({@link CloneReader#contains}).
  * The version commit of a per-document key has the saved tip as a parent, so both name the same commits; the version
  * commit of a numbered key has only {@code main} as its parent, so the trailer names the saved commits. A key without
@@ -54,16 +58,18 @@ final class VersionHistory {
     }
 
     /**
-     * Reads the commits of a document or entry since its last version.
+     * Reads the commits of a document or entry since its last version, or since the version before it.
      *
-     * @param key         the document or entry, whose versions bound the history
-     * @param directory   the directory of the document or entry
-     * @param tipCommitId the full id of the tip the history is read from, or {@code null} for an absent tip
+     * @param key           the document or entry, whose versions bound the history
+     * @param directory     the directory of the document or entry
+     * @param tipCommitId   the full id of the tip the history is read from, or {@code null} for an absent tip
+     * @param leavesVersion whether the commits are read for a transition that leaves a finalized state, so the version
+     *                      before the highest one bounds the history
      * @return the commits, newest first, empty for an absent tip
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
      */
-    List<Saved> since(DocumentKey key, String directory, @Nullable String tipCommitId) {
-        return tipCommitId == null ? List.of() : since(holding(key), directory, tipCommitId);
+    List<Saved> since(DocumentKey key, String directory, @Nullable String tipCommitId, boolean leavesVersion) {
+        return tipCommitId == null ? List.of() : since(holding(key, leavesVersion), directory, tipCommitId);
     }
 
     /**
@@ -87,9 +93,15 @@ final class VersionHistory {
                 clone.trailerValues(commitId, Attestation.TRANSITION));
     }
 
-    /** The commits whose history the highest version of a key holds: the version commit and its source commits. */
-    private List<String> holding(DocumentKey key) {
-        return clone.latestVersionTarget(key).map(this::holding).orElseGet(List::of);
+    /**
+     * The commits whose history the bounding version of a key holds, the version commit and its source commits: of
+     * the highest version, or of the one before it for a transition that leaves a finalized state. Empty for a key
+     * without that version.
+     */
+    private List<String> holding(DocumentKey key, boolean leavesVersion) {
+        List<String> versions = clone.versionTargets(key);
+        int bounding = versions.size() - (leavesVersion ? 2 : 1);
+        return bounding < 0 ? List.of() : holding(versions.get(bounding));
     }
 
     /**
