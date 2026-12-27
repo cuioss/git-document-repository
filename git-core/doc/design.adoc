@@ -501,8 +501,8 @@ reference is <<GDR-CORE-5>>, which writes no reflog. The outcomes:
 * A first-parent tree holding a path JGit refuses, such as `.GIT` or `git~1` written by another tool: `DirCache.read`
   builds a `DirCacheEntry` per path, whose check throws the `InvalidPathException` of `org.eclipse.jgit.dircache`
   (link:{jgit-src}/dircache/DirCacheEntry.java[`DirCacheEntry`]).
-* A first-parent tree that holds one name twice, which no Git writes but an object database stores and a fetch
-  brings: `DirCache.read` ends in `DirCacheBuilder.finish`, which throws an `IllegalStateException` for two files of
+* A first-parent tree that holds two files of one name, or a file and a directory of one name that holds a file,
+  which no Git writes but an object database stores and a fetch brings: `DirCache.read` ends in `DirCacheBuilder.finish`, which throws an `IllegalStateException` for two files of
   one name (link:{jgit-src}/dircache/DirCacheBuilder.java[`DirCacheBuilder`]) and its subclass
   `DirCacheNameConflictException` for a file and a directory of one name
   (link:{jgit-src}/dircache/BaseDirCacheEditor.java[`BaseDirCacheEditor`]). The message of either holds the path and
@@ -510,6 +510,9 @@ reference is <<GDR-CORE-5>>, which writes no reflog. The outcomes:
   parent tree through it, `compareAndSwap` returns the `FAILED` of its operation without a retry, and `worktreeAdd`
   reads the tree of its start commit through it before the checkout, whose `DirCacheCheckout` would throw the same.
   No other `IllegalStateException` is a result. `InCoreMerger` answers such a tree as `FAILED` from JGit's merger.
+  A name held twice that the index can hold is no failure: a directory without a file gives the index no entry, also
+  beside a file of its name, and two directories of one name give it the files of both, so the tree the write
+  builds holds each name once.
   `InCoreWriterTest.UncheckedFailures#parentTreeWithOneNameTwice`, `ReferenceUpdaterTest.CompareAndSwap#treeWithOneNameTwice`
   and `JGitWorktreeOperationsTest#startCommitWithOneNameTwice` cover both shapes (`twoFilesOfOneNameTree` and
   `fileAndDirectoryOfOneNameTree` of `MalformedObjects`). A server with `receive.fsckObjects` refuses the push of
@@ -2641,7 +2644,9 @@ Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-17[GDR-CORE-17].
 JGit 8.0.0 `MergeBaseGenerator` walks by commit time and can return a commit that is an ancestor of another returned
 one when a commit is older than its parent, as after a clock correction or in an imported history. `mergeBases`
 therefore drops, when the walk returned more than one commit, each one that `isMergedInto` another, on a walk of its
-own; a single base costs no further read. `ancestorWithLaterCommitTime` builds such a history, asserts in both orders
+own; a single base costs no further read. Whether one commit is an ancestor of another is not decided by commit
+times, so that comparison reads the history below the candidates as far as JGit's walk of two of them goes: a commit
+there that is missing or cannot be parsed ends `mergeBases` as one above them does. `ancestorWithLaterCommitTime` builds such a history, asserts in both orders
 that the one base is answered, and `mergesAcrossAnAncestorWithLaterCommitTime` that `InCoreMerger.merge` merges
 across it.
 
@@ -2657,7 +2662,8 @@ run. The order in which JGit 8.0.0 `MergeBaseGenerator` returns them
 Every merge base of the modules is this read: `InCoreMerger` of `git-core`, `BranchHold` and `SaveTrees` of
 `git-store` and `CloneReader` of `git-forms` call `mergeBases`. Those that need one base take the first.
 
-A commit of either history down to the merge bases that JGit cannot parse is the `CorruptObjectException` of
+A commit of either history down to the merge bases, and below several of them as far as their comparison reads, that
+JGit cannot parse is the `CorruptObjectException` of
 <<one-reader>>, `FAILED` in `mergeBase`. `RepositoryReaderMergeBaseTest` covers a fork, an ancestor, the same commit,
 no common commit, several merge bases in both orders of the arguments, the refused revisions and a malformed commit.
 

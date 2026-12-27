@@ -53,8 +53,8 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-3[GDR-CORE-3].
 == GDR-CORE-4: In-Core Writing
 
 * The library must create blobs, trees and commits from in-memory content, without a working tree.
-* A write onto a tree that holds the name of a file twice must be a failed outcome that names no path, and must write
-  nothing.
+* A write onto a tree that holds two files of one name, or a file and a directory of one name that holds a file,
+  must be a failed outcome that names no path, and must write nothing.
 * Writing a commit must change only the object database and the references.
 * The caller must set author, committer, message and parents.
 

@@ -720,6 +720,9 @@ public final class RepositoryReader {
      * writes, but an object database stores it and a fetch brings it. The {@link IllegalStateException} of this one
      * call is {@link GitOutcome#FAILED} with the name of its class as the detail, never its message (GDR-NFR-3).
      * <p>
+     * A name held twice that the index can hold is read without a failure: a directory that holds no file gives the
+     * index no entry, also beside a file of its name, and two directories of one name give it the files of both.
+     * <p>
      * The caller measures the tree first where a bound applies ({@link TreeBound}): the read visits every entry.
      *
      * @param reader the caller's reader, left open
@@ -753,7 +756,9 @@ public final class RepositoryReader {
      * {@code MergeBaseGenerator} takes the commits by commit time and so returns, beside the merge base, an ancestor of
      * it whose commit time is later than that of the commits between the two; when the walk returns more than one
      * commit, each that is merged into another one ({@link #isMergedInto}) is dropped. A walk that returns one commit
-     * or none is followed by no further read.
+     * or none is followed by no further read. The comparison of several commits reads the history below them as far
+     * as JGit's walk of two of them goes, so a commit there that is missing or cannot be parsed ends the read as one
+     * above them does.
      * <p>
      * The order is fixed, so that a repeated call and a call with the two commits swapped give the same list: the
      * newest commit time first, and among equal commit times the lowest commit id first. JGit 8.0.0

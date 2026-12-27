@@ -394,6 +394,29 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             this.target = target;
         }
 
+        /**
+         * Checks the start commit out into the target. JGit 8.0.0 {@code DirCacheCheckout} builds the index through a
+         * {@code DirCacheBuilder}, which throws an {@link IllegalStateException} for a tree JGit's index refuses for
+         * a name it holds twice; the tree is read once before, so that this failure alone is a result and every other
+         * {@link IllegalStateException} of the checkout propagates.
+         *
+         * @param start the start commit
+         * @return the index of the start commit as read before the checkout, or {@link GitOutcome#FAILED} for a tree
+         *         {@link RepositoryReader#readIndex} refuses, nothing checked out
+         */
+        private GitResult<DirCache> checkOut(ObjectId start) throws IOException {
+            try (Repository linked = openRepository(target); RevWalk walk = RepositoryReader.walk(linked)) {
+                RevCommit commit = RepositoryReader.parseCommit(walk, start);
+                GitResult<DirCache> readable = RepositoryReader.readIndex(walk.getObjectReader(), commit.getTree());
+                if (readable.isOk()) {
+                    var checkout = new DirCacheCheckout(linked, linked.lockDirCache(), commit.getTree());
+                    checkout.setFailOnConflict(true);
+                    checkout.checkout();
+                }
+                return readable;
+            }
+        }
+
         GitResult<Worktree> run(GitIdentity.Lookup startLookup) throws IOException {
             if (!claimTarget()) {
                 return GitResult.of(GitOutcome.ALREADY_EXISTS, target.toString());
@@ -433,18 +456,9 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             }
             Path created = LinkedWorktrees.create(commonDir, target, branchRef != null ? branchRef : start.name());
             admin = created;
-            try (Repository linked = openRepository(target); RevWalk walk = RepositoryReader.walk(linked)) {
-                RevCommit commit = RepositoryReader.parseCommit(walk, start);
-                // JGit 8.0.0 DirCacheCheckout builds the index through a DirCacheBuilder, which throws an
-                // IllegalStateException for a tree that holds one name twice; the tree is read once before, so that
-                // this failure alone is a result and every other IllegalStateException of the checkout propagates
-                GitResult<DirCache> readable = RepositoryReader.readIndex(walk.getObjectReader(), commit.getTree());
-                if (!readable.isOk()) {
-                    return withoutValue(readable);
-                }
-                var checkout = new DirCacheCheckout(linked, linked.lockDirCache(), commit.getTree());
-                checkout.setFailOnConflict(true);
-                checkout.checkout();
+            GitResult<DirCache> checkedOut = checkOut(start);
+            if (!checkedOut.isOk()) {
+                return withoutValue(checkedOut);
             }
             LinkedWorktrees.unlock(created);
             // the reservation is held until the working tree is complete, so no other addition registers the branch

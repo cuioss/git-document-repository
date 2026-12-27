@@ -545,13 +545,17 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   minutes) for the fetch of a clone; a transfer that takes longer is `UNREACHABLE` and logged as `GIT_CORE-107`. A push
   ended that way may have reached the remote. Neither value is configurable, so a repository whose first clone takes
   longer than 60 minutes cannot be cloned through the operations. With a JGit HTTP connection factory other than its
-  default `JDKHttpConnectionFactory`, a read or write that is under way at the deadline is not ended
+  default `JDKHttpConnectionFactory`, a read or write that is under way at the deadline is not ended. Through an
+  HTTP proxy, a deadline that passes between two steps of the `CONNECT` exchange can end the transfer with a
+  `NullPointerException` of the JDK instead of a result; an application that fetches on a schedule through a proxy
+  observes the end of that schedule (`FetchSchedule.failure()` of `git-store`)
   (xref:design.adoc#transfer-deadline[Design, The Deadline of a Transfer]).
 * *Smart HTTP only.* A fetch, a clone and `fetchCommit` over HTTPS need a server of the smart protocol, as `git http-backend` is
   (https://git-scm.com/docs/git-http-backend[git-http-backend]). A server that only serves the files of a repository is
   `REFUSED_BY_POLICY` with the detail `<remote URL>: the server does not speak the smart HTTP protocol`
   (xref:design.adoc#smart-only[Design, Only the Smart HTTP Protocol]).
-* *Trees no Git writes.* A branch whose tree holds the name of a file twice ends every `InCoreWriter.write` and
+* *Trees no Git writes.* A branch whose tree holds two files of one name, or a file and a directory of one name
+  that holds a file, ends every `InCoreWriter.write` and
   `compareAndSwap` onto it, and a `worktreeAdd` at it, as `FAILED` with the detail `IllegalStateException` or
   `DirCacheNameConflictException`; nothing is written. Such a tree reaches a repository by a push the server
   accepted. Set `receive.fsckObjects` to `true` on the server, which then refuses the push
