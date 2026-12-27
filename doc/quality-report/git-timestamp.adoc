@@ -86,7 +86,7 @@ Statements about OpenSSL were run with version 3.0.2. No token of a public autho
 
 *Severity:* medium. *Category:* security claim. *Verified:* reproduced.
 
-*Fixed:* #278, `AnchorVerification.Report.times()` keeps the `genTime` of every token that verified, and a commit with several tokens is the finding `PROVEN_AGAIN` with the `genTime` of each (`Rfc3161AnchoringTest`, `AnchorVerificationTest.ProvenTimes`); the usage guide of `git-timestamp` says where the time is read.
+*Fixed:* #279, `AnchorVerification.Report.times()` keeps the `genTime` of every token that verified, and a commit with several tokens is the finding `PROVEN_AGAIN` with the `genTime` of each (`Rfc3161AnchoringTest`, `AnchorVerificationTest.ProvenTimes`); the usage guide of `git-timestamp` says where the time is read.
 
 *Where:* `store/AnchorVerification.java:188`, `:267-278`, `:428-431`; `timestamp/Rfc3161AnchorProvider.java:298`.
 

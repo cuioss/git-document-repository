@@ -91,7 +91,7 @@ Statements about stock tools were run with Git 2.56.1.
 
 *Severity:* medium. *Category:* security claim. *Verified:* reproduced.
 
-*Fixed:* #278, `AnchorVerification` reports every stored proof whose commit is neither a version commit nor a checkpoint as `PROOF_WITHOUT_SUBJECT`, so a deleted newest checkpoint tag, a deleted version made after it, a moved version tag and a repository set back each make the report not clean and `VerifyAnchors` exit `1` (`AnchorVerificationTest.WithoutSubject`).
+*Fixed:* #279, `AnchorVerification` reports every stored proof whose commit is neither a version commit nor a checkpoint as `PROOF_WITHOUT_SUBJECT`, so a deleted newest checkpoint tag, a deleted version made after it, a moved version tag and a repository set back each make the report not clean and `VerifyAnchors` exit `1` (`AnchorVerificationTest.WithoutSubject`).
 
 *Where:* `store/AnchorVerification.java:361-370` and `:378-399`; `store/VerifyAnchors.java:149-153`.
 
@@ -136,7 +136,7 @@ State in `git-store/doc/usage.adoc` which removals the verification can see and 
 
 *Severity:* medium. *Category:* security claim. *Verified:* reproduced.
 
-*Fixed:* #278, the Javadoc of `AnchorVerification` and the design say that a replaced newest checkpoint shows as `NO_PROOF` until the next due check only; its replaced commit stays as `PROOF_WITHOUT_SUBJECT` after that due check (`WithoutSubject#replacedNewestCheckpoint`), and the guide of `git-store` tells CI to run `VerifySignatures` on the newest checkpoint tag and on the notes reference of the provider.
+*Fixed:* #279, the Javadoc of `AnchorVerification` and the design say that a replaced newest checkpoint shows as `NO_PROOF` until the next due check only; its replaced commit stays as `PROOF_WITHOUT_SUBJECT` after that due check (`WithoutSubject#replacedNewestCheckpoint`), and the guide of `git-store` tells CI to run `VerifySignatures` on the newest checkpoint tag and on the notes reference of the provider.
 
 *Where:* `store/AnchorVerification.java:459-488`; `store/AnchorEngine.java:469-487`.
 
@@ -172,7 +172,7 @@ A fix of <<STORE-E-1,STORE-E-1>> reports the replaced checkpoint, whose proof st
 
 *Severity:* medium. *Category:* security claim. *Verified:* reproduced.
 
-*Fixed:* #278, `Report.times()` holds the time of every verified proof, a commit proven again is the finding `PROVEN_AGAIN` with the times of its proofs, and a fetch that removes or sets back the notes reference of a provider or a checkpoint tag is logged as `GIT_STORE-120`. A proof dated before or long after its commit stays in the report only (owner's decision of 2026-12-27).
+*Fixed:* #279, `Report.times()` holds the time of every verified proof, a commit proven again is the finding `PROVEN_AGAIN` with the times of its proofs, and a fetch that removes or sets back the notes reference of a provider or a checkpoint tag is logged as `GIT_STORE-120`. A proof dated before or long after its commit stays in the report only (owner's decision of 2026-12-27).
 
 *Where:* `store/AnchorNotes.java:248-283`; `store/AnchorEngine.java:360-367`; `store/AnchorVerification.java:428-431`.
 
@@ -207,7 +207,7 @@ Log a WARN when a fetch removes or rewinds the notes reference or a checkpoint t
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #278, `VerifyAnchors` prints `checkpoints=<n> subjects=<n> proofs=<n>` first, and a repository without a version, a checkpoint and a finding exits `2` with a message of its own (owner's decision of 2026-12-27; `VerifyAnchorsTest.noSubjectExitsTwo`).
+*Fixed:* #279, `VerifyAnchors` prints `checkpoints=<n> subjects=<n> proofs=<n>` first, and a repository without a version, a checkpoint and a finding exits `2` with a message of its own (owner's decision of 2026-12-27; `VerifyAnchorsTest.noSubjectExitsTwo`).
 
 *Where:* `store/VerifyAnchors.java:149-153`; `store/AnchorVerification.java:208-210`; `git-store/doc/usage.adoc:712-726`.
 
@@ -241,7 +241,7 @@ A new repository can legitimately be empty, so the message matters more than the
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
 
-*Fixed:* #278, the due check measures the list against `ExplicitSave.BLOB_LIMIT` before it writes it: above it no checkpoint is made, `GIT_STORE-118` says so, the versions are anchored and the next due check works (`CheckpointsTest.listAboveTheBoundMakesNoCheckpoint`).
+*Fixed:* #279, the due check measures the list against `ExplicitSave.BLOB_LIMIT` before it writes it: above it no checkpoint is made, `GIT_STORE-118` says so, the versions are anchored and the next due check works (`CheckpointsTest.listAboveTheBoundMakesNoCheckpoint`).
 
 *Where:* `store/Checkpoints.java:275-302` (write, no bound); `:245-258` and `:385-388` (read, 16 MiB).
 
@@ -271,7 +271,7 @@ the later version is anchored ==> expected: <true> but was: <false>
 
 *Severity:* medium. *Category:* documentation. *Verified:* reproduced.
 
-*Fixed:* #278, `StoreWriter.Anchoring.reason()` and `GIT_STORE-111` name the outcome and a detail; a detail of a provider is passed on only when the provider declares it in `AnchorProvider.refusalDetails()`, which `SignedAnchorProvider` does (`AnchorVerificationTest.Refused`, `AnchorEngineTest.declaredDetailIsPassedOn`, `WritePathSecretsTest`).
+*Fixed:* #279, `StoreWriter.Anchoring.reason()` and `GIT_STORE-111` name the outcome and a detail; a detail of a provider is passed on only when the provider declares it in `AnchorProvider.refusalDetails()`, which `SignedAnchorProvider` does (`AnchorVerificationTest.Refused`, `AnchorEngineTest.declaredDetailIsPassedOn`, `WritePathSecretsTest`).
 
 *Where:* `store/SignedAnchorProvider.java:214-230`; `store/AnchorEngine.java:285-291`; `git-store/doc/usage.adoc:774-792`.
 
@@ -301,7 +301,7 @@ Pass the reason on, for example in `Anchoring`. The details of `signed` are cons
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #278, a newest checkpoint dated after the clock of the store by more than five minutes does not make the next one wait for its interval, logged as `GIT_STORE-119` (`CheckpointsTest.newestCheckpointDatedAhead`).
+*Fixed:* #279, a newest checkpoint dated after the clock of the store by more than five minutes does not make the next one wait for its interval, logged as `GIT_STORE-119` (`CheckpointsTest.newestCheckpointDatedAhead`).
 
 *Where:* `store/Checkpoints.java:252-255`; `store/AnchorEngine.java:407-410`.
 
@@ -329,7 +329,7 @@ Say in the design which clock decides the interval and what a wrong one does.
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #278, a checkpoint whose commit is not kept or whose local tag is not written ends the due check as `INCOMPLETE` with a detail, after the proofs of the pending versions were asked for, logged as `GIT_STORE-118` (`CheckpointsTest.unkeptCheckpointNotPushed`, `untaggedCheckpointIsTold`).
+*Fixed:* #279, a checkpoint whose commit is not kept or whose local tag is not written ends the due check as `INCOMPLETE` with a detail, after the proofs of the pending versions were asked for, logged as `GIT_STORE-118` (`CheckpointsTest.unkeptCheckpointNotPushed`, `untaggedCheckpointIsTold`).
 
 *Where:* `store/AnchorEngine.java:411-413`; `store/Checkpoints.java:297-299` and `:350-352`.
 
@@ -367,7 +367,7 @@ records [], checkpoint 1 on the remote: false
 
 *Severity:* medium. *Category:* test. *Verified:* by reading; the code is right, which two added tests showed.
 
-*Fixed:* #278, `AnchorVerificationTest.Guards` holds the three tests: a shallow repository, a deleted Git tag a checkpoint lists, which fails under the named change, and a listed notes reference.
+*Fixed:* #279, `AnchorVerificationTest.Guards` holds the three tests: a shallow repository, a deleted Git tag a checkpoint lists, which fails under the named change, and a listed notes reference.
 
 *Where:* `store/AnchorVerification.java:239-241` and `:578-581`; `test/AnchorVerificationTest.java:402-425`.
 
