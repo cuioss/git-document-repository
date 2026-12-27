@@ -38,7 +38,7 @@ import java.util.regex.Pattern;
 final class SubjectHashText {
 
     /** The subject hash of a value: 64 hex digits of either case before a comment, a comma or a brace. */
-    private static final Pattern VALUE = Pattern.compile(
+    private static final Pattern HASH_OF_KEY = Pattern.compile(
             "[^,#{}]{0,64}?(?<!\\p{XDigit})(\\p{XDigit}{64})(?!\\p{XDigit})");
 
     /** The UTF-8 byte order mark, its three bytes read as ISO 8859-1. */
@@ -182,7 +182,7 @@ final class SubjectHashText {
 
     private void held(String value) {
         key = true;
-        Matcher hash = VALUE.matcher(value);
+        Matcher hash = HASH_OF_KEY.matcher(value);
         if (hash.lookingAt()) {
             hashes.add(hash.group(1).toLowerCase(Locale.ROOT));
         }
