@@ -52,6 +52,13 @@ data, whichever check found it, and a repository with many anchored versions kee
    - `ListDocuments` ends with exit code 2 while a commit above the bound lies in the history of a listed branch, also after the hold is
      released: the usage guide of `git-forms` names it and the way out;
    - `git-forms/doc/design.adoc:497-500` without the sentence of history;
+   - left by PLAN-43 (#268, `landings/PLAN-43.md` m1, m2, m4): `close` refuses a counter whose next number an entry has, not every import
+     with a gap, so the usage guide of `git-forms` says that an import writes the counter file first; the Javadoc of
+     `AliasDocuments.documents` promises for the documents on a branch, not for one only a tag still holds; GDR-STORE-19 names the link by
+     the subject hash as one of the provider `git`;
+   - left by PLAN-44 (#266, `landings/PLAN-44.md` m4): ADR 0006 (:85-86), `git-store/doc/design.adoc:2292` and the Javadoc of
+     `PersonDirectory.pseudonym` say with its bound that no write is authored under a pseudonym that names no entry: a save of another
+     writer on an instance that has not fetched the erasure is the exception, as `git-directory/doc/usage.adoc` says;
    - the `*Fixed:*` line of SEC-D-1 names the walks that are left, and the one of FORMS-B-2 stays true with deliverable 1.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
@@ -99,13 +106,13 @@ data, whichever check found it, and a repository with many anchored versions kee
 ## Claim Labels
 
 - OBSERVED: the pointer given to `DataNode.at` in `EvaluatedLocations.java:207` is lost, because `Factory.wrap` returns a node with the empty pointer (`DataNode.java:456`), at `458e3c72`.
-  - verdict: corroborated | checked_at: 458e3c72 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: read: EvaluatedLocations.java:207, DataNode.java:456, json-schema 1.9.1 Validator.java:133-138
+  - verdict: corroborated | checked_at: aab95b36 | by: libraries-iteration-2/next | rescoped: n/a | evidence: re-read: EvaluatedLocations.java:207, DataNode.java:456 unchanged
 - OBSERVED: `SchemaFields.named` calls `Integer.parseInt` on a segment below a list without a check (`SchemaFields.java:195`), at `458e3c72`.
-  - verdict: corroborated | checked_at: 458e3c72 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: read: SchemaFields.java:194-195
+  - verdict: corroborated | checked_at: aab95b36 | by: libraries-iteration-2/next | rescoped: n/a | evidence: re-read: SchemaFields.java:195 unchanged
 - OBSERVED: `AnchorNotes.notes` uses `RepositoryReader.treeWalk` (`AnchorNotes.java:322`) and `GitNotes.write` measures no tree (`GitNotes.java:211-215`), at `458e3c72`.
-  - verdict: corroborated | checked_at: 458e3c72 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: read: AnchorNotes.java:319-336, GitNotes.java:211-215
+  - verdict: corroborated | checked_at: aab95b36 | by: libraries-iteration-2/next | rescoped: n/a | evidence: re-read: AnchorNotes.java:322, GitNotes.java:185-215 unchanged
 - HYPOTHESIS: no other caller hands the validator a node with a pointer of its own; confirm before `wrap` or `at` is changed.
-  - verdict: unverifiable | checked_at: 458e3c72 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: the run searches the callers before the change
+  - verdict: unverifiable | checked_at: aab95b36 | by: libraries-iteration-2/next | rescoped: n/a | evidence: the run searches the callers before the change
 
 ## Expected Surface
 
@@ -123,6 +130,7 @@ data, whichever check found it, and a repository with many anchored versions kee
 - OBSERVED: `doc/requirements/git-core.adoc`
 - OBSERVED: `doc/requirements/git-forms.adoc`
 - OBSERVED: `doc/requirements/git-store.adoc`
+- OBSERVED: `doc/adr/0006-Commits_name_pseudonyms_and_a_pluggable_person_directory_keeps_persons_in_Git_by_default.adoc`
 - OBSERVED: `doc/quality-report/security-input.adoc`
 - OBSERVED: `doc/quality-report/git-forms-schema.adoc`
 - OBSERVED: `AGENTS.md`
@@ -130,8 +138,10 @@ data, whichever check found it, and a repository with many anchored versions kee
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-43
-- After PLAN-43 (the same packages of `git-store` and `git-forms`; operator, 2026-12-27). Beside PLAN-45 it shares documents of
-  `git-core` and the test package of `git-core`; read the overlap again before the emit.
+- After PLAN-43 (the same packages of `git-store` and `git-forms`; operator, 2026-12-27). PLAN-43 landed with
+  #268 `aab95b36`; read again there. Beside PLAN-45 it shares `AGENTS.md`, `doc/requirements/git-core.adoc`, `git-store/doc/usage.adoc`,
+  `git-core/doc/` and the test package of `git-core` (accepted by the operator, 2026-12-27): whoever lands second takes `main` in.
+  Beside PLAN-47 it shares `AGENTS.md` alone.
 
 ## Hand-Off Command
 

@@ -2,10 +2,10 @@
   "id": "PLAN-44",
   "slug": "unreadable-person-entry",
   "workstream": "WS-08",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "rb-44-unreadable-person-entry",
-  "pr": "",
-  "landing": "",
+  "pr": "#266",
+  "landing": "landings/PLAN-44.md",
   "seq": 44
 }

@@ -3300,3 +3300,23 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
   Since the split of 2026-12-26 PLAN-35 carries five of the six findings and PLAN-44 the unreadable person entry (DIR-A-1).
   [keep: open_item — retire when PLAN-35 and PLAN-44 ship]
 
+## Queue annotations settled up to the landings of PLAN-43 and PLAN-44 (2026-12-27)
+
+- **PLAN-35 shipped 2026-12-26** (#262 `458e3c72`, landings/PLAN-35.md): five of the six high findings are fixed and marked; no blocker, two
+  majors no document discloses, to PLAN-46 (operator, 2026-12-27).
+- **PLAN-43 and PLAN-44 run since 2026-12-26** (lanes `rb-43-rollover-closing-and-listing`, `rb-44-unreadable-person-entry`); they share two
+  text files, accepted by the operator.
+
+
+## PLAN-43 closed the two majors of PLAN-37 (#268)
+
+- **Two majors of the merged PLAN-37, disclosed by the guides** (landings/PLAN-37.md M1, M2): a repository can be closed at 0, so a number
+  is given twice after a second rollover; a listing for the retention can be `OK` and leave documents out. PLAN-43, deliverables 1 and 2.
+  [keep: open_item — retire when PLAN-43 ships]
+
+
+## PLAN-44 closed the last high finding of the report (#266)
+
+- **An unreadable person entry gives a second pseudonym** (DIR-A-1, the last open high finding of the report). PLAN-44.
+  [keep: open_item — retire when PLAN-44 ships]
+
