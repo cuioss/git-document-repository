@@ -55,7 +55,9 @@ also added through `insteadOf`, is `REFUSED_BY_POLICY` before it connects in `fe
 credentials provider is never asked to trust one (`CallCredentials`). Beside the timeout of 60 seconds per read, a
 `fetch`, a `push` and `fetchCommit` end at a deadline of 10 minutes for the whole transfer and the fetch of a clone at
 60 (package-private `TransferDeadline`): `UNREACHABLE` naming the deadline and the remote, WARN `GIT_CORE-107`, no
-half clone and no pin. `cloneIfMissing`, `initCache` and `fetchCommit` refuse an existing directory of another account
+half clone and no pin, also through an HTTP proxy that never completes `CONNECT`. A `fetch`, a clone and `fetchCommit`
+over HTTP take a server of the smart protocol only: another one is `REFUSED_BY_POLICY` before an object is asked for,
+so no fetch the deadline ends leaves a reference on objects the repository lacks. `cloneIfMissing`, `initCache` and `fetchCommit` refuse an existing directory of another account
 or one its group or others may write to (`REFUSED_BY_POLICY` before its configuration is read, package-private
 `OwnDirectory`), unless the operations are created with `ForeignDirectories.ALLOWED`. `init`, a clone and a cache read no Git variable
 of the environment that names a directory, and a configuration JGit cannot use ends `init`, `cloneIfMissing`,
@@ -81,7 +83,9 @@ reads `log` and `readFile` through it, `log` also the author and committer of ev
 asks the size before it opens a blob. Its `treeWalk` is the one walk over trees: it ends with a `TreeTooLargeException`
 above the bound of a tree (`TreeBound`: 200,000 entries, 64 levels, no setting), and `InCoreWriter` and `InCoreMerger`
 measure a tree before JGit reads it, and the tree they write. Its `mergeBases` and `mergeBase` are the one merge-base read of every module
-(several bases: newest commit time, then lowest id; none: `NO_COMMON_ANCESTOR`), its `blame` follows renames while
+(no base is an ancestor of another, whatever the commit times; several bases: newest commit time, then lowest id;
+none: `NO_COMMON_ANCESTOR`), its `readIndex` reads a tree into an in-core index and answers one that holds a name
+twice as `FAILED` naming the class of JGit's `IllegalStateException`, for `InCoreWriter.write` and `worktreeAdd`, its `blame` follows renames while
 its rename search stays within the bound of a tree and follows none otherwise (`BINARY_FILE`, `RANGE_REFUSED`), its `history` ends as `FAILED` at a commit whose comparison passes the bound, its `snapshot` lists every entry that is no directory with its `FileKind`
 (`isFile()` for the two that hold content) and takes a literal path prefix, and `isRepositoryPath` is the one path
 rule. Reads JGit makes inside an API the reader cannot wrap stay outside it; their

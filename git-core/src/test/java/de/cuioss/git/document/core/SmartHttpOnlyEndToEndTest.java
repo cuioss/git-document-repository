@@ -68,9 +68,6 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code info/refs} as {@code text/plain}. JGit 8.0.0 {@code TransportHttp.getConnection} answers such a server by
  * walking its objects ({@code WalkFetchConnection}); the operations refuse it at the reply to the first request, before
  * an object is asked for.
- * <p>
- * With {@link #smart} the same server answers {@code info/refs} with the content type of the advertisement and a body
- * that is none: the type alone decides, as it does for JGit.
  */
 @HermeticGitConfiguration
 @EnableGeneratorController

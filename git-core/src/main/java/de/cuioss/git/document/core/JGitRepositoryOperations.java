@@ -174,8 +174,17 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * {@link #push(PushInput)} and {@link #fetchCommit(GitFetchCommitInput)}. A remote that keeps answering, each
      * piece within {@link #TRANSPORT_TIMEOUT_SECONDS}, must not hold a caller thread without an end. A transfer the
      * deadline ends is {@link GitOutcome#UNREACHABLE} and logged as
-     * {@link GitCoreLogMessages.WARN#TRANSFER_PAST_DEADLINE}; it ends at the deadline or one
-     * {@link #TRANSPORT_TIMEOUT_SECONDS} later at most.
+     * {@link GitCoreLogMessages.WARN#TRANSFER_PAST_DEADLINE}.
+     * <p>
+     * It ends at the deadline or one {@link #TRANSPORT_TIMEOUT_SECONDS} later at most with the connections of JGit
+     * 8.0.0 {@code JDKHttpConnectionFactory}, the factory of every HTTP transport unless an application sets another
+     * one process-wide ({@code HttpTransport.setConnectionFactory}): the sockets of those connections are closed at
+     * the deadline. A connection of another factory is refused every further step after the deadline, but a step of
+     * it that is under way then ends by its own timeout only, a read within {@link #TRANSPORT_TIMEOUT_SECONDS} and a
+     * blocked write not at all. An HTTP transport takes a server of the smart protocol only: a server that answers
+     * the first request of a fetch otherwise is {@link GitOutcome#REFUSED_BY_POLICY} before an object is asked for,
+     * since a fetch that walks the objects of such a server and is ended at the deadline would leave references on
+     * objects the repository does not have.
      *
      * @since 0.1
      */

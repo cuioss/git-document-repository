@@ -26,7 +26,14 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.InetAddress;
+import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketAddress;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -34,6 +41,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.LockSupport;
 import java.util.logging.Level;
 import java.util.logging.SimpleFormatter;
 import java.util.zip.GZIPInputStream;
@@ -110,6 +119,9 @@ class TransferDeadlineEndToEndTest {
 
     /** Within this time a transfer of the deadline {@link #SHORT} has ended; the slow advertisement takes longer. */
     private static final Duration ENDED_WITHIN = Duration.ofSeconds(5);
+
+    /** The time a stalling proxy keeps its reply incomplete, unless its client closes the connection before. */
+    private static final Duration PROXY_STALLS = Duration.ofSeconds(20);
 
     @TempDir
     Path temp;
@@ -329,6 +341,99 @@ class TransferDeadlineEndToEndTest {
             assertNull(cached.exactRef(JGitRepositoryOperations.PINNED_REFS + servedCommit.name()),
                     "the commit has no pin");
         }
+    }
+
+    /**
+     * A proxy that accepts the {@code CONNECT} request of an HTTPS connection and never completes its reply: after the
+     * status line it sends one octet of a header line every {@value #SLOW_PERIOD_MILLIS} milliseconds, until its
+     * client closes the connection or {@link #PROXY_STALLS} has passed, far beyond {@link #ENDED_WITHIN}.
+     */
+    private static final class StallingProxy implements AutoCloseable {
+
+        private final ServerSocket listening;
+
+        private final Thread serving;
+
+        private final AtomicBoolean asked = new AtomicBoolean();
+
+        StallingProxy() throws IOException {
+            listening = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+            serving = Thread.ofPlatform().daemon().start(this::serve);
+        }
+
+        Proxy proxy() {
+            return new Proxy(Proxy.Type.HTTP, listening.getLocalSocketAddress());
+        }
+
+        boolean asked() {
+            return asked.get();
+        }
+
+        private void serve() {
+            try (Socket client = listening.accept()) {
+                var in = client.getInputStream();
+                var head = new StringBuilder();
+                while (!head.toString().endsWith("\r\n\r\n")) {
+                    int octet = in.read();
+                    if (octet < 0) {
+                        return;
+                    }
+                    head.append((char) octet);
+                }
+                asked.set(head.toString().startsWith("CONNECT "));
+                var out = client.getOutputStream();
+                out.write("HTTP/1.1 200 Connection established\r\nX-Stall: ".getBytes(StandardCharsets.US_ASCII));
+                out.flush();
+                long end = System.nanoTime() + PROXY_STALLS.toNanos();
+                while (System.nanoTime() - end < 0) {
+                    out.write('a');
+                    out.flush();
+                    LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(SLOW_PERIOD_MILLIS));
+                }
+            } catch (IOException _) {
+                // the client closed the connection, or the proxy was closed
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            listening.close();
+            serving.interrupt();
+        }
+    }
+
+    @Test
+    @DisplayName("SEC-A-1: a fetch through an HTTPS proxy that never completes its CONNECT reply ends UNREACHABLE at the deadline")
+    void fetchThroughAStallingProxyEndsAtTheDeadline(MockWebServer server, @LocalRepository Repository client)
+            throws Exception {
+        String url = url(server);
+        TestCommits.addRemote(client, ORIGIN, url);
+        ProxySelector before = ProxySelector.getDefault();
+        try (var proxy = new StallingProxy()) {
+            // JGit 8.0.0 TransportHttp takes the selector of the JVM when it is created
+            ProxySelector.setDefault(new ProxySelector() {
+
+                @Override
+                public List<Proxy> select(URI uri) {
+                    return List.of(proxy.proxy());
+                }
+
+                @Override
+                public void connectFailed(URI uri, SocketAddress address, IOException failure) {
+                    // nothing to record
+                }
+            });
+            long started = System.nanoTime();
+
+            var result = operations(server, SHORT).fetch(FetchInput.builder().root(client.getDirectory().toPath())
+                    .remote(ORIGIN).refSpecs(JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS).build());
+
+            assertEndedAtDeadline(result, "remote " + ORIGIN + " (" + url + ")", started);
+            assertTrue(proxy.asked(), "the proxy was asked to connect");
+        } finally {
+            ProxySelector.setDefault(before);
+        }
+        assertNull(client.exactRef(branch), "nothing was fetched");
     }
 
     @Test

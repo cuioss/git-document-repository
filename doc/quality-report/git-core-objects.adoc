@@ -78,6 +78,8 @@ Statements about stock Git were run with Git 2.56.1. Statements about JGit refer
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
 
+*Fixed:* #278, `RepositoryReader.mergeBases` drops, when the walk returned more than one commit, each one that is merged into another, so `OLDER` is no base beside `BEST` and `InCoreMerger.merge` merges; `RepositoryReaderMergeBaseTest` holds the history in both orders.
+
 *Where:* `core/RepositoryReader.java:690-711`; used by `core/InCoreMerger.java:167-170`, `store/SaveTrees.java`, `store/BranchHold.java` and `CloneReader` of `git-forms`.
 
 *Claimed:* "The library must name the merge base of two revisions: a commit both histories hold that is no ancestor of another such commit." (`doc/requirements/git-core.adoc:213-214`).
@@ -118,6 +120,8 @@ Add the history to `RepositoryReaderMergeBaseTest`; today no test has a parent t
 === CORE-B-1: A branch whose tree holds one name twice makes every write throw instead of returning `FAILED`
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Fixed:* #278, `RepositoryReader.readIndex` maps the `IllegalStateException` of `DirCache.read` to `FAILED` naming its class, for `InCoreWriter.write`, through it `compareAndSwap`, and for the start commit of `worktreeAdd`, whose checkout threw the same; `MalformedObjects` holds both trees.
 
 *Where:* `core/InCoreWriter.java:176-177`, `:268`, `:286`; reached from `ReferenceUpdater.compareAndSwap`, `StoreWriter.draft` and `StoreWriter.save` (`store/SaveAttempt.java:341`).
 

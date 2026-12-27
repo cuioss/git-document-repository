@@ -53,6 +53,7 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-3[GDR-CORE-3].
 == GDR-CORE-4: In-Core Writing
 
 * The library must create blobs, trees and commits from in-memory content, without a working tree.
+* A write onto a tree that holds one name twice must be a failed outcome that names no path, and must write nothing.
 * Writing a commit must change only the object database and the references.
 * The caller must set author, committer, message and parents.
 
@@ -93,6 +94,8 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-6[GDR-CORE-6].
 * A fetch, a push and the fetch of a clone must each end within a deadline for the whole transfer, beside the timeout
   of a single read. A transfer the deadline ends must be reported as an unreachable remote, naming the deadline and
   the remote, and must be logged.
+* A fetch the deadline ends must leave no reference on objects the repository lacks. A transfer over HTTP must
+  therefore take a server of the smart protocol only: another server must be refused before an object is read.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-7[GDR-CORE-7].
 
@@ -273,7 +276,7 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-16[GDR-CORE-16].
 == GDR-CORE-17: Merge Base
 
 * The library must name the merge base of two revisions: a commit both histories hold that is no ancestor of another
-  such commit.
+  such commit. This must hold whatever the commit times are, also where a commit is older than its parent.
 * When there are several, it must name the same one whatever the order of the two revisions and however often it is
   asked: the one with the latest commit time and, among equal times, the lowest commit id. A commit time beyond 32
   bits must be compared in full.

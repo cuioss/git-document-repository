@@ -102,6 +102,11 @@ import org.jspecify.annotations.Nullable;
  * <li>The JDK reuses an idle connection only for the socket factory it was opened with, compared by identity
  * ({@code KeepAliveCache}), so a transfer reuses its own connections and never one whose socket it does not know.
  * The first request of a transfer therefore opens a connection of its own.</li>
+ * <li>A connection through an HTTP proxy starts on a socket the JDK opens itself and no factory sees
+ * ({@code NetworkClient.doConnect}), on which it sends {@code CONNECT} and reads the reply of the proxy; only then does
+ * it ask the socket factory for the TLS socket over it. A proxy that never completes that reply is therefore ended by
+ * {@link HttpURLConnection#disconnect()} of the connection, which the thread of the deadline calls for every
+ * connection through a proxy after it closed the sockets it knows.</li>
  * </ul>
  * A connection of another factory is not known to the deadline, and neither is one whose URL is no URI: it is refused
  * its reads and writes after the deadline all the same, but a read or write of it that is under way is not ended.
@@ -133,6 +138,13 @@ final class TransferDeadline implements AutoCloseable {
 
     /** The socket factories of the transfer, one per factory of the JDK the connections came with. */
     private final Map<SSLSocketFactory, TransferSockets> sockets = new ConcurrentHashMap<>();
+
+    /**
+     * The connections of the transfer that go through an HTTP proxy. The JDK (25) opens the socket to such a proxy
+     * itself ({@code NetworkClient.doConnect}: {@code new Socket(Proxy.NO_PROXY)}) and exchanges {@code CONNECT} on it
+     * before it asks a socket factory for the TLS socket, so until then no factory of the transfer knows that socket.
+     */
+    private final List<HttpURLConnection> proxied = new CopyOnWriteArrayList<>();
 
     private final Thread watch;
 
@@ -254,7 +266,7 @@ final class TransferDeadline implements AutoCloseable {
             Thread.currentThread().interrupt();
         }
         if (ended()) {
-            sockets.values().forEach(TransferSockets::close);
+            closeConnections();
         }
     }
 
@@ -268,7 +280,17 @@ final class TransferDeadline implements AutoCloseable {
             return;
         }
         ended.set(true);
+        closeConnections();
+    }
+
+    /**
+     * Closes the sockets of the transfer, and then every connection through a proxy: {@code disconnect} closes the
+     * socket to a proxy whose {@code CONNECT} reply is not complete, which ends the read of that reply. The TLS socket
+     * of a connection whose tunnel is made lies over a socket closed just before, so its close waits for no writer.
+     */
+    private void closeConnections() {
         sockets.values().forEach(TransferSockets::close);
+        proxied.forEach(HttpURLConnection::disconnect);
     }
 
     /**
@@ -419,7 +441,11 @@ final class TransferDeadline implements AutoCloseable {
 
                     @Override
                     protected URLConnection openConnection(URL ignored, Proxy proxy) throws IOException {
-                        return seen(url.openConnection(proxy));
+                        URLConnection connection = seen(url.openConnection(proxy));
+                        if (proxy.type() == Proxy.Type.HTTP && connection instanceof HttpURLConnection http) {
+                            proxied.add(http);
+                        }
+                        return connection;
                     }
                 });
             } catch (URISyntaxException | MalformedURLException | IllegalArgumentException _) {
