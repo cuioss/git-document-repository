@@ -354,14 +354,15 @@ public final class AnchorVerification {
                 } catch (IOException e) {
                     return failed(e.getClass());
                 }
-                byte @Nullable [] proof = AnchorNotes.decode(raw);
+                Optional<byte[]> decoded = Optional.ofNullable(AnchorNotes.decode(raw));
                 // the provider is called outside the handler above, so its exceptions propagate unchanged
-                if (proof == null) {
-                    verified.add(stored.subject(), null);
-                    previous = raw;
-                } else {
+                if (decoded.isPresent()) {
+                    byte[] proof = decoded.get();
                     verified.add(stored.subject(), provider.verify(stored.subject(), proof.clone(), previous.clone()));
                     previous = proof;
+                } else {
+                    verified.add(stored.subject(), null);
+                    previous = raw;
                 }
             }
         }
