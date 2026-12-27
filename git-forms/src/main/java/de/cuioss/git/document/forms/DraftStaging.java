@@ -396,16 +396,18 @@ final class DraftStaging {
     }
 
     /**
-     * Stages the part of the stage of a {@code complete} or {@code reopen} (GDR-FORMS-5): the part as the draft of the
-     * author, else the branch of the key, holds it, with {@code gdr.completion} added or removed, so the save has a
-     * change; a caller's edit of the part in the call itself is replaced by the part the draft holds. The step writes
-     * this staged part, with the draft's edits, on every attempt, adding or removing {@code gdr.completion} again.
-     * A caller's put by blob id of the part is not replaced: it reaches the draft write, which the store refuses with
-     * nothing written (GDR-STORE-27).
+     * Stages the part of the stage of a {@code complete} or {@code reopen} (GDR-FORMS-5), with {@code gdr.completion}
+     * added or removed, so the save has a change: the part the call itself edits, else the part as the draft of the
+     * author, else the branch of the key, holds it. An edit of the part in the call is the content of the part the
+     * operation writes, so one call saves and completes it: its last put counts, and a deletion gives a part without
+     * fields. The step writes this staged part, with the draft's edits, on every attempt, adding or removing
+     * {@code gdr.completion} again, and validates it as every content of the part.
+     * A caller's put by blob id of the part is not taken as its content: it reaches the draft write, which the store
+     * refuses with nothing written (GDR-STORE-27).
      * An operation that is not performed, refused by its step or not saved, has the draft restored ({@link #restore}),
      * best effort: the staged part is taken back unless a later draft write of the author changed the part meanwhile,
-     * which is then left as that write left it, or the restore fails; a part that cannot be decoded ends the operation
-     * before anything is written.
+     * which is then left as that write left it, or the restore fails; a part that cannot be decoded, of the call or
+     * of the draft, ends the operation before anything is written.
      *
      * @param call      the stage operation
      * @param operation the operation and its stage
@@ -420,14 +422,17 @@ final class DraftStaging {
         Stage stage = operation.stage();
         String partPath = context.partPath(call.key(), stage);
         // a put by blob id stays, so the store refuses it (GDR-STORE-27) instead of the part replacing it unseen
-        edits.removeIf(edit -> edit.path().equals(partPath) && !(edit instanceof GitTreeEdit.PutBlob));
-        Optional<byte[]> content;
+        List<GitTreeEdit> own = edits.stream()
+                .filter(edit -> edit.path().equals(partPath) && !(edit instanceof GitTreeEdit.PutBlob)).toList();
+        edits.removeAll(own);
+        Optional<byte[]> held;
         try {
-            content = draftContent(draftRef, call.key(), partPath);
+            held = draftContent(draftRef, call.key(), partPath);
         } catch (ReadFailure e) {
             return TransitionOutcomes.readFailed(e);
         }
-        read.put(partPath, content);
+        read.put(partPath, held);
+        Optional<byte[]> content = own.isEmpty() ? held : edited(own.getLast());
         YamlDocumentCodec partCodec = context.codec().part(stage.part());
         Map<String, @Nullable Object> part = new LinkedHashMap<>();
         if (content.isPresent()) {
@@ -445,6 +450,11 @@ final class DraftStaging {
         }
         edits.add(new GitTreeEdit.Put(partPath, partCodec.encode(part)));
         return null;
+    }
+
+    /** The content an edit of the call gives a file: that of a put, none for a deletion. */
+    private static Optional<byte[]> edited(GitTreeEdit edit) {
+        return edit instanceof GitTreeEdit.Put put ? Optional.of(put.content()) : Optional.empty();
     }
 
     /**
