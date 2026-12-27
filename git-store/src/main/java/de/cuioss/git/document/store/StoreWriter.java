@@ -862,7 +862,11 @@ public final class StoreWriter implements AutoCloseable {
      * {@code anchor.versions} is {@code false}) and each checkpoint without a note in
      * {@code refs/notes/anchors/<provider>}, oldest first; each proof is written as a base64 note and pushed with lease
      * right after. A refusal of the provider or a failed push leaves the subject pending and is logged once
-     * ({@code GIT_STORE-111}); an empty proof counts as a refusal of the provider. An exception of the provider is not
+     * ({@code GIT_STORE-111}); an empty proof counts as a refusal of the provider. {@link Anchoring#reason()} tells why
+     * the first pending subject got no proof: the outcome and, after a colon, a detail of the store or one the provider
+     * declares ({@link AnchorProvider#refusalDetails()}). A due checkpoint that is not made stops no version: the
+     * pending subjects are anchored first, and the due check then ends as {@link StoreOutcome#INCOMPLETE}, logged as
+     * {@code GIT_STORE-118}. An exception of the provider is not
      * caught: it ends the due check with the subject pending and propagates unchanged to the caller. The references the
      * fetch of the due check moved reach the indexes and the listeners also when the due check ends early or by an
      * exception, and an exception of an {@link IndexContributor} or a {@link CommitListener} called there propagates
@@ -874,7 +878,11 @@ public final class StoreWriter implements AutoCloseable {
      * requested, as {@link #close()} is, since it would wait for a due check that waits for the callback's lock in
      * turn. The refusal does not wait, logs nothing and reaches no index and no listener.
      *
-     * @return {@link StoreOutcome#OK} with the anchored and the pending subjects; or the non-success that ended the
+     * @return {@link StoreOutcome#OK} with the anchored and the pending subjects and the reason the first pending one
+     *         got no proof; {@link StoreOutcome#INCOMPLETE} with the detail
+     *         {@code anchor: <checkpoint tag>: not kept}, {@code anchor: the local tag of a kept checkpoint was not
+     *         written} or {@code anchor: a due checkpoint was not written: <outcome>} for a due checkpoint that was not
+     *         made, after the pending subjects were anchored; or the non-success that ended the
      *         due check before any subject was asked for, for example the passed-on outcome of its fetch, the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} for a clone or a fetched commit the hold of that
      *         fetch cannot read (GDR-STORE-26), {@link StoreOutcome#INCOMPLETE} with the detail
@@ -898,20 +906,38 @@ public final class StoreWriter implements AutoCloseable {
      * @param anchored the full ids of the commits whose note this due check pushed, in order
      * @param pending  the full ids of the commits left without a pushed proof, oldest first, retried by the next due
      *                 check
+     * @param reason   why the first pending commit got no proof, {@code null} when nothing is pending: the outcome of
+     *                 the provider or of the publication and, after a colon, its detail when the store may pass it on,
+     *                 a detail of the store itself or one the provider declares in
+     *                 {@link AnchorProvider#refusalDetails()}; for example
+     *                 {@code REFUSED: signed: clock behind the previous proof}. A refusal that does not end by itself,
+     *                 as that one, is repaired by the operator
      * @since 0.1
      */
-    public record Anchoring(List<String> anchored, List<String> pending) {
+    public record Anchoring(List<String> anchored, List<String> pending, @Nullable String reason) {
 
         /**
          * Copies the lists.
          *
          * @param anchored the anchored commits
          * @param pending  the pending commits
+         * @param reason   the reason, or {@code null}
          * @throws NullPointerException if a list or an element is {@code null}
          */
         public Anchoring {
             anchored = List.copyOf(anchored);
             pending = List.copyOf(pending);
+        }
+
+        /**
+         * Creates the result of a due check that names no reason.
+         *
+         * @param anchored the anchored commits
+         * @param pending  the pending commits
+         * @throws NullPointerException if a list or an element is {@code null}
+         */
+        public Anchoring(List<String> anchored, List<String> pending) {
+            this(anchored, pending, null);
         }
     }
 

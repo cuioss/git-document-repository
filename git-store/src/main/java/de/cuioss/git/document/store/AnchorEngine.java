@@ -69,8 +69,17 @@ import org.jspecify.annotations.Nullable;
  * The order of the locks is the anchoring lock, the shared side of the maintenance lock, the transport lock; a save, a
  * finalize and a fetch take no anchoring lock, so no cycle arises, and a slow provider holds no lock a save needs. A
  * refusal of the provider or a failed push leaves the subject pending, ends the due check, is logged once with the
- * alias and the outcome only, a failed push as {@code GIT_STORE-112} by the part that pushed and every other failure
- * as {@code GIT_STORE-111}, and is retried by the next due check. A provider that returns an empty proof is refused
+ * alias and the reason, a failed push as {@code GIT_STORE-112} by the part that pushed and every other failure
+ * as {@code GIT_STORE-111}, and is retried by the next due check. The reason is the outcome and, after a colon, its
+ * detail when the store may pass it on: a detail of the store itself, or one the provider declares
+ * ({@link AnchorProvider#refusalDetails()}); every other detail of a provider is dropped, since it is not trusted with
+ * a secret. The same reason reaches the caller in {@link StoreWriter.Anchoring#reason()}.
+ * <p>
+ * A due checkpoint that is not made is told: one whose list of references is above {@link ExplicitSave#BLOB_LIMIT},
+ * the most its own reader takes, is not written, logged as {@code GIT_STORE-118}, and the due check goes on, since the
+ * next one meets the same list; one whose commit could not be written or kept, or whose local tag could not be
+ * written, is logged as {@code GIT_STORE-118} and ends the due check as {@link StoreOutcome#INCOMPLETE} with a detail
+ * once the pending subjects were anchored, since no later due check repairs it while its cause remains. A provider that returns an empty proof is refused
  * like one that returns none, and so is one whose proof is larger than {@link #PROOF_LIMIT}, before it is kept or
  * published, since its note would exceed the read bound of every note.
  * <p>
@@ -115,6 +124,18 @@ final class AnchorEngine {
 
     /** The prefix of a detail of the anchoring that names the class of an exception. */
     private static final String DETAIL = "anchor: ";
+
+    /** The reason, after the outcome, of a refusal whose detail the provider does not declare. */
+    static final String NO_REASON = "anchor: the provider declares no such detail";
+
+    /** The detail of a kept checkpoint whose local tag could not be written. */
+    static final String CHECKPOINT_UNTAGGED = "anchor: the local tag of a kept checkpoint was not written";
+
+    /** The detail, before the outcome, of a due checkpoint that could not be written. */
+    static final String CHECKPOINT_NOT_WRITTEN = "anchor: a due checkpoint was not written: ";
+
+    /** The reason of a due checkpoint whose list of references is above {@link ExplicitSave#BLOB_LIMIT}. */
+    static final String LIST_TOO_LARGE = "the list of references is above " + ExplicitSave.BLOB_LIMIT + " bytes";
 
     /**
      * The largest proof the store keeps and publishes: the note holds its base64 form, four bytes for every three, and
@@ -206,7 +227,11 @@ final class AnchorEngine {
      * check that collected none.
      *
      * @param closed the closed flag of the clone
-     * @return {@link StoreOutcome#OK} with the subjects anchored and those left pending, both empty without a provider;
+     * @return {@link StoreOutcome#OK} with the subjects anchored, those left pending and the reason the first of them
+     *         got no proof, both lists empty without a provider; {@link StoreOutcome#INCOMPLETE} with
+     *         {@value #CHECKPOINT_UNTAGGED}, {@code anchor: <checkpoint tag>: not kept} or
+     *         {@code anchor: a due checkpoint was not written: <outcome>} for a due checkpoint that was not made, after
+     *         the pending subjects were anchored;
      *         {@link StoreOutcome#REFUSED} with {@value #ANCHOR_IN_CALLBACK} for a calling thread that holds a lock of
      *         the clone, with or without a provider;
      *         {@link StoreOutcome#REFUSED} with {@value #CLOSED} for a closed clone, with or without a provider; or the
@@ -265,60 +290,104 @@ final class AnchorEngine {
         AnchorNotes.Tip tip = plan.tip();
         List<Subject> pending = plan.pending();
         int index = 0;
-        for (; index < pending.size(); index++) {
+        @Nullable String reason = null;
+        while (index < pending.size() && reason == null) {
             Subject subject = pending.get(index);
-            Optional<AnchorNotes.Tip> next = anchor(active, proofs, guard, subject, tip);
-            if (next.isEmpty()) {
-                break;
+            Step step = anchor(active, proofs, guard, subject, tip);
+            AnchorNotes.@Nullable Tip next = step.tip();
+            if (next == null) {
+                reason = step.reason();
+            } else {
+                tip = next;
+                anchored.add(subject.id().name());
+                index++;
             }
-            tip = next.get();
-            anchored.add(subject.id().name());
+        }
+        @Nullable String notMade = plan.checkpointNotMade();
+        if (notMade != null) {
+            // told once the pending subjects were anchored: a checkpoint that is not made stops no version
+            return StoreResult.of(StoreOutcome.INCOMPLETE, notMade);
         }
         List<String> left = pending.subList(index, pending.size()).stream().map(subject -> subject.id().name())
                 .toList();
-        return StoreResult.ok(new StoreWriter.Anchoring(anchored, left));
+        return StoreResult.ok(new StoreWriter.Anchoring(anchored, left, reason));
+    }
+
+    /**
+     * How the anchoring of one subject ended.
+     *
+     * @param tip    the tip the next proof extends, the new notes commit with this proof; {@code null} when the
+     *               provider failed, the publication failed or the tip moved, which ends the due check with the
+     *               subject pending
+     * @param reason why the subject is left pending; {@code null} with a tip
+     */
+    private record Step(AnchorNotes.@Nullable Tip tip, @Nullable String reason) {
+    }
+
+    /**
+     * The reason of a non-success for the caller and the log: the outcome and, after a colon, the detail.
+     *
+     * @param outcome the outcome
+     * @param detail  a detail the store may pass on
+     */
+    private static String reason(StoreResult.Outcome outcome, @Nullable String detail) {
+        return StoreResult.name(outcome) + ": " + detail;
     }
 
     /**
      * Phases two and three for one subject: obtains its proof with the proof of the tip as {@code previous}, then
      * publishes it onto that tip.
      *
-     * @return the tip the next proof extends, the new notes commit with this proof; empty when the provider failed, the
-     *         publication failed or the tip moved, which ends the due check with the subject pending
+     * @return the tip the next proof extends, or the reason the subject is left pending: the provider failed, the
+     *         publication failed or the tip moved, which ends the due check
      */
-    private Optional<AnchorNotes.Tip> anchor(AnchorProvider active, AnchorNotes proofs, RepositoryGuard guard,
-            Subject subject, AnchorNotes.Tip tip) {
+    private Step anchor(AnchorProvider active, AnchorNotes proofs, RepositoryGuard guard, Subject subject,
+            AnchorNotes.Tip tip) {
         var obtained = obtain(active, subject, tip.proof());
         if (!obtained.isOk()) {
-            LOGGER.warn(GitStoreLogMessages.WARN.ANCHORING_PENDING, clone.alias(), StoreResult.name(obtained.outcome()));
-            return Optional.empty();
+            String reason = reason(obtained.outcome(), obtained.detail());
+            LOGGER.warn(GitStoreLogMessages.WARN.ANCHORING_PENDING, clone.alias(), reason);
+            return new Step(null, reason);
         }
         var proof = new AnchorNotes.Kept(tip.commit(), Objects.requireNonNull(obtained.value()));
         var published = guard.shared(() -> guard.transport(() -> publish(proofs, subject, proof)));
         if (!published.isOk()) {
+            // the details of an incomplete publication are the store's own and name a reference or a class; another
+            // outcome is the signing key source's or Git's, whose detail is not passed on
+            String reason = published.outcome() == StoreOutcome.INCOMPLETE
+                    ? reason(published.outcome(), published.detail())
+                    : StoreResult.name(published.outcome());
             if (!AnchorNotes.pushFailed(published)) {
                 // a failed push was logged once already, by the notes (GIT_STORE-112)
-                LOGGER.warn(GitStoreLogMessages.WARN.ANCHORING_PENDING, clone.alias(),
-                        StoreResult.name(published.outcome()));
+                LOGGER.warn(GitStoreLogMessages.WARN.ANCHORING_PENDING, clone.alias(), reason);
             }
-            return Optional.empty();
+            return new Step(null, reason);
         }
         LOGGER.info(GitStoreLogMessages.INFO.SUBJECT_ANCHORED, clone.alias(), subject.id().name());
-        return Optional.of(new AnchorNotes.Tip(published.value(), proof.proof()));
+        return new Step(new AnchorNotes.Tip(published.value(), proof.proof()), null);
     }
 
     /**
      * Asks the provider for one proof. A refusal of the provider, or an empty or oversized proof, leaves the subject
      * pending; an exception of the provider is not caught and propagates to the caller of the due check.
+     *
+     * @return the proof, or a non-success whose detail may be passed on: the detail of the provider when it declares
+     *         it ({@link AnchorProvider#refusalDetails()}), {@value #NO_REASON} in its place otherwise
      */
     private StoreResult<byte[]> obtain(AnchorProvider active, Subject subject, byte[] previous) {
         var obtained = active.obtain(clone.alias(), subject.id(), subject.time(), previous.clone());
+        if (!obtained.isOk()) {
+            // the detail of a provider is not trusted with a secret: only a text it declares is passed on
+            @Nullable String detail = obtained.detail();
+            boolean declared = detail != null && active.refusalDetails().contains(detail);
+            return new StoreResult<>(obtained.outcome(), null, declared ? detail : NO_REASON);
+        }
         byte[] proof = obtained.value();
-        if (obtained.isOk() && (proof == null || proof.length == 0)) {
+        if (proof == null || proof.length == 0) {
             // an empty proof proves nothing and would read as the start of a chain to the next proof
             return StoreResult.of(StoreOutcome.REFUSED, "anchor: provider returned no proof");
         }
-        if (obtained.isOk() && proof != null && proof.length > PROOF_LIMIT) {
+        if (proof.length > PROOF_LIMIT) {
             // a note above the read bound of every note would block the anchoring and its verification for good
             return StoreResult.of(StoreOutcome.REFUSED, PROOF_TOO_LARGE);
         }
@@ -347,7 +416,8 @@ final class AnchorEngine {
             return new StoreResult<>(fetched.outcome(), null, fetched.detail());
         }
         try {
-            Checkpoints.Standing standing = checkpoint();
+            Checkpointed checkpointed = checkpoint();
+            Checkpoints.Standing standing = checkpointed.standing();
             if (standing == Checkpoints.Standing.STRANDED) {
                 return StoreResult.of(StoreOutcome.INCOMPLETE, "anchor: a checkpoint tag that was not pushed remains");
             }
@@ -381,7 +451,7 @@ final class AnchorEngine {
                 return StoreResult.of(StoreOutcome.INCOMPLETE,
                         proofs.notesRef() + ": no proof predecessor is identified on the notes tip");
             }
-            return StoreResult.ok(new Plan(pending, tip.get()));
+            return StoreResult.ok(new Plan(pending, tip.get(), checkpointed.notMade()));
         } catch (IOException e) {
             String type = e.getClass().getSimpleName();
             LOGGER.debug("I/O failure of the due check: %s", type);
@@ -394,17 +464,18 @@ final class AnchorEngine {
      * its tag push. A newest checkpoint tag that points at no commit blocks both: nothing is repaired or made, since
      * only the first checkpoint has no parent.
      *
-     * @return how the checkpoints stand
+     * @return how the checkpoints stand, with the detail of a due checkpoint that was not made and that the due check
+     *         ends with
      */
-    private Checkpoints.Standing checkpoint() throws IOException {
+    private Checkpointed checkpoint() throws IOException {
         Checkpoints.Latest latest = checkpoints.latest();
         if (latest.untargeted()) {
             LOGGER.debug("The newest checkpoint tag points at no commit; no checkpoint is made");
-            return Checkpoints.Standing.UNTARGETED;
+            return new Checkpointed(Checkpoints.Standing.UNTARGETED, null);
         }
         Checkpoints.Repair repair = checkpoints.repair(latest);
         if (repair.standing() != Checkpoints.Standing.CURRENT) {
-            return repair.standing();
+            return told(repair.standing());
         }
         if (!repair.pushed().isEmpty()) {
             latest = checkpoints.latest();
@@ -413,15 +484,48 @@ final class AnchorEngine {
             // a checkpoint lists the branches of the clone, and a held branch does not stand for the remote
             // (GDR-STORE-26); the versions are still anchored
             LOGGER.debug("A branch is held; no checkpoint is made");
-            return Checkpoints.Standing.CURRENT;
+            return new Checkpointed(Checkpoints.Standing.CURRENT, null);
         }
         byte[] listed = Checkpoints.refsFile(clone.repository());
         if (!checkpoints.due(latest, listed, committing.clock().instant(), configuration.checkpointInterval())) {
-            return Checkpoints.Standing.CURRENT;
+            return new Checkpointed(Checkpoints.Standing.CURRENT, null);
+        }
+        if (listed.length > ExplicitSave.BLOB_LIMIT) {
+            // the list is measured before it is written: every later due check and the verification read it bounded
+            // by that limit, so a larger one would stop the anchoring for good; the versions are still anchored
+            LOGGER.warn(GitStoreLogMessages.WARN.CHECKPOINT_NOT_MADE, clone.alias(), LIST_TOO_LARGE);
+            return new Checkpointed(Checkpoints.Standing.CURRENT, null);
         }
         var created = checkpoints.create(latest, listed);
-        LOGGER.debug("A due checkpoint was made: %s", StoreResult.name(created.outcome()));
-        return created.isOk() ? Objects.requireNonNull(created.value()) : Checkpoints.Standing.CURRENT;
+        Checkpoints.@Nullable Standing standing = created.value();
+        if (created.isOk() && standing != null) {
+            return told(standing);
+        }
+        // the detail of a commit that was not kept is the store's own; every other one is the signing key source's
+        // or Git's and is not passed on
+        String detail = created.outcome() == StoreOutcome.INCOMPLETE ? DETAIL + created.detail()
+                : CHECKPOINT_NOT_WRITTEN + StoreResult.name(created.outcome());
+        LOGGER.warn(GitStoreLogMessages.WARN.CHECKPOINT_NOT_MADE, clone.alias(), detail);
+        return new Checkpointed(Checkpoints.Standing.CURRENT, detail);
+    }
+
+    /** The standing of the checkpoints, with the detail and the log record of a local tag that was not written. */
+    private Checkpointed told(Checkpoints.Standing standing) {
+        if (standing != Checkpoints.Standing.UNTAGGED) {
+            return new Checkpointed(standing, null);
+        }
+        LOGGER.warn(GitStoreLogMessages.WARN.CHECKPOINT_NOT_MADE, clone.alias(), CHECKPOINT_UNTAGGED);
+        return new Checkpointed(standing, CHECKPOINT_UNTAGGED);
+    }
+
+    /**
+     * How the checkpoints stand after phase one.
+     *
+     * @param standing how they stand
+     * @param notMade  the detail of a due checkpoint that was not made and that ends the due check once the pending
+     *                 subjects were anchored; {@code null} otherwise
+     */
+    private record Checkpointed(Checkpoints.Standing standing, @Nullable String notMade) {
     }
 
     /**
@@ -494,7 +598,7 @@ final class AnchorEngine {
      * The subjects of the anchoring with their commit time: the commit of every version ({@link VersionTags}) unless
      * {@code anchor.versions} is {@code false}, and every checkpoint. A Git tag of the name form of a version that is
      * none is no subject, and neither is a checkpoint tag that points at no commit. The versions are read on the
-     * chain of {@code main} and on that of the fetched {@code main} ({@link StoreReferences#fetched}): while
+     * chain of {@code main} and on that of the fetched {@code main} ({@link VersionTags#anchored}): while
      * {@code main} is held the store's own one is behind, and a version above it is anchored all the same
      * (GDR-STORE-26).
      */
@@ -504,7 +608,7 @@ final class AnchorEngine {
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             List<ObjectId> targets = new ArrayList<>();
             if (configuration.versions()) {
-                targets.addAll(versionCommits(repository));
+                VersionTags.anchored(repository).versions().forEach(version -> targets.add(version.commit()));
             }
             for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.CHECKPOINTS)) {
                 @Nullable ObjectId target = ref.getObjectId();
@@ -520,22 +624,6 @@ final class AnchorEngine {
             }
         }
         return subjects;
-    }
-
-    /**
-     * The version commits on the chain of {@code main} and, when the fetched {@code main} is another commit, on its
-     * chain too.
-     */
-    private static List<ObjectId> versionCommits(Repository repository) throws IOException {
-        List<VersionTags.VersionTag> versions = new ArrayList<>(VersionTags.read(repository).versions());
-        String fetched = StoreReferences.fetched(StoreReferences.MAIN);
-        @Nullable Ref fetchedMain = repository.exactRef(fetched);
-        @Nullable Ref main = repository.exactRef(StoreReferences.MAIN);
-        if (fetchedMain != null
-                && (main == null || !Objects.equals(main.getObjectId(), fetchedMain.getObjectId()))) {
-            versions.addAll(VersionTags.read(repository, fetched).versions());
-        }
-        return versions.stream().map(VersionTags.VersionTag::commit).toList();
     }
 
     /**
@@ -563,9 +651,10 @@ final class AnchorEngine {
     /**
      * What phase one derived.
      *
-     * @param pending the pending subjects, oldest first
-     * @param tip     the notes tip the first proof extends, with the newest proof
+     * @param pending           the pending subjects, oldest first
+     * @param tip               the notes tip the first proof extends, with the newest proof
+     * @param checkpointNotMade the detail of a due checkpoint that was not made; {@code null} otherwise
      */
-    private record Plan(List<Subject> pending, AnchorNotes.Tip tip) {
+    private record Plan(List<Subject> pending, AnchorNotes.Tip tip, @Nullable String checkpointNotMade) {
     }
 }

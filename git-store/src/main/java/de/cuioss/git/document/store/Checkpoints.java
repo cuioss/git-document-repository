@@ -75,6 +75,15 @@ final class Checkpoints {
     /** The message of a checkpoint commit before its number. */
     static final String MESSAGE = "Checkpoint ";
 
+    /**
+     * How far the commit time of the newest checkpoint may lie after the clock of the store before the store takes it
+     * for a wrong date ({@link #due}): the default of {@code anchor.signed.max-clock-skew}.
+     */
+    static final Duration CLOCK_SKEW = StoreConfiguration.Anchor.Signed.DEFAULT_MAX_CLOCK_SKEW;
+
+    /** The detail, after the checkpoint tag, of a checkpoint commit that could not be kept. */
+    static final String NOT_KEPT = ": not kept";
+
     private static final CuiLogger LOGGER = new CuiLogger(Checkpoints.class);
 
     private final ExplicitSave.Clone clone;
@@ -140,6 +149,13 @@ final class Checkpoints {
         BLOCKED,
 
         /**
+         * The local tag of a kept checkpoint could not be written, so its tag was not pushed; the checkpoint stays
+         * kept as a {@link #BLOCKED} one does, and the due check tells its caller, since no later due check repairs it
+         * while the cause remains.
+         */
+        UNTAGGED,
+
+        /**
          * The tag push of a checkpoint failed and its local tag could not be deleted again, so the clone lists a
          * checkpoint the remote lacks; the due check ends before the subjects are discovered.
          */
@@ -158,7 +174,7 @@ final class Checkpoints {
      * @param pushed   the checkpoint commits whose tag the repair pushed, oldest first
      * @param standing {@link Standing#CURRENT} when no kept checkpoint is left that waits for its tag push,
      *                 {@link Standing#BLOCKED} when the push of an eligible one failed, {@link Standing#STRANDED} when
-     *                 its local tag also stayed
+     *                 its local tag also stayed, {@link Standing#UNTAGGED} when its local tag could not be written
      */
     record Repair(List<ObjectId> pushed, Standing standing) {
 
@@ -234,6 +250,13 @@ final class Checkpoints {
      * Tells whether a checkpoint is due: none exists yet and a listed reference exists, or the interval has passed
      * since the commit time of the newest checkpoint and the listed references differ from those it lists. An
      * {@linkplain Latest#untargeted() untargeted} newest checkpoint makes none due.
+     * <p>
+     * The clock of the store decides, since the commit time of a checkpoint is what its writer claimed: a newest
+     * checkpoint dated after {@code now} by more than {@link #CLOCK_SKEW} carries a wrong date, written under a wrong
+     * clock or pushed with a late date, and its interval is not waited for, so a checkpoint is due as soon as the
+     * listed references differ, logged as {@code GIT_STORE-119}. The next checkpoint carries the time of this clock,
+     * so the state ends with it. A store whose own clock is behind makes at most one checkpoint more per due check
+     * that finds changed references, and never one less.
      *
      * @param latest   the newest checkpoint
      * @param listed   the content of {@value #REFS_FILE} for the references now
@@ -250,10 +273,15 @@ final class Checkpoints {
         try (RevWalk walk = RepositoryReader.walk(clone.repository())) {
             RevCommit commit = RepositoryReader.parseCommit(walk, previous);
             Instant time = RepositoryReader.committer(commit).getWhenAsInstant();
-            if (now.isBefore(time.plus(interval))) {
+            boolean ahead = time.isAfter(now.plus(CLOCK_SKEW));
+            if (!ahead && now.isBefore(time.plus(interval))) {
                 return false;
             }
-            return !Arrays.equals(listed, content(clone.repository(), commit));
+            boolean changed = !Arrays.equals(listed, content(clone.repository(), commit));
+            if (ahead && changed) {
+                LOGGER.warn(GitStoreLogMessages.WARN.CHECKPOINT_DATED_AHEAD, clone.alias(), latest.number());
+            }
+            return changed;
         }
     }
 
@@ -266,6 +294,7 @@ final class Checkpoints {
      * @param listed the content of {@value #REFS_FILE}
      * @return {@link StoreOutcome#OK} with how the checkpoints stand after the push: {@link Standing#CURRENT} when its
      *         tag is on the remote, {@link Standing#BLOCKED} when the commit stays kept for the next due check,
+     *         {@link Standing#UNTAGGED} when its local tag could not be written,
      *         {@link Standing#STRANDED} when, in addition, its local tag stayed, {@link Standing#UNTARGETED} without any
      *         write for an untargeted newest checkpoint; {@link StoreOutcome#INCOMPLETE} when the commit was written but
      *         could not be kept, so nothing was pushed; {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE}
@@ -295,7 +324,7 @@ final class Checkpoints {
         }
         ObjectId commit = ObjectId.fromString(Objects.requireNonNull(written.value()));
         if (!setRef(retained(number), commit)) {
-            return StoreResult.of(StoreOutcome.INCOMPLETE, tag + ": not kept");
+            return StoreResult.of(StoreOutcome.INCOMPLETE, tag + NOT_KEPT);
         }
         LOGGER.info(GitStoreLogMessages.INFO.CHECKPOINT_CREATED, clone.alias(), number, commit.name());
         return StoreResult.ok(push(number, commit));
@@ -343,12 +372,13 @@ final class Checkpoints {
 
     /**
      * Tags the checkpoint locally, pushes the tag against the zero-id lease, and drops the kept reference on success;
-     * after a failed push the local tag is deleted again, so the clone lists only checkpoints the remote has.
+     * after a failed push the local tag is deleted again, so the clone lists only checkpoints the remote has. A local
+     * tag that cannot be written is {@link Standing#UNTAGGED}: nothing is pushed.
      */
     private Standing push(int number, ObjectId commit) throws IOException {
         String tag = StoreReferences.checkpoint(number);
         if (!createTag(tag, commit)) {
-            return Standing.BLOCKED;
+            return Standing.UNTAGGED;
         }
         var pushed = operations.push(PushInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN).localRef(commit.name())
                 .remoteRef(tag).expectedRemoteHead(ObjectId.zeroId().name()).credentials(user.credentials()).build());

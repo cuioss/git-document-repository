@@ -474,7 +474,8 @@ class AnchorNotesTest {
             var pushed = fixture.anchor();
 
             assertAll(
-                    () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(subject.name())), failed,
+                    () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(subject.name()),
+                                    "INCOMPLETE: " + fixture.notesRef() + ": not pushed (UNREACHABLE)"), failed,
                             "the subject stays pending"),
                     () -> assertNotNull(keptAfterFailure, "the proof is kept under its local-only reference"),
                     () -> assertNull(localNotesAfterFailure, "the local notes reference is set back"),
@@ -565,7 +566,8 @@ class AnchorNotesTest {
             var pushes = notePushes(fixture);
             var firstNotes = parse(repository, ObjectId.fromString(pushes.getFirst().localRef()));
             assertAll(
-                    () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(version.name(), checkpoint.name())),
+                    () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(version.name(), checkpoint.name()),
+                                    "INCOMPLETE: " + fixture.notesRef() + ": " + AnchorNotes.TIP_MOVED),
                             moved, "the moved tip ends the due check before any note is written"),
                     () -> assertNull(keptAfterMove, "a proof of a moved tip is not kept"),
                     () -> assertEquals(0, pushesAfterMove, "and its note is not pushed"),
@@ -634,7 +636,8 @@ class AnchorNotesTest {
             var checkpoint = checkpoint(repository, 1);
             assertAll(
                     () -> assertEquals(
-                            new StoreWriter.Anchoring(List.of(), List.of(version.name(), checkpoint.name())),
+                            new StoreWriter.Anchoring(List.of(), List.of(version.name(), checkpoint.name()),
+                                    "INCOMPLETE: " + fixture.notesRef() + ": the proof was not kept"),
                             anchoring, "the subject stays pending and ends the due check"),
                     () -> assertEquals(List.of(), notePushes(fixture), "no note is pushed"),
                     () -> assertNull(cloneTip(fixture, fixture.notesRef()), "no note is written"),

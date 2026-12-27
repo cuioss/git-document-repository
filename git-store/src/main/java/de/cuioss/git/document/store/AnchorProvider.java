@@ -16,6 +16,7 @@
 package de.cuioss.git.document.store;
 
 import java.time.Instant;
+import java.util.Set;
 
 
 import org.eclipse.jgit.lib.ObjectId;
@@ -40,6 +41,12 @@ import org.eclipse.jgit.lib.ObjectId;
  * schedule and logs no end. An exception of
  * {@link #id()} or {@link #verify} ends the verification of {@link AnchorVerification} and propagates unchanged to its
  * caller.
+ * <p>
+ * The detail of a non-success of {@link #obtain} is not trusted with a secret: the store passes it on, to the caller
+ * of {@link StoreWriter#anchor()} in {@link StoreWriter.Anchoring#reason()} and to the log record
+ * {@code GIT_STORE-111}, only when it equals one of the texts the provider declares in {@link #refusalDetails()}.
+ * Every other detail is dropped, and the caller and the log learn the outcome alone. The detail of {@link #verify} is
+ * never passed on.
  *
  * @since 0.1
  */
@@ -75,6 +82,22 @@ public interface AnchorProvider {
      * on a non-success
      */
     StoreResult<byte[]> obtain(String repository, ObjectId subject, Instant commitTime, byte[] previous);
+
+    /**
+     * Returns the details of a non-success of {@link #obtain} the store may pass on to the caller of
+     * {@link StoreWriter#anchor()} and to its log.
+     * <p>
+     * Each is a fixed text that names a rule, such as a clock behind the previous proof, and never a value: no key, no
+     * path, no address, no part of a proof and nothing an authority answered
+     * (GDR-NFR-3). The store compares the detail of a refusal with these texts and passes on only
+     * one it finds among them, so a provider that declares none, the default, has its outcome passed on and no
+     * detail. The store reads the set after a non-success of {@link #obtain}, catching nothing around the call.
+     *
+     * @return the details that may be passed on, never {@code null}; empty by default
+     */
+    default Set<String> refusalDetails() {
+        return Set.of();
+    }
 
     /**
      * Verifies a stored proof of the subject.

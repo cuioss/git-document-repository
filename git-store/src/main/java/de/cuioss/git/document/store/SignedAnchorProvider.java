@@ -25,6 +25,7 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 
 import de.cuioss.tools.logging.CuiLogger;
@@ -179,6 +180,17 @@ public final class SignedAnchorProvider implements AnchorProvider {
     @Override
     public String id() {
         return PROVIDER_ID;
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Every refusal of this provider is a fixed text without a key, a path or a time, so each is passed on.
+     */
+    @Override
+    public Set<String> refusalDetails() {
+        return Set.of(VERIFY_ONLY, PREVIOUS_UNREADABLE, SEQUENCE_EXHAUSTED, CLOCK_BEHIND_PREVIOUS, CLOCK_BEHIND_COMMIT,
+                SOURCE_UNAVAILABLE, SOURCE_REFUSED, KEY_MISMATCH);
     }
 
     /**

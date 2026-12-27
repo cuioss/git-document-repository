@@ -301,7 +301,8 @@ final class BranchHold {
      * branches are fetched into {@link StoreReferences#FETCHED_HEADS}, the Git tags and the notes mirrored, with the
      * credentials of the technical user, pruning what the remote deleted below these destinations. The updates of the
      * Git tags and the notes, and every move of a branch of the clone, are added to {@code updates}; the fetched
-     * references are not. A configured allowed-signers file that cannot be read ends the fetch after it ran, with no
+     * references are not. A checkpoint tag or a notes reference of the anchoring the fetch removed or set back is
+     * logged ({@link FetchedAnchoring}). A configured allowed-signers file that cannot be read ends the fetch after it ran, with no
      * branch moved by the hold; a branch the remote deleted is already pruned by then.
      *
      * @param updates the updates of the operation
@@ -315,6 +316,7 @@ final class BranchHold {
             return StoreResult.passOn(fetched);
         }
         StoreEvents.fetched(fetched.value(), updates);
+        FetchedAnchoring.report(clone.repository(), clone.alias(), fetched.value());
         return holdAll(updates, new TreeMap<>());
     }
 

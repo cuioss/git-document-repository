@@ -457,7 +457,10 @@ class AnchorEngineTest {
                         () -> assertEquals(List.of(new StoreWriter.HeldBranch(StoreReferences.MAIN, main.name(),
                                 offending.name())), fixture.writer().heldBranches(), "main is held"),
                         () -> assertEquals(List.of(version.name()), whileHeld.anchored(),
-                                "the version above the held tip is anchored"));
+                                "the version above the held tip is anchored"),
+                        () -> assertEquals(List.of(), value(AnchorVerification.verifyAnchors(
+                                        fixture.writer().repository(), fixture.anchors())).findings(),
+                                "and the clone verifies clean: its proof belongs to a version, its tag is one"));
             }
         }
 
@@ -750,8 +753,9 @@ class AnchorEngineTest {
                 assertAll(
                         () -> assertNotNull(thrown, "the provider's exception"),
                         () -> assertNull(notesAfterThrow, "the throwing due check published no note"),
-                        () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(checkpoint)), refused,
-                                "the subject stayed pending; a refusing provider leaves it pending"),
+                        () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(checkpoint),
+                                        "REFUSED: " + AnchorEngine.NO_REASON), refused,
+                                "the subject stayed pending; a refusing provider leaves it pending, with the outcome"),
                         () -> assertEquals(new StoreWriter.Anchoring(List.of(checkpoint), List.of()), anchored,
                                 "the third due check, under the released anchoring lock, anchors it"),
                         () -> assertEquals(3, fixture.anchors().calls().size(), "asked three times"));
@@ -1081,7 +1085,8 @@ class AnchorEngineTest {
                         () -> assertEquals(ExplicitSave.BLOB_LIMIT,
                                 Base64.getEncoder().encode(new byte[AnchorEngine.PROOF_LIMIT]).length,
                                 "the largest accepted proof fills the blob bound with its base64 form"),
-                        () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(checkpoint)), refused,
+                        () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(checkpoint),
+                                        "REFUSED: " + AnchorEngine.PROOF_TOO_LARGE), refused,
                                 "the oversized proof leaves the subject pending"),
                         () -> assertNull(noteAfterRefusal, "no note was published"),
                         () -> assertEquals(2, fixture.anchors().calls().size(),
@@ -1256,13 +1261,39 @@ class AnchorEngineTest {
 
                 var checkpoint = checkpoint(remote.repository(), 1).name();
                 assertAll(
-                        () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(checkpoint)), refused,
+                        () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(checkpoint),
+                                        "REFUSED: anchor: provider returned no proof"), refused,
                                 "the empty proof leaves the subject pending"),
                         () -> assertTrue(notesAfterRefusal.isEmpty(), "no empty note was published"),
                         () -> assertEquals(new StoreWriter.Anchoring(List.of(checkpoint), List.of()), anchored,
                                 "the next due check anchors it"),
                         () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                                 GitStoreLogMessages.WARN.ANCHORING_PENDING.resolveIdentifierString()));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-15: a detail the provider declares reaches the caller and the log, another one neither")
+        void declaredDetailIsPassedOn(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN);
+
+            try (var fixture = open(remote)) {
+                fixture.anchors().fail(StoreOutcome.REFUSED, StoreOutcome.UNAVAILABLE);
+
+                var undeclared = fixture.anchor();
+                fixture.anchors().declareDetail();
+                var declared = fixture.anchor();
+
+                String passedOn = "UNAVAILABLE: " + ScriptedAnchorProvider.SCRIPTED;
+                assertAll(
+                        () -> assertEquals("REFUSED: " + AnchorEngine.NO_REASON, undeclared.reason(),
+                                "the outcome alone: the detail is not among those the provider declares"),
+                        () -> assertEquals(passedOn, declared.reason(), "the declared detail after the outcome"),
+                        () -> assertEquals(1, List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
+                                .map(logRecord -> String.valueOf(logRecord.getMessage()))
+                                .filter(message -> message.contains(GitStoreLogMessages.WARN.ANCHORING_PENDING
+                                        .resolveIdentifierString()) && message.endsWith(passedOn)).count(),
+                                "and GIT_STORE-111 names it"));
             }
         }
 
@@ -1279,7 +1310,9 @@ class AnchorEngineTest {
 
                 var checkpoint = checkpoint(remote.repository(), 1).name();
                 assertAll(
-                        () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(checkpoint)), anchoring,
+                        () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(checkpoint),
+                                        "INCOMPLETE: " + StoreReferences.anchorNotes(fixture.anchors().id())
+                                                + ": not pushed (UNREACHABLE)"), anchoring,
                                 "the subject stays pending"),
                         () -> LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
                                 GitStoreLogMessages.WARN.ANCHOR_PUSH_INCOMPLETE.resolveIdentifierString()),

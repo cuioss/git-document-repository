@@ -256,7 +256,9 @@ public final class GitStoreLogMessages {
 
         /**
          * A due check of the anchoring left subjects pending, to be retried by the next one (GDR-STORE-15): the
-         * repository alias and the outcome, never a reference name, a proof or the detail of the provider.
+         * repository alias and the reason, which is the outcome and, after a colon, a detail of the store or one the
+         * provider declares in {@link AnchorProvider#refusalDetails()}, never another detail of the provider or a
+         * proof.
          */
         public static final LogRecord ANCHORING_PENDING = LogRecordModel.builder()
                 .template("Left anchor subjects of repository %s pending: %s")
@@ -339,6 +341,36 @@ public final class GitStoreLogMessages {
                 .template("Index of repository %s: skipped a document recorded as failed, source %s, document %s/%s")
                 .prefix(PREFIX)
                 .identifier(117)
+                .build();
+
+        /**
+         * A due checkpoint was not made (GDR-STORE-16): the repository alias and the reason, a rule of the store, the
+         * checkpoint tag or an outcome, never a listed reference. The versions are anchored all the same.
+         */
+        public static final LogRecord CHECKPOINT_NOT_MADE = LogRecordModel.builder()
+                .template("Did not make a due checkpoint of repository %s: %s")
+                .prefix(PREFIX)
+                .identifier(118)
+                .build();
+
+        /**
+         * The newest checkpoint is dated after the clock of the store by more than the allowed skew, so its interval
+         * is not waited for (GDR-STORE-16): the repository alias and the number of the checkpoint.
+         */
+        public static final LogRecord CHECKPOINT_DATED_AHEAD = LogRecordModel.builder()
+                .template("The newest checkpoint of repository %s, number %s, is dated after the clock; the next one does not wait for the interval")
+                .prefix(PREFIX)
+                .identifier(119)
+                .build();
+
+        /**
+         * A fetch removed, moved or set back a reference of the anchoring, a checkpoint tag or the notes of a provider,
+         * which nobody moves back or deletes (GDR-STORE-16, GDR-STORE-17): the repository alias and the reference.
+         */
+        public static final LogRecord ANCHORING_REFERENCE_SET_BACK = LogRecordModel.builder()
+                .template("A fetch of repository %s removed or set back the anchoring reference %s")
+                .prefix(PREFIX)
+                .identifier(120)
                 .build();
     }
 }

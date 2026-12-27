@@ -178,7 +178,7 @@ class VerifyAnchorsTest {
     }
 
     @Test
-    @DisplayName("GDR-STORE-17: a complete and valid anchoring exits 0 and prints nothing")
+    @DisplayName("GDR-STORE-17: a complete and valid anchoring exits 0 and prints the counts only")
     void cleanExitsZero(@Remote LocalRemote remote) throws Exception {
         commit(remote.repository(), StoreReferences.MAIN);
         anchor(remote);
@@ -188,9 +188,48 @@ class VerifyAnchorsTest {
 
         assertAll(
                 () -> assertEquals(VerifyAnchors.VERIFIED, run.code(), "exit 0"),
-                () -> assertEquals("", run.out(), "nothing on standard output"),
+                () -> assertEquals("checkpoints=1 subjects=1 proofs=1\n", run.out(),
+                        "the counts on standard output, and no finding"),
                 () -> assertEquals("", run.err(), "nothing on standard error"));
         assertNoSecret(run, gitDir(remote), signers);
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-17: a repository without any subject exits 2 with a message of its own and prints the counts")
+    void noSubjectExitsTwo(@Remote LocalRemote remote) throws Exception {
+        commit(remote.repository(), StoreReferences.MAIN);
+        String signers = anchorSignersFile().toString();
+
+        var run = run(gitDir(remote), signers);
+
+        assertAll(
+                () -> assertEquals(VerifyAnchors.FAILED, run.code(), "exit 2: nothing was verified"),
+                () -> assertEquals("checkpoints=0 subjects=0 proofs=0\n", run.out(), "the counts on standard output"),
+                () -> assertEquals("INCOMPLETE anchors: no version and no checkpoint, nothing was verified\n",
+                        run.err(), "the message of a run without a subject"));
+        assertNoSecret(run, gitDir(remote), signers);
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-17: after every checkpoint tag was deleted the run exits 2 and still prints the proofs left behind")
+    void allSubjectsRemovedExitsTwo(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        commit(repository, StoreReferences.MAIN);
+        anchor(remote);
+        var checkpoint = Objects.requireNonNull(repository.exactRef(StoreReferences.checkpoint(1)), "checkpoint 1")
+                .getObjectId();
+        RefUpdate delete = repository.updateRef(StoreReferences.checkpoint(1));
+        delete.setForceUpdate(true);
+        assertEquals(RefUpdate.Result.FORCED, delete.delete(), "the fixture tag is deleted");
+        String signers = anchorSignersFile().toString();
+
+        var run = run(gitDir(remote), signers);
+
+        assertAll(
+                () -> assertEquals(VerifyAnchors.FAILED, run.code(), "exit 2: no subject is left"),
+                () -> assertEquals(List.of("checkpoints=0 subjects=0 proofs=1",
+                        "PROOF_WITHOUT_SUBJECT " + checkpoint.name()), run.lines(), "the counts and the finding"),
+                () -> assertEquals(VerifyAnchors.NO_SUBJECT + "\n", run.err(), "the message"));
     }
 
     @Test

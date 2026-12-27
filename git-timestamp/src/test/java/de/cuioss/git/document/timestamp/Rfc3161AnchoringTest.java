@@ -31,6 +31,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -223,11 +225,21 @@ class Rfc3161AnchoringTest {
 
         try (var opened = open(remote, authority.url())) {
             var version = value(opened.writer().finalizeVersion(author(), ATTESTATION, key));
+            // a token states its time in whole seconds
+            Instant before = Instant.now().truncatedTo(ChronoUnit.SECONDS);
             var anchoring = value(opened.writer().anchor());
+            Instant after = Instant.now();
 
             var report = value(AnchorVerification.verifyAnchors(remote.repository(), opened.provider()));
 
             assertAll(
+                    () -> assertEquals(anchoring.anchored(),
+                            report.times().stream().map(AnchorVerification.ProvenTime::subject).toList(),
+                            "the report holds the time of each proof, in the order the proofs were obtained"),
+                    () -> assertEquals(List.of(), report.times().stream()
+                                    .filter(proven -> proven.time().isBefore(before) || proven.time().isAfter(after))
+                                    .toList(),
+                            "each is the genTime of its token, which the authority set while the due check ran"),
                     () -> assertEquals(List.of(), anchoring.pending(), "nothing left pending"),
                     () -> assertTrue(anchoring.anchored().contains(version.commitId()),
                             () -> "the version commit is anchored: " + anchoring.anchored()),

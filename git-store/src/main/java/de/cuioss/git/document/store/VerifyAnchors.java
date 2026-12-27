@@ -23,6 +23,9 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 
 
@@ -43,19 +46,25 @@ import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
  * {@code <anchor-allowed-signers>} as a file of anchor keys, so a line with {@code paths} ends the run as
  * {@link StoreOutcome#MALFORMED} with {@code line <n>: paths not supported for anchor keys} (GDR-STORE-26), runs
  * {@link AnchorVerification#verifyAnchors} with
- * {@link SignedAnchorProvider#verifier(AllowedSigners)}, and prints one line per finding to standard output:
+ * {@link SignedAnchorProvider#verifier(AllowedSigners)}, and prints to standard output first the counts of the run,
+ * {@code checkpoints=<n> subjects=<n> proofs=<n>}, so a job tells a run that verified everything from one that found
+ * nothing to verify, and then one line per finding:
  * {@code <kind> <subject>}, followed by the listed reference for a reference finding, by the checkpoint tag for a
  * finding of the checkpoint chain ({@link AnchorVerification.Kind#CHECKPOINT_CHAIN_BROKEN},
- * {@link AnchorVerification.Kind#CHECKPOINT_DUPLICATE}, {@link AnchorVerification.Kind#CHECKPOINT_UNREADABLE}) and by
- * the outcome for a rejected proof. Every version is a subject; a repository anchored with
+ * {@link AnchorVerification.Kind#CHECKPOINT_DUPLICATE}, {@link AnchorVerification.Kind#CHECKPOINT_UNREADABLE}), by
+ * the outcome for a rejected proof and, for a commit proven again ({@link AnchorVerification.Kind#PROVEN_AGAIN}), by
+ * the earliest and the latest time its proofs state. Every version is a subject; a repository anchored with
  * {@code anchor.versions} set to {@code false} reports a {@code NO_PROOF} line per version. It exits with
  * <ul>
  * <li>{@code 0} when the anchoring is complete and every proof verifies,</li>
  * <li>{@code 1} when there is a finding, and</li>
  * <li>{@code 2} for a usage error, an argument that is no valid path, a repository that cannot be opened, or any other
  * non-success, printed to standard error as {@code <outcome> <detail>}; a repository with a shallow boundary is such a
- * non-success ({@link StoreOutcome#INCOMPLETE}).</li>
+ * non-success ({@link StoreOutcome#INCOMPLETE}), and so is a repository without any subject, neither a version nor a
+ * checkpoint ({@value #NO_SUBJECT}): a clone made without its tags is then no passed check, and its counts and
+ * findings are printed all the same.</li>
  * </ul>
+ * The repository must hold every branch, tag and note of the remote, as a mirror clone does.
  * Nothing printed names a key, a principal or a path. Standard output and standard error are written in UTF-8 and
  * flushed per line, as {@link VerifySignatures} does.
  * <p>
@@ -82,6 +91,9 @@ public final class VerifyAnchors {
     /** The diagnostic of an argument that is no valid path; it names neither the argument nor the path. */
     static final String INVALID_PATH = "MALFORMED arguments: not a valid path";
 
+    /** The diagnostic of a repository without any subject; nothing was verified. */
+    static final String NO_SUBJECT = "INCOMPLETE anchors: no version and no checkpoint, nothing was verified";
+
     private VerifyAnchors() {
     }
 
@@ -103,7 +115,7 @@ public final class VerifyAnchors {
      * Runs the verification.
      *
      * @param args {@code <git-dir> <anchor-allowed-signers>}
-     * @param out  where the findings are printed
+     * @param out  where the counts and the findings are printed
      * @param err  where a usage error or a non-success is printed
      * @return {@value #VERIFIED}, {@value #FINDINGS} or {@value #FAILED}
      * @throws NullPointerException if an argument is {@code null}
@@ -147,8 +159,15 @@ public final class VerifyAnchors {
                 return failed(err, verified);
             }
             var report = Objects.requireNonNull(verified.value());
+            out.println("checkpoints=" + report.checkpoints() + " subjects=" + report.subjects() + " proofs="
+                    + report.proofs());
             for (AnchorVerification.Finding finding : report.findings()) {
                 out.println(line(finding));
+            }
+            if (report.subjects() == 0) {
+                // nothing was verified: never a passed check, whatever the findings
+                err.println(NO_SUBJECT);
+                return FAILED;
             }
             return report.clean() ? VERIFIED : FINDINGS;
         }
@@ -158,7 +177,8 @@ public final class VerifyAnchors {
      * Renders one finding as a line of the output.
      *
      * @param finding the finding
-     * @return {@code <kind> <subject>}, then the reference or the outcome when the finding carries one
+     * @return {@code <kind> <subject>}, then the reference or the outcome when the finding carries one, and the
+     *         earliest and the latest time when it carries times
      */
     static String line(AnchorVerification.Finding finding) {
         var line = new StringBuilder(finding.kind().name()).append(' ').append(finding.subject());
@@ -169,6 +189,10 @@ public final class VerifyAnchors {
         StoreOutcome outcome = finding.outcome();
         if (outcome != null) {
             line.append(' ').append(outcome.name());
+        }
+        List<Instant> times = finding.times();
+        if (!times.isEmpty()) {
+            line.append(' ').append(Collections.min(times)).append(' ').append(Collections.max(times));
         }
         return line.toString();
     }

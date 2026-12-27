@@ -22,6 +22,8 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -90,7 +92,11 @@ class AnchorNotesLimitTest {
         assertAll(
                 () -> assertEquals(201_000, report.proofs(),
                         "every proof was read and verified, more than the 200,000 entries of a branch tree"),
-                () -> assertEquals(List.of(), report.findings(), "none refused"));
+                () -> assertEquals(201_000, report.times().size(), "none refused: each states its time"),
+                () -> assertEquals(Set.of(AnchorVerification.Kind.PROOF_WITHOUT_SUBJECT),
+                        report.findings().stream().map(AnchorVerification.Finding::kind).collect(Collectors.toSet()),
+                        "the proofs of this fixture are about no version and no checkpoint, and nothing else is found"),
+                () -> assertEquals(201_000, report.findings().size(), "one finding for each of them"));
     }
 
     @Test
