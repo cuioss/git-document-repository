@@ -1039,8 +1039,10 @@ notes reference of the provider on the remote back to the notes commit before th
 one deliberate exception to its protection. The subject of that note is then pending, and the next due check proves
 it again; the store logs the change as `GIT_STORE-120`. When the note is in the first notes commit of the provider,
 no commit lies before it: the repair is then to delete the notes reference on the remote, under the same exception.
-That commit holds this one note, so no other proof goes with it. The next due check starts a new chain and proves
-the subject with the time of that day, not with the time the lost proof would have stated.
+A first notes commit the store wrote holds this one note, so no other proof goes with it. One written by somebody
+else may hold several: every proof in it goes with the reference, so keep a copy of that commit outside the server
+before the deletion, as evidence of the times it stated. The next due check starts a new chain and proves each
+subject without a note with the time of that day, not with the time a lost proof would have stated.
 
 A due check that logs `GIT_STORE-118` with `the list of references is above 16777216 bytes` is a success and makes no
 checkpoint: the list of the branches, tags and notes of the repository no longer fits the file a checkpoint holds
