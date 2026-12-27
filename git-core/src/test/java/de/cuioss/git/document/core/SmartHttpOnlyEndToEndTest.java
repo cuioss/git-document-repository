@@ -83,6 +83,15 @@ class SmartHttpOnlyEndToEndTest {
 
     private static final String INFO_REFS = "/info/refs";
 
+    /** A repository path the server redirects from, to {@link #REDIRECT_TARGET}. */
+    private static final String REDIRECTING = "/redirecting.git";
+
+    /**
+     * Where the server redirects to: JGit 8.0.0 {@code TransportHttp.redirect} takes the part before
+     * {@code info/refs} as the new URL of the transport, so the next request names the service of a push in its path.
+     */
+    private static final String REDIRECT_TARGET = "/service=git-receive-pack/info/refs?service=git-upload-pack";
+
     @TempDir
     Path temp;
 
@@ -136,6 +145,10 @@ class SmartHttpOnlyEndToEndTest {
                 String path = request.getUrl().encodedPath();
                 String below = path.substring(path.indexOf('/', 1));
                 asked.add(below);
+                if (path.startsWith(REDIRECTING + "/")) {
+                    return Optional.of(new MockResponse.Builder().code(301)
+                            .addHeader("Location", String.valueOf(request.getUrl().resolve(REDIRECT_TARGET))).build());
+                }
                 try {
                     if (INFO_REFS.equals(below)) {
                         return Optional.of(file("text/plain", listing()));
@@ -191,6 +204,24 @@ class SmartHttpOnlyEndToEndTest {
                         "the server is refused, the detail naming the URL of the transport and the rule"),
                 () -> assertEquals(List.of(INFO_REFS), List.copyOf(asked),
                         "the server was asked for its references and for no object"));
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-7: a fetch is refused also after a redirect to a path that names the service of a push")
+    void fetchAfterARedirectIsRefused(MockWebServer server, @LocalRepository Repository client) throws Exception {
+        String url = "https://" + ADMITTED_HOST + ":" + server.getPort() + REDIRECTING;
+        TestCommits.addRemote(client, ORIGIN, url);
+
+        var result = operations(server).fetch(FetchInput.builder().root(client.getDirectory().toPath())
+                .remote(ORIGIN).refSpecs(JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS).build());
+
+        assertAll(
+                () -> assertEquals(GitResult.of(GitOutcome.REFUSED_BY_POLICY,
+                                url + JGitRepositoryOperations.NOT_SMART_HTTP), result,
+                        "the server is refused, the detail naming the URL of the transport and the rule"),
+                () -> assertEquals(List.of(INFO_REFS, INFO_REFS), List.copyOf(asked),
+                        "the server was asked for its references at both paths and for no object"),
+                () -> assertNull(client.exactRef(branch), "nothing was fetched"));
     }
 
     @Test

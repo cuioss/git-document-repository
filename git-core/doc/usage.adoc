@@ -547,11 +547,11 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   longer than 60 minutes cannot be cloned through the operations. With a JGit HTTP connection factory other than its
   default `JDKHttpConnectionFactory`, a read or write that is under way at the deadline is not ended
   (xref:design.adoc#transfer-deadline[Design, The Deadline of a Transfer]).
-* *Smart HTTP only.* A fetch, a clone and `fetchCommit` over HTTPS need a server of the smart protocol, as every
-  current Git hosting product and `git http-backend` are. A server that only serves the files of a repository is
+* *Smart HTTP only.* A fetch, a clone and `fetchCommit` over HTTPS need a server of the smart protocol, as `git http-backend` is
+  (https://git-scm.com/docs/git-http-backend[git-http-backend]). A server that only serves the files of a repository is
   `REFUSED_BY_POLICY` with the detail `<remote URL>: the server does not speak the smart HTTP protocol`
   (xref:design.adoc#smart-only[Design, Only the Smart HTTP Protocol]).
-* *Trees no Git writes.* A branch whose tree holds one name twice ends every `InCoreWriter.write` and
+* *Trees no Git writes.* A branch whose tree holds the name of a file twice ends every `InCoreWriter.write` and
   `compareAndSwap` onto it, and a `worktreeAdd` at it, as `FAILED` with the detail `IllegalStateException` or
   `DirCacheNameConflictException`; nothing is written. Such a tree reaches a repository by a push the server
   accepted. Set `receive.fsckObjects` to `true` on the server, which then refuses the push

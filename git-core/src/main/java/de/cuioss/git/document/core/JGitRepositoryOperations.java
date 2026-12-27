@@ -179,7 +179,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * It ends at the deadline or one {@link #TRANSPORT_TIMEOUT_SECONDS} later at most with the connections of JGit
      * 8.0.0 {@code JDKHttpConnectionFactory}, the factory of every HTTP transport unless an application sets another
      * one process-wide ({@code HttpTransport.setConnectionFactory}): the sockets of those connections are closed at
-     * the deadline. A connection of another factory is refused every further step after the deadline, but a step of
+     * the deadline, and a connection through an HTTP proxy is disconnected while its tunnel is not made. A connection of another factory is refused every further step after the deadline, but a step of
      * it that is under way then ends by its own timeout only, a read within {@link #TRANSPORT_TIMEOUT_SECONDS} and a
      * blocked write not at all. An HTTP transport takes a server of the smart protocol only: a server that answers
      * the first request of a fetch otherwise is {@link GitOutcome#REFUSED_BY_POLICY} before an object is asked for,
@@ -1156,9 +1156,11 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             if (expectedRemoteHead != null) {
                 command.setRefLeaseSpecs(new RefLeaseSpec(input.remoteRef(), expectedRemoteHead));
             }
-            return withinDeadline(transferDeadline, input.remote(), target, deadline -> pushed(command
-                    .setProgressMonitor(deadline.monitor())
-                    .setTransportConfigCallback(guardedTransport(input.credentials(), deadline)).call(), input));
+            return withinDeadline(transferDeadline, input.remote(), target, deadline -> {
+                deadline.push();
+                return pushed(command.setProgressMonitor(deadline.monitor())
+                        .setTransportConfigCallback(guardedTransport(input.credentials(), deadline)).call(), input);
+            });
         } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(input.root()));
         } catch (IOException | JGitInternalException | URISyntaxException

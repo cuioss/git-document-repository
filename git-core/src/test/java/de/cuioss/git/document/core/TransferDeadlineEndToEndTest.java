@@ -385,7 +385,7 @@ class TransferDeadlineEndToEndTest {
                 out.write("HTTP/1.1 200 Connection established\r\nX-Stall: ".getBytes(StandardCharsets.US_ASCII));
                 out.flush();
                 long end = System.nanoTime() + PROXY_STALLS.toNanos();
-                while (System.nanoTime() - end < 0) {
+                while (System.nanoTime() - end < 0 && !Thread.currentThread().isInterrupted()) {
                     out.write('a');
                     out.flush();
                     LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(SLOW_PERIOD_MILLIS));

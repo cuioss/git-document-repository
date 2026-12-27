@@ -934,9 +934,9 @@ ISO 8601 form (`PT10M`), and is logged once as `GIT_CORE-107`. A clone and a fet
 it would have created nor its staging directory, and a directory the caller prepared empty stays as it was
 (<<GDR-CORE-3>>); `fetchCommit` writes no pin, so the commit counts as not fetched (<<complete-fetch>>). A `fetch`
 the deadline ended may have written some of its references, as one that ends `REJECTED` or `FAILED` at a single
-update may have, and reports none; the next fetch reports the updates it makes then. Each such reference points at
-objects the repository holds: JGit 8.0.0 `FetchProcess.executeImp` writes the references only after `fetchObjects`
-returned, and the transfer of a pack either stores the whole pack or throws (<<smart-only>>). A push the deadline ends may have reached the remote: its outcome says
+update may have, and reports none; the next fetch reports the updates it makes then. No reference is written for a
+transfer of objects the deadline cancelled: JGit 8.0.0 `FetchProcess.executeImp` writes the references only after
+`fetchObjects` returned, and the transfer of a pack either stores the whole pack or throws (<<smart-only>>). A push the deadline ends may have reached the remote: its outcome says
 that the answer did not arrive in time, not that nothing was written, as for every `UNREACHABLE` push. A refusal of
 the remote policy or of the file system that surfaces after the deadline stays `REFUSED_BY_POLICY`.
 
@@ -964,8 +964,13 @@ a whole transfer:
   A connection through an HTTP proxy starts on a socket no factory sees: the JDK (25.0.3 `NetworkClient.doConnect`)
   opens it itself, sends `CONNECT` and reads the reply of the proxy before it asks the socket factory for the TLS
   socket. A proxy that never completes that reply is ended by `HttpURLConnection.disconnect()`, which the thread
-  calls for every connection through a proxy after it closed the sockets it knows
-  (`TransferDeadlineEndToEndTest#fetchThroughAStallingProxyEndsAtTheDeadline`).
+  calls for every connection through a proxy whose tunnel is not made, every 100 milliseconds until the transfer is
+  closed, since a connect to the proxy under way at the deadline has no socket yet
+  (`TransferDeadlineEndToEndTest#fetchThroughAStallingProxyEndsAtTheDeadline`). Such a connection has a socket
+  factory of its own, which tells whether its tunnel is made. `disconnect` clears the client of the connection
+  without its lock (`sun.net.www.protocol.http.HttpURLConnection.disconnect`): a deadline that passes between two
+  steps of the exchange with the proxy can end the transfer with the `NullPointerException` of the JDK instead of
+  `UNREACHABLE`. A SOCKS proxy is not covered: its exchange is bounded by the connect timeout alone.
 * *Between two steps of JGit.* The progress monitor of the transfer reports a cancellation after the deadline, which
   ends a transfer that uses no HTTP connection, the one from a local remote, at the next place JGit asks
   (link:{jgit-src}/transport/BasePackFetchConnection.java[`BasePackFetchConnection`],
@@ -992,16 +997,19 @@ A transfer over HTTP takes a server of the smart protocol only (owner's decision
 cancellation without an exception (link:{jgit-src}/transport/WalkFetchConnection.java[`WalkFetchConnection`]), and
 `FetchProcess` then writes the references: a walk the deadline ends would leave a branch on objects the repository
 lacks, and the next fetch would not repair it, since it skips a reference that has not moved. This is read in the
-sources and not run, because the walk no longer takes place.
+JGit sources; no test runs it, since the operations refuse such a server first.
 
 The connection of the transfer therefore makes the same comparison first (`TransferDeadline`, in the connection
-every HTTP transport of the operations is given): a reply to the first request of a fetch with another content type
-ends `fetch`, the fetch of a clone and `fetchCommit` as `REFUSED_BY_POLICY` with the detail
+every HTTP transport of the operations is given): a reply to a `GET` with another content type, in every transfer
+that is no push, ends `fetch`, the fetch of a clone and `fetchCommit` as `REFUSED_BY_POLICY` with the detail
 `<remote URL>: the server does not speak the smart HTTP protocol`, before an object is asked for. Nothing is written:
-no reference, no clone and no pin. The first request of a push is left to JGit, whose `TransportHttp.openPush`
+no reference, no clone and no pin. The rule goes by the method and the transfer, not by the URL: a fetch of the
+smart protocol makes this one `GET`, and JGit follows a redirect of it to another path of the same host. The first
+request of a push is left to JGit, whose `TransportHttp.openPush`
 refuses such a server itself, so a push to it stays `UNREACHABLE`. The other transports the remote policy admits, a
 local directory and `file`, transfer a pack. `SmartHttpOnlyEndToEndTest` fetches, clones and fetches a commit from an
-HTTPS server that serves a repository as files, and asserts that the server was asked for `info/refs` alone.
+HTTPS server that serves a repository as files, and asserts that the server was asked for `info/refs` alone, also
+after a redirect to a path that names the service of a push (`fetchAfterARedirectIsRefused`).
 
 `TransferDeadlineEndToEndTest` serves a repository over HTTPS and sends the advertisement in small parts, faster than
 the read timeout: `fetchEndsAtTheDeadline`, `pushEndsAtTheDeadline`, `cloneEndsAtTheDeadline` and
