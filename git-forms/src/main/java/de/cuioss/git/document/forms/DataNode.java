@@ -105,7 +105,15 @@ final class DataNode implements JsonNode {
     }
 
     /**
-     * Wraps a value of the data model as a root node.
+     * Wraps a value of the data model as a root node: the whole data, or a value inside the data that a schema is
+     * applied to alone.
+     * <p>
+     * A node knows no place outside itself. {@code Validator.validate(URI, JsonNode)} of
+     * {@code dev.harrel:json-schema} 1.9.1 wraps the node it is given again ({@code JsonNodeFactory.wrap}), whose
+     * contract is a root node that every further JSON Pointer is calculated from, and its {@code propertyNames} hands a
+     * name on as a node of the library with that pointer alone. So the locations the validator reports below a value
+     * inside the data are those within the value, and whoever validates such a value adds its place in the data
+     * ({@link MatchBudget#apart} and {@link MatchBudget#refuseBelow}).
      *
      * @param value the value
      * @return the node, whose JSON Pointer is the empty string
@@ -113,22 +121,8 @@ final class DataNode implements JsonNode {
      *                                  deeper than {@value #MAX_DEPTH} levels
      */
     static DataNode root(@Nullable Object value) {
-        return at(value, "");
-    }
-
-    /**
-     * Wraps a value inside the data, which a schema is applied to alone; the locations of a finding below it are those
-     * within the data.
-     *
-     * @param value   the value
-     * @param pointer the JSON Pointer of the value from the root of the data
-     * @return the node
-     * @throws IllegalArgumentException if a value is outside the data model or nested deeper than
-     *                                  {@value #MAX_DEPTH} levels
-     */
-    static DataNode at(@Nullable Object value, String pointer) {
         requireDataModel(value);
-        return new DataNode(value, null, pointer);
+        return new DataNode(value, null, "");
     }
 
     /**
@@ -450,6 +444,12 @@ final class DataNode implements JsonNode {
 
         private static final YamlReader YAML = new YamlReader();
 
+        /**
+         * {@inheritDoc}
+         * <p>
+         * The node is a root, as the contract of the library says: its JSON Pointer is the empty string, also for a
+         * node the validator is handed a second time.
+         */
         @Override
         public JsonNode wrap(Object node) {
             return switch (node) {
