@@ -48,11 +48,11 @@ import org.jspecify.annotations.Nullable;
  */
 final class FetchedAnchoring {
 
-    /** The name a notes reference of another form than {@link #PROVIDER_NAME} is logged by. */
+    /** The name a notes reference outside the form of a provider id is logged by. */
     static final String OTHER_NOTES = StoreReferences.ANCHOR_NOTES + "<a name of another form>";
 
-    /** The form of the last part of a notes reference that is logged as it is: lower-case letters, digits, hyphens. */
-    private static final Pattern PROVIDER_NAME = Pattern.compile("[a-z0-9-]{1,64}");
+    /** The form of a provider id, the last part of a notes reference that is logged as it is. */
+    private static final Pattern PROVIDER_NAME = Pattern.compile("[a-z0-9-]+");
 
     private static final CuiLogger LOGGER = new CuiLogger(FetchedAnchoring.class);
 
@@ -95,8 +95,10 @@ final class FetchedAnchoring {
 
     /**
      * The name a reference is logged by. A checkpoint tag carries a number. A notes reference is named in full only
-     * when its last part has the form of {@link #PROVIDER_NAME}: any other name is what a writer of the remote chose,
-     * and may hold what no log line carries (GDR-NFR-3), so it is logged as {@value #OTHER_NOTES}.
+     * when its last part has the form of a provider id ({@link AnchorProvider#id()}, {@code [a-z0-9-]+}): a name
+     * outside that form is no provider's, so a writer of the remote chose it, and it may hold what no log line carries
+     * (GDR-NFR-3), an address for one. It is logged as {@value #OTHER_NOTES}. The form is all this rule checks: a name
+     * within it is logged as it is, whoever created the reference.
      */
     static String named(String ref) {
         if (!ref.startsWith(StoreReferences.ANCHOR_NOTES)

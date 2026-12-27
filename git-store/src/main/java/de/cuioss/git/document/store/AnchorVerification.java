@@ -378,7 +378,7 @@ public final class AnchorVerification {
     /**
      * What the provider answered for the stored proofs, in chain order: the time of every verified proof, a
      * {@link Kind#PROOF_REJECTED} for every other one and, once all are verified, a {@link Kind#PROVEN_AGAIN} for
-     * every commit several notes commits prove. It holds a time per proof and never a proof.
+     * every commit with several verified proofs. It holds a time per proof and never a proof.
      */
     private static final class Verified {
 

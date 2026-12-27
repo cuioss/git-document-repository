@@ -2136,10 +2136,10 @@ Proofs are Git notes on their subjects, so the pending work is read from Git. Wr
   removed or moved, and a reference below `refs/notes/anchors/` that was removed or whose new commit does not have
   the commit before among its first parents, the history the verification reads the proofs along
   (`Fetched#earlierNotesBehindASecondParent`), is logged as `GIT_STORE-120`
-  with the alias and the reference. A notes reference whose last part is not made of lower-case letters, digits and
-  hyphens is a name a writer of the remote chose: the record names it as
-  `refs/notes/anchors/<a name of another form>`, so no log line carries it (GDR-NFR-3,
-  `Fetched#removedNotesOfAnotherName`). The fetch itself is unchanged by it: the record tells, it refuses nothing, since the
+  with the alias and the reference. A notes reference whose last part is outside the form of a provider id, `[a-z0-9-]+`,
+  is no provider's: the record names it as `refs/notes/anchors/<a name of another form>`, so no log line carries a
+  name with an `@`, a dot or a slash (GDR-NFR-3, `Fetched#removedNotesOfAnotherName`, `Fetched#named`). The form is
+  all the rule checks: a name within it is logged as it is. The fetch itself is unchanged by it: the record tells, it refuses nothing, since the
   clone mirrors the remote and the store cannot restore what the remote dropped
   (`AnchorVerificationTest.Fetched`). The record is written after a fetch that succeeded: `fetch` of `git-core`
   answers a failure without the references it had moved by then, so a fetch that ends as a failure logs none, and a

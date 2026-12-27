@@ -217,10 +217,10 @@ checkpoint. Either that checkpoint was written under a wrong clock or pushed by 
 clock of this instance is behind: compare both.
 |GIT_STORE-120 |GIT_STORE |A fetch of repository %s removed or set back the anchoring reference %s
 |Logged by a fetch of the clone that removed a checkpoint tag or moved one to another commit, or that removed a
-reference below `refs/notes/anchors/` or moved it to a commit that does not have the commit before in its history
+reference below `refs/notes/anchors/` or moved it to a commit that does not have the commit before among its first parents
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-17[GDR-STORE-17]): the repository alias and the full name of the
 reference, which names a checkpoint number or a provider id and no document. A notes reference whose last part is
-not made of lower-case letters, digits and hyphens is named `refs/notes/anchors/<a name of another form>`. Only a
+outside the form of a provider id, `[a-z0-9-]+`, is named `refs/notes/anchors/<a name of another form>`. Only a
 fetch that succeeds logs it. The store never moves these references
 that way, so somebody else changed the remote. A checkpoint tag this clone made and no remote ever held, removed by
 the pruning fetch, is logged the same way.

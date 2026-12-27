@@ -772,6 +772,28 @@ class AnchorVerificationTest {
                             "no log line carries the chosen name"));
         }
 
+        @ParameterizedTest
+        @ValueSource(strings = {"a/b", "Signed", "a.b", "a@b", "a_b", "a b"})
+        @DisplayName("GDR-NFR-3: a notes reference outside the form of a provider id is logged without its name")
+        void named(String chosen) {
+            assertEquals(FetchedAnchoring.OTHER_NOTES, FetchedAnchoring.named(StoreReferences.ANCHOR_NOTES + chosen),
+                    "the name is replaced");
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-17: a checkpoint tag and the notes of a provider id of any length are logged by name")
+        void namedAsItIs() {
+            String longId = "a-1".repeat(40);
+            assertAll(
+                    () -> assertEquals(notesRef, FetchedAnchoring.named(notesRef), "the notes of the provider signed"),
+                    () -> assertEquals(StoreReferences.anchorNotes(longId),
+                            FetchedAnchoring.named(StoreReferences.anchorNotes(longId)), "an id of 120 characters"),
+                    () -> assertEquals(StoreReferences.checkpoint(7), FetchedAnchoring.named(StoreReferences.checkpoint(7)),
+                            "a checkpoint tag"),
+                    () -> assertEquals(FetchedAnchoring.OTHER_NOTES, FetchedAnchoring.named(StoreReferences.ANCHOR_NOTES),
+                            "a reference without a last part"));
+        }
+
         @Test
         @DisplayName("GDR-STORE-17: a fetch that brings new notes and a new checkpoint tag of another clone logs nothing")
         void forwardMovesAreNotLogged(@Remote LocalRemote remote) throws Exception {
