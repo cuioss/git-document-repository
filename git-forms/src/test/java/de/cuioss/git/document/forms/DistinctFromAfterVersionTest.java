@@ -28,7 +28,9 @@ import static de.cuioss.git.document.forms.IntegrityFixtures.performed;
 import static de.cuioss.git.document.forms.IntegrityFixtures.refused;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.Objects;
@@ -106,8 +108,8 @@ class DistinctFromAfterVersionTest {
                             "another person approves, which makes the first version"),
                     () -> assertEquals(SAME_PERSON, byAuthor,
                             "the author wrote and submitted the version the state made"),
-                    () -> assertEquals(true, reportedToAuthor, "reported to the author by the query"),
-                    () -> assertEquals(false, reportedToThird, "not reported to a third person"),
+                    () -> assertTrue(reportedToAuthor, "reported to the author by the query"),
+                    () -> assertFalse(reportedToThird, "not reported to a third person"),
                     () -> assertEquals(SAME_PERSON, byApprover, "the approver saved the commit that entered the state"),
                     () -> assertEquals(saved, unchanged, "nothing saved by the refused calls"),
                     () -> assertNull(noSecondVersion, "and no version made"),

@@ -132,7 +132,7 @@ class VerifyOutputTest {
 
         assertAll(
                 () -> assertEquals(new Ran(VerifyOutput.MISMATCHING, "isms/" + edited.outputPath() + "\n",
-                        "checked: 1\n"), ran,
+                                "checked: 1\n"), ran,
                         "the output below the path"),
                 () -> assertEquals(new Ran(VerifyOutput.FAILED, "", PathOption.NOT_A_PATH + "\n"), refused,
                         "a value that is no path, not named"));

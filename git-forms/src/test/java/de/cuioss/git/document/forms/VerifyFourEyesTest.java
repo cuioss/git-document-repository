@@ -249,7 +249,7 @@ class VerifyFourEyesTest {
         var ran = run(gitDir(remote), configuration("sign-off", PER_DOCUMENT, signOff), ALIAS);
 
         assertEquals(new Ran(VerifyFourEyes.SAME_PERSON,
-                List.of(line(remote, signedOffBySubmitter, 1, "SAME_PERSON note")), List.of()), ran,
+                        List.of(line(remote, signedOffBySubmitter, 1, "SAME_PERSON note")), List.of()), ran,
                 "the version whose sign-off its submitter saved, named with the transition on save");
     }
 
