@@ -86,6 +86,16 @@ public final class RunningNumbers {
     /** The end of the detail of a save whose reading of the earlier counter answers no counter. */
     static final String UNREADABLE_EARLIER = ": the counter of the earlier repository of the alias cannot be read";
 
+    /** The end of the detail of a closing that cannot know the counter its alias reached. */
+    static final String UNKNOWN_COUNTER = ": missing file, and the definition has neither the registry nor an "
+            + "earlier counter";
+
+    /** The end of the detail of a counter whose next number an entry of the collection already has. */
+    static final String BEHIND_ENTRIES = ": behind the entries of the collection";
+
+    /** The message of a kind closed with a writer whose alias lies at another path. */
+    private static final String OTHER_PATH = "definition: the kind lies at another path than the writer";
+
     /** The message of a definition used with the writer of another entry than the one it is used within. */
     private static final String OTHER_WRITER = "definition: used within another entry than the one of the writer";
 
@@ -177,15 +187,16 @@ public final class RunningNumbers {
      * (GDR-FORMS-24): one save commit on the collection branch writes the file {@code <collection>/.closed} with the
      * counter the alias reached in this repository, read on every attempt from the tip the attempt commits on. That
      * is the counter file of the tip; for a repository that allocated no number, the counter of the earlier
-     * repository its definition continues ({@link DocumentTransitions.Definition#continuing(Earlier)}); and 0 for a
-     * repository with neither. So the closing record of the latest closed repository answers for every repository
-     * before it. From that commit on, a transition that would allocate a number in this repository is refused with
-     * the passed-on {@link StoreOutcome#REFUSED}: before its draft is written by an instance whose clone holds the
-     * commit, and on the attempt of its save by one whose clone does not yet, also by an instance that was not told
-     * of the rollover; the entries the repository holds keep their saves, transitions and attached files. The
-     * application calls it once per numbered kind when the alias rolls over, before the later repository allocates
-     * its first number. A repository that is closed stays closed and is not written again: the call answers the
-     * counter it was closed at.
+     * repository its definition continues ({@link DocumentTransitions.Definition#continuing(Earlier)}); and 0 for one
+     * whose definition was given the registry and that the registry names as the first repository of its alias. A
+     * definition with none of the three does not tell which counter the alias reached, and the repository is not
+     * closed. So the closing record of the latest closed repository answers for every repository before it. From that
+     * commit on, a transition that would allocate a number in this repository is refused with the passed-on
+     * {@link StoreOutcome#REFUSED}: before its draft is written by an instance whose clone holds the commit, and on the
+     * attempt of its save by one whose clone does not yet, also by an instance that was not told of the rollover; the
+     * entries the repository holds keep their saves, transitions and attached files. The application calls it once
+     * per numbered kind when the alias rolls over, before the later repository allocates its first number. A
+     * repository that is closed stays closed and is not written again: the call answers the counter it was closed at.
      * <p>
      * The commit is written through a draft of its own, which is discarded when the save did not write it; a discard
      * that fails is logged ({@code GIT_FORMS-101}). An exception of the save propagates unchanged, as from
@@ -198,7 +209,9 @@ public final class RunningNumbers {
      *                    entry of the registry ({@link Kind#at(String)}), wired as for its transitions: with the
      *                    counter it continues, and with the registry
      *                    ({@link DocumentTransitions.Definition#within(RepositoryRegistry, StoreRepository)}) where
-     *                    the library is to refuse a closing of the repository that takes the new entries
+     *                    the library is to refuse a closing of the repository that takes the new entries. A
+     *                    repository without a counter file needs the registry when it is the first one of its alias
+     *                    and the counter it continues when it is a later one
      * @param caller      the caller the closing commit is written for
      * @param attestation the attestation of the caller
      * @return {@link FormsOutcome#OK} with the counter the repository is closed at; the passed-on
@@ -209,16 +222,22 @@ public final class RunningNumbers {
      *         path, for a closing record that is none or a directory at its path, and, with the
      *         detail {@code <counter path>: the alias has an earlier repository and the definition continues no
      *         counter}, for a repository without a counter whose definition was given the registry, has an earlier
-     *         repository and continues none; the outcome of a reading of the earlier counter that answers none,
-     *         with the detail {@code <counter path>: the counter of the earlier repository of the alias cannot be
-     *         read}; the passed-on result of the draft or the save that did not write the commit, an unknown caller
-     *         or an unreachable remote for example; the result of a read failure for a clone that cannot be read.
+     *         repository and continues none, and with the detail {@code <counter path>: missing file, and the
+     *         definition has neither the registry nor an earlier counter} for one whose definition was given
+     *         neither, and with the detail {@code <counter path>: behind the entries of the collection} for a counter
+     *         whose next number an entry of the repository has; the outcome of a reading of the earlier counter that
+     *         answers none, with the detail {@code <counter path>: the counter of the earlier repository of the alias
+     *         cannot be read}; the passed-on result of the draft or the save that did not write the commit, an unknown
+     *         caller or an unreachable remote for example; the result of a read failure for a clone that cannot be
+     *         read.
      *         No commit is written unless the result is {@link FormsOutcome#OK}, with one exception: a push the
      *         remote accepted and did not acknowledge ends as the passed-on result of the save, and the next call
      *         answers the closing record
      * @throws NullPointerException     if an argument is {@code null}
-     * @throws IllegalArgumentException if the kind is not numbered, or if the definition is used within another
-     *                                  entry of the registry than the one the writer was opened for
+     * @throws IllegalArgumentException if the kind is not numbered, if the definition is used within another
+     *                                  entry of the registry than the one the writer was opened for, or if the kind
+     *                                  lies at another path ({@link Kind#path()}) than the entry of the writer
+     *                                  ({@link StoreWriter#entry()})
      */
     public static FormsResult<Long> close(StoreWriter writer, DocumentTransitions.Definition definition, Caller caller,
             Attestation attestation) {
@@ -229,6 +248,10 @@ public final class RunningNumbers {
         @Nullable Rollover rollover = definition.rollover();
         if (rollover != null) {
             rollover.requireWriter(writer);
+        }
+        if (!files.kind().path().equals(writer.entry().path())) {
+            // the record would lie where no transition of this repository looks for it
+            throw new IllegalArgumentException(OTHER_PATH);
         }
         try {
             Optional<FormsResult<Long>> closed = closedAt(new CloneReader(writer.repository()), files);
@@ -275,9 +298,9 @@ public final class RunningNumbers {
     /**
      * The counter an alias reached at the tip of an attempt (GDR-FORMS-24), which the next number of the repository
      * continues after and its closing records: the counter file of the tip; without one, the counter of the earlier
-     * repository the definition continues; and 0 for a repository with neither. A repository whose definition was
-     * given the registry, has an earlier repository and continues no counter answers none, so it neither starts at 1
-     * nor is closed at 0.
+     * repository the definition continues; and 0 for a repository with neither, which a closing asks for only with
+     * the registry ({@link Closing#known}). A repository whose definition was given the registry, has an earlier
+     * repository and continues no counter answers none, so it neither starts at 1 nor is closed at 0.
      *
      * @param tip         the tip of the collection branch
      * @param counterPath the path of the counter file
@@ -310,6 +333,18 @@ public final class RunningNumbers {
         }
         return new FormsResult<>(reading.isOk() ? new FormsResult.PassedOn(StoreOutcome.MALFORMED)
                 : reading.outcome(), null, counterPath + UNREADABLE_EARLIER);
+    }
+
+    /**
+     * Tells whether a repository has no counter of its own: its tip holds neither a file nor a directory at the path
+     * of the counter file.
+     *
+     * @param tip         the tip of the collection branch
+     * @param counterPath the path of the counter file
+     * @return whether the counter comes from elsewhere
+     */
+    static boolean isWithoutCounter(Tip tip, String counterPath) {
+        return tip.content(counterPath).isEmpty() && !tip.isDirectory(counterPath);
     }
 
     /**
@@ -483,13 +518,35 @@ public final class RunningNumbers {
             Optional<byte[]> closed = tip.content(files.closed());
             // another call closed the repository since this one read the clone: nothing to write
             reached = closed.map(RunningNumbers::closing)
-                    .orElseGet(() -> RunningNumbers.reached(tip, files.counter(), earlier, rollover));
+                    .orElseGet(() -> known(tip));
             @Nullable Long counter = closed.isPresent() || !reached.isOk() ? null : reached.value();
             refused = counter == null;
             if (counter == null) {
                 return new Refusal();
             }
             return new Edits(List.of(new GitTreeEdit.Put(files.closed(), COUNTER.encode(counter))));
+        }
+
+        /**
+         * The counter the alias reached at a tip, or the refusal of a closing that cannot know it: without a counter
+         * file, a definition with neither the registry nor an earlier counter does not say whether an earlier
+         * repository gave numbers, and a closing record of 0 would let the next repository give them again.
+         */
+        private FormsResult<Long> known(Tip tip) {
+            if (rollover == null && earlier == null && isWithoutCounter(tip, files.counter())) {
+                return malformed(files.counter() + UNKNOWN_COUNTER);
+            }
+            FormsResult<Long> known = RunningNumbers.reached(tip, files.counter(), earlier, rollover);
+            @Nullable Long counter = known.value();
+            return known.isOk() && counter != null && counter < Long.MAX_VALUE && isGiven(tip, counter + 1)
+                    ? malformed(files.counter() + BEHIND_ENTRIES) : known;
+        }
+
+        /** Whether an entry of the tip has a number, as one written without the counter has. */
+        private boolean isGiven(Tip tip, long counter) {
+            Numbering numbering = Objects.requireNonNull(files.kind().numbering(), NOT_NUMBERED);
+            @Nullable String number = RunningNumbers.number(numbering, counter).value();
+            return number != null && tip.isDirectory(files.kind().documentCollection().directory() + "/" + number);
         }
     }
 
@@ -596,8 +653,9 @@ public final class RunningNumbers {
 
     /**
      * The highest of the counters several earlier repositories of an alias reached (GDR-FORMS-24): the reading for an
-     * alias that rolled over more than once and whose earlier repositories were closed with a definition that
-     * continued none, so that the closing record of the latest one does not answer for those before it.
+     * alias that rolled over more than once and whose latest closed repository does not answer for those before it,
+     * as with a closing record below the counter of an earlier one or with an {@link Earlier} of the application that
+     * reads its own repository only.
      *
      * @param counters the readings of the earlier repositories, in any order
      * @return a reading that answers the highest counter, 0 for no reading, and the first result that is no valid
@@ -622,9 +680,9 @@ public final class RunningNumbers {
 
     /**
      * The counter an earlier repository of an alias reached, read when a later repository allocates its first number
-     * (GDR-FORMS-24). {@link #earlier(Repository, Kind)} reads it from a clone, and only from a repository that is
-     * closed ({@link #close}); an application may supply another source, and then answers itself for a counter that
-     * no longer moves.
+     * or is closed without one (GDR-FORMS-24). {@link #earlier(Repository, Kind)} reads it from a clone, and only
+     * from a repository that is closed ({@link #close}); an application may supply another source, and then answers
+     * itself for a counter that no longer moves.
      *
      * @since 0.1
      */
@@ -638,8 +696,12 @@ public final class RunningNumbers {
          *         before the later repository; any other result refuses the transition or the closing that asked,
          *         with its outcome and a detail that names the counter path and the rule, never the detail of this
          *         result. An implementation is called before the draft of a transition is written and inside the
-         *         per-attempt step of a save, so it must not call the writer of that save; an exception it throws
-         *         leaves the call
+         *         per-attempt step of a save, of a transition or of a closing, so it must not call the writer of that
+         *         save. An {@link java.io.UncheckedIOException} it throws counts as the passed-on
+         *         {@link de.cuioss.git.document.core.GitOutcome#FAILED}; every other exception leaves the call. Before
+         *         the draft of a transition is written, a result or such an exception that refuses it is decided once
+         *         more after a fetch: the transition goes on when the repository then has a counter of its own, and
+         *         ends as the fetch when that fails
          */
         FormsResult<Long> counter();
     }

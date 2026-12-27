@@ -163,7 +163,8 @@ public final class StoreWriter implements AutoCloseable {
      * @param user            the technical user: committer and holder of the transport credentials
      * @param configuration   the configuration of the store; {@code signing.key} must be set
      * @param collections     the declared collections of the repository, in declaration order; no name twice
-     *                        (GDR-STORE-2)
+     *                        (GDR-STORE-2). {@link AliasDocuments#of} refuses an index opened over the writer for
+     *                        one of them with another kind (GDR-STORE-31)
      * @param providers       the selected providers ({@link StoreProviders#load} or {@link StoreProviders#select})
      * @param operations      the repository operations of {@code git-core}
      * @param clock           the clock of every commit time and of the due checks of the anchoring

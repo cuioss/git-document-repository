@@ -125,7 +125,8 @@ final class TransitionOutcomes {
     /**
      * The result of an {@link UncheckedIOException} thrown by the checks of a step that ran outside a save of the store,
      * the verification of an unchanged save or of the tip of a resumed finalize, for example by a
-     * {@link CatalogResolver} for its own I/O failure: the passed-on {@link GitOutcome#FAILED}, its detail naming the
+     * {@link CatalogResolver} for its own I/O failure, or the check of the earlier counter before the draft of a new
+     * entry: the passed-on {@link GitOutcome#FAILED}, its detail naming the
      * target branch and the class of the exception by {@link Class#getName()} only, as the store names a step that
      * throws one; never its message.
      *

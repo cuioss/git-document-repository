@@ -217,6 +217,11 @@ import org.jspecify.annotations.Nullable;
  * running number it allocated to a new entry before the commit is pushed (GDR-FORMS-9), so the caller finds the entry
  * and performs the transition again under that key; a save that pushed nothing leaves the key of the call there.
  * <p>
+ * A new entry that needs the counter of an earlier repository ({@link Definition#continuing}) and is refused for it is
+ * decided once more after a {@link StoreWriter#fetch()}, before anything is written (GDR-FORMS-24): a fetch that fails
+ * ends the transition with its passed-on result, and an exception of a contributor or listener called by that fetch
+ * propagates with nothing pushed.
+ * <p>
  * The current state is read through the bare clone of the writer, which the caller opens on the git directory it
  * passed to {@link StoreWriter#open}; this class only reads it, through the package-private {@link CloneReader}. This
  * class is the facade of the package-private {@link TransitionRunner}, which runs a transition over
@@ -698,10 +703,12 @@ public final class DocumentTransitions {
          * Returns this definition for a repository its alias rolled over to (GDR-FORMS-24): the first running number
          * allocated there continues after the counter the earlier repository reached. The counter is read once per
          * attempt of a save that finds no counter file in its own repository; from the first allocation on, the
-         * counter file of the later repository decides. {@link RunningNumbers#earlier(Repository, Kind)} answers the
-         * counter of an earlier repository only once it is closed ({@link RunningNumbers#close}), so the first
-         * allocation of the later repository is refused until then. A repository that is closed before it allocated
-         * a number is closed at that counter, so the repository after it continues the numbers of the alias.
+         * counter file of the later repository decides, also for an instance whose clone does not hold it yet: a
+         * transition that is refused for this counter fetches and is decided again. {@link
+         * RunningNumbers#earlier(Repository, Kind)} answers the counter of an earlier repository only once it is closed
+         * ({@link RunningNumbers#close}), so the first allocation of the later repository is refused until then. A
+         * repository that is closed before it allocated a number is closed at that counter, so the repository after it
+         * continues the numbers of the alias.
          *
          * @param earlier the counter of the earlier repository of the alias, such as
          *                {@link RunningNumbers#earlier(Repository, Kind)}
@@ -741,10 +748,12 @@ public final class DocumentTransitions {
          * {@link StoreOutcome#REFUSED}. A later repository of the alias
          * allocates its first number only with the counter of the earlier one
          * ({@link #continuing(RunningNumbers.Earlier)}); without it the transition ends with the passed-on
-         * {@link StoreOutcome#MALFORMED}, so no numbering starts again at 1. The entries a repository holds keep
-         * their saves, transitions and attached files. The definition is used with the writer of that entry only
-         * ({@link StoreWriter#entry()}): {@link DocumentTransitions} and {@link RunningNumbers#close} refuse another
-         * one, and the closing refuses the repository that is the current one.
+         * {@link StoreOutcome#MALFORMED}, once the clone holds no counter file of that repository after a fetch
+         * either, so no numbering starts again at 1. A branch the store holds back stays behind its fetched tip after a
+         * fetch ({@link StoreWriter#heldBranches()}), so the refusal then says nothing about the remote. The entries a
+         * repository holds keep their saves, transitions and attached files. The definition is used with the writer of
+         * that entry only ({@link StoreWriter#entry()}): {@link DocumentTransitions} and {@link RunningNumbers#close}
+         * refuse another one, and the closing refuses the repository that is the current one.
          *
          * @param registry the registry that holds the entries of the alias
          * @param entry    the entry of the repository the definition is used in: its alias and its path are those of

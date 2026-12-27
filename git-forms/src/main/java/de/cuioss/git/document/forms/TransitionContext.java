@@ -204,11 +204,31 @@ final class TransitionContext {
         if (numbering == null) {
             return Optional.empty();
         }
-        FormsResult<Long> reached = TransitionStep.reached(
-                RunningNumbers.Tip.of(clone, StoreReferences.target(key)), numbering);
+        FormsResult<Long> reached = TransitionStep.reached(collectionTip(key), numbering);
         return reached.isOk() ? Optional.empty()
                 : Optional.of(new TransitionGuards.Refused(reached.outcome(),
                 Objects.requireNonNull(reached.detail())));
+    }
+
+    /**
+     * Tells whether a new entry needs the counter of the earlier repository, on the clone as it is (GDR-FORMS-24): its
+     * repository takes new entries and holds no counter file. A refusal of {@link #noAllocation} then rests on a
+     * counter the repository may no longer need, because another instance saved its first entry since the clone was
+     * fetched.
+     *
+     * @param key the document or entry
+     * @return whether the number of the entry comes from the earlier counter
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
+     */
+    boolean needsEarlierCounter(DocumentKey key) {
+        TransitionStep.@Nullable Allocation numbering = allocation(key);
+        RunningNumbers.Tip tip = collectionTip(key);
+        return numbering != null && TransitionStep.notTaking(tip, numbering).isEmpty()
+                && RunningNumbers.isWithoutCounter(tip, layout.counter());
+    }
+
+    private RunningNumbers.Tip collectionTip(DocumentKey key) {
+        return RunningNumbers.Tip.of(clone, StoreReferences.target(key));
     }
 
     private String directory(DocumentKey key) {

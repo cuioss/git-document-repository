@@ -181,8 +181,8 @@ public final class StoreIndex<E> implements AutoCloseable {
 
     private final String alias;
 
-    /** The entry of the registry the writer of the index was opened for; {@code null} for an index without one. */
-    private final @Nullable StoreRepository entry;
+    /** What the writer of the index was opened with; {@code null} for an index without one. */
+    private final @Nullable Origin origin;
     private final Repository repository;
     private final StoreEvents events;
     private final Map<String, DocumentCollection> collections;
@@ -362,10 +362,10 @@ public final class StoreIndex<E> implements AutoCloseable {
      */
     private volatile boolean holdsFailedDocument;
 
-    private StoreIndex(String alias, @Nullable StoreRepository entry, Repository repository, StoreEvents events,
+    private StoreIndex(String alias, @Nullable Origin origin, Repository repository, StoreEvents events,
             Map<DocumentCollection, IndexContributor<? extends E>> contributors) {
         this.alias = alias;
-        this.entry = entry;
+        this.origin = origin;
         this.repository = repository;
         this.events = events;
         this.lock = events.indexLock();
@@ -393,7 +393,8 @@ public final class StoreIndex<E> implements AutoCloseable {
             Map<DocumentCollection, ? extends IndexContributor<? extends E>> contributors) {
         Objects.requireNonNull(writer, "writer");
         StoreClone opened = writer.binaries().storeClone();
-        return open(opened.alias(), opened.entry(), opened.repository(), opened.events(), contributors);
+        return open(opened.alias(), new Origin(opened.entry(), opened.collections()), opened.repository(),
+                opened.events(), contributors);
     }
 
     /**
@@ -403,7 +404,7 @@ public final class StoreIndex<E> implements AutoCloseable {
      * @return whether the index was opened over a writer of that entry
      */
     boolean isOf(StoreRepository repository) {
-        return repository.equals(entry);
+        return origin != null && repository.equals(origin.entry());
     }
 
     /**
@@ -439,87 +440,31 @@ public final class StoreIndex<E> implements AutoCloseable {
     }
 
     /**
-     * Finds the collections of the clone below a path that this index reads no document of. A name is one when it is
-     * a collection name, the index was opened for no collection of that name, and the directory {@code <path>/<name>}
-     * lies at the tip of {@code main} or at the tip of a branch of that name, {@code refs/heads/<name>} or
-     * {@code refs/heads/<name>/...}. A branch whose tip holds no such directory, as the branch of a collection of
-     * another alias of the repository does, names none.
+     * Tells whether this index was opened for a collection the writer of its clone declares with another kind, by
+     * which the writer keeps the documents on other branches than the index reads.
      *
-     * @param path the path of the alias inside the repository, empty for the root
-     * @return the names, sorted and distinct
-     * @throws IOException if the references of the clone, the commit of a branch or one of its trees cannot be read
+     * @return whether the kinds differ; a collection the writer does not declare has none to compare with
      */
-    List<String> unreadCollections(String path) throws IOException {
-        Set<String> unread = new TreeSet<>();
-        try (RevWalk walk = RepositoryReader.walk(repository)) {
-            for (Ref branch : repository.getRefDatabase().getRefsByPrefix(StoreReferences.HEADS)) {
-                @Nullable ObjectId tip = branch.getObjectId();
-                if (tip != null) {
-                    unread.addAll(unreadAt(walk, branch.getName(), tip, path, unread));
-                }
-            }
-        }
-        return List.copyOf(unread);
-    }
-
-    /** The unread collections one branch shows: every directory of main below the path, or the one of its name. */
-    private List<String> unreadAt(RevWalk walk, String branch, ObjectId tip, String path, Set<String> found)
-            throws IOException {
-        if (StoreReferences.MAIN.equals(branch)) {
-            return directoriesBelow(RepositoryReader.parseCommit(walk, tip).getTree(), path).stream()
-                    .filter(name -> isUnread(name, path)).toList();
-        }
-        String rest = branch.substring(StoreReferences.HEADS.length());
-        int slash = rest.indexOf('/');
-        String name = slash < 0 ? rest : rest.substring(0, slash);
-        // a name already found, a collection of this index and a name of no collection need no read
-        if (found.contains(name) || !isUnread(name, path)) {
-            return List.of();
-        }
-        String directory = path.isEmpty() ? name : path + "/" + name;
-        RevTree tree = RepositoryReader.parseCommit(walk, tip).getTree();
-        return RepositoryReader.findMode(walk.getObjectReader(), directory, tree).filter(FileMode.TREE::equals)
-                .isPresent() ? List.of(name) : List.of();
-    }
-
-    /** Whether a name is a collection name and names no collection of this index. */
-    private boolean isUnread(String name, String path) {
-        // the kind does not matter: the name and the path are checked
-        return !collections.containsKey(name)
-                && DocumentCollection.of(name, DocumentCollection.Kind.PER_DOCUMENT, path).isOk();
+    boolean readsAnotherKind() {
+        return origin != null && origin.declared().stream().anyMatch(declared -> {
+            @Nullable DocumentCollection read = collections.get(declared.name());
+            return read != null && read.kind() != declared.kind();
+        });
     }
 
     /**
-     * The names of the directories directly below a path of a tree, the root for an empty path.
+     * Finds the collections of the clone below a path whose content the given keys do not show in full, each source
+     * of the view read at the commit the view shows it at ({@link UnreadCollections}).
      *
-     * @throws CorruptObjectException if a tree is malformed
-     * @throws IOException            if a tree cannot be read
+     * @param view  a view of this index
+     * @param path  the path of the alias inside the repository, empty for the root
+     * @param shown the keys the view shows
+     * @return the names, sorted and distinct
+     * @throws IOException if the references of the clone, the commit of a branch or one of its trees cannot be read
      */
-    private List<String> directoriesBelow(RevTree tree, String path) throws IOException {
-        String prefix = path.isEmpty() ? "" : path + "/";
-        return RepositoryReader.read(tree, "tree", () -> {
-            List<String> names = new ArrayList<>();
-            try (TreeWalk walk = RepositoryReader.treeWalk(repository)) {
-                walk.addTree(tree);
-                walk.setRecursive(false);
-                if (!path.isEmpty()) {
-                    walk.setFilter(PathFilter.create(path));
-                }
-                while (walk.next()) {
-                    String entry = walk.getPathString();
-                    if (!walk.isSubtree()) {
-                        continue;
-                    }
-                    if (prefix.startsWith(entry + "/")) {
-                        // a directory on the way to the path
-                        walk.enterSubtree();
-                    } else if (entry.startsWith(prefix)) {
-                        names.add(entry.substring(prefix.length()));
-                    }
-                }
-            }
-            return names;
-        });
+    List<String> unreadCollections(View<E> view, String path, Set<DocumentKey> shown) throws IOException {
+        return new UnreadCollections(repository, collections, path, shown)
+                .names(branch -> Optional.ofNullable(view.published.get(branch)).map(Source::commit));
     }
 
     /**
@@ -539,7 +484,7 @@ public final class StoreIndex<E> implements AutoCloseable {
         return open(alias, null, repository, events, contributors);
     }
 
-    private static <E> StoreResult<StoreIndex<E>> open(String alias, @Nullable StoreRepository entry,
+    private static <E> StoreResult<StoreIndex<E>> open(String alias, @Nullable Origin origin,
             Repository repository, StoreEvents events,
             Map<DocumentCollection, ? extends IndexContributor<? extends E>> contributors) {
         Objects.requireNonNull(alias, "alias");
@@ -556,7 +501,7 @@ public final class StoreIndex<E> implements AutoCloseable {
         if (!declared.isOk()) {
             return new StoreResult<>(declared.outcome(), null, declared.detail());
         }
-        var index = new StoreIndex<>(alias, entry, repository, events, copy);
+        var index = new StoreIndex<>(alias, origin, repository, events, copy);
         index.events.register(index.observer);
         boolean built = false;
         try {
@@ -627,6 +572,13 @@ public final class StoreIndex<E> implements AutoCloseable {
          */
         public Set<String> sources() {
             return new TreeSet<>(published.keySet());
+        }
+
+        /** The commit every source is indexed at, by the full name of the source. */
+        Map<String, ObjectId> commits() {
+            Map<String, ObjectId> commits = new HashMap<>();
+            published.forEach((source, indexed) -> commits.put(source, indexed.commit()));
+            return commits;
         }
 
         /**
@@ -1381,6 +1333,15 @@ public final class StoreIndex<E> implements AutoCloseable {
      */
     private record Source<E>(ObjectId commit, Map<DocumentCollection, Map<DocumentKey, E>> entries,
     Set<DocumentKey> held) {
+    }
+
+    /**
+     * What the writer an index was opened over was opened with.
+     *
+     * @param entry    the entry of the registry
+     * @param declared the collections the writer declares
+     */
+    private record Origin(StoreRepository entry, List<DocumentCollection> declared) {
     }
 
     /**

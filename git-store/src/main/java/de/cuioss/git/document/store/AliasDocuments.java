@@ -25,7 +25,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.TreeSet;
 
 
@@ -65,6 +64,9 @@ public final class AliasDocuments {
     /** The problem of an index that declares a collection at another path than the path of its entry. */
     static final String OTHER_PATH = "a collection that does not lie below the path of its entry";
 
+    /** The problem of an index that declares a collection with another kind than the writer it was opened over. */
+    static final String OTHER_KIND = "a collection of another kind than the writer of its entry declares";
+
     /** The detail of a listing while an index is stale. */
     static final String STALE = "documents: an index of the alias is stale";
 
@@ -96,7 +98,10 @@ public final class AliasDocuments {
      *         index or an index is given for another entry,
      *         {@code indexes[<n>]: an index of another repository than its entry} for an index that was not opened
      *         over a writer of its entry ({@link StoreWriter#entry()}), as two indexes given for each other's entry
-     *         are: the listing would name the documents of one repository under the retention of another, or
+     *         are: the listing would name the documents of one repository under the retention of another,
+     *         {@code indexes[<n>]: a collection of another kind than the writer of its entry declares} for an index
+     *         that was opened for a collection its writer declares with another kind: such an index reads other
+     *         branches than the writer writes, or
      *         {@code indexes[<n>]: a collection that does not lie below the path of its entry} for an index that was
      *         opened for a collection of another path than {@link StoreRepository#path()} of its entry: such an
      *         index reads the files of another directory than the one the writer of the entry writes, so it would
@@ -129,6 +134,9 @@ public final class AliasDocuments {
             }
             if (index.collections().stream().anyMatch(declared -> !declared.path().equals(repository.path()))) {
                 return StoreResult.of(StoreOutcome.MALFORMED, POSITION_PREFIX + position + "]: " + OTHER_PATH);
+            }
+            if (index.readsAnotherKind()) {
+                return StoreResult.of(StoreOutcome.MALFORMED, POSITION_PREFIX + position + "]: " + OTHER_KIND);
             }
             indexed.add(new Indexed(repository, index));
         }
@@ -196,13 +204,13 @@ public final class AliasDocuments {
      * @return {@link StoreOutcome#OK} with one element per repository, the one the alias starts with first: the entry
      *         of the registry, with its retention period and the day it was written from, the day the next repository
      *         took over, the keys of the documents and entries its index holds on {@code main} or on a working
-     *         branch, by collection and id, and the names of the collections below the path of the entry that the
-     *         index was opened for no contributor of ({@link RepositoryDocuments#unread()}), so a repository whose
-     *         collections no contributor reads is not listed as if it held nothing. A document its contributor
-     *         leaves out ({@link IndexContributor#contribute}) is in no key, and neither are the documents of a
-     *         collection the index declares with another kind than the writer of the repository:
-     *         {@code unread} names neither, so empty keys with an empty {@code unread} tell of an empty repository
-     *         only for indexes that keep every document; {@link StoreOutcome#UNAVAILABLE} while an index
+     *         branch, by collection and id, and the names of the collections below the path of the entry whose
+     *         content the keys do not show in full ({@link RepositoryDocuments#unread()}). Those are read from every
+     *         branch of the clone and not asked of a contributor, at a cost that grows with the documents times the
+     *         branches, so a document its contributor leaves out
+     *         ({@link IndexContributor#contribute}) and one the kind of an indexed collection does not reach name
+     *         their collection, and a repository that holds a document is never listed with empty keys and an empty
+     *         {@code unread}; {@link StoreOutcome#UNAVAILABLE} while an index
      *         of the alias is stale ({@link StoreIndex#isStale()}), is refreshed while the listing reads it, or the
      *         references of its clone or the commit of a branch cannot be read; or {@link StoreOutcome#REFUSED} while
      *         a branch of the clone of a repository of the alias is behind its fetched tip, as a branch any writer of
@@ -244,13 +252,15 @@ public final class AliasDocuments {
      * @param repository the entry of the registry, with its retention period and the day it is written from
      * @param until      the day the next repository of the alias took over; {@code null} for the last repository
      * @param documents  the keys of the documents and entries the repository holds, by collection and id
-     * @param unread     the names of the collections of the repository whose documents the listing does not hold,
-     *                   sorted: a collection name the index was opened for no collection of, whose directory
-     *                   {@code <path>/<name>} below the path of the entry lies at the tip of {@code main} or at
-     *                   the tip of a branch of that name, {@code refs/heads/<name>} or
-     *                   {@code refs/heads/<name>/...}. The repository holds content there that
-     *                   {@code documents} does not show, not always documents: a directory of that name form that
-     *                   is no collection is named as well. Its retention is not decided by {@code documents} alone
+     * @param unread     the names of the collections of the repository whose content {@code documents} does not show
+     *                   in full, sorted: a collection the index was opened for no contributor of, whose directory
+     *                   {@code <path>/<name>} below the path of the entry a branch holds; and a collection of the
+     *                   index of which a branch holds a file that belongs to none of {@code documents}, as a
+     *                   document its contributor leaves out. In a collection of the index, a file whose name starts
+     *                   with a dot directly below the collection, such as the counter file, names nothing. What is
+     *                   named is not always a document: a directory of that name form that is no collection and a
+     *                   file of no document are named as well. The retention of the repository is not decided by
+     *                   {@code documents} alone
      * @since 0.1
      */
     public record RepositoryDocuments(StoreRepository repository, @Nullable LocalDate until,
@@ -262,7 +272,7 @@ public final class AliasDocuments {
          * @param repository the entry of the registry
          * @param until      the day the next repository took over, or {@code null}
          * @param documents  the keys
-         * @param unread     the names of the collections no contributor reads
+         * @param unread     the names of the collections whose content the keys do not show in full
          * @throws NullPointerException if {@code repository}, {@code documents}, a key, {@code unread} or a name is
          *                              {@code null}
          */
@@ -273,7 +283,7 @@ public final class AliasDocuments {
         }
     }
 
-    /** What the listing reads of one repository: the keys of its index and the collections the index does not read. */
+    /** What the listing reads of one repository: the keys of its index and the collections they do not show in full. */
     private record Listed(List<DocumentKey> keys, List<String> unread) {
     }
 
@@ -292,7 +302,7 @@ public final class AliasDocuments {
         }
 
         /**
-         * The keys of one published index and the collections below the path of the entry it does not read;
+         * The keys of one published index and the collections below the path of the entry they do not show in full;
          * UNAVAILABLE for an index that is stale or was refreshed meanwhile, REFUSED for one that shows less than its
          * clone has fetched.
          */
@@ -305,12 +315,18 @@ public final class AliasDocuments {
             if (index.isStale()) {
                 return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
             }
+            TreeSet<DocumentKey> keys = new TreeSet<>(KEY_ORDER);
+            for (String source : view.sources()) {
+                for (DocumentCollection declared : index.collections()) {
+                    view.sourceEntries(source, declared).ifPresent(entries -> keys.addAll(entries.entries().keySet()));
+                }
+            }
             boolean behind;
             List<String> unread;
             try {
                 // asked of the captured view, so a hold a later refresh publishes cannot pass as complete
                 behind = index.behindFetched(view);
-                unread = index.unreadCollections(path);
+                unread = index.unreadCollections(view, path, keys);
             } catch (IOException _) {
                 return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
             }
@@ -322,22 +338,19 @@ public final class AliasDocuments {
             if (behind) {
                 return StoreResult.of(StoreOutcome.REFUSED, HELD);
             }
-            TreeSet<DocumentKey> keys = new TreeSet<>(KEY_ORDER);
-            for (String source : view.sources()) {
-                for (DocumentCollection declared : index.collections()) {
-                    view.sourceEntries(source, declared).ifPresent(entries -> keys.addAll(entries.entries().keySet()));
-                }
-            }
             return StoreResult.ok(new Listed(List.copyOf(keys), unread));
         }
+    }
 
-        /** Whether two views hold the same sources at the same commits with the same entries. */
-        private static <E> boolean holdSame(StoreIndex.View<E> one, StoreIndex.View<E> other,
-                Collection<DocumentCollection> collections) {
-            Set<String> sources = one.sources();
-            return sources.equals(other.sources()) && sources.stream().allMatch(source -> collections.stream()
-                    .allMatch(collection -> one.sourceEntries(source, collection)
-                            .equals(other.sourceEntries(source, collection))));
-        }
+    /**
+     * Whether two views hold the same sources at the same commits with the same entries. The commits are compared
+     * apart from the entries: an index opened for no contributor holds none, and the listing reads its sources all
+     * the same.
+     */
+    static <E> boolean holdSame(StoreIndex.View<E> one, StoreIndex.View<E> other,
+            Collection<DocumentCollection> collections) {
+        return one.commits().equals(other.commits()) && one.sources().stream().allMatch(source -> collections.stream()
+                .allMatch(collection -> one.sourceEntries(source, collection)
+                        .equals(other.sourceEntries(source, collection))));
     }
 }
