@@ -172,7 +172,7 @@ A fix of <<STORE-E-1,STORE-E-1>> reports the replaced checkpoint, whose proof st
 
 *Severity:* medium. *Category:* security claim. *Verified:* reproduced.
 
-*Fixed:* #279, `Report.times()` holds the time of every verified proof, a commit proven again is the finding `PROVEN_AGAIN` with the times of its proofs, and a fetch that removes or sets back the notes reference of a provider or a checkpoint tag is logged as `GIT_STORE-120`. A proof dated before or long after its commit stays in the report only (owner's decision of 2026-12-27).
+*Fixed:* #279, `Report.times()` holds the time of every verified proof, a commit with several verified proofs is the finding `PROVEN_AGAIN` with their times, and a fetch that succeeds and removes or sets back the notes reference of a provider or a checkpoint tag is logged as `GIT_STORE-120`. A proof dated before or long after its commit stays in the report only (owner's decision of 2026-12-27).
 
 *Where:* `store/AnchorNotes.java:248-283`; `store/AnchorEngine.java:360-367`; `store/AnchorVerification.java:428-431`.
 

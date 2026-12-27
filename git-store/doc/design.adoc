@@ -2125,17 +2125,25 @@ Proofs are Git notes on their subjects, so the pending work is read from Git. Wr
 * *Proven again:* the store asks for a proof only for a commit without a note, so one commit has one proof. A commit
   that a later notes commit proves again had its note removed, and the next due check proved it with the time of
   that day. The verification reports it as `PROVEN_AGAIN`, one finding per commit with the times of all its verified
-  proofs, earliest notes commit first (`AnchorVerificationTest.ProvenTimes#provenAgain`). After a notes reference
+  proofs, earliest notes commit first (`AnchorVerificationTest.ProvenTimes#provenAgain`). Only verified proofs count:
+  a commit with one verified proof and a further note the provider rejects has that `PROOF_REJECTED` and no
+  `PROVEN_AGAIN` (`AnchorVerificationTest.RejectedAgain#rejectedSecondProof`). After a notes reference
   that was deleted or set back, the history the verification reads holds one proof per commit again, so that removal
   shows only where the earlier notes are still known: in the log of a clone that fetched it (below), and in a copy
   outside the server.
 * *A fetch that removes or sets back:* every fetch of the clone compares the references it moved
   (package-private `FetchedAnchoring`, called by the hold of the clone, <<GDR-STORE-26>>). A checkpoint tag that was
   removed or moved, and a reference below `refs/notes/anchors/` that was removed or whose new commit does not have
-  the commit before in its history (`RepositoryReader.isMergedInto` of `git-core`), is logged as `GIT_STORE-120`
-  with the alias and the reference. The fetch itself is unchanged by it: the record tells, it refuses nothing, since the
+  the commit before among its first parents, the history the verification reads the proofs along
+  (`Fetched#earlierNotesBehindASecondParent`), is logged as `GIT_STORE-120`
+  with the alias and the reference. A notes reference whose last part is not made of lower-case letters, digits and
+  hyphens is a name a writer of the remote chose: the record names it as
+  `refs/notes/anchors/<a name of another form>`, so no log line carries it (GDR-NFR-3,
+  `Fetched#removedNotesOfAnotherName`). The fetch itself is unchanged by it: the record tells, it refuses nothing, since the
   clone mirrors the remote and the store cannot restore what the remote dropped
-  (`AnchorVerificationTest.Fetched`).
+  (`AnchorVerificationTest.Fetched`). The record is written after a fetch that succeeded: `fetch` of `git-core`
+  answers a failure without the references it had moved by then, so a fetch that ends as a failure logs none, and a
+  later fetch does not see that move again. The verification is the check that does not depend on it.
 * *Notes tree:* `AnchorNotes.notes` reads a notes tree JGit `NoteMap` wrote with enough notes to fan out, as well as a
   flat one (`AnchorNotesTest`). It reads through `GitNotes.notes` of `git-core`, with the limit of a notes tree,
   1,000,000 notes, and not with the bound of a branch tree
@@ -2342,7 +2350,7 @@ The closed enum `AnchorVerification.Kind` is the authoritative list of finding k
 |`NO_PROOF` |a checkpoint or version commit without a note
 |`PROOF_WITHOUT_SUBJECT` |a commit with a stored proof that is neither a version commit nor a checkpoint, once per
 commit (<<GDR-STORE-17>>)
-|`PROVEN_AGAIN` |a commit that several notes commits prove, with the times of its verified proofs in
+|`PROVEN_AGAIN` |a commit with at least two verified proofs of several notes commits, with their times in
 `Finding.times()` (<<GDR-STORE-17>>)
 |`PROOF_REJECTED` |a proof the provider does not verify, with the outcome. Proofs are verified in chain order (the
 order in which the notes commits added them along their first parents), with the proof before as `previous`.

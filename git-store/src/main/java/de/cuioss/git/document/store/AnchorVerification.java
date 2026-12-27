@@ -185,8 +185,9 @@ public final class AnchorVerification {
         PROOF_WITHOUT_SUBJECT,
         /**
          * A notes commit proves a commit that an earlier notes commit already proved: a note was removed, or the notes
-         * reference set back, and a later due check obtained a new proof. The finding carries the times the proofs of
-         * that commit state, in chain order.
+         * reference set back, and a later due check obtained a new proof. Only proofs the provider verified count: the
+         * finding carries their times, at least two, in chain order, and a further proof of the commit that is
+         * rejected is a {@link #PROOF_REJECTED} of its own.
          */
         PROVEN_AGAIN
     }
@@ -205,8 +206,8 @@ public final class AnchorVerification {
      *                  and {@link Kind#CHECKPOINT_UNREADABLE}, or {@value Checkpoints#REFS_FILE} for a malformed line
      *                  of that file; {@code null} otherwise
      * @param outcome   the outcome of the provider for {@link Kind#PROOF_REJECTED}, {@code null} otherwise
-     * @param times     for {@link Kind#PROVEN_AGAIN} the times the proofs of the commit state, in chain order, the
-     *                  earliest proof first, without the proofs the provider did not verify; empty otherwise
+     * @param times     for {@link Kind#PROVEN_AGAIN} the times the verified proofs of the commit state, at least two,
+     *                  in chain order, the earliest proof first; empty otherwise
      * @since 0.1
      */
     public record Finding(Kind kind, String subject, @Nullable String reference, @Nullable StoreOutcome outcome,
@@ -418,10 +419,16 @@ public final class AnchorVerification {
             }
         }
 
-        /** The findings so far, followed by one {@link Kind#PROVEN_AGAIN} per commit proven several times. */
+        /**
+         * The findings so far, followed by one {@link Kind#PROVEN_AGAIN} per commit with several verified proofs; a
+         * commit of several notes commits of which the provider verified at most one has none.
+         */
         List<Finding> findings() {
-            repeated.forEach((subject, proven) -> findings
-                    .add(new Finding(Kind.PROVEN_AGAIN, subject.name(), null, null, proven)));
+            repeated.forEach((subject, proven) -> {
+                if (proven.size() > 1) {
+                    findings.add(new Finding(Kind.PROVEN_AGAIN, subject.name(), null, null, proven));
+                }
+            });
             return findings;
         }
 

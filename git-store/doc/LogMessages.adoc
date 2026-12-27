@@ -210,7 +210,7 @@ success, and those that end it as `INCOMPLETE` once the proofs of the pending ve
 `anchor: a due checkpoint was not written: <outcome>`. Never the detail of the signing key source. Every due check
 logs it again while the cause remains; a failed push of the tag is `GIT_STORE-112` and not this record.
 |GIT_STORE-119 |GIT_STORE |The newest checkpoint of repository %s, number %s, is dated after the clock; the next one does not wait for the interval
-|Logged by a due check that makes a checkpoint although `anchor.checkpoint-interval` has not passed, because the
+|Logged by a due check that does not wait for `anchor.checkpoint-interval`, because the
 committer time of the newest checkpoint lies more than five minutes after the clock of the store
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-16[GDR-STORE-16]): the repository alias and the number of that
 checkpoint. Either that checkpoint was written under a wrong clock or pushed by someone else with a late date, or the
@@ -219,7 +219,9 @@ clock of this instance is behind: compare both.
 |Logged by a fetch of the clone that removed a checkpoint tag or moved one to another commit, or that removed a
 reference below `refs/notes/anchors/` or moved it to a commit that does not have the commit before in its history
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-17[GDR-STORE-17]): the repository alias and the full name of the
-reference, which names a checkpoint number or a provider id and no document. The store never moves these references
+reference, which names a checkpoint number or a provider id and no document. A notes reference whose last part is
+not made of lower-case letters, digits and hyphens is named `refs/notes/anchors/<a name of another form>`. Only a
+fetch that succeeds logs it. The store never moves these references
 that way, so somebody else changed the remote. A checkpoint tag this clone made and no remote ever held, removed by
 the pruning fetch, is logged the same way.
 |===

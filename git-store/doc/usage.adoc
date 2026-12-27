@@ -860,7 +860,8 @@ was anchored. The store logs `GIT_STORE-120` when a fetch removes or moves one.
 |Only the technical user pushes; nobody force-pushes or deletes.
 |`VerifyAnchors`: `NO_PROOF` for a subject whose note is gone, `PROOF_REJECTED` for a proof that no longer verifies
 in its chain, `PROVEN_AGAIN` for a commit whose note was removed and that a due check proved again. The store logs
-`GIT_STORE-120` when a fetch removes the notes or sets them back.
+`GIT_STORE-120` when a fetch that succeeds removes the notes or sets them back; a fetch that ends as a failure logs
+none, so the verification stays the check.
 
 |The working, collection and per-key branches `refs/heads/<collection>...`
 |Only the technical user pushes; nobody force-pushes.
@@ -938,7 +939,7 @@ finalized.
 repository without a version and without a checkpoint was not verified: the run prints
 `INCOMPLETE anchors: no version and no checkpoint to verify` on standard error and exits `2`
 (`VerifyAnchorsTest.noSubjectExitsTwo`), or `1` when it has a finding. Then it prints `<kind> <subject>` per finding, followed by the reference or
-the outcome where the finding has one, and for `PROVEN_AGAIN` by the earliest and the latest time of the proofs. A
+the outcome where the finding has one, and for `PROVEN_AGAIN` by the earliest and the latest time of the verified proofs. A
 Git tag that has the name of a version and is none is the line `NOT_A_VERSION <object id> <tag>`
 (`ForeignVersionTagTest` of `git-forms`, `AnchorVerificationTest#versionReferenceOnBlobIsReported`).
 
@@ -1036,7 +1037,10 @@ For a newest proof that cannot be continued, the endings `no proof predecessor i
 `anchor: BlobTooLargeException` of a note, the repair is to set the
 notes reference of the provider on the remote back to the notes commit before the one that added that note, as the
 one deliberate exception to its protection. The subject of that note is then pending, and the next due check proves
-it again; the store logs the change as `GIT_STORE-120`.
+it again; the store logs the change as `GIT_STORE-120`. When the note is in the first notes commit of the provider,
+no commit lies before it: the repair is then to delete the notes reference on the remote, under the same exception.
+That commit holds this one note, so no other proof goes with it. The next due check starts a new chain and proves
+the subject with the time of that day, not with the time the lost proof would have stated.
 
 A due check that logs `GIT_STORE-118` with `the list of references is above 16777216 bytes` is a success and makes no
 checkpoint: the list of the branches, tags and notes of the repository no longer fits the file a checkpoint holds
@@ -1067,9 +1071,12 @@ deleted or moved, or the repository was set back (<<_protect_the_references_on_t
 removes the finding, because the store deletes no note. Find who changed the tag, and restore it from the commit id
 the finding names where the commit is still in the repository.
 
-*`PROVEN_AGAIN`.* A commit has several proofs: its note was removed, and a later due check obtained a new proof with
-a later time. `Finding.times()` holds the times of all of them, and the line of `VerifyAnchors` the earliest and the
-latest. The earliest is the time the commit was first proven.
+*`PROVEN_AGAIN`.* A commit has several proofs the provider verified: its note was removed, and a later due check
+obtained a new proof with a later time. `Finding.times()` holds the times of these verified proofs, at least two, and
+the line of `VerifyAnchors` the earliest and the latest. The earliest is the earliest time a verified proof in the
+notes states: a proof of the commit that the provider rejects counts for nothing here and is a `PROOF_REJECTED` of
+its own, and a proof that left the history of the notes is not read
+(`AnchorVerificationTest.RejectedAgain#rejectedSecondProof`).
 
 *The time of a proof.* `Report.times()` lists subject and time of every verified proof, in the order the proofs were
 added. The verification compares no time with the commit time of its subject: a proof obtained long after its commit

@@ -250,7 +250,8 @@ With an active provider the store must:
 * not wait for the interval of a newest checkpoint that is dated after its own clock by more than the allowed skew,
   and log that;
 * end a due check whose due checkpoint was not made as a non-success that says so, after the pending versions were
-  anchored, and log it.
+  anchored, and log it; a checkpoint left out because its list of references could not be read again is the
+  exception, which is logged and ends the due check as a success.
 
 An existing checkpoint tag must never be moved or deleted, whether or not a provider is active. The checkpoint tags
 must be protected on the Git server: only the technical user creates one, and nobody moves or deletes one.

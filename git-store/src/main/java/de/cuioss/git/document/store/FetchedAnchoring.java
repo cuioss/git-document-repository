@@ -18,6 +18,7 @@ package de.cuioss.git.document.store;
 import java.io.IOException;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 
 import de.cuioss.git.document.core.RepositoryOperations;
@@ -25,6 +26,7 @@ import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.jspecify.annotations.Nullable;
 
@@ -35,12 +37,22 @@ import org.jspecify.annotations.Nullable;
  * subjects again with the time of that day, and the fetch is the one place that still sees the earlier state.
  * <p>
  * A checkpoint tag that existed and is gone or points elsewhere, and a notes reference below
- * {@code refs/notes/anchors/} that is gone or whose new commit does not have the earlier one in its history, is logged
- * as WARN {@code GIT_STORE-120} with the alias and the reference, which names a checkpoint number or a provider id and
- * nothing else. A notes reference whose commits cannot be read is logged too, since the move cannot be shown to
+ * {@code refs/notes/anchors/} that is gone or whose new commit does not have the earlier one among its first parents,
+ * is logged as WARN {@code GIT_STORE-120} with the alias and the reference, which names a checkpoint number or a
+ * provider id and nothing else; a notes reference of another form of name is logged without that name
+ * ({@link #named}). A notes reference whose commits cannot be read is logged too, since the move cannot be shown to
  * continue the earlier notes. A reference that is created or moves forward is not.
+ * <p>
+ * The caller reports the updates of a fetch that succeeded. A fetch that ends as a failure answers no updates, so
+ * what it had moved by then is not logged; the verification ({@link AnchorVerification}) does not depend on it.
  */
 final class FetchedAnchoring {
+
+    /** The name a notes reference of another form than {@link #PROVIDER_NAME} is logged by. */
+    static final String OTHER_NOTES = StoreReferences.ANCHOR_NOTES + "<a name of another form>";
+
+    /** The form of the last part of a notes reference that is logged as it is: lower-case letters, digits, hyphens. */
+    private static final Pattern PROVIDER_NAME = Pattern.compile("[a-z0-9-]{1,64}");
 
     private static final CuiLogger LOGGER = new CuiLogger(FetchedAnchoring.class);
 
@@ -65,7 +77,7 @@ final class FetchedAnchoring {
             @Nullable String before = update.oldId();
             if (before != null && !before.equals(update.newId()) && setBack(repository, update.ref(), before,
                     update.newId())) {
-                LOGGER.warn(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK, alias, update.ref());
+                LOGGER.warn(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK, alias, named(update.ref()));
             }
         }
     }
@@ -82,13 +94,35 @@ final class FetchedAnchoring {
     }
 
     /**
-     * Whether the earlier notes commit is in the history of the new one; a commit that cannot be read, a malformed
-     * one included ({@link RepositoryReader}), continues nothing.
+     * The name a reference is logged by. A checkpoint tag carries a number. A notes reference is named in full only
+     * when its last part has the form of {@link #PROVIDER_NAME}: any other name is what a writer of the remote chose,
+     * and may hold what no log line carries (GDR-NFR-3), so it is logged as {@value #OTHER_NOTES}.
+     */
+    static String named(String ref) {
+        if (!ref.startsWith(StoreReferences.ANCHOR_NOTES)
+                || PROVIDER_NAME.matcher(ref.substring(StoreReferences.ANCHOR_NOTES.length())).matches()) {
+            return ref;
+        }
+        return OTHER_NOTES;
+    }
+
+    /**
+     * Whether the earlier notes commit is on the first-parent chain of the new one, which is the history the
+     * verification reads the proofs along ({@link AnchorVerification}): an earlier tip that is reachable through
+     * another parent only is not continued. A commit that cannot be read, a malformed one included
+     * ({@link RepositoryReader}), continues nothing.
      */
     private static boolean continues(Repository repository, String before, String after) {
+        ObjectId earlier = ObjectId.fromString(before);
         try (RevWalk walk = RepositoryReader.walk(repository)) {
-            return RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, ObjectId.fromString(before)),
-                    RepositoryReader.parseCommit(walk, ObjectId.fromString(after)));
+            RevCommit commit = RepositoryReader.parseCommit(walk, ObjectId.fromString(after));
+            while (!commit.equals(earlier)) {
+                if (commit.getParentCount() == 0) {
+                    return false;
+                }
+                commit = RepositoryReader.parseCommit(walk, commit.getParent(0));
+            }
+            return true;
         } catch (IOException e) {
             LOGGER.debug("The notes commits of a fetch cannot be compared: %s", e.getClass().getSimpleName());
             return false;

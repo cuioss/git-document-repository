@@ -81,6 +81,7 @@ import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.notes.NoteMap;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -294,11 +295,17 @@ class AnchorVerificationTest {
 
     /** Removes the note of a subject in a new notes commit on top of the notes reference. */
     private static void removeNote(Repository repository, String notesRef, ObjectId subject) throws IOException {
+        writeNote(repository, notesRef, subject, null);
+    }
+
+    /** Adds a notes commit that sets the note of a subject to a content, or removes it for {@code null}. */
+    private static void writeNote(Repository repository, String notesRef, ObjectId subject, byte @Nullable [] content)
+            throws IOException {
         ObjectId tip = tip(repository, notesRef);
         try (ObjectInserter inserter = repository.newObjectInserter();
              ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
             NoteMap map = NoteMap.read(reader, walk.parseCommit(tip));
-            map.set(subject, null);
+            map.set(subject, content == null ? null : inserter.insert(Constants.OBJ_BLOB, content));
             var commit = new CommitBuilder();
             var ident = new PersonIdent(word(), "");
             commit.setTreeId(map.writeTree(inserter));
@@ -645,6 +652,33 @@ class AnchorVerificationTest {
     }
 
     @Nested
+    @DisplayName("A further proof the provider rejects (GDR-STORE-17)")
+    class RejectedAgain {
+
+        @Test
+        @DisplayName("GDR-STORE-17: a second note of a commit that is no proof is rejected and is no second proof")
+        void rejectedSecondProof(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            String notesRef = StoreReferences.anchorNotes(SignedAnchorProvider.PROVIDER_ID);
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            var version = FixtureRefs.versionCommit(repository, versionReference(), Instant.ofEpochSecond(200_000));
+            try (var writer = open(remote)) {
+                value(writer.anchor());
+            }
+            writeNote(repository, notesRef, version, "%%%".getBytes(StandardCharsets.US_ASCII));
+
+            var report = verify(remote);
+
+            assertAll(
+                    () -> assertEquals(List.of(new Finding(Kind.PROOF_REJECTED, version.name(), null,
+                                    StoreOutcome.SIGNATURE_INVALID)), report.findings(),
+                            "the note that is no base64 is rejected, and one verified proof is no repetition"),
+                    () -> assertEquals(2, report.times().size(), "the checkpoint and the one verified proof"),
+                    () -> assertEquals(VerifyAnchors.FINDINGS, exitCode(remote), "exit 1"));
+        }
+    }
+
+    @Nested
     @DisplayName("A fetch that removes or sets back a reference of the anchoring (GDR-STORE-16, GDR-STORE-17)")
     class Fetched {
 
@@ -689,6 +723,53 @@ class AnchorVerificationTest {
                     () -> assertEquals(1, records.stream().filter(message -> message.endsWith(tag)).count(),
                             "the removed checkpoint tag"),
                     () -> assertEquals(2, records.size(), "nothing else"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-17: notes that reach the earlier tip through a second parent only do not continue it")
+        void earlierNotesBehindASecondParent(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            try (var writer = open(remote)) {
+                checkpoints(writer, repository, 2);
+                ObjectId earlier = tip(repository, notesRef);
+                ObjectId before;
+                try (RevWalk walk = new RevWalk(repository)) {
+                    before = walk.parseCommit(earlier).getParent(0).copy();
+                }
+                commit(repository, notesRef, clock.instant(), before, earlier);
+
+                value(writer.fetch());
+            }
+
+            assertEquals(1, warnings(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK).stream()
+                    .filter(message -> message.endsWith(notesRef)).count(),
+                    "the verification reads the first parents, which no longer hold the earlier tip");
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-17, GDR-NFR-3: a removed notes reference of a name a remote writer chose is logged without that name")
+        void removedNotesOfAnotherName(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            ObjectId main = commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            String chosen = word() + "@" + word() + ".test";
+            String foreign = StoreReferences.ANCHOR_NOTES + chosen;
+            try (var writer = open(remote)) {
+                setRef(repository, foreign, main);
+                value(writer.fetch());
+                delete(repository, foreign);
+
+                value(writer.fetch());
+            }
+
+            var records = warnings(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK);
+            assertAll(
+                    () -> assertEquals(1, records.size(), () -> "one record: " + records),
+                    () -> assertTrue(records.getFirst().endsWith(FetchedAnchoring.OTHER_NOTES),
+                            () -> "the record says that a notes reference of another form went: " + records),
+                    () -> assertFalse(List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
+                                    .anyMatch(logRecord -> String.valueOf(logRecord.getMessage()).contains(chosen)),
+                            "no log line carries the chosen name"));
         }
 
         @Test
