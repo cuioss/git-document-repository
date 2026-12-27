@@ -241,7 +241,7 @@ final class TransitionStep implements SaveStep {
         if (!current.isOk()) {
             return refuse(current.outcome(), Objects.requireNonNull(current.detail()), null);
         }
-        Optional<TransitionGuards.Refused> frozen = guarded.frozenIn(Objects.requireNonNull(current.value()));
+        Optional<TransitionGuards.Refused> frozen = guarded.notWritableIn(Objects.requireNonNull(current.value()));
         if (frozen.isPresent()) {
             return refuse(frozen.get().outcome(), frozen.get().detail(), null);
         }

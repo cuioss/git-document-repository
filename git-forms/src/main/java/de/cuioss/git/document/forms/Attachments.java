@@ -101,8 +101,6 @@ public final class Attachments {
     private final YamlDocumentCodec codec;
     private final CloneReader clone;
     private final Workflow workflow;
-    /** Whether a state of the workflow declares a right or is frozen, so a change reads the current state. */
-    private final boolean readsState;
     private final AccessGate gate;
 
     /**
@@ -134,7 +132,6 @@ public final class Attachments {
             throw new IllegalArgumentException("access: the state " + declaring.get()
                     + " declares a right and no access check was passed");
         }
-        this.readsState = declaring.isPresent() || workflow.hasFrozenState();
         this.gate = new AccessGate(access);
     }
 
@@ -271,22 +268,20 @@ public final class Attachments {
     }
 
     /**
-     * Refuses a change of the attached files of a document or entry in a frozen state (GDR-FORMS-17) and asks for the
-     * right of its current state (GDR-FORMS-5), which such a change needs. A workflow none of whose states declares a
-     * right or is frozen reads no state and asks nothing.
+     * Refuses a change of the attached files of a document or entry in a state the workflow does not declare, as one
+     * renamed in or removed from the workflow file, and in a frozen state (GDR-FORMS-17), and asks for the right of
+     * its current state (GDR-FORMS-5), which such a change needs.
      *
      * @param pseudonym the pseudonym of the caller
      * @param key       the document or entry
-     * @return empty when the state is not frozen and declares no right or the check granted it; otherwise the
-     *         non-success that ends the call: {@link FormsOutcome#DOCUMENT_FROZEN},
-     *         {@link FormsOutcome#ACCESS_DENIED}, the non-success of the check, the passed-on
-     *         {@link StoreOutcome#MALFORMED} for a file whose state cannot be read, or the passed-on
+     * @return empty when the workflow declares the state, the state is not frozen and declares no right or the check
+     *         granted it; otherwise the non-success that ends the call: the passed-on {@link StoreOutcome#MALFORMED}
+     *         for a state the workflow does not declare, with a detail that names no state,
+     *         {@link FormsOutcome#DOCUMENT_FROZEN}, {@link FormsOutcome#ACCESS_DENIED}, the non-success of the check,
+     *         the passed-on {@link StoreOutcome#MALFORMED} for a file whose state cannot be read, or the passed-on
      *         {@link GitOutcome#FAILED} for an I/O failure while reading the clone
      */
     private Optional<FormsResult<Boolean>> denied(String pseudonym, DocumentKey key) {
-        if (!readsState) {
-            return Optional.empty();
-        }
         String documentPath = Objects.requireNonNull(layout.document(key.id()).value(), VALID_KEY);
         FormsResult<String> state;
         try {
@@ -299,6 +294,9 @@ public final class Attachments {
             return Optional.of(new FormsResult<>(state.outcome(), null, state.detail()));
         }
         String current = Objects.requireNonNull(state.value());
+        if (!workflow.states().contains(current)) {
+            return Optional.of(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, TransitionGuards.UNDECLARED)));
+        }
         if (workflow.isFrozen(current)) {
             return Optional.of(FormsResult.of(FormsOutcome.DOCUMENT_FROZEN, TransitionGuards.FROZEN));
         }

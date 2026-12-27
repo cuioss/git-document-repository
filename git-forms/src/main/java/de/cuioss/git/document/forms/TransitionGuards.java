@@ -50,6 +50,9 @@ final class TransitionGuards {
     /** The detail of a write to a document or entry whose state is frozen. */
     static final String FROZEN = "document: frozen";
 
+    /** The detail of a write to a document or entry whose state the workflow does not declare. */
+    static final String UNDECLARED = "state: not declared by the workflow";
+
     /** The detail of a reviewed transition whose branch no longer points at the reviewed commit. */
     static final String TIP_MOVED = "review: the branch has moved since the reviewed commit";
 
@@ -158,15 +161,39 @@ final class TransitionGuards {
             return call.transition();
         }
 
-        /** {@link TransitionGuards#frozenIn(String)} for the state on the tip of an attempt. */
-        Optional<Refused> frozenIn(String state) {
-            return guards.frozenIn(state);
+        /** {@link TransitionGuards#notWritableIn(String)} for the state on the tip of an attempt. */
+        Optional<Refused> notWritableIn(String state) {
+            return guards.notWritableIn(state);
         }
 
         /** {@link TransitionGuards#attempt(TransitionCall, SaveStep.Attempt, String, byte[])} for the call. */
         Optional<Refused> attempt(SaveStep.Attempt attempt, String directory, byte[] written) {
             return guards.attempt(call, attempt, directory, written);
         }
+    }
+
+    /**
+     * The state no call writes a document or entry in: one the workflow does not declare, then a frozen one.
+     *
+     * @param state the state of the document or entry on the tip
+     * @return the refusal of {@link #undeclared(String)} or of {@link #frozenIn(String)}, else empty
+     */
+    Optional<Refused> notWritableIn(String state) {
+        return undeclared(state).or(() -> frozenIn(state));
+    }
+
+    /**
+     * The state the workflow does not declare, as the file of a document keeps it after its state was renamed in or
+     * removed from the workflow file. The workflow answers neither a frozen mark nor a right for such a name, so a
+     * write would pass the rules the state had: no transition, stage operation or attached file changes the document.
+     *
+     * @param state the state of the document or entry on the tip
+     * @return the passed-on {@link StoreOutcome#MALFORMED} with {@value #UNDECLARED}, which names no state, for a
+     *         name the workflow does not have, else empty
+     */
+    Optional<Refused> undeclared(String state) {
+        return workflow.states().contains(state) ? Optional.empty()
+                : Optional.of(new Refused(new FormsResult.PassedOn(StoreOutcome.MALFORMED), UNDECLARED));
     }
 
     /**
