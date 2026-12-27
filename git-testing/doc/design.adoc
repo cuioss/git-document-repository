@@ -272,6 +272,11 @@ factory puts it below a whole root tree as a directory
 |A tree that contains itself many times: a number of levels, on each the same number of names for the one tree below
 |Every object parses; a `TreeWalk` visits the number of names to the power of the levels, without a limit
 
+|`twoFilesOfOneNameTree`, `fileAndDirectoryOfOneNameTree`
+|A tree that holds one name twice: two files, or a file and a directory
+|A `TreeWalk` reads it; `DirCache.read` ends in `DirCacheBuilder.finish`, which throws `IllegalStateException` for
+two files and `DirCacheNameConflictException` for a file and a directory
+
 |`withoutAuthorCommit`, `withoutCommitterCommit`
 |No author or no committer line
 |The commit parses; `getAuthorIdent` or `getCommitterIdent` returns `null`, a commit without a committer has commit

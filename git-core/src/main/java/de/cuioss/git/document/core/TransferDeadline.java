@@ -53,6 +53,7 @@ import org.eclipse.jgit.lib.EmptyProgressMonitor;
 import org.eclipse.jgit.lib.ProgressMonitor;
 import org.eclipse.jgit.transport.Transport;
 import org.eclipse.jgit.transport.TransportHttp;
+import org.eclipse.jgit.transport.URIish;
 import org.eclipse.jgit.transport.http.HttpConnection;
 import org.eclipse.jgit.transport.http.HttpConnectionFactory;
 import org.eclipse.jgit.transport.http.HttpConnectionFactory2;
@@ -100,6 +101,15 @@ import org.jspecify.annotations.Nullable;
  * <li>The JDK reuses an idle connection only for the socket factory it was opened with, compared by identity
  * ({@code KeepAliveCache}), so a transfer reuses its own connections and never one whose socket it does not know.
  * The first request of a transfer therefore opens a connection of its own.</li>
+ * <li>A connection through an HTTP proxy starts on a socket the JDK opens itself and no factory sees
+ * ({@code NetworkClient.doConnect}), on which it sends {@code CONNECT} and reads the reply of the proxy; only then does
+ * it ask the socket factory for the TLS socket over it. A proxy that never completes that reply is therefore ended by
+ * {@link HttpURLConnection#disconnect()} of the connection, which the thread of the deadline calls for every
+ * connection through a proxy whose tunnel is not made, again until the transfer is closed. Such a connection has a
+ * socket factory of its own, which tells whether its tunnel is made, so the JDK reuses no other connection for it.
+ * {@code disconnect} clears the client of the connection without its lock: a deadline that passes between two steps
+ * of the exchange with the proxy can end the transfer with the {@link NullPointerException} of the JDK instead of
+ * a result.</li>
  * </ul>
  * A connection of another factory is not known to the deadline, and neither is one whose URL is no URI: it is refused
  * its reads and writes after the deadline all the same, but a read or write of it that is under way is not ended.
@@ -107,6 +117,15 @@ import org.jspecify.annotations.Nullable;
 final class TransferDeadline implements AutoCloseable {
 
     private static final String PAST_DEADLINE = "the deadline of the transfer has passed";
+
+    /** The content type of the reply a server of the smart protocol gives the first request of a fetch. */
+    static final String UPLOAD_PACK_ADVERTISEMENT = "application/x-git-upload-pack-advertisement";
+
+    /** The method of the one request a transfer of the smart protocol makes for the references of its remote. */
+    private static final String GET = "GET";
+
+    /** The pause between two closes of the connections of a transfer the deadline ended. */
+    private static final Duration CLOSE_AGAIN = Duration.ofMillis(100);
 
     /** The name of the thread that closes the sockets of one transfer at its deadline. */
     static final String THREAD_NAME = "git-core-transfer-deadline";
@@ -122,6 +141,16 @@ final class TransferDeadline implements AutoCloseable {
 
     /** The socket factories of the transfer, one per factory of the JDK the connections came with. */
     private final Map<SSLSocketFactory, TransferSockets> sockets = new ConcurrentHashMap<>();
+
+    /**
+     * The connections of the transfer that go through an HTTP proxy. The JDK (25) opens the socket to such a proxy
+     * itself ({@code NetworkClient.doConnect}: {@code new Socket(Proxy.NO_PROXY)}) and exchanges {@code CONNECT} on it
+     * before it asks a socket factory for the TLS socket, so until then no factory of the transfer knows that socket.
+     */
+    private final List<Proxied> proxied = new CopyOnWriteArrayList<>();
+
+    /** Whether the transfer is a push, whose first reply JGit judges itself. */
+    private final AtomicBoolean push = new AtomicBoolean();
 
     private final Thread watch;
 
@@ -208,6 +237,16 @@ final class TransferDeadline implements AutoCloseable {
     }
 
     /**
+     * Declares the transfer a push, before its transport is bound. The reply to the first request of every other
+     * transfer must be the advertisement of the smart protocol ({@code BoundConnection.getContentType}); that of a
+     * push is left to JGit 8.0.0 {@code TransportHttp.openPush}, which refuses a server without the smart protocol
+     * itself.
+     */
+    void push() {
+        push.set(true);
+    }
+
+    /**
      * Binds an HTTP transport to the deadline: it opens its connections through the factory of the deadline around the
      * one it has. Any other transport opens no connection and is left as it is; {@link #monitor()} bounds it.
      *
@@ -215,7 +254,7 @@ final class TransferDeadline implements AutoCloseable {
      */
     void bind(Transport transport) {
         if (transport instanceof TransportHttp http) {
-            http.setHttpConnectionFactory(bound(http.getHttpConnectionFactory()));
+            http.setHttpConnectionFactory(bound(http.getHttpConnectionFactory(), transport.getURI()));
         }
     }
 
@@ -223,10 +262,11 @@ final class TransferDeadline implements AutoCloseable {
      * The factory of the deadline around another one.
      *
      * @param factory the factory the connections come from
+     * @param remote  the URL of the transport, which names the refusal of a server without the smart protocol
      * @return the factory that opens every connection as one of this transfer
      */
-    HttpConnectionFactory bound(HttpConnectionFactory factory) {
-        return new BoundConnectionFactory(factory);
+    HttpConnectionFactory bound(HttpConnectionFactory factory, URIish remote) {
+        return new BoundConnectionFactory(factory, remote);
     }
 
     /**
@@ -242,21 +282,50 @@ final class TransferDeadline implements AutoCloseable {
             Thread.currentThread().interrupt();
         }
         if (ended()) {
-            sockets.values().forEach(TransferSockets::close);
+            closeConnections();
         }
     }
 
-    /** Waits for the deadline and then closes the sockets of the transfer, which ends every read and write on them. */
+    /**
+     * Waits for the deadline and then closes the sockets of the transfer, which ends every read and write on them.
+     * It closes them again every {@link #CLOSE_AGAIN} until the transfer is closed: a connection whose connect to a
+     * proxy was under way at the deadline has a socket to close only afterwards.
+     */
     private void endAtTheDeadline() {
         try {
             Thread.sleep(Duration.ofNanos(Math.max(0, end - System.nanoTime())));
+            ended.set(true);
+            while (!Thread.currentThread().isInterrupted()) {
+                closeConnections();
+                Thread.sleep(CLOSE_AGAIN);
+            }
         } catch (InterruptedException _) {
-            // the transfer ended first
+            // the transfer ended
             Thread.currentThread().interrupt();
-            return;
         }
-        ended.set(true);
+    }
+
+    /**
+     * Closes the sockets of the transfer, and then every connection through a proxy whose tunnel is not made:
+     * {@code disconnect} closes the socket to a proxy whose {@code CONNECT} reply is not complete, which ends the read
+     * of that reply. A connection whose tunnel is made has its TLS socket over a socket closed just before and is
+     * left to that: {@code disconnect} changes the state of a connection without its lock.
+     */
+    private void closeConnections() {
         sockets.values().forEach(TransferSockets::close);
+        for (Proxied connection : proxied) {
+            connection.own().close();
+            if (!connection.own().layered()) {
+                connection.connection().disconnect();
+            }
+        }
+    }
+
+    /**
+     * A connection through an HTTP proxy with the socket factory it alone has, which tells whether its tunnel is made:
+     * the JDK asks the factory for the TLS socket over the tunnel.
+     */
+    private record Proxied(HttpsURLConnection connection, TransferSockets own) {
     }
 
     /**
@@ -281,6 +350,11 @@ final class TransferDeadline implements AutoCloseable {
 
         TransferSockets(SSLSocketFactory delegate) {
             this.delegate = delegate;
+        }
+
+        /** Whether a TLS socket was asked for over a socket the JDK opened, as over the tunnel of a proxy. */
+        boolean layered() {
+            return !opened.isEmpty();
         }
 
         /** Closes every socket; a failure to close one leaves nothing to do. */
@@ -364,20 +438,23 @@ final class TransferDeadline implements AutoCloseable {
 
         private final HttpConnectionFactory delegate;
 
-        BoundConnectionFactory(HttpConnectionFactory delegate) {
+        private final URIish remote;
+
+        BoundConnectionFactory(HttpConnectionFactory delegate, URIish remote) {
             this.delegate = delegate;
+            this.remote = remote;
         }
 
         @Override
         public HttpConnection create(URL url) throws IOException {
             check();
-            return new BoundConnection(delegate.create(seeing(url)));
+            return new BoundConnection(delegate.create(seeing(url)), remote);
         }
 
         @Override
         public HttpConnection create(URL url, Proxy proxy) throws IOException {
             check();
-            return new BoundConnection(delegate.create(seeing(url), proxy));
+            return new BoundConnection(delegate.create(seeing(url), proxy), remote);
         }
 
         /** Lets the transfer see a connection of the JDK before it is used: an HTTPS one opens its sockets through it. */
@@ -404,7 +481,15 @@ final class TransferDeadline implements AutoCloseable {
 
                     @Override
                     protected URLConnection openConnection(URL ignored, Proxy proxy) throws IOException {
-                        return seen(url.openConnection(proxy));
+                        URLConnection connection = url.openConnection(proxy);
+                        if (proxy.type() == Proxy.Type.HTTP && connection instanceof HttpsURLConnection https) {
+                            // a factory of its own: the JDK reuses no connection of another factory for it
+                            var own = new TransferSockets(https.getSSLSocketFactory());
+                            https.setSSLSocketFactory(own);
+                            proxied.add(new Proxied(https, own));
+                            return connection;
+                        }
+                        return seen(connection);
                     }
                 });
             } catch (URISyntaxException | MalformedURLException | IllegalArgumentException _) {
@@ -441,7 +526,7 @@ final class TransferDeadline implements AutoCloseable {
                 return session.configure(connection, sslVerify);
             }
             HttpConnection configured = session.configure(bound.delegate, sslVerify);
-            return configured == bound.delegate ? bound : new BoundConnection(configured);
+            return configured == bound.delegate ? bound : new BoundConnection(configured, bound.remote);
         }
 
         @Override
@@ -455,13 +540,19 @@ final class TransferDeadline implements AutoCloseable {
     /**
      * A connection of the transfer: every step that waits for the server is refused after the deadline, and its
      * timeouts are no longer than the time the deadline leaves.
+     * <p>
+     * It is also where a server without the smart protocol is refused ({@link #getContentType()}): the transfer of
+     * such a server is a walk the deadline cannot end without leaving references on objects the repository lacks.
      */
     private final class BoundConnection implements HttpConnection {
 
         private final HttpConnection delegate;
 
-        BoundConnection(HttpConnection delegate) {
+        private final URIish remote;
+
+        BoundConnection(HttpConnection delegate, URIish remote) {
             this.delegate = delegate;
+            this.remote = remote;
         }
 
         /** The time left in milliseconds, at least one: a timeout of zero is an infinite one. */
@@ -536,9 +627,33 @@ final class TransferDeadline implements AutoCloseable {
             return timeout <= 0 ? remaining : Math.min(timeout, remaining);
         }
 
+        /**
+         * The content type of the reply, refused for the reply to a {@code GET} of a transfer that is no push unless
+         * it is the advertisement of the smart protocol.
+         * <p>
+         * JGit 8.0.0 {@code TransportHttp.getConnection} reads the type of the reply to {@code GET info/refs} once
+         * ({@code isSmartHttp}) and, for any other type than {@value #UPLOAD_PACK_ADVERTISEMENT}, falls back to
+         * {@code WalkFetchConnection}, which asks the server for one object after the other.
+         * {@code WalkFetchConnection.doFetch} leaves its loop on a cancellation without an exception, and
+         * {@code FetchProcess} then writes the references, so a walk the deadline ends leaves a branch on objects the
+         * repository does not have, and the next fetch skips a reference that has not moved. The same comparison is
+         * made here first: no object is asked for. A fetch of the smart protocol makes that one {@code GET} and
+         * reads no other type than of the replies to its {@code POST} requests, so the rule goes by the method and
+         * the transfer and not by the URL, which a redirect of the server changes. The reply to the first request of
+         * a push is left to JGit, whose {@code openPush} refuses a server without the smart protocol itself
+         * ({@code NotSupportedException}).
+         *
+         * @throws JGitRepositoryOperations.RemoteRefusedException if the reply to a {@code GET} of a transfer that
+         *                                                         is no push is not the advertisement of the smart
+         *                                                         protocol
+         */
         @Override
         public String getContentType() {
-            return delegate.getContentType();
+            String type = delegate.getContentType();
+            if (!push.get() && GET.equals(delegate.getRequestMethod()) && !UPLOAD_PACK_ADVERTISEMENT.equals(type)) {
+                throw JGitRepositoryOperations.RemoteRefusedException.notSmartHttp(remote);
+            }
+            return type;
         }
 
         @Override

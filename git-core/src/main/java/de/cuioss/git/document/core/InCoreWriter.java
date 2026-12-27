@@ -57,7 +57,7 @@ import org.jspecify.annotations.Nullable;
  * 8.0.0).
  * <p>
  * The new tree is built from the first parent's tree, read into an in-core {@link DirCache} through
- * {@code DirCache.read(ObjectReader, AnyObjectId)} (an empty {@code DirCache.newInCore()} for a root commit). The edits
+ * {@link RepositoryReader#readIndex}, which calls {@code DirCache.read(ObjectReader, AnyObjectId)} (an empty {@code DirCache.newInCore()} for a root commit). The edits
  * are applied through a {@link DirCacheEditor}: a {@link GitTreeEdit.Put} as a {@link PathEdit} that sets a file of its
  * {@link GitTreeEdit.Mode} (mode {@code 100644}, {@code 100755} or {@code 120000}), a {@link GitTreeEdit.PutBlob} as
  * the same {@link PathEdit} set to the existing blob, whose type is checked and whose length is taken from the object
@@ -141,8 +141,11 @@ public final class InCoreWriter {
      * refuses ({@code InvalidPathException}, e.g. {@code .GIT} or {@code git~1}), a parent commit or a tree of the
      * first parent JGit cannot parse, a subtree that ends inside an entry or a tree too large to be read in one piece
      * included ({@code CorruptObjectException}, converted by {@link RepositoryReader} with the JGit exception as its
-     * cause), a tree of the first parent or of the commit itself above the bound ({@link TreeBound},
-     * {@code TreeTooLargeException}), or an invalid {@code gpg.format} of the configuration when the commit is signed
+     * cause), a tree of the first parent that holds one name twice, which a fetch can bring
+     * ({@code IllegalStateException} of JGit 8.0.0 {@code DirCache.read} for two files, its subclass
+     * {@code DirCacheNameConflictException} for a file and a directory, mapped by
+     * {@link RepositoryReader#readIndex}), a tree of the first parent or of the commit
+     * itself above the bound ({@link TreeBound}, {@code TreeTooLargeException}), or an invalid {@code gpg.format} of the configuration when the commit is signed
      * ({@code IllegalArgumentException} of JGit 8.0.0 {@code GpgConfig}); the detail names the exception class, by its
      * binary name for an anonymous class.</li>
      * </ul>
@@ -179,8 +182,13 @@ public final class InCoreWriter {
                 // DirCache.read visits every entry of the tree and recurses into every level
                 bound.require(reader, firstParentTree);
             }
-            DirCache tree = firstParentTree == null ? DirCache.newInCore()
-                    : RepositoryReader.read(firstParentTree, "tree", () -> DirCache.read(reader, firstParentTree));
+            GitResult<DirCache> parentTree = firstParentTree == null ? GitResult.ok(DirCache.newInCore())
+                    : RepositoryReader.readIndex(reader, firstParentTree);
+            if (!parentTree.isOk()) {
+                // a tree that holds one name twice
+                return JGitRepositoryOperations.withoutValue(parentTree);
+            }
+            DirCache tree = Objects.requireNonNull(parentTree.value());
             Optional<String> collision = checkAgainstTree(tree, treeEdits);
             if (collision.isPresent()) {
                 return GitResult.of(GitOutcome.NOT_FOUND, collision.get());

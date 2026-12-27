@@ -496,11 +496,28 @@ reference is <<GDR-CORE-5>>, which writes no reflog. The outcomes:
   found`.
 * `FAILED` for an I/O or a signing failure, the detail naming the exception class.
 
-`FAILED` also covers three failures JGit raises unchecked, each named by its class only:
+`FAILED` also covers four failures JGit raises unchecked, each named by its class only:
 
 * A first-parent tree holding a path JGit refuses, such as `.GIT` or `git~1` written by another tool: `DirCache.read`
   builds a `DirCacheEntry` per path, whose check throws the `InvalidPathException` of `org.eclipse.jgit.dircache`
   (link:{jgit-src}/dircache/DirCacheEntry.java[`DirCacheEntry`]).
+* A first-parent tree that holds two files of one name, or a file and a directory of one name that holds a file,
+  which no Git writes but an object database stores and a fetch brings: `DirCache.read` ends in `DirCacheBuilder.finish`, which throws an `IllegalStateException` for two files of
+  one name (link:{jgit-src}/dircache/DirCacheBuilder.java[`DirCacheBuilder`]) and its subclass
+  `DirCacheNameConflictException` for a file and a directory of one name
+  (link:{jgit-src}/dircache/BaseDirCacheEditor.java[`BaseDirCacheEditor`]). The message of either holds the path and
+  is not passed on. `RepositoryReader.readIndex` is the one place that maps it, for this one call: `write` reads the
+  parent tree through it, `compareAndSwap` returns the `FAILED` of its operation without a retry, and `worktreeAdd`
+  reads the tree of its start commit through it before the checkout, whose `DirCacheCheckout` would throw the same.
+  No other `IllegalStateException` is a result. `InCoreMerger` answers such a tree as `FAILED` from JGit's merger.
+  A name held twice that the index can hold is no failure: a directory without a file gives the index no entry, also
+  beside a file of its name, and two directories of one name give it the files of both, so the tree the write
+  builds holds each name once.
+  `InCoreWriterTest.UncheckedFailures#parentTreeWithOneNameTwice`, `ReferenceUpdaterTest.CompareAndSwap#treeWithOneNameTwice`
+  and `JGitWorktreeOperationsTest#startCommitWithOneNameTwice` cover both shapes (`twoFilesOfOneNameTree` and
+  `fileAndDirectoryOfOneNameTree` of `MalformedObjects`). A server with `receive.fsckObjects` refuses the push of
+  such a tree (https://git-scm.com/docs/git-config#Documentation/git-config.txt-receivefsckObjects[git-config],
+  `duplicateEntries` of https://git-scm.com/docs/git-fsck[git-fsck]).
 * A tree too large to read in one piece: `CanonicalTreeParser.reset` reads through `ObjectLoader.getCachedBytes()`,
   which throws a `LargeObjectException`; likewise the notes tree of <<GDR-CORE-10>>, through `NoteMap.readTree` and
   `NoteParser`. The first parent's tree of `write` is read through `RepositoryReader` (<<one-reader>>), so there the
@@ -920,7 +937,9 @@ ISO 8601 form (`PT10M`), and is logged once as `GIT_CORE-107`. A clone and a fet
 it would have created nor its staging directory, and a directory the caller prepared empty stays as it was
 (<<GDR-CORE-3>>); `fetchCommit` writes no pin, so the commit counts as not fetched (<<complete-fetch>>). A `fetch`
 the deadline ended may have written some of its references, as one that ends `REJECTED` or `FAILED` at a single
-update may have, and reports none; the next fetch reports the updates it makes then. A push the deadline ends may have reached the remote: its outcome says
+update may have, and reports none; the next fetch reports the updates it makes then. No reference is written for a
+transfer of objects the deadline cancelled: JGit 8.0.0 `FetchProcess.executeImp` writes the references only after
+`fetchObjects` returned, and the transfer of a pack either stores the whole pack or throws (<<smart-only>>). A push the deadline ends may have reached the remote: its outcome says
 that the answer did not arrive in time, not that nothing was written, as for every `UNREACHABLE` push. A refusal of
 the remote policy or of the file system that surfaces after the deadline stays `REFUSED_BY_POLICY`.
 
@@ -945,11 +964,21 @@ a whole transfer:
   reuses an idle connection only for the same socket factory (`KeepAliveCache`), so a transfer reuses its own
   connections only: every transfer opens its connections anew, and those of a transfer that ended before its deadline
   stay idle with the JDK until its keep-alive time closes them.
+  A connection through an HTTP proxy starts on a socket no factory sees: the JDK (25.0.3 `NetworkClient.doConnect`)
+  opens it itself, sends `CONNECT` and reads the reply of the proxy before it asks the socket factory for the TLS
+  socket. A proxy that never completes that reply is ended by `HttpURLConnection.disconnect()`, which the thread
+  calls for every connection through a proxy whose tunnel is not made, every 100 milliseconds until the transfer is
+  closed, since a connect to the proxy under way at the deadline has no socket yet
+  (`TransferDeadlineEndToEndTest#fetchThroughAStallingProxyEndsAtTheDeadline`). Such a connection has a socket
+  factory of its own, which tells whether its tunnel is made. `disconnect` clears the client of the connection
+  without its lock (`sun.net.www.protocol.http.HttpURLConnection.disconnect`): a deadline that passes between two
+  steps of the exchange with the proxy can end the transfer with the `NullPointerException` of the JDK instead of
+  `UNREACHABLE`. A SOCKS proxy is not covered: its exchange is bounded by the connect timeout alone.
 * *Between two steps of JGit.* The progress monitor of the transfer reports a cancellation after the deadline, which
   ends a transfer that uses no HTTP connection, the one from a local remote, at the next place JGit asks
   (link:{jgit-src}/transport/BasePackFetchConnection.java[`BasePackFetchConnection`],
   link:{jgit-src}/transport/PackParser.java[`PackParser`]). A fetch that JGit ends without an exception after a
-  cancellation, as `WalkFetchConnection` does, is still `UNREACHABLE`.
+  cancellation is still `UNREACHABLE`.
 
 When a transfer ends, the thread is stopped and joined, and after a transfer the deadline ended every socket it opened
 is closed: no thread and no connection of it is left. A transfer that ends before the deadline is not touched.
@@ -957,7 +986,33 @@ is closed: no thread and no connection of it is left. A transfer that ends befor
 The sockets are reached through `JDKHttpConnectionFactory`, the connection factory of JGit 8.0.0 unless an application
 sets another one process-wide (link:{jgit-src}/transport/http/JDKHttpConnection.java[`JDKHttpConnection`] opens its
 connection with `URL.openConnection`, which the transfer observes through the stream handler of the URL it hands
-over). With another factory the first and the third means hold, and a read or write under way is not ended.
+over). With another factory the first and the third means hold, and a read or write under way is not ended: a read
+then ends within the timeout of 60 seconds, a blocked write not at all.
+
+[#smart-only]
+=== Only the Smart HTTP Protocol
+
+A transfer over HTTP takes a server of the smart protocol only (owner's decision of 2026-12-27). JGit 8.0.0
+`TransportHttp.getConnection` reads the content type of the reply to `GET <url>/info/refs?service=git-upload-pack`
+(`isSmartHttp`) and, for any other type than `application/x-git-upload-pack-advertisement`, falls back to
+`WalkFetchConnection`, which asks the server for one object after the other
+(link:{jgit-src}/transport/TransportHttp.java[`TransportHttp`]). `WalkFetchConnection.doFetch` leaves its loop on a
+cancellation without an exception (link:{jgit-src}/transport/WalkFetchConnection.java[`WalkFetchConnection`]), and
+`FetchProcess` then writes the references: a walk the deadline ends would leave a branch on objects the repository
+lacks, and the next fetch would not repair it, since it skips a reference that has not moved. This is read in the
+JGit sources; no test runs it, since the operations refuse such a server first.
+
+The connection of the transfer therefore makes the same comparison first (`TransferDeadline`, in the connection
+every HTTP transport of the operations is given): a reply to a `GET` with another content type, in every transfer
+that is no push, ends `fetch`, the fetch of a clone and `fetchCommit` as `REFUSED_BY_POLICY` with the detail
+`<remote URL>: the server does not speak the smart HTTP protocol`, before an object is asked for. Nothing is written:
+no reference, no clone and no pin. The rule goes by the method and the transfer, not by the URL: a fetch of the
+smart protocol makes this one `GET`, and JGit follows a redirect of it to another path of the same host. The first
+request of a push is left to JGit, whose `TransportHttp.openPush`
+refuses such a server itself, so a push to it stays `UNREACHABLE`. The other transports the remote policy admits, a
+local directory and `file`, transfer a pack. `SmartHttpOnlyEndToEndTest` fetches, clones and fetches a commit from an
+HTTPS server that serves a repository as files, and asserts that the server was asked for `info/refs` alone, also
+after a redirect to a path that names the service of a push (`fetchAfterARedirectIsRefused`).
 
 `TransferDeadlineEndToEndTest` serves a repository over HTTPS and sends the advertisement in small parts, faster than
 the read timeout: `fetchEndsAtTheDeadline`, `pushEndsAtTheDeadline`, `cloneEndsAtTheDeadline` and
@@ -1283,6 +1338,10 @@ Reads that JGit makes inside an API the reader does not wrap stay outside it. Ea
 * `InCoreMerger`: the merge itself and the walk of the conflicting paths (`CanonicalTreeParser.reset`);
 * `InCoreWriter`: the `GitTreeSource` that builds the tree of a commit (`DirCache.read`, `NoteMap.readTree`);
 * `JGitWorktreeOperations`: the `DirCacheCheckout` of `worktreeAdd`.
+
+`readIndex(ObjectReader, AnyObjectId)` reads a tree with every level below it into an in-core index
+(`DirCache.read`) and answers a tree that holds one name twice as `FAILED` naming the class of JGit's
+`IllegalStateException` (<<GDR-CORE-4>>).
 
 The members:
 
@@ -2582,6 +2641,15 @@ Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-17[GDR-CORE-17].
   `NO_COMMON_ANCESTOR` with the detail `revision, other: no common ancestor`; a refused revision names its field,
   `revision` or `other`.
 
+JGit 8.0.0 `MergeBaseGenerator` walks by commit time and can return a commit that is an ancestor of another returned
+one when a commit is older than its parent, as after a clock correction or in an imported history. `mergeBases`
+therefore drops, when the walk returned more than one commit, each one that `isMergedInto` another, on a walk of its
+own; a single base costs no further read. Whether one commit is an ancestor of another is not decided by commit
+times, so that comparison reads the history below the candidates as far as JGit's walk of two of them goes: a commit
+there that is missing or cannot be parsed ends `mergeBases` as one above them does. `ancestorWithLaterCommitTime` builds such a history, asserts in both orders
+that the one base is answered, and `mergesAcrossAnAncestorWithLaterCommitTime` that `InCoreMerger.merge` merges
+across it.
+
 A history with a criss-cross merge has more than one merge base. The list is sorted by commit time, newest first, and
 among equal commit times by commit id, lowest first. The commit times of several merge bases are read from the commit
 objects in 64 bits, by the rule of `RevCommit.parseCanonical`
@@ -2594,7 +2662,8 @@ run. The order in which JGit 8.0.0 `MergeBaseGenerator` returns them
 Every merge base of the modules is this read: `InCoreMerger` of `git-core`, `BranchHold` and `SaveTrees` of
 `git-store` and `CloneReader` of `git-forms` call `mergeBases`. Those that need one base take the first.
 
-A commit of either history down to the merge bases that JGit cannot parse is the `CorruptObjectException` of
+A commit of either history down to the merge bases, and below several of them as far as their comparison reads, that
+JGit cannot parse is the `CorruptObjectException` of
 <<one-reader>>, `FAILED` in `mergeBase`. `RepositoryReaderMergeBaseTest` covers a fork, an ancestor, the same commit,
 no common commit, several merge bases in both orders of the arguments, the refused revisions and a malformed commit.
 
