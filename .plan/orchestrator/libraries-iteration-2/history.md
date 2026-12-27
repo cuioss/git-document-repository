@@ -3350,3 +3350,12 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
   deliverables). They share `AGENTS.md` alone. PLAN-48 and PLAN-49 have six deliverables and stay whole: each has one module and one
   cause, and a second plan in the same package could not run beside it.
 
+## Queue annotations settled up to the landing of PLAN-49 (2026-12-28)
+
+- **PLAN-48 (#279) and PLAN-49 (#280) run since 2026-12-27** (lanes `rb-<nn>-<slug>`; `git-store` with `git-timestamp`, and `git-forms`). Both pull
+  requests are open; they share `AGENTS.md` alone.
+- **PLAN-50 shipped 2026-12-27** (#278 `75d29dbb`, landings/PLAN-50.md): no blocker, no major. The deadline through an HTTP proxy stays as documented
+  (operator). m1, the reason the design of `git-core` gives for a cancelled negotiation, waits for the next change of that section.
+- **PLAN-51 staged 2026-12-27** (operator: the draft expiry; STORE-B-1, 4, 5, 6, 7, SEC-B-6, SEC-A-7; 6 deliverables; `git-store`): it waits for
+  PLAN-48, which works in the same package. It stays whole: one module, one cause.
+

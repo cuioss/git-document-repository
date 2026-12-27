@@ -2,10 +2,10 @@
   "id": "PLAN-49",
   "slug": "workflow-rules-and-output-checks",
   "workstream": "WS-08",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "rb-49-workflow-rules-and-output-checks",
-  "pr": "",
-  "landing": "",
+  "pr": "#280",
+  "landing": "landings/PLAN-49.md",
   "seq": 49
 }

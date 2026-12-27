@@ -46,15 +46,17 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 > ↪ Archived to history.md § "Queue annotations settled up to the landings of PLAN-43 and PLAN-44 (2026-12-27)" — the landing of PLAN-35, the start of PLAN-43 and PLAN-44
 > ↪ Archived to history.md § "Queue annotations settled up to the landings of PLAN-45, PLAN-46 and PLAN-47 (2026-12-27)" — the landings of PLAN-43 and PLAN-44, the start of PLAN-45, the staging of PLAN-46 and PLAN-47
 > ↪ Archived to history.md § "Queue annotations settled up to the landing of PLAN-50 (2026-12-27)" — the landings of PLAN-45, PLAN-46 and PLAN-47, the staging and the start of PLAN-48, PLAN-49 and PLAN-50
-- **PLAN-48 (#279) and PLAN-49 (#280) run since 2026-12-27** (lanes `rb-<nn>-<slug>`; `git-store` with `git-timestamp`, and `git-forms`). Both pull
-  requests are open; they share `AGENTS.md` alone.
-- **PLAN-50 shipped 2026-12-27** (#278 `75d29dbb`, landings/PLAN-50.md): no blocker, no major. The deadline through an HTTP proxy stays as documented
-  (operator). m1, the reason the design of `git-core` gives for a cancelled negotiation, waits for the next change of that section.
-- **PLAN-51 staged 2026-12-27** (operator: the draft expiry; STORE-B-1, 4, 5, 6, 7, SEC-B-6, SEC-A-7; 6 deliverables; `git-store`): it waits for
-  PLAN-48, which works in the same package. It stays whole: one module, one cause.
+> ↪ Archived to history.md § "Queue annotations settled up to the landing of PLAN-49 (2026-12-28)" — the start of PLAN-48 and PLAN-49, the landing of PLAN-50, the staging of PLAN-51
+- **PLAN-48 (#279) runs since 2026-12-27** (lane `rb-48-anchoring-reports-what-it-finds`; `git-store` with `git-timestamp`): its pull request is open,
+  the run answers review comments.
+- **PLAN-49 shipped 2026-12-27** (#280 `e2351dfe`, landings/PLAN-49.md): no blocker, no major. m1, the repeated history reads of `VerifyFourEyes`,
+  goes with SEC-B-4 and SEC-B-8. From PLAN-50, m1 of landings/PLAN-50.md waits for the next change of the design of `git-core`.
+- **PLAN-51 staged 2026-12-27** (operator: the draft expiry; 6 deliverables; `git-store`): it waits for PLAN-48, which works in the same package.
+- **PLAN-52 staged 2026-12-28** (operator: the schema limits; FORMS-B-3, B-4, B-6, B-18, SEC-C-3, SEC-D-3 and the low FORMS-B-5; 6 deliverables;
+  `git-forms`): it shares `AGENTS.md` alone with PLAN-48 and PLAN-51. It stays whole: one module, one read of a schema.
 - **Then the other medium findings** of the quality report, grouped by cause, with the leftovers in landings/PLAN-30.md § Routing. Candidates:
   the save (6), the index (4) and the rest of the drafts (2) of `git-store`; one checked listing of references across three modules (SEC-B-7); what
-  `VerifyFourEyes` reads on a shallow clone and of unsigned commits (SEC-B-4, SEC-B-8), after PLAN-49.
+  `VerifyFourEyes` reads on a shallow clone and of unsigned commits (SEC-B-4, SEC-B-8), after PLAN-52, which works in the same module.
 - The Audit-Notary side of WS-06 is `handover-audit-notary.md`, carried by the operator; nothing is written there from this epic.
 - Closed: the emit of PLAN-30 and PLAN-31, the landings of PLAN-10 and PLAN-29 (history.md:2637-2653).
 
@@ -577,6 +579,8 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   documented"): PLAN-51, after PLAN-48. A deadline that passes within the `CONNECT` exchange with an HTTP proxy may end a transfer with a
   `NullPointerException` of the JDK; no catch is added for it. Not chosen now: the index (STORE-C-1 to C-4) and the messages before a binding
   (SEC-C-4).
+- **2026-12-28 — the schema limits of `git-forms` are the next plan, emitted beside PLAN-48** (question tool: "Schema limits"): PLAN-52. Not
+  chosen now: the messages before a binding with the duties (SEC-C-4, DOCS-2, DOCS-3) and the four-eyes check (SEC-B-4, SEC-B-8).
 
 ## Open Defects
 
@@ -589,8 +593,8 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
 > ↪ Archived to history.md § "PLAN-35 closed five of the six high findings on one bad input (#262)" — PLAN-35 shipped 2026-12-26 (#262 `458e3c72`, landings/PLAN-35.md); what is left are the next two entries
 > ↪ Archived to history.md § "PLAN-44 closed the last high finding of the report (#266)" — PLAN-44 shipped 2026-12-27 (#266 `1910dc2e`, landings/PLAN-44.md)
 > ↪ Archived to history.md § "PLAN-46 closed the two majors of PLAN-35 (#276)" — PLAN-46 shipped 2026-12-27 (#276 `12ca8979`, landings/PLAN-46.md)
-- **61 medium findings of the report carry no `*Fixed:*` line at `e4f7940a`, and no high one is open** (counted 2026-12-27 over
-  `doc/quality-report/`; operator, 2026-12-25: after the high ones). 30 of the 61 have a plan: 10 in PLAN-48, 13 in PLAN-49, 7 in PLAN-51.
+- **48 medium findings of the report carry no `*Fixed:*` line at `e2351dfe`, and no high one is open** (counted 2026-12-28 over
+  `doc/quality-report/`; operator, 2026-12-25: after the high ones). 23 of the 48 have a plan: 10 in PLAN-48, 7 in PLAN-51, 6 in PLAN-52.
   The largest groups without one are in `git-store` (save 6, index 4).
   [decided 2026-12-25, handle-open (5): stays; the next group is staged on the operator's word when a slot is free; see Decisions]
   [keep: open_item — retire when they are planned]
@@ -605,7 +609,7 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
   a wait ends with it. No plan.
   [keep: open_item — staged on the operator's word]
 - **Landing records are incomplete:** the `/land-spec` runs send `total_tokens` unknown by design, and `review-gate` counts 0 review-body
-  findings where the runs handled some (#227: 7, #229: 3, #234: 4, #236 and #242: 13, #243: 3, #248: 2, #249: 2, #250: 2; for #255, #256, #259, #260, #262, #268, #272, #275, #276 and #278 the gate counts 6, 2, 2, 2, 8, 3, 2, 3, 3 and 2 but reads none as handled after the merge). For #236, #242, #248, #249, #250, #255, #256, #259, #260, #262, #266, #268, #272, #275, #276 and #278 the Sonar count was
+  findings where the runs handled some (#227: 7, #229: 3, #234: 4, #236 and #242: 13, #243: 3, #248: 2, #249: 2, #250: 2; for #255, #256, #259, #260, #262, #268, #272, #275, #276, #278 and #280 the gate counts 6, 2, 2, 2, 8, 3, 2, 3, 3, 2 and 8 but reads none as handled after the merge). For #236, #242, #248, #249, #250, #255, #256, #259, #260, #262, #266, #268, #272, #275, #276, #278 and #280 the Sonar count was
   not re-verified either: the read is `undecidable` after a merge. plan-marshall's to fix; reconcile by re-reading `review-gate` and the PR.
   [decided 2026-12-25, handle-open (6): stays, plan-marshall's to fix; see Decisions]
   [keep: open_item — recurs for every landing until the lane and the gate record them]
