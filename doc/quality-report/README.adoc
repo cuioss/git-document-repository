@@ -101,7 +101,7 @@ These findings are of severity high. Each was reproduced by a test that asserts 
 
 |One YAML escape makes the reader throw. Such a file stops the search, the periodic fetch and the person directory.
 |A right to push
-|xref:git-forms-schema.adoc#FORMS-B-1[FORMS-B-1], fixed in #262 for `git-forms`; the person directory is open
+|xref:git-forms-schema.adoc#FORMS-B-1[FORMS-B-1], fixed in #262 for `git-forms` and in #266 for `git-directory`
 
 |A long text under an ordinary `pattern` holds up every save and fetch.
 |A user of the application
@@ -109,7 +109,7 @@ These findings are of severity high. Each was reproduced by a test that asserts 
 
 |One long value without white space holds up every save and fetch for many seconds.
 |A user of the application
-|xref:git-forms-schema.adoc#NEW-FORMS-B-1[NEW-FORMS-B-1], fixed in #262 for `git-forms`; `git-directory` is open
+|xref:git-forms-schema.adoc#NEW-FORMS-B-1[NEW-FORMS-B-1], fixed in #262 for `git-forms` and in #266 for `git-directory`
 
 |A key with a number nobody allocated creates an entry and later blocks the collection.
 |An application that passes a key on unchecked
@@ -117,7 +117,7 @@ These findings are of severity high. Each was reproduced by a test that asserts 
 
 |An unreadable entry of a bound person counts as no entry, so the person gets a second pseudonym.
 |One damaged entry file
-|xref:git-directory-persons.adoc#DIR-A-1[DIR-A-1]
+|xref:git-directory-persons.adoc#DIR-A-1[DIR-A-1], fixed in #266
 
 |In a sparse checkout `commit` deletes every file outside the cone.
 |A direct user of the package `worktrees`
@@ -170,7 +170,7 @@ A check should say how much it checked, and it should not succeed when that is l
 
 The libraries mostly distinguish "there is none" from "I cannot tell". In these places they do not, and the caller acts on a wrong "none":
 
-* an unreadable person entry (xref:git-directory-persons.adoc#DIR-A-1[DIR-A-1]) and an unreadable list of erasures (xref:git-directory-persons.adoc#DIR-A-2[DIR-A-2], fixed in #259);
+* an unreadable person entry (xref:git-directory-persons.adoc#DIR-A-1[DIR-A-1], fixed in #266) and an unreadable list of erasures (xref:git-directory-persons.adoc#DIR-A-2[DIR-A-2], fixed in #259);
 * a missing catalog file (xref:git-directory-catalogs.adoc#DIR-B-4[DIR-B-4], fixed in #250);
 * a directory of references that cannot be listed (xref:git-store-index.adoc#STORE-C-2[STORE-C-2], xref:security-integrity.adoc#SEC-B-7[SEC-B-7]); the draft expiry then deletes the drafts it does not see (xref:security-integrity.adoc#SEC-B-6[SEC-B-6]);
 * commits a listener could not read (xref:git-store-index.adoc#STORE-C-4[STORE-C-4]);

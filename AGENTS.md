@@ -185,8 +185,10 @@ writer refuses collections of another path than its entry's. An alias rolls over
 repository for the retention (`documents()`, `UNAVAILABLE` while an index is stale, `REFUSED` while a branch of a clone is behind its fetched tip, as a held one is; `StoreReferences.fetched`); nothing is moved or deleted.
 `AliasDocuments.of` refuses an index whose collections lie at another path than its entry's, and one opened over the
 writer of another entry (`StoreWriter.entry()`), as `MALFORMED` naming the
-position of the entry, and `RepositoryDocuments.unread` names the collections a repository holds below that path that
-no contributor reads; a document a contributor leaves out is in neither list. A
+position of the entry, as it does an index opened for a collection with another kind than its writer declares, and
+`RepositoryDocuments.unread` names the collections a repository holds below that path whose content the keys do not
+show in full: one no contributor reads, and one with a document its contributor leaves out, read from the branches of
+the clone without the contributors (package-private `UnreadCollections`). A
 `DocumentCollection` of the kind `PER_KEY` keeps one branch per readable key, `refs/heads/<collection>/<key>`, which
 starts empty and not at `main` (GDR-STORE-29). A `SaveStep` returns edits, binaries and
 moves (`SaveStep.Edits`); a move puts a file at another path by its blob id. An `IndexContributor` may leave a file
@@ -273,14 +275,15 @@ of a numbered kind continue in the later repository when its definition is given
 (`Definition.continuing(RunningNumbers.earlier(clone, kind))`, GDR-FORMS-24), and search, deadlines and transitions
 answer per repository. The library refuses what would give a number twice: `RunningNumbers.close(writer, definition, ...)`
 records the counter the alias reached in an earlier repository in `<collection>/.closed` (for a repository that
-allocated none, the counter its definition continues), a closed repository allocates no number, `RunningNumbers.earlier`
-answers the counter of a closed repository only, and a definition given the registry (`Definition.within`) allocates
-only in the repository `RepositoryRegistry.current` answers, refuses a first entry without the earlier counter, is not
-closed while it is the current one and is used with the writer of its entry only (`StoreWriter.entry()`);
-each is checked before the draft of the transition is written and on every attempt of its save, a directory at the
-path of the counter or of the closing record allocates and closes nothing (`MALFORMED`), and the entries a repository
-holds keep their saves and transitions. Closing the
-earlier repository and wiring the definitions is the application's. The main classes take the path of an alias as the option `--path <path>` (package-private `PathOption`) and read the root without it. One workflow file serves the library and the application (ADR 0016): a transition has an
+allocated none, the counter its definition continues, or 0 when the registry names it the first of its alias; with
+neither it is not closed, `MALFORMED`; a kind at another path than the writer is an `IllegalArgumentException`), a
+closed repository allocates no number, `RunningNumbers.earlier` answers the counter of a closed repository only, and a
+definition given the registry (`Definition.within`) allocates only in the repository `RepositoryRegistry.current`
+answers, refuses a first entry without the earlier counter, is not closed while it is the current one and is used with
+the writer of its entry only (`StoreWriter.entry()`); each is checked before the draft of the transition is written (a
+missing counter again after a fetch) and on every attempt of its save, a directory at the path of the counter or of the
+closing record allocates and closes nothing (`MALFORMED`), and the entries a repository holds keep their saves and
+transitions. Closing the earlier repository and wiring the definitions is the application's. The main classes take the path of an alias as the option `--path <path>` (package-private `PathOption`) and read the root without it. One workflow file serves the library and the application (ADR 0016): a transition has an
 `id` (one starting with `gdr-` is `MALFORMED`), `initial` names the initial state, `step-up` requires identity
 verification, a transition without `mechanism` is a `finalize` into a state marked `finalized: true` and a `save`
 otherwise, a state may carry `notify: <team>/<role>` (`Workflow.notify`, never interpreted; team and role each a name or a
@@ -378,7 +381,11 @@ carries a tag of a person or the text of a query. Its
 pair's own `create` or `bind` on its thread, so a new user writes nothing before `create` or `bind`. While
 `erasures.yaml` or one of its items does not read, or a link or a directory lies at its path, `entry` of a pseudonym without an entry is `UNAVAILABLE` with a
 detail naming the rule (`ERASURES_UNREADABLE_DETAIL`, `ERASURE_ITEM_UNREADABLE_DETAIL`), the members and the former
-members of the readable items still answered. Every attested write other than a first login, `erase`, `saveUnbound`,
+members of the readable items still answered. An entry file that does not read is no missing entry: `entry` and `image` of its
+pseudonym are `UNAVAILABLE` and every write of the entry is `MALFORMED` (`ENTRY_UNREADABLE_DETAIL`), and `login`, `create`,
+`bind` and `erase` of the pair whose subject hash it holds are `MALFORMED` (`PAIR_UNREADABLE_DETAIL`), before the save and on
+the tip of every attempt; it blocks nobody else, and one that does not tell whose it is is logged as `GIT_DIRECTORY-104` and
+blocks nobody. Every attested write other than a first login, `erase`, `saveUnbound`,
 `save` and every `confirm` included, refuses an author whose pseudonym names no bound entry (`REFUSED`,
 `AUTHOR_NOT_BOUND_DETAIL`), before the save and on the tip of every attempt, so no write of the person directory is
 authored by an erased pseudonym, also on an instance that has not fetched the erasure. A write discards

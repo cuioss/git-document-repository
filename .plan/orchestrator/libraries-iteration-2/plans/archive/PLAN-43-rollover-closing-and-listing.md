@@ -113,7 +113,7 @@ refused.
 - OBSERVED: the check before the draft reads the clone without a fetch (`TransitionContext.java:204-216`), at `2f05c866`.
   - verdict: corroborated | checked_at: 458e3c72 | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at 458e3c72: TransitionContext.java:202-213 unchanged, reads the clone without a fetch
 - HYPOTHESIS: the tips can be compared with the keys within the bound of PLAN-35 in a time an operator accepts for a listing; measure it.
-  - verdict: unverifiable | checked_at: 458e3c72 | by: libraries-iteration-2/next | rescoped: n/a | evidence: a measurement the run makes; the bounded walk of PLAN-35 is on main (RepositoryReader.treeWalk)
+  - verdict: corroborated | checked_at: aab95b36 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: measured by the run: 1,000 documents 0.5-0.9 s, 3,000 documents 5-7 s; stated in the design
 
 ## Expected Surface
 

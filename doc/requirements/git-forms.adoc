@@ -513,13 +513,18 @@ Source: xref:../adr/0018-An_alias_is_a_logical_name_with_a_path_and_a_link_is_a_
   registry, and, once the earlier repository is closed, for every instance that writes into it, also one that was not
   told of the rollover.
 * Closing an earlier repository must record in that repository the counter the alias reached there, also for a
-  repository that allocated no number of its own. A closed repository must be closed for good, and closing it again
-  must write nothing.
+  repository that allocated no number of its own. That counter must be known: from the counter file, from the earlier
+  counter the repository continues, or as 0 for the repository the registry names as the first one of the alias.
+  Otherwise, and when an entry of the repository already has the next number of that counter, the closing must be
+  refused and nothing written. A closed repository must be closed for good, and closing
+  it again must write nothing.
+* A kind that lies at another path than the writer must close nothing.
 * The entries a repository holds must keep their saves, transitions and attached files after the rollover.
 * The later repository must continue only after a counter of the earlier one that no longer moves. While the earlier
   repository is not closed, while its counter cannot be read, and for a reading from a clone that was not fetched
   since the earlier repository was closed, the first entry of the later repository must be refused and nothing
-  written.
+  written. An instance whose clone does not show the first entry of the later repository yet must decide this after a
+  fetch.
 * A later repository whose transitions were given the registry and no counter of the earlier one must refuse its
   first entry and must not start at 1.
 

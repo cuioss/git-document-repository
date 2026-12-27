@@ -210,7 +210,8 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-14[GDR-CORE-14].
   remove nothing another writer made, and it must keep the working tree of another addition, also one added at the
   same path since. A claim of the target and a registration that name no branch count as left by that addition.
 * It must not remove a working tree that holds the repository of a submodule: it must refuse then, with nothing
-  removed and the reservation kept.
+  removed and the reservation kept. It must refuse a working tree without an index the same way while a directory
+  below its root holds a `.git` entry.
 * A release that fails must keep the reservation, so that it can be repeated.
 * The release must start no process (<<GDR-CORE-1>>).
 

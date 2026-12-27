@@ -347,7 +347,7 @@ final class TransitionStep implements SaveStep {
                 "a running number is a name segment");
         if (!attempt.tipBlobIds(directory).isEmpty()) {
             return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
-                    counterPath + ": behind the entries of the collection", null);
+                    counterPath + RunningNumbers.BEHIND_ENTRIES, null);
         }
         String draftDirectory = directory();
         List<GitTreeEdit> further = new ArrayList<>();
@@ -382,19 +382,30 @@ final class TransitionStep implements SaveStep {
      * @return the counter, or the refusal with a detail that names the counter and the rule
      */
     static FormsResult<Long> reached(RunningNumbers.Tip tip, Allocation numbering) {
+        return notTaking(tip, numbering).orElseGet(() -> RunningNumbers.reached(tip, numbering.layout().counter(),
+                numbering.earlier(), numbering.rollover()));
+    }
+
+    /**
+     * The refusal of a repository that takes no new entry of its alias, whatever its counter: not the current one by
+     * the registry, or closed.
+     *
+     * @param tip       the tip of the collection branch
+     * @param numbering what the allocation needs
+     * @return the refusal, or empty for a repository that takes new entries
+     */
+    static Optional<FormsResult<Long>> notTaking(RunningNumbers.Tip tip, Allocation numbering) {
         String counterPath = numbering.layout().counter();
         RunningNumbers.@Nullable Rollover rollover = numbering.rollover();
         if (rollover != null && !rollover.takesNewEntries()) {
-            return refused(StoreOutcome.REFUSED, counterPath + NOT_CURRENT);
+            return Optional.of(refused(StoreOutcome.REFUSED, counterPath + NOT_CURRENT));
         }
         String closedPath = numbering.layout().closed();
         if (tip.content(closedPath).isPresent()) {
-            return refused(StoreOutcome.REFUSED, counterPath + CLOSED);
+            return Optional.of(refused(StoreOutcome.REFUSED, counterPath + CLOSED));
         }
-        if (tip.isDirectory(closedPath)) {
-            return refused(StoreOutcome.MALFORMED, RunningNumbers.NO_CLOSING_RECORD);
-        }
-        return RunningNumbers.reached(tip, counterPath, numbering.earlier(), rollover);
+        return tip.isDirectory(closedPath)
+                ? Optional.of(refused(StoreOutcome.MALFORMED, RunningNumbers.NO_CLOSING_RECORD)) : Optional.empty();
     }
 
     private static FormsResult<Long> refused(StoreOutcome outcome, String detail) {

@@ -949,12 +949,18 @@ Source: `AliasRolloverTest#numbersContinueAcrossARollover`, `#registryDecidesWhi
 of the later one is `R-003`, and `register/entry/R-002` and `register/entry/R-003` both resolve.
 
 * `close` is called once per numbered kind when the alias rolls over, with the definition the transitions of that
-  repository use. It writes the counter the alias reached there into `<collection>/.closed` on its collection
-  branch: the counter of the repository, or, for a repository that allocated no number, the counter its definition
-  continues. From that commit on every transition that would allocate a number there is refused as the passed-on
-  `REFUSED`, also by an instance that still runs with the wiring from before the rollover. A second call writes
-  nothing and answers the same counter. With a definition given the registry, the call is refused as the passed-on
-  `REFUSED` while its repository is the one that takes the new entries, so call it from the day of the rollover on.
+  repository use. It writes the counter the alias reached there into `<collection>/.closed` on its collection branch:
+  the counter of the repository, or, for a repository that allocated no number, the counter its definition continues,
+  and 0 for the first repository of the alias by the registry. Without a counter file, the registry and an earlier
+  counter the call is `MALFORMED` and writes nothing (`AliasRolloverTest#closingWithoutAKnownCounter`): give the
+  definition `within` for the first repository of the alias and `continuing` for a later one. It is `MALFORMED` as well
+  while an entry already has the next number of the counter, as after an import without a counter file
+  (`#closingBehindTheEntries`). The kind lies at the path of the writer (`Kind.at`); another one is an
+  `IllegalArgumentException`. From that commit on every transition that would allocate a number there is refused as the
+  passed-on `REFUSED`, also by an instance that still runs with the wiring from before the rollover. A second call
+  writes nothing and answers the same counter. With a definition given the registry, the call is refused as the
+  passed-on `REFUSED` while its repository is the one that takes the new entries, so call it from the day of the
+  rollover on.
 * A refused allocation writes no draft where the clone of the instance shows the reason: the closing record, the
   registry, the earlier counter. An instance whose clone was not fetched since the closing is refused on the attempt
   of its save, which pushes nothing; the draft of that transition stays, as after every refused save
@@ -971,11 +977,15 @@ of the later one is `R-003`, and `register/entry/R-002` and `register/entry/R-00
 
 After a second rollover, close the second repository with its definition, wired with `continuing` as above: it is
 closed at the counter of the alias also when it allocated no number, and the third repository continues the second
-one alone (`AliasRolloverTest#numbersContinueAcrossTwoRollovers`). Where an earlier repository was closed with a
-definition that continued none, pass `RunningNumbers.highest(List.of(...))` over the readings of every earlier
-repository.
-While the earlier counter cannot be read, the first entry of the later repository is refused
-(xref:design.adoc#GDR-FORMS-24[Design, GDR-FORMS-24]).
+one alone (`AliasRolloverTest#numbersContinueAcrossTwoRollovers`). A definition that was given neither the registry nor
+the earlier counter does not close it (`#noNumberTwiceWhateverClosesTheSecond`).
+Compare the counter `close` answers with the numbers of every earlier repository before the later one takes its first
+entry: a closing record is final, also one below an earlier counter. In that case pass
+`RunningNumbers.highest(List.of(...))` over the readings of every earlier repository to `continuing`
+(`#highestEarlierCounter`).
+While the earlier counter cannot be read, the first entry of the later repository is refused. Once another instance
+saved that entry, a transition that finds no counter in its clone fetches before it is refused, so it needs the earlier
+counter no more (`#clonePredatesTheFirstEntry`, xref:design.adoc#GDR-FORMS-24[Design, GDR-FORMS-24]).
 
 [[_read_the_allocated_key_after_a_throwing_call]]
 === Read the allocated key and the commit after a throwing call

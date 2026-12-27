@@ -104,7 +104,7 @@ the same files; the claims below are read after it. Every place is found again b
 - OBSERVED: `DirectoryYaml` catches only the exceptions of the YAML library and its own (`DirectoryYaml.java:139-145`), at `0e8a3cf7`.
   - verdict: corroborated | checked_at: 23bd5ef4 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: git-directory unchanged since 0e8a3cf7: DirectoryYaml.java:128-145
 - HYPOTHESIS: the subject hash of an entry that breaks another rule can be read from its file; the run confirms it for each rule an entry can break.
-  - verdict: unverifiable | checked_at: 0e8a3cf7 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: the run confirms it per rule
+  - verdict: corroborated | checked_at: aab95b36 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: UnreadablePersonEntryTest, one case per rule; not above 1 MiB, not where the hash line is damaged
 
 ## Expected Surface
 

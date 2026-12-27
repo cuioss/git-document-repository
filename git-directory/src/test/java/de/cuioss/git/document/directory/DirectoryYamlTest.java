@@ -21,8 +21,11 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.lang.management.ManagementFactory;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Arrays;
@@ -32,13 +35,16 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 
+import com.sun.management.ThreadMXBean;
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The bounded YAML reader of {@code git-directory} ({@link DirectoryYaml}): a root sequence and a root mapping are read
@@ -190,6 +196,58 @@ class DirectoryYamlTest {
                         new BigInteger("99999999999999999999")), root, "the accepted numbers and their types"),
                 () -> assertEquals(StoreOutcome.MALFORMED, refusal("- 1e1001\n"), "the first exponent beyond"),
                 () -> assertEquals(StoreOutcome.MALFORMED, refusal("- 1e-1001\n"), "the first negative exponent beyond"));
+    }
+
+    @ParameterizedTest(name = "GDR-DIR-1: a text with {0} is MALFORMED")
+    @ValueSource(strings = {"\\U80000000\"", "\\UFFFFFFFF\"", "\\u", "\\U", "\\x"})
+    @DisplayName("GDR-DIR-1: an escape whose number the YAML library cannot parse is MALFORMED, never an exception")
+    void shouldRefuseEscapeThatIsNoNumber(String escape) {
+        var result = DirectoryYaml.read((word() + ": \"" + word() + escape).getBytes(UTF_8));
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(), "refused, not thrown"),
+                () -> assertEquals("unknown position: not well-formed YAML", result.detail(),
+                        "the detail names the problem and no content"));
+    }
+
+    /** What reading one value of the length allocates: copies of what was read before show here. */
+    private static long allocated(int letters) {
+        var threads = assertInstanceOf(ThreadMXBean.class, ManagementFactory.getThreadMXBean());
+        assumeTrue(threads.isThreadAllocatedMemorySupported() && threads.isThreadAllocatedMemoryEnabled(),
+                "the JVM measures the allocation per thread");
+        var letter = Generators.letterStrings(1, 1).next();
+        byte[] yaml = ("a: " + letter.repeat(letters)).getBytes(UTF_8);
+        long before = threads.getCurrentThreadAllocatedBytes();
+        var result = DirectoryYaml.read(yaml);
+        long after = threads.getCurrentThreadAllocatedBytes();
+        assertEquals(Map.of("a", letter.repeat(letters)), result.value(), "the value is read");
+        return after - before;
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: the memory a value without white space takes to read grows with its length, not with its square")
+    void shouldReadLongValueLinearInItsLength() {
+        allocated(1_000);
+
+        long quarter = allocated(250_000);
+        long whole = allocated(1_000_000);
+
+        // four times the length: four times the bytes when nothing is copied again, sixteen when all of it is
+        assertTrue(whole < 8 * quarter,
+                () -> "250,000 letters took " + quarter + " bytes, 1,000,000 took " + whole);
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: a value of 3,000,000 letters is above the limit of a file and refused without being parsed")
+    void shouldRefuseValueAboveTheLimitUnread() {
+        var letter = Generators.letterStrings(1, 1).next();
+
+        var result = DirectoryYaml.read(("a: " + letter.repeat(3_000_000)).getBytes(UTF_8));
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(), "refused"),
+                () -> assertEquals("larger than " + DirectoryYaml.MAX_FILE_BYTES + " bytes", result.detail(),
+                        "by its size, not by its content"));
     }
 
     @Test
