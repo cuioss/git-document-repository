@@ -36,6 +36,7 @@ import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.InMemory;
+import de.cuioss.git.document.core.TreeTooLargeException;
 import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.test.generator.Generators;
@@ -502,5 +503,28 @@ class CloneReaderTest {
                 () -> assertMalformed(ArrayIndexOutOfBoundsException.class, () -> reader.file(ref, path), "file"),
                 () -> assertMalformed(ArrayIndexOutOfBoundsException.class, () -> attempt.blobIds(directory),
                         "the blob ids of a saved commit"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a tree above the bound of a tree fails every read that walks it, cause kept")
+    void treeAboveTheBoundIsAReadFailure(@InMemory Repository repository) throws Exception {
+        // 100 names on three levels: 1,010,100 entries from four small objects, above the 200,000 of a tree
+        var large = MalformedObjects.commit(repository, MalformedObjects.repeatingTree(repository, 100, 3), word());
+        var reader = new CloneReader(repository);
+        var attempt = reader.savedCommit(large.name());
+
+        assertAll(
+                () -> assertTooLarge(() -> attempt.paths(""), "the paths of a saved commit"),
+                () -> assertTooLarge(() -> attempt.blobIds(""), "the blob ids of a saved commit"),
+                () -> assertTooLarge(() -> attempt.modes(""), "the modes of a saved commit"),
+                () -> assertEquals(100, attempt.blobIds("r00/r00").size(),
+                        "a directory within the bound is still read"));
+    }
+
+    /** Asserts that a read fails as {@link CloneReader.ReadFailure} whose cause names the bound of a tree. */
+    private static void assertTooLarge(Executable read, String message) {
+        var failure = assertThrows(CloneReader.ReadFailure.class, read, message);
+        var tooLarge = assertInstanceOf(TreeTooLargeException.class, failure.getCause(), message);
+        assertEquals("tree: more than 200000 entries", tooLarge.getMessage(), message);
     }
 }

@@ -71,12 +71,12 @@ class TreeBoundTest {
     private final RepositoryReader reader = new RepositoryReader();
 
     private static ObjectId repeating(Repository repository, int fanout, int levels, ObjectId... parents)
-            throws Exception {
+            throws IOException {
         return MalformedObjects.commit(repository, MalformedObjects.repeatingTree(repository, fanout, levels),
                 TestCommits.name(), parents);
     }
 
-    private static ObjectId emptyRoot(Repository repository) throws Exception {
+    private static ObjectId emptyRoot(Repository repository) throws IOException {
         return MalformedObjects.commit(repository, MalformedObjects.emptyTree(repository), TestCommits.name());
     }
 

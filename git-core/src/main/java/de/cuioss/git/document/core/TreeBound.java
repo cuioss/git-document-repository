@@ -35,6 +35,8 @@ import org.jspecify.annotations.Nullable;
  * The bound of a tree the libraries read (GDR-CORE-9): {@link #MAX_ENTRIES} entries, files and directories counted
  * together, on {@link #MAX_LEVELS} levels.
  * <p>
+ * A notes tree is not read with this bound but with the limit of {@link GitNotes}, which fits its form.
+ * <p>
  * A tree may name one subtree under many names, on every level again, so a few small objects can stand for more entries
  * than any walk could visit. An entry therefore counts once for every path it lies at. A tree above the bound is a
  * {@link TreeTooLargeException}.

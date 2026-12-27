@@ -18,10 +18,15 @@ package de.cuioss.git.document.core;
 import java.io.IOException;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.SortedMap;
+import java.util.TreeMap;
+import java.util.function.BiConsumer;
 
 
 import org.eclipse.jgit.errors.LargeObjectException;
+import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
@@ -29,6 +34,7 @@ import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.notes.NoteMap;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
+import org.eclipse.jgit.treewalk.CanonicalTreeParser;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -51,6 +57,12 @@ import org.jspecify.annotations.Nullable;
  * conflicts with an existing reference is decided by the updater before the note is set and reaches the caller as
  * {@link GitOutcome#REJECTED}, not as a lost race.
  * <p>
+ * A notes tree has a limit of its own, which fits its form (GDR-CORE-9): {@value #MAX_NOTES} notes, and as many
+ * entries that are no note, the fan-out directories among them. The bound of a branch tree ({@link TreeBound}) is not
+ * applied to it, since a notes tree grows by one entry with every annotated commit. {@link #notes} reads all notes of
+ * a notes commit within that limit, and {@link #write} measures the tree it writes against it before the reference
+ * moves, so no write of this class makes the notes of a reference unreadable for {@link #notes}.
+ * <p>
  * A commit is addressed by its full id and must be a commit itself: it is parsed as it is ({@code RevWalk.parseAny}),
  * so neither a tree, a blob nor an annotated tag, not even one that points at a commit, receives a note. A detail names
  * the field and the reason, never a note's content (GDR-NFR-3); a failure detail names the exception class only.
@@ -58,6 +70,18 @@ import org.jspecify.annotations.Nullable;
  * @since 0.1
  */
 public final class GitNotes {
+
+    /**
+     * The most notes of a notes tree, and the most entries of it that are no note, fan-out directories and every
+     * other entry counted together.
+     */
+    public static final int MAX_NOTES = 1_000_000;
+
+    /** The start of the message of a notes tree above the limit. */
+    static final String MORE_THAN = "notes tree: more than " + MAX_NOTES;
+
+    /** The hex digits of an object id. */
+    private static final int ID_LENGTH = Constants.OBJECT_ID_STRING_LENGTH;
 
     /** The input field of the notes reference. */
     private static final String NOTES_REF = "notesRef";
@@ -165,7 +189,10 @@ public final class GitNotes {
      * <li>{@link GitOutcome#FAILED}: an I/O or a signing failure, a notes tree too large to be read in one piece
      * ({@code LargeObjectException}: JGit 8.0.0 {@code NoteMap.readTree} parses each tree through
      * {@code CanonicalTreeParser.reset}, which reads it with {@code ObjectLoader.getCachedBytes()}), or an invalid
-     * {@code gpg.format} when the notes commit is signed; the detail names the exception class;</li>
+     * {@code gpg.format} when the notes commit is signed; the detail names the exception class. A notes tree that
+     * would be above the limit of the notes with this note ({@link #MAX_NOTES}) is such a failure too
+     * ({@link TreeTooLargeException}): the tree is measured before the notes commit is written, and the reference is
+     * left as it was;</li>
      * <li>{@link GitOutcome#REJECTED}: the notes reference does not exist and its name conflicts with an existing
      * reference, e.g. {@code refs/notes/a/b} while {@code refs/notes/a} exists (detail {@code refName: name conflict},
      * decided before the note is set, never retried as a lost race), the notes reference points at no commit, or the
@@ -211,8 +238,131 @@ public final class GitNotes {
         return updater.compareAndSwapTree(repository, notesRef, metadata, (reader, inserter, notesTree) -> {
             NoteMap notes = notesTree == null ? NoteMap.newEmptyMap() : NoteMap.readTree(reader, notesTree);
             notes.set(commit, inserter.insert(Constants.OBJ_BLOB, content));
-            return notes.writeTree(inserter);
+            ObjectId written = notes.writeTree(inserter);
+            // measured before the commit is written, so the reference never moves to a tree notes() refuses
+            try (ObjectReader ofInserter = inserter.newReader()) {
+                walk(ofInserter, written, (_, _) -> { });
+            }
+            return written;
         }, attempts);
+    }
+
+    /**
+     * Reads the notes of a notes commit: every blob of its tree whose path, without the fan-out directories of two hex
+     * digits each, is a full object id is the note on that object.
+     * <p>
+     * The tree is walked by its form. A directory is entered only when its name is two hex digits and every directory
+     * above it is such a one, while the path leaves room for the rest of an id; no other directory can hold a note, so
+     * none is read. Every entry the walk meets counts, a note as a note and every other entry, an entered directory
+     * included, as one that is none, and the walk ends with a {@link TreeTooLargeException} above {@value #MAX_NOTES}
+     * of either. A tree may name one subtree under many names, on every level again: such a tree is refused after at
+     * most {@value #MAX_NOTES} trees were read, one for each entered directory, and the root.
+     * <p>
+     * JGit 8.0.0 {@code NoteMap} is not iterated: its iterator ({@code NoteMap.iterator}, {@code FanoutBucket}) wraps
+     * an {@link IOException} of a lazily loaded fan-out bucket in a raw {@link RuntimeException} and knows no limit.
+     * A notes tree may come from a remote and be malformed; JGit 8.0.0 {@code CanonicalTreeParser} reads a tree that
+     * ends inside an entry past its end, which {@link RepositoryReader#read} converts.
+     *
+     * @param reader      the caller's reader
+     * @param notesCommit the parsed notes commit
+     * @return the id of the note's blob by the annotated object, in the order of the object ids; a caller's own copy.
+     *         The map is ordered and no hash map: the ids of a notes tree are chosen by whoever wrote it, and JGit
+     *         8.0.0 {@code AnyObjectId.hashCode()} reads four bytes of an id, so ids that agree in those would make
+     *         a hash map of them slow
+     * @throws TreeTooLargeException                          if the tree holds more than {@value #MAX_NOTES} notes or
+     *                                                        more than as many entries that are no note
+     * @throws org.eclipse.jgit.errors.CorruptObjectException if JGit cannot parse a tree of the notes, named by the
+     *                                                        notes commit, with the JGit exception as its cause
+     * @throws IOException                                    if a tree is missing or cannot be read
+     * @throws NullPointerException                           if an argument is {@code null}
+     */
+    public static SortedMap<ObjectId, ObjectId> notes(ObjectReader reader, RevCommit notesCommit)
+            throws IOException {
+        Objects.requireNonNull(reader, "reader");
+        Objects.requireNonNull(notesCommit, "notesCommit");
+        SortedMap<ObjectId, ObjectId> notes = new TreeMap<>();
+        walk(reader, notesCommit, notesCommit.getTree(), notes::put);
+        return notes;
+    }
+
+    /** Walks a notes tree that belongs to no commit yet; a malformed tree is named by the tree. */
+    private static void walk(ObjectReader reader, ObjectId tree, BiConsumer<ObjectId, ObjectId> note)
+            throws IOException {
+        walk(reader, tree, tree, note);
+    }
+
+    /**
+     * Walks a notes tree within the limit and hands on every note.
+     *
+     * @param named the object a malformed tree is named by
+     * @param note  receives the annotated object and the blob of its note
+     */
+    private static void walk(ObjectReader reader, AnyObjectId named, ObjectId tree,
+            BiConsumer<ObjectId, ObjectId> note) throws IOException {
+        RepositoryReader.read(named, "notes tree", () -> {
+            Counted counted = new Counted();
+            walkLevel(reader, tree, "", counted, note);
+            return counted;
+        });
+    }
+
+    /** Walks the entries of one tree of the notes: the root, or a fan-out directory below fan-out directories. */
+    private static void walkLevel(ObjectReader reader, ObjectId tree, String prefix, Counted counted,
+            BiConsumer<ObjectId, ObjectId> note) throws IOException {
+        CanonicalTreeParser entry = new CanonicalTreeParser(null, reader, tree);
+        int rest = ID_LENGTH - prefix.length();
+        for (; !entry.eof(); entry.next(1)) {
+            // a name of another length than a note or a fan-out directory has is never read as text
+            @Nullable String annotated = entry.getNameLength() == rest && isBlob(entry)
+                    ? prefix + entry.getEntryPathString() : null;
+            if (annotated != null && ObjectId.isId(annotated)) {
+                counted.note();
+                note.accept(ObjectId.fromString(annotated), entry.getEntryObjectId());
+            } else {
+                counted.other();
+                if (rest > 2 && isFanOut(entry)) {
+                    walkLevel(reader, entry.getEntryObjectId(), prefix + entry.getEntryPathString(), counted, note);
+                }
+            }
+        }
+    }
+
+    /** Whether an entry holds content, as a note does: a file, an executable one or a symbolic link. */
+    private static boolean isBlob(CanonicalTreeParser entry) {
+        return FileMode.fromBits(entry.getEntryRawMode()).getObjectType() == Constants.OBJ_BLOB;
+    }
+
+    /** Whether an entry is a directory whose name is two hex digits, in either case. */
+    private static boolean isFanOut(CanonicalTreeParser entry) {
+        if (entry.getNameLength() != 2 || !FileMode.TREE.equals(entry.getEntryRawMode())) {
+            return false;
+        }
+        String name = entry.getEntryPathString();
+        return isHex(name.charAt(0)) && isHex(name.charAt(1));
+    }
+
+    /** Whether a character is one of the hex digits {@code 0-9}, {@code a-f} and {@code A-F}. */
+    private static boolean isHex(char character) {
+        return character < 0x80 && Character.digit(character, 16) >= 0;
+    }
+
+    /** The entries a walk of a notes tree met so far. */
+    private static final class Counted {
+
+        private int notes;
+        private int others;
+
+        void note() throws TreeTooLargeException {
+            if (++notes > MAX_NOTES) {
+                throw new TreeTooLargeException(MORE_THAN + " notes");
+            }
+        }
+
+        void other() throws TreeTooLargeException {
+            if (++others > MAX_NOTES) {
+                throw new TreeTooLargeException(MORE_THAN + " entries that are no note");
+            }
+        }
     }
 
     /** Whether the name is a valid reference name below {@code refs/notes/}. */
