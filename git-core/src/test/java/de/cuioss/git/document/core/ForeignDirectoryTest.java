@@ -165,6 +165,24 @@ class ForeignDirectoryTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Breach.class)
+    @DisplayName("SEC-A-2: a directory that breaks the rule and holds no repository is REFUSED_BY_POLICY before anything in it is read")
+    void existingDirectoryThatIsNoRepository(Breach breach) throws Exception {
+        Path directory = Files.createDirectory(temp.resolve(TestCommits.name()));
+        Files.writeString(directory.resolve(TestCommits.name()), TestCommits.name());
+        breach(directory, breach);
+        var input = CloneInput.builder().gitDir(directory).url(url()).pushRefSpecs(List.of()).build();
+
+        var refused = operations(ForeignDirectories.REFUSED, breach).cloneIfMissing(input);
+        var allowed = operations(ForeignDirectories.ALLOWED, breach).cloneIfMissing(input);
+
+        assertAll(
+                () -> assertEquals(refused(directory, breach), refused, "refused before it is told what it holds"),
+                () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, allowed.outcome(),
+                        "allowed, it is no repository: " + allowed.detail()));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Breach.class)
     @DisplayName("SEC-A-2: an existing cache that breaks the rule is REFUSED_BY_POLICY for initCache and fetchCommit, and OK when allowed")
     void existingCache(Breach breach) throws Exception {
         breach(cache, breach);
@@ -252,16 +270,15 @@ class ForeignDirectoryTest {
     void keepToOwner() throws Exception {
         Path directory = Files.createDirectory(temp.resolve(TestCommits.name()));
         Files.setPosixFilePermissions(directory, EnumSet.allOf(PosixFilePermission.class));
-        var expected = EnumSet.allOf(PosixFilePermission.class);
-        expected.remove(PosixFilePermission.GROUP_WRITE);
-        expected.remove(PosixFilePermission.OTHERS_WRITE);
+        var expected = EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE,
+                PosixFilePermission.OWNER_EXECUTE);
 
         OwnDirectory.keepToOwner(directory);
         var once = Files.getPosixFilePermissions(directory);
         OwnDirectory.keepToOwner(directory);
 
         assertAll(
-                () -> assertEquals(expected, once, "group and others may no longer write"),
+                () -> assertEquals(expected, once, "group and others have no permission left"),
                 () -> assertEquals(expected, Files.getPosixFilePermissions(directory), "a second call changes nothing"),
                 () -> assertFalse(OwnDirectory.brokenRule(directory, OwnDirectory.FILE_SYSTEM).isPresent(),
                         "the directory keeps the rule"));

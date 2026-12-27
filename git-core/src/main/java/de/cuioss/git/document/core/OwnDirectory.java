@@ -61,6 +61,9 @@ final class OwnDirectory {
     private static final Set<PosixFilePermission> WRITE_OF_OTHERS =
             EnumSet.of(PosixFilePermission.GROUP_WRITE, PosixFilePermission.OTHERS_WRITE);
 
+    private static final Set<PosixFilePermission> OF_THE_OWNER = EnumSet.of(PosixFilePermission.OWNER_READ,
+            PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE);
+
     private OwnDirectory() {
     }
 
@@ -108,9 +111,10 @@ final class OwnDirectory {
     }
 
     /**
-     * Takes the write permission of the group and of others from a directory the operations created, so that the
-     * directory keeps the rule whatever the file mode creation mask of the process is. Without a POSIX view nothing is
-     * changed.
+     * Takes every permission of the group and of others from a directory the operations created, as the staging
+     * directory of a clone has none: the directory keeps the rule whatever the file mode creation mask of the process
+     * is, and nobody else reaches a file below it, which that mask may have left writable. Without a POSIX view nothing
+     * is changed.
      *
      * @param directory the directory, created by the caller
      * @throws IOException if the permissions cannot be read or written
@@ -122,7 +126,7 @@ final class OwnDirectory {
         }
         Set<PosixFilePermission> permissions = EnumSet.noneOf(PosixFilePermission.class);
         permissions.addAll(posix.readAttributes().permissions());
-        if (permissions.removeAll(WRITE_OF_OTHERS)) {
+        if (permissions.retainAll(OF_THE_OWNER)) {
             posix.setPermissions(permissions);
         }
     }

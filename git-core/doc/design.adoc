@@ -350,9 +350,9 @@ their caller opened or names.
 * `cloneIfMissing` checks a directory that is not empty, before it tells whether it is a repository; an empty or
   missing one becomes the clone of the call, whose staging directory `Files.createTempDirectory` creates for its owner
   alone, so a clone the operations made keeps the rule.
-* `initCache` checks every existing directory, an empty one included, and takes the write permission of group and
-  others from a directory it creates, so a cache the operations made keeps the rule whatever the file mode mask of the
-  process is.
+* `initCache` checks every existing directory, an empty one included, and takes every permission of group and
+  others from a directory it creates, as the staging directory has none: a cache the operations made keeps the rule
+  whatever the file mode mask of the process is, and nobody else reaches the files below it.
 * `fetchCommit` checks the cache before it opens it.
 
 An application that runs under changing accounts, as on a container platform that assigns the account at start, or
@@ -366,7 +366,8 @@ other account needs no second account of the host: `existingClone` and `existing
 configuration JGit cannot read, group-writable, writable by others and owned by another account, and are
 `REFUSED_BY_POLICY` (with the check off the same directory is `FAILED` for its configuration), and `OK` for a readable
 one with `ForeignDirectories.ALLOWED`. `createdDirectoriesKeepTheRule` opens a cache and a clone the operations
-created again, `emptyDirectoryOfTheCache` covers the empty directory and `accountWithoutAName` the account the file
+created again, `existingDirectoryThatIsNoRepository` is refused before it is told what the directory holds,
+`emptyDirectoryOfTheCache` covers the empty directory and `accountWithoutAName` the account the file
 system does not find.
 
 `HEAD` of a new clone is linked to the branch the remote's `HEAD` points to, when the remote advertises one and the
@@ -924,38 +925,42 @@ a whole transfer:
 * *Between two steps of an HTTP connection.* The connection factory of the transport is wrapped
   (`TransportHttp.setHttpConnectionFactory`, below the factory that checks the remote policy): after the deadline
   every connect, read and write of a connection of the transfer fails with an `IOException`, and before it the connect
-  and read timeouts of a connection are no longer than the time left. A slow remote is therefore ended with the read
-  that returns after the deadline, at the latest one read timeout after it.
-* *A blocked write.* A write has no timeout: a remote that stops reading leaves the writer blocked in the socket. A
-  daemon thread of the transfer, `git-core-transfer-deadline`, closes at the deadline the sockets of a transfer whose
-  request is still being written. `HttpURLConnection.disconnect()` does not do this for HTTPS: the JDK (25.0.3
+  and read timeouts of a connection are no longer than the time left.
+* *A step under way.* A write has no timeout: a remote that stops reading leaves the writer blocked in the socket.
+  And one call for the reply reads until the status line and the header lines are complete, which a remote can send
+  octet by octet, each within the read timeout. A daemon thread of the transfer, `git-core-transfer-deadline`,
+  therefore closes the sockets of the transfer at the deadline, which ends the read or write under way at once.
+  From then on the transfer is given no new socket, because the JDK sends a request again on a new connection when
+  its first one failed (`HttpClient.parseHTTP`).
+  `HttpURLConnection.disconnect()` does not do this for HTTPS: the JDK (25.0.3
   `SSLSocketImpl.closeNotify`) sends an alert first and waits for the lock the blocked writer holds. The transfer
   therefore gives each `HttpsURLConnection` a socket factory around its own, which layers the TLS socket of the
   wrapped factory over a TCP socket it keeps (`HttpsClient.createSocket` and `afterConnect`), and closes that TCP
   socket. Trust and host name verification are those of the wrapped factory and of the JDK, unchanged. The JDK
   reuses an idle connection only for the same socket factory (`KeepAliveCache`), so a transfer reuses its own
-  connections only.
+  connections only: every transfer opens its connections anew, and those of a transfer that ended before its deadline
+  stay idle with the JDK until its keep-alive time closes them.
 * *Between two steps of JGit.* The progress monitor of the transfer reports a cancellation after the deadline, which
   ends a transfer that uses no HTTP connection, the one from a local remote, at the next place JGit asks
   (link:{jgit-src}/transport/BasePackFetchConnection.java[`BasePackFetchConnection`],
   link:{jgit-src}/transport/PackParser.java[`PackParser`]). A fetch that JGit ends without an exception after a
   cancellation, as `WalkFetchConnection` does, is still `UNREACHABLE`.
 
-When a transfer ends, the thread is stopped and joined, and after an ended transfer every socket it opened is closed:
-no thread and no connection of it is left. A transfer that ends before the deadline is not touched.
+When a transfer ends, the thread is stopped and joined, and after a transfer the deadline ended every socket it opened
+is closed: no thread and no connection of it is left. A transfer that ends before the deadline is not touched.
 
 The sockets are reached through `JDKHttpConnectionFactory`, the connection factory of JGit 8.0.0 unless an application
 sets another one process-wide (link:{jgit-src}/transport/http/JDKHttpConnection.java[`JDKHttpConnection`] opens its
 connection with `URL.openConnection`, which the transfer observes through the stream handler of the URL it hands
-over). With another factory the first and the third means hold, and a blocked write is not ended.
+over). With another factory the first and the third means hold, and a read or write under way is not ended.
 
 `TransferDeadlineEndToEndTest` serves a repository over HTTPS and sends the advertisement in small parts, faster than
 the read timeout: `fetchEndsAtTheDeadline`, `pushEndsAtTheDeadline`, `cloneEndsAtTheDeadline` and
 `fetchCommitEndsAtTheDeadline` each end `UNREACHABLE` at a deadline of 500 milliseconds with the one log record, the
 clone leaving no directory and the commit no pin, and `transfersBeforeTheDeadlineAreNotTouched` runs the four against
 the same server with a long deadline. `TransferDeadlineTest` holds the parts: `endlessAnswerEndsAndItsConnectionIsClosed`
-(the server can write no more after the transfer ended), `blockedWriteEndsAtTheDeadline` (a request body the server
-never reads), `transferBeforeTheDeadlineKeepsItsConnection` and `monitorCancelsAfterTheDeadline`. Each of the tests of
+(the server can write no more after the transfer ended), `slowReplyHeadEndsAtTheDeadline` (header lines sent octet by
+octet), `blockedWriteEndsAtTheDeadline` (a request body the server never reads), `transferBeforeTheDeadlineKeepsItsConnection` and `monitorCancelsAfterTheDeadline`. Each of the tests of
 an ended transfer also asserts that no thread of the deadline is alive afterwards.
 
 A call uses exactly the caller's `CredentialsProvider`, and none for `null`. JGit's `TransportCommand` and `Transport`

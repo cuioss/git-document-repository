@@ -539,11 +539,14 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   minutes) for the fetch of a clone; a transfer that takes longer is `UNREACHABLE` and logged as `GIT_CORE-107`. A push
   ended that way may have reached the remote. Neither value is configurable, so a repository whose first clone takes
   longer than 60 minutes cannot be cloned through the operations. With a JGit HTTP connection factory other than its
-  default `JDKHttpConnectionFactory`, a request the remote stops reading is not ended at the deadline
+  default `JDKHttpConnectionFactory`, a read or write that is under way at the deadline is not ended
   (xref:design.adoc#transfer-deadline[Design, The Deadline of a Transfer]).
 * *Directory of another account.* The check of a clone and a cache directory reads the directory itself: its owner
   and, where the file system has them, its POSIX permissions. It reads no access control list, not the parent
-  directory and not the files below, and `open`, `fetch`, `push`, `log` and `readFile` do not make it
+  directory and not the files below, and `open`, `fetch`, `push`, `log` and `readFile` do not make it. A process
+  whose account has no name on the host, as under an arbitrary user id of a container platform, cannot be compared
+  with an owner: every existing directory is refused, also one the operations created, until they are built with
+  `ForeignDirectories.ALLOWED`
   (xref:design.adoc#foreign-directory[Design, A Directory of Another Account]).
 * *Exclusive use of a working tree.* The caller of `worktreeRemove` and `releaseBranchReservation` guarantees that no
   other writer uses the working tree or the branch until the call returns. The caller of `commit` guarantees the same

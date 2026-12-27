@@ -18,7 +18,6 @@ package de.cuioss.git.document.core;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -71,6 +70,12 @@ class TransferDeadlineTest {
     /** More than a socket of the host buffers, so a writer blocks when nobody reads. */
     private static final int MORE_THAN_BUFFERED = 256 * 1024 * 1024;
 
+    /** The path whose reply starts slowly. */
+    private static final String SLOW_HEAD = "/slow-head";
+
+    /** How long the slow start of a reply takes: far beyond {@link #SHORT}, and short enough for a test to see its end. */
+    private static final Duration SLOW_HEAD_TIME = Duration.ofSeconds(6);
+
     private ServerSocket server;
 
     private TrustedServerCertificate trusted;
@@ -99,7 +104,9 @@ class TransferDeadlineTest {
             trusted.close();
         }
         stopped.countDown();
-        server.close();
+        if (server != null) {
+            server.close();
+        }
         for (Socket socket : accepted) {
             socket.close();
         }
@@ -129,6 +136,9 @@ class TransferDeadlineTest {
                 return;
             }
             OutputStream out = socket.getOutputStream();
+            if (requestLine.contains(SLOW_HEAD)) {
+                slowHead(out);
+            }
             out.write("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n"
                     .getBytes(StandardCharsets.US_ASCII));
             while (!stopped.await(PAUSE_MILLIS, TimeUnit.MILLISECONDS)) {
@@ -142,8 +152,25 @@ class TransferDeadlineTest {
         }
     }
 
+    /** Sends the start of a reply octet by octet, each well within any timeout per read, for {@link #SLOW_HEAD_TIME}. */
+    private void slowHead(OutputStream out) throws IOException, InterruptedException {
+        out.write("HTTP/1.1 200 OK\r\nX-Slow: ".getBytes(StandardCharsets.US_ASCII));
+        long octets = SLOW_HEAD_TIME.toMillis() / PAUSE_MILLIS;
+        for (long sent = 0; sent < octets && !stopped.await(PAUSE_MILLIS, TimeUnit.MILLISECONDS); sent++) {
+            out.write('x');
+            out.flush();
+        }
+        out.write("\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+        out.flush();
+        stopped.await();
+    }
+
     private URL url() throws IOException {
-        return URI.create("https://localhost:" + server.getLocalPort() + "/endless").toURL();
+        return url("/endless");
+    }
+
+    private URL url(String path) throws IOException {
+        return URI.create("https://localhost:" + server.getLocalPort() + path).toURL();
     }
 
     private HttpConnection open(TransferDeadline deadline, String method) throws IOException {
@@ -151,6 +178,12 @@ class TransferDeadlineTest {
         connection.setRequestMethod(method);
         connection.setReadTimeout((int) LONG.toMillis());
         return connection;
+    }
+
+    private static void assertNoDeadlineThread() {
+        assertEquals(List.of(), Thread.getAllStackTraces().keySet().stream()
+                .filter(thread -> TransferDeadline.THREAD_NAME.equals(thread.getName())).toList(),
+                "the closed deadline leaves no thread");
     }
 
     private static void readToTheEnd(InputStream in) throws IOException {
@@ -174,19 +207,38 @@ class TransferDeadlineTest {
         HttpConnection connection = open(deadline, "GET");
         InputStream in = connection.getInputStream();
 
-        assertThrows(TransferDeadline.DeadlinePassedException.class, () -> readToTheEnd(in),
-                "no further piece is read after the deadline");
-        boolean goneBeforeClose = clientGone.await(10 * PAUSE_MILLIS, TimeUnit.MILLISECONDS);
+        assertThrows(IOException.class, () -> readToTheEnd(in), "the answer is read no further at the deadline");
         deadline.close();
+        var factory = deadline.bound(new JDKHttpConnectionFactory());
+        URL url = url();
 
         assertAll(
                 () -> assertTrue(deadline.ended(), "the deadline ended the transfer"),
-                () -> assertFalse(goneBeforeClose, "the connection is open until the deadline is closed"),
                 () -> assertTrue(clientGone.await(10, TimeUnit.SECONDS),
-                        "closing the deadline disconnects the connection: the server can write no more"),
-                () -> assertThrows(TransferDeadline.DeadlinePassedException.class,
-                        () -> deadline.bound(new JDKHttpConnectionFactory()).create(url()),
-                        "no connection is opened after the deadline"));
+                        "the connection is closed: the server can write no more"),
+                () -> assertThrows(TransferDeadline.DeadlinePassedException.class, () -> factory.create(url),
+                        "no connection is opened after the deadline"),
+                TransferDeadlineTest::assertNoDeadlineThread);
+    }
+
+    @Test
+    @DisplayName("SEC-A-1: a reply whose first lines arrive octet by octet is ended at the deadline, within the one read JGit waits in")
+    void slowReplyHeadEndsAtTheDeadline() throws Exception {
+        long started = System.nanoTime();
+        TransferDeadline deadline = TransferDeadline.start(SHORT);
+        try (deadline) {
+            HttpConnection connection = deadline.bound(new JDKHttpConnectionFactory()).create(url(SLOW_HEAD));
+            connection.setRequestMethod("GET");
+            connection.setReadTimeout((int) LONG.toMillis());
+
+            assertThrows(IOException.class, connection::getResponseCode, "the reply is waited for no longer");
+        }
+        Duration took = Duration.ofNanos(System.nanoTime() - started);
+        assertAll(
+                () -> assertTrue(deadline.ended(), "the deadline ended the transfer"),
+                () -> assertTrue(took.compareTo(SHORT) >= 0, "not before the deadline: " + took),
+                () -> assertTrue(took.compareTo(SLOW_HEAD_TIME.dividedBy(2)) < 0, "at the deadline: " + took),
+                TransferDeadlineTest::assertNoDeadlineThread);
     }
 
     @Test
@@ -200,16 +252,14 @@ class TransferDeadlineTest {
             connection.setChunkedStreamingMode(0);
             OutputStream out = connection.getOutputStream();
 
-            var failure = assertThrows(IOException.class, () -> writeMoreThanBuffered(out),
-                    "the blocked write is ended");
-
-            assertInstanceOf(IOException.class, failure);
+            assertThrows(IOException.class, () -> writeMoreThanBuffered(out), "the blocked write is ended");
         }
         Duration took = Duration.ofNanos(System.nanoTime() - started);
         assertAll(
                 () -> assertTrue(deadline.ended(), "the deadline ended the transfer"),
                 () -> assertTrue(took.compareTo(SHORT) >= 0, "not before the deadline: " + took),
-                () -> assertTrue(took.compareTo(Duration.ofSeconds(10)) < 0, "at the deadline: " + took));
+                () -> assertTrue(took.compareTo(Duration.ofSeconds(10)) < 0, "at the deadline: " + took),
+                TransferDeadlineTest::assertNoDeadlineThread);
     }
 
     @Test
@@ -229,9 +279,7 @@ class TransferDeadlineTest {
                 () -> assertFalse(deadline.ended(), "the deadline did not end the transfer"),
                 () -> assertFalse(deadline.cancelled(), "JGit was not told to cancel"),
                 () -> assertEquals('x', in.read(), "the connection is still open after the deadline was closed"),
-                () -> assertEquals(List.of(), Thread.getAllStackTraces().keySet().stream()
-                        .filter(thread -> TransferDeadline.THREAD_NAME.equals(thread.getName())).toList(),
-                        "the closed deadline leaves no thread"));
+                TransferDeadlineTest::assertNoDeadlineThread);
     }
 
     @Test

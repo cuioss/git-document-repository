@@ -27,6 +27,7 @@ import java.net.MalformedURLException;
 import java.net.ProtocolException;
 import java.net.Proxy;
 import java.net.Socket;
+import java.net.SocketException;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLConnection;
@@ -65,20 +66,21 @@ import org.jspecify.annotations.Nullable;
  * <ul>
  * <li>Every connection of an HTTP transport is opened through the {@link HttpConnectionFactory} of {@link #bind},
  * which refuses, once the deadline has passed, to open a connection, to ask for the reply and to read or write a
- * further piece of it ({@link DeadlinePassedException}). A read that is under way is not interrupted: it returns
- * within the timeout per read, which {@link #bind} shortens to the time the deadline leaves, so a transfer ends at the
- * deadline or one timeout per read later at most.</li>
- * <li>A write has no timeout: a server that stops reading leaves the writer blocked in the socket. A thread of the
- * deadline, alive for the length of the transfer only, therefore closes the sockets of the transfer at the deadline
- * when a request is still being written, which ends the blocked write.</li>
+ * further piece of it ({@link DeadlinePassedException}), and gives a connect and a read no longer timeout than the
+ * time the deadline leaves.</li>
+ * <li>A step that is under way is not ended by that: a write has no timeout, so a server that stops reading leaves
+ * the writer blocked in the socket, and one call of the JDK for the reply reads until the status line and the header
+ * lines are complete, which a server can send octet by octet. A thread of the deadline, alive for the length of the
+ * transfer only, therefore closes the sockets of the transfer at the deadline, which ends the read or write under way
+ * at once.</li>
  * <li>{@link #monitor()} answers {@code isCancelled} with {@code true} once the deadline has passed. JGit asks it
  * while it negotiates, receives and indexes a pack ({@code BasePackFetchConnection}, {@code PackParser},
  * {@code BasePackPushConnection}, {@code WalkFetchConnection}), also over a local transport, which opens no
  * connection.</li>
  * </ul>
  * {@link #ended()} then tells the caller that the deadline ended the transfer, whatever exception JGit made of it.
- * {@link #close()} stops the thread and, for an ended transfer, closes every socket the transfer opened, so neither a
- * thread nor a connection of it is left. A transfer that ends before the deadline is not touched: its idle connections
+ * {@link #close()} stops the thread and, for a transfer a connection or JGit ended before the thread did, closes every
+ * socket the transfer opened, so neither a thread nor a connection of an ended transfer is left. A transfer that ends before the deadline is not touched: its idle connections
  * stay with the JDK, which closes them after its keep-alive time.
  * <p>
  * The sockets are reached through the connections of {@code JDKHttpConnectionFactory}, the factory of JGit 8.0.0 unless
@@ -98,12 +100,14 @@ import org.jspecify.annotations.Nullable;
  * ({@code KeepAliveCache}), so a transfer reuses its own connections and never one whose socket it does not know.
  * The first request of a transfer therefore opens a connection of its own.</li>
  * </ul>
- * A connection of another factory is not known to the deadline: it is refused its reads and writes after the deadline
- * all the same, but a blocked write of it is not ended.
+ * A connection of another factory is not known to the deadline, and neither is one whose URL is no URI: it is refused
+ * its reads and writes after the deadline all the same, but a read or write of it that is under way is not ended.
  */
 final class TransferDeadline implements AutoCloseable {
 
-    /** The name of the thread that ends the blocked writes of one transfer at its deadline. */
+    private static final String PAST_DEADLINE = "the deadline of the transfer has passed";
+
+    /** The name of the thread that closes the sockets of one transfer at its deadline. */
     static final String THREAD_NAME = "git-core-transfer-deadline";
 
     private final Duration length;
@@ -115,17 +119,15 @@ final class TransferDeadline implements AutoCloseable {
 
     private final AtomicBoolean cancelled = new AtomicBoolean();
 
-    private final List<Opened> connections = new CopyOnWriteArrayList<>();
-
     /** The socket factories of the transfer, one per factory of the JDK the connections came with. */
     private final Map<SSLSocketFactory, TransferSockets> sockets = new ConcurrentHashMap<>();
 
-    private final Thread writes;
+    private final Thread watch;
 
     private TransferDeadline(Duration length) {
         this.length = length;
         this.end = System.nanoTime() + length.toNanos();
-        this.writes = Thread.ofPlatform().daemon().name(THREAD_NAME).unstarted(this::endBlockedWrites);
+        this.watch = Thread.ofPlatform().daemon().name(THREAD_NAME).unstarted(this::endAtTheDeadline);
     }
 
     /**
@@ -136,7 +138,7 @@ final class TransferDeadline implements AutoCloseable {
      */
     static TransferDeadline start(Duration length) {
         var deadline = new TransferDeadline(length);
-        deadline.writes.start();
+        deadline.watch.start();
         return deadline;
     }
 
@@ -146,8 +148,8 @@ final class TransferDeadline implements AutoCloseable {
     }
 
     /**
-     * Whether the deadline ended the transfer: a connection was refused or failed after it, a blocked write was
-     * disconnected, or JGit was told to cancel.
+     * Whether the deadline ended the transfer: a connection was refused or failed after it, the sockets were closed at
+     * it, or JGit was told to cancel.
      */
     boolean ended() {
         return ended.get();
@@ -232,14 +234,14 @@ final class TransferDeadline implements AutoCloseable {
     }
 
     /**
-     * Stops the thread of the deadline and waits for its end, and disconnects every connection of a transfer the
-     * deadline ended. An interrupt of the calling thread while it waits is kept.
+     * Stops the thread of the deadline and waits for its end, and closes every socket of a transfer the deadline
+     * ended. An interrupt of the calling thread while it waits is kept.
      */
     @Override
     public void close() {
-        writes.interrupt();
+        watch.interrupt();
         try {
-            writes.join();
+            watch.join();
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         }
@@ -248,7 +250,8 @@ final class TransferDeadline implements AutoCloseable {
         }
     }
 
-    private void endBlockedWrites() {
+    /** Waits for the deadline and then closes the sockets of the transfer, which ends every read and write on them. */
+    private void endAtTheDeadline() {
         try {
             Thread.sleep(Duration.ofNanos(Math.max(0, end - System.nanoTime())));
         } catch (InterruptedException _) {
@@ -256,10 +259,8 @@ final class TransferDeadline implements AutoCloseable {
             Thread.currentThread().interrupt();
             return;
         }
-        if (connections.stream().anyMatch(Opened::isWriting)) {
-            ended.set(true);
-            sockets.values().forEach(TransferSockets::close);
-        }
+        ended.set(true);
+        sockets.values().forEach(TransferSockets::close);
     }
 
     /** Lets the transfer see a connection of the JDK before it is used: an HTTPS one opens its sockets through it. */
@@ -300,12 +301,16 @@ final class TransferDeadline implements AutoCloseable {
      * and the TCP socket below it is kept, the one to close at the deadline.
      * <p>
      * The factory creates no unconnected socket: it keeps {@code SocketFactory.createSocket()}, which refuses with the
-     * {@link java.net.SocketException} the JDK (25) {@code HttpsClient.createSocket} answers by opening a plain TCP
+     * {@link SocketException} the JDK (25) {@code HttpsClient.createSocket} answers by opening a plain TCP
      * socket itself. {@code HttpsClient.afterConnect} then asks for the TLS socket layered over that one, here. A TLS
      * socket the wrapped factory connects itself, which {@code afterConnect} asks for only when the layering failed,
      * has no socket below it to keep.
+     * <p>
+     * Once the deadline ended the transfer the factory creates no socket: the JDK sends a request again on a new
+     * connection when the first one failed ({@code HttpClient.parseHTTP}), which would otherwise outlive the sockets
+     * closed at the deadline.
      */
-    private static final class TransferSockets extends SSLSocketFactory {
+    private final class TransferSockets extends SSLSocketFactory {
 
         private final SSLSocketFactory delegate;
 
@@ -336,30 +341,46 @@ final class TransferDeadline implements AutoCloseable {
             return delegate.getSupportedCipherSuites();
         }
 
+        /** Refuses a socket for a transfer the deadline ended. */
+        private void refuseWhenEnded() throws SocketException {
+            if (ended()) {
+                throw new SocketException(PAST_DEADLINE);
+            }
+        }
+
         @Override
         public Socket createSocket(Socket below, String host, int port, boolean autoClose) throws IOException {
             opened.add(below);
+            if (ended()) {
+                // added first, so that a deadline that passes in between finds the socket or is found here
+                below.close();
+                throw new SocketException(PAST_DEADLINE);
+            }
             return delegate.createSocket(below, host, port, autoClose);
         }
 
         @Override
         public Socket createSocket(String host, int port) throws IOException {
+            refuseWhenEnded();
             return delegate.createSocket(host, port);
         }
 
         @Override
         public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException {
+            refuseWhenEnded();
             return delegate.createSocket(host, port, localHost, localPort);
         }
 
         @Override
         public Socket createSocket(InetAddress host, int port) throws IOException {
+            refuseWhenEnded();
             return delegate.createSocket(host, port);
         }
 
         @Override
         public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort)
                 throws IOException {
+            refuseWhenEnded();
             return delegate.createSocket(address, port, localAddress, localPort);
         }
     }
@@ -371,20 +392,7 @@ final class TransferDeadline implements AutoCloseable {
         private static final long serialVersionUID = 1L;
 
         DeadlinePassedException() {
-            super("the deadline of the transfer has passed");
-        }
-    }
-
-    /** One connection the transfer opened: where it is in its exchange. */
-    private static final class Opened {
-
-        private final AtomicBoolean writing = new AtomicBoolean();
-
-        private final AtomicBoolean replying = new AtomicBoolean();
-
-        /** Whether the request is being written and the reply was not asked for yet. */
-        boolean isWriting() {
-            return writing.get() && !replying.get();
+            super(PAST_DEADLINE);
         }
     }
 
@@ -400,17 +408,13 @@ final class TransferDeadline implements AutoCloseable {
         @Override
         public HttpConnection create(URL url) throws IOException {
             check();
-            var opened = new Opened();
-            connections.add(opened);
-            return new BoundConnection(delegate.create(seeing(url)), opened);
+            return new BoundConnection(delegate.create(seeing(url)));
         }
 
         @Override
         public HttpConnection create(URL url, Proxy proxy) throws IOException {
             check();
-            var opened = new Opened();
-            connections.add(opened);
-            return new BoundConnection(delegate.create(seeing(url), proxy), opened);
+            return new BoundConnection(delegate.create(seeing(url), proxy));
         }
 
         @Override
@@ -441,7 +445,7 @@ final class TransferDeadline implements AutoCloseable {
                 return session.configure(connection, sslVerify);
             }
             HttpConnection configured = session.configure(bound.delegate, sslVerify);
-            return configured == bound.delegate ? bound : new BoundConnection(configured, bound.opened);
+            return configured == bound.delegate ? bound : new BoundConnection(configured);
         }
 
         @Override
@@ -460,28 +464,28 @@ final class TransferDeadline implements AutoCloseable {
 
         private final HttpConnection delegate;
 
-        private final Opened opened;
-
-        BoundConnection(HttpConnection delegate, Opened opened) {
+        BoundConnection(HttpConnection delegate) {
             this.delegate = delegate;
-            this.opened = opened;
         }
 
-        /** Marks the reply as asked for and refuses it after the deadline. */
+        /** Refuses the reply after the deadline. */
         private void reply() throws DeadlinePassedException {
-            opened.replying.set(true);
             check();
         }
 
         @Override
         public int getResponseCode() throws IOException {
             reply();
+            int code;
             try {
-                return delegate.getResponseCode();
+                code = delegate.getResponseCode();
             } catch (IOException e) {
                 failed();
                 throw e;
             }
+            // the JDK answers with the status line it had read when its connection was closed at the deadline
+            check();
+            return code;
         }
 
         @Override
@@ -497,7 +501,6 @@ final class TransferDeadline implements AutoCloseable {
 
         @Override
         public Map<String, List<String>> getHeaderFields() {
-            opened.replying.set(true);
             return delegate.getHeaderFields();
         }
 
@@ -534,7 +537,6 @@ final class TransferDeadline implements AutoCloseable {
 
         @Override
         public String getContentType() {
-            opened.replying.set(true);
             return delegate.getContentType();
         }
 
@@ -546,19 +548,16 @@ final class TransferDeadline implements AutoCloseable {
 
         @Override
         public String getHeaderField(String name) {
-            opened.replying.set(true);
             return delegate.getHeaderField(name);
         }
 
         @Override
         public List<String> getHeaderFields(String name) {
-            opened.replying.set(true);
             return delegate.getHeaderFields(name);
         }
 
         @Override
         public int getContentLength() {
-            opened.replying.set(true);
             return delegate.getContentLength();
         }
 
@@ -580,7 +579,6 @@ final class TransferDeadline implements AutoCloseable {
         @Override
         public OutputStream getOutputStream() throws IOException {
             check();
-            opened.writing.set(true);
             return new BoundOutput(delegate.getOutputStream());
         }
 
@@ -637,10 +635,10 @@ final class TransferDeadline implements AutoCloseable {
         }
 
         @Override
-        public int read(byte[] buffer, int offset, int length) throws IOException {
+        public int read(byte[] buffer, int offset, int count) throws IOException {
             check();
             try {
-                return in.read(buffer, offset, length);
+                return in.read(buffer, offset, count);
             } catch (IOException e) {
                 failed();
                 throw e;
@@ -667,10 +665,10 @@ final class TransferDeadline implements AutoCloseable {
         }
 
         @Override
-        public void write(byte[] buffer, int offset, int length) throws IOException {
+        public void write(byte[] buffer, int offset, int count) throws IOException {
             check();
             try {
-                out.write(buffer, offset, length);
+                out.write(buffer, offset, count);
             } catch (IOException e) {
                 failed();
                 throw e;

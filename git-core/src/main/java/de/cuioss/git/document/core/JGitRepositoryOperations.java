@@ -759,12 +759,12 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     }
 
     private GitResult<RepositoryInfo> openExistingClone(Path gitDir) throws IOException {
-        if (!RepositoryCache.FileKey.isGitRepository(gitDir.toFile(), fs)) {
-            return GitResult.of(GitOutcome.NOT_A_REPOSITORY, gitDir + " is no repository");
-        }
         Optional<GitResult<RepositoryInfo>> foreign = refusedDirectory(gitDir);
         if (foreign.isPresent()) {
             return foreign.get();
+        }
+        if (!RepositoryCache.FileKey.isGitRepository(gitDir.toFile(), fs)) {
+            return GitResult.of(GitOutcome.NOT_A_REPOSITORY, gitDir + " is no repository");
         }
         try (Repository repository = openGitDir(gitDir)) {
             return repository.isBare() ? GitResult.ok(info(repository))

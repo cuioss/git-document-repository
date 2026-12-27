@@ -31,6 +31,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.logging.SimpleFormatter;
+import java.util.logging.Level;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -46,7 +48,7 @@ import de.cuioss.git.document.core.RepositoryOperations.PushInput;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
-import de.cuioss.test.juli.LogAsserts;
+import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import de.cuioss.test.mockwebserver.EnableMockWebServer;
@@ -118,7 +120,7 @@ class TransferDeadlineEndToEndTest {
 
     private String branch;
 
-    private boolean slow;
+    private volatile boolean slow;
 
     private TrustedServerCertificate trusted;
 
@@ -234,6 +236,13 @@ class TransferDeadlineEndToEndTest {
         return target + JGitRepositoryOperations.PAST_DEADLINE + SHORT;
     }
 
+    /** The WARN records that contain the text, counted on a copy: the threads of the server may still log. */
+    private static long warnings(String text) {
+        return List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
+                .filter(logged -> Level.WARNING.equals(logged.getLevel()))
+                .filter(logged -> new SimpleFormatter().formatMessage(logged).contains(text)).count();
+    }
+
     private static void assertNoDeadlineThread() {
         assertEquals(List.of(), Thread.getAllStackTraces().keySet().stream()
                 .filter(thread -> TransferDeadline.THREAD_NAME.equals(thread.getName())).toList(),
@@ -248,8 +257,8 @@ class TransferDeadlineEndToEndTest {
                 () -> assertTrue(took.compareTo(SHORT) >= 0, "not before the deadline: " + took),
                 () -> assertTrue(took.compareTo(ENDED_WITHIN) < 0, "at the deadline, not at the end of the slow "
                         + "advertisement: " + took),
-                () -> LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, "GIT_CORE-107"),
-                () -> LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN, pastDeadline(target)),
+                () -> assertEquals(1, warnings("GIT_CORE-107"), "the ended transfer is logged once"),
+                () -> assertEquals(1, warnings(pastDeadline(target)), "naming the remote and the deadline"),
                 TransferDeadlineEndToEndTest::assertNoDeadlineThread);
     }
 
@@ -352,7 +361,7 @@ class TransferDeadlineEndToEndTest {
                 () -> assertEquals(GitOutcome.OK, cloned.outcome(), "clone: " + cloned.detail()),
                 () -> assertTrue(Files.isDirectory(gitDir.resolve("objects")), "the clone exists"),
                 () -> assertEquals(GitResult.ok(servedCommit.name()), commit, "fetchCommit"),
-                () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_CORE-107"),
+                () -> assertEquals(0, warnings("GIT_CORE-107"), "no transfer is logged as ended"),
                 TransferDeadlineEndToEndTest::assertNoDeadlineThread);
     }
 }
