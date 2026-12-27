@@ -417,6 +417,23 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             }
         }
 
+        /**
+         * Reserves the branch for this attempt and records its target in the reservation.
+         *
+         * @param branchRef the full name of the branch
+         * @return whether the branch is reserved; {@code false} when another addition or working tree holds it
+         */
+        private boolean reserve(String branchRef) throws IOException {
+            reservation = LinkedWorktrees.reserveBranch(commonDir, branchRef).orElse(null);
+            if (reservation == null) {
+                return false;
+            }
+            // the reservation is this attempt's from here on, so a record that fails is rolled back with it
+            LinkedWorktrees.recordClaim(reservation, new LinkedWorktrees.Claim(
+                    main.getWorkTree().toPath().toRealPath(), target, createdDirectory));
+            return true;
+        }
+
         GitResult<Worktree> run(GitIdentity.Lookup startLookup) throws IOException {
             if (!claimTarget()) {
                 return GitResult.of(GitOutcome.ALREADY_EXISTS, target.toString());
@@ -426,14 +443,8 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             boolean existingBranch = branchRef != null && !input.createBranch();
             // every branch, new or existing, is reserved before it is checked, so of two additions for one branch
             // exactly one gets past the check (the atomic Files.createFile reservation in the common directory)
-            if (branchRef != null) {
-                reservation = LinkedWorktrees.reserveBranch(commonDir, branchRef).orElse(null);
-                if (reservation == null) {
-                    return GitResult.of(GitOutcome.BRANCH_CHECKED_OUT, CHECKED_OUT);
-                }
-                // the reservation is this attempt's from here on, so a record that fails is rolled back with it
-                LinkedWorktrees.recordClaim(reservation, new LinkedWorktrees.Claim(
-                        main.getWorkTree().toPath().toRealPath(), target, createdDirectory));
+            if (branchRef != null && !reserve(branchRef)) {
+                return GitResult.of(GitOutcome.BRANCH_CHECKED_OUT, CHECKED_OUT);
             }
             StartPoint resolved = existingBranch
                     ? existingBranchStart(main, commonDir, Objects.requireNonNull(branch), branchRef)
