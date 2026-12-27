@@ -499,17 +499,10 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     public GitResult<RepositoryInfo> cloneIfMissing(CloneInput input) {
         Objects.requireNonNull(input, INPUT_ARGUMENT);
         Path gitDir = input.gitDir();
-        boolean existed = Files.exists(gitDir);
         try {
-            if (existed && !Files.isReadable(gitDir)) {
-                // what cannot be listed is not shown to be empty: the rule of an existing directory decides first
-                Optional<GitResult<RepositoryInfo>> foreign = refusedDirectory(gitDir);
-                if (foreign.isPresent()) {
-                    return foreign.get();
-                }
-            }
-            if (existed && !isEmptyDirectory(gitDir)) {
-                return openExistingClone(gitDir);
+            Optional<GitResult<RepositoryInfo>> existing = existingClone(gitDir);
+            if (existing.isPresent()) {
+                return existing.get();
             }
         } catch (IOException | IllegalArgumentException e) {
             // an invalid value in the configuration of the clone is an IllegalArgumentException of JGit 8.0.0 Config
@@ -763,6 +756,24 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         } catch (IOException e) {
             LOGGER.debug("Could not remove the clone staging directory %s: %s", staging, failureName(e));
         }
+    }
+
+    /**
+     * Answers for what exists at the place of a clone: nothing for a missing or an empty directory, which becomes the
+     * clone of the call. A directory that cannot be listed is not shown to be empty, so the rule of an existing
+     * directory decides before the listing is tried.
+     */
+    private Optional<GitResult<RepositoryInfo>> existingClone(Path gitDir) throws IOException {
+        if (!Files.exists(gitDir)) {
+            return Optional.empty();
+        }
+        if (!Files.isReadable(gitDir)) {
+            Optional<GitResult<RepositoryInfo>> foreign = refusedDirectory(gitDir);
+            if (foreign.isPresent()) {
+                return foreign;
+            }
+        }
+        return isEmptyDirectory(gitDir) ? Optional.empty() : Optional.of(openExistingClone(gitDir));
     }
 
     private GitResult<RepositoryInfo> openExistingClone(Path gitDir) throws IOException {
