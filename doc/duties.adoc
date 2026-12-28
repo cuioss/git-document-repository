@@ -350,6 +350,18 @@ erasure.
 |The CI log holds the names of documents.
 |xref:../git-forms/doc/usage.adoc#inspecting[Using `git-forms`, Inspecting a repository by hand]
 
+|Keep a property marked as personal data in the schema, marked and optional, until no document holds it. Do not
+rename it, remove it or take its mark away before.
+|application
+|The search for personal data reads the schema as it is: the values the stored documents hold under the old name are
+found by no search and reach no erasure.
+|xref:../git-forms/doc/usage.adoc#_mark_personal_data_and_answer_an_erasure_request[Using `git-forms`, Mark personal data and answer an erasure request]
+
+|Remove a key that names a person from a marked field for an erasure, not only its value.
+|application
+|The key stays in the file and names the person. The search keeps answering the document until the key is gone.
+|xref:../git-forms/doc/usage.adoc#_mark_personal_data_and_answer_an_erasure_request[Using `git-forms`, Mark personal data and answer an erasure request]
+
 |Inform the users about the processing of their data, answer a request for erasure in time, and say what an erasure
 does not remove.
 |operator
