@@ -1187,10 +1187,10 @@ configuration report the finding again; the stored proof is the operator's to ex
   with a path, and an alias at the root shares its repository with no other alias.
 * *A collection name is unique in a repository*, across its aliases: a reference name carries no path
   (xref:design.adoc#GDR-STORE-30[Design, GDR-STORE-30]).
-* *An upload keeps the draft expiry away.* `Binaries.upload` holds the lock the expiry needs while it reads the stream
-  it is given, and the expiry never waits: until the stream ends, every `expireDrafts` of the clone is the passed-on
-  `CONFLICT` and deletes nothing. An upload with a transform reads its stream before it takes the lock and keeps no
-  expiry away while it reads. The store sets no time limit on an upload, so the client that sends the content
+* *An upload keeps the draft expiry away.* `Binaries.upload` without a transform holds the lock the expiry needs while
+  it reads the stream it is given, and the expiry never waits: until the stream ends, every `expireDrafts` of the clone
+  is the passed-on `CONFLICT` and deletes nothing. An upload with a transform reads its stream before it takes the lock
+  and keeps no expiry away while it reads. The store sets no time limit on an upload, so the client that sends the content
   decides how long that lasts. Bound the time of a request body in the application, or receive the content into a
   file first and upload from there (xref:design.adoc#GDR-STORE-7[Design, GDR-STORE-7]).
 * *One process per clone, and its leftover lock files.* The clone is the cache of one process. The opening of the
