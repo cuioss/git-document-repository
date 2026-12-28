@@ -273,12 +273,24 @@ neither the parent, the files below nor the backup.
 
 |Restore a clone with the owner and the modes it had, before the application starts.
 |operator
-|The next draft expiry can destroy fresh drafts.
+|Every draft expiry ends as `FAILED` and deletes nothing, so abandoned drafts, garbage and unconsumed uploads stay.
+The library checks this before each expiry; a fault that begins while a collection runs can still destroy fresh
+drafts.
 |<<_restoring_a_clone>>
 
-|Call `expireDrafts`, and again later after a `CONFLICT`.
+|Call `expireDrafts`, and again later after a `CONFLICT` and after a report that is not complete.
 |application
 |Abandoned drafts, garbage and unconsumed uploads stay in the clone.
+|xref:../git-store/doc/usage.adoc#_expire_drafts[Using `git-store`, Expire drafts]
+
+|Bound the time of a request body handed to `Binaries.upload`, or receive the content first.
+|application
+|A client that sends slowly keeps every draft expiry of the clone a `CONFLICT` for as long as it sends.
+|xref:../git-store/doc/usage.adoc#_limits[Using `git-store`, Limits]
+
+|Remove the reference of a draft the expiry reports as unreadable.
+|operator
+|The draft stays in the clone and is counted by every expiry.
 |xref:../git-store/doc/usage.adoc#_expire_drafts[Using `git-store`, Expire drafts]
 |===
 
@@ -302,12 +314,15 @@ for its own token (<<_configuration_and_wiring>>).
 === Restoring a Clone
 
 The draft expiry runs JGit's garbage collection, which deletes at once what no reference reaches. JGit reports no
-error for a directory of references it cannot list, so the drafts below it count as garbage. The expiry answers `OK`,
-and their content is gone (xref:quality-report/security-integrity.adoc#SEC-B-6[SEC-B-6], checked there in JGit
-8.0.0).
+error for a directory of references it cannot list or a reference file it cannot read, so the drafts there would
+count as garbage (xref:quality-report/security-integrity.adoc#SEC-B-6[SEC-B-6], checked there in JGit 8.0.0). The
+expiry therefore lists every directory below `refs/` and reads every file in them before its first delete, and ends
+as `FAILED`, with nothing deleted and nothing collected, while one cannot be listed or read
+(xref:../git-store/doc/design.adoc#GDR-STORE-7[Design of `git-store`, GDR-STORE-7]).
 
-One directory with a wrong owner or mode after a restore is such a fault. The operator restores a clone with the
-owner and the modes it had, and checks them before the application starts. Only the drafts written since the last
+One directory with a wrong owner or mode after a restore is such a fault: no draft expires until it is repaired. The
+operator restores a clone with the owner and the modes it had, and checks them before the application starts. A fault
+that begins after that check, while the collection runs, is not covered; then the drafts written since the last
 expiry are at risk, since the collection packs the references it has read.
 
 == Personal Data
