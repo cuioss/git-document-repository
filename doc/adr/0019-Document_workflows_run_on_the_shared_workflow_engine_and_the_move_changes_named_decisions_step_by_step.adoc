@@ -141,12 +141,16 @@ revision, as the check of today takes it for a change.
   another.
 * A call may name a commit in addition. It is then refused unless that commit lies in the history of the tip it saves
   or finalizes and holds the revision the call names.
+* The other rules of xref:../requirements/git-forms.adoc#GDR-FORMS-19[GDR-FORMS-19] stay. A call that names a
+  revision saves no content of its own, with its edits or from the draft of its caller. Every attempt of its save
+  compares the tip it commits on, and an unfinished finalize is completed only for the reviewed revision.
 
 Reason: a task or a verdict moves the branch and leaves the content as it is, so a commit id alone would undo every
 review. The commit binds a finalize to a commit whose signatures the application verified
 (xref:../duties.adoc[Duties of the application and of the operator]). The binding has the limit that page states for
 a numbered kind today: the commits between the named one and the tip are below the version and were not verified
-before it. They left the content as it is: the named commit and the tip hold the same revision.
+before it. The named commit and the tip hold the same revision, so the version holds the content of the verified
+commit, whatever the commits between them did.
 
 === The right of a state goes, and an attached file asks the right of the act `save`
 
