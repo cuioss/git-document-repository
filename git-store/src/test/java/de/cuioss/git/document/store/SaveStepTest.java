@@ -1204,7 +1204,7 @@ class SaveStepTest {
         var target = StoreReferences.target(key);
         commit(remote.repository(), target, Map.of(word(), content()));
         var author = Author.of(pseudonym());
-        List<StoreResult<List<String>>> expiries = new ArrayList<>();
+        List<StoreResult<ExpiryReport>> expiries = new ArrayList<>();
         var executor = Executors.newSingleThreadExecutor();
 
         try (var fixture = open(remote)) {
