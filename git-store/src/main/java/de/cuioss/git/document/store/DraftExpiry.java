@@ -67,8 +67,8 @@ import org.jspecify.annotations.Nullable;
  * ({@link RepositoryGuard#exclusive}): while an upload, a draft write, a save, a finalize, a fetch, a due check of the
  * anchoring or another expiry holds the lock, it ends at once as the passed-on {@link GitOutcome#CONFLICT} with the
  * detail {@value RepositoryGuard#BUSY}, nothing deleted and no garbage collected, and the caller retries later. An
- * upload holds the shared side while it reads the stream of its caller ({@link Uploads#upload}), so the client of an
- * upload decides how long that is. Every applied-draft reference
+ * upload without a transform holds the shared side while it reads the stream of its caller
+ * ({@link Uploads#upload}), so the client of an upload decides how long that is. Every applied-draft reference
  * ({@link StoreReferences#APPLIED}) and every record a save wrote before its push ({@link StoreReferences#APPLYING})
  * whose draft no longer exists is deleted the same way, so neither keeps a draft commit alive. Every upload reference ({@link StoreReferences#UPLOADS}) whose ULID time lies at or before the same cutoff is
  * deleted expecting its blob ({@link Uploads#deleteStale}), so an upload no draft or save consumed is collected by the
@@ -177,6 +177,9 @@ final class DraftExpiry {
     /** The detail of a stale draft whose reference stayed locked although the draft did not change. */
     static final String DRAFTS_LOCKED = StoreReferences.DRAFTS + ": locked, cleanup incomplete";
 
+    /** The detail of a record without a draft whose reference stayed locked although it did not change. */
+    static final String RECORDS_LOCKED = StoreReferences.APPLIED + ": locked, cleanup incomplete";
+
     /** The end of the detail of a delete that failed, after the prefix of its references. */
     private static final String DELETE_FAILED = ": a delete failed";
 
@@ -230,8 +233,9 @@ final class DraftExpiry {
      *         {@code refs/: <exception class>} when a directory below {@code refs/} cannot be listed or a file in it
      *         cannot be read, nothing deleted and no garbage collected; and, for a run that deleted no draft, the
      *         non-success of the first step it left undone: the passed-on {@link GitOutcome#CONFLICT} when another
-     *         garbage collection holds {@value #GC_PID} or, with the detail {@value #DRAFTS_LOCKED} or
-     *         {@value #UPLOADS_LOCKED}, when a stale draft or upload reference stayed locked, or the passed-on
+     *         garbage collection holds {@value #GC_PID} or, with the detail {@value #DRAFTS_LOCKED},
+     *         {@value #RECORDS_LOCKED} or {@value #UPLOADS_LOCKED}, when the reference of a stale draft, of a record
+     *         without a draft or of a stale upload stayed locked, or the passed-on
      *         {@link GitOutcome#FAILED} or {@link GitOutcome#REJECTED} of a failed listing, delete or garbage
      *         collection, the detail naming the exception class or the prefix only; or, when it completed every step
      *         but kept a draft it could not read, the passed-on {@link GitOutcome#FAILED} with the detail
@@ -391,14 +395,8 @@ final class DraftExpiry {
                 ObjectId tip = ref.getObjectId();
                 String draft = ref.getName().startsWith(StoreReferences.APPLIED)
                         ? StoreReferences.draftOf(ref.getName()) : StoreReferences.draftOfApplying(ref.getName());
-                if (tip != null && repository.exactRef(draft) == null) {
-                    var result = updater.compareAndDelete(repository, ref.getName(), tip.name(), attempts);
-                    if (!result.isOk() && result.outcome() != GitOutcome.CONFLICT) {
-                        // the detail of the delete names the reference, and with it a pseudonym: the prefix instead
-                        run.end(ExpiryReport.Undone.RECORDS, StoreResult
-                                .passOn(GitResult.of(result.outcome(), StoreReferences.APPLIED + DELETE_FAILED)));
-                        return;
-                    }
+                if (tip != null && repository.exactRef(draft) == null && !deleteOrphan(ref, tip, run)) {
+                    return;
                 }
             }
         } catch (IOException e) {
@@ -408,16 +406,47 @@ final class DraftExpiry {
     }
 
     /**
+     * Deletes one record whose draft is gone, expecting its tip. A record that stayed locked although it did not
+     * change is kept and leaves the step undone; one that moved or is gone meanwhile is left to the next run.
+     *
+     * @return {@code false} when the delete failed and ended the run
+     */
+    private boolean deleteOrphan(Ref ref, ObjectId tip, Run run) throws IOException {
+        var result = updater.compareAndDelete(repository, ref.getName(), tip.name(), attempts);
+        if (result.isOk()) {
+            return true;
+        }
+        if (result.outcome() != GitOutcome.CONFLICT) {
+            // the detail of the delete names the reference, and with it a pseudonym: the prefix instead
+            run.end(ExpiryReport.Undone.RECORDS,
+                    StoreResult.passOn(GitResult.of(result.outcome(), StoreReferences.APPLIED + DELETE_FAILED)));
+            return false;
+        }
+        if (unchanged(ref, tip)) {
+            LOGGER.debug("A record without a draft in %s stayed locked and is kept", alias);
+            run.incomplete(ExpiryReport.Undone.RECORDS,
+                    new StoreResult<>(new StoreResult.PassedOn(GitOutcome.CONFLICT), null, RECORDS_LOCKED));
+        }
+        return true;
+    }
+
+    /** Tells whether a reference still points at the tip that was read, so a lost delete met a lock and no change. */
+    private boolean unchanged(Ref ref, ObjectId tip) throws IOException {
+        Ref current = repository.exactRef(ref.getName());
+        return current != null && tip.equals(current.getObjectId());
+    }
+
+    /**
      * Deletes every draft whose tip lies at or before the cutoff, expecting that tip, in name order. A draft that
      * cannot be read is kept and counted, and the drafts after it are looked at all the same; a listing or a delete
      * that fails ends the run.
      */
     private void deleteStale(Instant cutoff, Run run) {
-        try (RevWalk walk = RepositoryReader.walk(repository)) {
+        try {
             List<Ref> refs = new ArrayList<>(repository.getRefDatabase().getRefsByPrefix(StoreReferences.DRAFTS));
             refs.sort(Comparator.comparing(Ref::getName));
             for (Ref ref : refs) {
-                GitResult<Boolean> decided = deleteIfStale(walk, ref, cutoff, run);
+                GitResult<Boolean> decided = deleteIfStale(ref, cutoff, run);
                 if (!decided.isOk()) {
                     run.end(ExpiryReport.Undone.DRAFTS, StoreResult.passOn(decided));
                     return;
@@ -438,13 +467,15 @@ final class DraftExpiry {
      * @return {@code true} for a deleted draft, {@code false} for one that is kept (younger, without a tip, with a tip
      *         that is no commit, unreadable, or changed meanwhile), or the outcome of a failed delete
      */
-    private GitResult<Boolean> deleteIfStale(RevWalk walk, Ref ref, Instant cutoff, Run run) throws IOException {
+    private GitResult<Boolean> deleteIfStale(Ref ref, Instant cutoff, Run run) throws IOException {
         ObjectId tip = ref.getObjectId();
         if (tip == null) {
             return GitResult.ok(false);
         }
         Instant committed;
-        try {
+        // a walk of its own: JGit 8.0.0 enters the id of a tree line into the pool of a walk before the commit fails
+        // to parse, so a shared walk would read a later draft with that id as no commit
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             // a malformed draft commit or committer time is a CorruptObjectException (RepositoryReader), an IOException
             committed = RepositoryReader.committer(RepositoryReader.parseCommit(walk, tip)).getWhenAsInstant();
         } catch (IncorrectObjectTypeException e) {
@@ -466,8 +497,7 @@ final class DraftExpiry {
             return GitResult.ok(true);
         }
         if (result.outcome() == GitOutcome.CONFLICT) {
-            Ref current = repository.exactRef(ref.getName());
-            if (current != null && tip.equals(current.getObjectId())) {
+            if (unchanged(ref, tip)) {
                 // the draft did not change: its reference stayed locked, so it is still to delete
                 LOGGER.debug("A stale draft in %s stayed locked and is kept", alias);
                 run.incomplete(ExpiryReport.Undone.DRAFTS,

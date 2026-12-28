@@ -532,9 +532,10 @@ from it or a fault of the file system (`GIT_STORE-122`): repair it. The expiry d
 |no draft; stale uploads are deleted
 |call again later. A `gc.pid` a killed process left counts for 12 hours
 
-|passed-on `CONFLICT`, `refs/drafts/: locked, cleanup incomplete` or `refs/uploads/: locked, cleanup incomplete`
+|passed-on `CONFLICT`, `refs/drafts/: locked, cleanup incomplete`, `refs/applied/: locked, cleanup incomplete` or
+`refs/uploads/: locked, cleanup incomplete`
 |no draft; the stale uploads that were not locked
-|call again later. A lock file that stays beside a draft is removed by a restart (<<_limits>>)
+|call again later. A lock file that stays beside a draft or the record of a save is removed by a restart (<<_limits>>)
 
 |passed-on `FAILED` or `REJECTED`, `gc: <exception class>`, `<prefix>: <exception class>` or
 `<prefix>: a delete failed`
@@ -1188,7 +1189,8 @@ configuration report the finding again; the stored proof is the operator's to ex
   (xref:design.adoc#GDR-STORE-30[Design, GDR-STORE-30]).
 * *An upload keeps the draft expiry away.* `Binaries.upload` holds the lock the expiry needs while it reads the stream
   it is given, and the expiry never waits: until the stream ends, every `expireDrafts` of the clone is the passed-on
-  `CONFLICT` and deletes nothing. The store sets no time limit on an upload, so the client that sends the content
+  `CONFLICT` and deletes nothing. An upload with a transform reads its stream before it takes the lock and keeps no
+  expiry away while it reads. The store sets no time limit on an upload, so the client that sends the content
   decides how long that lasts. Bound the time of a request body in the application, or receive the content into a
   file first and upload from there (xref:design.adoc#GDR-STORE-7[Design, GDR-STORE-7]).
 * *One process per clone, and its leftover lock files.* The clone is the cache of one process. The opening of the

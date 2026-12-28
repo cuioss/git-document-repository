@@ -52,7 +52,10 @@ public record ExpiryReport(List<String> deleted, int unreadable, Set<Undone> und
          */
         DRAFTS,
 
-        /** The records of applied drafts whose draft is gone: they could not be listed or one could not be deleted. */
+        /**
+         * The records of applied drafts whose draft is gone: they could not be listed or one could not be deleted, or
+         * one stayed locked and is kept.
+         */
         RECORDS,
 
         /** The stale uploads: they could not be listed or deleted, or one stayed locked by another process. */

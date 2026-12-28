@@ -165,6 +165,13 @@ class DraftExpiryFaultsTest {
         }
     }
 
+    /** Writes a loose reference as a file: a reference update of JGit parses the commit it points at. */
+    private static void point(Path gitDir, String ref, ObjectId id) throws IOException {
+        Path file = gitDir.resolve(ref);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, id.name() + "\n");
+    }
+
     private static Repository openRepository(Path gitDir) throws IOException {
         return new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
     }
@@ -387,6 +394,65 @@ class DraftExpiryFaultsTest {
         LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                 GitStoreLogMessages.WARN.GARBAGE_COLLECTION_SKIPPED.resolveIdentifierString());
         assertTrue(Files.exists(gitDir.resolve(DraftExpiry.GC_PID)), "gc.pid is still held");
+    }
+
+    /**
+     * The record of a save whose draft is gone stays locked: its delete loses on every attempt although the record
+     * did not change, so the record stays and the run is not complete.
+     */
+    @Test
+    @DisplayName("GDR-STORE-7: a record without a draft that stays locked is reported as left undone")
+    void lockedOrphanedRecordIsLeftUndone() throws Exception {
+        var gitDir = bareRepository();
+        var orphan = StoreReferences.applied(value(StoreReferences.draft(word(), key())));
+        ObjectId commit;
+        try (Repository writer = openRepository(gitDir)) {
+            commit = commit(writer, orphan, time());
+        }
+        Files.writeString(gitDir.resolve(orphan + Constants.LOCK_SUFFIX), "");
+
+        try (Repository repository = openRepository(gitDir)) {
+            var result = expiryOf(repository, expiry()).expire(time());
+
+            assertAll(
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.CONFLICT), result.outcome(),
+                            "a run that left a record locked is no success: " + result),
+                    () -> assertEquals("refs/applied/: locked, cleanup incomplete", result.detail(),
+                            "the detail names the prefix and the rule, no draft"),
+                    () -> assertEquals(commit, Objects.requireNonNull(repository.exactRef(orphan),
+                            "the record is kept").getObjectId(), "at its commit"));
+        }
+    }
+
+    /**
+     * The commit of an unreadable draft ends after a tree line that names the commit of a stale draft of a later
+     * name. JGit 8.0.0 enters the id of a tree line into the pool of its walk as a tree before the commit fails to
+     * parse, so a walk shared by all drafts would read the later draft as no commit and keep it uncounted.
+     */
+    @Test
+    @DisplayName("GDR-STORE-7: an unreadable draft whose tree line names a later draft does not hide that draft")
+    void unreadableDraftNamingALaterDraftHidesNothing() throws Exception {
+        var gitDir = bareRepository();
+        var expiry = expiry();
+        var staleAt = time();
+        var now = staleAt.atOffset(ZoneOffset.UTC).plus(expiry).toInstant();
+        var unreadableRef = value(StoreReferences.draft("a" + word(), key()));
+        var staleRef = value(StoreReferences.draft("z" + word(), key()));
+        try (Repository writer = openRepository(gitDir)) {
+            var stale = commit(writer, staleRef, staleAt);
+            point(gitDir, unreadableRef, MalformedObjects.endsAfterTreeLineCommit(writer, stale));
+        }
+
+        try (Repository repository = openRepository(gitDir)) {
+            var result = expiryOf(repository, expiry).expire(now);
+
+            assertAll(
+                    () -> assertTrue(result.isOk(), () -> "the run deleted a draft: " + result),
+                    () -> assertEquals(List.of(staleRef), Objects.requireNonNull(result.value()).deleted(),
+                            "the stale draft is deleted"),
+                    () -> assertEquals(1, Objects.requireNonNull(result.value()).unreadable(),
+                            "and the unreadable one counted"));
+        }
     }
 
     /**

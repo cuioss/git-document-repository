@@ -806,7 +806,7 @@ public final class StoreWriter implements AutoCloseable {
      * due check of the anchoring or another expiry of the clone holds it, the expiry ends at once as the passed-on
      * {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail
      * {@code maintenance: the lock is held by another operation, retry later}, nothing deleted and no garbage
-     * collected, and the caller retries later. An upload holds the lock while it reads the stream of its caller, so
+     * collected, and the caller retries later. An upload without a transform holds the lock while it reads the stream of its caller, so
      * an application bounds the time of a request body it hands to {@link Binaries#upload}. The exclusive side cannot
      * be taken by a thread that holds the shared side: a call from a {@link SaveStep} or another callback that runs
      * under the locks of an operation of the clone is refused first, instead of waiting for itself.
@@ -826,8 +826,9 @@ public final class StoreWriter implements AutoCloseable {
      *         draft deleted and no garbage collected. For a run that deleted no draft and is not complete, the
      *         non-success of the first step it left undone: the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} when another garbage collection holds
-     *         {@code gc.pid}, or with the detail {@code refs/drafts/: locked, cleanup incomplete} or
-     *         {@code refs/uploads/: locked, cleanup incomplete} when a stale draft or upload reference stayed locked,
+     *         {@code gc.pid}, or with the detail {@code refs/drafts/: locked, cleanup incomplete},
+     *         {@code refs/applied/: locked, cleanup incomplete} or {@code refs/uploads/: locked, cleanup incomplete}
+     *         when the reference of a stale draft, of a record without a draft or of a stale upload stayed locked,
      *         or the non-success of a failed listing, delete or garbage collection, a commit JGit cannot parse
      *         included ({@code gc: CorruptObjectException}); and, when it completed every step but kept a draft it
      *         could not read, the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail

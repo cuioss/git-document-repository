@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -84,7 +85,8 @@ final class LeftoverLocks {
         Objects.requireNonNull(gitDirectory, "gitDirectory");
         var search = new Search(gitDirectory.resolve(Constants.R_REFS));
         search.removeIfLock(gitDirectory.resolve(PACKED_REFS_LOCK), PACKED_REFS_LOCK);
-        if (Files.isDirectory(search.refs, LinkOption.NOFOLLOW_LINKS)) {
+        var refs = search.inspect(search.refs);
+        if (refs != null && refs.isDirectory()) {
             try {
                 Files.walkFileTree(search.refs, search);
             } catch (IOException e) {
@@ -133,12 +135,35 @@ final class LeftoverLocks {
 
         /** Removes a regular file, never a link or a directory, and counts it at its place. */
         private void removeIfLock(Path file, String place) {
+            var attributes = inspect(file);
+            if (attributes == null || !attributes.isRegularFile()) {
+                return;
+            }
             try {
-                if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && Files.deleteIfExists(file)) {
+                if (Files.deleteIfExists(file)) {
                     removed.merge(place, 1, Integer::sum);
                 }
             } catch (IOException e) {
                 failed(e);
+            }
+        }
+
+        /**
+         * Reads the attributes of a path without following a link. {@code Files.isRegularFile} and
+         * {@code Files.isDirectory} answer {@code false} for a path they cannot inspect, which would pass for a
+         * missing one.
+         *
+         * @return the attributes, or {@code null} for a missing path and for one that cannot be inspected, which is
+         *         recorded as a failure
+         */
+        private @Nullable BasicFileAttributes inspect(Path path) {
+            try {
+                return Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            } catch (NoSuchFileException _) {
+                return null;
+            } catch (IOException e) {
+                failed(e);
+                return null;
             }
         }
 

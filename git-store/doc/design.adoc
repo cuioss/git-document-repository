@@ -1080,7 +1080,9 @@ the run, so every later step is undone with it:
 |`DRAFTS` |the drafts could not be listed or a delete of a stale draft failed, which ends the run, or a stale draft
 stayed locked although it did not change, as by a lock file that appeared while the process runs, which does not
 (`DraftExpiryFaultsTest.lockedStaleDraftIsLeftUndone`)
-|`RECORDS` |the references below `refs/applied/` and `refs/applying/` could not be listed, or one could not be deleted
+|`RECORDS` |the references below `refs/applied/` and `refs/applying/` could not be listed or one could not be
+deleted, which ends the run, or one stayed locked although it did not change, which does not
+(`DraftExpiryFaultsTest.lockedOrphanedRecordIsLeftUndone`)
 |`UPLOADS` |the upload references could not be listed or deleted, which ends the run before the collection, or a stale
 one stayed locked by another process, which does not
 |`COLLECTION` |the collection failed, was skipped for a held `gc.pid`, or an earlier step ended the run
@@ -1122,8 +1124,9 @@ The expiry never queues for that side. After the re-entry refusal, which reads o
 acquisition. A busy lock is the `CONFLICT` above. `DraftExpiryTest` and `RepositoryGuardTest` hold the shared side from
 another thread and show the expiry returning at once, and a free lock still expiring.
 
-An upload holds the shared side while it reads the stream of its caller (`Uploads.upload`), so the client that sends
-the content decides how long every expiry of the clone is that `CONFLICT`. The store does not bound that time
+An upload without a transform holds the shared side while it reads the stream of its caller (`Uploads.upload`), so
+the client that sends the content decides how long every expiry of the clone is that `CONFLICT`; one with a transform
+reads its stream before it takes the lock. The store does not bound that time
 (owner's decision of 2026-12-28): receiving the content into a file first would need a second copy of every upload on
 disk. The application bounds the time of a request body (xref:usage.adoc#_limits[Usage, Limits]).
 
@@ -3570,9 +3573,9 @@ streaming the blob.
 |===
 
 *Upload.* The package-private `Uploads` holds the uploads of one opened clone. An upload runs under the shared side of
-the maintenance lock, so no draft expiry collects between the write of the blob and its reference. It reads the stream
+the maintenance lock, so no draft expiry collects between the write of the blob and its reference. Without a transform it reads the stream
 of its caller under that lock, so until the stream ends every draft expiry of the clone is a `CONFLICT`
-(<<GDR-STORE-7>>).
+(<<GDR-STORE-7>>); with a transform it reads the stream whole before it takes the lock.
 
 * The caller declares the length before the first byte. `BlobStreams.write` checks it against the limit, reads at most
   one byte past it and refuses a shorter or longer stream. Each is the passed-on `REFUSED_BY_POLICY`, nothing

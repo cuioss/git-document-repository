@@ -174,7 +174,7 @@ records the draft commit it applies before its push (clone-only `refs/applying/`
 a draft commit that takes back staged changes only onto the draft commit its caller read (`CONFLICT` otherwise) and
 moves the record of an unsettled save before the draft, so no save takes back what was published. Binaries, reached through
 `writer.binaries()` (`Binaries`): `upload` streams content of a declared length into the clone under the clone-only
-`refs/uploads/<ulid>`, holding the maintenance lock while it reads the stream, and returns a `BinaryRef`, which its `draft` or `newDraft` or a save step consumes once; a `draft`
+`refs/uploads/<ulid>`, holding the maintenance lock while it reads the stream unless it has a transform, and returns a `BinaryRef`, which its `draft` or `newDraft` or a save step consumes once; a `draft`
 given expected blob ids writes only onto the files its caller read (`CONFLICT` otherwise, nothing written); `open` returns a
 `BinaryContent` stream; `upload` and `open` are bounded by
 `store.binaries.max-size` (default 16 MiB), a use may lower it and add a `BinaryCheck`; save and finalize copy every

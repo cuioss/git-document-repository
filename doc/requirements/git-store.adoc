@@ -127,8 +127,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-6[GDR-STORE-6].
   uploads and the garbage collection must still be handled.
 * A commit that cannot be parsed and is reachable from a reference must end the garbage collection with a failure, not with
   an exception.
-* `expireDrafts` must tell its caller which drafts it deleted however it ends, with the number of drafts it could not
-  read and what it left undone, and must log the number of deleted drafts.
+* `expireDrafts` must tell its caller which drafts it deleted, whatever came after the delete, with the number of
+  drafts it could not read and what it left undone. A run that deleted no draft and is not complete must name the
+  first step it left undone. Every run must log the number of deleted drafts.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-7[GDR-STORE-7].
 
