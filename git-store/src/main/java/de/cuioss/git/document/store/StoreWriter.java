@@ -109,6 +109,8 @@ import org.jspecify.annotations.Nullable;
  *
  * @since 0.1
  */
+// operator-selected: AaK8RD7O8bjQ9Gp3s10J: public API decided by the operator (the report of expireDrafts)
+@SuppressWarnings("java:S6539")
 public final class StoreWriter implements AutoCloseable {
 
     /** The detail of a clone whose remote is not the registered one; it names no URL, credential or path. */

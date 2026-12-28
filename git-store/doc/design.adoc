@@ -2357,7 +2357,9 @@ and the emission. The package-private `SaveAttempt` runs one attempt: fetch, ste
 draft. The tree reads of an attempt are in the package-private `SaveTrees`: the changed paths, the conflict and overlap
 checks, the draft's edits, the check whether the edits leave the target's tree as it is, and `SaveTrees.View`, the
 step's read-only view. The split keeps behaviour, locks and lock order, and
-aims to keep every class below the dependency threshold of Sonar's `java:S6539` without a suppression.
+aims to keep every class below the dependency threshold of Sonar's `java:S6539` without a suppression. `StoreWriter`
+is the one exception (owner's decision of 2026-12-28): every type it names is public API, and the report of
+`expireDrafts` is the 21st.
 
 * *Checkpoints.* The package-private `Checkpoints` writes the checkpoint commit of <<GDR-STORE-16>> in core, signed
   through `CommitSignatures` without identity trailers (<<GDR-STORE-12>>, <<GDR-STORE-13>>). It writes the tag
