@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.abort;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -238,9 +239,6 @@ class LeftoverLocksTest {
 
                 var fetched = first.fetch();
                 var second = open(storeRepository, gitDir, configuration, now);
-                if (second.isOk()) {
-                    value(second).close();
-                }
 
                 assertAll(
                         () -> assertTrue(Files.exists(lock), "the lock file is kept"),
@@ -307,7 +305,7 @@ class LeftoverLocksTest {
                 Files.createSymbolicLink(directoryLink, elsewhere);
                 Files.createSymbolicLink(packedLink, target);
             } catch (UnsupportedOperationException | IOException e) {
-                assumeTrue(false, "the file system makes no symbolic link: " + e.getClass().getSimpleName());
+                abort("the file system makes no symbolic link: " + e.getClass().getSimpleName());
             }
 
             LeftoverLocks.remove(word(), gitDir);
@@ -315,6 +313,7 @@ class LeftoverLocksTest {
             assertAll(
                     () -> assertTrue(Files.isSymbolicLink(fileLink), "a link of that ending is kept"),
                     () -> assertTrue(Files.isSymbolicLink(packedLink), "a link at packed-refs.lock is kept"),
+                    () -> assertTrue(Files.isSymbolicLink(directoryLink), "a link to a directory is kept"),
                     () -> assertTrue(Files.exists(target), "the file behind a linked directory is kept"));
             LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN,
                     GitStoreLogMessages.WARN.LEFTOVER_LOCKS_REMOVED.resolveIdentifierString());

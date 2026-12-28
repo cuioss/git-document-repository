@@ -514,8 +514,8 @@ later run. Tests: `DraftExpiryTest`, `DraftExpiryFaultsTest` and `DraftExpiryRee
 
 |passed-on `FAILED`, `refs/: <exception class>`
 |nothing, and nothing collected
-|a directory below `refs/` of the git directory cannot be listed, as with rights taken from it or a fault of the file
-system (`GIT_STORE-122`): repair it. The expiry destroys nothing while it cannot see every reference
+|a directory below `refs/` of the git directory cannot be listed or a file in it cannot be read, as with rights taken
+from it or a fault of the file system (`GIT_STORE-122`): repair it. The expiry destroys nothing while it cannot see every reference
 
 |passed-on `FAILED`, `refs/drafts/: <n> unreadable, kept`
 |no draft; stale uploads are deleted and the garbage is collected
@@ -525,11 +525,12 @@ system (`GIT_STORE-122`): repair it. The expiry destroys nothing while it cannot
 |no draft; stale uploads are deleted
 |call again later. A `gc.pid` a killed process left counts for 12 hours
 
-|passed-on `CONFLICT`, `refs/uploads/: locked, cleanup incomplete`
+|passed-on `CONFLICT`, `refs/drafts/: locked, cleanup incomplete` or `refs/uploads/: locked, cleanup incomplete`
 |no draft; the stale uploads that were not locked
-|call again later
+|call again later. A lock file that stays beside a draft is removed by a restart (<<_limits>>)
 
-|passed-on `FAILED`, `gc: <exception class>` or `<prefix>: <exception class>`
+|passed-on `FAILED` or `REJECTED`, `gc: <exception class>`, `<prefix>: <exception class>` or
+`<prefix>: a delete failed`
 |no draft; what the steps before the failing one deleted of records and uploads
 |`gc: CorruptObjectException` means that a reference of the clone reaches a commit JGit cannot parse: every expiry
 ends this way until it is repaired. The clone is a cache
@@ -542,21 +543,26 @@ log record names a draft: its reference holds the pseudonym of its user. The rep
 
 *An unreadable draft.* A draft whose commit cannot be read stops no other draft: it is kept and counted, logged as
 `GIT_STORE-121` with the number only. It stays, and is counted by every expiry, until an operator removes it. To find
-it, list the drafts in the git directory of the clone and read each tip; the one that fails is the unreadable one:
+it, list the drafts in the git directory of the clone and read each tip; the one that fails is the unreadable one.
+A reference whose tip is another object than a commit is no draft, is not counted and is skipped here too:
 
 [source,bash]
 ----
-git --git-dir <git-dir> for-each-ref --format='%(refname)' refs/drafts/ |
+export GIT_DIR=/path/of/the/clone.git
+git for-each-ref --format='%(refname)' refs/drafts/ |
   while read -r ref; do
-    git --git-dir <git-dir> log -1 --format=%ct "$ref" >/dev/null 2>&1 || echo "$ref"
+    type=$(git cat-file -t "$ref" 2>/dev/null) || { echo "$ref"; continue; }
+    [ "$type" = commit ] || continue
+    git log -1 --format=%ct "$ref" >/dev/null 2>&1 || echo "$ref"
   done
 ----
 
-A draft whose committer time lies beyond what the store reads passes that check and is still counted; compare the
-dates `git log -1 --format=%cd` prints. Remove the reference with `git --git-dir <git-dir> update-ref -d <ref>` while
-no writer of the clone runs, or let the user discard the draft (`StoreWriter.discardDraft`). The content of the draft
+A draft whose committer line Git reads and the store does not, such as a time beyond what the store reads, passes
+that check and is still counted; compare the dates `git log -1 --format=%cd` prints. Remove the reference with
+`git update-ref -d <reference>` while no writer of the clone runs, or let the user discard the draft (`StoreWriter.discardDraft`). The content of the draft
 is lost either way: a draft exists in the clone only. The commands are those of
-link:https://git-scm.com/docs/git-for-each-ref[`git for-each-ref`] and
+link:https://git-scm.com/docs/git-for-each-ref[`git for-each-ref`],
+link:https://git-scm.com/docs/git-cat-file[`git cat-file`] and
 link:https://git-scm.com/docs/git-update-ref[`git update-ref`].
 
 [#_build_and_read_the_index]

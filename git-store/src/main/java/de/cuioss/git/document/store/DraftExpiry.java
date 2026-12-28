@@ -16,10 +16,13 @@
 package de.cuioss.git.document.store;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.FileVisitOption;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -75,10 +78,11 @@ import org.jspecify.annotations.Nullable;
  * skipped; one another process holds locked is tried once more and then left, and once the collection ran the step
  * {@link ExpiryReport.Undone#UPLOADS} is undone, so the caller learns the cleanup is incomplete and retries later.
  * <p>
- * Before the first delete, under the same lock, every directory below {@code refs/} is listed with an API that throws
- * ({@link Files#walkFileTree}). JGit 8.0.0 lists the loose references itself and takes a directory it cannot list for
- * an empty one ({@code RefDirectory.scanTree}): the references in it would be no tips of the collection, which would
- * remove their objects while the expiry answered {@link StoreOutcome#OK}. When the listing fails, nothing is deleted
+ * Before the first delete, under the same lock, every directory below {@code refs/} is listed and every file in them
+ * read with an API that throws ({@link Files#walkFileTree}). JGit 8.0.0 lists the loose references itself, takes a
+ * directory it cannot list for an empty one ({@code RefDirectory.scanTree}) and a reference file it cannot read for
+ * no reference ({@code RefDirectory.scanOne}): such references would be no tips of the collection, which would
+ * remove their objects while the expiry answered {@link StoreOutcome#OK}. When the check fails, nothing is deleted
  * and nothing collected, and the expiry ends as the passed-on {@link GitOutcome#FAILED} with the detail
  * {@code refs/: <exception class>}. A fault that begins after the check, during the collection, is not covered.
  * <p>
@@ -133,8 +137,14 @@ import org.jspecify.annotations.Nullable;
  * {@code CorruptObjectException}. Such a draft, and one whose commit is missing, is kept and counted
  * ({@link ExpiryReport#unreadable()}, WARN {@code GIT_STORE-121}), and the expiry goes on with the drafts after it, the
  * orphaned records, the uploads and the collection, so one unreadable draft stops nobody. It stays until an operator
- * removes its reference. A run that deleted no draft and kept one it could not read ends as the passed-on
- * {@link GitOutcome#FAILED} with the detail {@code refs/drafts/: <n> unreadable, kept}. The store never pushes or
+ * removes its reference. A run that deleted no draft, completed every step and kept a draft it could not read ends
+ * as the passed-on {@link GitOutcome#FAILED} with the detail {@code refs/drafts/: <n> unreadable, kept}; when it left
+ * a step undone as well, the non-success of that step is its answer.
+ * <p>
+ * A stale draft whose reference stays locked although it did not change, as by a lock file that appeared while the
+ * process runs, is kept, and the step {@link ExpiryReport.Undone#DRAFTS} is undone ({@value #DRAFTS_LOCKED}); the
+ * drafts after it are still looked at. A delete that fails otherwise ends the run with the prefix of its references
+ * as the detail, never the reference. The store never pushes or
  * fetches a draft (ADR 0003), so such a commit is written into the clone only by another writer of its storage or by a
  * damaged object database; the conversion keeps the expiry a result either way.
  * <p>
@@ -163,6 +173,12 @@ final class DraftExpiry {
 
     /** The garbage collection, as the details and the conversion of a failed read name it. */
     private static final String COLLECTION = "gc";
+
+    /** The detail of a stale draft whose reference stayed locked although the draft did not change. */
+    static final String DRAFTS_LOCKED = StoreReferences.DRAFTS + ": locked, cleanup incomplete";
+
+    /** The end of the detail of a delete that failed, after the prefix of its references. */
+    private static final String DELETE_FAILED = ": a delete failed";
 
     /** The detail of an expiry that left stale upload references because another process held them locked. */
     static final String UPLOADS_LOCKED = StoreReferences.UPLOADS + ": locked, cleanup incomplete";
@@ -211,13 +227,15 @@ final class DraftExpiry {
      *         operation of the clone holds the maintenance lock, nothing deleted and no garbage collected, so the caller
      *         retries later; {@link StoreOutcome#REFUSED} with the detail {@value RepositoryGuard#REENTERED} for a call
      *         from a callback that holds the shared side; the passed-on {@link GitOutcome#FAILED} with the detail
-     *         {@code refs/: <exception class>} when a directory below {@code refs/} cannot be listed, nothing deleted
-     *         and no garbage collected; and, for a run that deleted no draft: the passed-on {@link GitOutcome#FAILED}
-     *         with the detail {@code refs/drafts/: <n> unreadable, kept} when it could not read a draft, else the
-     *         passed-on {@link GitOutcome#CONFLICT} when another garbage collection holds {@value #GC_PID} or, with
-     *         the detail {@value #UPLOADS_LOCKED}, when a stale upload reference stayed locked by another process, or
-     *         the passed-on {@link GitOutcome#FAILED} of a failed listing, delete or garbage collection, the detail
-     *         naming the exception class or the prefix only
+     *         {@code refs/: <exception class>} when a directory below {@code refs/} cannot be listed or a file in it
+     *         cannot be read, nothing deleted and no garbage collected; and, for a run that deleted no draft, the
+     *         non-success of the first step it left undone: the passed-on {@link GitOutcome#CONFLICT} when another
+     *         garbage collection holds {@value #GC_PID} or, with the detail {@value #DRAFTS_LOCKED} or
+     *         {@value #UPLOADS_LOCKED}, when a stale draft or upload reference stayed locked, or the passed-on
+     *         {@link GitOutcome#FAILED} or {@link GitOutcome#REJECTED} of a failed listing, delete or garbage
+     *         collection, the detail naming the exception class or the prefix only; or, when it completed every step
+     *         but kept a draft it could not read, the passed-on {@link GitOutcome#FAILED} with the detail
+     *         {@code refs/drafts/: <n> unreadable, kept}
      * @throws NullPointerException if {@code now} is {@code null}
      */
     StoreResult<ExpiryReport> expire(Instant now) {
@@ -278,19 +296,19 @@ final class DraftExpiry {
         }
 
         /**
-         * The answer of the run: its report when it is complete or deleted a draft, else the non-success of its
-         * unreadable drafts, else the first non-success of a step.
+         * The answer of the run: its report when it is complete or deleted a draft, else the first non-success of a
+         * step it left undone, else the non-success of its unreadable drafts.
          */
         StoreResult<ExpiryReport> result() {
             var report = new ExpiryReport(deleted, unreadable, undone);
             if (report.complete() || !deleted.isEmpty()) {
                 return StoreResult.ok(report);
             }
-            if (unreadable > 0) {
-                return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
-                        StoreReferences.DRAFTS + ": " + unreadable + UNREADABLE);
+            if (first != null) {
+                return first;
             }
-            return Objects.requireNonNull(first, "an incomplete run holds the non-success of a step");
+            return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                    StoreReferences.DRAFTS + ": " + unreadable + UNREADABLE);
         }
     }
 
@@ -301,7 +319,7 @@ final class DraftExpiry {
      */
     private StoreResult<ExpiryReport> deleteAndCollect(Instant cutoff) {
         try {
-            listReferenceDirectories();
+            readLooseReferences();
         } catch (IOException e) {
             LOGGER.warn(GitStoreLogMessages.WARN.REFERENCES_NOT_LISTED, alias, e.getClass().getSimpleName());
             return StoreResult.passOn(DraftReferences.failure(alias, Constants.R_REFS, e));
@@ -322,19 +340,42 @@ final class DraftExpiry {
     }
 
     /**
-     * Lists every directory below {@code refs/} with an API that throws. JGit 8.0.0 lists the loose references with
-     * {@code File.list} and takes a directory it answers {@code null} for, one that cannot be listed, as an empty one
-     * ({@code RefDirectory.scanTree}): the references in it would not count as tips, and the collection would remove
-     * their objects. A symbolic link to a directory is followed, as {@code File.list} follows it.
+     * Lists every directory below {@code refs/} and reads every file in them with an API that throws. JGit 8.0.0
+     * lists the loose references with {@code File.list} and takes a directory it answers {@code null} for, one that
+     * cannot be listed, as an empty one ({@code RefDirectory.scanTree}), and it takes a reference file whose read
+     * fails for no reference ({@code RefDirectory.scanOne}): such references would not count as tips, and the
+     * collection would remove their objects. A symbolic link to a directory is followed, as {@code File.list} follows
+     * it.
      *
-     * @throws IOException if a directory cannot be listed or an entry cannot be inspected
+     * @throws IOException if a directory cannot be listed, an entry cannot be inspected or a file cannot be read
      */
-    private void listReferenceDirectories() throws IOException {
+    private void readLooseReferences() throws IOException {
         Path refs = repository.getDirectory().toPath().resolve(Constants.R_REFS);
-        // SimpleFileVisitor.visitFileFailed rethrows the failure of a directory that cannot be opened
-        Files.walkFileTree(refs, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE,
-                new SimpleFileVisitor<>() {
-                });
+        var check = new ReadableFiles();
+        Files.walkFileTree(refs, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE, check);
+        LOGGER.debug("Read %s bytes of the files below %s in %s", check.read, Constants.R_REFS, alias);
+    }
+
+    /**
+     * Reads the start of every regular file it visits, as far as JGit reads a loose reference. Its
+     * {@code visitFileFailed}, inherited, rethrows the failure of a directory that cannot be opened.
+     */
+    private static final class ReadableFiles extends SimpleFileVisitor<Path> {
+
+        /** The bytes JGit 8.0.0 {@code RefDirectory.scanRef} reads of a loose reference at most. */
+        private static final int LIMIT = 4096;
+
+        private long read;
+
+        @Override
+        public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException {
+            if (attributes.isRegularFile()) {
+                try (InputStream in = Files.newInputStream(file)) {
+                    read += in.readNBytes(LIMIT).length;
+                }
+            }
+            return FileVisitResult.CONTINUE;
+        }
     }
 
     /**
@@ -353,7 +394,9 @@ final class DraftExpiry {
                 if (tip != null && repository.exactRef(draft) == null) {
                     var result = updater.compareAndDelete(repository, ref.getName(), tip.name(), attempts);
                     if (!result.isOk() && result.outcome() != GitOutcome.CONFLICT) {
-                        run.end(ExpiryReport.Undone.RECORDS, StoreResult.passOn(result));
+                        // the detail of the delete names the reference, and with it a pseudonym: the prefix instead
+                        run.end(ExpiryReport.Undone.RECORDS, StoreResult
+                                .passOn(GitResult.of(result.outcome(), StoreReferences.APPLIED + DELETE_FAILED)));
                         return;
                     }
                 }
@@ -395,7 +438,7 @@ final class DraftExpiry {
      * @return {@code true} for a deleted draft, {@code false} for one that is kept (younger, without a tip, with a tip
      *         that is no commit, unreadable, or changed meanwhile), or the outcome of a failed delete
      */
-    private GitResult<Boolean> deleteIfStale(RevWalk walk, Ref ref, Instant cutoff, Run run) {
+    private GitResult<Boolean> deleteIfStale(RevWalk walk, Ref ref, Instant cutoff, Run run) throws IOException {
         ObjectId tip = ref.getObjectId();
         if (tip == null) {
             return GitResult.ok(false);
@@ -423,10 +466,19 @@ final class DraftExpiry {
             return GitResult.ok(true);
         }
         if (result.outcome() == GitOutcome.CONFLICT) {
-            LOGGER.debug("A draft in %s changed meanwhile and is kept", alias);
+            Ref current = repository.exactRef(ref.getName());
+            if (current != null && tip.equals(current.getObjectId())) {
+                // the draft did not change: its reference stayed locked, so it is still to delete
+                LOGGER.debug("A stale draft in %s stayed locked and is kept", alias);
+                run.incomplete(ExpiryReport.Undone.DRAFTS,
+                        new StoreResult<>(new StoreResult.PassedOn(GitOutcome.CONFLICT), null, DRAFTS_LOCKED));
+            } else {
+                LOGGER.debug("A draft in %s changed meanwhile and is kept", alias);
+            }
             return GitResult.ok(false);
         }
-        return GitResult.of(result.outcome(), Objects.requireNonNull(result.detail()));
+        // the detail of the delete names the reference, and with it the pseudonym: the prefix instead
+        return GitResult.of(result.outcome(), StoreReferences.DRAFTS + DELETE_FAILED);
     }
 
     /**

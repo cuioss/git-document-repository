@@ -120,11 +120,12 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-6[GDR-STORE-6].
 * `expireDrafts` must not wait for another operation on the repository: while one holds it, the expiry must return a
   conflict at once, deleting nothing, and the caller retries.
 * A garbage collection must remove objects reachable only from deleted drafts.
-* While a directory of references of the repository cannot be listed, `expireDrafts` must delete nothing and collect
+* While a directory of references of the repository cannot be listed, or a reference in it cannot be read,
+  `expireDrafts` must delete nothing and collect
   no garbage, and must end with a failure: a draft it cannot see must not count as garbage.
 * A draft that cannot be read must be kept and counted, and must not stop the expiry: the other drafts, the unused
   uploads and the garbage collection must still be handled.
-* A commit that cannot be parsed anywhere in the repository must end the garbage collection with a failure, not with
+* A commit that cannot be parsed and is reachable from a reference must end the garbage collection with a failure, not with
   an exception.
 * `expireDrafts` must tell its caller which drafts it deleted however it ends, with the number of drafts it could not
   read and what it left undone, and must log the number of deleted drafts.

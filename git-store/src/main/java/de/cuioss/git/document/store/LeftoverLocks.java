@@ -68,7 +68,7 @@ final class LeftoverLocks {
     private static final String LOCK_SUFFIX = Constants.LOCK_SUFFIX;
 
     /** The lock file of the packed references, in the git directory. */
-    static final String PACKED_REFS_LOCK = Constants.PACKED_REFS + LOCK_SUFFIX;
+    static final String PACKED_REFS_LOCK = Constants.PACKED_REFS + Constants.LOCK_SUFFIX;
 
     private LeftoverLocks() {
     }
@@ -114,7 +114,7 @@ final class LeftoverLocks {
 
         @Override
         public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
-            if (attributes.isRegularFile() && file.getFileName().toString().endsWith(LOCK_SUFFIX)) {
+            if (attributes.isRegularFile() && file.getFileName().toString().endsWith(Constants.LOCK_SUFFIX)) {
                 removeIfLock(file, place(file));
             }
             return FileVisitResult.CONTINUE;

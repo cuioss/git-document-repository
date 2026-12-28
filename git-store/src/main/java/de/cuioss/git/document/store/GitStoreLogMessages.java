@@ -386,11 +386,11 @@ public final class GitStoreLogMessages {
 
         /**
          * The draft expiry deleted nothing and collected no garbage because a directory below {@code refs/} could not
-         * be listed (GDR-STORE-7): the repository alias and the class of the exception, never its message, which
+         * be listed or a file in it could not be read (GDR-STORE-7): the repository alias and the class of the exception, never its message, which
          * holds the path.
          */
         public static final LogRecord REFERENCES_NOT_LISTED = LogRecordModel.builder()
-                .template("Did not expire the drafts of repository %s, a directory below refs/ cannot be listed: %s")
+                .template("Did not expire the drafts of repository %s, the references below refs/ cannot all be read: %s")
                 .prefix(PREFIX)
                 .identifier(122)
                 .build();

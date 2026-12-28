@@ -18,8 +18,8 @@ package de.cuioss.git.document.store;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -207,6 +208,29 @@ class DraftExpiryFaultsTest {
     @Test
     @DisplayName("GDR-STORE-7: while a directory of drafts cannot be listed the expiry is FAILED and deletes nothing")
     void unlistableDirectoryEndsTheExpiryBeforeItDeletes(@Remote LocalRemote remote) throws Exception {
+        expiryDeletesNothingItCannotSee(remote, Path::getParent, UNLISTABLE);
+    }
+
+    /**
+     * The loose reference of a fresh draft loses the right to be read for one expiry. JGit 8.0.0
+     * {@code RefDirectory.scanOne} takes a reference file whose read fails for no reference, so without the check
+     * the draft counts as garbage as in the test above.
+     */
+    @Test
+    @DisplayName("GDR-STORE-7: while a reference file cannot be read the expiry is FAILED and deletes nothing")
+    void unreadableReferenceFileEndsTheExpiryBeforeItDeletes(@Remote LocalRemote remote) throws Exception {
+        expiryDeletesNothingItCannotSee(remote, UnaryOperator.identity(), EnumSet.noneOf(PosixFilePermission.class));
+    }
+
+    /**
+     * Runs one expiry while a place of the fresh draft's reference has the given rights only, beside a stale draft of
+     * another user, and asserts that nothing is deleted and the fresh draft opens and saves afterwards.
+     *
+     * @param place  the place whose rights are taken, from the file of the fresh draft's reference
+     * @param rights the rights the place has during the expiry
+     */
+    private void expiryDeletesNothingItCannotSee(LocalRemote remote, UnaryOperator<Path> place,
+            Set<PosixFilePermission> rights) throws IOException {
         commit(remote.repository(), StoreReferences.MAIN, time());
         var expiry = expiry();
         var configuration = configuration(expiry);
@@ -232,17 +256,17 @@ class DraftExpiryFaultsTest {
             try (Repository clone = openRepository(gitDir)) {
                 before = clone.getRefDatabase().getRefs().stream().map(Ref::getName).sorted().toList();
             }
-            Path directory = gitDir.resolve(StoreReferences.DRAFTS + freshPseudonym);
-            assumeTrue(Files.getFileStore(directory).supportsFileAttributeView("posix"),
-                    "the file system knows no rights of a directory");
-            var rights = Files.getPosixFilePermissions(directory);
+            Path target = place.apply(gitDir.resolve(freshRef));
+            assumeTrue(Files.getFileStore(target).supportsFileAttributeView("posix"),
+                    "the file system knows no rights of a file");
+            var given = Files.getPosixFilePermissions(target);
             StoreResult<ExpiryReport> result;
-            Files.setPosixFilePermissions(directory, UNLISTABLE);
+            Files.setPosixFilePermissions(target, rights);
             try {
-                assumeFalse(Files.isReadable(directory), "the account lists a directory without the right");
+                assumeFalse(Files.isReadable(target), "the account reads without the right");
                 result = writer.expireDrafts(now);
             } finally {
-                Files.setPosixFilePermissions(directory, rights);
+                Files.setPosixFilePermissions(target, given);
             }
 
             try (Repository clone = openRepository(gitDir)) {
@@ -363,6 +387,44 @@ class DraftExpiryFaultsTest {
         LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.INFO, ": 1 deleted");
         LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                 GitStoreLogMessages.WARN.GARBAGE_COLLECTION_SKIPPED.resolveIdentifierString());
-        assertFalse(Files.notExists(gitDir.resolve(DraftExpiry.GC_PID)), "gc.pid is still held");
+        assertTrue(Files.exists(gitDir.resolve(DraftExpiry.GC_PID)), "gc.pid is still held");
+    }
+
+    /**
+     * A lock file appears beside a stale draft while the process runs: the delete loses on every attempt although
+     * the draft did not change, so the draft stays and the run is not complete.
+     */
+    @Test
+    @DisplayName("GDR-STORE-7: a stale draft that stays locked is reported as left undone")
+    void lockedStaleDraftIsLeftUndone(@Remote LocalRemote remote) throws Exception {
+        commit(remote.repository(), StoreReferences.MAIN, time());
+        var expiry = expiry();
+        var configuration = configuration(expiry);
+        var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
+        var gitDir = temp.resolve(word() + ".git");
+        var staleAt = time();
+        var now = staleAt.atOffset(ZoneOffset.UTC).plus(expiry).toInstant();
+        var pseudonym = word();
+        var key = key();
+        var draftRef = value(StoreReferences.draft(pseudonym, key));
+
+        try (var staleWriter = open(storeRepository, gitDir, configuration, staleAt)) {
+            value(staleWriter.draft(persons.caller(pseudonym), key, List.of(new GitTreeEdit.Put(word(), content())),
+                    word()));
+        }
+        try (var writer = open(storeRepository, gitDir, configuration, now)) {
+            Files.writeString(gitDir.resolve(draftRef + Constants.LOCK_SUFFIX), "");
+
+            var result = writer.expireDrafts(now);
+
+            try (Repository clone = openRepository(gitDir)) {
+                assertAll(
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.CONFLICT), result.outcome(),
+                                "a run that deleted no draft and left one locked is no success: " + result),
+                        () -> assertEquals("refs/drafts/: locked, cleanup incomplete", result.detail(),
+                                "the detail names the prefix and the rule, no draft"),
+                        () -> assertNotNull(clone.exactRef(draftRef), "the draft is kept"));
+            }
+        }
     }
 }

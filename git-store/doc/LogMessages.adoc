@@ -230,9 +230,10 @@ the pruning fetch, is logged the same way.
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]): their number and the repository alias, never a
 draft reference, which names a pseudonym. The drafts are kept and the expiry went on. They stay until an operator
 removes their references (xref:usage.adoc#_expire_drafts[Usage, Expire drafts]).
-|GIT_STORE-122 |GIT_STORE |Did not expire the drafts of repository %s, a directory below refs/ cannot be listed: %s
+|GIT_STORE-122 |GIT_STORE |Did not expire the drafts of repository %s, the references below refs/ cannot all be read: %s
 |Logged by a draft expiry that deleted and collected nothing, because a directory below `refs/` of the clone could not
-be listed (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]): the repository alias and the simple
+be listed or a file in it could not be read
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]): the repository alias and the simple
 class name of the exception, never its message, which carries a path. Repair the directory: until then no draft
 expires.
 |GIT_STORE-123 |GIT_STORE |Removed %s leftover lock files of repository %s: %s

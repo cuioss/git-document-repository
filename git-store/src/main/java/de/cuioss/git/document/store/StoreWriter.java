@@ -786,7 +786,7 @@ public final class StoreWriter implements AutoCloseable {
      * reference reaches it, so a blob a draft or commit holds as well stays.
      * <p>
      * The expiry destroys nothing it cannot see. Before the first delete it lists every directory below {@code refs/}
-     * of the clone; while one cannot be listed, it deletes nothing, collects nothing and ends as the passed-on
+     * of the clone and reads every file in them; while one cannot be listed or read, it deletes nothing, collects nothing and ends as the passed-on
      * {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail {@code refs/: <exception class>}.
      * <p>
      * One draft stops no other. A draft whose commit cannot be read is kept and counted
@@ -820,15 +820,17 @@ public final class StoreWriter implements AutoCloseable {
      *         {@code maintenance: the lock is held by another operation, retry later} when another operation of the
      *         clone holds the maintenance lock; the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail {@code refs/: <exception class>}
-     *         when a directory of references cannot be listed; each of these with no draft deleted and no garbage
-     *         collected. For a run that deleted no draft and is not complete: the passed-on
-     *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail
-     *         {@code refs/drafts/: <n> unreadable, kept} when it could not read a draft, else the passed-on
+     *         when a directory of references cannot be listed or a file in it cannot be read; each of these with no
+     *         draft deleted and no garbage collected. For a run that deleted no draft and is not complete, the
+     *         non-success of the first step it left undone: the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} when another garbage collection holds
-     *         {@code gc.pid}, or with the detail {@code refs/uploads/: locked, cleanup incomplete} when a stale upload
-     *         reference stayed locked, or {@link de.cuioss.git.document.core.GitOutcome#FAILED} of a failed listing,
-     *         delete or garbage collection, a commit JGit cannot parse included
-     *         ({@code gc: CorruptObjectException}). No detail names a draft, a path or the message of an exception
+     *         {@code gc.pid}, or with the detail {@code refs/drafts/: locked, cleanup incomplete} or
+     *         {@code refs/uploads/: locked, cleanup incomplete} when a stale draft or upload reference stayed locked,
+     *         or the non-success of a failed listing, delete or garbage collection, a commit JGit cannot parse
+     *         included ({@code gc: CorruptObjectException}); and, when it completed every step but kept a draft it
+     *         could not read, the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail
+     *         {@code refs/drafts/: <n> unreadable, kept}. No detail names a draft, a path or the message of an
+     *         exception
      * @throws NullPointerException if {@code now} is {@code null}
      */
     public StoreResult<ExpiryReport> expireDrafts(Instant now) {

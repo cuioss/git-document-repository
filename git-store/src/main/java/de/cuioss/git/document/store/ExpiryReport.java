@@ -46,7 +46,10 @@ public record ExpiryReport(List<String> deleted, int unreadable, Set<Undone> und
      */
     public enum Undone {
 
-        /** The stale drafts: a delete failed, so the drafts after it in name order were not looked at. */
+        /**
+         * The stale drafts: they could not be listed or a delete failed, so the drafts after it in name order were not
+         * looked at, or a stale draft stayed locked and is kept.
+         */
         DRAFTS,
 
         /** The records of applied drafts whose draft is gone: they could not be listed or one could not be deleted. */

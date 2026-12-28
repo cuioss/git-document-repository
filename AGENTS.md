@@ -233,7 +233,7 @@ reached by an operation made from within another listener's call also leaves tha
 a schedule that ends logs `GIT_STORE-116` and `FetchSchedule.failure()` /
 `AnchorSchedule.failure()` return the exception. `expireDrafts` answers an `ExpiryReport` (the deleted drafts, the
 number of unreadable ones, the steps left undone), `OK` once a draft was deleted or the run is complete: it deletes and
-collects nothing while a directory below `refs/` cannot be listed (`FAILED`, `GIT_STORE-122`), keeps and counts a draft
+collects nothing while a directory below `refs/` cannot be listed or a file in it cannot be read (`FAILED`, `GIT_STORE-122`), keeps and counts a draft
 it cannot read and goes on (`GIT_STORE-121`), and its collection ends as `FAILED` at a commit JGit cannot parse. The
 opening of the first writer of a clone in the JVM removes the lock files of references a process that ended left
 (package-private `LeftoverLocks`: `packed-refs.lock` and `*.lock` below `refs/`, WARN `GIT_STORE-123`). A text read as
