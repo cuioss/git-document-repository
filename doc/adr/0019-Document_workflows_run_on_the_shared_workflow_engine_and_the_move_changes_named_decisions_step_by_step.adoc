@@ -128,8 +128,9 @@ list of documents that wait for a role needs none, and a stored copy of it could
 
 === A review compares the content, and a call may name a commit
 
-A review is given for a revision: a digest over the blob ids of the content paths of the document, without the
-reserved directory and the generated output. A verdict and a finalize name the revision their actor saw and are
+A review is given for a revision: a digest over the content paths of the document, each with its mode and its blob
+id, without the reserved directory and the generated output. A file that is renamed or changes its mode is another
+revision, as the check of today takes it for a change. A verdict and a finalize name the revision their actor saw and are
 `CHANGED_SINCE_REVIEW` when the tip holds another. A call may name a commit in addition: it is then refused unless
 that commit lies in the history of the tip it saves or finalizes.
 

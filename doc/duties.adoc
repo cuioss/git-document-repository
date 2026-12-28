@@ -194,8 +194,11 @@ moves branches only, so it reaches the version commit. The walk covers that comm
 `refs/heads/main` covers a version only while `main` reaches its version commit: a hold can move `main` of the clone
 back behind it.
 
-A fetch writes a tag as the remote holds it. The application therefore compares the commit of the tag with
-`Version.commitId()` before it relies on the verification: the walk of a tag somebody moved starts at another commit.
+A fetch writes a tag as the remote holds it, so the walk of a tag somebody moved starts at another commit. The
+application therefore reads the commit of the tag before the verification and again after it, and relies on the
+result only when both are `Version.commitId()`. A fetch can move the tag away and back while the verification runs,
+as it can a branch: the limit of the first of the three above, and the protection of the tags on the server is the
+one way to close it.
 
 A call walks the whole history of its reference and, through `Source-Commit`, the saves behind every version. Its
 cost grows with the history: after a fetch that moved nothing there is nothing new to verify.
