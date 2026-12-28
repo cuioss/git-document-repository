@@ -89,7 +89,7 @@ Add to `AccessCheck`, to `WorkflowTasks.holders` and to the duties in `git-direc
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #286, a key the schema does not declare counts as a value where a mark covers it, also with an empty value, and the match names the object that holds it.
+*Fixed:* #289, a key the schema does not declare counts as a value where a mark covers it, also with an empty value, and the match names the object that holds it.
 
 *Attacker:* none; it affects the operator who answers a request for erasure.
 

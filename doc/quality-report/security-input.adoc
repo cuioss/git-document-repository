@@ -177,7 +177,7 @@ Say in the guide that an application fetches before it opens the index after suc
 
 *Severity:* medium. *Category:* resource. *Verified:* reproduced.
 
-*Fixed:* #286, `YamlWriter` counts while it writes, every block into one text, and stops at the limit of the reader; the calls of the library return the passed-on `MALFORMED`.
+*Fixed:* #289, `YamlWriter` counts while it writes, every block into one text, and stops at the limit of the reader; the calls of the library return the passed-on `MALFORMED`.
 
 *Attacker:* a user, through an application that passes on nested data without a bound of its own.
 
