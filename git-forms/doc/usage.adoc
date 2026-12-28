@@ -1434,7 +1434,10 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   (xref:design.adoc#pattern-budget[Design, Limits of a Pattern]).
 * Evaluations: one check evaluates at most 131,072 keywords of the schema plus 32 for each value of the data. Beyond
   that the check is `INVALID` at the document and reports nothing else
-  (xref:design.adoc#evaluation-budget[Design, Limit of the Evaluations]).
+  (xref:design.adoc#evaluation-budget[Design, Limit of the Evaluations]). The limit also holds
+  for a document that was saved before it applied: while the check of its stored data is beyond the limit, every
+  transition is refused, the finalize that resumes an unfinished one included, and it is never passed unchecked. Such
+  a document is written again only under a schema whose check of it stays within the limit.
 * Schemas: a chain of at most 11 schemas applied to the same value; `$schema`, where present, is Draft 2020-12 at every
   schema object.
 * A data file: at most 3,145,728 code points of YAML, read and written. A transition, a stage operation or an attached
