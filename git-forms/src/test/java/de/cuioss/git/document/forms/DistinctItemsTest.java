@@ -34,9 +34,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * The work of the evaluator of {@code uniqueItems} ({@link DistinctItems}): it looks at each item once and compares
- * distinct items with no other item. The test counts the reads and the comparisons of test doubles and measures no
- * time; {@link UniqueItemsTest} holds the answers.
+ * The work of the evaluator of {@code uniqueItems} ({@link DistinctItems}): it reads each item once and compares no
+ * item with another, also when every item has the same hash value. The test counts the reads and the comparisons of
+ * test doubles and measures no time; {@link UniqueItemsTest} holds the answers.
  */
 @DisplayName("The work of uniqueItems (GDR-FORMS-2)")
 class DistinctItemsTest {
@@ -82,7 +82,8 @@ class DistinctItemsTest {
 
         @Override
         public BigInteger asInteger() {
-            throw new UnsupportedOperationException();
+            reads.incrementAndGet();
+            return BigInteger.valueOf(value);
         }
 
         @Override
@@ -108,7 +109,8 @@ class DistinctItemsTest {
 
         @Override
         public int hashCode() {
-            return value;
+            // every node shares one hash value: a set of nodes would compare each with every node before it
+            return 0;
         }
     }
 
@@ -121,7 +123,7 @@ class DistinctItemsTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-2: distinct texts are each read once and compared as texts")
+    @DisplayName("GDR-FORMS-2: distinct texts are each read once and no node is compared with another")
     void distinctTextsAreReadOnce() {
         var reads = new AtomicInteger();
         var comparisons = new AtomicInteger();
@@ -135,31 +137,48 @@ class DistinctItemsTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-2: distinct items that are no texts are compared with no other item")
-    void distinctItemsAreNotComparedPairwise() {
+    @DisplayName("GDR-FORMS-2: distinct numbers of one hash value are each read once and compared with no other")
+    void distinctItemsOfOneHashValueAreNotCompared() {
+        var reads = new AtomicInteger();
         var comparisons = new AtomicInteger();
 
-        boolean distinct = DistinctItems.distinct(items(SimpleType.OBJECT, new AtomicInteger(), comparisons));
+        boolean distinct = DistinctItems.distinct(items(SimpleType.INTEGER, reads, comparisons));
 
         assertAll(
-                () -> assertTrue(distinct, "no two items are equal"),
-                () -> assertEquals(0, comparisons.get(), "items of different hash values meet no comparison"));
+                () -> assertTrue(distinct, "no two numbers are equal"),
+                () -> assertEquals(ITEMS, reads.get(), "each number is read once"),
+                () -> assertEquals(0, comparisons.get(), "no node is compared with another"));
     }
 
     @Test
-    @DisplayName("GDR-FORMS-2: an item equal to an earlier one ends the check with one comparison")
-    void duplicateIsFoundByOneComparison() {
+    @DisplayName("GDR-FORMS-2: an item equal to an earlier one is found after one read of each item")
+    void duplicateIsFound() {
         var reads = new AtomicInteger();
         var comparisons = new AtomicInteger();
-        List<JsonNode> objects = items(SimpleType.OBJECT, reads, comparisons);
-        objects.add(new Counting(SimpleType.OBJECT, 7, reads, comparisons));
-        List<JsonNode> texts = items(SimpleType.STRING, reads, comparisons);
-        texts.add(new Counting(SimpleType.STRING, 7, reads, comparisons));
+        List<JsonNode> numbers = items(SimpleType.INTEGER, reads, comparisons);
+        numbers.add(new Counting(SimpleType.INTEGER, 7, reads, comparisons));
+
+        boolean distinct = DistinctItems.distinct(numbers);
 
         assertAll(
-                () -> assertFalse(DistinctItems.distinct(objects), "the last item equals the eighth"),
-                () -> assertEquals(1, comparisons.get(), "compared with the one item of its hash value"),
-                () -> assertFalse(DistinctItems.distinct(texts), "the last text equals the eighth"),
-                () -> assertEquals(ITEMS + 1, reads.get(), "each text is read once"));
+                () -> assertFalse(distinct, "the last number equals the eighth"),
+                () -> assertEquals(ITEMS + 1, reads.get(), "each number is read once"),
+                () -> assertEquals(0, comparisons.get(), "no node is compared with another"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: a text is never taken for another item or for the end of a list")
+    void keysDoNotMeet() {
+        List<List<@Nullable Object>> distinct = List.of(
+                List.of("1", 1),
+                List.of("i1;", 1),
+                List.of(List.of("a", "b"), List.of("as1:b")),
+                List.of(List.of("a]", "b"), List.of("a", "]b")),
+                List.of(List.of(List.of(1), 2), List.of(List.of(1, 2))),
+                List.of(Map.of("a", "b"), Map.of("as1:b", "")),
+                List.of("", List.of(), Map.of()));
+
+        assertAll(distinct.stream().map(items -> () -> assertTrue(
+                DistinctItems.distinct(DataNode.root(items).asArray()), "distinct: " + items)));
     }
 }

@@ -118,7 +118,8 @@ final class StageChecks {
      *         {@link FormsOutcome#TRANSITION_REFUSED} for a stage that does not apply, is already completed or, for
      *         {@code reopen}, is not completed; {@link FormsOutcome#STAGES_OPEN} naming the open predecessors of a
      *         {@code complete}; the passed-on {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a part
-     *         file of the attempt that cannot be decoded
+     *         file of the attempt that cannot be decoded, and for a part whose YAML would be longer than the reader
+     *         takes, each naming the file
      */
     FormsResult<Optional<GitTreeEdit.Put>> operate(Map<String, @Nullable Object> tipData, SaveStep.Attempt attempt) {
         StageOperation active = operation;
@@ -128,7 +129,6 @@ final class StageChecks {
         Stage stage = active.stage();
         String path = Objects.requireNonNull(kit.layout().part(unit, stage.part()).value(),
                 "the part of a stage is a split part");
-        YamlDocumentCodec partCodec = kit.codec().part(stage.part());
         if (active.operation() == Operation.COMPLETE) {
             StageStatus status = Stages.status(stage, tipData);
             if (status == StageStatus.NOT_APPLICABLE) {
@@ -144,6 +144,19 @@ final class StageChecks {
         } else if (!Reserved.has(partOf(tipData, stage.part()), Stages.COMPLETION)) {
             return FormsResult.of(FormsOutcome.TRANSITION_REFUSED, TransitionOutcomes.STAGE_NOT_COMPLETED);
         }
+        return written(active, path, tipData, attempt);
+    }
+
+    /**
+     * The edit of the part file of a stage operation that may run: the part with or without its completion.
+     *
+     * @return the edit, or the passed-on {@link StoreOutcome#MALFORMED} naming the file for a part file of the attempt
+     *         that cannot be decoded and for a part whose YAML would be longer than the reader takes
+     */
+    private FormsResult<Optional<GitTreeEdit.Put>> written(StageOperation active, String path,
+            Map<String, @Nullable Object> tipData, SaveStep.Attempt attempt) {
+        String property = active.stage().part();
+        YamlDocumentCodec partCodec = kit.codec().part(property);
         Map<String, @Nullable Object> part;
         Optional<byte[]> held = attempt.content(path);
         if (held.isPresent()) {
@@ -153,7 +166,7 @@ final class StageChecks {
             }
             part = new LinkedHashMap<>(Objects.requireNonNull(decoded.value()));
         } else {
-            part = partOf(tipData, stage.part());
+            part = partOf(tipData, property);
         }
         if (active.operation() == Operation.COMPLETE) {
             Reserved.put(part, Stages.COMPLETION, new LinkedHashMap<>(completion));

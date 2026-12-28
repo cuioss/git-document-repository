@@ -241,9 +241,11 @@ array, an anchor no schema declares, a non-canonical array index.
 | A fragment that holds a `+`.
 
 | `$schema: not the dialect Draft 2020-12`
-| A `$schema` with another value, at the root or at any schema object below it, with or without an `$id`. The
-validator reads a nested object with `$schema` and `$id` as an embedded schema of the named dialect and, up to Draft 7,
-ignores every keyword beside its `$ref`
+| A `$schema` with another value, at the root or at any schema object below it, with or without an `$id`, and at an
+object under any other keyword that encloses a schema a reference selects. The validator reads a nested object with
+`$schema` and the id keyword of that dialect, with everything below it, as an embedded schema of the named dialect: up
+to Draft 7 it ignores every keyword beside a `$ref`, and it makes no evaluator for a keyword the older dialect does
+not know
 (link:https://github.com/harrel56/json-schema/blob/1.9.1/lib/src/main/java/dev/harrel/jsonschema/JsonParser.java[`JsonParser.parseObject`]),
 while the checks of the module read the file as Draft 2020-12: a limit, a person field or a link field there would be
 checked by nothing. A property named `$schema` and a literal value that holds the key are no keyword
@@ -539,12 +541,13 @@ children do not double its walk, and the missing fields with their order are tho
 The evaluator of the library collects the items in a hash set only for its own node classes and compares every pair of
 items of any other class, `DataNode` among them
 (link:https://github.com/harrel56/json-schema/blob/1.9.1/lib/src/main/java/dev/harrel/jsonschema/Evaluators.java[`UniqueItemsEvaluator`]),
-whatever `maxItems` says beside it. `DistinctItems` replaces it, where the dialect makes one: it looks at each item
-once and collects texts as strings and every other item as its node, by `DataNode.equals` and `hashCode`. These agree
-with the comparison of the library: the same type and, for numbers, the same canonical form, so `1` and `1.0` are equal;
-for lists equal items in the same order; for objects the same keys with equal values in any order
-(`UniqueItemsTest`, which compares each answer with that of the library; `DistinctItemsTest` counts the reads and
-comparisons).
+whatever `maxItems` says beside it. `DistinctItems` replaces it, where the dialect makes one: it reads each item
+once, writes it as a text, its key, and collects the keys in a hash set of strings, which stays fast also for keys
+chosen to share one hash value. Two items have the same key exactly when the library calls them equal: the same type
+and, for numbers, the same canonical form, so `1` and `1.0` are equal; for lists equal items in the same order; for
+objects the same keys with equal values in any order, the key writing them sorted. A text is written with its length
+before it, so none is taken for another item (`UniqueItemsTest`, which compares each answer with that of the library;
+`DistinctItemsTest` counts the reads and comparisons of items that share one hash value).
 
 === Nesting Limit
 

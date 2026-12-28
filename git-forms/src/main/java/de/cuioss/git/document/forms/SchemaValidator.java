@@ -100,7 +100,9 @@ public final class SchemaValidator {
      *
      * @param schema the schema of the kind
      * @param data   the data of the document
-     * @return {@link ValidationResult.Valid}, or {@link ValidationResult.Invalid} with every violation
+     * @return {@link ValidationResult.Valid}, or {@link ValidationResult.Invalid} with every violation; for a check
+     *         beyond its budget ({@link MatchBudget}) with the refused matches only, or with the one violation that
+     *         names the limit of the evaluations
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if the data holds a value outside the JSON data model or is nested deeper than
      *                                  128 levels
@@ -206,7 +208,8 @@ public final class SchemaValidator {
      * @param data   the data of the document
      * @return {@link ValidationResult.Valid} when no mandatory field is missing, otherwise
      *         {@link ValidationResult.MandatoryFieldsMissing} with the JSON Pointers of the missing fields, or
-     *         {@link ValidationResult.Invalid} when a match against a pattern was refused ({@link MatchBudget})
+     *         {@link ValidationResult.Invalid} when a match against a pattern was refused or the check needs more
+     *         evaluations of the schema than its budget holds ({@link MatchBudget})
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if the data holds a value outside the JSON data model or is nested deeper than
      *                                  128 levels, checked before any schema is applied

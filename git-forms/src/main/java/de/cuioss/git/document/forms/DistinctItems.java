@@ -19,6 +19,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 
 
 import dev.harrel.jsonschema.EvaluationContext;
@@ -36,14 +37,15 @@ import dev.harrel.jsonschema.SchemaParsingContext;
  * a list of distinct items costs comparisons that grow with the square of its length, whatever {@code maxItems} says
  * beside it, since the validator evaluates every keyword.
  * <p>
- * The evaluator here collects the items in hash sets. A text is collected as its {@link String}: a set of strings
- * stays fast also for texts chosen to share one hash value, since {@link java.util.HashMap} orders such keys by their
- * comparison. Every other item is collected as its node, by {@link DataNode#equals(Object)} and
- * {@link DataNode#hashCode()}, which agree with {@code JsonNodeUtil.equals}: two nodes are equal when they have the
- * same type and, for two numbers, the same canonical form, which the library compares through {@code asInteger} and
- * {@code asNumber}; for two lists, equal items in the same order; for two objects, the same keys with equal values,
- * whatever their order. So the answer is that of the library. Lists, objects or numbers chosen to share one hash value
- * are still compared with each other.
+ * The evaluator here writes each item as a text, its key, and collects the keys in a hash set. Two items have the same
+ * key exactly when {@code JsonNodeUtil.equals} calls them equal: the same type and, for two integers, the same
+ * {@code asInteger}; for two other numbers, the same {@code asNumber}, whose text tells the unscaled value and the
+ * scale as {@link java.math.BigDecimal#equals(Object)} compares them; for two lists, equal items in the same order; for
+ * two objects, the same keys with equal values, whatever their order, which the key writes sorted. A text is written
+ * with its length before it, so no text can be taken for the end of a list or for another item. A set of strings stays
+ * fast also for keys chosen to share one hash value, since {@link java.util.HashMap} orders such keys by their
+ * comparison; items compared as nodes would be compared with each other there. The keys together are about as long as
+ * the items.
  * <p>
  * The evaluator is made only where the dialect makes one, so what a vocabulary turns off stays off.
  */
@@ -79,20 +81,49 @@ final class DistinctItems implements EvaluatorFactory {
     }
 
     /**
-     * Whether no two items of a list are equal. Each item is looked at once and collected in a hash set.
+     * Whether no two items of a list are equal. Each item is looked at once and collected by its key.
      *
      * @param items the items
      * @return whether the items are distinct
      */
     static boolean distinct(List<JsonNode> items) {
-        Set<String> texts = new HashSet<>();
-        Set<JsonNode> others = new HashSet<>();
+        Set<String> keys = new HashSet<>();
         for (JsonNode item : items) {
-            boolean added = item.isString() ? texts.add(item.asString()) : others.add(item);
-            if (!added) {
+            var key = new StringBuilder();
+            key(item, key);
+            if (!keys.add(key.toString())) {
                 return false;
             }
         }
         return true;
+    }
+
+    /** Writes the key of a node: one text for all nodes {@code JsonNodeUtil.equals} calls equal, and for no other. */
+    private static void key(JsonNode node, StringBuilder key) {
+        switch (node.getNodeType()) {
+            case NULL -> key.append('n');
+            case BOOLEAN -> key.append(node.asBoolean() ? 't' : 'f');
+            case STRING -> text(node.asString(), key);
+            case INTEGER -> key.append('i').append(node.asInteger()).append(';');
+            case NUMBER -> key.append('d').append(node.asNumber()).append(';');
+            case ARRAY -> {
+                key.append('[');
+                node.asArray().forEach(item -> key(item, key));
+                key.append(']');
+            }
+            case OBJECT -> {
+                key.append('{');
+                new TreeMap<>(node.asObject()).forEach((name, value) -> {
+                    text(name, key);
+                    key(value, key);
+                });
+                key.append('}');
+            }
+        }
+    }
+
+    /** Writes a text with its length before it, so its content cannot end it. */
+    private static void text(String text, StringBuilder key) {
+        key.append('s').append(text.length()).append(':').append(text);
     }
 }

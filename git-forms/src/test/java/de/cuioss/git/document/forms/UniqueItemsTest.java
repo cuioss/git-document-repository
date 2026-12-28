@@ -18,6 +18,8 @@ package de.cuioss.git.document.forms;
 import static de.cuioss.git.document.forms.SchemaValidatorTest.schema;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 import java.math.BigDecimal;
@@ -116,7 +118,7 @@ class UniqueItemsTest {
 
         assertAll(what,
                 () -> assertEquals(DUPLICATES, result, "refused at the list, naming no item"),
-                () -> assertEquals(false, libraryAccepts(items), "as the evaluator of the library answers"));
+                () -> assertFalse(libraryAccepts(items), "as the evaluator of the library answers"));
     }
 
     @ParameterizedTest(name = "GDR-FORMS-2: uniqueItems accepts {0}")
@@ -126,7 +128,7 @@ class UniqueItemsTest {
 
         assertAll(what,
                 () -> assertInstanceOf(ValidationResult.Valid.class, result, "accepted"),
-                () -> assertEquals(true, libraryAccepts(items), "as the evaluator of the library answers"));
+                () -> assertTrue(libraryAccepts(items), "as the evaluator of the library answers"));
     }
 
     @Test

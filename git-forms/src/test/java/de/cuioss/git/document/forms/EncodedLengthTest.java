@@ -201,6 +201,37 @@ class EncodedLengthTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-3: a file detached from a small document whose YAML would be too long is MALFORMED, and"
+            + " nothing is written")
+    void detachedFileFromADocumentTooLongToWrite(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var key = document();
+        var attachment = new Attachment("01MAY15CTKHDYARFJ7PWERXRWE", "offer.txt", "text/plain", 8);
+        String directory = documentPath(key).substring(0, documentPath(key).length() - "document.yaml".length());
+        var seeded = commit(remote.repository(), StoreReferences.target(key), Map.of(
+                documentPath(key), bytes("title: A title\nowner: owner\nextra: " + NESTED + "\ngdr:\n  files:\n    "
+                        + attachment.id() + ":\n      name: offer.txt\n      media-type: text/plain\n      size: 8\n"),
+                directory + "files/" + attachment.id() + ".txt", bytes("an offer")), main);
+        var kind = AttachmentsTest.kind(null);
+        var schema = DocumentTransitionsTest.schema();
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, defined(kind, schema,
+                Workflow.defaultWorkflow(), DocumentTransitionsTest.template()), (Long) null)) {
+            value(fixture.writer().fetch());
+            var attachments = new Attachments(fixture.writer(), kind, schema, Workflow.defaultWorkflow(), null);
+
+            var result = attachments.detach(AUTHOR, key, attachment, "Remove the offer");
+
+            assertAll(
+                    () -> assertEquals(MALFORMED, result.outcome(), "a result, the passed-on MALFORMED"),
+                    () -> assertEquals(documentPath(key) + TOO_LONG, result.detail(),
+                            "the file and the limit, nothing of the content"),
+                    () -> assertNull(tip(fixture.bareClone(), draftOf(key)), "no draft"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "the branch as it was"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-3: a save whose merge with the branch would be too long is MALFORMED, and the branch"
             + " stays as it was")
     void mergeTooLongToWrite(@Remote LocalRemote remote) {

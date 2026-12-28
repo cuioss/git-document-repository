@@ -162,7 +162,31 @@ final class SchemaResources {
     }
 
     /** A URI resolved against a base, without its fragment, or {@code null} when it is no URI. */
-    private static @Nullable URI resolveUri(URI base, String reference) {
+    /**
+     * The objects of the file a schema object lies in, from the root down to the object that holds it; the schema
+     * object itself is not among them. The validator reads each of them too on its way to the schema, whatever
+     * keyword it stands under.
+     *
+     * @param schema a schema object of the file
+     * @return the enclosing objects, empty for the root and for an object that is none of the file
+     */
+    List<Map<?, ?>> enclosing(Map<?, ?> schema) {
+        List<Map<?, ?>> enclosing = new ArrayList<>();
+        @Nullable String pointer = pointerOf.get(schema);
+        if (pointer == null || pointer.isEmpty()) {
+            return enclosing;
+        }
+        @Nullable Object node = document;
+        for (String segment : pointer.substring(1).split("/", -1)) {
+            if (node instanceof Map<?, ?> map) {
+                enclosing.add(map);
+            }
+            node = child(node, segment);
+        }
+        return enclosing;
+    }
+
+        private static @Nullable URI resolveUri(URI base, String reference) {
         int hash = reference.indexOf('#');
         String uri = hash < 0 ? reference : reference.substring(0, hash);
         if (uri.isEmpty()) {

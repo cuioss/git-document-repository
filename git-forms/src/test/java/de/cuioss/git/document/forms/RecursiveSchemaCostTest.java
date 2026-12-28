@@ -142,6 +142,16 @@ class RecursiveSchemaCostTest {
         }
 
         @Override
+        public boolean equals(@Nullable Object other) {
+            return super.equals(other);
+        }
+
+        @Override
+        public int hashCode() {
+            return super.hashCode();
+        }
+
+        @Override
         public boolean containsKey(Object key) {
             if ("name".equals(key)) {
                 asked.incrementAndGet();

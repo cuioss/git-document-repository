@@ -61,6 +61,12 @@ class NestedDialectTest {
 
     static Stream<Arguments> refused() {
         return Stream.of(
+                Arguments.of("Draft 7 in an object under an unknown keyword that encloses a referenced schema", """
+                        {"type": "object",
+                         "properties": {"code": {"$ref": "lib#/definitions/a"}},
+                         "x-lib": {"$id": "lib", "$schema": "http://json-schema.org/draft-07/schema#",
+                                   "definitions": {"a": {"type": "string", "maxLength": 3}}}}
+                        """),
                 Arguments.of("Draft 7 in a schema with an $id",
                         bundling("\"$schema\": \"" + DRAFT_7 + "\", \"$id\": \"https://example.invalid/contact\",")),
                 Arguments.of("Draft 7 in a schema without an $id", bundling("\"$schema\": \"" + DRAFT_7 + "\",")),

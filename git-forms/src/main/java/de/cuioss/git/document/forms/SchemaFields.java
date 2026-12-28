@@ -191,32 +191,35 @@ final class SchemaFields {
      *                ends the walk, so a shared one costs one look for each such set and not one per path to it
      */
     private boolean holdsValue(@Nullable Object value, List<Map<?, ?>> applied, Map<Object, List<Set<Object>>> seen) {
-        if (value instanceof Map<?, ?> object) {
-            if (!firstLook(seen, object, applied)) {
-                return false;
+        return switch (value) {
+            case Map<?, ?> object -> firstLook(seen, object, applied) && holdsKey(object, applied, seen);
+            case List<?> items -> firstLook(seen, items, applied) && holdsItem(items, applied, seen);
+            case null -> false;
+            default -> !"".equals(value);
+        };
+    }
+
+    /** Whether an object inside a marked value holds a key the schema does not declare, or a value under a key. */
+    private boolean holdsKey(Map<?, ?> object, List<Map<?, ?>> applied, Map<Object, List<Set<Object>>> seen) {
+        for (Map.Entry<?, ?> entry : object.entrySet()) {
+            String name = (String) entry.getKey();
+            if (!declares(applied, name)
+                    || holdsBelow(entry.getValue(), () -> inPlace(ofProperty(applied, name)), seen)) {
+                return true;
             }
-            for (Map.Entry<?, ?> entry : object.entrySet()) {
-                String name = (String) entry.getKey();
-                if (!declares(applied, name)
-                        || holdsBelow(entry.getValue(), () -> inPlace(ofProperty(applied, name)), seen)) {
-                    return true;
-                }
-            }
-            return false;
         }
-        if (value instanceof List<?> items) {
-            if (!firstLook(seen, items, applied)) {
-                return false;
+        return false;
+    }
+
+    /** Whether a list inside a marked value holds an item that holds something. */
+    private boolean holdsItem(List<?> items, List<Map<?, ?>> applied, Map<Object, List<Set<Object>>> seen) {
+        for (int index = 0; index < items.size(); index++) {
+            int position = index;
+            if (holdsBelow(items.get(index), () -> inPlace(ofItem(applied, position)), seen)) {
+                return true;
             }
-            for (int index = 0; index < items.size(); index++) {
-                int position = index;
-                if (holdsBelow(items.get(index), () -> inPlace(ofItem(applied, position)), seen)) {
-                    return true;
-                }
-            }
-            return false;
         }
-        return value != null && !"".equals(value);
+        return false;
     }
 
     /** Whether a value inside a marked one holds something; its schemas are asked for only when it is an object or a list. */

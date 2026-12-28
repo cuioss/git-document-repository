@@ -113,7 +113,7 @@ final class MatchBudget {
     private long allowed = READS;
     private long used;
     /** The evaluations of keywords still allowed. */
-    private long evaluations;
+    private long left;
     private boolean spent;
     /** The refusals of the validation that runs apart, by their JSON Pointer within its value; {@code null} outside one. */
     private @Nullable Map<String, Violation> within;
@@ -123,8 +123,8 @@ final class MatchBudget {
         this(Long.MAX_VALUE);
     }
 
-    private MatchBudget(long evaluations) {
-        this.evaluations = evaluations;
+    private MatchBudget(long allowed) {
+        this.left = allowed;
     }
 
     /**
@@ -219,11 +219,11 @@ final class MatchBudget {
     }
 
     private boolean evaluate() {
-        if (evaluations == 0) {
+        if (left == 0) {
             spent = true;
             return false;
         }
-        evaluations--;
+        left--;
         return true;
     }
 

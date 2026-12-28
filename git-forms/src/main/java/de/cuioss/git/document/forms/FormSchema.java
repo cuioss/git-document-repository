@@ -35,8 +35,8 @@ import org.jspecify.annotations.Nullable;
  * The JSON Schema of a kind of document (GDR-FORMS-2, GDR-FORMS-3), in the dialect JSON Schema Draft 2020-12.
  * <p>
  * The schema is plain JSON Schema: a validator outside the library that supports the dialect uses it unchanged. Its
- * key {@code $schema} is absent or {@value #DIALECT}, at the root and at every schema object below it. Beyond the dialect the library reads three things from it: the
- * declaration order of the {@code properties} of every object, nested objects and the items of an array by their
+ * key {@code $schema} is absent or {@value #DIALECT}, at the root and at every schema object below it. Beyond the
+ * dialect the library reads three things from it: the declaration order of the {@code properties} of every object, nested objects and the items of an array by their
  * sub-schema, also where a branch of {@code allOf} or a {@code $ref} within the file declares them (but not a
  * {@code $dynamicRef}, {@code anyOf}, {@code oneOf} or a conditional, which apply depending on the data), which orders
  * the keys of the YAML the {@link YamlDocumentCodec} writes; and the annotation keyword

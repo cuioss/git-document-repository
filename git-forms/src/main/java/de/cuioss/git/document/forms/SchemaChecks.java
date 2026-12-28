@@ -139,14 +139,25 @@ final class SchemaChecks {
      * or its value is {@value FormSchema#DIALECT}.
      * <p>
      * Checked against the source of {@code dev.harrel:json-schema} 1.9.1: {@code JsonParser.parseObject} reads
-     * {@code $schema} of every object below the root. For one with an {@code $id} it parses the object as an embedded
-     * schema of the named dialect, and {@code JsonParser.parseEvaluators} then leaves out every keyword beside a
-     * {@code $ref} for a dialect up to Draft 7, while the checks of this module read the file as Draft 2020-12: a limit,
-     * a person field or a link field declared there would be checked by nothing. Without an {@code $id} the keyword
-     * has no effect in the validator; it is refused all the same, so no reader of the schema takes it for one.
+     * {@code $schema} of every object below the root. One that also holds the id keyword of the named dialect is
+     * parsed, with everything below it, as an embedded schema of that dialect: {@code JsonParser.parseEvaluators} then
+     * leaves out every keyword beside a {@code $ref} for a dialect up to Draft 7, and the evaluator factory of the
+     * older dialect makes no evaluator for a keyword it does not know, while the checks of this module read the file
+     * as Draft 2020-12. A limit, a person field or a link field declared there would be checked by nothing. An object
+     * without an id is refused all the same, so no reader of the schema takes its keyword for one that holds.
      */
     private static boolean namesAnotherDialect(Map<?, ?> schemaObject) {
         return schemaObject.containsKey(DIALECT_KEYWORD) && !FormSchema.DIALECT.equals(schemaObject.get(DIALECT_KEYWORD));
+    }
+
+    /**
+     * Whether an object that encloses a schema object names another dialect. The validator descends into the value of
+     * every keyword, one it does not know included, so an embedded schema of another dialect can enclose a schema that
+     * only a reference selects. Such an object may be a map of named sub-schemas, whose key {@code $schema} is a name:
+     * only a text counts here.
+     */
+    private static boolean enclosesInAnotherDialect(Map<?, ?> enclosing) {
+        return enclosing.get(DIALECT_KEYWORD) instanceof String dialect && !FormSchema.DIALECT.equals(dialect);
     }
 
     /**
@@ -160,7 +171,8 @@ final class SchemaChecks {
      * @return the problem, or {@code null} when there is none
      */
     static @Nullable String problem(SchemaResources resources, Map<?, ?> root, List<Map<?, ?>> schemas) {
-        if (schemas.stream().anyMatch(SchemaChecks::namesAnotherDialect)) {
+        if (schemas.stream().anyMatch(schema -> namesAnotherDialect(schema)
+                || resources.enclosing(schema).stream().anyMatch(SchemaChecks::enclosesInAnotherDialect))) {
             return OTHER_DIALECT;
         }
         switch (InPlaceCycles.find(resources, schemas)) {
