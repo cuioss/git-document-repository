@@ -374,7 +374,7 @@ class DraftExpiryTest {
                                     "the stale objects exist before the expiry"));
                 }
 
-                var deleted = value(writer.expireDrafts(now));
+                var deleted = value(writer.expireDrafts(now)).deleted();
 
                 try (Repository clone = openRepository(gitDir)) {
                     Ref fresh = clone.exactRef(freshRef);
@@ -410,7 +410,7 @@ class DraftExpiryTest {
                 var commitId = value(
                         writer.draft(persons.caller(author), key, List.of(new GitTreeEdit.Put(word(), content())), word()));
 
-                var deleted = value(writer.expireDrafts(now));
+                var deleted = value(writer.expireDrafts(now)).deleted();
 
                 try (Repository clone = openRepository(gitDir)) {
                     Ref draft = clone.exactRef(value(StoreReferences.draft(author.pseudonym(), key)));
@@ -449,7 +449,7 @@ class DraftExpiryTest {
                 try (Repository clone = openRepository(gitDir)) {
                     Ref draft = clone.exactRef(value(StoreReferences.draft(author.pseudonym(), key)));
                     assertAll(
-                            () -> assertEquals(StoreResult.ok(List.<String>of()), result, "OK, no draft deleted"),
+                            () -> assertEquals(StoreResult.ok(new ExpiryReport(List.of(), 0, Set.of())), result, "OK, no draft deleted"),
                             () -> assertEquals(commitId, Objects.requireNonNull(draft, "the draft is kept")
                                     .getObjectId().name(), "the draft is unchanged"));
                 }
@@ -488,13 +488,13 @@ class DraftExpiryTest {
                     keptTip = Objects.requireNonNull(clone.exactRef(draftRef), "the draft is kept").getObjectId();
                 }
                 var ordinary = writer.expireDrafts(draftAt);
-                var malformed = StoreResult.<List<String>>of(StoreOutcome.MALFORMED,
+                var malformed = StoreResult.<ExpiryReport>of(StoreOutcome.MALFORMED,
                         "now: out of range for drafts.expiry");
                 assertAll(
                         () -> assertEquals(malformed, beyond, "Instant.MAX is malformed, naming the argument"),
                         () -> assertEquals(malformed, below, "an underflowing cutoff is malformed"),
                         () -> assertEquals(commitId, keptTip.name(), "the draft is unchanged"),
-                        () -> assertEquals(StoreResult.ok(List.<String>of()), ordinary,
+                        () -> assertEquals(StoreResult.ok(new ExpiryReport(List.of(), 0, Set.of())), ordinary,
                                 "an ordinary now runs, the draft younger than drafts.expiry"),
                         () -> LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.INFO,
                                 GitStoreLogMessages.INFO.DRAFTS_EXPIRED.resolveIdentifierString()));
@@ -600,9 +600,9 @@ class DraftExpiryTest {
             var clock = new PausingClock(now);
 
             String updated;
-            StoreResult<List<String>> busy;
+            StoreResult<ExpiryReport> busy;
             ObjectId otherDuringBusy;
-            StoreResult<List<String>> retried;
+            StoreResult<ExpiryReport> retried;
             try (var writer = value(StoreWriter.open(storeRepository, gitDir, user(), configuration, List.of(),
                          providers(), new JGitRepositoryOperations(RemotePolicy.localOnly()), clock));
                  ExecutorService executor = Executors.newSingleThreadExecutor()) {
@@ -628,7 +628,7 @@ class DraftExpiryTest {
             try (Repository clone = openRepository(gitDir); RevWalk walk = new RevWalk(clone)) {
                 RevCommit commit = walk.parseCommit(ObjectId.fromString(updated));
                 Ref draft = clone.exactRef(draftRef);
-                var conflict = new StoreResult<List<String>>(new StoreResult.PassedOn(GitOutcome.CONFLICT), null,
+                var conflict = new StoreResult<ExpiryReport>(new StoreResult.PassedOn(GitOutcome.CONFLICT), null,
                         RepositoryGuard.BUSY);
                 assertAll(
                         () -> assertEquals(conflict, busy, "the busy expiry is a conflict naming the rule"),
@@ -638,7 +638,7 @@ class DraftExpiryTest {
                                 "the update stacks on the draft it found, not on nothing"),
                         () -> assertEquals(updated, Objects.requireNonNull(draft, "the updated draft is kept")
                                 .getObjectId().name(), "the draft points at the update"),
-                        () -> assertEquals(StoreResult.ok(List.of(otherRef)), retried,
+                        () -> assertEquals(StoreResult.ok(new ExpiryReport(List.of(otherRef), 0, Set.of())), retried,
                                 "the retry on the free lock deletes the stale draft only"),
                         () -> assertNull(clone.exactRef(otherRef), "the stale draft is gone after the retry"));
             }
@@ -661,7 +661,7 @@ class DraftExpiryTest {
                 var expiryRun = new DraftExpiry(word(), repository, new RepositoryGuard(),
                         new ReferenceUpdater(new InCoreWriter()), expiry, ATTEMPTS, uploads(repository));
 
-                var deleted = value(expiryRun.expire(now));
+                var deleted = value(expiryRun.expire(now)).deleted();
 
                 try (Repository clone = openRepository(gitDir)) {
                     Ref draft = clone.exactRef(draftRef);
@@ -703,7 +703,7 @@ class DraftExpiryTest {
 
             try (Repository repository = openRepository(gitDir)) {
                 var deleted = value(new DraftExpiry(word(), repository, new RepositoryGuard(),
-                        new ReferenceUpdater(new InCoreWriter()), expiry, ATTEMPTS, uploads(repository)).expire(now));
+                        new ReferenceUpdater(new InCoreWriter()), expiry, ATTEMPTS, uploads(repository)).expire(now)).deleted();
 
                 assertAll(
                         () -> assertEquals(List.of(), deleted, "no draft is stale"),
@@ -739,7 +739,7 @@ class DraftExpiryTest {
 
             try (Repository repository = openRepository(gitDir)) {
                 var deleted = value(new DraftExpiry(word(), repository, new RepositoryGuard(),
-                        new ReferenceUpdater(new InCoreWriter()), expiry, ATTEMPTS, uploads(repository)).expire(now));
+                        new ReferenceUpdater(new InCoreWriter()), expiry, ATTEMPTS, uploads(repository)).expire(now)).deleted();
 
                 assertAll(
                         () -> assertEquals(List.of(staleRef), deleted, "the stale draft is deleted despite the blob"),
@@ -753,11 +753,11 @@ class DraftExpiryTest {
          * A draft commit whose committer time lies beyond {@link Instant#MAX}: JGit 8.0.0
          * {@code RawParseUtils.parsePersonIdent} hands the seconds to {@code Instant.ofEpochSecond}
          * ({@code DateTimeException}), which {@code RepositoryReader.committer} converts into a
-         * {@code CorruptObjectException}, so the expiry is the passed-on {@code FAILED}, no exception, and the
-         * malformed draft is kept.
+         * {@code CorruptObjectException}, so the draft is kept and counted, no exception, and the expiry, which deleted
+         * nothing, is the passed-on {@code FAILED} naming the number.
          */
         @Test
-        @DisplayName("GDR-STORE-7: a draft whose committer time lies beyond Instant.MAX ends the expiry as FAILED")
+        @DisplayName("GDR-STORE-7: a draft whose committer time lies beyond Instant.MAX is kept and counted, the run FAILED")
         void committerOutOfRangeIsFailed() throws Exception {
             var gitDir = bareRepository();
             var draftRef = value(StoreReferences.draft(pseudonym(), key(Kind.PER_DOCUMENT)));
@@ -778,9 +778,9 @@ class DraftExpiryTest {
                 var result = assertDoesNotThrow(() -> expiryRun.expire(time()), "the expiry throws nothing");
 
                 assertAll(
-                        () -> assertEquals(new StoreResult<List<String>>(new StoreResult.PassedOn(GitOutcome.FAILED),
-                                        null, StoreReferences.DRAFTS + ": CorruptObjectException"), result,
-                                "the malformed draft ends the expiry as a read failure"),
+                        () -> assertEquals(new StoreResult<ExpiryReport>(new StoreResult.PassedOn(GitOutcome.FAILED),
+                                        null, StoreReferences.DRAFTS + ": 1 unreadable, kept"), result,
+                                "a run that deleted nothing names the number of drafts it could not read"),
                         () -> assertEquals(malformed, Objects.requireNonNull(repository.exactRef(draftRef))
                                 .getObjectId(), "the malformed draft is kept"));
             }
@@ -797,14 +797,14 @@ class DraftExpiryTest {
             }
             Files.writeString(gitDir.resolve(DraftExpiry.GC_PID), word() + " " + word());
 
-            StoreResult<List<String>> result;
+            StoreResult<ExpiryReport> result;
             try (Repository repository = openRepository(gitDir)) {
                 result = new DraftExpiry(word(), repository, new RepositoryGuard(),
                         new ReferenceUpdater(new InCoreWriter()), expiry(), ATTEMPTS, uploads(repository)).expire(now);
             }
 
             assertAll(
-                    () -> assertEquals(new StoreResult<List<String>>(new StoreResult.PassedOn(GitOutcome.CONFLICT),
+                    () -> assertEquals(new StoreResult<ExpiryReport>(new StoreResult.PassedOn(GitOutcome.CONFLICT),
                             null, DraftExpiry.GC_SKIPPED), result, "the skipped collection is a conflict"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                             GitStoreLogMessages.WARN.GARBAGE_COLLECTION_SKIPPED.resolveIdentifierString()));
@@ -820,7 +820,7 @@ class DraftExpiryTest {
                 commit(writer, draftRef, content(), now);
             }
 
-            StoreResult<List<String>> result;
+            StoreResult<ExpiryReport> result;
             boolean taken;
             try (var repository = new PidTakingRepository(gitDir.toFile())) {
                 result = new DraftExpiry(word(), repository, new RepositoryGuard(),
@@ -830,7 +830,7 @@ class DraftExpiryTest {
 
             assertAll(
                     () -> assertTrue(taken, "the other process takes gc.pid before JGit does"),
-                    () -> assertEquals(new StoreResult<List<String>>(new StoreResult.PassedOn(GitOutcome.CONFLICT),
+                    () -> assertEquals(new StoreResult<ExpiryReport>(new StoreResult.PassedOn(GitOutcome.CONFLICT),
                             null, DraftExpiry.GC_SKIPPED), result, "the skipped collection is a conflict"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                             GitStoreLogMessages.WARN.GARBAGE_COLLECTION_SKIPPED.resolveIdentifierString()));
@@ -851,7 +851,7 @@ class DraftExpiryTest {
                 assumeFalse(Files.isWritable(pack.toPath()), "the user can still write a read-only directory");
                 var alias = word();
 
-                StoreResult<List<String>> result;
+                StoreResult<ExpiryReport> result;
                 try (Repository repository = openRepository(gitDir)) {
                     result = new DraftExpiry(alias, repository, new RepositoryGuard(),
                             new ReferenceUpdater(new InCoreWriter()), expiry(), ATTEMPTS, uploads(repository))
@@ -905,7 +905,7 @@ class DraftExpiryTest {
                             () -> assertTrue(has(clone, blobId(content)), "the uploaded blob exists"));
                 }
 
-                var deleted = value(writer.expireDrafts(now));
+                var deleted = value(writer.expireDrafts(now)).deleted();
 
                 try (Repository clone = openRepository(gitDir)) {
                     assertAll(

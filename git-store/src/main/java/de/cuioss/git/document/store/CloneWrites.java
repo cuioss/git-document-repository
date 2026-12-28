@@ -369,7 +369,7 @@ final class CloneWrites {
     }
 
     /** Expires the drafts; see {@link StoreWriter#expireDrafts}. */
-    StoreResult<List<String>> expireDrafts(Instant now) {
+    StoreResult<ExpiryReport> expireDrafts(Instant now) {
         return parts.expiry().expire(now);
     }
 

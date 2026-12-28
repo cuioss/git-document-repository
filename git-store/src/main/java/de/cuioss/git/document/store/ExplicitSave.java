@@ -28,6 +28,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 
+import de.cuioss.git.document.core.GitIdentity;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.InCoreWriter;
@@ -427,7 +428,7 @@ final class ExplicitSave {
         String target = StoreReferences.target(key);
         Map<String, ObjectId> expected = new HashMap<>();
         for (Map.Entry<String, String> expectation : expectations.entrySet()) {
-            if (!ObjectId.isId(expectation.getValue())) {
+            if (!GitIdentity.isFullCommitId(expectation.getValue())) {
                 return report(target, new SaveResult.NotSaved(StoreOutcome.MALFORMED, INVALID_EXPECTED_BLOB_ID));
             }
             expected.put(expectation.getKey(), ObjectId.fromString(expectation.getValue()));

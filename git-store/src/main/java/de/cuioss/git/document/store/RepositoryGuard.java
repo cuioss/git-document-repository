@@ -34,7 +34,9 @@ import de.cuioss.git.document.core.GitOutcome;
  * The in-process coordination of one bare clone: one guard per clone and JVM ({@link #of(Path)}), shared by every
  * {@link StoreWriter} that opens the clone.
  * <p>
- * Draft writes, saves and finalizes take the shared side of the maintenance lock, the expiry of drafts, its deletes and
+ * Uploads, draft writes, the draft search, saves, finalizes, a fetch, the writes of a due check of the anchoring, the
+ * hold of an opening writer and the reopening of a binary content take the shared side of the maintenance lock; an
+ * upload holds it while it reads the stream of its caller. The expiry of drafts takes, for its deletes and
  * its garbage collection, the exclusive side, so no write runs while the expiry deletes references and objects; the
  * expiry never waits for that side, it ends with a conflict while another operation holds the lock. One
  * lock per draft reference serialises the saves of that draft, from the read of the draft and its applied-draft
@@ -80,8 +82,9 @@ final class RepositoryGuard {
     static final String REENTERED = "maintenance: re-entered from a callback that holds the shared lock";
 
     /**
-     * The detail of an exclusive request while another thread holds the maintenance lock: a draft write, a save or a
-     * finalize on the shared side, or another expiry on the exclusive side; the caller retries later.
+     * The detail of an exclusive request while another thread holds the maintenance lock: an upload, a draft write, a
+     * save, a finalize or another holder of the shared side, or another expiry on the exclusive side; the caller
+     * retries later.
      */
     static final String BUSY = "maintenance: the lock is held by another operation, retry later";
 
@@ -113,6 +116,9 @@ final class RepositoryGuard {
      */
     private final Set<StoreEvents> writers = ConcurrentHashMap.newKeySet();
 
+    /** Whether a writer of the clone was opened in this JVM; read and set under the monitor of the guard. */
+    private boolean opened;
+
     /**
      * The lock of one draft reference with the number of saves holding or waiting for it. The count is read and changed
      * only inside a {@link ConcurrentMap#compute} of its key, which the map runs atomically per key.
@@ -135,6 +141,23 @@ final class RepositoryGuard {
      */
     static RepositoryGuard of(Path clone) {
         return GUARDS.computeIfAbsent(canonical(Objects.requireNonNull(clone, "clone")), path -> new RepositoryGuard());
+    }
+
+    /**
+     * Runs an action at the opening of the first writer of the clone in this JVM, and at no later opening, whether
+     * the first one succeeds or not: the removal of the lock files a process that ended left ({@link LeftoverLocks}).
+     * An opening that runs at the same time waits until the action has ended, so it never reads or moves a reference
+     * while the action runs. The action runs before the opening takes a lock of the guard, and takes none.
+     *
+     * @param action the action of the first opening
+     * @throws NullPointerException if {@code action} is {@code null}
+     */
+    synchronized void atFirstOpen(Runnable action) {
+        Objects.requireNonNull(action, ACTION);
+        if (!opened) {
+            opened = true;
+            action.run();
+        }
     }
 
     /**
@@ -174,7 +197,8 @@ final class RepositoryGuard {
     }
 
     /**
-     * Runs an action under the shared side of the maintenance lock: a draft write, a save or a finalize.
+     * Runs an action under the shared side of the maintenance lock: an upload, a draft write, a save or a finalize,
+     * and every other operation the class description lists.
      *
      * @param action the action
      * @param <T>    the result type
@@ -195,8 +219,8 @@ final class RepositoryGuard {
      * between the check and the attempt.
      * <p>
      * The exclusive side is then taken by one atomic {@link java.util.concurrent.locks.Lock#tryLock()}, which never
-     * queues: while a draft write, a save or a finalize holds the shared side, or another expiry holds the exclusive
-     * side, the action does not run and the caller may retry later. No window lies between the test and the acquisition.
+     * queues: while an upload, a draft write, a save or a finalize holds the shared side, or another expiry holds the
+     * exclusive side, the action does not run and the caller may retry later. No window lies between the test and the acquisition.
      *
      * @param action the action
      * @param <V>    the value type of the result

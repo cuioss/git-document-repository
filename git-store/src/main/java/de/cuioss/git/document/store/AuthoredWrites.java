@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 
 
+import de.cuioss.git.document.core.GitIdentity;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -148,7 +149,7 @@ final class AuthoredWrites {
             if (!RepositoryReader.isRepositoryPath(expectation.getKey())) {
                 return StoreResult.of(StoreOutcome.MALFORMED, Binaries.INVALID_EXPECTED_PATH);
             }
-            if (!ObjectId.isId(expectation.getValue())) {
+            if (!GitIdentity.isFullCommitId(expectation.getValue())) {
                 return StoreResult.of(StoreOutcome.MALFORMED, ExplicitSave.INVALID_EXPECTED_BLOB_ID);
             }
             expected.put(expectation.getKey(), ObjectId.fromString(expectation.getValue()));
