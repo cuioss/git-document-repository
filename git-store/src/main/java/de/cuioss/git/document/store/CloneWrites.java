@@ -17,7 +17,6 @@ package de.cuioss.git.document.store;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -368,9 +367,9 @@ final class CloneWrites {
         return result;
     }
 
-    /** Expires the drafts; see {@link StoreWriter#expireDrafts}. */
-    StoreResult<List<String>> expireDrafts(Instant now) {
-        return parts.expiry().expire(now);
+    /** The draft expiry of the clone; see {@link StoreWriter#expireDrafts}. */
+    DraftExpiry expiry() {
+        return parts.expiry();
     }
 
     /**

@@ -44,6 +44,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.StreamSupport;
@@ -882,7 +883,7 @@ class StoreWriterDraftTest {
             var scripted = new ScriptedRepositoryOperations();
             var author = persons.caller(pseudonym());
             var key = key(Kind.PER_DOCUMENT);
-            AtomicReference<StoreResult<List<String>>> expired = new AtomicReference<>();
+            AtomicReference<StoreResult<ExpiryReport>> expired = new AtomicReference<>();
             AtomicReference<Thread> expiryRun = new AtomicReference<>();
 
             var providers = new StoreProviders(TestKeys.ed25519().source(), persons, null);
@@ -915,10 +916,10 @@ class StoreWriterDraftTest {
                         () -> assertNotNull(target, "the remote has the target"),
                         () -> assertEquals(saved.commitId(), Objects.requireNonNull(target).getObjectId().name(),
                                 "the remote holds the save"),
-                        () -> assertEquals(new StoreResult<List<String>>(new StoreResult.PassedOn(GitOutcome.CONFLICT),
+                        () -> assertEquals(new StoreResult<ExpiryReport>(new StoreResult.PassedOn(GitOutcome.CONFLICT),
                                         null, RepositoryGuard.BUSY), expired.get(),
                                 "the expiry of the other writer meets the save's lock and does not wait for it"),
-                        () -> assertEquals(StoreResult.ok(List.<String>of()), expiring.expireDrafts(now),
+                        () -> assertEquals(StoreResult.ok(new ExpiryReport(List.of(), 0, Set.of())), expiring.expireDrafts(now),
                                 "after the save the lock is free and the expiry runs"));
             }
         }

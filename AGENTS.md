@@ -174,7 +174,7 @@ records the draft commit it applies before its push (clone-only `refs/applying/`
 a draft commit that takes back staged changes only onto the draft commit its caller read (`CONFLICT` otherwise) and
 moves the record of an unsettled save before the draft, so no save takes back what was published. Binaries, reached through
 `writer.binaries()` (`Binaries`): `upload` streams content of a declared length into the clone under the clone-only
-`refs/uploads/<ulid>` and returns a `BinaryRef`, which its `draft` or `newDraft` or a save step consumes once; a `draft`
+`refs/uploads/<ulid>`, holding the maintenance lock while it reads the stream unless it has a transform, and returns a `BinaryRef`, which its `draft` or `newDraft` or a save step consumes once; a `draft`
 given expected blob ids writes only onto the files its caller read (`CONFLICT` otherwise, nothing written); `open` returns a
 `BinaryContent` stream; `upload` and `open` are bounded by
 `store.binaries.max-size` (default 16 MiB), a use may lower it and add a `BinaryCheck`; save and finalize copy every
@@ -233,7 +233,13 @@ operation whose refresh ends at a document the index already holds a failure of 
 exception reaches its caller; an exception of a listener
 reached by an operation made from within another listener's call also leaves that call, unless that listener handles it;
 a schedule that ends logs `GIT_STORE-116` and `FetchSchedule.failure()` /
-`AnchorSchedule.failure()` return the exception. Log messages: `GitStoreLogMessages`. Details:
+`AnchorSchedule.failure()` return the exception. `expireDrafts` answers an `ExpiryReport` (the deleted drafts, the
+number of unreadable ones, the steps left undone), `OK` once a draft was deleted or the run is complete: it deletes and
+collects nothing while a directory below `refs/` cannot be listed or a file in it cannot be read (`FAILED`, `GIT_STORE-122`), keeps and counts a draft
+it cannot read and goes on (`GIT_STORE-121`), and its collection ends as `FAILED` at a commit JGit cannot parse. The
+opening of the first writer of a clone in the JVM removes the lock files of references a process that ended left
+(package-private `LeftoverLocks`: `packed-refs.lock` and `*.lock` below `refs/`, WARN `GIT_STORE-123`). A text read as
+an object id is checked with `GitIdentity.isFullCommitId`, never `ObjectId.isId`. Log messages: `GitStoreLogMessages`. Details:
 [`git-store/README.adoc`](git-store/README.adoc).
 
 ### `git-forms`

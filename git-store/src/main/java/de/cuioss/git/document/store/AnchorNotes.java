@@ -33,6 +33,7 @@ import java.util.TreeSet;
 
 
 import de.cuioss.git.document.core.GitCommitMetadata;
+import de.cuioss.git.document.core.GitIdentity;
 import de.cuioss.git.document.core.GitNotes;
 import de.cuioss.git.document.core.InCoreWriter;
 import de.cuioss.git.document.core.ReferenceUpdater;
@@ -341,7 +342,7 @@ final class AnchorNotes {
         for (Ref ref : repository.getRefDatabase().getRefsByPrefix(keptPrefix)) {
             String name = ref.getName().substring(keptPrefix.length());
             @Nullable ObjectId blob = ref.getObjectId();
-            if (blob != null && ObjectId.isId(name)) {
+            if (blob != null && GitIdentity.isFullCommitId(name)) {
                 ObjectId subject = ObjectId.fromString(name);
                 @Nullable Kept proof = decodeKept(ExplicitSave.readBlob(repository, blob));
                 if (proof == null) {
@@ -530,7 +531,7 @@ final class AnchorNotes {
             return null;
         }
         String id = new String(content, 0, length, US_ASCII);
-        if (!ObjectId.isId(id)) {
+        if (!GitIdentity.isFullCommitId(id)) {
             return null;
         }
         ObjectId basis = ObjectId.fromString(id);

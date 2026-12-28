@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 
 
+import de.cuioss.git.document.core.GitIdentity;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -148,7 +149,7 @@ final class AuthoredWrites {
             if (!RepositoryReader.isRepositoryPath(expectation.getKey())) {
                 return StoreResult.of(StoreOutcome.MALFORMED, Binaries.INVALID_EXPECTED_PATH);
             }
-            if (!ObjectId.isId(expectation.getValue())) {
+            if (!GitIdentity.isFullCommitId(expectation.getValue())) {
                 return StoreResult.of(StoreOutcome.MALFORMED, ExplicitSave.INVALID_EXPECTED_BLOB_ID);
             }
             expected.put(expectation.getKey(), ObjectId.fromString(expectation.getValue()));
@@ -207,17 +208,20 @@ final class AuthoredWrites {
      * @param caller   the caller
      * @param key      the document or entry
      * @param edits    the edits that take the changes back
-     * @param restored the draft commit whose changes are taken back and the tip the caller read
+     * @param staged   the full id of the draft commit whose changes are taken back
+     * @param expected the full id of the draft commit the caller read
      * @param message  the commit message
      * @return the result of the write, or the non-success of the directory
-     * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
+     * @throws NullPointerException     if an argument is {@code null}; an exception of the directory propagates
+     *                                  unchanged
+     * @throws IllegalArgumentException if a commit id is no full object id
      */
-    StoreResult<String> restoreDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
-            DraftReferences.Restored restored, String message) {
+    StoreResult<String> restoreDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String staged,
+            String expected, String message) {
+        var restored = DraftReferences.Restored.of(staged, expected);
         Objects.requireNonNull(caller, CALLER);
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(edits, "edits");
-        Objects.requireNonNull(restored, "restored");
         Objects.requireNonNull(message, MESSAGE);
         StoreResult<Author> author = author(caller);
         if (!author.isOk()) {

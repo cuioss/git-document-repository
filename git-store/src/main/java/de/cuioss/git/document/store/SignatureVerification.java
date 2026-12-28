@@ -36,6 +36,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 
+import de.cuioss.git.document.core.GitIdentity;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
@@ -213,7 +214,7 @@ public final class SignatureVerification {
         public UnverifiedCommit {
             Objects.requireNonNull(commitId, "commitId");
             Objects.requireNonNull(reason, "reason");
-            if (!ObjectId.isId(commitId)) {
+            if (!GitIdentity.isFullCommitId(commitId)) {
                 throw new IllegalArgumentException("commitId: not a full object id");
             }
         }
@@ -736,7 +737,7 @@ public final class SignatureVerification {
                 return line.startsWith(TREE) ? line.substring(TREE.length()) : "";
             }
         });
-        if (!ObjectId.isId(id)) {
+        if (!GitIdentity.isFullCommitId(id)) {
             throw new CorruptObjectException(commit, "tree");
         }
         return ObjectId.fromString(id);
@@ -866,7 +867,7 @@ public final class SignatureVerification {
             if (start.startsWith(PARENT)) {
                 String parent = start.substring(PARENT.length(),
                         Math.min(start.length(), PARENT.length() + Constants.OBJECT_ID_STRING_LENGTH));
-                if (!ObjectId.isId(parent)) {
+                if (!GitIdentity.isFullCommitId(parent)) {
                     throw new CorruptObjectException(id, "parent");
                 }
                 parents.add(ObjectId.fromString(parent));

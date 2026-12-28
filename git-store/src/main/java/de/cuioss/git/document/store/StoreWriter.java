@@ -109,6 +109,8 @@ import org.jspecify.annotations.Nullable;
  *
  * @since 0.1
  */
+// operator-selected: AaK8RD7O8bjQ9Gp3s10J: public API decided by the operator (the report of expireDrafts)
+@SuppressWarnings("java:S6539")
 public final class StoreWriter implements AutoCloseable {
 
     /** The detail of a clone whose remote is not the registered one; it names no URL, credential or path. */
@@ -157,6 +159,13 @@ public final class StoreWriter implements AutoCloseable {
      * Before the writer is returned, every branch of the clone is checked against the configured
      * {@code signing.allowed-signers} and held before a commit outside the paths of its key, and before one with a tree
      * above the bound with and without that file (GDR-STORE-26, {@link #heldBranches()}).
+     * <p>
+     * The clone is the cache of one process. The opening of the first writer of a clone in the JVM therefore takes a
+     * lock file of a reference it finds for the leftover of a process that ended, and removes it with the warning
+     * {@code GIT_STORE-123}: {@code packed-refs.lock} and every regular file below {@code refs/} whose name ends with
+     * {@code .lock}. A later opening removes nothing. {@code gc.pid}, {@code gc.log.lock}, {@code config.lock} and the
+     * temporary files of the object database are not covered. A second process that writes to the same clone, which
+     * the store does not support, would lose a lock it holds.
      *
      * @param storeRepository the repository of the registry
      * @param gitDir          the git directory of the bare clone
@@ -308,8 +317,8 @@ public final class StoreWriter implements AutoCloseable {
      */
     public StoreResult<String> restoreDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
             String stagedDraftCommit, String expectedDraftCommit, String message) {
-        return binaries.storeClone().authored().restoreDraft(caller, key, edits,
-                DraftReferences.Restored.of(stagedDraftCommit, expectedDraftCommit), message);
+        return binaries.storeClone().authored().restoreDraft(caller, key, edits, stagedDraftCommit,
+                expectedDraftCommit, message);
     }
 
     /**
@@ -776,37 +785,59 @@ public final class StoreWriter implements AutoCloseable {
      * deleted the same way, also one no draft or save consumed; then a garbage collection runs. All run under the
      * exclusive side of the clone's maintenance lock, so no upload, draft write or save of this writer runs meanwhile.
      * The collection is reachability-based: it removes the blob of a deleted upload reference only when no other
-     * reference reaches it, so a blob a draft or commit holds as well stays. A stale upload reference another process
-     * holds locked is tried once more and left; the drafts are deleted and the garbage collected all the same, and the
-     * expiry ends as the passed-on {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail
-     * {@code refs/uploads/: locked, cleanup incomplete}, so the caller retries later.
+     * reference reaches it, so a blob a draft or commit holds as well stays.
      * <p>
-     * The expiry never waits for that lock: while a draft write, a save, a finalize or another expiry of the clone holds
-     * it, the expiry ends at once as the passed-on {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the
-     * detail {@code maintenance: the lock is held by another operation, retry later}, nothing deleted and no garbage
-     * collected, and the caller retries later. The exclusive side cannot be taken by a thread that holds the shared
-     * side: a call from a {@link SaveStep} or another callback that runs under the locks of an operation of the clone is
-     * refused first, instead of waiting for itself.
+     * The expiry destroys nothing it cannot see. Before the first delete it lists every directory below {@code refs/}
+     * of the clone and reads every file in them; while one cannot be listed or read, it deletes nothing, collects nothing and ends as the passed-on
+     * {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail {@code refs/: <exception class>}.
+     * <p>
+     * One draft stops no other. A draft whose commit cannot be read is kept and counted
+     * ({@link ExpiryReport#unreadable()}), and the expiry goes on with the other drafts, the uploads and the
+     * collection; such a draft stays until an operator removes its reference.
+     * <p>
+     * The caller learns what was deleted however the run ends. A run that deleted at least one draft answers
+     * {@link StoreOutcome#OK} with its {@link ExpiryReport}, also when a later step did not complete: the report names
+     * the deleted drafts and the steps left undone ({@link ExpiryReport#undone()}), such as the collection while
+     * another one holds {@code gc.pid} or a stale upload reference another process holds locked. A caller that reads
+     * {@link ExpiryReport#complete()} as {@code false} calls again later. The number of deleted drafts is logged for
+     * every run that reached the deletes ({@code GIT_STORE-4}).
+     * <p>
+     * The expiry never waits for the maintenance lock: while an upload, a draft write, a save, a finalize, a fetch, a
+     * due check of the anchoring or another expiry of the clone holds it, the expiry ends at once as the passed-on
+     * {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail
+     * {@code maintenance: the lock is held by another operation, retry later}, nothing deleted and no garbage
+     * collected, and the caller retries later. An upload without a transform holds the lock while it reads the stream of its caller, so
+     * an application bounds the time of a request body it hands to {@link Binaries#upload}. The exclusive side cannot
+     * be taken by a thread that holds the shared side: a call from a {@link SaveStep} or another callback that runs
+     * under the locks of an operation of the clone is refused first, instead of waiting for itself.
      *
      * @param now the current time
-     * @return {@link StoreOutcome#OK} with the full names of the deleted draft references, sorted, possibly none;
+     * @return {@link StoreOutcome#OK} with the report of a run that is complete, or that deleted at least one draft;
      *         {@link StoreOutcome#REFUSED} with the detail
      *         {@code maintenance: re-entered from a callback that holds the shared lock} for a call from a thread that
      *         holds the shared side of the maintenance lock; {@link StoreOutcome#MALFORMED} with the detail
      *         {@code now: out of range for drafts.expiry} when {@code now} or {@code now} minus {@code drafts.expiry}
-     *         lies outside the range of {@link java.time.OffsetDateTime}, such as {@link Instant#MAX}, with no draft
-     *         deleted and no garbage collected; or the passed-on
+     *         lies outside the range of {@link java.time.OffsetDateTime}, such as {@link Instant#MAX}; the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail
      *         {@code maintenance: the lock is held by another operation, retry later} when another operation of the
-     *         clone holds the maintenance lock, or when another garbage collection holds
-     *         {@code gc.pid}, or with the detail {@code refs/uploads/: locked, cleanup incomplete} when a stale upload
-     *         reference stayed locked, or {@link de.cuioss.git.document.core.GitOutcome#FAILED} of a failed read,
-     *         delete or
-     *         garbage collection
+     *         clone holds the maintenance lock; the passed-on
+     *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail {@code refs/: <exception class>}
+     *         when a directory of references cannot be listed or a file in it cannot be read; each of these with no
+     *         draft deleted and no garbage collected. For a run that deleted no draft and is not complete, the
+     *         non-success of the first step it left undone: the passed-on
+     *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} when another garbage collection holds
+     *         {@code gc.pid}, or with the detail {@code refs/drafts/: locked, cleanup incomplete},
+     *         {@code refs/applied/: locked, cleanup incomplete} or {@code refs/uploads/: locked, cleanup incomplete}
+     *         when the reference of a stale draft, of a record without a draft or of a stale upload stayed locked,
+     *         or the non-success of a failed listing, delete or garbage collection, a commit JGit cannot parse
+     *         included ({@code gc: CorruptObjectException}); and, when it completed every step but kept a draft it
+     *         could not read, the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail
+     *         {@code refs/drafts/: <n> unreadable, kept}. No detail names a draft, a path or the message of an
+     *         exception
      * @throws NullPointerException if {@code now} is {@code null}
      */
-    public StoreResult<List<String>> expireDrafts(Instant now) {
-        return binaries.storeClone().writes().expireDrafts(now);
+    public StoreResult<ExpiryReport> expireDrafts(Instant now) {
+        return binaries.storeClone().expireDrafts(now);
     }
 
     /**

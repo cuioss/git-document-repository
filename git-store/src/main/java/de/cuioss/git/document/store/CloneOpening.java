@@ -231,6 +231,8 @@ final class CloneOpening {
         var updater = new ReferenceUpdater(new InCoreWriter());
         int attempts = configuration.save().maxAttempts();
         var guard = RepositoryGuard.of(gitDirectory);
+        // before the hold moves a branch: a lock file found by the first writer of the clone in the JVM is a leftover
+        guard.atFirstOpen(() -> LeftoverLocks.remove(storeRepository.alias(), gitDirectory));
         // one closed flag per clone: the close sets it, the schedules, a save and a finalize read it
         var closed = new AtomicBoolean();
         var bareClone = new ExplicitSave.Clone(storeRepository.alias(), storeRepository.path(), repository,

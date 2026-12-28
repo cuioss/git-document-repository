@@ -398,7 +398,7 @@ class DebugRecordReferencesTest {
 
             Ref kept = repository.exactRef(draftRef);
             assertAll(
-                    () -> assertEquals(List.of(), value(expired), "no draft deleted"),
+                    () -> assertEquals(List.of(), value(expired).deleted(), "no draft deleted"),
                     () -> assertEquals(repository.movedTo(), Objects.requireNonNull(kept, "kept").getObjectId(),
                             "the changed draft is kept"),
                     () -> assertAliasOnly(alias, List.of(key.id(), draftRef, author.pseudonym())));
