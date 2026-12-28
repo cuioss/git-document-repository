@@ -313,8 +313,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-NFR-2[`git-store`, GDR-NFR-2].
   `commit.email` to `true` (xref:git-store.adoc#GDR-STORE-20[`git-store`, Configuration]); by default they stay
   empty. An address never appears in a result detail, exception message, log message or commit message.
 * What goes into an attestation is the application's duty: the store writes every trailer verbatim and permanently
-  into the repository history (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]). An application records no secret and
-  no personal data beyond what it chooses to record, such as a session id or the subject of its authority.
+  into the repository history (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]). An application must record no secret
+  and no personal data in it: no subject of its authority, no session identifier and no other value that relates to
+  one person. The store cannot recognise such a value, so this is a duty of the application and no check of the store.
 * No result detail, exception message or log message names a value of an attestation or a message of the
   application's verifier (xref:git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]); a detail names a position, a configuration
   key or a rule.

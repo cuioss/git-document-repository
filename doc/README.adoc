@@ -24,6 +24,12 @@ own repository, https://github.com/cuioss/Audit-Notary[`cuioss/Audit-Notary`], n
 documentation was `doc/app/` of this repository.
 ====
 
+[NOTE]
+====
+xref:duties.adoc[Duties of the Application and the Operator] lists what the guarantees of the libraries rest on: the
+duties of the application and of the operator, for all modules, each with the place that describes it.
+====
+
 [[_layout]]
 == Layout
 
@@ -58,6 +64,10 @@ behaviour, and what is not an extension point.
 
 |`doc/concepts/`, `doc/adr/`, `doc/clients/`
 |Concepts, decision records, clients.
+
+|`doc/duties.adoc`
+|The duties of the application and of the operator, for all modules: one row per duty, with who has it, what fails
+without it and the place that describes it. A guide states a duty of its module and links this page.
 
 |`doc/resources/diagrams/`
 |The diagrams of all documents.
@@ -284,7 +294,7 @@ design for a later plan.
 repository, reading, notes, identity, linked working trees, commit from a working tree, working-tree status, release
 of a branch reservation, bounded blob streams
 |xref:requirements/git-core.adoc#GDR-CORE-1[GDR-CORE-1] is met with one limit: JGit's JVM-wide process start is closed only when the application
-installs `RefusingFS.systemReader`, the recommended setup.
+installs `RefusingFS.systemReader`, a step of the setup.
 
 |xref:requirements/git-testing.adoc[git-testing]
 |Repository fixtures, the credential generator, the distinct text generator, the hermetic Git configuration

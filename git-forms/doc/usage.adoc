@@ -22,6 +22,9 @@ xref:../README.adoc#_public_types[README] lists every top-level public type.
 
 == Setup
 
+The guarantees of the module hold only while the application and the operator meet their duties.
+xref:../../doc/duties.adoc[Duties of the Application and the Operator] lists them for all modules.
+
 . Add the dependency:
 +
 [source,xml]
