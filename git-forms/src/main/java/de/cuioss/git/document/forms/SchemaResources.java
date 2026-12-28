@@ -161,7 +161,6 @@ final class SchemaResources {
         return found;
     }
 
-    /** A URI resolved against a base, without its fragment, or {@code null} when it is no URI. */
     /**
      * The objects of the file a schema object lies in, from the root down to the object that holds it; the schema
      * object itself is not among them. The validator reads each of them too on its way to the schema, whatever
@@ -186,6 +185,7 @@ final class SchemaResources {
         return enclosing;
     }
 
+    /** A URI resolved against a base, without its fragment, or {@code null} when it is no URI. */
     private static @Nullable URI resolveUri(URI base, String reference) {
         int hash = reference.indexOf('#');
         String uri = hash < 0 ? reference : reference.substring(0, hash);

@@ -630,7 +630,7 @@ class DocumentSearchTest {
 
             assertAll(
                     () -> assertEquals(FormsOutcome.OK, emptied.outcome(), () -> "saved: " + emptied.detail()),
-                    () -> assertEquals(List.of(key), afterEmptying.stream().map(hit -> hit.key()).toList(),
+                    () -> assertEquals(List.of(key), afterEmptying.stream().map(DocumentIndex.Hit::key).toList(),
                             "the document still holds the name, as a key"),
                     () -> assertEquals(List.of("/phones"), afterEmptying.getFirst().entry().personalFields(),
                             "the object that holds the key"),
