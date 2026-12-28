@@ -45,6 +45,10 @@ import org.eclipse.jgit.lib.Repository;
  * The tasks of the workflows of one repository (GDR-INBOX-6): every document in a state that declares
  * {@code notify: <team>/<role>} is a task of every person who holds that role.
  * <p>
+ * A holder is a person who has logged in: the search asks the person directory for the entries bound to a login
+ * ({@link PersonQuery.Binding#BOUND}), so a prefilled entry nobody has logged in for holds no task and receives no
+ * request.
+ * <p>
  * A task is computed on every call and never stored. It ends when the document leaves the state, and nobody marks it
  * done. A due deadline and an open stage create none. The library names the holders of a role only, never those of a
  * right, which it does not know.
@@ -85,12 +89,14 @@ public final class WorkflowTasks implements Finder<WorkflowTask, TaskQuery> {
      * Returns the tasks that satisfy the query.
      * <p>
      * A task whose role nobody holds has no holders: a search without a person returns it, so an application can find
-     * documents that wait for no one.
+     * documents that wait for no one. A role only entries without a login hold is such a role: its document is a task
+     * without holders, and a task of the person with the first search after a login is bound to the entry.
      *
      * @param query the query
      * @return {@link StoreOutcome#OK} with the tasks by collection and id of the document; {@link StoreOutcome#MALFORMED}
      *         for a kind the search does not cover; or the non-success of the document search ({@link DocumentIndex#find})
-     *         or of the person search ({@link PersonDirectory#find}), never a partial list
+     *         or of the person search ({@link PersonDirectory#find}), {@link StoreOutcome#NOT_SUPPORTED} of a provider
+     *         that cannot tell the bound entries included, never a partial list
      * @throws NullPointerException if {@code query} is {@code null}
      */
     @Override
@@ -148,8 +154,11 @@ public final class WorkflowTasks implements Finder<WorkflowTask, TaskQuery> {
      * holders of the role the state names with {@code notify}. The application sends the request through
      * {@code Messaging.send}.
      * <p>
-     * A holder is a person whose entry of the person directory names the role, and so a recipient, not a person with
-     * a right: with the provider {@code git} a user enters and changes the memberships of the entry alone, and
+     * A holder is a person whose entry of the person directory names the role and is bound to a login, and so a
+     * recipient, not a person with a right. An entry no login is bound to, such as a prefilled one, is no holder: a
+     * request sent before the binding would lie in an inbox that whoever binds the entry later reads. A state whose
+     * role only such entries hold has no holders; after the binding the person is one, and receives what is sent from
+     * then on. As for the right: with the provider {@code git} a user enters and changes the memberships of the entry alone, and
      * nobody confirms them. No right, approval or access derives from being a holder; where the workflow declares
      * a right on the transition or the state, the application's {@code AccessCheck} of {@code git-forms} decides it
      * from its own login and groups, and a transition without a right is open to every caller.
@@ -157,8 +166,10 @@ public final class WorkflowTasks implements Finder<WorkflowTask, TaskQuery> {
      * @param kind  the id of the kind of the document
      * @param state the state of the document
      * @return {@link StoreOutcome#OK} with the pseudonyms in the order of the person directory, none for a state
-     *         without {@code notify} and for a role nobody holds; {@link StoreOutcome#MALFORMED} for a kind the search
-     *         does not cover or a state its workflow does not have; or the non-success of the person search
+     *         without {@code notify} and for a role no person who has logged in holds; {@link StoreOutcome#MALFORMED}
+     *         for a kind the search does not cover or a state its workflow does not have; or the non-success of the
+     *         person search, {@link StoreOutcome#NOT_SUPPORTED} of a provider that cannot tell the bound entries
+     *         included
      * @throws NullPointerException if an argument is {@code null}
      */
     public StoreResult<List<String>> holders(String kind, String state) {
@@ -176,7 +187,8 @@ public final class WorkflowTasks implements Finder<WorkflowTask, TaskQuery> {
     }
 
     private StoreResult<List<String>> holders(Membership role) {
-        StoreResult<List<PersonEntry.Member>> found = persons.find(PersonQuery.anyMembership(Set.of(role)));
+        StoreResult<List<PersonEntry.Member>> found = persons
+                .find(PersonQuery.anyMembership(Set.of(role)).withBinding(PersonQuery.Binding.BOUND));
         return found.isOk() ? StoreResult.ok(Inbox.value(found).stream().map(PersonEntry.Member::pseudonym).toList())
                 : Inbox.passOn(found);
     }

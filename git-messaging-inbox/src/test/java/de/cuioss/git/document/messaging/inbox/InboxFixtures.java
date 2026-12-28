@@ -189,6 +189,7 @@ final class InboxFixtures {
     static final class Persons {
 
         private final Map<Membership, List<String>> holders = new ConcurrentHashMap<>();
+        private final Set<String> unbound = ConcurrentHashMap.newKeySet();
         private final AtomicBoolean unavailable = new AtomicBoolean();
         private final AtomicBoolean forgotten = new AtomicBoolean();
         private final PersonDirectory directory = mock(PersonDirectory.class);
@@ -206,8 +207,9 @@ final class InboxFixtures {
                 }
                 var query = (PersonQuery) getCurrentArgument(0);
                 return StoreResult.ok(query.anyMembership().stream()
-                        .flatMap(role -> holders.getOrDefault(role, List.of()).stream().map(pseudonym -> member(pseudonym,
-                                role)))
+                        .flatMap(role -> holders.getOrDefault(role, List.of()).stream()
+                                .filter(pseudonym -> matches(query.binding(), pseudonym))
+                                .map(pseudonym -> member(pseudonym, role)))
                         .toList());
             });
             replay(directory);
@@ -217,8 +219,27 @@ final class InboxFixtures {
             return new PersonEntry.Member(pseudonym, word(), Set.of(role), List.of(), null, null);
         }
 
+        /** Whether an entry satisfies the binding of a query: every entry is bound unless a test prefilled it. */
+        private boolean matches(PersonQuery.Binding binding, String pseudonym) {
+            return switch (binding) {
+                case ANY -> true;
+                case BOUND -> !unbound.contains(pseudonym);
+                case UNBOUND -> unbound.contains(pseudonym);
+            };
+        }
+
         void hold(Membership role, String... pseudonyms) {
             holders.put(role, List.of(pseudonyms));
+        }
+
+        /** Makes the entries of pseudonyms prefilled ones, which no login is bound to. */
+        void prefill(String... pseudonyms) {
+            unbound.addAll(List.of(pseudonyms));
+        }
+
+        /** Binds a prefilled entry to a login. */
+        void bind(String pseudonym) {
+            unbound.remove(pseudonym);
         }
 
         /** Resolves no caller while told to. */
