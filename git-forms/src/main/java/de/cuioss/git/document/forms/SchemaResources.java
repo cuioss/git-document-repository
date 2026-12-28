@@ -186,7 +186,7 @@ final class SchemaResources {
         return enclosing;
     }
 
-        private static @Nullable URI resolveUri(URI base, String reference) {
+    private static @Nullable URI resolveUri(URI base, String reference) {
         int hash = reference.indexOf('#');
         String uri = hash < 0 ? reference : reference.substring(0, hash);
         if (uri.isEmpty()) {

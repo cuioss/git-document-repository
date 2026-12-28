@@ -182,7 +182,7 @@ class EncodedLengthTest {
         var kind = AttachmentsTest.kind(null);
         var schema = DocumentTransitionsTest.schema();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, defined(kind, schema,
-                Workflow.defaultWorkflow(), DocumentTransitionsTest.template()), (Long) null)) {
+                     Workflow.defaultWorkflow(), DocumentTransitionsTest.template()), (Long) null)) {
             value(fixture.writer().fetch());
             var attachments = new Attachments(fixture.writer(), kind, schema, Workflow.defaultWorkflow(), null);
             byte[] content = bytes("an offer");
@@ -210,12 +210,12 @@ class EncodedLengthTest {
         String directory = documentPath(key).substring(0, documentPath(key).length() - "document.yaml".length());
         var seeded = commit(remote.repository(), StoreReferences.target(key), Map.of(
                 documentPath(key), bytes("title: A title\nowner: owner\nextra: " + NESTED + "\ngdr:\n  files:\n    "
-                        + attachment.id() + ":\n      name: offer.txt\n      media-type: text/plain\n      size: 8\n"),
+                + attachment.id() + ":\n      name: offer.txt\n      media-type: text/plain\n      size: 8\n"),
                 directory + "files/" + attachment.id() + ".txt", bytes("an offer")), main);
         var kind = AttachmentsTest.kind(null);
         var schema = DocumentTransitionsTest.schema();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, defined(kind, schema,
-                Workflow.defaultWorkflow(), DocumentTransitionsTest.template()), (Long) null)) {
+                     Workflow.defaultWorkflow(), DocumentTransitionsTest.template()), (Long) null)) {
             value(fixture.writer().fetch());
             var attachments = new Attachments(fixture.writer(), kind, schema, Workflow.defaultWorkflow(), null);
 
