@@ -117,7 +117,7 @@ class EncodedLengthTest {
         var key = document();
         try (var fixture = documents(remote)) {
 
-            var result = fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(new GitTreeEdit.Put(
+            var result = fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of(new GitTreeEdit.Put(
                     documentPath(key), bytes("title: A title\nowner: owner\nextra: " + NESTED + "\n"))));
 
             assertAll(
@@ -215,7 +215,7 @@ class EncodedLengthTest {
                     bytes("title: " + "a".repeat(1_600_000) + "\nowner: owner\n")), first);
             value(fixture.writer().fetch());
 
-            var result = fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of());
+            var result = fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of());
 
             assertAll(
                     () -> assertTooLong(documentPath(key), result),
