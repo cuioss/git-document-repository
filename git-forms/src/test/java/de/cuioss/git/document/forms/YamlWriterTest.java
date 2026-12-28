@@ -126,4 +126,26 @@ class YamlWriterTest {
                         "code points are counted, not chars"),
                 () -> assertEquals(Optional.empty(), writer.write(value, codePoints - 1), "one code point too long"));
     }
+
+    @Test
+    @DisplayName("GDR-FORMS-3: a string written with escapes counts with them, as a value and as a key")
+    void escapedStringsStopAtTheLimit() {
+        // a line separator is written as six code points
+        String separators = "\u2028".repeat(10);
+        String asValue = "a: \"" + "\\u2028".repeat(10) + "\"\n";
+        String asKey = "\"" + "\\u2028".repeat(10) + "\": 1\n";
+
+        assertAll(
+                () -> assertEquals(Optional.of(asValue), writer.write(Map.of("a", separators), asValue.length()),
+                        "a value of exactly the limit"),
+                () -> assertEquals(Optional.empty(), writer.write(Map.of("a", separators), asValue.length() - 1),
+                        "a value one code point too long"),
+                () -> assertEquals(Optional.of(asKey), writer.write(Map.of(separators, 1), asKey.length()),
+                        "a key of exactly the limit"),
+                () -> assertEquals(Optional.empty(), writer.write(Map.of(separators, 1), asKey.length() - 1),
+                        "a key one code point too long"),
+                () -> assertEquals(Optional.empty(),
+                        writer.write(Map.of("a", "\u2028".repeat(600_000)), 3_145_728),
+                        "3,600,002 code points written out, beyond the limit of the reader"));
+    }
 }

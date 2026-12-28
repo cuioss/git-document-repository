@@ -89,7 +89,7 @@ final class YamlWriter {
             switch (value) {
                 case Map<?, ?> map when !map.isEmpty() -> mapping(text, map, 0, "");
                 case List<?> list when !list.isEmpty() -> sequence(text, list, 0, "");
-                case null, default -> text.append(inline(value)).append("\n");
+                case null, default -> text.append(inline(value, text.room())).append("\n");
             }
         } catch (Full _) {
             return Optional.empty();
@@ -110,7 +110,7 @@ final class YamlWriter {
             if (!(entry.getKey() instanceof String key)) {
                 throw new IllegalArgumentException("not of the JSON data model: a key that is not a string");
             }
-            String rendered = scalar(key);
+            String rendered = scalar(key, text.room());
             if (rendered.codePointCount(0, rendered.length()) > MAX_IMPLICIT_KEY) {
                 // a reader takes no implicit key longer than 1024 characters: the key is written explicitly
                 text.append(start).append(EXPLICIT_KEY).append(rendered).append("\n").append(indentation).append(":");
@@ -128,7 +128,7 @@ final class YamlWriter {
                     text.append("\n");
                     sequence(text, list, indent + 1, INDENT.repeat(indent + 1));
                 }
-                case null, default -> text.append(" ").append(inline(value)).append("\n");
+                case null, default -> text.append(" ").append(inline(value, text.room())).append("\n");
             }
         }
     }
@@ -147,14 +147,19 @@ final class YamlWriter {
             switch (item) {
                 case Map<?, ?> map when !map.isEmpty() -> mapping(text, map, indent + 1, prefix);
                 case List<?> items when !items.isEmpty() -> sequence(text, items, indent + 1, prefix);
-                case null, default -> text.append(prefix).append(inline(item)).append("\n");
+                case null, default -> text.append(prefix).append(inline(item, text.room())).append("\n");
             }
             start = indentation;
         }
     }
 
-    /** An empty container or a scalar. */
-    private static String inline(@Nullable Object value) {
+    /**
+     * An empty container or a scalar.
+     *
+     * @param room the code points the text still takes
+     * @throws Full if a quoted string would be longer than the room
+     */
+    private static String inline(@Nullable Object value, int room) {
         return switch (value) {
             case null -> "null";
             case Map<?, ?> map -> "{}";
@@ -164,19 +169,36 @@ final class YamlWriter {
             case Integer number -> number.toString();
             case BigInteger number -> number.toString();
             case BigDecimal number -> number.toString();
-            case String string -> scalar(string);
+            case String string -> scalar(string, room);
             default -> throw new IllegalArgumentException("not of the JSON data model: " + value.getClass().getName());
         };
     }
 
-    /** A string, plain or double-quoted. */
-    private static String scalar(String text) {
+    /**
+     * A string, plain or double-quoted. A quoted string is longer than its text, by six for one for a character
+     * written as an escape, so the quoting stops at the room the text has left and builds nothing longer.
+     *
+     * @param room the code points the text still takes
+     * @throws Full if the quoted string would be longer than the room
+     */
+    private static String scalar(String text, int room) {
         if (PLAIN.matcher(text).matches() && !text.endsWith(" ") && Tag.STR.equals(RESOLVER.resolve(text, true))) {
             return text;
         }
-        var quoted = new StringBuilder(text.length() + 2).append('"');
-        // a lone surrogate is a code point of its own here, refused by appendEscaped
-        text.codePoints().forEach(codePoint -> appendEscaped(quoted, codePoint));
+        var quoted = new StringBuilder(Math.min(text.length(), room) + 2).append('"');
+        int codePoints = 2;
+        int index = 0;
+        while (index < text.length()) {
+            // a lone surrogate is a code point of its own here, refused by appendEscaped
+            int codePoint = text.codePointAt(index);
+            int before = quoted.length();
+            appendEscaped(quoted, codePoint);
+            codePoints += Character.isSupplementaryCodePoint(codePoint) ? 1 : quoted.length() - before;
+            if (codePoints > room) {
+                throw new Full();
+            }
+            index += Character.charCount(codePoint);
+        }
         return quoted.append('"').toString();
     }
 
@@ -233,6 +255,11 @@ final class YamlWriter {
             codePoints += added;
             written.append(part);
             return this;
+        }
+
+        /** The code points the text still takes. */
+        int room() {
+            return limit - codePoints;
         }
 
         @Override

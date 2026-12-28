@@ -144,11 +144,6 @@ final class DistinctItems implements EvaluatorFactory {
      * {@link java.math.BigDecimal} are never equal to each other, so one map numbers them all.
      */
     private static StringBuilder named(char type, Object value, StringBuilder key, Map<Object, Integer> names) {
-        Integer name = names.get(value);
-        if (name == null) {
-            name = names.size();
-            names.put(value, name);
-        }
-        return key.append(type).append(name).append(';');
+        return key.append(type).append(names.computeIfAbsent(value, _ -> names.size())).append(';');
     }
 }

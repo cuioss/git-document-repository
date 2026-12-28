@@ -982,8 +982,9 @@ orders or writes anything, and the length while it writes:
 
 * a value whose YAML would exceed 3,145,728 code points (3 Mi), the code point limit `YamlReader` sets for
   snakeyaml-engine. `YamlWriter` counts the code points as it writes, every block into the one text, and stops at the
-  first part that would pass the limit, so a value whose text would be far longer costs no more than the limit
-  (`YamlWriterTest`). A list in flow style is read within the limit and written with one item per line, indented by
+  first part that would pass the limit, a string written with escapes included, so the text it builds is never longer
+  than the limit (`YamlWriterTest`). The copy `encode` orders before it writes is as large as the value in memory, which
+  the limit does not bound. A list in flow style is read within the limit and written with one item per line, indented by
   two spaces per level, so data a file held can be too long to write;
 * a `BigDecimal` or `BigInteger` built in memory whose written form exceeds a number bound of <<GDR-FORMS-2>>, for
   example `new BigDecimal("1e1001")` or `BigInteger.TEN.pow(1000)`. The bounds come from `YamlReader` itself, so the
