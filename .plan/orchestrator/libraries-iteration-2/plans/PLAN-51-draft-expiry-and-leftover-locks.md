@@ -48,7 +48,7 @@ killed process left does not stop the writes of a repository after a restart, an
    - Persona: implementer
 4. **A lock file of a killed process does not stop a repository** (SEC-A-7). JGit locks a reference with a file beside it, and nothing removes
    the file after its process ended. Since PLAN-35 (#262) the hold goes on with the other branches after one it could not move, but the
-   fetch still ends as `FAILED` (`BranchHold.java:487-492`), so every save, every finalize and the next `StoreWriter.open` fail; a
+   fetch still ends as `FAILED` (`BranchHold.java:488-494`), so every save, every finalize and the next `StoreWriter.open` fail; a
    `packed-refs.lock` ends every expiry, and the lock of a draft ends the writes of that draft.
    **Question to the owner, before the code:** the opening of the first writer of a clone in the JVM removes the lock files below `refs/` and
    `packed-refs.lock` with a WARN (recommended: the clone is the cache of one process, ADR-0002, so a lock found then is a leftover), or
@@ -58,7 +58,7 @@ killed process left does not stop the writes of a repository after a restart, an
    - Persona: implementer
 5. **An expected blob id of any text is a result** (STORE-B-1). `ObjectId.isId` of JGit 8.0.0 casts each character to a byte and takes U+0130
    for the digit `0`, and `ObjectId.fromString` then throws with the value in its message. `AuthoredWrites.java:151`,
-   `ExplicitSave.java:430` and the lines of a checkpoint in `AnchorVerification.java:588` (at `e4f7940a`; PLAN-48 moves the last one) ask
+   `ExplicitSave.java:430` and the lines of a checkpoint in `AnchorVerification.java:754` (at `98a600a9`) ask
    `GitIdentity.isFullCommitId` instead. Read the other calls of `ObjectId.isId` in the main sources of `git-store` for a text of a caller
    or of a fetched object.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
@@ -126,19 +126,19 @@ killed process left does not stop the writes of a repository after a restart, an
 ## Claim Labels
 
 - OBSERVED: `DraftExpiry.collectGarbage` catches `GitAPIException` and `JGitInternalException` only and checks no listing before (`DraftExpiry.java:331-343`), at `e4f7940a`.
-  - verdict: corroborated | checked_at: e4f7940a | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at origin/main: DraftExpiry.java:331-343
+  - verdict: corroborated | checked_at: 98a600a9 | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at origin/main: DraftExpiry.java:331-343
 - OBSERVED: `DraftExpiry.deleteStale` returns at the first draft that cannot be read, and `deleteAndCollect` then skips the uploads and the collection (`DraftExpiry.java:217-220`, `:271-290`), at `e4f7940a`.
-  - verdict: corroborated | checked_at: e4f7940a | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at origin/main: DraftExpiry.java:217-290
+  - verdict: corroborated | checked_at: 98a600a9 | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at origin/main: DraftExpiry.java:217-290
 - OBSERVED: `Uploads.upload` reads the stream of the caller inside `guard.shared` (`Uploads.java:283-285`), at `e4f7940a`.
-  - verdict: corroborated | checked_at: e4f7940a | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at origin/main: Uploads.java:283-285
-- OBSERVED: `BranchHold.holdAll` goes on after a branch it could not move and then ends as `FAILED` with the detail of the first one (`BranchHold.java:450-493`), at `e4f7940a`.
-  - verdict: corroborated | checked_at: e4f7940a | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at origin/main: BranchHold.java:450-493
+  - verdict: corroborated | checked_at: 98a600a9 | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at origin/main: Uploads.java:283-285
+- OBSERVED: `BranchHold.holdAll` goes on after a branch it could not move and then ends as `FAILED` with the detail of the first one (`BranchHold.java:452-494`), at `98a600a9`.
+  - verdict: corroborated | checked_at: 98a600a9 | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at origin/main: BranchHold.java:452-494
 - OBSERVED: the two checks of an expected blob id ask `ObjectId.isId` (`AuthoredWrites.java:151`, `ExplicitSave.java:430`), and `GitIdentity.isFullCommitId` exists (`GitIdentity.java:104`), at `e4f7940a`.
-  - verdict: corroborated | checked_at: e4f7940a | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at origin/main: AuthoredWrites.java:151, ExplicitSave.java:430, GitIdentity.java:104
+  - verdict: corroborated | checked_at: 98a600a9 | by: libraries-iteration-2/next | rescoped: n/a | evidence: read at origin/main: AuthoredWrites.java:151, ExplicitSave.java:430, GitIdentity.java:104
 - HYPOTHESIS: with an unlistable directory of drafts, `deleteOrphanedApplied` reads a draft in it as gone and deletes the record of its applied commit, so the check has to come before the first delete; read in the source, not run. The test of deliverable 1 shows it.
-  - verdict: unverifiable | checked_at: e4f7940a | by: libraries-iteration-2/next | rescoped: n/a | evidence: the test of deliverable 1 shows it
+  - verdict: unverifiable | checked_at: 98a600a9 | by: libraries-iteration-2/next | rescoped: n/a | evidence: the test of deliverable 1 shows it
 - HYPOTHESIS: at the opening of the first writer of a clone in a JVM no lock file of a running operation can exist, the background collection of JGit after a fetch included; confirm before a file is removed.
-  - verdict: unverifiable | checked_at: e4f7940a | by: libraries-iteration-2/next | rescoped: n/a | evidence: the run confirms it before a file is removed
+  - verdict: unverifiable | checked_at: 98a600a9 | by: libraries-iteration-2/next | rescoped: n/a | evidence: the run confirms it before a file is removed
 
 ## Expected Surface
 
@@ -154,7 +154,8 @@ killed process left does not stop the writes of a repository after a restart, an
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-48
-- After PLAN-48 (#279), which works in the same package and the same documents. Beside PLAN-52 it shares
+- After PLAN-48 (#279 `98a600a9`, landed), which worked in the same package and the same documents. Beside PLAN-53 it shares `AGENTS.md`,
+  the setup section of `git-store/doc/usage.adoc` (a link) and `security-integrity.adoc` (operator, 2026-12-28). Beside PLAN-52 it shares
   `AGENTS.md` alone: whoever lands second takes `main` in.
 
 ## Hand-Off Command
