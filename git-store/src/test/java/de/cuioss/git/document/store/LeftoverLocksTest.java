@@ -206,7 +206,7 @@ class LeftoverLocksTest {
                         () -> assertFalse(Files.exists(packedLock), "packed-refs.lock is removed"),
                         () -> assertFalse(Files.exists(draftLock), "the lock beside the draft is removed"),
                         () -> assertEquals(moved, Objects.requireNonNull(
-                                writer.repository().exactRef(branch), "the branch exists").getObjectId(),
+                                        writer.repository().exactRef(branch), "the branch exists").getObjectId(),
                                 "the branch moved to the tip of the remote"),
                         () -> assertInstanceOf(SaveResult.Saved.class, other, "another document is saved"),
                         () -> assertEquals(StoreResult.ok(new ExpiryReport(List.of(), 0, Set.of())), expired,
