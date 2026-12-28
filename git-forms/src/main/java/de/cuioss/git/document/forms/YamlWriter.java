@@ -175,8 +175,9 @@ final class YamlWriter {
     }
 
     /**
-     * A string, plain or double-quoted. A quoted string is longer than its text, by six for one for a character
-     * written as an escape, so the quoting stops at the room the text has left and builds nothing longer.
+     * A string, plain or double-quoted. A quoted string is longer than its text, six code points for a character
+     * written as an escape, so the quoting checks the room the text has left before it adds one and builds nothing
+     * longer.
      *
      * @param room the code points the text still takes
      * @throws Full if the quoted string would be longer than the room
@@ -186,42 +187,43 @@ final class YamlWriter {
             return text;
         }
         var quoted = new StringBuilder(Math.min(text.length(), room) + 2).append('"');
+        // the two quotes are counted from the start, so the string is never longer than the room
         int codePoints = 2;
         int index = 0;
         while (index < text.length()) {
-            // a lone surrogate is a code point of its own here, refused by appendEscaped
+            // a lone surrogate is a code point of its own here, refused by escaped
             int codePoint = text.codePointAt(index);
-            int before = quoted.length();
-            appendEscaped(quoted, codePoint);
-            codePoints += Character.isSupplementaryCodePoint(codePoint) ? 1 : quoted.length() - before;
+            String written = escaped(codePoint);
+            codePoints += written.codePointCount(0, written.length());
             if (codePoints > room) {
                 throw new Full();
             }
+            quoted.append(written);
             index += Character.charCount(codePoint);
         }
         return quoted.append('"').toString();
     }
 
-    private static void appendEscaped(StringBuilder quoted, int codePoint) {
-        switch (codePoint) {
-            case '\\' -> quoted.append("\\\\");
-            case '"' -> quoted.append("\\\"");
-            case '\n' -> quoted.append("\\n");
-            case '\t' -> quoted.append("\\t");
-            case '\r' -> quoted.append("\\r");
+    /** A code point as a double-quoted string holds it: itself, or its escape. */
+    private static String escaped(int codePoint) {
+        return switch (codePoint) {
+            case '\\' -> "\\\\";
+            case '"' -> "\\\"";
+            case '\n' -> "\\n";
+            case '\t' -> "\\t";
+            case '\r' -> "\\r";
             default -> {
                 if (Character.isSupplementaryCodePoint(codePoint)) {
-                    quoted.appendCodePoint(codePoint);
-                } else if (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE) {
+                    yield Character.toString(codePoint);
+                }
+                if (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE) {
                     throw new IllegalArgumentException(
                             "not of the JSON data model: a string that is not valid Unicode");
-                } else if (isPrintable(codePoint)) {
-                    quoted.appendCodePoint(codePoint);
-                } else {
-                    quoted.append(String.format(Locale.ROOT, "\\u%04X", codePoint));
                 }
+                yield isPrintable(codePoint) ? Character.toString(codePoint)
+                        : String.format(Locale.ROOT, "\\u%04X", codePoint);
             }
-        }
+        };
     }
 
     /** The printable characters of YAML 1.2 below the supplementary planes, without the line separators. */

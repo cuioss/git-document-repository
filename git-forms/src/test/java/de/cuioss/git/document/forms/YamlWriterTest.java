@@ -144,6 +144,8 @@ class YamlWriterTest {
                         "a key of exactly the limit"),
                 () -> assertEquals(Optional.empty(), writer.write(Map.of(separators, 1), asKey.length() - 1),
                         "a key one code point too long"),
+                () -> assertEquals(Optional.empty(), writer.write("\u2028".repeat(2), 8),
+                        "a string alone, whose second escape would pass the limit"),
                 () -> assertEquals(Optional.empty(),
                         writer.write(Map.of("a", "\u2028".repeat(600_000)), 3_145_728),
                         "3,600,002 code points written out, beyond the limit of the reader"));
