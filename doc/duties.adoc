@@ -157,6 +157,18 @@ A configuration without `signing.allowed-signers` gives no signers: `from` is th
 * *Before a finalize*, on the working branch the finalize takes into `main`: its saves are reached from no other
   reference until then.
 
+The verification holds for the tip it walked from, and a finalize fetches again. So the application binds the
+finalize to the verified tip:
+
+* With `git-store`, it calls the overload of `finalizeVersion` that takes `expectedCommitId`, with the id of that tip.
+  A branch that moved since is then `CONFLICT`; the overload without the id merges whatever tip it fetches.
+* With `git-forms`, it passes `Change.reviewed(commitId)` with that id; a branch that moved since is
+  `CHANGED_SINCE_REVIEW` (xref:requirements/git-forms.adoc#GDR-FORMS-19[GDR-FORMS-19]).
+
+Neither binds `main`: every attempt of a finalize fetches `main` and merges onto the tip it finds. A commit somebody
+pushed onto `main` in between is therefore below the new version. The verification after the next fetch lists it,
+and the one way to keep it out is the protection of `main` on the server (<<_git_server_and_repositories>>).
+
 A call walks the whole history of its reference and, through `Source-Commit`, the saves behind every version. Its
 cost grows with the history: after a fetch that moved nothing there is nothing new to verify.
 

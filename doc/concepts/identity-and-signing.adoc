@@ -53,7 +53,7 @@ Update data/section-a.yaml
 Actor: p-01J8Z3K4M5N6P7Q8R9S0T1V2W3 <1>
 Transition: approve <2>
 Login-Source: https://login.example <3>
-Login-Time: 2026-11-12T14:03:11Z
+Login-Method: passkey
 Identity-Verification: performed <4>
 ----
 <1> The pseudonym from the person directory, written by the store.

@@ -113,8 +113,8 @@ Source: `MessagingSendTest.Deliveries.externalDeliveryCarriesPseudonymsAndAddres
 text.
 
 * *The sender* is a `Caller` of authority and subject, as for a save of `git-store`.
-* *The recipients* are pseudonyms of the person directory. The application chooses them; `send` delivers to every
-  current member, also to an entry no login is bound to (<<_limits>>).
+* *The recipients* are pseudonyms of the person directory. The application chooses them; `send` serves every
+  current member, also an entry no login is bound to (<<_limits>>), and the reports tell what each received.
 * *The subject* is one line. Subject and text are together at most 64 KiB in UTF-8.
 * *The link* names the document by alias, kind and id. `TypedLink.parse` reads it from its text form
   (xref:../../git-store/doc/usage.adoc#_read_a_typed_link[Using `git-store`, Read a typed link]).

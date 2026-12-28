@@ -190,17 +190,24 @@ A search with `TaskQuery.all()` also returns the documents whose role nobody hol
 A holder is a person who has logged in. A prefilled entry of the person directory that no login is bound to holds no
 task, and a document whose role only such entries hold has an empty list of holders. Once the person has logged in and
 bound the entry, the next search returns the document as a task of the person
-(`WorkflowTasksTest.becomesATaskWithTheBinding`).
+(`WorkflowTasksTest.becomesATaskWithTheBinding`). That holds while the bound entry names the role: a binding writes
+the memberships its user entered.
 
 === Ask for a document to be finalized
 
 [source,java]
 ----
 StoreResult<List<String>> holders = tasks.holders("note", state);
-messaging.send(sender, attestation, holders.value(), body, CommunicationType.INTERNAL);
+if (holders.isOk()) {
+    messaging.send(sender, attestation, holders.value(), body, CommunicationType.INTERNAL);
+}
 ----
 
 Source: `WorkflowTasksTest.namesTheHoldersForARequest` for the first call.
+
+A result that is not `OK` names nobody: so with a person directory of the application that cannot tell the entries
+bound to a login, which answers `NOT_SUPPORTED`
+(xref:extending.adoc#_person_directory[Extending `git-messaging-inbox`, Person directory]).
 
 `holders` names persons who have logged in only (`WorkflowTasksTest.namesNoEntryWithoutALogin`), so the request reaches
 no inbox of an entry nobody has logged in for. A person who binds a prefilled entry afterwards receives the requests
