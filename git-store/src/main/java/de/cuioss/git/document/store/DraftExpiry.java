@@ -41,6 +41,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.ReferenceUpdater;
 import de.cuioss.git.document.core.RepositoryReader;
+import de.cuioss.git.document.store.StoreWriter.ExpiryReport;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.errors.GitAPIException;

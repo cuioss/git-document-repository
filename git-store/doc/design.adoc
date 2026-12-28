@@ -1068,7 +1068,7 @@ orphaned records, the uploads and the collection, and logs the number as `GIT_ST
 (`DraftExpiryFaultsTest.unreadableDraftStopsNobody`). The draft stays until an operator removes its reference
 (xref:usage.adoc#_expire_drafts[Usage, Expire drafts]).
 
-*The report.* `ExpiryReport` holds the sorted full names of the deleted drafts (`deleted`), the number of drafts that
+*The report.* `StoreWriter.ExpiryReport` holds the sorted full names of the deleted drafts (`deleted`), the number of drafts that
 could not be read (`unreadable`) and the steps the run did not complete (`undone`); `complete()` tells whether
 anything is left for a later run. The steps run in this order, and one that cannot list or delete its references ends
 the run, so every later step is undone with it:

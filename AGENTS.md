@@ -231,7 +231,7 @@ operation whose refresh ends at a document the index already holds a failure of 
 exception reaches its caller; an exception of a listener
 reached by an operation made from within another listener's call also leaves that call, unless that listener handles it;
 a schedule that ends logs `GIT_STORE-116` and `FetchSchedule.failure()` /
-`AnchorSchedule.failure()` return the exception. `expireDrafts` answers an `ExpiryReport` (the deleted drafts, the
+`AnchorSchedule.failure()` return the exception. `expireDrafts` answers a `StoreWriter.ExpiryReport` (the deleted drafts, the
 number of unreadable ones, the steps left undone), `OK` once a draft was deleted or the run is complete: it deletes and
 collects nothing while a directory below `refs/` cannot be listed or a file in it cannot be read (`FAILED`, `GIT_STORE-122`), keeps and counts a draft
 it cannot read and goes on (`GIT_STORE-121`), and its collection ends as `FAILED` at a commit JGit cannot parse. The

@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Objects;
 
 
+import de.cuioss.git.document.store.StoreWriter.ExpiryReport;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.lib.Repository;
 

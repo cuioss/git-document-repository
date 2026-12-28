@@ -27,7 +27,8 @@ import java.util.List;
 import java.util.Set;
 
 
-import de.cuioss.git.document.store.ExpiryReport.Undone;
+import de.cuioss.git.document.store.StoreWriter.ExpiryReport;
+import de.cuioss.git.document.store.StoreWriter.ExpiryReport.Undone;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;

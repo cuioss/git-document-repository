@@ -160,7 +160,7 @@ public final class Binaries {
      * or save consumes loses its reference to {@link StoreWriter#expireDrafts} once its time lies at or before the
      * cutoff. The collection of the expiry is reachability-based: it removes the blob only when no other reference
      * reaches it. A stale reference another process holds locked is left, and the expiry reports its cleanup as
-     * incomplete ({@link ExpiryReport.Undone#UPLOADS}), so the caller retries.
+     * incomplete ({@link StoreWriter.ExpiryReport.Undone#UPLOADS}), so the caller retries.
      * <p>
      * The upload runs under the shared side of the maintenance lock, like a draft, and holds it while it reads
      * {@code content}: until the stream ends, every {@link StoreWriter#expireDrafts} of the clone is a
