@@ -2,10 +2,10 @@
   "id": "PLAN-53",
   "slug": "duties-and-messages-before-a-binding",
   "workstream": "WS-08",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "rb-53-duties-and-messages-before-a-binding",
-  "pr": "",
-  "landing": "",
+  "pr": "#285",
+  "landing": "landings/PLAN-53.md",
   "seq": 53
 }

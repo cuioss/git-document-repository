@@ -52,8 +52,11 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   `git-store`, m2 goes with NEW-STORE-D-1. From PLAN-49, m1 goes with SEC-B-4 and SEC-B-8; from PLAN-50, m1 waits for the design of `git-core`.
 - **PLAN-51 runs since 2026-12-28** (lane `rb-51-draft-expiry-and-leftover-locks`; the draft expiry; 6 deliverables; `git-store`): its claims were read again at `98a600a9` and hold.
 - **PLAN-52 runs since 2026-12-28** (lane `rb-52-schema-limits-and-personal-data`; the schema limits; 6 deliverables; `git-forms`).
-- **PLAN-53 runs since 2026-12-28** (lane `rb-53-duties-and-messages-before-a-binding`; operator: messages and duties; SEC-C-4, DOCS-2, DOCS-3, SEC-B-5 and the low DIR-A-5; 4 deliverables;
-  `git-messaging-inbox` and documents): it shares `AGENTS.md`, a usage guide and one report part with each of PLAN-51 and PLAN-52.
+- **PLAN-53 shipped 2026-12-28** (#285 `253cdd0e`, landings/PLAN-53.md): no blocker, one major, a false sentence of the page of duties; it is deliverable 5 of PLAN-54 with
+  three minors. m4 and the infos stay in the record.
+- **PLAN-54 is staged 2026-12-28** (operator: LIB-1 comparison; WS-09; 5 deliverables; documents only): the comparison of the rollout page of `cui-workflow` with the library as
+  built, the owner's decisions and one ADR. PLAN-51 changes `doc/duties.adoc` too, which its spec does not declare: whoever lands second takes `main` in.
+  The plans with code for `LIB-1` follow from its landing message, after PLAN-52.
 - **Then the other medium findings** of the quality report, grouped by cause, with the leftovers in landings/PLAN-30.md § Routing. Candidates:
   the save (6), the index (4) and the rest of the drafts (2) of `git-store`; one checked listing of references across three modules (SEC-B-7); what
   `VerifyFourEyes` reads on a shallow clone and of unsigned commits (SEC-B-4, SEC-B-8), after PLAN-52, which works in the same module.
@@ -584,6 +587,11 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 - **2026-12-28 — messages and duties are the third plan, beside PLAN-51 and PLAN-52** (question tool: "Messages and duties"; the question named
   the overlap on `AGENTS.md` and the usage guides): PLAN-53. SEC-B-5 joined it, since the page of duties answers it. Not chosen now: broken
   commits in a fetch (NEW-STORE-D-1 with m2 of landings/PLAN-48.md).
+- **2026-12-28 — the comparison for `LIB-1` is the next plan** (question tool: "LIB-1 comparison"): PLAN-54 in the new WS-09, from the message
+  `workflow-implementation-001` of the orchestrator of `cui-workflow` (#288). Not chosen now: the save after a lost answer (STORE-A-1, NEW-STORE-A-1, STORE-A-5),
+  which overlaps PLAN-51.
+- **2026-12-28 — the major of the merged PLAN-53 goes into PLAN-54** (orchestrator, by the plan profile: a false claim joins the open staged plan): one sentence of
+  `doc/duties.adoc`, with three minors of the same pages.
 
 ## Open Defects
 
@@ -596,8 +604,8 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
 > ↪ Archived to history.md § "PLAN-35 closed five of the six high findings on one bad input (#262)" — PLAN-35 shipped 2026-12-26 (#262 `458e3c72`, landings/PLAN-35.md); what is left are the next two entries
 > ↪ Archived to history.md § "PLAN-44 closed the last high finding of the report (#266)" — PLAN-44 shipped 2026-12-27 (#266 `1910dc2e`, landings/PLAN-44.md)
 > ↪ Archived to history.md § "PLAN-46 closed the two majors of PLAN-35 (#276)" — PLAN-46 shipped 2026-12-27 (#276 `12ca8979`, landings/PLAN-46.md)
-- **38 medium findings of the report carry no `*Fixed:*` line at `98a600a9`, and no high one is open** (counted 2026-12-28 over
-  `doc/quality-report/`; operator, 2026-12-25: after the high ones). 17 of the 38 have a plan: 7 in PLAN-51, 6 in PLAN-52, 4 in PLAN-53.
+- **34 medium findings of the report carry no `*Fixed:*` line at `253cdd0e`, and no high one is open** (counted 2026-12-28 over
+  `doc/quality-report/`; operator, 2026-12-25: after the high ones). 13 of the 34 have a plan: 7 in PLAN-51, 6 in PLAN-52.
   The largest groups without one are in `git-store` (save 6, index 4).
   [decided 2026-12-25, handle-open (5): stays; the next group is staged on the operator's word when a slot is free; see Decisions]
   [keep: open_item — retire when they are planned]
@@ -608,11 +616,15 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
   anchor notes are full stays full: each checkpoint it still makes has no proof (landings/PLAN-46.md; the usage guide of `git-store` states
   both). Whether a later repository of the alias may anchor the subjects of an earlier one is the owner's. No plan.
   [keep: open_item — staged on the operator's word]
+- **No signature can be verified by commit id** (landings/PLAN-53.md, the open question of SEC-B-5): `SignatureVerification.verify` takes a reference and does not tell
+  which commit it walked from, so a verification before a finalize is no proof; `doc/duties.adoc` says so. Either such a call or a setting that refuses a finalize
+  over an unverified commit is the owner's. No plan.
+  [keep: open_item — staged on the operator's word]
 - **The wait for the transport lock has no limit** (`RepositoryGuard` of `git-store`, the rest of SEC-A-1): a transfer now ends at a deadline, so
   a wait ends with it. No plan.
   [keep: open_item — staged on the operator's word]
 - **Landing records are incomplete:** the `/land-spec` runs send `total_tokens` unknown by design, and `review-gate` counts 0 review-body
-  findings where the runs handled some (#227: 7, #229: 3, #234: 4, #236 and #242: 13, #243: 3, #248: 2, #249: 2, #250: 2; for #255, #256, #259, #260, #262, #268, #272, #275, #276, #278, #279 and #280 the gate counts 6, 2, 2, 2, 8, 3, 2, 3, 3, 2, 8 and 8 but reads none as handled after the merge). For #236, #242, #248, #249, #250, #255, #256, #259, #260, #262, #266, #268, #272, #275, #276, #278, #279 and #280 the Sonar count was
+  findings where the runs handled some (#227: 7, #229: 3, #234: 4, #236 and #242: 13, #243: 3, #248: 2, #249: 2, #250: 2; for #255, #256, #259, #260, #262, #268, #272, #275, #276, #278, #279, #280 and #285 the gate counts 6, 2, 2, 2, 8, 3, 2, 3, 3, 2, 8, 8 and 3 but reads none as handled after the merge). For #236, #242, #248, #249, #250, #255, #256, #259, #260, #262, #266, #268, #272, #275, #276, #278, #279, #280 and #285 the Sonar count was
   not re-verified either: the read is `undecidable` after a merge. plan-marshall's to fix; reconcile by re-reading `review-gate` and the PR.
   [decided 2026-12-25, handle-open (6): stays, plan-marshall's to fix; see Decisions]
   [keep: open_item — recurs for every landing until the lane and the gate record them]

@@ -31,7 +31,7 @@ grouped by their shared cause; a low one is fixed only where a plan rewrites the
 | PLAN-50-malformed-trees-and-merge-base | shipped | #278, landings/PLAN-50.md; CORE-B-1, CORE-B-4, m1 to m3 of landings/PLAN-45.md |
 | PLAN-51-draft-expiry-and-leftover-locks | running | STORE-B-1, 4, 5, 6, 7, SEC-B-6, SEC-A-7 |
 | PLAN-52-schema-limits-and-personal-data | running | FORMS-B-3, B-4, B-5, B-6, B-18, SEC-C-3, SEC-D-3 |
-| PLAN-53-duties-and-messages-before-a-binding | running | SEC-C-4, DOCS-2, DOCS-3, SEC-B-5, DIR-A-5 |
+| PLAN-53-duties-and-messages-before-a-binding | shipped | #285, landings/PLAN-53.md; SEC-C-4, DOCS-2, DOCS-3, SEC-B-5, DIR-A-5 |
 
 ## Sequencing and Surface Notes
 
