@@ -25,6 +25,9 @@ resolution from memory. Every expected outcome is a result: `DirectoryResult` fo
 
 == Setup
 
+The guarantees of the module hold only while the application and the operator meet their duties.
+xref:../../doc/duties.adoc[Duties of the Application and the Operator] lists them for all modules.
+
 Add the dependency (coordinates in xref:../README.adoc[the README]) and require the module:
 
 [source,java]
@@ -488,6 +491,13 @@ A write of the pair on another thread while the bind runs is refused as without 
 (`FirstLoginTest#shouldConfineBindHoldToTheBindsThread`). An entry that is bound or holds none of the entered
 memberships is `NOT_BINDABLE` (`pseudonym: not bindable`).
 . If the first login ends without an entry, call `drop(authority, subject)` to release the held pseudonym.
+
+CAUTION: A binding and the memberships of an entry are the user's own statement; the module confirms neither. Whoever
+logs in first with a matching team and role can bind an entry meant for someone else. That user then appears as the
+person documents name and reads the messages sent to the entry before
+(xref:../../doc/concepts/directory-and-catalogs.adoc#_first_login[Directory and Catalogs, First Login], with the
+trace and the repair). Offer a binding candidate only to a user the application expects for it, or leave the binding
+to an administrator's approval.
 
 When another instance saved an entry for the same subject hash meanwhile, `create` and `bind` answer `OK` with the
 pseudonym of that entry. When an erasure of the pseudonym `create` would write was published meanwhile, `create` is
@@ -1021,7 +1031,9 @@ The exceptions of each read: xref:design.adoc#failure-analysis[`git-directory` D
 * An image upload a refused save did not consume stays in the writer's clone until the application runs
   `StoreWriter.expireDrafts`.
 
-What the application owes:
+[[_what_the_application_owes]]
+What the application owes for this module; xref:../../doc/duties.adoc[Duties of the Application and the Operator]
+lists these duties with those of all modules:
 
 * *Create or bind before the first write of a new user*: the directory refuses a pair without an entry, so every
   draft, save and finalize of it is refused.

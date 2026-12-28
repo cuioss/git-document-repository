@@ -1,0 +1,393 @@
+= Duties of the Application and the Operator
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:sectnums:
+
+This page lists every duty the guarantees of the libraries rest on. The libraries check none of them, unless a row
+says so: a duty that is not met fails silently.
+
+Each row names the duty, who has it, what fails without it and the one place that describes it. The *application* is
+the code built on the libraries, and the row is its developer's. The *operator* runs the application, its Git server
+and its CI. A duty no other document describes is described in <<_duties_described_here>>.
+
+== Git Server and Repositories
+
+The application reaches the Git server as one technical user, and the server holds what the libraries cannot protect
+from the outside.
+
+[cols="3,1,3,3"]
+|===
+|Duty |Who |What fails without it |Described in
+
+|Give the right to push to the technical user only, on `main`, on the working, collection and per-key branches, on
+the version and checkpoint tags and on `refs/notes`. Forbid every force-push and every deletion by anybody else.
+|operator
+|Versions and person entries can be rewritten, and versions and proofs deleted or moved. A commit pushed onto a
+working branch reaches `main` with the next finalize. The verification classes report a rewritten or foreign
+reference, but not a removal that takes its proof along.
+|xref:../git-store/doc/usage.adoc#_protect_the_references_on_the_git_server[Using `git-store`, Protect the references on the Git server]
+
+|Decide who may read each repository.
+|operator
+|Everyone who may read a repository sees all its documents and their history. The libraries check no reader.
+|xref:concepts/identity-and-signing.adoc#_one_technical_user[Identity and Signing, One Technical User]
+
+|Delete a repository after its retention period.
+|operator
+|Data stay beyond their period: the store deletes no repository.
+|xref:concepts/data-protection.adoc#_repositories_per_confidentiality_and_retention_class[Data Protection, Repositories per Confidentiality and Retention Class]
+
+|After a rotation of `persons`, delete the old repository, its clones and its backups.
+|operator
+|Erased personal data remain. A reader of the old repository joins the pseudonym before an erasure with the one
+after it.
+|xref:requirements/general.adoc#GDR-GEN-8[GDR-GEN-8]
+|===
+
+== Keys and Evidence
+
+A signature shows that the application made a commit, and a proof that a commit existed at a time. Both hold only
+while the keys are protected and somebody verifies.
+
+[cols="3,1,3,3"]
+|===
+|Duty |Who |What fails without it |Described in
+
+|Protect the commit-signing key.
+|operator
+|Whoever holds it signs as the application.
+|xref:concepts/identity-and-signing.adoc#_what_has_to_be_done_right[Identity and Signing, What Has to Be Done Right]
+
+|Use a signing key of its own for every repository and every environment.
+|operator
+|A signed commit of a test installation is valid in production.
+|<<_one_signing_key_per_repository_and_environment>>
+
+|Take the allowed signers from the trusted CI configuration, never from the repository under verification.
+|operator
+|An attacker lists the own key as allowed.
+|xref:../git-store/doc/usage.adoc#_verify_signatures_and_anchors_from_ci[Using `git-store`, Verify signatures and anchors from CI]
+
+|Run `VerifySignatures` and `VerifyAnchors` in CI, on a mirror clone. Run `VerifySignatures` on `main`, on the newest
+checkpoint tag, on the notes of each provider and on every branch whose saves are to be verified before a finalize.
+|operator
+|A foreign commit, a foreign checkpoint or a missing proof stays unnoticed. An ordinary clone holds no notes, so a job
+on one checks less than it shows.
+|xref:../git-store/doc/usage.adoc#_verify_signatures_and_anchors_from_ci[Using `git-store`, Verify signatures and anchors from CI]
+
+|Verify signatures in the application: after each fetch and before a finalize. Decide what a finding means.
+|application
+|Unsigned content is shown, decided on and finalized like any other.
+|<<_signatures_at_run_time>>
+
+|Run `VerifyOutput` and `VerifyFourEyes` in CI, `VerifyFourEyes` with every path of the alias.
+|operator
+|A changed output, or a version approved by its own editor, stays unnoticed.
+|xref:../git-forms/doc/usage.adoc#_check_the_output_from_ci[Using `git-forms`, Check the output from CI] and the
+section after it
+
+|Give `VerifyFourEyes` the whole history with all tags, and a configuration the repository cannot change.
+|operator
+|The job is green and checked nothing, or judges by rules a pushed branch changed.
+|<<_the_repository_and_the_configuration_of_verifyfoureyes>>
+
+|Keep the anchor key under another responsibility than the Git administration, and a copy of the proofs outside the
+administrator's control.
+|operator
+|One person rewrites the history and its proofs without a trace. The store itself refuses an anchor key that is the
+commit-signing key.
+|xref:concepts/evidence-and-companion-stores.adoc#_detecting_a_removed_state[Evidence and Companion Stores, Detecting a Removed State]
+
+|Schedule the periodic fetch and the periodic anchoring, watch `failure()` of both, and schedule again after one
+ended.
+|application
+|The index becomes old, and versions stay without a proof.
+|xref:../git-store/doc/usage.adoc#_wiring_order[Using `git-store`, Wiring order]
+|===
+
+[#_signatures_at_run_time]
+=== Signatures at Run Time
+
+The libraries verify few signatures while the application runs. This section says which, and what is left to the
+application.
+
+*What the libraries check.* Only the hold of a branch looks at a signature, and only while a line of
+`signing.allowed-signers` carries `paths`. It runs on every open of the writer, on every fetch and before the push of
+a save or finalize. It holds a branch before a commit outside the paths of its key, and before a commit above 16 MiB
+that changes a file
+(xref:../git-store/doc/usage.adoc#_restrict_a_signing_key_to_paths[Using `git-store`, Restrict a signing key to paths]).
+
+*What they do not check.* Every other commit is read as it is:
+
+* an unsigned commit, and one whose signature is invalid, of an unknown key or of a key outside its validity;
+* every commit, while no key carries `paths`;
+* a tag, a checkpoint commit and a notes commit, since the hold covers branches only.
+
+The store opens, fetches, indexes, saves onto and finalizes such a commit, and the transitions, the directory and the
+inbox read it like any other. The only caller of `SignatureVerification.verify` in the libraries is the main class
+`VerifySignatures`.
+
+*When the application verifies.* It calls `SignatureVerification.verify` itself:
+
+[source,java]
+----
+StoreResult<AllowedSigners> signers = AllowedSigners.from(configuration);
+StoreResult<List<SignatureVerification.UnverifiedCommit>> unverified =
+        SignatureVerification.verify(writer.repository(), "refs/heads/main", signers.value());
+----
+
+Source: `VerifySignatures.run`, which makes the same call for every reference of its command line, and the Javadoc of
+`SignatureVerification.verify`.
+
+* *After each fetch*, on `refs/heads/main` and on every branch whose content the application shows or decides on. A
+  fetch is what brings a commit somebody else pushed into the clone.
+* *Before a finalize*, on the working branch the finalize takes into `main`: its saves are reached from no other
+  reference until then.
+
+A call walks the whole history of its reference and, through `Source-Commit`, the saves behind every version. Its
+cost grows with the history: after a fetch that moved nothing there is nothing new to verify.
+
+*What a finding means.* An `OK` result lists every commit without a valid signature with its reason, newest first; an
+empty list verifies the reference. The libraries decide nothing from it, so the application does:
+
+* It does not finalize over a listed commit, and does not present its content as approved.
+* It tells the operator, who finds out how the commit reached the server: the technical user alone may push
+  (<<_git_server_and_repositories>>).
+* It keeps the commits the operator has judged. A listed commit stays in the history, so every later call lists it
+  again.
+* A result that is not `OK` verified nothing: `INCOMPLETE` for a shallow history, the passed-on `NOT_FOUND` for an
+  unknown reference and `FAILED` for a repository that cannot be read. The application treats it like a finding.
+
+The libraries have no setting that refuses a finalize over an unverified commit.
+
+[#_one_signing_key_per_repository_and_environment]
+=== One Signing Key per Repository and Environment
+
+A signature names neither the repository nor the branch it was made for: it covers the commit alone
+(`SourceSigner`). A signed commit therefore verifies wherever it is pushed, as long as its key is listed there.
+
+The operator gives every repository and every environment a signing key of its own, and lists in
+`signing.allowed-signers` of an installation only the keys of that installation. A commit of a test installation is
+then a commit of an unknown key in production, which the verification lists.
+
+[#_the_repository_and_the_configuration_of_verifyfoureyes]
+=== The Repository and the Configuration of `VerifyFourEyes`
+
+`VerifyFourEyes` reads the versions from the tags and the performers from the commits between two versions. It does
+not refuse a repository that lacks either:
+
+* On a shallow clone its walk ends at the boundary, so a transition behind it is not seen.
+* On a clone without tags it finds no version.
+
+Both runs exit `0` and print nothing; `PocSECB7Test` of the quality report reproduced them
+(xref:quality-report/security-integrity.adoc#SEC-B-8[SEC-B-8]). The operator runs the check on a clone with the whole
+history and all tags, the mirror clone the verification of `git-store` uses
+(xref:../git-store/doc/usage.adoc#_verify_signatures_and_anchors_from_ci[Using `git-store`, Verify signatures and anchors from CI]).
+
+The check judges by the workflow of `<configuration-dir>` as it is when the check runs. The operator takes that
+directory from the trusted CI configuration, as the allowed signers, and never from the repository under
+verification: a pushed branch could change the rule it is judged by.
+
+== Host and Process
+
+The clone holds drafts, person entries and messages, and the process holds the credential of the technical user.
+
+[cols="3,1,3,3"]
+|===
+|Duty |Who |What fails without it |Described in
+
+|Install `RefusingFS.systemReader` before the first use of JGit in the JVM.
+|application
+|JGit starts the `git` program once per JVM to read the system configuration.
+|xref:../git-core/doc/usage.adoc#_wiring_order[Using `git-core`, Wiring order]
+
+|Keep the JDK logger `sun.net.www.protocol.http.HttpURLConnection` above `FINE`.
+|operator
+|The credential of the technical user is written to the log.
+|xref:../git-core/doc/usage.adoc#limits[Using `git-core`, Limits]
+
+|Do not set the system property `javax.net.debug` to `plaintext` or `all`.
+|operator
+|The credential of the technical user is written to the output of the process.
+|<<_the_tls_debug_output_of_the_jdk>>
+
+|Give the directories of the clone and of the cache, and their parent directory, to the account of the application
+alone. Protect the files below them, their access control lists and their backup the same way.
+|operator
+|Another account of the host reads drafts, persons and messages, or redirects the token of the technical user. The
+libraries refuse a clone or cache directory of another account, or one its group or others may write to. They check
+neither the parent, the files below nor the backup.
+|xref:../git-store/doc/usage.adoc#_wiring_order[Using `git-store`, Wiring order]
+
+|Keep the clone on persistent storage with a backup.
+|operator
+|Drafts are lost: they live in the clone only, on the instance that wrote them.
+|xref:concepts/storage-engine.adoc#_two_levels_of_saving[The Storage Engine on Git, Two Levels of Saving]
+
+|Restore a clone with the owner and the modes it had, before the application starts.
+|operator
+|The next draft expiry can destroy fresh drafts.
+|<<_restoring_a_clone>>
+
+|Call `expireDrafts`, and again later after a `CONFLICT`.
+|application
+|Abandoned drafts, garbage and unconsumed uploads stay in the clone.
+|xref:../git-store/doc/usage.adoc#_expire_drafts[Using `git-store`, Expire drafts]
+|===
+
+[#_the_tls_debug_output_of_the_jdk]
+=== The TLS Debug Output of the JDK
+
+The system property `javax.net.debug` makes the JDK print what a TLS connection sends. With the value `plaintext` or
+`all` the output holds the request header with the credential of the technical user, as a hex dump; with
+`ssl:handshake` it does not. The quality report read both from the decoded output of a clone
+(xref:quality-report/security-boundary.adoc#SEC-A-9[SEC-A-9]).
+
+`git-core` does not refuse a transfer under such a value. An operator who looks for a certificate problem sets
+`ssl:handshake`, and treats an output written with `plaintext` or `all` as a secret.
+
+[#_restoring_a_clone]
+=== Restoring a Clone
+
+The draft expiry runs JGit's garbage collection, which deletes at once what no reference reaches. JGit reports no
+error for a directory of references it cannot list, so the drafts below it count as garbage: the expiry answers `OK`
+and their content is gone (xref:quality-report/security-integrity.adoc#SEC-B-6[SEC-B-6], checked there in JGit
+8.0.0).
+
+One directory with a wrong owner or mode after a restore is such a fault. The operator restores a clone with the
+owner and the modes it had, and checks them before the application starts. Only the drafts written since the last
+expiry are at risk, since the collection packs the references it has read.
+
+== Personal Data
+
+The history of a repository keeps what was written into it. What must not stay is kept out before the write.
+
+[cols="3,1,3,3"]
+|===
+|Duty |Who |What fails without it |Described in
+
+|Record no secret and no personal data in an attestation: no subject, no session identifier, no other value that
+relates to one person.
+|application
+|The value stays in the signed history for good. A subject there links the pseudonym to the login beyond every
+erasure.
+|xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]
+
+|Assign no name and no e-mail address of a person as the id of a catalog entry.
+|application
+|The id is part of a path and reaches the history and the log.
+|xref:../git-directory/doc/usage.adoc#_what_the_application_owes[Using `git-directory`, What the application owes]
+
+|Put no name and no address into the key of a collection that keeps one branch per key.
+|application
+|The key is part of a reference name and of log lines.
+|xref:requirements/git-store.adoc#GDR-STORE-29[GDR-STORE-29]
+
+|Keep out of the subject and the text of a message what must not stay in the history.
+|application
+|The inbox keeps a removed and an erased message in its history until the rotation of `persons`.
+|xref:concepts/messaging.adoc#_data_protection_of_message_content[Messaging, Data Protection of Message Content]
+
+|Log a result detail only where a pseudonym may appear.
+|application
+|A log links a person to a draft or to an inbox.
+|xref:../git-forms/doc/usage.adoc#_exceptions_and_details[Using `git-forms`, Exceptions and details]
+
+|Do not pass `--names` to `ListDocuments` in CI.
+|operator
+|The CI log holds the names of documents.
+|xref:../git-forms/doc/usage.adoc#inspecting[Using `git-forms`, Inspecting a repository by hand]
+
+|Inform the users about the processing of their data, answer a request for erasure in time, and say what an erasure
+does not remove.
+|operator
+|These duties of the law stay with the operator; the libraries meet none of them.
+|xref:concepts/data-protection.adoc#_what_has_to_be_done_right[Data Protection, What Has to Be Done Right]
+
+|After an erasure in the directory, erase the inbox of the person: once every sending instance has fetched the
+erasure and every running send has returned.
+|application
+|Messages of an erased person remain, and a send that resolved the recipient before can still save one.
+|xref:../git-messaging-inbox/doc/usage.adoc#_erase_a_persons_messages[Using `git-messaging-inbox`, Erase a person's messages]
+
+|Call `Inbox.expire` from a scheduler.
+|application
+|Messages marked done stay beyond the retention.
+|xref:../git-messaging-inbox/doc/usage.adoc#_run_the_retention[Using `git-messaging-inbox`, Run the retention]
+
+|Send a message only to an entry of the person directory that is bound to a login.
+|application
+|Whoever binds a prefilled entry later reads the messages sent to it before.
+|xref:../git-messaging/doc/usage.adoc#_limits[Using `git-messaging`, Limits]
+|===
+
+== Rights and Content
+
+The libraries know pseudonyms, roles and the names of rights. Who may do what is decided by the application.
+
+[cols="3,1,3,3"]
+|===
+|Duty |Who |What fails without it |Described in
+
+|Decide who may read a draft and a document, and who may write one.
+|application
+|The libraries check no reader; a transition without a right is open to every caller.
+|xref:concepts/identity-and-signing.adoc#_one_technical_user[Identity and Signing, One Technical User]
+
+|Decide who may write the entry of another person, and who may set whose tags.
+|application
+|Any caller changes the contacts, tags, initials and image of a person, changes an unbound entry and erases a person.
+|xref:../git-directory/doc/usage.adoc#_what_the_application_owes[Using `git-directory`, What the application owes]
+
+|Derive no right from a membership, a contact or a tag of the provider `git`.
+|application
+|A user grants a right to themselves by entering a role.
+|xref:../git-directory/doc/usage.adoc#_what_the_application_owes[Using `git-directory`, What the application owes]
+
+|Offer the binding of a prefilled entry only to a user the application expects for it.
+|application
+|A user binds an entry meant for someone else, appears as that person and reads the messages sent to it before.
+|xref:concepts/directory-and-catalogs.adoc#_first_login[Directory and Catalogs, First Login]
+
+|Call `create` or `bind` before the first write of a new user, and drop the held pseudonym of a first login that
+ends.
+|application
+|Every write of the user is refused; beyond 10000 held pseudonyms a first login is refused.
+|xref:../git-directory/doc/usage.adoc#_first_login[Using `git-directory`, First login]
+
+|Write the documents of `git-forms` through `DocumentTransitions` and `Attachments` only.
+|application
+|A save through `StoreWriter` checks no frozen state, no distinct performers, no right and no reviewed commit.
+|xref:../git-forms/doc/usage.adoc#_limits[Using `git-forms`, Limits]
+
+|Pass `Catalogs.saveStep()` with every save of a catalog.
+|application
+|An entry can be deleted, or a catalog become unreadable.
+|xref:../git-directory/doc/usage.adoc#_check_catalog_saves[Using `git-directory`, Check catalog saves]
+
+|Restrict a one-line field of a template with a `pattern`, render the generated output without includes, and pass the
+rendered output through a sanitiser.
+|application
+|User text acts as markup in the rendered document, or the renderer reads a file.
+|xref:../git-forms/doc/usage.adoc#_write_a_template[Using `git-forms`, Write a template]
+|===
+
+[#_duties_described_here]
+== Duties Described Here
+
+Five duties have no other document. Each has its section above:
+
+* <<_signatures_at_run_time>>;
+* <<_one_signing_key_per_repository_and_environment>>;
+* <<_the_repository_and_the_configuration_of_verifyfoureyes>>;
+* <<_the_tls_debug_output_of_the_jdk>>;
+* <<_restoring_a_clone>>.
+
+== Related
+
+* xref:concepts/identity-and-signing.adoc[Identity and Signing] -- what a signature shows, and what the operator
+  gets right for it.
+* xref:concepts/data-protection.adoc[Data Protection] -- what an erasure removes, and what it does not.
+* xref:concepts/evidence-and-companion-stores.adoc[Evidence and Companion Stores] -- the anchor and its proofs.
+* The usage guide of each module, `<module>/doc/usage.adoc`, with its limits and known gaps.

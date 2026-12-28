@@ -90,6 +90,9 @@ Design: xref:../../git-messaging-inbox/doc/design.adoc#GDR-INBOX-5[GDR-INBOX-5].
 * A task must be computed from the workflow and must never be stored.
 * A document in a state that declares `notify: <team>/<role>` must be a task of every holder of that role, found
   through `PersonDirectory`.
+* A holder must be a person who has logged in: an entry no login is bound to, such as a prefilled one, must be no
+  holder. A document whose role only such entries hold must be a task without holders, and must be a task of the
+  person with the first search after the binding.
 * Leaving the state must end the task.
 * A due deadline and a stage must create no task.
 * The holders of the role a workflow names with `notify: <team>/<role>` must be available as recipients of a request to

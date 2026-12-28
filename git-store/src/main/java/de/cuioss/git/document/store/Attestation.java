@@ -43,8 +43,9 @@ import java.util.Objects;
  * {@link StoreOutcome#MALFORMED} and the detail {@code attestation: no trailers}.
  * <p>
  * What goes into an attestation is the application's duty: the store writes every value into the history of the
- * repository for good, so an attestation carries no personal data beyond what the application deliberately records
- * (GDR-NFR-3). The store keeps every value out of its result details, exceptions and logs.
+ * repository for good, so an attestation carries no secret and no personal data, neither the subject of a user nor a
+ * session identifier nor another value that relates to one person (GDR-NFR-3). The store cannot recognise such a
+ * value and checks none. It keeps every value out of its result details, exceptions and logs.
  * <p>
  * {@link #verified(Attestation)} marks an attestation as verified; after its trailers the store writes the trailer
  * {@code Identity-Verification: performed}. The factory is public, so the trailer records that the caller of the store

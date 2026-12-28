@@ -256,6 +256,8 @@ change a team, and what an operator does instead. Or put a write of the membersh
 
 *Severity:* low. *Category:* adoc. *Verified:* reproduced (the repair by hand).
 
+*Fixed:* #285, the caution on binding in `directory-and-catalogs.adoc` no longer says that the binding commit carries the pseudonym of the user who bound the entry: it names the trace through the subject hash, and Open Question 1 of the concept describes the repair by hand. _First login_ of the usage guide of `git-directory` repeats the caution: a binding and the memberships are the user's own statement.
+
 *Where:* `doc/concepts/directory-and-catalogs.adoc:620-625, 665-668`; `git-directory/doc/usage.adoc:466-473, 838-860`.
 
 *Claimed:* "The binding commit carries that user's pseudonym and the application's attestation, so it can be traced and

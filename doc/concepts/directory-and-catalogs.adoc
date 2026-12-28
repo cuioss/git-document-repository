@@ -625,8 +625,20 @@ also write its contacts and tags, the writes of its contacts, initials, image an
 [CAUTION]
 ====
 The binding rests on the user's own statement: whoever logs in first with a matching team and role can bind an entry
-meant for someone else and appear as the person documents name. The binding commit carries that user's
-pseudonym and the application's attestation, so it can be traced and corrected, not prevented.
+meant for someone else. It has two effects:
+
+* The user appears as the person documents name.
+* The user reads the messages sent to the entry before the binding. An inbox belongs to the pseudonym, and the binding
+  keeps the pseudonym (xref:messaging.adoc[Messaging]). The task search names no unbound entry as the holder of a
+  role, so no request to finalize is sent to one
+  (xref:../requirements/git-messaging-inbox.adoc#GDR-INBOX-6[GDR-INBOX-6]); a message the application sends to an
+  unbound entry itself is delivered.
+
+The libraries do not prevent a wrong binding. The binding commit is authored by the pseudonym of the bound entry and
+carries the application's attestation; it names no other pseudonym of the user who bound it. The trace is the subject
+hash: the bound entry holds the hash of the pair that bound it
+(xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]), which the application compares with the hash of a
+pair it knows. No operation undoes a binding; <<_open_questions>> describes the repair by hand.
 ====
 
 With the operator's own source (directory service, SCIM, LDAP) there is no entry form; names, memberships and
@@ -686,7 +698,11 @@ drift, not remove it; hence no right depends on it in the first iteration.
 . *How a wrong binding of a prefilled entry is undone.* A binding takes effect with its save on `main`, unconfirmed
   (xref:../requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3]). No operation unbinds; erasure
   (xref:../requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]) removes the entry, and its pseudonym then resolves to
-  a former member, not to an unbound entry.
+  a former member, not to an unbound entry. Until an operation exists, the repair is made by hand: a commit on `main`
+  of the persons' repository, made outside the libraries and signed like every other, removes the lines
+  `subject-hash` and `confirmed` from the file of the entry. The entry is unbound again, the login of the pair that
+  bound it has no entry, and the right person binds it. The inbox of the pseudonym keeps the messages it received
+  meanwhile.
 . *Whether and when an unbound entry nobody binds expires.* None does today; see
   xref:data-protection.adoc#_open_questions[Data Protection, Open Questions].
 . *Which legal basis the directory rests on, legitimate interest or employee data protection?* Each operator settles

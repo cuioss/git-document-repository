@@ -217,7 +217,9 @@ xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox
 
 * *A state may declare `notify: <team>/<role>`*, a key of the workflow format. A document in such a state is a task
   of every holder of that role.
-* *The holders* come from `PersonDirectory.find(PersonQuery)` with a membership criterion (ADR-0010).
+* *The holders* come from `PersonDirectory.find(PersonQuery)` with a membership criterion (ADR-0010) and the bound
+  entries only: a prefilled entry nobody has logged in for is no holder
+  (xref:../requirements/git-messaging-inbox.adoc#GDR-INBOX-6[GDR-INBOX-6]).
 * *Leaving the state ends the task.* No user marks it done, so a task never disagrees with the workflow.
 * *A due deadline is not a task*, and a stage creates none
   (xref:schema-driven-documents.adoc#_stages_within_a_document[Schema-Driven Documents, Stages Within a Document]).
