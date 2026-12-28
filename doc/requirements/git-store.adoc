@@ -120,6 +120,14 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-6[GDR-STORE-6].
 * `expireDrafts` must not wait for another operation on the repository: while one holds it, the expiry must return a
   conflict at once, deleting nothing, and the caller retries.
 * A garbage collection must remove objects reachable only from deleted drafts.
+* While a directory of references of the repository cannot be listed, `expireDrafts` must delete nothing and collect
+  no garbage, and must end with a failure: a draft it cannot see must not count as garbage.
+* A draft that cannot be read must be kept and counted, and must not stop the expiry: the other drafts, the unused
+  uploads and the garbage collection must still be handled.
+* A commit that cannot be parsed anywhere in the repository must end the garbage collection with a failure, not with
+  an exception.
+* `expireDrafts` must tell its caller which drafts it deleted however it ends, with the number of drafts it could not
+  read and what it left undone, and must log the number of deleted drafts.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-7[GDR-STORE-7].
 
@@ -487,6 +495,9 @@ decision of 2026-12-26.
   onto `main`, so every other branch must be finalized as well unless `main` is the held one.
 * A branch with a commit that cannot be read, or whose reference cannot be moved, must end the opening, fetch, save or
   finalize with a failure that names it, after the other branches were moved.
+* A lock file of a reference that a process which ended left in the clone must not stop the repository after a
+  restart: the opening of the first writer of a clone in a process must remove it and log a warning. The log must
+  name no reference.
 * Every other unverified commit must only be listed by the verification, never hold a branch.
 * The store must not push a commit of its own that it would hold a branch before: the save or finalize must be refused.
   A draft whose tree would be above the bound must be refused as well, so every draft can be changed further.

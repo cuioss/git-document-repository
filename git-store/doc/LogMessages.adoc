@@ -38,9 +38,9 @@ the full id of the commit the target branch points at.
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-4[GDR-STORE-4]): the repository alias, the target reference and
 the number of conflicting paths, never a path.
 |GIT_STORE-4 |GIT_STORE |Expired the drafts of repository %s: %s deleted
-|Logged when the draft expiry deleted the drafts unchanged for `drafts.expiry` and collected the garbage
+|Logged by every draft expiry that reached its deletes, however it ends
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]): the repository alias and the number of deleted
-drafts, never a draft reference, which names a pseudonym.
+drafts, never a draft reference, which names a pseudonym. The names are in the `ExpiryReport` of the call.
 |GIT_STORE-5 |GIT_STORE |Finalized repository %s, version %s at commit %s
 |Logged when a finalize completed, `main` and the version both accepted by the remote
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]): the repository alias, the full name of the
@@ -110,8 +110,9 @@ the simple class name of the exception, never its message, which may carry a pat
 fetch mirrors the remote branch into the clone.
 |GIT_STORE-104 |GIT_STORE |Skipped the garbage collection of repository %s: another collection holds gc.pid
 |Logged when the draft expiry did not run its garbage collection because another collection holds the clone's
-`gc.pid` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]): the repository alias. The expiry
-ends in the passed-on `CONFLICT`, which may be retried.
+`gc.pid` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]): the repository alias. The report of
+the expiry names the collection as undone; an expiry that deleted no draft ends in the passed-on `CONFLICT`. Both may
+be retried.
 |GIT_STORE-105 |GIT_STORE |Finalized repository %s onto main, but the version %s is missing for commit %s
 |Logged when a finalize moved `main` on the remote but the push of its version failed, or the remote refused it and
 holds the version's reference at another commit
@@ -224,6 +225,27 @@ outside the form of a provider id, `[a-z0-9-]+`, is named `refs/notes/anchors/<a
 fetch that succeeds logs it. The store never moves these references
 that way, so somebody else changed the remote. A checkpoint tag this clone made and no remote ever held, removed by
 the pruning fetch, is logged the same way.
+|GIT_STORE-121 |GIT_STORE |Kept %s drafts that could not be read in repository %s
+|Logged by a draft expiry that found drafts whose commit it could not read
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]): their number and the repository alias, never a
+draft reference, which names a pseudonym. The drafts are kept and the expiry went on. They stay until an operator
+removes their references (xref:usage.adoc#_expire_drafts[Usage, Expire drafts]).
+|GIT_STORE-122 |GIT_STORE |Did not expire the drafts of repository %s, a directory below refs/ cannot be listed: %s
+|Logged by a draft expiry that deleted and collected nothing, because a directory below `refs/` of the clone could not
+be listed (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]): the repository alias and the simple
+class name of the exception, never its message, which carries a path. Repair the directory: until then no draft
+expires.
+|GIT_STORE-123 |GIT_STORE |Removed %s leftover lock files of repository %s: %s
+|Logged by the opening of the first writer of a clone in the JVM, once per place, when it removed lock files of
+references a process that ended had left (xref:../../doc/requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26]): their
+number, the repository alias and the place, `packed-refs.lock` or a prefix such as `refs/heads/`, never the name of a
+reference, which holds a document id or a pseudonym. Another process that writes to the same clone would have lost a
+lock: the store supports one process per clone.
+|GIT_STORE-124 |GIT_STORE |Could not remove the leftover lock files of repository %s: %s
+|Logged once by that opening when a file or directory below `refs/`, or `packed-refs.lock`, could not be inspected or
+removed (xref:../../doc/requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26]): the repository alias and the simple
+class name of the first exception, never its message, which carries a path. The open goes on; a lock file that stayed
+ends the operations that need its reference.
 |===
 
 == ERROR Level (200-299)

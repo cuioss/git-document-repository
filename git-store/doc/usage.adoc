@@ -478,14 +478,86 @@ that B was finalized: `newerSaveExists` does not show it, and `Version.commitId(
   attestation, so the caller cannot tell whether B was finalized as a version of its own. This guide gives no
   procedure for that known limit.
 
+[#_expire_drafts]
 === Expire drafts
 
-`writer.expireDrafts(now)` deletes every draft unchanged for `drafts.expiry` and collects the garbage of the clone.
-The application calls it, for example from its own schedule. A call from inside a callback that holds the shared
-lock, such as a `SaveStep`, is `REFUSED`. The expiry does not wait for another operation on the repository: while one
-runs, it returns the passed-on `CONFLICT` with the detail `maintenance: the lock is held by another operation, retry
-later`, deleting nothing, and the application calls it again later. Tests: `DraftExpiryTest` and
-`DraftExpiryReentryTest`.
+`writer.expireDrafts(now)` deletes every draft unchanged for `drafts.expiry` and every unused upload of that age, and
+collects the garbage of the clone. The application calls it, for example from its own schedule. Its value is an
+`ExpiryReport`: the full names of the deleted drafts (`deleted()`), the number of drafts it could not read and kept
+(`unreadable()`) and the steps it did not complete (`undone()`); `complete()` is `true` when nothing is left for a
+later run. Tests: `DraftExpiryTest`, `DraftExpiryFaultsTest` and `DraftExpiryReentryTest`.
+
+[cols="2,2,3"]
+|===
+|Ending |Deleted |What to do
+
+|`OK`, `complete()`
+|the drafts of `deleted()`, the stale uploads
+|nothing
+
+|`OK`, not complete
+|the drafts of `deleted()`, at least one. With `COLLECTION` in `undone()` their objects may still be in the clone; with
+`UPLOADS` a stale upload stayed; with `unreadable()` above 0 a draft was kept
+|call again later; for an unreadable draft see below
+
+|`REFUSED`, `maintenance: re-entered from a callback that holds the shared lock`
+|nothing
+|do not call it from a `SaveStep` or another callback of the writer
+
+|passed-on `CONFLICT`, `maintenance: the lock is held by another operation, retry later`
+|nothing
+|call again later: another operation of the repository runs. The expiry never waits for it
+
+|`MALFORMED`, `now: out of range for drafts.expiry`
+|nothing
+|pass a time `drafts.expiry` can be subtracted from
+
+|passed-on `FAILED`, `refs/: <exception class>`
+|nothing, and nothing collected
+|a directory below `refs/` of the git directory cannot be listed, as with rights taken from it or a fault of the file
+system (`GIT_STORE-122`): repair it. The expiry destroys nothing while it cannot see every reference
+
+|passed-on `FAILED`, `refs/drafts/: <n> unreadable, kept`
+|no draft; stale uploads are deleted and the garbage is collected
+|see below
+
+|passed-on `CONFLICT`, `gc: skipped, another collection holds gc.pid`
+|no draft; stale uploads are deleted
+|call again later. A `gc.pid` a killed process left counts for 12 hours
+
+|passed-on `CONFLICT`, `refs/uploads/: locked, cleanup incomplete`
+|no draft; the stale uploads that were not locked
+|call again later
+
+|passed-on `FAILED`, `gc: <exception class>` or `<prefix>: <exception class>`
+|no draft; what the steps before the failing one deleted of records and uploads
+|`gc: CorruptObjectException` means that a reference of the clone reaches a commit JGit cannot parse: every expiry
+ends this way until it is repaired. The clone is a cache
+(xref:../../doc/adr/0002-Every_repository_has_a_remote_and_the_local_bare_clone_is_a_disposable_cache.adoc[ADR-0002]);
+its drafts and unused uploads are the only content the remote does not hold
+|===
+
+The number of deleted drafts is logged as `GIT_STORE-4` for every run that reached the deletes. Neither a detail nor a
+log record names a draft: its reference holds the pseudonym of its user. The report names them to the caller only.
+
+*An unreadable draft.* A draft whose commit cannot be read stops no other draft: it is kept and counted, logged as
+`GIT_STORE-121` with the number only. It stays, and is counted by every expiry, until an operator removes it. To find
+it, list the drafts in the git directory of the clone and read each tip; the one that fails is the unreadable one:
+
+[source,bash]
+----
+git --git-dir <git-dir> for-each-ref --format='%(refname)' refs/drafts/ |
+  while read -r ref; do
+    git --git-dir <git-dir> log -1 --format=%ct "$ref" >/dev/null 2>&1 || echo "$ref"
+  done
+----
+
+A draft whose committer time lies beyond what the store reads passes that check and is still counted; compare the
+dates `git log -1 --format=%cd` prints. Remove the reference with `git --git-dir <git-dir> update-ref -d <ref>` while
+no writer of the clone runs, or let the user discard the draft (`StoreWriter.discardDraft`). The content of the draft
+is lost either way: a draft exists in the clone only. The commands are those of
+link:https://git-scm.com/docs/git-for-each-ref[`git for-each-ref`] and
+link:https://git-scm.com/docs/git-update-ref[`git update-ref`].
 
 [#_build_and_read_the_index]
 === Build and read the index
@@ -986,8 +1058,8 @@ the provider's `verify` of a stored proof; `SIGNATURE_INVALID` also for a note t
 search it cannot evaluate (<<_search_persons>>). To write persons, use the concrete provider, such as
 `GitPersonDirectory`; over the operator's own source, the operator makes every change, an erasure included, there.
 |`PassedOn(CONFLICT)` |A conflicting save (`SaveResult.Conflicting` with the paths), a conflicting finalize merge, a
-draft write that lost every attempt, a draft expiry while another operation holds the repository, or a skipped garbage
-collection: read again, resolve and retry.
+draft write that lost every attempt, a draft expiry while another operation holds the repository, or one that deleted
+no draft and skipped its garbage collection (<<_expire_drafts>>): read again, resolve and retry.
 |`PassedOn(REJECTED)` |The lease was refused on every attempt, the pause was interrupted, the writer was closed during
 the pause, or the remote refused the push permanently (a protected branch, a hook); the draft is kept.
 |`PassedOn(UNREACHABLE)`, `PassedOn(CREDENTIALS_INVALID)` |Transport failures; retry later or renew the credentials.
@@ -1028,8 +1100,9 @@ corrects the remote:
   `anchor: a due checkpoint was not written: <outcome>`: a due checkpoint was not made, logged as `GIT_STORE-118`.
   The proofs of the pending versions were asked for before the due check ended; when one of them got none, the
   detail goes on with `; a subject stays pending: ` and the reason. Every due check ends this way while the cause
-  remains. The first two are a reference of the local clone that cannot be written, such as a `.lock` file a killed
-  process left below `refs/` of the git directory or a file at the path of a directory: remove it. The third names
+  remains. The first two are a reference of the local clone that cannot be written, such as a `.lock` file that
+  appeared below `refs/` of the git directory while the process runs, or a file at the path of a directory: remove
+  it. A restart removes such a lock file (<<_limits>>). The third names
   the outcome of the signing key source or of the write of the commit: `UNAVAILABLE` and `REFUSED` are the key
   source's (`CheckpointsTest.unkeptCheckpointNotPushed`, `untaggedCheckpointIsTold`).
 
@@ -1090,6 +1163,7 @@ and no due check replaces the proof, since a commit with a note is not pending. 
 configuration report the finding again; the stored proof is the operator's to examine. For the provider `signed`,
 `VerifyAnchors` exits `1`.
 
+[#_limits]
 == Limits
 
 * *A rollover moves nothing.* The store opens one writer and one index per entry of an alias and creates, copies and
@@ -1099,6 +1173,19 @@ configuration report the finding again; the stored proof is the operator's to ex
   with a path, and an alias at the root shares its repository with no other alias.
 * *A collection name is unique in a repository*, across its aliases: a reference name carries no path
   (xref:design.adoc#GDR-STORE-30[Design, GDR-STORE-30]).
+* *An upload keeps the draft expiry away.* `Binaries.upload` holds the lock the expiry needs while it reads the stream
+  it is given, and the expiry never waits: until the stream ends, every `expireDrafts` of the clone is the passed-on
+  `CONFLICT` and deletes nothing. The store sets no time limit on an upload, so the client that sends the content
+  decides how long that lasts. Bound the time of a request body in the application, or receive the content into a
+  file first and upload from there (xref:design.adoc#GDR-STORE-7[Design, GDR-STORE-7]).
+* *One process per clone, and its leftover lock files.* The clone is the cache of one process. The opening of the
+  first writer of a clone in the JVM removes the lock files of references a process that ended left there, and logs
+  `GIT_STORE-123` with their number and place: `packed-refs.lock` and every regular file below `refs/` whose name ends
+  with `.lock`. Without that, one such file beside a branch ends every fetch, save and finalize that moves the branch,
+  also after a restart. Not covered are `gc.pid`, which keeps the collection of the expiry away for 12 hours,
+  `gc.log.lock`, `config.lock`, `HEAD.lock`, `shallow.lock` and the temporary files below `objects/`; a lock file that
+  appears while the process runs stays until its restart. A second process that writes to the same clone would lose a
+  lock it holds, so run none (xref:design.adoc#GDR-STORE-26[Design, GDR-STORE-26]).
 * *Callbacks run under locks.* A `SaveStep` runs under the locks of its save, a contributor under the lock of the
   index; both return within milliseconds and call no remote service. A call back into the writer that would wait for
   a lock its own thread holds is refused: `expireDrafts`, `anchor()`, `StoreIndex.snapshot` and `StoreIndex.open`

@@ -141,6 +141,8 @@ Ignoring `http.sslVerify=false`, as xref:git-core-transport.adoc#CORE-A-7[CORE-A
 
 *Severity:* medium. *Category:* resource. *Verified:* reproduced; with lock files made by hand.
 
+*Fixed:* #285, the opening of the first writer of a clone in the JVM removes `packed-refs.lock` and every regular file below `refs/` whose name ends with `.lock`, with the warning `GIT_STORE-123` (owner's decision of 2026-12-28). `gc.pid`, `gc.log.lock`, `config.lock` and the temporary files of the object database are not covered, and a lock file that appears while the process runs stays until its restart.
+
 *Attacker:* none needed. A process killed while JGit holds a lock leaves the file. A backup copied from a running clone can hold one too.
 
 *Class:* CWE-667, CWE-459; OWASP 2025 A10.
