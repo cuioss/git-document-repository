@@ -169,4 +169,21 @@ class UniqueItemsTest {
                 () -> assertEquals(DUPLICATES, validator.validate(schema(UNIQUE), Map.of("list", List.of(held, held))),
                         "one list held twice"));
     }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: a long text held in many places makes no long key")
+    void sharedLongText() {
+        // 32,768 places of a text of 131,072 characters: written out, one key would be 2^32 characters
+        Object shared = "x".repeat(1 << 17);
+        for (int level = 0; level < 15; level++) {
+            shared = List.of(shared, shared);
+        }
+        Object held = shared;
+
+        assertAll(
+                () -> assertInstanceOf(ValidationResult.Valid.class,
+                        validator.validate(schema(UNIQUE), Map.of("list", List.of(held, "y"))), "distinct"),
+                () -> assertEquals(DUPLICATES, validator.validate(schema(UNIQUE), Map.of("list",
+                        List.of("x".repeat(1 << 17), "y", "x".repeat(1 << 17)))), "equal texts built apart"));
+    }
 }

@@ -548,8 +548,9 @@ whatever `maxItems` says beside it. `DistinctItems` replaces it, where the diale
 once, writes it as a text, its key, and collects the keys in a hash set of strings, which stays fast also for keys
 chosen to share one hash value. Two items have the same key exactly when the library calls them equal: the same type
 and, for numbers, the same canonical form, so `1` and `1.0` are equal; for lists equal items in the same order; for
-objects the same keys with equal values in any order, the key writing them sorted. A text is written with its length
-before it, so none is taken for another item (`UniqueItemsTest`, which compares each answer with that of the library;
+objects the same keys with equal values in any order, the key writing them sorted. A text and a number are written as
+a number that stands for them in that list, so none is taken for another item and a key has a few characters for each
+node, also for a long text held in many places (`UniqueItemsTest`, which compares each answer with that of the library;
 `DistinctItemsTest` counts the reads and comparisons of items that share one hash value).
 
 === Nesting Limit

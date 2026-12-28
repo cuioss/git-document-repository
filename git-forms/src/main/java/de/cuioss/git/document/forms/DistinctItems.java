@@ -15,8 +15,10 @@
  */
 package de.cuioss.git.document.forms;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -41,11 +43,12 @@ import dev.harrel.jsonschema.SchemaParsingContext;
  * key exactly when {@code JsonNodeUtil.equals} calls them equal: the same type and, for two integers, the same
  * {@code asInteger}; for two other numbers, the same {@code asNumber}, whose text tells the unscaled value and the
  * scale as {@link java.math.BigDecimal#equals(Object)} compares them; for two lists, equal items in the same order; for
- * two objects, the same keys with equal values, whatever their order, which the key writes sorted. A text is written
- * with its length before it, so no text can be taken for the end of a list or for another item. A set of strings stays
+ * two objects, the same keys with equal values, whatever their order, which the key writes sorted. A text and a number
+ * are written as a number that stands for them in this list, the same for equal values, so no text can be taken for the
+ * end of a list or for another item, and a key is no longer for a long text. A set of strings stays
  * fast also for keys chosen to share one hash value, since {@link java.util.HashMap} orders such keys by their
- * comparison; items compared as nodes would be compared with each other there. The keys together are about as long as
- * the items, and each node written into a key counts against the evaluations of the check.
+ * comparison; items compared as nodes would be compared with each other there. A key has a few characters for each node
+ * of its item, and each node written into a key counts against the evaluations of the check.
  * <p>
  * The evaluator is made only where the dialect makes one, so what a vocabulary turns off stays off.
  */
@@ -89,9 +92,10 @@ final class DistinctItems implements EvaluatorFactory {
      */
     static boolean distinct(List<JsonNode> items) {
         Set<String> keys = new HashSet<>();
+        Map<Object, Integer> names = new HashMap<>();
         for (JsonNode item : items) {
             var key = new StringBuilder();
-            if (!key(item, key) || !keys.add(key.toString())) {
+            if (!key(item, key, names) || !keys.add(key.toString())) {
                 return false;
             }
         }
@@ -101,11 +105,14 @@ final class DistinctItems implements EvaluatorFactory {
     /**
      * Writes the key of a node: one text for all nodes {@code JsonNodeUtil.equals} calls equal, and for no other.
      * Each node written counts as an evaluation of the running check ({@link MatchBudget#evaluation()}): data built
-     * in memory may hold one list in many places, and its key is as long as all of them together.
+     * in memory may hold one list in many places, and its key has a part for each of them. A text and a number are
+     * written as their number in {@code names}, so a key grows with the nodes and not with the length of a text held
+     * in many places.
      *
+     * @param names the texts and numbers of the list, each with the number that stands for it in a key
      * @return whether the key is complete: {@code false} once the check has no evaluation left
      */
-    private static boolean key(JsonNode node, StringBuilder key) {
+    private static boolean key(JsonNode node, StringBuilder key, Map<Object, Integer> names) {
         if (!MatchBudget.evaluation()) {
             return false;
         }
@@ -113,26 +120,35 @@ final class DistinctItems implements EvaluatorFactory {
         switch (node.getNodeType()) {
             case NULL -> key.append('n');
             case BOOLEAN -> key.append(node.asBoolean() ? 't' : 'f');
-            case STRING -> text(node.asString(), key);
-            case INTEGER -> key.append('i').append(node.asInteger()).append(';');
-            case NUMBER -> key.append('d').append(node.asNumber()).append(';');
+            case STRING -> named('s', node.asString(), key, names);
+            case INTEGER -> named('i', node.asInteger(), key, names);
+            case NUMBER -> named('d', node.asNumber(), key, names);
             case ARRAY -> {
                 key.append('[');
-                complete = node.asArray().stream().allMatch(item -> key(item, key));
+                complete = node.asArray().stream().allMatch(item -> key(item, key, names));
                 key.append(']');
             }
             case OBJECT -> {
                 key.append('{');
                 complete = new TreeMap<>(node.asObject()).entrySet().stream()
-                        .allMatch(entry -> key(entry.getValue(), text(entry.getKey(), key)));
+                        .allMatch(entry -> key(entry.getValue(), named('s', entry.getKey(), key, names), names));
                 key.append('}');
             }
         }
         return complete;
     }
 
-    /** Writes a text with its length before it, so its content cannot end it. */
-    private static StringBuilder text(String text, StringBuilder key) {
-        return key.append('s').append(text.length()).append(':').append(text);
+    /**
+     * Writes a text or a number as its type and the number that stands for it: the same number for equal values, and
+     * a new one for a value not seen in this list. A text, a {@link java.math.BigInteger} and a
+     * {@link java.math.BigDecimal} are never equal to each other, so one map numbers them all.
+     */
+    private static StringBuilder named(char type, Object value, StringBuilder key, Map<Object, Integer> names) {
+        Integer name = names.get(value);
+        if (name == null) {
+            name = names.size();
+            names.put(value, name);
+        }
+        return key.append(type).append(name).append(';');
     }
 }

@@ -177,7 +177,9 @@ class DistinctItemsTest {
                 List.of(List.of("a]", "b"), List.of("a", "]b")),
                 List.of(List.of(List.of(1), 2), List.of(List.of(1, 2))),
                 List.of(Map.of("a", "b"), Map.of("as1:b", "")),
-                List.of("", List.of(), Map.of()));
+                List.of("", List.of(), Map.of()),
+                List.of(1, 1.5, "1", "1.5"),
+                List.of(Map.of("a", 1), Map.of("a", "a"), List.of("a", 1)));
 
         assertAll(distinct.stream().map(items -> () -> assertTrue(
                 DistinctItems.distinct(DataNode.root(items).asArray()), "distinct: " + items)));
