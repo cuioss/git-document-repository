@@ -529,8 +529,11 @@ the rest. The check of a schema against its meta-schema, when a schema is loaded
 counted.
 
 `MandatoryFields` and `EvaluatedLocations`, the module's own walk for `required`, take the same budget:
-`EvaluatedLocations` asks the validator whether a sub-schema holds, which counts, and `MandatoryFields` stops once the
-budget is spent. `MandatoryFields` keeps the sub-schemas it has applied to a mapping or a list per place in the data,
+`EvaluatedLocations` asks the validator whether a sub-schema holds, which counts, and `MandatoryFields` counts each
+schema it applies to a mapping or a list and stops once the budget is spent. `DistinctItems` counts each node it
+writes into a key (<<unique-items>>), since data built in memory may hold one list in many places. The comparison of
+a save with its tip (<<GDR-FORMS-8>>) counts no value of a tip whose check was not decided as held, so every link,
+person and tag field of the attempt is checked as newly entered (`HeldFieldsTest`). `MandatoryFields` keeps the sub-schemas it has applied to a mapping or a list per place in the data,
 whatever schema leads there, so it walks a schema once per value: two branches of `allOf` that describe the same
 children do not double its walk, and the missing fields with their order are those of the first walk
 (`RecursiveSchemaCostTest.requiredWalksEachSchemaOncePerValue`).
@@ -989,8 +992,10 @@ orders or writes anything, and the length while it writes:
 
 The calls of the library that write a file from data they read do not throw for the length: `perform`, `complete`,
 `reopen`, `attach` and `detach` end as the passed-on `MALFORMED` with the detail `<path>: the YAML would be longer than
-3145728 code points`, naming the file and never its content, before anything is written or, for the merge of a save, on
-the attempt that finds it, which writes nothing (`EncodedLengthTest`). They go through the package-private
+3145728 code points`, naming the file and never its content, before the draft is written or, for the merge of a save,
+on the attempt that finds it, which changes no branch (`EncodedLengthTest`). The content `attach` has uploaded by then
+stays under `refs/uploads` of the clone until the expiry of the drafts removes it
+(xref:../../git-store/doc/design.adoc#GDR-STORE-27[GDR-STORE-27]). The calls go through the package-private
 `encode(value, path)`, which returns a result; the public `encode` keeps its exception.
 
 So for every value `encode` accepts, `decode(encode(v))` succeeds and `encode(decode(encode(v)))` equals `encode(v)`

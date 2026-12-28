@@ -149,7 +149,7 @@ public final class SchemaValidator {
         Validator.Result result = budget.during(() -> prepared.validator().validate(prepared.uri(), root));
         List<Violation> undecided = budget.refusals();
         if (!undecided.isEmpty()) {
-            return new Evaluation(new ValidationResult.Invalid(schema.named(undecided, data)), List.of());
+            return new Evaluation(new ValidationResult.Invalid(schema.named(undecided, data)), List.of(), false);
         }
         if (result.isValid()) {
             List<FormatAnnotation> formats = new ArrayList<>();
@@ -159,7 +159,7 @@ public final class SchemaValidator {
                             catalogs(schema, annotation.getSchemaLocation())));
                 }
             }
-            return new Evaluation(new ValidationResult.Valid(), List.copyOf(formats));
+            return new Evaluation(new ValidationResult.Valid(), List.copyOf(formats), true);
         }
         List<Violation> violations = result.getErrors().stream()
                 .map(error -> violation(schema, error))
@@ -167,7 +167,7 @@ public final class SchemaValidator {
         return new Evaluation(new ValidationResult.Invalid(
                         violations.isEmpty() ? List.of(new Violation("", "does not match the schema"))
                                 : schema.named(violations, data)),
-                List.of());
+                List.of(), true);
     }
 
     /**
@@ -375,8 +375,10 @@ public final class SchemaValidator {
      * @param validation the result of {@link #validate(FormSchema, Map)}
      * @param formats    the {@code format} annotations of a valid result, in the order the validator reported them;
      *                   empty for any other result
+     * @param decided    whether the check was made in full: {@code false} for one beyond its budget
+     *                   ({@link MatchBudget}), whose result says only that it was not decided
      */
-    record Evaluation(ValidationResult validation, List<FormatAnnotation> formats) {
+    record Evaluation(ValidationResult validation, List<FormatAnnotation> formats, boolean decided) {
     }
 
     /**

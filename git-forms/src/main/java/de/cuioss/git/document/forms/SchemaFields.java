@@ -143,7 +143,7 @@ final class SchemaFields {
         List<Map<?, ?>> applied = held.applied();
         @Nullable Object value = held.value();
         if (applied.stream().anyMatch(SchemaFields::isMarked)) {
-            if (held.underUndeclaredKey() || holdsValue(value, applied, new IdentityHashMap<>())) {
+            if (held.underUndeclaredKey() || holdsValue(value, applied, new Looks())) {
                 personal.add(location.pointer());
             }
             return;
@@ -187,20 +187,20 @@ final class SchemaFields {
      * @param value   the value
      * @param applied the schemas that count as applied to the value
      * @param seen    for the objects and lists looked at, compared by identity, the sets of schemas they were looked
-     *                at with: one met again with the same schemas held nothing, since a value that holds something
+     *                at with ({@link Looks}): one met again with the same schemas held nothing, since a value that holds something
      *                ends the walk, so a shared one costs one look for each such set and not one per path to it
      */
-    private boolean holdsValue(@Nullable Object value, List<Map<?, ?>> applied, Map<Object, List<Set<Object>>> seen) {
+    private boolean holdsValue(@Nullable Object value, List<Map<?, ?>> applied, Looks seen) {
         return switch (value) {
-            case Map<?, ?> object -> firstLook(seen, object, applied) && holdsKey(object, applied, seen);
-            case List<?> items -> firstLook(seen, items, applied) && holdsItem(items, applied, seen);
+            case Map<?, ?> object -> seen.first(object, applied) && holdsKey(object, applied, seen);
+            case List<?> items -> seen.first(items, applied) && holdsItem(items, applied, seen);
             case null -> false;
             default -> !"".equals(value);
         };
     }
 
     /** Whether an object inside a marked value holds a key the schema does not declare, or a value under a key. */
-    private boolean holdsKey(Map<?, ?> object, List<Map<?, ?>> applied, Map<Object, List<Set<Object>>> seen) {
+    private boolean holdsKey(Map<?, ?> object, List<Map<?, ?>> applied, Looks seen) {
         for (Map.Entry<?, ?> entry : object.entrySet()) {
             String name = (String) entry.getKey();
             if (!declares(applied, name)
@@ -212,7 +212,7 @@ final class SchemaFields {
     }
 
     /** Whether a list inside a marked value holds an item that holds something. */
-    private boolean holdsItem(List<?> items, List<Map<?, ?>> applied, Map<Object, List<Set<Object>>> seen) {
+    private boolean holdsItem(List<?> items, List<Map<?, ?>> applied, Looks seen) {
         for (int index = 0; index < items.size(); index++) {
             int position = index;
             if (holdsBelow(items.get(index), () -> inPlace(ofItem(applied, position)), seen)) {
@@ -224,21 +224,27 @@ final class SchemaFields {
 
     /** Whether a value inside a marked one holds something; its schemas are asked for only when it is an object or a list. */
     private boolean holdsBelow(@Nullable Object value, Supplier<List<Map<?, ?>>> applied,
-            Map<Object, List<Set<Object>>> seen) {
+            Looks seen) {
         return value instanceof Map<?, ?> || value instanceof List<?> ? holdsValue(value, applied.get(), seen)
                 : value != null && !"".equals(value);
     }
 
-    /** Records that an object or a list is looked at with a set of schemas, and tells whether it is the first time. */
-    private static boolean firstLook(Map<Object, List<Set<Object>>> seen, Object container, List<Map<?, ?>> applied) {
-        Set<Object> schemas = FormSchema.identitySet();
-        schemas.addAll(applied);
-        List<Set<Object>> looked = seen.computeIfAbsent(container, _ -> new ArrayList<>());
-        if (looked.contains(schemas)) {
-            return false;
+    /**
+     * The objects and lists looked at inside one marked value, each with the sets of schemas it was looked at with.
+     * A schema is told from another by identity and written as its number, so a set of schemas is found by its hash
+     * and not by a comparison with every set before it.
+     */
+    private static final class Looks {
+
+        private final Map<Object, Set<List<Integer>>> looked = new IdentityHashMap<>();
+        private final Map<Object, Integer> numbers = new IdentityHashMap<>();
+
+        /** Records that an object or a list is looked at with a set of schemas, and tells whether it is the first time. */
+        boolean first(Object container, List<Map<?, ?>> applied) {
+            List<Integer> schemas = applied.stream().map(schema -> numbers.computeIfAbsent(schema, _ -> numbers.size()))
+                    .distinct().sorted().toList();
+            return looked.computeIfAbsent(container, _ -> new HashSet<>()).add(schemas);
         }
-        looked.add(schemas);
-        return true;
     }
 
     /**

@@ -694,12 +694,15 @@ not with six. Write such a schema so that one branch describes the children:
 
 [source,json]
 ----
-{"$defs": {"node": {"type": "object",
-  "properties": {"op": {"enum": ["and", "or", "field"]},
-                 "of": {"type": "array", "items": {"$ref": "#/$defs/node"}}}}}}
+{"type": "object",
+ "properties": {"condition": {"$ref": "#/$defs/node"}},
+ "$defs": {"node": {"type": "object",
+   "properties": {"op": {"enum": ["and", "or", "field"]},
+                  "of": {"type": "array", "items": {"$ref": "#/$defs/node"}}}}}}
 ----
 
-Source: `RecursiveSchemaCostTest`, whose schema `CONDITIONS` is the shape with two branches. `uniqueItems` looks at each
+Source: `RecursiveSchemaCostTest`, whose schema `ONE_BRANCH` is this one and whose schema `CONDITIONS` is the shape
+with two branches. `uniqueItems` looks at each
 item once, so it needs no `maxItems` beside it for the time of the check (`DistinctItemsTest`).
 
 `required` is checked apart from the validation: when a transition leaves the initial state or finalizes, and when a

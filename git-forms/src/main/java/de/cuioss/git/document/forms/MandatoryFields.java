@@ -38,7 +38,8 @@ import org.jspecify.annotations.Nullable;
  * A schema is walked once per value: the sub-schemas applied to a mapping or a list are kept for its place in the data,
  * whatever schema leads there. Two branches of {@code allOf} that describe the same children would otherwise each walk
  * the schema of a child again, and the walks would double with every level of the data. The missing fields and their
- * order are those of the first walk of each schema, so they do not depend on it.
+ * order are those of the first walk of each schema, so they do not depend on it. Each schema applied to a value counts
+ * against the evaluations of the check ({@link MatchBudget#evaluation()}), which bounds the walk and what it keeps.
  * <p>
  * The walk runs over an explicit stack, in the order a recursive walk would take: a value nested
  * {@value DataNode#MAX_DEPTH} levels deep under a chain of {@value InPlaceCycles#MAX_IN_PLACE_CHAIN} schemas applied to
@@ -98,7 +99,9 @@ final class MandatoryFields {
         String pointer = call.pointer();
         // a scalar has no field: no schema is walked for it
         if (!(call.subSchema() instanceof Map<?, ?> keywords) || !(data instanceof Map<?, ?> || data instanceof List<?>)
-                || !entered.computeIfAbsent(pointer, _ -> FormSchema.identitySet()).add(keywords)) {
+                || !entered.computeIfAbsent(pointer, _ -> FormSchema.identitySet()).add(keywords)
+                // each schema applied to a value counts as an evaluation, so the schemas kept per place are bounded
+                || !MatchBudget.evaluation()) {
             return next;
         }
         if (data instanceof Map<?, ?> object) {

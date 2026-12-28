@@ -45,7 +45,7 @@ import dev.harrel.jsonschema.SchemaParsingContext;
  * with its length before it, so no text can be taken for the end of a list or for another item. A set of strings stays
  * fast also for keys chosen to share one hash value, since {@link java.util.HashMap} orders such keys by their
  * comparison; items compared as nodes would be compared with each other there. The keys together are about as long as
- * the items.
+ * the items, and each node written into a key counts against the evaluations of the check.
  * <p>
  * The evaluator is made only where the dialect makes one, so what a vocabulary turns off stays off.
  */
@@ -84,46 +84,60 @@ final class DistinctItems implements EvaluatorFactory {
      * Whether no two items of a list are equal. Each item is looked at once and collected by its key.
      *
      * @param items the items
-     * @return whether the items are distinct
+     * @return whether the items are distinct; {@code false} also when the check has no evaluation left for a key,
+     *         and the check then has the one finding of its budget
      */
     static boolean distinct(List<JsonNode> items) {
         Set<String> keys = new HashSet<>();
         for (JsonNode item : items) {
             var key = new StringBuilder();
-            key(item, key);
-            if (!keys.add(key.toString())) {
+            if (!key(item, key) || !keys.add(key.toString())) {
                 return false;
             }
         }
         return true;
     }
 
-    /** Writes the key of a node: one text for all nodes {@code JsonNodeUtil.equals} calls equal, and for no other. */
-    private static void key(JsonNode node, StringBuilder key) {
-        switch (node.getNodeType()) {
-            case NULL -> key.append('n');
-            case BOOLEAN -> key.append(node.asBoolean() ? 't' : 'f');
-            case STRING -> text(node.asString(), key);
-            case INTEGER -> key.append('i').append(node.asInteger()).append(';');
-            case NUMBER -> key.append('d').append(node.asNumber()).append(';');
+    /**
+     * Writes the key of a node: one text for all nodes {@code JsonNodeUtil.equals} calls equal, and for no other.
+     * Each node written counts as an evaluation of the running check ({@link MatchBudget#evaluation()}): data built
+     * in memory may hold one list in many places, and its key is as long as all of them together.
+     *
+     * @return whether the key is complete: {@code false} once the check has no evaluation left
+     */
+    private static boolean key(JsonNode node, StringBuilder key) {
+        if (!MatchBudget.evaluation()) {
+            return false;
+        }
+        return switch (node.getNodeType()) {
+            case NULL -> written(key.append('n'));
+            case BOOLEAN -> written(key.append(node.asBoolean() ? 't' : 'f'));
+            case STRING -> written(text(node.asString(), key));
+            case INTEGER -> written(key.append('i').append(node.asInteger()).append(';'));
+            case NUMBER -> written(key.append('d').append(node.asNumber()).append(';'));
             case ARRAY -> {
                 key.append('[');
-                node.asArray().forEach(item -> key(item, key));
+                boolean complete = node.asArray().stream().allMatch(item -> key(item, key));
                 key.append(']');
+                yield complete;
             }
             case OBJECT -> {
                 key.append('{');
-                new TreeMap<>(node.asObject()).forEach((name, value) -> {
-                    text(name, key);
-                    key(value, key);
-                });
+                boolean complete = new TreeMap<>(node.asObject()).entrySet().stream()
+                        .allMatch(entry -> key(entry.getValue(), text(entry.getKey(), key)));
                 key.append('}');
+                yield complete;
             }
-        }
+        };
+    }
+
+    /** Tells that a part of a key is written. */
+    private static boolean written(StringBuilder key) {
+        return !key.isEmpty();
     }
 
     /** Writes a text with its length before it, so its content cannot end it. */
-    private static void text(String text, StringBuilder key) {
-        key.append('s').append(text.length()).append(':').append(text);
+    private static StringBuilder text(String text, StringBuilder key) {
+        return key.append('s').append(text.length()).append(':').append(text);
     }
 }

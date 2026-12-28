@@ -269,4 +269,35 @@ class RecursiveSchemaCostTest {
                         validator.validate(oneBranch, under("condition", conditions(6, 3))),
                         "six levels of three conditions each"));
     }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: required counts each schema it applies to a value, so many branches on many rows are"
+            + " beyond the evaluations")
+    void requiredOfManyBranchesTakesTheBudget() {
+        var branches = new StringBuilder();
+        for (int branch = 0; branch < 100; branch++) {
+            branches.append(branch == 0 ? "" : ", ").append("{\"required\": [\"id\"], \"title\": \"").append(branch)
+                    .append("\"}");
+        }
+        var manyBranches = schema("""
+                {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+                 "properties": {"rows": {"type": "array", "items": {"type": "object", "allOf": [%s]}}}}
+                """.formatted(branches));
+        List<Object> rows = new ArrayList<>();
+        // 60,000 rows under 100 branches are six million schemas applied; the data pays for under four million
+        for (int index = 0; index < 60_000; index++) {
+            Map<String, @Nullable Object> row = new LinkedHashMap<>();
+            row.put("id", index);
+            rows.add(row);
+        }
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        data.put("rows", rows);
+
+        assertAll(
+                () -> assertEquals(BEYOND_THE_BUDGET, validator.required(manyBranches, data),
+                        "the one finding names the limit, at the document"),
+                () -> assertInstanceOf(ValidationResult.Valid.class,
+                        validator.required(manyBranches, Map.of("rows", rows.subList(0, 1_000))),
+                        "a thousand rows are within it"));
+    }
 }

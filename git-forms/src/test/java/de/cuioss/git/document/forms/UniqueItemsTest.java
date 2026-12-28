@@ -142,4 +142,31 @@ class UniqueItemsTest {
                 () -> assertEquals(new ValidationResult.Invalid(List.of(new Violation("/list", "must be of type array"))),
                         validator.validate(schema, Map.of("list", "a")), "only the type is refused"));
     }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: a list that holds one list in many places takes the evaluations of the check")
+    void sharedContainersTakeTheBudget() {
+        Object shared = "x";
+        for (int level = 0; level < 30; level++) {
+            shared = List.of(shared, shared);
+        }
+
+        var result = validator.validate(schema(UNIQUE), Map.of("list", List.of(shared)));
+
+        assertEquals(new ValidationResult.Invalid(List.of(new Violation("",
+            "needs more evaluations of the schema than one check makes: 131072 and 32 for each value of the data"))), result, "the one finding names the limit, at the document");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: equal lists and objects built apart are duplicates, as one held twice is")
+    void equalContainersBuiltApart() {
+        List<Object> held = List.of(Map.of("a", List.of(1, "b")));
+
+        assertAll(
+                () -> assertEquals(DUPLICATES, validator.validate(schema(UNIQUE), Map.of("list",
+                        List.of(List.of(Map.of("a", List.of(1, "b"))), List.of(Map.of("a", List.of(1, "b")))))),
+                        "built apart"),
+                () -> assertEquals(DUPLICATES, validator.validate(schema(UNIQUE), Map.of("list", List.of(held, held))),
+                        "one list held twice"));
+    }
 }
