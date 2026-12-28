@@ -20,7 +20,7 @@ work on 2026-12-28.
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-54-workflow-engine-comparison | staged | documents only; the decisions before any code |
+| PLAN-54-workflow-engine-comparison | running | documents only; the decisions before any code |
 
 ## Sequencing and Surface Notes
 

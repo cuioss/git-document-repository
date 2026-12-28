@@ -54,7 +54,7 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 - **PLAN-52 runs since 2026-12-28** (lane `rb-52-schema-limits-and-personal-data`; the schema limits; 6 deliverables; `git-forms`).
 - **PLAN-53 shipped 2026-12-28** (#285 `253cdd0e`, landings/PLAN-53.md): no blocker, one major, a false sentence of the page of duties; it is deliverable 5 of PLAN-54 with
   three minors. m4 and the infos stay in the record.
-- **PLAN-54 is staged 2026-12-28** (operator: LIB-1 comparison; WS-09; 5 deliverables; documents only): the comparison of the rollout page of `cui-workflow` with the library as
+- **PLAN-54 runs since 2026-12-28** (operator: LIB-1 comparison; WS-09; 5 deliverables; documents only): the comparison of the rollout page of `cui-workflow` with the library as
   built, the owner's decisions and one ADR. PLAN-51 changes `doc/duties.adoc` too, which its spec does not declare: whoever lands second takes `main` in.
   The plans with code for `LIB-1` follow from its landing message, after PLAN-52.
 - **Then the other medium findings** of the quality report, grouped by cause, with the leftovers in landings/PLAN-30.md § Routing. Candidates:
