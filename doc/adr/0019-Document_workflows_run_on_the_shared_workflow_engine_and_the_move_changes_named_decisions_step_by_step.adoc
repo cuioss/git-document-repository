@@ -94,6 +94,8 @@ key `gdr` of `document.yaml` keeps what is no state.
   `git-messaging-inbox` read the status file and its history.
 * A file of the reserved directory is no content: it changes no reviewed revision, asks no right of a content change
   and is not offered to a schema.
+* Only the library writes below it. A call that brings a file there, with its edits or from the draft of its caller,
+  is refused from step 1 on, as a schema that declares the reserved key is.
 * A signing key restricted with `paths` must cover the directory. A listed directory covers everything below it, so a
   key restricted to the directory of a collection does.
 
@@ -130,15 +132,21 @@ list of documents that wait for a role needs none, and a stored copy of it could
 
 A review is given for a revision: a digest over the content paths of the document, each with its mode and its blob
 id, without the reserved directory and the generated output. A file that is renamed or changes its mode is another
-revision, as the check of today takes it for a change. A verdict and a finalize name the revision their actor saw and are
-`CHANGED_SINCE_REVIEW` when the tip holds another. A call may name a commit in addition: it is then refused unless
-that commit lies in the history of the tip it saves or finalizes.
+revision, as the check of today takes it for a change.
+
+* The completion of a stage is no content. While the part of a stage holds it under the reserved key, until step 5,
+  that part enters the digest with its data without the completion and not with its blob id, as the check of today
+  compares it. A completion alone therefore changes no revision in any step.
+* A verdict and a finalize name the revision their actor saw and are `CHANGED_SINCE_REVIEW` when the tip holds
+  another.
+* A call may name a commit in addition. It is then refused unless that commit lies in the history of the tip it saves
+  or finalizes and holds the revision the call names.
 
 Reason: a task or a verdict moves the branch and leaves the content as it is, so a commit id alone would undo every
 review. The commit binds a finalize to a commit whose signatures the application verified
 (xref:../duties.adoc[Duties of the application and of the operator]). The binding has the limit that page states for
 a numbered kind today: the commits between the named one and the tip are below the version and were not verified
-before it. The revision says that they left the content as it is.
+before it. They left the content as it is: the named commit and the tip hold the same revision.
 
 === The right of a state goes, and an attached file asks the right of the act `save`
 
