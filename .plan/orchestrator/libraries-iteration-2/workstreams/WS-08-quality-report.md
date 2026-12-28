@@ -32,7 +32,7 @@ grouped by their shared cause; a low one is fixed only where a plan rewrites the
 | PLAN-51-draft-expiry-and-leftover-locks | shipped | #286, landings/PLAN-51.md; STORE-B-1, 4, 5, 6, 7, SEC-B-6, SEC-A-7 |
 | PLAN-52-schema-limits-and-personal-data | running | FORMS-B-3, B-4, B-5, B-6, B-18, SEC-C-3, SEC-D-3 |
 | PLAN-53-duties-and-messages-before-a-binding | shipped | #285, landings/PLAN-53.md; SEC-C-4, DOCS-2, DOCS-3, SEC-B-5, DIR-A-5 |
-| PLAN-55-checked-reference-listing | staged | the majors of PLAN-51; SEC-B-7, STORE-C-2 |
+| PLAN-55-checked-reference-listing | running | the majors of PLAN-51; SEC-B-7, STORE-C-2 |
 
 ## Sequencing and Surface Notes
 

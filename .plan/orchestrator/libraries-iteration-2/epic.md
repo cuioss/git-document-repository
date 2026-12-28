@@ -54,7 +54,7 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 - **PLAN-54 runs since 2026-12-28** (operator: LIB-1 comparison; WS-09; 5 deliverables; documents only): the comparison of the rollout page of `cui-workflow` with the library as
   built, the owner's decisions and one ADR. PLAN-51 changes `doc/duties.adoc` too, which its spec does not declare: whoever lands second takes `main` in.
   The plans with code for `LIB-1` follow from its landing message, after PLAN-52.
-- **PLAN-55 is staged 2026-12-28** (operator: checked listing; 6 deliverables; `git-core`, `git-store`, two files of the others): the two majors of PLAN-51 with SEC-B-7 and STORE-C-2, and
+- **PLAN-55 is running since 2026-12-28** (operator: checked listing; 6 deliverables; `git-core`, `git-store`, two files of the others): the two majors of PLAN-51 with SEC-B-7 and STORE-C-2, and
   m1 of landings/PLAN-48.md and of landings/PLAN-50.md. PLAN-52 changes no file of `git-forms` it names (read in the diff of #289).
 - Waiting minors: m2 of landings/PLAN-48.md goes with NEW-STORE-D-1, m1 of landings/PLAN-49.md with SEC-B-4 and SEC-B-8.
 - **Then the other medium findings** of the quality report, grouped by cause, with the leftovers in landings/PLAN-30.md § Routing. Candidates:
