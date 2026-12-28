@@ -3359,3 +3359,13 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
 - **PLAN-51 staged 2026-12-27** (operator: the draft expiry; STORE-B-1, 4, 5, 6, 7, SEC-B-6, SEC-A-7; 6 deliverables; `git-store`): it waits for
   PLAN-48, which works in the same package. It stays whole: one module, one cause.
 
+## Queue annotations settled up to the landing of PLAN-48 (2026-12-28)
+
+- **PLAN-48 (#279) runs since 2026-12-27** (lane `rb-48-anchoring-reports-what-it-finds`; `git-store` with `git-timestamp`): its pull request is open,
+  the run answers review comments.
+- **PLAN-49 shipped 2026-12-27** (#280 `e2351dfe`, landings/PLAN-49.md): no blocker, no major. m1, the repeated history reads of `VerifyFourEyes`,
+  goes with SEC-B-4 and SEC-B-8. From PLAN-50, m1 of landings/PLAN-50.md waits for the next change of the design of `git-core`.
+- **PLAN-51 staged 2026-12-27** (operator: the draft expiry; 6 deliverables; `git-store`): it waits for PLAN-48, which works in the same package.
+- **PLAN-52 staged 2026-12-28** (operator: the schema limits; FORMS-B-3, B-4, B-6, B-18, SEC-C-3, SEC-D-3 and the low FORMS-B-5; 6 deliverables;
+  `git-forms`): it shares `AGENTS.md` alone with PLAN-48 and PLAN-51. It stays whole: one module, one read of a schema.
+

@@ -2,10 +2,10 @@
   "id": "PLAN-48",
   "slug": "anchoring-reports-what-it-finds",
   "workstream": "WS-08",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "rb-48-anchoring-reports-what-it-finds",
-  "pr": "",
-  "landing": "",
+  "pr": "#279",
+  "landing": "landings/PLAN-48.md",
   "seq": 48
 }
