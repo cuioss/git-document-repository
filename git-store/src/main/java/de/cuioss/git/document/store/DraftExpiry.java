@@ -174,17 +174,20 @@ final class DraftExpiry {
     /** The garbage collection, as the details and the conversion of a failed read name it. */
     private static final String COLLECTION = "gc";
 
+    /** The end of the detail of a reference that stayed locked, after the prefix of its references. */
+    private static final String LOCKED = ": locked, cleanup incomplete";
+
     /** The detail of a stale draft whose reference stayed locked although the draft did not change. */
-    static final String DRAFTS_LOCKED = StoreReferences.DRAFTS + ": locked, cleanup incomplete";
+    static final String DRAFTS_LOCKED = StoreReferences.DRAFTS + LOCKED;
 
     /** The detail of a record without a draft whose reference stayed locked although it did not change. */
-    static final String RECORDS_LOCKED = StoreReferences.APPLIED + ": locked, cleanup incomplete";
+    static final String RECORDS_LOCKED = StoreReferences.APPLIED + LOCKED;
 
     /** The end of the detail of a delete that failed, after the prefix of its references. */
     private static final String DELETE_FAILED = ": a delete failed";
 
     /** The detail of an expiry that left stale upload references because another process held them locked. */
-    static final String UPLOADS_LOCKED = StoreReferences.UPLOADS + ": locked, cleanup incomplete";
+    static final String UPLOADS_LOCKED = StoreReferences.UPLOADS + LOCKED;
 
     private final String alias;
     private final Repository repository;
