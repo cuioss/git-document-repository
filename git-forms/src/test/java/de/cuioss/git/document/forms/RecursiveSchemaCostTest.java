@@ -275,7 +275,7 @@ class RecursiveSchemaCostTest {
             + " beyond the evaluations")
     void requiredOfManyBranchesTakesTheBudget() {
         var branches = new StringBuilder();
-        for (int branch = 0; branch < 100; branch++) {
+        for (int branch = 0; branch < 1_000; branch++) {
             branches.append(branch == 0 ? "" : ", ").append("{\"required\": [\"id\"], \"title\": \"").append(branch)
                     .append("\"}");
         }
@@ -284,8 +284,8 @@ class RecursiveSchemaCostTest {
                  "properties": {"rows": {"type": "array", "items": {"type": "object", "allOf": [%s]}}}}
                 """.formatted(branches));
         List<Object> rows = new ArrayList<>();
-        // 60,000 rows under 100 branches are six million schemas applied; the data pays for under four million
-        for (int index = 0; index < 60_000; index++) {
+        // 6,000 rows under 1,000 branches are six million schemas applied; the data pays for about half a million
+        for (int index = 0; index < 6_000; index++) {
             Map<String, @Nullable Object> row = new LinkedHashMap<>();
             row.put("id", index);
             rows.add(row);
@@ -297,7 +297,7 @@ class RecursiveSchemaCostTest {
                 () -> assertEquals(BEYOND_THE_BUDGET, validator.required(manyBranches, data),
                         "the one finding names the limit, at the document"),
                 () -> assertInstanceOf(ValidationResult.Valid.class,
-                        validator.required(manyBranches, Map.of("rows", rows.subList(0, 1_000))),
-                        "a thousand rows are within it"));
+                        validator.required(manyBranches, Map.of("rows", rows.subList(0, 100))),
+                        "a hundred rows are within it"));
     }
 }

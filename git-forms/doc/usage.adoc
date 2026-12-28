@@ -978,6 +978,10 @@ Then, per document:
   so the search does not answer the document again. A key the schema does not declare, such as a key of `phones`, is
   removed, not emptied: the key stays in the file with an empty value and may be the name, so the search answers the
   document until it is gone. The save regenerates the output.
++
+A save onto a document whose check is beyond a limit of <<_limits>>, a text too long for its pattern for example, counts
+no person, link or tag of that document as already held: each such field of the save is checked as newly entered, so a
+retired tag or a former member there is `INVALID` until it is replaced (`HeldFieldsTest`).
 . Ask the search again. An empty list means that no marked field of a searched kind holds a value.
 
 What to know before relying on it:

@@ -109,31 +109,26 @@ final class DistinctItems implements EvaluatorFactory {
         if (!MatchBudget.evaluation()) {
             return false;
         }
-        return switch (node.getNodeType()) {
-            case NULL -> written(key.append('n'));
-            case BOOLEAN -> written(key.append(node.asBoolean() ? 't' : 'f'));
-            case STRING -> written(text(node.asString(), key));
-            case INTEGER -> written(key.append('i').append(node.asInteger()).append(';'));
-            case NUMBER -> written(key.append('d').append(node.asNumber()).append(';'));
+        boolean complete = true;
+        switch (node.getNodeType()) {
+            case NULL -> key.append('n');
+            case BOOLEAN -> key.append(node.asBoolean() ? 't' : 'f');
+            case STRING -> text(node.asString(), key);
+            case INTEGER -> key.append('i').append(node.asInteger()).append(';');
+            case NUMBER -> key.append('d').append(node.asNumber()).append(';');
             case ARRAY -> {
                 key.append('[');
-                boolean complete = node.asArray().stream().allMatch(item -> key(item, key));
+                complete = node.asArray().stream().allMatch(item -> key(item, key));
                 key.append(']');
-                yield complete;
             }
             case OBJECT -> {
                 key.append('{');
-                boolean complete = new TreeMap<>(node.asObject()).entrySet().stream()
+                complete = new TreeMap<>(node.asObject()).entrySet().stream()
                         .allMatch(entry -> key(entry.getValue(), text(entry.getKey(), key)));
                 key.append('}');
-                yield complete;
             }
-        };
-    }
-
-    /** Tells that a part of a key is written. */
-    private static boolean written(StringBuilder key) {
-        return !key.isEmpty();
+        }
+        return complete;
     }
 
     /** Writes a text with its length before it, so its content cannot end it. */
