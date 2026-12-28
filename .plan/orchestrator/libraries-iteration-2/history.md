@@ -3369,3 +3369,10 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
 - **PLAN-52 staged 2026-12-28** (operator: the schema limits; FORMS-B-3, B-4, B-6, B-18, SEC-C-3, SEC-D-3 and the low FORMS-B-5; 6 deliverables;
   `git-forms`): it shares `AGENTS.md` alone with PLAN-48 and PLAN-51. It stays whole: one module, one read of a schema.
 
+## Queue annotations settled up to the landing of PLAN-51 (2026-12-28)
+
+- **PLAN-48 shipped 2026-12-28** (#279 `98a600a9`, landings/PLAN-48.md): no blocker, no major. m1 waits for the next change of `LogMessages.adoc` of
+  `git-store`, m2 goes with NEW-STORE-D-1. From PLAN-49, m1 goes with SEC-B-4 and SEC-B-8; from PLAN-50, m1 waits for the design of `git-core`.
+- **PLAN-51 runs since 2026-12-28** (lane `rb-51-draft-expiry-and-leftover-locks`; the draft expiry; 6 deliverables; `git-store`): its claims were read again at `98a600a9` and hold.
+- **PLAN-53 shipped 2026-12-28** (#285 `253cdd0e`, landings/PLAN-53.md): no blocker, one major, a false sentence of the page of duties; it is deliverable 5 of PLAN-54 with
+  three minors. m4 and the infos stay in the record.
