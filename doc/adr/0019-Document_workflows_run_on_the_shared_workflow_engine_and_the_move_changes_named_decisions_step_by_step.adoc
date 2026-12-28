@@ -18,19 +18,25 @@ Accepted
 
 == Decision
 
-`git-forms` runs a document workflow with code of its own: a YAML file of states and transitions, the store mechanism
-behind each transition, rules that hold for every writer, and tasks computed from the state
+`git-forms` runs a document workflow with code of its own
 (xref:0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016],
-xref:0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014]).
-`cuioss/cui-workflow` holds a workflow engine, `workflow-core`, made to be shared by its clients, and plans `git-forms`
-as one of them. Its plan was written against an earlier state of this library and asks for changes of behaviour that
-is built here. Which of them does the library take, and when does each requirement change?
+xref:0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014]):
+
+* a YAML file of states and transitions;
+* the store mechanism behind each transition;
+* rules that hold for every writer;
+* tasks computed from the state.
+
+`cuioss/cui-workflow` holds a workflow engine, `workflow-core`, made to be shared by its clients. It plans `git-forms`
+as one of them, and its plan asks for behaviour that differs from what is built here. Which of it does the library
+take, and when does each requirement change?
 
 *The decision (owner, 2026-12-28):* `git-forms` moves onto the engine. The owner decided each point at which built
 behaviour, a requirement or the public API changes; the sections below record the answer with its reason. Nothing of it
 is built. The move is cut into five steps (<<_the_steps>>), and a requirement, a design document and a guide change
 with the step that builds the new behaviour, not before. *Until a step has landed, the behaviour its row names is
-that of today*, as the requirements and the two earlier ADRs describe it.
+that of today*, as the requirements and the two earlier ADRs describe it. Step 2 changes how a workflow is written
+and nothing else: what a later step replaces is carried through it unchanged (<<_the_steps>>).
 
 Source of what the engine offers and of what its plan asks: `cuioss/cui-workflow` at commit `8822cc0`, the pages
 `doc/clients/rollout-git-document-repository.adoc`, `doc/clients/documents-design.adoc`,
@@ -68,8 +74,9 @@ States and transitions are written as a unit in the text format of the engine. A
 an action the library ships, and routes. Stages and deadlines move to a YAML file of their own, unchanged in what they
 say. The default workflow becomes a unit the library ships, with the same states and transitions.
 
-* An application's own value on a state or an act is a clause its extension of the dialect declares. A key the
-  dialect does not know is refused, so a typing error stays an error, as the prefix `x-` ensures today.
+* An application's own value on a state or an act is a clause its extension of the dialect declares. The dialect
+  checks the syntax of a clause when the text is read (`workflow-core/doc/design.adoc:395-396`), so a typing error
+  stays an error, as the prefix `x-` ensures today.
 * The prefix `gdr-` stays the library's in the id of an act.
 * A document whose status names a state the unit does not have is written by nothing and offered nothing, as a
   document in an undeclared state is today.
@@ -95,16 +102,24 @@ completion, must not change the content a reviewer approved.
 
 === Tasks are stored and computed
 
-A task can be stored: a file of the reserved directory that somebody creates and closes, assigned to a person or to a
-team and a role, with a type (`review`, `verification`, `action`, `finalize-request`), an optional due date and an
-outcome. The computed task stays beside it: a state of a unit names a role with the clause `notify`, written as today
-(`<team>/<role>`, each a name or a catalog reference), and a document in that state is a task of every holder of the
-role who has logged in, ended by leaving the state.
+A task can be stored: a file of the reserved directory that somebody creates and closes.
 
-* `notify` is a clause of the dialect of `git-forms` on a state. `git-forms` exposes it and never interprets it.
+* It is assigned to a person, or to a team and a role.
+* It has a type: `review`, `verification`, `action` or `finalize-request`.
+* It may have a due date, and it ends with an outcome.
+
+The computed task stays beside it. A state of a unit names a role with the clause `notify`, written as today:
+`<team>/<role>`, each a name or a catalog reference. A document in that state is a task of every holder of the role
+who has logged in, and leaving the state ends it.
+
+* `notify` is a clause of the dialect of `git-forms` on a state. `git-forms` exposes it and never interprets it. It
+  stands with the state it belongs to, so a reader of the unit sees who is asked next.
 * A stage may ask for a verification by a second person, which is a stored task.
-* A request of an agent to finalize a document is a stored task of the type `finalize-request`, closed by the finalize.
-  The holders of the role a state names stay available, so the application still sends its message to them.
+* A request of an agent to finalize a document is a stored task of the type `finalize-request`, assigned to the user
+  of the agent and closed by the finalize. The holders of the role a state names stay available, so the application
+  still sends its message to them.
+* A mark for personal data in a schema does not reach a task: no schema describes its file
+  (xref:../requirements/git-forms.adoc#GDR-FORMS-21[GDR-FORMS-21] stays as it is).
 * Free text and the pseudonym of an assignee are content of the repository of the documents and stay in its history.
   An erasure of the person removes neither.
 
@@ -119,8 +134,10 @@ reserved directory and the generated output. A verdict and a finalize name the r
 that commit lies in the history of the tip it saves or finalizes.
 
 Reason: a task or a verdict moves the branch and leaves the content as it is, so a commit id alone would undo every
-review. The commit keeps the binding of a finalize to a commit whose signatures the application verified
-(xref:../duties.adoc[Duties of the application and of the operator]).
+review. The commit binds a finalize to a commit whose signatures the application verified
+(xref:../duties.adoc[Duties of the application and of the operator]). The binding has the limit that page states for
+a numbered kind today: the commits between the named one and the tip are below the version and were not verified
+before it. The revision says that they left the content as it is.
 
 === The right of a state goes, and an attached file asks the right of the act `save`
 
@@ -134,44 +151,60 @@ file is no act of a unit, so it needs a rule of its own, and this one adds no ke
 === Reopening is the act `save`
 
 A finalized document of a kind that may have several versions is reopened by the act `save` of its finalized state,
-routed to the state editing starts in. The option `reopen-on-save` and the transition `gdr-reopen` go.
+routed to the state editing starts in. The option `reopen-on-save` and the transition `gdr-reopen` have no place in a
+unit.
 
 Reason: the unit then shows every way out of a finalized state.
 
 === Separation of duties is the atom of the shipped review unit
 
-The library ships a unit for the review, called by the unit of a kind with the number of approvals it asks (none, one
-or two). Its guard atom refuses a verdict of a person who saved content since the last version or who has given a
-verdict on this revision; a finalize needs the approvals of that many other persons for the current revision. The
-persons who saved are a list in the status. The key `distinct-from` goes. The check for CI stays and compares that list
-and the review records with the `Actor` trailers of the commits.
+The library ships a unit for the review. The unit of a kind calls it with the number of approvals it asks: none, one
+or two.
 
-Reason: counted approvals of one revision cannot be said with a rule between two transitions. The library gives no rule between two arbitrary acts.
+* Its guard atom refuses a verdict of a person who saved content since the last version, or who has given a verdict
+  on this revision.
+* A finalize needs the approvals of that many other persons for the current revision.
+* The persons who saved are a list in the status.
+* The key `distinct-from` has no place in a unit.
+* The check for CI stays. It compares that list and the review records with the `Actor` trailers of the commits.
+
+Reason: counted approvals of one revision cannot be said with a rule between two transitions. The library gives no
+rule between two arbitrary acts.
 
 === A frozen document takes task writes
 
-A document finalized for good refuses every change of its content, every attached file and every stage operation. A
-write that changes files of the reserved directory alone is accepted: a task can be created and closed. Such a write
-stays on the branch of the document and reaches neither `main` nor a version, and the rule that tells a complete
-finalize passes over it.
+A frozen document is one whose unit has ended. It refuses every change of its content, every attached file and every
+stage operation, although the completion of a stage is a file of the reserved directory. A task write is accepted: a
+task can be created, closed and cancelled. Such a write stays on the branch of the document and reaches neither `main`
+nor a version, and the rule that tells a complete finalize passes over it.
 
 Reason: a finding about a finalized document needs somebody it is given to.
 
 === The dependency is approved
 
-`git-forms` declares `de.cuioss:workflow-core` (GDR-GEN-1). `git-directory` and `git-messaging-inbox` receive it
-through `git-forms`. The engine itself declares JSpecify and `cui-java-tools` at compile scope, both declared by
-`git-forms` already, and Lombok as provided (`workflow-core/pom.xml` at `8822cc0`); its main sources hold no resource
-file and use no reflection, so it needs no metadata for a native image.
+`git-forms` is to declare `de.cuioss:workflow-core`
+(xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]); no module declares it yet. `git-directory` and
+`git-messaging-inbox` receive it through `git-forms`.
 
-* The step that first uses the engine declares it, in the POM and in the design of `git-forms`.
+* The engine declares JSpecify and `cui-java-tools` at compile scope, both declared by `git-forms` already, and Lombok
+  as provided (`workflow-core/pom.xml` at `8822cc0`).
+* It uses no reflection, so it adds nothing to register for a native image (ADR-0012 of `cui-workflow`, _Risks_). A
+  search of `workflow-core/src/main` at `8822cc0` found no resource file and no use of reflection, of a service loader
+  or of a resource bundle.
+* Step 2, the first that uses the engine, declares it, in the POM and in the design of `git-forms`.
 * `main` may depend on a snapshot of the engine while the steps land.
 * The library is not released while it depends on a snapshot.
+
+Reason: the engine exists to be depended on by its clients, and it brings no library `git-forms` does not have.
 
 === The steps
 
 Each step is a plan of its own and leaves `git-forms` working. It rewrites the requirements, the design documents, the
 guides and the concept pages its row names.
+
+Step 2 replaces the workflow file. The right of a state, the frozen state, `reopen-on-save`, the reviewed commit and
+`distinct-from` are replaced by later steps. Step 2 carries each of them with unchanged behaviour, as a clause of the
+dialect or as the check it is today, until its step has landed.
 
 [cols="1,4,3",options="header"]
 |===
@@ -197,8 +230,11 @@ xref:../requirements/git-forms.adoc#GDR-FORMS-9[-9],
 xref:../requirements/git-forms.adoc#GDR-FORMS-11[-11] and
 xref:../requirements/git-forms.adoc#GDR-FORMS-16[-16];
 xref:../requirements/git-messaging-inbox.adoc#GDR-INBOX-6[GDR-INBOX-6] and
-xref:../requirements/git-messaging-inbox.adoc#GDR-INBOX-7[GDR-INBOX-7] in where they read the state; ADR-0016, _One
-workflow file_
+xref:../requirements/git-messaging-inbox.adoc#GDR-INBOX-7[GDR-INBOX-7] in where they read the state;
+xref:../requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7],
+xref:../requirements/git-forms.adoc#GDR-FORMS-17[-17],
+xref:../requirements/git-forms.adoc#GDR-FORMS-18[-18] and
+xref:../requirements/git-forms.adoc#GDR-FORMS-20[-20] in how they are declared; ADR-0016, _One workflow file_
 
 |3
 |The attributes of an act (right, step-up, finalize), the access check before the write, the offer with a reason. The
@@ -209,7 +245,8 @@ xref:../requirements/git-forms.adoc#GDR-FORMS-7[-7]; ADR-0016, _Rights are decla
 |4
 |The review: review records, the shipped review unit with its atoms, the revision as a digest with an optional commit,
 the persons who saved in the status, reopening as the act `save`, the finalize and its resume, the check for CI.
-|xref:../requirements/git-forms.adoc#GDR-FORMS-18[GDR-FORMS-18],
+|xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5] (the finalize, its resume and when it is complete),
+xref:../requirements/git-forms.adoc#GDR-FORMS-18[-18],
 xref:../requirements/git-forms.adoc#GDR-FORMS-19[-19] and
 xref:../requirements/git-forms.adoc#GDR-FORMS-20[-20]; ADR-0016, _Rules that hold for every writer_ (reopen on save,
 the reviewed commit, distinct performers)
@@ -218,7 +255,9 @@ the reviewed commit, distinct performers)
 |Stored tasks with their writers and finders, in the index too; the completion of a stage as a file of the reserved
 directory, and its verification; the request to finalize as a task; task writes to a frozen document.
 |xref:../requirements/git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3],
-xref:../requirements/git-forms.adoc#GDR-FORMS-5[-5] (the completion of a stage) and
+xref:../requirements/git-forms.adoc#GDR-FORMS-5[-5] (the completion of a stage, and a complete finalize with task
+writes after it), xref:../requirements/git-forms.adoc#GDR-FORMS-11[-11] (the open tasks in the index entry, within
+the bound of xref:../requirements/general.adoc#GDR-NFR-1[GDR-NFR-1]) and
 xref:../requirements/git-forms.adoc#GDR-FORMS-17[-17];
 xref:../requirements/git-messaging-inbox.adoc#GDR-INBOX-6[GDR-INBOX-6]; ADR-0014, D13, D15 and D16; ADR-0016, _The
 placement_ (assignment to a person, the request to finalize)
@@ -246,6 +285,23 @@ What each earlier decision becomes:
 |replaced for the tasks somebody assigns; it holds for the list of documents that wait for a role
 |5
 
+|ADR-0014, the consequence that tasks never disagree with the workflow, the cost that assignment is not available,
+and the trigger "assignment to a person"
+|the consequence holds for the computed task alone; the cost and the trigger end
+|5
+
+|ADR-0008: the directory of a document and the reserved key
+|amended: a reserved directory beside the reserved key
+|1
+
+|ADR-0016, _The placement_: the request to finalize, and assignment to a person (deferred)
+|amended: both are stored tasks
+|5
+
+|ADR-0016: the right and the step-up of a transition
+|kept, as clauses of an act
+|3
+
 |ADR-0016, _One workflow file_: one YAML file with states and transitions, own keys under `x-`
 |replaced: a unit of the engine and a YAML file of stages and deadlines; own values as clauses of the dialect
 |2
@@ -271,7 +327,7 @@ What each earlier decision becomes:
 |4
 
 |ADR-0016: a frozen state refuses every write
-|amended: a write of the reserved directory alone is accepted
+|amended: a task write is accepted
 |5
 |===
 
@@ -347,6 +403,25 @@ the library is to guarantee.
 
 *Rejected because* a task for a finalized document would have no place.
 
+=== The option `reopen-on-save` stays
+
+The library keeps the option beside the unit and adds the transition that reopens itself.
+
+*Rejected because* the unit would then not show every way out of a finalized state.
+
+=== The role of a state in the file of stages and deadlines
+
+The YAML file maps a state name to a role.
+
+*Rejected because* the role would stand apart from the state it belongs to, in a file the viewer of the engine does
+not show.
+
+=== The request to finalize as a stored task alone
+
+The request is a task of the user of the agent, and the library answers no holders of a role.
+
+*Rejected because* the request would reach that one user alone and nobody who may finalize.
+
 === The steps wait for a release of the engine
 
 No commit on `main` depends on a snapshot.
@@ -393,5 +468,6 @@ No commit on `main` depends on a snapshot.
 * xref:../requirements/git-forms.adoc[Requirements of `git-forms`]
 * xref:../requirements/git-messaging-inbox.adoc[Requirements of `git-messaging-inbox`]
 * `cuioss/cui-workflow` at `8822cc0`: `doc/clients/rollout-git-document-repository.adoc`,
-  `doc/clients/documents-design.adoc`, `workflow-core/doc/design.adoc`, and its ADR-0012 for the dependencies of the
-  engine
+  `doc/clients/documents-design.adoc`, `doc/clients/documents-types.adoc`, `workflow-core/doc/design.adoc`,
+  `workflow-core/doc/usage.adoc`, and its ADR-0012 (`doc/adr/0012-The_dependencies_of_the_modules.adoc`) for the
+  dependencies of the engine

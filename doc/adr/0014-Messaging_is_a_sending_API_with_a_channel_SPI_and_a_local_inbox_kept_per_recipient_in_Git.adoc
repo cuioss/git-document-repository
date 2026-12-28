@@ -104,7 +104,8 @@ each says. Both modules exist.
 === Workflows
 
 xref:0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019] moves the document workflows onto the shared workflow engine. It narrows D13, amends D15 and
-replaces the first half of D16, each with the step it names. Until that step has landed, the three decisions hold as
+replaces the first half of D16 and, for the tasks somebody assigns, the rejected alternative _Stored tasks_, each
+with the step it names. Until that step has landed, the three decisions hold as
 they stand here.
 
 * *D13, tasks are computed (owner, 2026-12-08).* A task is never stored, like the deadlines of `git-forms`.
