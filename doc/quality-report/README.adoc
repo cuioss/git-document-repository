@@ -260,13 +260,13 @@ These points cannot be decided by a review. The first five concern the guarantee
 |xref:git-timestamp.adoc#TS-1[TS-1]
 
 |May the attestation in a commit hold the subject of a user?
-|xref:documentation.adoc#DOCS-3[DOCS-3]
+|xref:documentation.adoc#DOCS-3[DOCS-3], answered in #285: no, an attestation holds no subject and no other personal data (owner's decision of 2026-12-28)
 
 |May a bound person or an administrator change the memberships in a confirmation?
 |xref:git-directory-persons.adoc#DIR-A-8[DIR-A-8], fixed in #259 and #275
 
 |Does a message to an entry nobody has bound get an outcome of its own?
-|xref:security-identity.adoc#SEC-C-4[SEC-C-4]
+|xref:security-identity.adoc#SEC-C-4[SEC-C-4], answered in #285: no, the holders of a role are the bound entries only, and the effect of a message sent to an unbound entry is documented (owner's decision of 2026-12-28)
 
 |Do `false` and an empty list meet a deadline?
 |xref:git-forms-output.adoc#FORMS-C-9[FORMS-C-9]

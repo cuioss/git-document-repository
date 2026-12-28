@@ -256,10 +256,15 @@ one repository, and the active `PersonDirectory`.
   (xref:../../git-forms/doc/design.adoc#GDR-FORMS-11[`git-forms`, GDR-FORMS-11]). One search reads one published
   index, so a document that moves between two states meanwhile is found in one of them.
 . It keeps the documents whose state names a role (`Workflow.notify`).
-. It asks `PersonDirectory.find` for the holders of each role once per call.
+. It asks `PersonDirectory.find` for the holders of each role once per call, with the membership and the binding
+  `PersonQuery.Binding.BOUND`. So a holder is a person who has logged in. An entry no login is bound to, such as a
+  prefilled one, is none: whoever binds it later would read a request sent to it before
+  (xref:../../doc/concepts/directory-and-catalogs.adoc#_first_login[Directory and Catalogs, First Login]).
 
 A `WorkflowTask` holds the typed link and the key of the document, its state, the role and the holders. The matches
 come by collection and id. A task whose role nobody holds is returned by a search without a person, with no holders.
+A role only unbound entries hold is such a role; once one of them is bound, the next search names its person
+(`WorkflowTasksTest.namesNoEntryWithoutALogin`, `becomesATaskWithTheBinding`).
 
 A deadline and a stage are not read, so they create no task. Leaving the state ends the task with the next refresh of
 the index.

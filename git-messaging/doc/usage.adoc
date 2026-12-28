@@ -17,6 +17,9 @@ The module ships no channel. Without a mapped channel every requested type is `N
 
 == Setup
 
+The guarantees of the module hold only while the application and the operator meet their duties.
+xref:../../doc/duties.adoc[Duties of the Application and the Operator] lists them for all modules.
+
 Dependency:
 
 [source,xml]
@@ -110,7 +113,8 @@ Source: `MessagingSendTest.Deliveries.externalDeliveryCarriesPseudonymsAndAddres
 text.
 
 * *The sender* is a `Caller` of authority and subject, as for a save of `git-store`.
-* *The recipients* are pseudonyms of the person directory.
+* *The recipients* are pseudonyms of the person directory. The application chooses them; `send` serves every
+  current member, also an entry no login is bound to (<<_limits>>), and the reports tell what each received.
 * *The subject* is one line. Subject and text are together at most 64 KiB in UTF-8.
 * *The link* names the document by alias, kind and id. `TypedLink.parse` reads it from its text form
   (xref:../../git-store/doc/usage.adoc#_read_a_typed_link[Using `git-store`, Read a typed link]).
@@ -244,6 +248,13 @@ git-messaging].
 
 * Subject and text of a body: together at most 64 KiB in UTF-8 (`MessageBody.MAX_BYTES`).
 * One delivery per recipient and channel in a send.
+* `send` does not tell a bound entry of the person directory from an unbound one: a `PersonEntry.Member` does not say
+  which it is. A message to a prefilled entry nobody has logged in for is delivered like any other, and with the
+  channel of `internal` it lies in the inbox of that pseudonym. The binding keeps the pseudonym, so whoever binds the
+  entry later reads the messages sent before, and a binding rests on the user's own statement
+  (xref:../../doc/concepts/directory-and-catalogs.adoc#_first_login[Directory and Catalogs, First Login]). Choose the
+  recipients among the bound entries: search with `PersonQuery.Binding.BOUND`, as `WorkflowTasks.holders` of
+  `git-messaging-inbox` does.
 * The channel mapped to `internal` receives the sender's `Caller` and the `Attestation` with every delivery of that
   type. Map `internal` only to a channel that is to receive them.
 * A send runs on the caller's thread and calls one channel after the other.

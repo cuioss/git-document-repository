@@ -152,7 +152,8 @@ The inbox holds messages to a person, which an erasure must reach as well
 
 === What Has to Be Done Right
 
-The application and the operator observe:
+The application and the operator observe the points below. They are the duties on personal data;
+xref:../duties.adoc[Duties of the Application and the Operator] lists them with those of all modules.
 
 * *Hash, not the subject.* The entry stores the SHA-256 over authority and subject. A random subject cannot be
   recovered; a guessable one, such as an email address, can be found by hashing candidates. Then the persons'
@@ -176,9 +177,10 @@ The operator tells a person who asks for erasure what the erasure does not remov
 protection officer whether the circle of readers of `persons` and the interval of its rotation suffice.
 * *The attestation is the application's duty.* The store writes every attestation trailer into the history for good
   and checks only its syntax (xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]); it cannot recognise an
-  identifier of a person or session. The application answers for carrying none it does not mean to keep
-  (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The libraries keep attested values out of their details,
-  exceptions and logs.
+  identifier of a person or session. The application records none: an attestation holds no subject, no session
+  identifier and no other personal data (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]), since a subject in
+  a signed commit links the pseudonym to the login beyond every erasure. The libraries keep attested values out of
+  their details, exceptions and logs.
 * *Data minimisation.* The entry holds the fields
   xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2] names, contacts, initials, the reference to an image
   and tags among them. It holds no other field unless the operator extends the schema. A contact, such as an email
