@@ -157,17 +157,25 @@ A configuration without `signing.allowed-signers` gives no signers: `from` is th
 * *Before a finalize*, on the working branch the finalize takes into `main`: its saves are reached from no other
   reference until then.
 
-The verification holds for the tip it walked from, and a finalize fetches again. So the application binds the
-finalize to the verified tip:
+A finalize fetches again, so the application binds it to a commit it verified. `verify` does not return the tip it
+walked from. The application therefore reads the commit id of the branch from the clone first, and verifies after
+that: the walk then covers that commit, also when the branch moved on in between. It binds the finalize to that id:
 
-* With `git-store`, it calls the overload of `finalizeVersion` that takes `expectedCommitId`, with the id of that tip.
-  A branch that moved since is then `CONFLICT`; the overload without the id merges whatever tip it fetches.
-* With `git-forms`, it passes `Change.reviewed(commitId)` with that id; a branch that moved since is
-  `CHANGED_SINCE_REVIEW` (xref:requirements/git-forms.adoc#GDR-FORMS-19[GDR-FORMS-19]).
+* With `git-store`, it calls the overload of `finalizeVersion` that takes `expectedCommitId`. A branch that moved
+  since is then `CONFLICT`; the overload without the id merges whatever tip it fetches.
+* With `git-forms`, it passes `Change.reviewed(commitId)`; a document that changed since is `CHANGED_SINCE_REVIEW`
+  (xref:requirements/git-forms.adoc#GDR-FORMS-19[GDR-FORMS-19]).
 
-Neither binds `main`: every attempt of a finalize fetches `main` and merges onto the tip it finds. A commit somebody
-pushed onto `main` in between is therefore below the new version. The verification after the next fetch lists it,
-and the one way to keep it out is the protection of `main` on the server (<<_git_server_and_repositories>>).
+Two limits remain, and for both the protection of the references on the server is the one way to keep a foreign
+commit out (<<_git_server_and_repositories>>):
+
+* *A numbered kind.* Its entries share one branch, so `Change.reviewed` accepts a tip that moved on with the saves of
+  other entries, while the files of the entry are those of the reviewed commit. Such a save lies in the history of
+  the source of the version, unverified, and not in its content.
+* *`main`.* Neither call binds it: every attempt of a finalize fetches `main` and merges onto the tip it finds. A
+  commit somebody pushed onto `main` in between is below the new version.
+
+The verification of `main` after the finalize lists both: it follows `Source-Commit` to the source of a version.
 
 A call walks the whole history of its reference and, through `Source-Commit`, the saves behind every version. Its
 cost grows with the history: after a fetch that moved nothing there is nothing new to verify.
