@@ -489,9 +489,9 @@ that B was finalized: `newerSaveExists` does not show it, and `Version.commitId(
 === Expire drafts
 
 `writer.expireDrafts(now)` deletes every draft unchanged for `drafts.expiry` and every unused upload of that age, and
-collects the garbage of the clone. The application calls it, for example from its own schedule. Its value is a
-`StoreWriter.ExpiryReport`: the full names of the deleted drafts (`deleted()`), the number of drafts it could not
-read and kept (`unreadable()`) and the steps it did not complete (`undone()`); `complete()` is `true` when nothing is left for a
+collects the garbage of the clone. The application calls it, for example from its own schedule. Its value is an
+`ExpiryReport`: the full names of the deleted drafts (`deleted()`), the number of drafts it could not read and kept
+(`unreadable()`) and the steps it did not complete (`undone()`); `complete()` is `true` when nothing is left for a
 later run. Tests: `DraftExpiryTest`, `DraftExpiryFaultsTest` and `DraftExpiryReentryTest`.
 
 [cols="2,2,3"]
