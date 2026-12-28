@@ -50,9 +50,9 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 > ↪ Archived to history.md § "Queue annotations settled up to the landing of PLAN-48 (2026-12-28)" — the run of PLAN-48, the landing of PLAN-49, the staging of PLAN-51 and PLAN-52
 - **PLAN-48 shipped 2026-12-28** (#279 `98a600a9`, landings/PLAN-48.md): no blocker, no major. m1 waits for the next change of `LogMessages.adoc` of
   `git-store`, m2 goes with NEW-STORE-D-1. From PLAN-49, m1 goes with SEC-B-4 and SEC-B-8; from PLAN-50, m1 waits for the design of `git-core`.
-- **PLAN-51 is free to start** (the draft expiry; 6 deliverables; `git-store`): its claims were read again at `98a600a9` and hold.
-- **PLAN-52 emitted 2026-12-28, not confirmed as running** (the schema limits; 6 deliverables; `git-forms`).
-- **PLAN-53 staged 2026-12-28** (operator: messages and duties; SEC-C-4, DOCS-2, DOCS-3, SEC-B-5 and the low DIR-A-5; 4 deliverables;
+- **PLAN-51 runs since 2026-12-28** (lane `rb-51-draft-expiry-and-leftover-locks`; the draft expiry; 6 deliverables; `git-store`): its claims were read again at `98a600a9` and hold.
+- **PLAN-52 runs since 2026-12-28** (lane `rb-52-schema-limits-and-personal-data`; the schema limits; 6 deliverables; `git-forms`).
+- **PLAN-53 runs since 2026-12-28** (lane `rb-53-duties-and-messages-before-a-binding`; operator: messages and duties; SEC-C-4, DOCS-2, DOCS-3, SEC-B-5 and the low DIR-A-5; 4 deliverables;
   `git-messaging-inbox` and documents): it shares `AGENTS.md`, a usage guide and one report part with each of PLAN-51 and PLAN-52.
 - **Then the other medium findings** of the quality report, grouped by cause, with the leftovers in landings/PLAN-30.md § Routing. Candidates:
   the save (6), the index (4) and the rest of the drafts (2) of `git-store`; one checked listing of references across three modules (SEC-B-7); what
