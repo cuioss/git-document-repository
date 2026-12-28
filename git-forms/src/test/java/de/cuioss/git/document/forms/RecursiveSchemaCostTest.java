@@ -79,7 +79,7 @@ class RecursiveSchemaCostTest {
             """;
 
     private static final ValidationResult BEYOND_THE_BUDGET = new ValidationResult.Invalid(List.of(new Violation("",
-            "needs more evaluations of the schema than one check makes: 1048576 and 64 for each value of the data")));
+            "needs more evaluations of the schema than one check makes: 131072 and 32 for each value of the data")));
 
     private final SchemaValidator validator = new SchemaValidator();
 
@@ -165,8 +165,8 @@ class RecursiveSchemaCostTest {
 
         assertAll(
                 () -> assertInstanceOf(ValidationResult.Valid.class,
-                        validator.validate(conditions, under("condition", conditions(6, 3))),
-                        "six levels of three conditions each"),
+                        validator.validate(conditions, under("condition", conditions(5, 3))),
+                        "five levels of three conditions each"),
                 () -> assertInstanceOf(ValidationResult.Valid.class,
                         validator.validate(conditions, under("condition", conditions(12, 1))),
                         "twelve levels of one condition each"),

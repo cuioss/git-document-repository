@@ -160,7 +160,11 @@ final class StageChecks {
         } else {
             Reserved.remove(part, Stages.COMPLETION);
         }
-        return FormsResult.ok(Optional.of(new GitTreeEdit.Put(path, partCodec.encode(part))));
+        FormsResult<byte[]> encoded = partCodec.encode(part, path);
+        if (!encoded.isOk()) {
+            return new FormsResult<>(encoded.outcome(), null, encoded.detail());
+        }
+        return FormsResult.ok(Optional.of(new GitTreeEdit.Put(path, Objects.requireNonNull(encoded.value()))));
     }
 
     /**

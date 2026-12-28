@@ -19,6 +19,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
@@ -66,7 +68,10 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A location is named by a JSON Pointer that holds declared names and positions only. A key that neither {@code
  * properties} nor {@code required} of an applied schema names, one of a free-form map for example, is data of the
- * document and may itself name a person: the pointer then ends at the object that holds the key.
+ * document and may itself name a person: the pointer then ends at the object that holds the key. For the same reason
+ * such a key counts as a value where a mark covers it, below a marked object or under a marked schema of
+ * {@code additionalProperties}, {@code patternProperties} or {@code unevaluatedProperties}: emptying its value leaves
+ * the key in the file, so the field is found until the key is removed.
  */
 final class SchemaFields {
 
@@ -123,19 +128,22 @@ final class SchemaFields {
         return MatchBudget.bounded(() -> {
             Set<String> personal = new LinkedHashSet<>();
             List<String> tags = new ArrayList<>();
-            visit(data, inPlace(List.of(root)), Location.ROOT, false, personal, tags);
+            visit(new Held(data, inPlace(List.of(root)), false), Location.ROOT, false, personal, tags);
             return new Found(List.copyOf(personal), List.copyOf(tags));
         });
     }
 
     /**
      * Looks at one value and descends into it. A marked value that holds something is named once, at the location of
-     * the mark; nothing below it is named or read as a tag, since the mark covers it.
+     * the mark; nothing below it is named or read as a tag, since the mark covers it. A marked value under a key the
+     * schema does not declare is named whatever it holds, at the object that holds the key: the key is data of the
+     * document, which the mark covers too.
      */
-    private void visit(@Nullable Object value, List<Map<?, ?>> applied, Location location, boolean tagged,
-            Set<String> personal, List<String> tags) {
+    private void visit(Held held, Location location, boolean tagged, Set<String> personal, List<String> tags) {
+        List<Map<?, ?>> applied = held.applied();
+        @Nullable Object value = held.value();
         if (applied.stream().anyMatch(SchemaFields::isMarked)) {
-            if (holdsValue(value, FormSchema.identitySet())) {
+            if (held.underUndeclaredKey() || holdsValue(value, applied, new IdentityHashMap<>())) {
                 personal.add(location.pointer());
             }
             return;
@@ -144,35 +152,90 @@ final class SchemaFields {
         if (value instanceof String text && (tagged || tagField)) {
             tags.add(text);
         } else if (value instanceof Map<?, ?> object) {
-            object.forEach((key, held) -> {
+            object.forEach((key, below) -> {
                 String name = (String) key;
-                visit(held, inPlace(ofProperty(applied, name)), location.property(name, declares(applied, name)),
-                        false, personal, tags);
+                boolean declared = declares(applied, name);
+                visit(new Held(below, inPlace(ofProperty(applied, name)), !declared),
+                        location.property(name, declared), false, personal, tags);
             });
         } else if (value instanceof List<?> items) {
             for (int index = 0; index < items.size(); index++) {
-                visit(items.get(index), inPlace(ofItem(applied, index)), location.item(index), tagField, personal,
-                        tags);
+                visit(new Held(items.get(index), inPlace(ofItem(applied, index)), false), location.item(index),
+                        tagField, personal, tags);
             }
         }
     }
 
     /**
-     * Whether a value holds something: {@code null}, an empty text, and an object or a list that holds nothing else
-     * hold no value, so a field an application cleared that way is not found again.
+     * A value of the data on the walk of {@link #find}.
      *
-     * @param value the value
-     * @param seen  the objects and lists looked at, compared by identity: one met again held nothing, since a value
-     *              that holds something ends the walk, so a shared one costs one look and not one per path to it
+     * @param value              the value
+     * @param applied            the schemas that count as applied to it
+     * @param underUndeclaredKey whether the value stands under a key that neither {@code properties} nor
+     *                           {@code required} of a schema applied to its object names
      */
-    private static boolean holdsValue(@Nullable Object value, Set<Object> seen) {
+    private record Held(@Nullable Object value, List<Map<?, ?>> applied, boolean underUndeclaredKey) {
+    }
+
+    /**
+     * Whether a marked value holds something. {@code null}, an empty text, and an object or a list that holds nothing
+     * else hold no value, so a field an application cleared that way is not found again. An object holds something
+     * with every key the schema does not declare, whatever the value under it: such a key is data of the document, a
+     * name for example, and it stays in the file when only its value is emptied. A key that {@code properties} or
+     * {@code required} of an applied schema names is a name of the schema and holds nothing by itself.
+     *
+     * @param value   the value
+     * @param applied the schemas that count as applied to the value
+     * @param seen    for the objects and lists looked at, compared by identity, the sets of schemas they were looked
+     *                at with: one met again with the same schemas held nothing, since a value that holds something
+     *                ends the walk, so a shared one costs one look for each such set and not one per path to it
+     */
+    private boolean holdsValue(@Nullable Object value, List<Map<?, ?>> applied, Map<Object, List<Set<Object>>> seen) {
         if (value instanceof Map<?, ?> object) {
-            return seen.add(object) && object.values().stream().anyMatch(held -> holdsValue(held, seen));
+            if (!firstLook(seen, object, applied)) {
+                return false;
+            }
+            for (Map.Entry<?, ?> entry : object.entrySet()) {
+                String name = (String) entry.getKey();
+                if (!declares(applied, name)
+                        || holdsBelow(entry.getValue(), () -> inPlace(ofProperty(applied, name)), seen)) {
+                    return true;
+                }
+            }
+            return false;
         }
         if (value instanceof List<?> items) {
-            return seen.add(items) && items.stream().anyMatch(item -> holdsValue(item, seen));
+            if (!firstLook(seen, items, applied)) {
+                return false;
+            }
+            for (int index = 0; index < items.size(); index++) {
+                int position = index;
+                if (holdsBelow(items.get(index), () -> inPlace(ofItem(applied, position)), seen)) {
+                    return true;
+                }
+            }
+            return false;
         }
         return value != null && !"".equals(value);
+    }
+
+    /** Whether a value inside a marked one holds something; its schemas are asked for only when it is an object or a list. */
+    private boolean holdsBelow(@Nullable Object value, Supplier<List<Map<?, ?>>> applied,
+            Map<Object, List<Set<Object>>> seen) {
+        return value instanceof Map<?, ?> || value instanceof List<?> ? holdsValue(value, applied.get(), seen)
+                : value != null && !"".equals(value);
+    }
+
+    /** Records that an object or a list is looked at with a set of schemas, and tells whether it is the first time. */
+    private static boolean firstLook(Map<Object, List<Set<Object>>> seen, Object container, List<Map<?, ?>> applied) {
+        Set<Object> schemas = FormSchema.identitySet();
+        schemas.addAll(applied);
+        List<Set<Object>> looked = seen.computeIfAbsent(container, _ -> new ArrayList<>());
+        if (looked.contains(schemas)) {
+            return false;
+        }
+        looked.add(schemas);
+        return true;
     }
 
     /**

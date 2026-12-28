@@ -143,7 +143,7 @@ public final class SchemaValidator {
         // the data model holds for the whole data, also for the reserved block the validator does not see
         DataNode.requireDataModel(data);
         DataNode root = DataNode.root(Reserved.without(data, schema.splitProperties()));
-        MatchBudget budget = new MatchBudget();
+        MatchBudget budget = MatchBudget.forData(data);
         Validator.Result result = budget.during(() -> prepared.validator().validate(prepared.uri(), root));
         List<Violation> undecided = budget.refusals();
         if (!undecided.isEmpty()) {
@@ -215,7 +215,7 @@ public final class SchemaValidator {
         Objects.requireNonNull(schema, "schema");
         Objects.requireNonNull(data, "data");
         DataNode.requireDataModel(data);
-        MatchBudget budget = new MatchBudget();
+        MatchBudget budget = MatchBudget.forData(data);
         List<String> found = budget.during(
                 () -> MandatoryFields.missing(schema, Reserved.without(data, schema.splitProperties())));
         List<Violation> undecided = budget.refusals();
@@ -243,7 +243,7 @@ public final class SchemaValidator {
             Validator validator = new ValidatorFactory()
                     .withJsonNodeFactory(DataNode.FACTORY)
                     .withMessageProvider(KEY_ONLY)
-                    .withEvaluatorFactory(new BoundedPatterns())
+                    .withEvaluatorFactory(new CountedEvaluations())
                     .createValidator();
             URI uri = validator.registerSchema(SchemaResources.BASE, DataNode.root(withoutRequired));
             Map<String, @Nullable Object> definitions = new LinkedHashMap<>();

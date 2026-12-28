@@ -31,7 +31,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * The checks of {@link FormSchema#parse(String, byte[])} that refuse a schema before the validator sees it: a cycle of
  * schemas applied to the same value and a chain of more than {@value InPlaceCycles#MAX_IN_PLACE_CHAIN} of them
- * ({@link InPlaceCycles}), a reference that leaves the file or selects no schema,
+ * ({@link InPlaceCycles}), a schema object that names another dialect than the root may ({@link #OTHER_DIALECT}), a
+ * reference that leaves the file or selects no schema,
  * a reference to an object that is no schema (inside the literal value of {@code const}, {@code enum}, {@code default}
  * or {@code examples}, the value of {@code dependentRequired} or {@code $vocabulary}, or a map of named sub-schemas),
  * {@value FormSchema#SPLIT} that is not a boolean on a top-level property of type {@code object},
@@ -107,6 +108,12 @@ final class SchemaChecks {
      */
     private static final List<String> VALUE_MAPS = List.of("dependentRequired", "$vocabulary");
 
+    /** The keyword that names the dialect of a schema object. */
+    static final String DIALECT_KEYWORD = "$schema";
+
+    /** The reason of a schema object that names another dialect than Draft 2020-12; it quotes nothing of the schema. */
+    static final String OTHER_DIALECT = DIALECT_KEYWORD + ": not the dialect Draft 2020-12";
+
     /** The reason of a schema that applies itself to the same value without end. */
     static final String IN_PLACE_CYCLE =
             "a reference cycle that returns to the same value without descending into a child value";
@@ -128,9 +135,24 @@ final class SchemaChecks {
     }
 
     /**
-     * Checks a schema file: first for a cycle of schemas applied to the same value and for a chain of them longer than
-     * {@value InPlaceCycles#MAX_IN_PLACE_CHAIN}, then the root and its sub-schemas, then for a reference to an object
-     * that is no schema, then the schemas only a reference selects.
+     * Whether a schema object names another dialect than Draft 2020-12, by the rule of the root: the keyword is absent
+     * or its value is {@value FormSchema#DIALECT}.
+     * <p>
+     * Checked against the source of {@code dev.harrel:json-schema} 1.9.1: {@code JsonParser.parseObject} reads
+     * {@code $schema} of every object below the root. For one with an {@code $id} it parses the object as an embedded
+     * schema of the named dialect, and {@code JsonParser.parseEvaluators} then leaves out every keyword beside a
+     * {@code $ref} for a dialect up to Draft 7, while the checks of this module read the file as Draft 2020-12: a limit,
+     * a person field or a link field declared there would be checked by nothing. Without an {@code $id} the keyword
+     * has no effect in the validator; it is refused all the same, so no reader of the schema takes it for one.
+     */
+    private static boolean namesAnotherDialect(Map<?, ?> schemaObject) {
+        return schemaObject.containsKey(DIALECT_KEYWORD) && !FormSchema.DIALECT.equals(schemaObject.get(DIALECT_KEYWORD));
+    }
+
+    /**
+     * Checks a schema file: first the dialect every schema object names, then for a cycle of schemas applied to the
+     * same value and for a chain of them longer than {@value InPlaceCycles#MAX_IN_PLACE_CHAIN}, then the root and its
+     * sub-schemas, then for a reference to an object that is no schema, then the schemas only a reference selects.
      *
      * @param resources the resources of the file, against which references are resolved
      * @param root      the root of the schema file
@@ -138,6 +160,9 @@ final class SchemaChecks {
      * @return the problem, or {@code null} when there is none
      */
     static @Nullable String problem(SchemaResources resources, Map<?, ?> root, List<Map<?, ?>> schemas) {
+        if (schemas.stream().anyMatch(SchemaChecks::namesAnotherDialect)) {
+            return OTHER_DIALECT;
+        }
         switch (InPlaceCycles.find(resources, schemas)) {
             case CYCLE -> {
                 return IN_PLACE_CYCLE;

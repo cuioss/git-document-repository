@@ -15,12 +15,13 @@
  */
 package de.cuioss.git.document.forms;
 
+import java.io.Serial;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.Consumer;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 
@@ -67,17 +68,44 @@ final class YamlWriter {
      *                                  valid Unicode
      */
     String write(@Nullable Object value) {
-        var text = new StringBuilder();
-        switch (value) {
-            case Map<?, ?> map when !map.isEmpty() -> mapping(text, map, 0);
-            case List<?> list when !list.isEmpty() -> sequence(text, list, 0);
-            case null, default -> text.append(inline(value)).append('\n');
-        }
-        return text.toString();
+        return write(value, Integer.MAX_VALUE).orElseThrow();
     }
 
-    private static void mapping(StringBuilder text, Map<?, ?> map, int indent) {
+    /**
+     * Writes a value of the JSON data model as a text of at most a number of code points. The writer counts while it
+     * writes and stops at the first text that would pass the limit, so a value whose text would be far longer, a list
+     * below many lists for example, whose every item is indented by two spaces per level, costs no more than the
+     * limit.
+     *
+     * @param value the value; a mapping is written in the order of its entries
+     * @param limit the most code points of the text
+     * @return the canonical text, ending in a line feed, or empty for a value whose text would be longer
+     * @throws IllegalArgumentException if the value holds anything outside the JSON data model, or a string that is not
+     *                                  valid Unicode, as far as the writer came
+     */
+    Optional<String> write(@Nullable Object value, int limit) {
+        var text = new Text(limit);
+        try {
+            switch (value) {
+                case Map<?, ?> map when !map.isEmpty() -> mapping(text, map, 0, "");
+                case List<?> list when !list.isEmpty() -> sequence(text, list, 0, "");
+                case null, default -> text.append(inline(value)).append("\n");
+            }
+        } catch (Full _) {
+            return Optional.empty();
+        }
+        return Optional.of(text.toString());
+    }
+
+    /**
+     * Writes a block mapping.
+     *
+     * @param lead what the first line starts with: the indentation, or the item marks of the sequences the mapping is
+     *             the first item of, which are as long
+     */
+    private static void mapping(Text text, Map<?, ?> map, int indent, String lead) {
         String indentation = INDENT.repeat(indent);
+        String start = lead;
         for (Map.Entry<?, ?> entry : map.entrySet()) {
             if (!(entry.getKey() instanceof String key)) {
                 throw new IllegalArgumentException("not of the JSON data model: a key that is not a string");
@@ -85,44 +113,44 @@ final class YamlWriter {
             String rendered = scalar(key);
             if (rendered.codePointCount(0, rendered.length()) > MAX_IMPLICIT_KEY) {
                 // a reader takes no implicit key longer than 1024 characters: the key is written explicitly
-                text.append(indentation).append(EXPLICIT_KEY).append(rendered).append('\n').append(indentation)
-                        .append(':');
+                text.append(start).append(EXPLICIT_KEY).append(rendered).append("\n").append(indentation).append(":");
             } else {
-                text.append(indentation).append(rendered).append(':');
+                text.append(start).append(rendered).append(":");
             }
+            start = indentation;
             Object value = entry.getValue();
             switch (value) {
                 case Map<?, ?> nested when !nested.isEmpty() -> {
-                    text.append('\n');
-                    mapping(text, nested, indent + 1);
+                    text.append("\n");
+                    mapping(text, nested, indent + 1, INDENT.repeat(indent + 1));
                 }
                 case List<?> list when !list.isEmpty() -> {
-                    text.append('\n');
-                    sequence(text, list, indent + 1);
+                    text.append("\n");
+                    sequence(text, list, indent + 1, INDENT.repeat(indent + 1));
                 }
-                case null, default -> text.append(' ').append(inline(value)).append('\n');
+                case null, default -> text.append(" ").append(inline(value)).append("\n");
             }
         }
     }
 
-    private static void sequence(StringBuilder text, List<?> list, int indent) {
-        String prefix = INDENT.repeat(indent) + ITEM;
+    /**
+     * Writes a block sequence. A block that is an item starts on the line of its item mark, written into the same
+     * text: its first line takes the indentation and the mark as its lead.
+     *
+     * @param lead what the first line starts with, as for {@link #mapping}
+     */
+    private static void sequence(Text text, List<?> list, int indent, String lead) {
+        String indentation = INDENT.repeat(indent);
+        String start = lead;
         for (Object item : list) {
+            String prefix = start + ITEM;
             switch (item) {
-                case Map<?, ?> map when !map.isEmpty() ->
-                    text.append(sameLine(prefix, nested -> mapping(nested, map, indent + 1)));
-                case List<?> items when !items.isEmpty() ->
-                    text.append(sameLine(prefix, nested -> sequence(nested, items, indent + 1)));
-                case null, default -> text.append(prefix).append(inline(item)).append('\n');
+                case Map<?, ?> map when !map.isEmpty() -> mapping(text, map, indent + 1, prefix);
+                case List<?> items when !items.isEmpty() -> sequence(text, items, indent + 1, prefix);
+                case null, default -> text.append(prefix).append(inline(item)).append("\n");
             }
+            start = indentation;
         }
-    }
-
-    /** A block written one level deeper, its first line starting with the prefix instead of the indentation. */
-    private static String sameLine(String prefix, Consumer<StringBuilder> block) {
-        var nested = new StringBuilder();
-        block.accept(nested);
-        return prefix + nested.substring(prefix.length());
     }
 
     /** An empty container or a scalar. */
@@ -179,5 +207,48 @@ final class YamlWriter {
         return character >= 0x20 && character <= 0x7E
                 || character >= 0xA0 && character <= 0xD7FF && character != 0x2028 && character != 0x2029
                 || character >= 0xE000 && character <= 0xFFFD && character != 0xFEFF;
+    }
+
+    /** The text being written, which holds at most a number of code points. */
+    private static final class Text {
+
+        private final StringBuilder written = new StringBuilder();
+        private final int limit;
+        private int codePoints;
+
+        Text(int limit) {
+            this.limit = limit;
+        }
+
+        /**
+         * Appends a part.
+         *
+         * @throws Full if the text would then hold more code points than the limit; nothing is appended
+         */
+        Text append(String part) {
+            int added = part.codePointCount(0, part.length());
+            if (added > limit - codePoints) {
+                throw new Full();
+            }
+            codePoints += added;
+            written.append(part);
+            return this;
+        }
+
+        @Override
+        public String toString() {
+            return written.toString();
+        }
+    }
+
+    /** Ends the writing of a text that would be longer than its limit. */
+    private static final class Full extends RuntimeException {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        Full() {
+            super("the text would be longer than its limit", (@Nullable Throwable) null, false, false);
+        }
     }
 }

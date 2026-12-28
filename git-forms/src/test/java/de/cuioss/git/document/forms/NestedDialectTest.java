@@ -55,8 +55,7 @@ class NestedDialectTest {
                 {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
                  "properties": {"contact": {"$ref": "#/$defs/contact"}},
                  "$defs": {"contact": {%s "type": "object",
-                   "definitions": {"text": {"type": "string"}},
-                   "properties": {"code": {"$ref": "#/$defs/contact/definitions/text", "maxLength": 3}}}}}
+                   "properties": {"code": {"type": "string", "maxLength": 3}}}}}
                 """.formatted(keywords);
     }
 

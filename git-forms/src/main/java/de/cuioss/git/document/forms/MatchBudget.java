@@ -15,10 +15,14 @@
  */
 package de.cuioss.git.document.forms;
 
+import java.util.ArrayDeque;
+import java.util.Collection;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -26,8 +30,11 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Bounds the matches of one check against the regular expressions of a schema (GDR-FORMS-2), of a value against
- * {@code pattern} and of a property name against a key of {@code patternProperties}. The schema's author writes the
+ * Bounds the work of one check (GDR-FORMS-2): the matches against the regular expressions of a schema, of a value
+ * against {@code pattern} and of a property name against a key of {@code patternProperties}, and the evaluations of
+ * the keywords of the schema ({@link #evaluation()}).
+ * <p>
+ * The schema's author writes the
  * expression, whoever may save a document supplies the text, and {@link java.util.regex.Matcher} knows no limit: an
  * expression without an anchor takes time that grows with the square of the length, one with nested repeats time that
  * doubles with each character, and one with a repeated group a stack that grows with the length.
@@ -47,6 +54,19 @@ import org.jspecify.annotations.Nullable;
  * of that value. It says nothing about the text, so a check with a refusal has no other result: whoever runs the
  * check asks {@link #refusals()} first. That holds below {@code not}, {@code anyOf} and {@code if} too, where a match
  * read as failed would let the text pass.
+ * <p>
+ * The validator evaluates every branch of {@code allOf}, {@code anyOf} and {@code oneOf} and remembers no answer. Under
+ * a recursive schema whose branches describe the same children, as the branches {@code and} and {@code or} of a tree
+ * of conditions do, each level of the data therefore doubles the evaluations, and whoever may save a document decides
+ * the depth. So the evaluations of the keywords in one check, those that decide what a schema leaves unevaluated
+ * ({@link EvaluatedLocations}) included, are at most {@value #EVALUATIONS} and {@value #EVALUATIONS_PER_VALUE} more for
+ * each value of the data ({@link #forData(Object)}). The validator keeps an annotation or an error for an evaluation
+ * until the schema around it is decided, each with the path that led to it, so the bound also limits what one check
+ * holds in memory: measured with {@code dev.harrel:json-schema} 1.9.1, a tree of conditions of five levels with three
+ * conditions each takes about 117,000 evaluations and a chain of twelve about 110,000, which both stay within it. The
+ * bound counts work and no time, so the same schema and data
+ * give the same answer everywhere. A check beyond it has one finding, {@link #TOO_MANY_EVALUATIONS} at the document,
+ * and no other: every evaluation after the last one allowed fails without being made.
  * <p>
  * The budget of a check is bound to the thread while the check runs ({@link #during}), since the validator hands its
  * evaluators no state of their own; the evaluation of {@code dev.harrel:json-schema} 1.9.1 runs on the thread of its
@@ -77,13 +97,71 @@ final class MatchBudget {
     /** The message of a match that reads its text too often or needs too much stack. */
     static final String TOO_COSTLY = "takes too many steps to match against the pattern of the schema";
 
+    /** The evaluations of keywords in a check beside those per value. */
+    static final long EVALUATIONS = 1L << 17;
+
+    /** The evaluations of keywords each value of the data adds: a mapping, a list or a scalar. */
+    static final int EVALUATIONS_PER_VALUE = 32;
+
+    /** The message of a check that would evaluate more keywords than its budget holds. */
+    static final String TOO_MANY_EVALUATIONS = "needs more evaluations of the schema than one check makes: "
+            + EVALUATIONS + " and " + EVALUATIONS_PER_VALUE + " for each value of the data";
+
     private static final ScopedValue<MatchBudget> CURRENT = ScopedValue.newInstance();
 
     private final Map<String, Violation> refused = new LinkedHashMap<>();
     private long allowed = READS;
     private long used;
+    /** The evaluations of keywords still allowed. */
+    private long evaluations;
+    private boolean spent;
     /** The refusals of the validation that runs apart, by their JSON Pointer within its value; {@code null} outside one. */
     private @Nullable Map<String, Violation> within;
+
+    /** Creates a budget that bounds the matches and no evaluation, for a lookup that evaluates no keyword. */
+    MatchBudget() {
+        this(Long.MAX_VALUE);
+    }
+
+    private MatchBudget(long evaluations) {
+        this.evaluations = evaluations;
+    }
+
+    /**
+     * Creates the budget of a check of data: {@value #EVALUATIONS} evaluations and {@value #EVALUATIONS_PER_VALUE}
+     * more for each value.
+     *
+     * @param data the data of the check, which has passed {@link DataNode#requireDataModel(Object)}, so it holds no
+     *             cycle; a mapping or a list that several parents share is counted once, with its values
+     * @return the budget
+     */
+    static MatchBudget forData(@Nullable Object data) {
+        return new MatchBudget(EVALUATIONS + EVALUATIONS_PER_VALUE * values(data));
+    }
+
+    /** The number of values a value holds, itself included: the walk runs over an explicit stack. */
+    private static long values(@Nullable Object data) {
+        long count = 1;
+        Set<Object> walked = FormSchema.identitySet();
+        Deque<Object> pending = new ArrayDeque<>();
+        if (data != null) {
+            pending.push(data);
+        }
+        while (!pending.isEmpty()) {
+            Collection<?> inside = switch (pending.pop()) {
+                case Map<?, ?> map when walked.add(map) -> map.values();
+                case List<?> list when walked.add(list) -> list;
+                default -> List.of();
+            };
+            count += inside.size();
+            for (Object value : inside) {
+                if (value instanceof Map<?, ?> || value instanceof List<?>) {
+                    pending.push(value);
+                }
+            }
+        }
+        return count;
+    }
 
     /** The answer of a match. */
     enum Match {
@@ -127,6 +205,35 @@ final class MatchBudget {
      */
     static MatchBudget current() {
         return CURRENT.isBound() ? CURRENT.get() : new MatchBudget();
+    }
+
+    /**
+     * Counts one evaluation of a keyword against the budget of the running check.
+     *
+     * @return whether the evaluation may be made: {@code false} once the check has used its evaluations, and then for
+     *         every further one; always {@code true} outside a check, as when the validator checks a schema against
+     *         its meta-schema
+     */
+    static boolean evaluation() {
+        return !CURRENT.isBound() || CURRENT.get().evaluate();
+    }
+
+    private boolean evaluate() {
+        if (evaluations == 0) {
+            spent = true;
+            return false;
+        }
+        evaluations--;
+        return true;
+    }
+
+    /**
+     * Whether the check has asked for more evaluations than its budget holds, so nothing it found counts.
+     *
+     * @return whether an evaluation was refused
+     */
+    boolean spent() {
+        return spent;
     }
 
     /**
@@ -224,9 +331,14 @@ final class MatchBudget {
     /**
      * The refused matches.
      *
-     * @return one violation for each location, in the order of the check; empty when every match was decided
+     * @return one violation for each location, in the order of the check; the one violation
+     *         {@link #TOO_MANY_EVALUATIONS} at the document for a check beyond its evaluations, whose matches say
+     *         nothing either; empty when every match was decided and every evaluation made
      */
     List<Violation> refusals() {
+        if (spent) {
+            return List.of(new Violation("", TOO_MANY_EVALUATIONS));
+        }
         return List.copyOf(refused.values());
     }
 

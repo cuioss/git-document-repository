@@ -35,6 +35,11 @@ import org.jspecify.annotations.Nullable;
  * file, and applying the sub-schemas of {@code unevaluatedProperties} and {@code unevaluatedItems} to the properties and
  * items {@link EvaluatedLocations} leaves unevaluated. One instance serves one check.
  * <p>
+ * A schema is walked once per value: the sub-schemas applied to a mapping or a list are kept for its place in the data,
+ * whatever schema leads there. Two branches of {@code allOf} that describe the same children would otherwise each walk
+ * the schema of a child again, and the walks would double with every level of the data. The missing fields and their
+ * order are those of the first walk of each schema, so they do not depend on it.
+ * <p>
  * The walk runs over an explicit stack, in the order a recursive walk would take: a value nested
  * {@value DataNode#MAX_DEPTH} levels deep under a chain of {@value InPlaceCycles#MAX_IN_PLACE_CHAIN} schemas applied to
  * each value reaches the product of both, which the thread stack could not hold, so the check ends in a result there.
@@ -44,6 +49,12 @@ final class MandatoryFields {
     private final FormSchema schema;
     private final EvaluatedLocations evaluated;
     private final Set<String> missing = new LinkedHashSet<>();
+    /**
+     * The sub-schemas already applied to each mapping and list of the data, by its JSON Pointer and compared by
+     * identity: one set for a value, whatever schema leads to it, so that a schema two branches apply to the same
+     * value is walked once.
+     */
+    private final Map<String, Set<Object>> entered = new HashMap<>();
 
     private MandatoryFields(FormSchema schema) {
         this.schema = schema;
@@ -59,7 +70,7 @@ final class MandatoryFields {
      */
     static List<String> missing(FormSchema schema, Map<String, ?> data) {
         var fields = new MandatoryFields(schema);
-        fields.walk(new Call(schema.schema(), data, "", FormSchema.identitySet()));
+        fields.walk(new Call(schema.schema(), data, ""));
         return List.copyOf(fields.missing);
     }
 
@@ -67,7 +78,9 @@ final class MandatoryFields {
     private void walk(Call first) {
         Deque<Call> pending = new ArrayDeque<>();
         pending.push(first);
-        while (!pending.isEmpty()) {
+        MatchBudget budget = MatchBudget.current();
+        // a check beyond its evaluations has that one finding: nothing found after it counts
+        while (!pending.isEmpty() && !budget.spent()) {
             List<Call> next = collect(pending.pop());
             for (int index = next.size() - 1; index >= 0; index--) {
                 pending.push(next.get(index));
@@ -81,15 +94,17 @@ final class MandatoryFields {
      */
     private List<Call> collect(Call call) {
         List<Call> next = new ArrayList<>();
-        if (!(call.subSchema() instanceof Map<?, ?> keywords) || !call.entered().add(keywords)) {
-            return next;
-        }
         @Nullable Object data = call.data();
         String pointer = call.pointer();
+        // a scalar has no field: no schema is walked for it
+        if (!(call.subSchema() instanceof Map<?, ?> keywords) || !(data instanceof Map<?, ?> || data instanceof List<?>)
+                || !entered.computeIfAbsent(pointer, _ -> FormSchema.identitySet()).add(keywords)) {
+            return next;
+        }
         if (data instanceof Map<?, ?> object) {
             collectRequired(keywords, object, pointer);
             collectProperties(keywords, object, pointer, next);
-            collectDependentSchemas(keywords, object, pointer, call.entered(), next);
+            collectDependentSchemas(keywords, object, pointer, next);
             collectUnevaluatedProperties(keywords, object, pointer, next);
         }
         if (data instanceof List<?> items) {
@@ -98,11 +113,11 @@ final class MandatoryFields {
         }
         if (keywords.get("allOf") instanceof List<?> all) {
             for (Object member : all) {
-                next.add(new Call(member, data, pointer, call.entered()));
+                next.add(new Call(member, data, pointer));
             }
         }
         for (Map<?, ?> target : schema.referencedSchemas(keywords)) {
-            next.add(new Call(target, data, pointer, call.entered()));
+            next.add(new Call(target, data, pointer));
         }
         return next;
     }
@@ -125,17 +140,14 @@ final class MandatoryFields {
     /**
      * The missing fields within the properties the object holds: by the sub-schema of {@code properties} that names the
      * property, of every pattern of {@code patternProperties} that matches its name, and of
-     * {@code additionalProperties} when neither selects it. All sub-schemas applied to one property share its set of
-     * entered schemas.
+     * {@code additionalProperties} when neither selects it.
      */
     private static void collectProperties(Map<?, ?> keywords, Map<?, ?> object, String pointer, List<Call> next) {
         Map<?, ?> properties = keywords.get("properties") instanceof Map<?, ?> named ? named : Map.of();
-        Map<String, Set<Object>> entered = new HashMap<>();
         for (Map.Entry<?, ?> property : properties.entrySet()) {
             String key = (String) property.getKey();
             if (object.containsKey(key)) {
-                next.add(new Call(property.getValue(), object.get(key), child(pointer, key),
-                        entered.computeIfAbsent(key, name -> FormSchema.identitySet())));
+                next.add(new Call(property.getValue(), object.get(key), child(pointer, key)));
             }
         }
         Map<?, ?> byPattern = keywords.get("patternProperties") instanceof Map<?, ?> map ? map : Map.of();
@@ -146,31 +158,29 @@ final class MandatoryFields {
             if (!(property.getKey() instanceof String key)) {
                 continue;
             }
-            Set<Object> enteredByKey = entered.computeIfAbsent(key, name -> FormSchema.identitySet());
             boolean selected = properties.containsKey(key);
             for (Pattern pattern : patterns) {
                 if (budget.name(pattern, key, pointer) == MatchBudget.Match.FOUND) {
                     selected = true;
-                    next.add(new Call(byPattern.get(pattern.pattern()), property.getValue(), child(pointer, key),
-                            enteredByKey));
+                    next.add(new Call(byPattern.get(pattern.pattern()), property.getValue(), child(pointer, key)));
                 }
             }
             if (!selected) {
-                next.add(new Call(additional, property.getValue(), child(pointer, key), enteredByKey));
+                next.add(new Call(additional, property.getValue(), child(pointer, key)));
             }
         }
     }
 
     /**
      * The missing fields of the object by the schema of every entry of {@code dependentSchemas} whose property the
-     * object holds; the schema applies to the object itself, so it shares the object's set of entered schemas.
+     * object holds; the schema applies to the object itself.
      */
     private static void collectDependentSchemas(Map<?, ?> keywords, Map<?, ?> object, String pointer,
-            Set<Object> entered, List<Call> next) {
+            List<Call> next) {
         if (keywords.get("dependentSchemas") instanceof Map<?, ?> dependent) {
             for (Map.Entry<?, ?> entry : dependent.entrySet()) {
                 if (object.containsKey(entry.getKey())) {
-                    next.add(new Call(entry.getValue(), object, pointer, entered));
+                    next.add(new Call(entry.getValue(), object, pointer));
                 }
             }
         }
@@ -187,7 +197,7 @@ final class MandatoryFields {
         Set<String> evaluatedNames = evaluated.properties(keywords, object, pointer);
         for (Map.Entry<?, ?> property : object.entrySet()) {
             if (property.getKey() instanceof String key && !evaluatedNames.contains(key)) {
-                next.add(new Call(rest, property.getValue(), child(pointer, key), FormSchema.identitySet()));
+                next.add(new Call(rest, property.getValue(), child(pointer, key)));
             }
         }
     }
@@ -202,7 +212,7 @@ final class MandatoryFields {
         for (int index = 0; index < items.size(); index++) {
             @Nullable Object subSchema = FormSchema.byPosition(prefixItems, rest, index);
             if (subSchema instanceof Map<?, ?>) {
-                next.add(new Call(subSchema, items.get(index), pointer + "/" + index, FormSchema.identitySet()));
+                next.add(new Call(subSchema, items.get(index), pointer + "/" + index));
             }
         }
     }
@@ -218,7 +228,7 @@ final class MandatoryFields {
         Set<Integer> evaluatedPositions = evaluated.items(keywords, items, pointer);
         for (int index = 0; index < items.size(); index++) {
             if (!evaluatedPositions.contains(index)) {
-                next.add(new Call(rest, items.get(index), pointer + "/" + index, FormSchema.identitySet()));
+                next.add(new Call(rest, items.get(index), pointer + "/" + index));
             }
         }
     }
@@ -226,9 +236,11 @@ final class MandatoryFields {
     /**
      * One application of a sub-schema to a value.
      *
-     * @param entered the sub-schemas already applied to this value, compared by identity, so that a schema applied
-     *                twice is walked once; a new value starts a new set
+     * @param subSchema the sub-schema
+     * @param data      the value
+     * @param pointer   the JSON Pointer of the value from the root of the data, which names its place: every
+     *                  application to that place shares the set of the sub-schemas applied there
      */
-    private record Call(@Nullable Object subSchema, @Nullable Object data, String pointer, Set<Object> entered) {
+    private record Call(@Nullable Object subSchema, @Nullable Object data, String pointer) {
     }
 }

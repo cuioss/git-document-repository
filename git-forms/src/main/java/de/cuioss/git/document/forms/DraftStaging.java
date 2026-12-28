@@ -145,7 +145,11 @@ final class DraftStaging {
         }
         Reserved.put(document, Reserved.KIND_KEY, context.kindId());
         Reserved.put(document, Reserved.STATE_KEY, call.transition().to());
-        edits.add(new GitTreeEdit.Put(documentPath, context.codec().encode(document)));
+        FormsResult<byte[]> encoded = context.codec().encode(document, documentPath);
+        if (!encoded.isOk()) {
+            return Drafted.ended(new Result.NotPerformed(encoded.outcome(), Objects.requireNonNull(encoded.detail())));
+        }
+        edits.add(new GitTreeEdit.Put(documentPath, Objects.requireNonNull(encoded.value())));
         StoreResult<String> drafted = writer.draft(call.caller(), call.key(), edits, call.change().message());
         if (!drafted.isOk()) {
             return Drafted.ended(TransitionOutcomes.passOn(drafted));
@@ -448,7 +452,11 @@ final class DraftStaging {
         } else {
             Reserved.remove(part, Stages.COMPLETION);
         }
-        edits.add(new GitTreeEdit.Put(partPath, partCodec.encode(part)));
+        FormsResult<byte[]> encoded = partCodec.encode(part, partPath);
+        if (!encoded.isOk()) {
+            return new Result.NotPerformed(encoded.outcome(), Objects.requireNonNull(encoded.detail()));
+        }
+        edits.add(new GitTreeEdit.Put(partPath, Objects.requireNonNull(encoded.value())));
         return null;
     }
 
