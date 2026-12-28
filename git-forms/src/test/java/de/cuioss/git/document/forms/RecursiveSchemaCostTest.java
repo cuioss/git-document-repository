@@ -78,6 +78,15 @@ class RecursiveSchemaCostTest {
                "unevaluatedProperties": {"type": "object", "required": ["id"]}}}}
             """;
 
+    /** A tree of conditions whose one branch describes the children, as the usage document recommends. */
+    private static final String ONE_BRANCH = """
+            {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+             "properties": {"condition": {"$ref": "#/$defs/node"}},
+             "$defs": {"node": {"type": "object",
+               "properties": {"op": {"enum": ["and", "or", "field"]},
+                              "of": {"type": "array", "items": {"$ref": "#/$defs/node"}}}}}}
+            """;
+
     private static final ValidationResult BEYOND_THE_BUDGET = new ValidationResult.Invalid(List.of(new Violation("",
             "needs more evaluations of the schema than one check makes: 131072 and 32 for each value of the data")));
 
@@ -228,5 +237,26 @@ class RecursiveSchemaCostTest {
         data.put("rows", rows);
 
         assertInstanceOf(ValidationResult.Valid.class, validator.validate(plain, data));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: six levels of three conditions each are beyond the evaluations under two branches")
+    void wideTreeOfSixLevelsIsRefused() {
+        var result = validator.validate(schema(CONDITIONS), under("condition", conditions(6, 3)));
+
+        assertEquals(BEYOND_THE_BUDGET, result, "the one finding names the limit, at the document");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: a schema whose one branch describes the children stays valid at any depth")
+    void oneBranchStaysValid() {
+        var oneBranch = schema(ONE_BRANCH);
+
+        assertAll(
+                () -> assertInstanceOf(ValidationResult.Valid.class,
+                        validator.validate(oneBranch, under("condition", conditions(60, 1))), "sixty levels"),
+                () -> assertInstanceOf(ValidationResult.Valid.class,
+                        validator.validate(oneBranch, under("condition", conditions(6, 3))),
+                        "six levels of three conditions each"));
     }
 }

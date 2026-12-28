@@ -654,6 +654,9 @@ completion of a stage and the attached files lie under the reserved key `gdr`, w
 * a reference cycle that returns to the same value, and a chain of more than 11 schemas applied to the same value
   (`InPlaceCycles.MAX_IN_PLACE_CHAIN`, a measured figure): evaluating the one never ends, and the other, at every one
   of up to 128 levels of the data, could exhaust the default thread stack;
+* a `$schema` other than Draft 2020-12 at any schema object of the file, also in a schema bundled below `$defs` with an
+  `$id` of its own (`$schema: not the dialect Draft 2020-12`): the validator would read such a schema by the rules of
+  its dialect, and the library's checks would not. A property may be named `$schema` (`NestedDialectTest`);
 * `gdr-split` other than a boolean, and `"gdr-split": true` anywhere but on a top-level property of type `object`.
   `"gdr-split": false` is accepted on any schema node (`SchemaChecks.checkMark`);
 * `gdr-title` other than a boolean, `"gdr-title": true` anywhere but on a top-level property of type `string`, and
@@ -680,6 +683,24 @@ Write a `pattern` anchored (`^…$`) and without a repeat inside a repeat, and o
 many steps, is `INVALID` at the field, whatever else the data holds. So give a field for long text no `pattern`: bound it with
 `maxLength` or keep it as a narrative. The keys of `patternProperties` and the names they match follow the
 same rule (`PatternLimitsTest`).
+
+One check makes at most 131,072 evaluations of keywords and 32 more for each value of the data; beyond that the data
+is `INVALID` with one finding at the document, `needs more evaluations of the schema than one check makes: 131072 and
+32 for each value of the data`. An ordinary schema needs a few evaluations per value and never comes near it. A
+recursive schema does when two branches describe the same children: the validator evaluates every branch of `allOf`,
+`anyOf` and `oneOf`, so each level of the data doubles the work. A tree of conditions whose `oneOf` has a branch for
+`and` and one for `or`, both with `"of": {"items": {"$ref": …}}`, passes with five levels of three conditions each and
+not with six. Write such a schema so that one branch describes the children:
+
+[source,json]
+----
+{"$defs": {"node": {"type": "object",
+  "properties": {"op": {"enum": ["and", "or", "field"]},
+                 "of": {"type": "array", "items": {"$ref": "#/$defs/node"}}}}}}
+----
+
+Source: `RecursiveSchemaCostTest`, whose schema `CONDITIONS` is the shape with two branches. `uniqueItems` looks at each
+item once, so it needs no `maxItems` beside it for the time of the check (`DistinctItemsTest`).
 
 `required` is checked apart from the validation: when a transition leaves the initial state or finalizes, and when a
 stage is completed. Details: xref:design.adoc#GDR-FORMS-2[`git-forms` Design, GDR-FORMS-2].
@@ -939,7 +960,8 @@ StoreResult<List<DocumentIndex.Hit>> found = documents.find(DocumentQuery.all().
 Source: `DocumentSearchTest#personalData`. Each `Hit` names the marked fields that hold a value,
 `hit.entry().personalFields()`, as JSON Pointers and never a value: `["/people/1/name", "/phones"]` for a document with a
 name in the second of its `people` and an entry in `phones`. A key the schema does not declare, such as a key of
-`phones`, is not named, because it may name a person itself; the pointer ends at the object that holds it.
+`phones`, is not named, because it may name a person itself; the pointer ends at the object that holds it. Such a key
+counts as a value whatever stands under it (`DocumentSearchTest#emptiedValueOfAnUndeclaredKey`).
 
 Then, per document:
 
@@ -947,7 +969,9 @@ Then, per document:
   text.
 . Clear the fields with an ordinary save, a transition of the workflow with the edited file
   (`DocumentSearchTest#clearedField`). A removed key, `null`, an empty text and an empty list or object hold no value,
-  so the search does not answer the document again. The save regenerates the output.
+  so the search does not answer the document again. A key the schema does not declare, such as a key of `phones`, is
+  removed, not emptied: the key stays in the file with an empty value and may be the name, so the search answers the
+  document until it is gone. The save regenerates the output.
 . Ask the search again. An empty list means that no marked field of a searched kind holds a value.
 
 What to know before relying on it:
@@ -957,6 +981,10 @@ What to know before relying on it:
 * *The history keeps the value.* Every earlier commit and version holds it until the repository is deleted after its
   retention period (xref:../../doc/concepts/data-protection.adoc#_personal_data_in_a_document[Data Protection, Personal
   Data in a Document]).
+* *A marked property stays in the schema.* The search finds a field through the schema as it is now. A marked property
+  that is renamed or removed there, or whose mark is taken away, is no longer found, while the documents saved before
+  still hold its values under the old name. Keep such a property in the schema, marked and optional, until no document
+  holds it: `withPersonalData()` over the kind then no longer names it.
 * *The current state only.* The search reads no draft and no earlier version. The next save of a user whose draft holds
   the value can bring it back.
 * *A frozen document* takes no save, so its fields cannot be cleared.
@@ -1394,7 +1422,13 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   most 4,096 characters; the matches of one check read at most 16,777,216 characters plus 32 for each character of a
   matched text. Beyond either, the check is `INVALID` at the field and reports nothing else
   (xref:design.adoc#pattern-budget[Design, Limits of a Pattern]).
-* Schemas: a chain of at most 11 schemas applied to the same value.
+* Evaluations: one check evaluates at most 131,072 keywords of the schema plus 32 for each value of the data. Beyond
+  that the check is `INVALID` at the document and reports nothing else
+  (xref:design.adoc#evaluation-budget[Design, Limit of the Evaluations]).
+* Schemas: a chain of at most 11 schemas applied to the same value; `$schema`, where present, is Draft 2020-12 at every
+  schema object.
+* A data file: at most 3,145,728 code points of YAML, read and written. A transition, a stage operation or an attached
+  file that would write a longer one is the passed-on `MALFORMED` naming the file.
 * Rendering: at most 1,000,000 operations and 16 Mi characters per `render` (`DocumentTemplate.MAX_RENDER_OPERATIONS`,
   `DocumentTemplate.MAX_OUTPUT_CHARS`); an output file of at most 16 MiB (`OutputCheck.MAX_FILE_BYTES`).
 * Conditions: at most 16 nested levels of `any` and `all`, 256 nodes and a `field` of 1,024 characters.
