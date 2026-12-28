@@ -156,7 +156,8 @@ A configuration without `signing.allowed-signers` gives no signers: `from` is th
   fetch is what brings a commit somebody else pushed into the clone.
 * *Before a finalize*, on the working branch the finalize takes into `main`: its saves are reached from no other
   reference until then.
-* *After a finalize*, on `refs/heads/main`: the new version and what it was made from are then reached from `main`.
+* *After a finalize*, on the reference of the new version, `Version.reference()`: the version and what it was made
+  from are reached from it.
 
 A finalize fetches again, so the application binds it to a commit it verified. `verify` takes a reference and no
 commit id, reads the reference itself and does not return the tip it walked from. The application therefore reads
@@ -182,8 +183,11 @@ commit out (<<_git_server_and_repositories>>):
   commit somebody pushed onto `main` in between is below the new version.
 
 So the verification before a finalize lowers the risk and proves nothing. The one that counts is the verification
-of `main` after the finalize: it walks the version commit with its parents and follows `Source-Commit` to the source
-of a version, so it lists a commit of each of the three kinds.
+of the reference of the version, `Version.reference()`, after the finalize. That reference is a tag, and the hold
+moves branches only, so it reaches the version commit. The walk covers that commit with its parents and follows
+`Source-Commit` to the source of a version, so it lists a commit of each of the three kinds. A verification of
+`refs/heads/main` covers a version only while `main` reaches its version commit: a hold can move `main` of the clone
+back behind it.
 
 A call walks the whole history of its reference and, through `Source-Commit`, the saves behind every version. Its
 cost grows with the history: after a fetch that moved nothing there is nothing new to verify.

@@ -704,7 +704,8 @@ drift, not remove it; hence no right depends on it in the first iteration.
   bound it has no entry, and the right person binds it. The binding wrote the name, the memberships and the contacts
   its user entered, so the same commit sets them back: a binding needs one of the memberships of the entry. The
   administrator also looks at what that user wrote afterwards, the tags, the initials and the image, and sets it
-  back. An instance resolves the pair to the entry until it has fetched the commit. The inbox of the pseudonym keeps
+  back. Initials another entry took meanwhile are not set back: a commit by hand is not checked for unique initials,
+  so the entry gets free ones. An instance resolves the pair to the entry until it has fetched the commit. The inbox of the pseudonym keeps
   the messages it received meanwhile.
 . *Whether and when an unbound entry nobody binds expires.* None does today; see
   xref:data-protection.adoc#_open_questions[Data Protection, Open Questions].
