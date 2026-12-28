@@ -550,7 +550,8 @@ chosen to share one hash value. Two items have the same key exactly when the lib
 and, for numbers, the same canonical form, so `1` and `1.0` are equal; for lists equal items in the same order; for
 objects the same keys with equal values in any order, the key writing them sorted. A text and a number are written as
 a number that stands for them in that list, so none is taken for another item and a key has a few characters for each
-node, also for a long text held in many places (`UniqueItemsTest`, which compares each answer with that of the library;
+node, also for a long text held in many places, and a node keeps the key of its mapping and no copy of it, so an
+object held in many places is walked without a text for each place (`UniqueItemsTest`, which compares each answer with that of the library;
 `DistinctItemsTest` counts the reads and comparisons of items that share one hash value).
 
 === Nesting Limit

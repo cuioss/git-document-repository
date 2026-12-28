@@ -186,4 +186,18 @@ class UniqueItemsTest {
                 () -> assertEquals(DUPLICATES, validator.validate(schema(UNIQUE), Map.of("list",
                         List.of("x".repeat(1 << 17), "y", "x".repeat(1 << 17)))), "equal texts built apart"));
     }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: an object held in many places is walked without a copy of its key for each place")
+    void sharedObjectWithALongKey() {
+        // 32,768 places of an object whose key of 131,072 slashes is twice as long as a reference token: a copy of
+        // the token for each place would be 8 GiB
+        Object shared = Map.of("/".repeat(1 << 17), 1);
+        for (int level = 0; level < 15; level++) {
+            shared = List.of(shared, shared);
+        }
+
+        assertInstanceOf(ValidationResult.Valid.class,
+                validator.validate(schema(UNIQUE), Map.of("list", List.of(shared, "y"))), "distinct");
+    }
 }

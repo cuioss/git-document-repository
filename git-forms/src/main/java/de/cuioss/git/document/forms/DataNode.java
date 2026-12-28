@@ -87,7 +87,11 @@ final class DataNode implements JsonNode {
     private final @Nullable Object value;
     /** The node this one is a child of, or {@code null} for a root; its JSON Pointer is the prefix of this one. */
     private final @Nullable DataNode parent;
-    /** The encoded reference token of this node in its parent; the JSON Pointer of a root. */
+    /**
+     * The key or the index of this node in its parent, not encoded, and empty for a root. The node holds the key of
+     * the mapping itself and no copy, so a mapping held in many places costs no text for each of them; the reference
+     * token is encoded when the pointer is joined.
+     */
     private final String segment;
     private final @Nullable BigDecimal number;
     private final SimpleType type;
@@ -311,7 +315,7 @@ final class DataNode implements JsonNode {
         String prefix = Objects.requireNonNull(node.pointer);
         while (!unresolved.isEmpty()) {
             DataNode child = unresolved.pop();
-            prefix = prefix + "/" + child.segment;
+            prefix = prefix + "/" + JsonNode.encodeJsonPointer(child.segment);
             child.pointer = prefix;
         }
         return prefix;
@@ -396,7 +400,7 @@ final class DataNode implements JsonNode {
                 for (Map.Entry<?, ?> entry : map.entrySet()) {
                     // every key is a string: the root checked the whole value
                     String key = (String) entry.getKey();
-                    built.put(key, new DataNode(entry.getValue(), this, JsonNode.encodeJsonPointer(key)));
+                    built.put(key, new DataNode(entry.getValue(), this, key));
                 }
             }
             entries = Collections.unmodifiableMap(built);
