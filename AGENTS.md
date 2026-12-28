@@ -152,7 +152,9 @@ its value; a stale or unreadable source is `UNAVAILABLE`); `TagCriteria` (`allOf
 (name, carriers, cardinality) are its tag parts. A `PersonEntry.Member` carries contacts,
 initials, an image reference and tags. With `Caller.expecting` a pseudonym, an operation of several
 writes refuses a write the directory answers differently for (`CONFLICT`, `Caller.IDENTITY_CHANGED`). Save and
-version commits are SSH-signed and carry an `Attestation`'s trailers, a version commit also `Source-Commit`; `VerifySignatures` checks them in CI
+version commits are SSH-signed and carry an `Attestation`'s trailers, a version commit also `Source-Commit`; an
+attestation holds no subject and no other personal data, a duty of the application the store cannot check (GDR-NFR-3,
+owner's decision of 2026-12-28); `VerifySignatures` checks them in CI
 and follows `Source-Commit` to the commits a version was made from, a named commit the repository lacks being
 `SOURCE_MISSING`. `VersionTags` is the one rule of what a version is (GDR-STORE-6): a tag
 `refs/tags/<collection>/<id>/v<n>` that points at the version commit of that document and number on `main`; every other
@@ -478,7 +480,9 @@ target already holds must hold exactly the open messages of its recipient, by me
 naming no recipient, and a second writer over the remote of the inbox is `MALFORMED`) are the
 application's to call; the module schedules nothing. The removals decide on every attempt from the files at the tip
 (package-private `Removal`). `WorkflowTasks` finds the documents whose state names a role with `notify`, with the holders
-of that role, over `TaskQuery`; `holders(kind, state)` gives the recipients of a request to finalize. `DueNotifications`
+of that role, over `TaskQuery`; `holders(kind, state)` gives the recipients of a request to finalize. A holder is a
+person who has logged in: both ask the directory for the bound entries (`PersonQuery.Binding.BOUND`), so a prefilled
+entry is none, and a role only such entries hold gives a task without holders until one is bound. `DueNotifications`
 finds over `DueQuery` (`since` excluded, `until` included) the unmet deadlines of the current state that became due in
 the window: at the due instant, or at the commit since which the deadline applies when that is later (package-private
 `DocumentHistory`, read in pages); a review interval at its latest occurrence. Both compute on every call and store
@@ -526,6 +530,7 @@ rules.
 | `<module>/doc/usage.adoc` | How a consumer uses the module: setup, configuration keys, wiring order, tasks with examples, outcomes, limits, known gaps. |
 | `<module>/doc/extending.adoc` | Where a consumer plugs in its own code: each extension point with contract, implementation, registration and failure behaviour, and what is not an extension point. |
 | `<module>/README.adoc` | The module's entry point. |
+| `doc/duties.adoc` | The duties of the application and of the operator, for all modules: one row per duty with who has it, what fails without it and the one place that describes it. A guide states a duty of its module and links the page from its setup. |
 | `doc/resources/diagrams/` | The diagrams of all documents. |
 
 - A worked example names its source: a test, a class or its documentation. Dependency and module declarations are not

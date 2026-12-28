@@ -19,6 +19,9 @@ The application owns every schedule: the retention, the due search and the fetch
 
 == Setup
 
+The guarantees of the module hold only while the application and the operator meet their duties.
+xref:../../doc/duties.adoc[Duties of the Application and the Operator] lists them for all modules.
+
 Dependency:
 
 [source,xml]
@@ -184,15 +187,32 @@ state; there is nothing to mark done.
 
 A search with `TaskQuery.all()` also returns the documents whose role nobody holds, with an empty list of holders.
 
+A holder is a person who has logged in. A prefilled entry of the person directory that no login is bound to holds no
+task, and a document whose role only such entries hold has an empty list of holders. Once the person has logged in and
+bound the entry, the next search returns the document as a task of the person
+(`WorkflowTasksTest.becomesATaskWithTheBinding`). That holds while the bound entry names the role: a binding writes
+the memberships its user entered.
+
 === Ask for a document to be finalized
 
 [source,java]
 ----
 StoreResult<List<String>> holders = tasks.holders("note", state);
-messaging.send(sender, attestation, holders.value(), body, CommunicationType.INTERNAL);
+if (holders.isOk()) {
+    messaging.send(sender, attestation, holders.value(), body, CommunicationType.INTERNAL);
+}
 ----
 
 Source: `WorkflowTasksTest.namesTheHoldersForARequest` for the first call.
+
+A result that is not `OK` names nobody: so with a person directory of the application that cannot tell the entries
+bound to a login, which answers `NOT_SUPPORTED`
+(xref:extending.adoc#_person_directory[Extending `git-messaging-inbox`, Person directory]).
+
+`holders` names persons who have logged in only (`WorkflowTasksTest.namesNoEntryWithoutALogin`), so the request reaches
+no inbox of an entry nobody has logged in for. A person who binds a prefilled entry afterwards receives the requests
+sent from then on, not the earlier ones: show the open tasks of the person (<<_list_the_tasks_of_a_person>>) instead
+of relying on a request.
 
 === Notify about due deadlines
 
@@ -279,6 +299,10 @@ Log messages: xref:LogMessages.adoc[Log Messages for git-messaging-inbox].
   `git-messaging`]). A send without a `SendReceipt` cannot tell, and sending it again to every recipient delivers that
   message twice.
 * Each search answers for one repository. Merge the lists of several repositories in the application.
+* An inbox belongs to a pseudonym, not to a login. A message the application sends to a prefilled entry nobody has
+  logged in for is delivered, and whoever binds that entry later reads it
+  (xref:../../git-messaging/doc/usage.adoc#_limits[Using `git-messaging`, Limits]). `WorkflowTasks` names no such
+  entry; an application that chooses recipients by another search asks for bound entries too.
 * A due search reads the history of every document with a due deadline that is not met. Its cost grows with their
   number and versions.
 * A due search sees the commits its clone has fetched; end its window before the last fetch, with a margin.

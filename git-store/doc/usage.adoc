@@ -22,6 +22,9 @@ xref:../README.adoc#_public_types[README] lists every top-level public type.
 
 == Setup
 
+The guarantees of the module hold only while the application and the operator meet their duties.
+xref:../../doc/duties.adoc[Duties of the Application and the Operator] lists them for all modules.
+
 . Add the dependency:
 +
 [source,xml]
@@ -38,6 +41,10 @@ xref:../README.adoc#_public_types[README] lists every top-level public type.
 ----
 requires de.cuioss.git.document.store;
 ----
+. Install the refusing system reader of `git-core` before the first use of JGit in the JVM, so before the first
+  writer is opened: the first step of
+  xref:../../git-core/doc/usage.adoc#_wiring_order[Using `git-core`, Wiring order]. Without it JGit starts the `git`
+  program once per JVM to read the system configuration.
 
 The `git-core` and JGit types of the API need no further `requires`. A consumer that supplies its own provider
 declares it with `provides` (xref:extending.adoc[Extending `git-store`]).

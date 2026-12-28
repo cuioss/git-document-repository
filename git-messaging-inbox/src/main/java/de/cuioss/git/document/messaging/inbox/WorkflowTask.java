@@ -30,8 +30,8 @@ import de.cuioss.git.document.store.TypedLink.DocumentLink;
  * @param key      the key of the document or entry in its repository
  * @param state    its current state
  * @param role     the team and role the state names with {@code notify}
- * @param holders  the pseudonyms of the persons who hold the role, in the order of the person directory; empty when
- *                 nobody holds it
+ * @param holders  the pseudonyms of the persons who hold the role and have logged in, in the order of the person
+ *                 directory; empty when no such person holds it
  * @since 0.1
  */
 public record WorkflowTask(DocumentLink document, DocumentKey key, String state, Membership role,

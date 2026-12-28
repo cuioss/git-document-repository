@@ -17,6 +17,9 @@ the application calls neither.
 
 == Setup
 
+The guarantees of the module hold only while the application and the operator meet their duties.
+xref:../../doc/duties.adoc[Duties of the Application and the Operator] lists them for all modules.
+
 Dependency:
 
 [source,xml]

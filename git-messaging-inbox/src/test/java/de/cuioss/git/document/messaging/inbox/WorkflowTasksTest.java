@@ -174,6 +174,58 @@ class WorkflowTasksTest {
     }
 
     @Test
+    @DisplayName("GDR-INBOX-6: a holder is a person who has logged in, so a prefilled entry is none")
+    void namesNoEntryWithoutALogin(@Remote LocalRemote remote) throws Exception {
+        var note = new Versions(remote, notes()).save(START, content(REVIEW));
+        var loggedIn = pseudonym();
+        var prefilled = pseudonym();
+        try (var searches = Searches.open(remote, temp, notes())) {
+            searches.persons().hold(REVIEWER, loggedIn, prefilled);
+            searches.persons().prefill(prefilled);
+            var tasks = searches.tasks();
+
+            var requested = tasks.holders("note", REVIEW);
+            var found = value(tasks.find(TaskQuery.all()));
+            var ofPrefilled = value(tasks.find(TaskQuery.person(prefilled)));
+
+            assertAll(
+                    () -> assertEquals(StoreResult.ok(List.of(loggedIn)), requested, "the recipients of a request"),
+                    () -> assertEquals(List.of(new WorkflowTask(link(notes(), note.key()), note.key(), REVIEW, REVIEWER,
+                            List.of(loggedIn))), found, "the holders of the task"),
+                    () -> assertEquals(List.of(), ofPrefilled, "no task of an entry nobody has logged in for"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-6: a task only prefilled entries hold has no holders, and is the person's once bound")
+    void becomesATaskWithTheBinding(@Remote LocalRemote remote) throws Exception {
+        var note = new Versions(remote, notes()).save(START, content(REVIEW));
+        var person = pseudonym();
+        try (var searches = Searches.open(remote, temp, notes())) {
+            searches.persons().hold(REVIEWER, person);
+            searches.persons().prefill(person);
+            var tasks = searches.tasks();
+            var waiting = value(tasks.find(TaskQuery.all()));
+            var before = value(tasks.find(TaskQuery.person(person)));
+            var requestedBefore = tasks.holders("note", REVIEW);
+
+            searches.persons().bind(person);
+            var after = value(tasks.find(TaskQuery.person(person)));
+            var requestedAfter = tasks.holders("note", REVIEW);
+
+            var task = new WorkflowTask(link(notes(), note.key()), note.key(), REVIEW, REVIEWER, List.of(person));
+            assertAll(
+                    () -> assertEquals(List.of(List.of()), waiting.stream().map(WorkflowTask::holders).toList(),
+                            "a task without holders before the binding"),
+                    () -> assertEquals(List.of(), before, "no task of the entry before the binding"),
+                    () -> assertEquals(StoreResult.ok(List.of()), requestedBefore, "no recipient before the binding"),
+                    () -> assertEquals(List.of(task), after, "the first search after the binding"),
+                    () -> assertEquals(StoreResult.ok(List.of(person)), requestedAfter,
+                            "a recipient after the binding"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-INBOX-6: an unknown kind, a stale index and a directory that cannot answer give no partial list")
     void refusesWithoutAnswer(@Remote LocalRemote remote) throws Exception {
         new Versions(remote, notes()).save(START, content(REVIEW));

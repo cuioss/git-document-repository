@@ -21,6 +21,9 @@ Each operation returns a `GitResult`, with one exception: the merge returns a `M
 
 == Setup
 
+The guarantees of the module hold only while the application and the operator meet their duties.
+xref:../../doc/duties.adoc[Duties of the Application and the Operator] lists them for all modules.
+
 . Add the dependency:
 +
 [source,xml]
@@ -37,6 +40,8 @@ Each operation returns a `GitResult`, with one exception: the merge returns a `M
 ----
 requires de.cuioss.git.document.core;
 ----
+. Install the refusing system reader before the first use of JGit in the JVM, as the first step of the wiring
+  (<<_wiring_order>>). Without it JGit starts the `git` program once per JVM (<<limits>>).
 
 `git-core` declares these dependencies:
 
@@ -80,7 +85,7 @@ exceptions of that step are in xref:design.adoc#GDR-CORE-13[Design, GDR-CORE-13]
 
 == Wiring order
 
-. Optionally, before any JGit use in the JVM, install the refusing system reader (see <<limits>>):
+. Before any JGit use in the JVM, install the refusing system reader (see <<limits>>):
 +
 [source,java]
 ----

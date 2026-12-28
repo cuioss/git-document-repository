@@ -127,6 +127,8 @@ Say in the guide: remove such a key, do not empty it.
 
 *Severity:* medium, at the lower end. *Category:* security claim. *Verified:* reproduced.
 
+*Fixed:* #285, the owner's decision of 2026-12-28: the holders of a role are the bound entries only. `WorkflowTasks` asks the person directory with `PersonQuery.Binding.BOUND`, in `holders` and in `find`, so a prefilled entry nobody has logged in for is no holder; a document whose role only such entries hold is a task without holders, and a task of the person with the first search after the binding (GDR-INBOX-6). `Messaging.send` still delivers to an unbound entry the application names itself; the caution on binding and the guides of `git-directory`, `git-messaging` and `git-messaging-inbox` state that effect. `PersonEntry.Member` is unchanged, and an unbound recipient gets no outcome of its own.
+
 *Attacker:* a user of the application at the first login who enters a team and role of the prefilled entry.
 
 *Class:* CWE-639, CWE-863; OWASP 2025 A01, A06.

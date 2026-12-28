@@ -251,6 +251,8 @@ At run time the setting of <<SEC-B-5,SEC-B-5>> closes it.
 
 *Severity:* medium. *Category:* security claim. *Verified:* by reading.
 
+*Fixed:* #285 for the documentation: _Signatures at Run Time_ of xref:../duties.adoc[Duties of the Application and the Operator] says what the libraries check of a signature at run time and what they do not, when an application calls `SignatureVerification.verify` (after each fetch and before a finalize) and what it does with a finding; the concept on identity links it. The setting that refuses a finalize over an unverified commit stays a question for the owner.
+
 *Attacker:* a person who may push.
 
 *Class:* CWE-347, CWE-1059; OWASP 2025 A08, A06.
