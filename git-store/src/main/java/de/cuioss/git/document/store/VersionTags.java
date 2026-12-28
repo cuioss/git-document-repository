@@ -23,6 +23,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 
 
 import de.cuioss.git.document.core.RepositoryReader;
@@ -125,17 +127,31 @@ public final class VersionTags {
     }
 
     /**
-     * Reads every reference of the name form of a version against the chain of another reference than
-     * {@code refs/heads/main}: the anchoring reads the fetched {@code main} of a clone this way
-     * ({@link StoreReferences#fetched}), which the store's own {@code main} is behind while it is held.
+     * Reads every reference of the name form of a version as the anchoring sees them: against the chain of
+     * {@code refs/heads/main} and, in a clone of the store whose fetched {@code main}
+     * ({@link StoreReferences#fetched}) is another commit, against that chain too. While {@code main} is held the
+     * store's own one is behind, and a version above it is a version all the same (GDR-STORE-26); a repository without
+     * a fetched {@code main}, a mirror clone for example, reads as {@link #read(Repository)}.
      *
      * @param repository the repository
-     * @param main       the full name of the reference whose first-parent chain holds the version commits
-     * @return the versions and the foreign references, each in the order of the reference names
+     * @return the versions of either chain and the references that are a version of neither, each in the order of the
+     *         reference names
      * @throws IOException as {@link #read(Repository)}
      */
-    static VersionTags read(Repository repository, String main) throws IOException {
-        return below(repository, StoreReferences.GIT_TAGS, main);
+    static VersionTags anchored(Repository repository) throws IOException {
+        VersionTags own = read(repository);
+        String fetched = StoreReferences.fetched(StoreReferences.MAIN);
+        @Nullable Ref fetchedMain = repository.exactRef(fetched);
+        @Nullable Ref main = repository.exactRef(StoreReferences.MAIN);
+        if (fetchedMain == null || main != null && Objects.equals(main.getObjectId(), fetchedMain.getObjectId())) {
+            return own;
+        }
+        SortedMap<String, VersionTag> versions = new TreeMap<>();
+        own.versions.forEach(version -> versions.put(version.reference(), version));
+        below(repository, StoreReferences.GIT_TAGS, fetched).versions
+                .forEach(version -> versions.putIfAbsent(version.reference(), version));
+        return new VersionTags(List.copyOf(versions.values()),
+                own.foreign.stream().filter(tag -> !versions.containsKey(tag.reference())).toList());
     }
 
     /**

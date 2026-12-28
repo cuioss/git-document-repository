@@ -25,6 +25,7 @@ import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
@@ -78,6 +79,7 @@ final class ScriptedAnchorProvider implements AnchorProvider {
     private final Deque<Runnable> beforeObtain = new ArrayDeque<>();
     private final List<Call> calls = new ArrayList<>();
     private @Nullable StoreOutcome always;
+    private Set<String> declared = Set.of();
 
     /**
      * Creates the double under an id.
@@ -189,6 +191,22 @@ final class ScriptedAnchorProvider implements AnchorProvider {
     synchronized ScriptedAnchorProvider beforeNextObtain(Runnable action) {
         beforeObtain.add(Objects.requireNonNull(action, "action"));
         return this;
+    }
+
+    /**
+     * Declares the detail of every scripted result as one the store may pass on
+     * ({@link AnchorProvider#refusalDetails()}); undeclared, the store drops it.
+     *
+     * @return this double
+     */
+    synchronized ScriptedAnchorProvider declareDetail() {
+        declared = Set.of(SCRIPTED);
+        return this;
+    }
+
+    @Override
+    public synchronized Set<String> refusalDetails() {
+        return declared;
     }
 
     /** @return every call so far, in order */

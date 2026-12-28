@@ -227,6 +227,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-14[GDR-STORE-14].
 * At most one provider must be active, named by `anchor.provider`; without one the store must anchor nothing.
 * The store must decide which subjects are anchored (<<GDR-STORE-16>>); a provider must only obtain and verify proofs.
 * A failing or unreachable provider must not block or fail a save, finalize or fetch.
+* The caller of a due check and the log must learn why a subject got no proof. The store must pass on a detail of a
+  provider only when the provider declares that text; every other one must reach neither the caller nor the log.
+* The verification must report the time each stored proof establishes.
 * The periodic anchoring may end, when a scheduled due check throws. Its end must be logged and its caller must be
   able to read that it ended and the exception that ended it.
 
@@ -242,7 +245,13 @@ With an active provider the store must:
 * create and anchor a checkpoint when `anchor.checkpoint-interval` has passed since the previous one and a listed
   reference changed since, unless a branch is held (<<GDR-STORE-26>>); checkpoint tags and anchor notes, which the
   anchoring moves, must not make a checkpoint due;
-* record each checkpoint as the Git tag `refs/tags/checkpoints/<n>`, `n` from 1.
+* record each checkpoint as the Git tag `refs/tags/checkpoints/<n>`, `n` from 1;
+* make no checkpoint whose list of references it could not read again, log that, and still anchor the versions;
+* not wait for the interval of a newest checkpoint that is dated after its own clock by more than the allowed skew,
+  and log that;
+* end a due check whose due checkpoint was not made as a non-success that says so, after the pending versions were
+  anchored, and log it; a checkpoint left out because its list of references could not be read again is the
+  exception, which is logged and ends the due check as a success.
 
 An existing checkpoint tag must never be moved or deleted, whether or not a provider is active. The checkpoint tags
 must be protected on the Git server: only the technical user creates one, and nobody moves or deletes one.
@@ -263,6 +272,12 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-16[GDR-STORE-16].
   checkpoint chain (<<GDR-STORE-16>>), and every reference a checkpoint lists whose object id is no longer reachable
   from it or, for a Git tag, no longer its target.
 * The verification must report every Git tag that has the name of a version and is none (<<GDR-STORE-6>>).
+* The verification must report every stored proof whose commit is neither a version commit nor a checkpoint, and
+  every commit that was proven more than once, with the times of its proofs.
+* The main class of the verification must print the numbers of checkpoints, subjects and proofs it read, and a run
+  that found no subject must not end as a passed check.
+* A fetch that removes the notes reference of a provider or a checkpoint tag, or sets one of them to a commit that
+  does not continue it, must be logged.
 * The anchor notes must be protected on the Git server: only the technical user pushes them, and nobody force-pushes
   or deletes them.
 

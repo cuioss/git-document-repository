@@ -179,7 +179,11 @@ Values made only of other options are sent
 
 === Read what a verify answers
 
-`verify` returns `OK` with the token's `genTime`, the time it proves. A token that breaks a rule is `SIGNATURE_INVALID`
+`verify` returns `OK` with the token's `genTime`, the time it proves. `AnchorVerification.verifyAnchors` of
+`git-store` keeps it: `Report.times()` lists the subject and the `genTime` of every token that verified, in the order
+the proofs were added, and a commit with several tokens that verified is the finding `PROVEN_AGAIN` with the `genTime` of each of them
+(`Rfc3161AnchoringTest`; xref:../../git-store/doc/usage.adoc#_findings_of_the_anchor_verification[Using `git-store`,
+Findings of the anchor verification]). The main class `VerifyAnchors` verifies the provider `signed` only. A token that breaks a rule is `SIGNATURE_INVALID`
 with a fixed detail naming the rule, never a token value; a valid token about another object is `IMPRINT_MISMATCH`.
 Every rejection of a configured provider is logged as `GIT_TIMESTAMP-102`.
 
@@ -246,13 +250,18 @@ them]):
 |The detail names the key, never its value (`timestamp.trust[<n>] is malformed`). Correct the configuration or the
 file it names.
 |`UNAVAILABLE` |`obtain`: see <<_read_what_an_obtain_answers>>
-|The store leaves the subject pending, ends the due check and logs `GIT_STORE-111`. A later due check asks again: one
+|The store leaves the subject pending, ends the due check and logs `GIT_STORE-111`. That record and
+`Anchoring.reason()` name the outcome, followed by `anchor: the provider declares no such detail`: this provider declares none to the
+store (`AnchorProvider.refusalDetails()`), and its detail is in the records of `git-timestamp`. When a due checkpoint
+was not made in the same due check, `anchor()` ends as `INCOMPLETE` without an `Anchoring`: the same text then
+follows `; a subject stays pending: ` in the detail of that result. A later due check asks again: one
 the application runs with `anchor()`, or, while a schedule of `anchorPeriodically` is registered, one of that schedule
 at `anchor.retry-interval` or after a save, a finalize or a fetch. `rfc3161: the HTTPS client cannot be built` for an
 unavailable default TLS context repeats until the JVM restarts with a readable key store and trust store: the JDK keeps
 the failure of its default context. After a refusal of the builder the next request builds the client again.
 |`REFUSED` |`obtain`: see <<_read_what_an_obtain_answers>>, or the unconfigured instance
-|As `UNAVAILABLE`. A refusal under debug logging repeats while the switch that caused it is set: restart the
+|As `UNAVAILABLE`, but for the unconfigured instance, which logs nothing: no record of `git-timestamp` holds its
+detail. A refusal under debug logging repeats while the switch that caused it is set: restart the
 application without it. Clearing the property at run time is no remedy: the JDK caches the setting, so the request
 would pass while the JDK may still log it (Javadoc of `TimestampTransport`). A refusal of the unconfigured instance
 repeats until the application builds the provider by `from`, selects that instance and reopens the writer: `from`

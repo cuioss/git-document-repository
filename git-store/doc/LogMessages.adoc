@@ -148,7 +148,10 @@ anything of a save or finalize; a due check keeps on the remote what it pushed b
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-15[GDR-STORE-15]): the fetch failed, the anchor provider refused,
 returned an empty proof or could not be reached, the notes tip moved, or a read of the clone failed. A failed push
 of a checkpoint tag or a note is logged once, as `GIT_STORE-112`, and not here again. It names the repository alias and
-the name of the outcome, never a reference name, a proof or the detail of the provider. The save, finalize or fetch
+the reason: the name of the outcome and, after a colon, a detail of the store, which may name the notes reference of
+the provider, or a detail the provider declares (`AnchorProvider.refusalDetails()`); for every other detail of a
+provider it reads `anchor: the provider declares no such detail`. Never a proof. `StoreWriter.Anchoring.reason()`
+gives the caller the same text. The save, finalize or fetch
 that triggered the due check is unaffected, the schedule goes on, and the next due check retries. A due check that
 throws, for example through an exception of the provider, is not logged here: the exception propagates out of
 `anchor()` or reaches the caller's executor and ends the periodic anchoring.
@@ -198,6 +201,29 @@ still has, at the commit its source is still at, so the contributor is not calle
 entry or stays out. The repository alias, the full name of the source reference (`main`, a collection branch, a
 working branch or the branch of a readable key, never a draft) and the key of the document as `<collection>/<id>`. Never a path, a content or the
 exception. A new commit of the source retries the document; a change of its files drops the record.
+|GIT_STORE-118 |GIT_STORE |Did not make a due checkpoint of repository %s: %s
+|Logged by a due check whose due checkpoint was not made
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-16[GDR-STORE-16]): the repository alias and the reason. The
+reasons are `the list of references is above 16777216 bytes`, after which the due check goes on and ends as a
+success, and those that end it as `INCOMPLETE` once the proofs of the pending versions were asked for:
+`anchor: refs/tags/checkpoints/<n>: not kept`, `anchor: the local tag of a kept checkpoint was not written` and
+`anchor: a due checkpoint was not written: <outcome>`. Never the detail of the signing key source. Every due check
+logs it again while the cause remains; a failed push of the tag is `GIT_STORE-112` and not this record.
+|GIT_STORE-119 |GIT_STORE |The newest checkpoint of repository %s, number %s, is dated after the clock; the next one does not wait for the interval
+|Logged by a due check that does not wait for `anchor.checkpoint-interval`, because the
+committer time of the newest checkpoint lies more than five minutes after the clock of the store
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-16[GDR-STORE-16]): the repository alias and the number of that
+checkpoint. Either that checkpoint was written under a wrong clock or pushed by someone else with a late date, or the
+clock of this instance is behind: compare both.
+|GIT_STORE-120 |GIT_STORE |A fetch of repository %s removed or set back the anchoring reference %s
+|Logged by a fetch of the clone that removed a checkpoint tag or moved one to another commit, or that removed a
+reference below `refs/notes/anchors/` or moved it to a commit that does not have the commit before among its first parents
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-17[GDR-STORE-17]): the repository alias and the full name of the
+reference, which names a checkpoint number or a provider id and no document. A notes reference whose last part is
+outside the form of a provider id, `[a-z0-9-]+`, is named `refs/notes/anchors/<a name of another form>`. Only a
+fetch that succeeds logs it. The store never moves these references
+that way, so somebody else changed the remote. A checkpoint tag this clone made and no remote ever held, removed by
+the pruning fetch, is logged the same way.
 |===
 
 == ERROR Level (200-299)

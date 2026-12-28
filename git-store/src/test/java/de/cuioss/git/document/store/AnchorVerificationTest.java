@@ -26,6 +26,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -52,6 +54,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.AnchorVerification.Finding;
 import de.cuioss.git.document.store.AnchorVerification.Kind;
+import de.cuioss.git.document.store.AnchorVerification.ProvenTime;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.git.document.testing.Remote;
@@ -61,6 +64,7 @@ import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import de.cuioss.tools.logging.LogRecord;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
@@ -77,6 +81,7 @@ import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.notes.NoteMap;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -254,6 +259,73 @@ class AnchorVerificationTest {
         }
     }
 
+    /** The finding of a stored proof about a commit that is no subject. */
+    private static Finding withoutSubject(ObjectId commit) {
+        return new Finding(Kind.PROOF_WITHOUT_SUBJECT, commit.name(), null, null);
+    }
+
+    /** The exit code of {@link VerifyAnchors} on the remote, with the anchor allowed signers of this test. */
+    private int exitCode(LocalRemote remote) throws IOException {
+        Path file = Files.writeString(temp.resolve(word()), PRINCIPAL + " namespaces=\"" + SignedAnchorProvider.NAMESPACE
+                + "\" " + anchorKeys.key().publicKeyLine() + "\n", US_ASCII);
+        try (var sink = new PrintStream(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8)) {
+            return VerifyAnchors.run(new String[]{remote.repository().getDirectory().getAbsolutePath(), file.toString()},
+                    sink, sink);
+        }
+    }
+
+    /** Writes a commit of the form of a checkpoint, unsigned, without moving a reference. */
+    private static ObjectId checkpointCommit(Repository repository, int number, ObjectId parent, byte[] listed,
+            Instant time) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var tree = new TreeFormatter();
+            tree.append(Checkpoints.REFS_FILE, FileMode.REGULAR_FILE, inserter.insert(Constants.OBJ_BLOB, listed));
+            var commit = new CommitBuilder();
+            var ident = new PersonIdent(word(), "", time, ZoneOffset.UTC);
+            commit.setTreeId(inserter.insert(tree));
+            commit.setParentId(parent);
+            commit.setAuthor(ident);
+            commit.setCommitter(ident);
+            commit.setMessage(Checkpoints.MESSAGE + number);
+            var id = inserter.insert(commit);
+            inserter.flush();
+            return id;
+        }
+    }
+
+    /** Removes the note of a subject in a new notes commit on top of the notes reference. */
+    private static void removeNote(Repository repository, String notesRef, ObjectId subject) throws IOException {
+        writeNote(repository, notesRef, subject, null);
+    }
+
+    /** Adds a notes commit that sets the note of a subject to a content, or removes it for {@code null}. */
+    private static void writeNote(Repository repository, String notesRef, ObjectId subject, byte @Nullable [] content)
+            throws IOException {
+        ObjectId tip = tip(repository, notesRef);
+        try (ObjectInserter inserter = repository.newObjectInserter();
+             ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
+            NoteMap map = NoteMap.read(reader, walk.parseCommit(tip));
+            map.set(subject, content == null ? null : inserter.insert(Constants.OBJ_BLOB, content));
+            var commit = new CommitBuilder();
+            var ident = new PersonIdent(word(), "");
+            commit.setTreeId(map.writeTree(inserter));
+            commit.setParentId(tip);
+            commit.setAuthor(ident);
+            commit.setCommitter(ident);
+            commit.setMessage(word());
+            var id = inserter.insert(commit);
+            inserter.flush();
+            setRef(repository, notesRef, id);
+        }
+    }
+
+    /** The WARN records of the test log that carry the identifier of a record. */
+    private static List<String> warnings(LogRecord warning) {
+        return List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
+                .map(logRecord -> String.valueOf(logRecord.getMessage()))
+                .filter(message -> message.contains(warning.resolveIdentifierString())).toList();
+    }
+
     /** A provider of the id {@code signed} whose verification throws, and whose id may throw. */
     private static AnchorProvider failing(AnchorProvider delegate, Error verifyError, boolean idFails) {
         return new AnchorProvider() {
@@ -355,6 +427,489 @@ class AnchorVerificationTest {
     }
 
     @Nested
+    @DisplayName("Proofs without a subject (GDR-STORE-17)")
+    class WithoutSubject {
+
+        @Test
+        @DisplayName("GDR-STORE-17: a deleted newest checkpoint tag shows by the proof it left, and VerifyAnchors exits 1")
+        void deletedNewestCheckpoint(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            try (var writer = open(remote)) {
+                checkpoints(writer, repository, 2);
+            }
+            var newest = tip(repository, StoreReferences.checkpoint(2));
+            delete(repository, StoreReferences.checkpoint(2));
+
+            var report = verify(remote);
+
+            assertAll(
+                    () -> assertEquals(List.of(withoutSubject(newest)), report.findings(),
+                            "the proof of the deleted checkpoint is about no subject"),
+                    () -> assertFalse(report.clean(), "not clean"),
+                    () -> assertEquals(1, report.checkpoints(), "one checkpoint is left"),
+                    () -> assertEquals(VerifyAnchors.FINDINGS, exitCode(remote), "exit 1"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-17: a deleted version made after the last checkpoint shows by the proof it left")
+        void deletedVersionAfterCheckpoint(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            String reference = versionReference();
+            ObjectId version;
+            try (var writer = open(remote)) {
+                value(writer.anchor());
+                version = FixtureRefs.versionCommit(repository, reference, Instant.ofEpochSecond(200_000));
+                assertEquals(List.of(version.name()), value(writer.anchor()).anchored(), "the version is anchored");
+            }
+            delete(repository, reference);
+
+            var report = verify(remote);
+
+            assertAll(
+                    () -> assertEquals(List.of(withoutSubject(version)), report.findings(),
+                            "the proof of the deleted version is about no subject"),
+                    () -> assertEquals(VerifyAnchors.FINDINGS, exitCode(remote), "exit 1"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-17: a version tag moved to another commit leaves the proof of the version without a subject")
+        void movedVersionTag(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            String reference = versionReference();
+            ObjectId version;
+            try (var writer = open(remote)) {
+                value(writer.anchor());
+                version = FixtureRefs.versionCommit(repository, reference, Instant.ofEpochSecond(200_000));
+                value(writer.anchor());
+            }
+            var elsewhere = tip(repository, StoreReferences.MAIN);
+            setRef(repository, reference, elsewhere);
+
+            var report = verify(remote);
+
+            assertAll(
+                    () -> assertEquals(Set.of(new Finding(Kind.NOT_A_VERSION, elsewhere.name(), reference, null),
+                                    withoutSubject(version)), Set.copyOf(report.findings()),
+                            "the moved tag is no version, and the proof of the version is about no subject"),
+                    () -> assertEquals(VerifyAnchors.FINDINGS, exitCode(remote), "exit 1"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-17: a repository set back to an earlier checkpoint shows by the proofs of the later ones")
+        void repositorySetBack(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var start = commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            try (var writer = open(remote)) {
+                checkpoints(writer, repository, 3);
+            }
+            var second = tip(repository, StoreReferences.checkpoint(2));
+            var third = tip(repository, StoreReferences.checkpoint(3));
+            delete(repository, StoreReferences.checkpoint(3));
+            delete(repository, StoreReferences.checkpoint(2));
+            setRef(repository, StoreReferences.MAIN, start);
+
+            var report = verify(remote);
+
+            assertAll(
+                    () -> assertEquals(Set.of(withoutSubject(second), withoutSubject(third)),
+                            Set.copyOf(report.findings()), "the proofs of the two removed checkpoints"),
+                    () -> assertEquals(2, report.findings().size(), "one finding for each, nothing else"),
+                    () -> assertEquals(1, report.checkpoints(), "the repository holds the first checkpoint only"),
+                    () -> assertEquals(VerifyAnchors.FINDINGS, exitCode(remote), "exit 1"));
+        }
+
+        /** Replaces the newest of two checkpoints by an unsigned commit with the right parent and the right list. */
+        private Replaced replaceNewest(StoreWriter writer, Repository repository) throws IOException {
+            checkpoints(writer, repository, 2);
+            String tag = StoreReferences.checkpoint(2);
+            ObjectId original = tip(repository, tag);
+            ObjectId replacement = checkpointCommit(repository, 2, tip(repository, StoreReferences.checkpoint(1)),
+                    Checkpoints.refsFile(repository), clock.instant());
+            setRef(repository, tag, replacement);
+            return new Replaced(tag, original, replacement);
+        }
+
+        private record Replaced(String tag, ObjectId original, ObjectId replacement) {
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-16, GDR-STORE-17: a replaced newest checkpoint is not clean after the due check that anchors it")
+        void replacedNewestCheckpoint(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            Replaced replaced;
+            StoreWriter.Anchoring anchoring;
+            try (var writer = open(remote)) {
+                replaced = replaceNewest(writer, repository);
+
+                anchoring = value(writer.anchor());
+            }
+
+            var report = verify(remote);
+
+            assertAll(
+                    () -> assertEquals(List.of(replaced.replacement().name()), anchoring.anchored(),
+                            "the due check anchors the replacement, which proves no more than that it exists"),
+                    () -> assertEquals(List.of(withoutSubject(replaced.original())), report.findings(),
+                            "the proof of the replaced checkpoint stays behind"),
+                    () -> assertFalse(report.clean(), "not clean"),
+                    () -> assertEquals(VerifyAnchors.FINDINGS, exitCode(remote), "exit 1"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-16, GDR-STORE-17: a replaced newest checkpoint shows before the due check, to the signature verification and in the log of the fetch")
+        void replacedNewestCheckpointBeforeTheDueCheck(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            String notes = StoreReferences.anchorNotes(SignedAnchorProvider.PROVIDER_ID);
+            var commitSigners = signers(commitKeys.key(), "");
+            try (var writer = open(remote)) {
+                var replaced = replaceNewest(writer, repository);
+
+                var before = verify(remote).findings();
+                var unsigned = value(SignatureVerification.verify(repository, replaced.tag(), commitSigners));
+                value(writer.fetch());
+
+                assertAll(
+                        () -> assertEquals(Set.of(new Finding(Kind.NO_PROOF, replaced.replacement().name(), null, null),
+                                        withoutSubject(replaced.original())), Set.copyOf(before),
+                                "the replacement has no proof yet, and the proof of the original no subject"),
+                        () -> assertEquals(List.of(new SignatureVerification.UnverifiedCommit(
+                                        replaced.replacement().name(), SignatureVerification.Reason.UNSIGNED)), unsigned,
+                                "the signature verification of the newest checkpoint tag finds who did not make it"),
+                        () -> assertEquals(List.of(),
+                                value(SignatureVerification.verify(repository, notes, commitSigners)),
+                                "and that of the notes reference finds every notes commit signed by the store"),
+                        () -> assertEquals(1, warnings(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK).stream()
+                                        .filter(message -> message.endsWith(replaced.tag())).count(),
+                                "the fetch that moved the checkpoint tag is logged once"));
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("The time a proof states (GDR-STORE-15, GDR-STORE-17)")
+    class ProvenTimes {
+
+        @Test
+        @DisplayName("GDR-STORE-15: the report holds the time of every proof, in chain order")
+        void timeOfEachSubject(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            Instant start = clock.instant();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            var version = FixtureRefs.versionCommit(repository, versionReference(), Instant.ofEpochSecond(200_000));
+            try (var writer = open(remote)) {
+                checkpoints(writer, repository, 2);
+            }
+            var first = tip(repository, StoreReferences.checkpoint(1));
+            var second = tip(repository, StoreReferences.checkpoint(2));
+
+            var report = verify(remote);
+
+            assertAll(
+                    () -> assertEquals(List.of(new ProvenTime(version.name(), start),
+                                    new ProvenTime(first.name(), start), new ProvenTime(second.name(), start.plus(INTERVAL))),
+                            report.times(), "the statement time of each proof: the version, then the two checkpoints"),
+                    () -> assertEquals(List.of(), report.findings(), "a time is no finding"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-17: a commit proven again after its note was removed is a finding with both times")
+        void provenAgain(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            String notesRef = StoreReferences.anchorNotes(SignedAnchorProvider.PROVIDER_ID);
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            var version = FixtureRefs.versionCommit(repository, versionReference(), Instant.ofEpochSecond(200_000));
+            Instant earlier = clock.instant();
+            Duration gap = Duration.ofDays(200);
+            StoreWriter.Anchoring again;
+            try (var writer = open(remote)) {
+                value(writer.anchor());
+                removeNote(repository, notesRef, version);
+                clock.advance(gap);
+
+                again = value(writer.anchor());
+            }
+
+            var report = verify(remote);
+
+            var finding = new Finding(Kind.PROVEN_AGAIN, version.name(), null, null,
+                    List.of(earlier, earlier.plus(gap)));
+            assertAll(
+                    () -> assertEquals(List.of(version.name()), again.anchored(),
+                            "the due check proves the version again, with the time of that day"),
+                    () -> assertEquals(List.of(finding), report.findings(), "the second proof, with both times"),
+                    () -> assertEquals(3, report.times().size(), "the checkpoint and both proofs of the version"),
+                    () -> assertEquals("PROVEN_AGAIN " + version.name() + " " + earlier + " " + earlier.plus(gap),
+                            VerifyAnchors.line(finding), "the line prints the earliest and the latest time"),
+                    () -> assertEquals(VerifyAnchors.FINDINGS, exitCode(remote), "exit 1"),
+                    () -> assertEquals(List.of(), warnings(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK),
+                            "a notes commit on top of the notes sets nothing back"));
+        }
+    }
+
+    @Nested
+    @DisplayName("A further proof the provider rejects (GDR-STORE-17)")
+    class RejectedAgain {
+
+        @Test
+        @DisplayName("GDR-STORE-17: a second note of a commit that is no proof is rejected and is no second proof")
+        void rejectedSecondProof(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            String notesRef = StoreReferences.anchorNotes(SignedAnchorProvider.PROVIDER_ID);
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            var version = FixtureRefs.versionCommit(repository, versionReference(), Instant.ofEpochSecond(200_000));
+            try (var writer = open(remote)) {
+                value(writer.anchor());
+            }
+            writeNote(repository, notesRef, version, "%%%".getBytes(StandardCharsets.US_ASCII));
+
+            var report = verify(remote);
+
+            assertAll(
+                    () -> assertEquals(List.of(new Finding(Kind.PROOF_REJECTED, version.name(), null,
+                                    StoreOutcome.SIGNATURE_INVALID)), report.findings(),
+                            "the note that is no base64 is rejected, and one verified proof is no repetition"),
+                    () -> assertEquals(2, report.times().size(), "the checkpoint and the one verified proof"),
+                    () -> assertEquals(VerifyAnchors.FINDINGS, exitCode(remote), "exit 1"));
+        }
+    }
+
+    @Nested
+    @DisplayName("A fetch that removes or sets back a reference of the anchoring (GDR-STORE-16, GDR-STORE-17)")
+    class Fetched {
+
+        private final String notesRef = StoreReferences.anchorNotes(SignedAnchorProvider.PROVIDER_ID);
+
+        @Test
+        @DisplayName("GDR-STORE-17: a fetch that removes the notes reference of the provider is logged as WARN")
+        void removedNotes(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            try (var writer = open(remote)) {
+                value(writer.anchor());
+                delete(repository, notesRef);
+
+                value(writer.fetch());
+            }
+
+            assertEquals(1, warnings(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK).stream()
+                    .filter(message -> message.endsWith(notesRef)).count(), "one record naming the notes reference");
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-16, GDR-STORE-17: a fetch that sets the notes back and removes a checkpoint tag logs each")
+        void notesSetBackAndCheckpointRemoved(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            String tag = StoreReferences.checkpoint(2);
+            try (var writer = open(remote)) {
+                checkpoints(writer, repository, 2);
+                try (RevWalk walk = new RevWalk(repository)) {
+                    setRef(repository, notesRef, walk.parseCommit(tip(repository, notesRef)).getParent(0));
+                }
+                delete(repository, tag);
+
+                value(writer.fetch());
+            }
+
+            var records = warnings(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK);
+            assertAll(
+                    () -> assertEquals(1, records.stream().filter(message -> message.endsWith(notesRef)).count(),
+                            "the notes that were set back to an earlier commit"),
+                    () -> assertEquals(1, records.stream().filter(message -> message.endsWith(tag)).count(),
+                            "the removed checkpoint tag"),
+                    () -> assertEquals(2, records.size(), "nothing else"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-17: notes that reach the earlier tip through a second parent only do not continue it")
+        void earlierNotesBehindASecondParent(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            try (var writer = open(remote)) {
+                checkpoints(writer, repository, 2);
+                ObjectId earlier = tip(repository, notesRef);
+                ObjectId before;
+                try (RevWalk walk = new RevWalk(repository)) {
+                    before = walk.parseCommit(earlier).getParent(0).copy();
+                }
+                commit(repository, notesRef, clock.instant(), before, earlier);
+
+                value(writer.fetch());
+            }
+
+            assertEquals(1, warnings(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK).stream()
+                            .filter(message -> message.endsWith(notesRef)).count(),
+                    "the verification reads the first parents, which no longer hold the earlier tip");
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-17, GDR-NFR-3: a removed notes reference of a name a remote writer chose is logged without that name")
+        void removedNotesOfAnotherName(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            ObjectId main = commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            String chosen = word() + "@" + word() + ".test";
+            String foreign = StoreReferences.ANCHOR_NOTES + chosen;
+            try (var writer = open(remote)) {
+                setRef(repository, foreign, main);
+                value(writer.fetch());
+                delete(repository, foreign);
+
+                value(writer.fetch());
+            }
+
+            var records = warnings(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK);
+            assertAll(
+                    () -> assertEquals(1, records.size(), () -> "one record: " + records),
+                    () -> assertTrue(records.getFirst().endsWith(FetchedAnchoring.OTHER_NOTES),
+                            () -> "the record says that a notes reference of another form went: " + records),
+                    () -> assertFalse(List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
+                                    .anyMatch(logRecord -> String.valueOf(logRecord.getMessage()).contains(chosen)),
+                            "no log line carries the chosen name"));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"a/b", "Signed", "a.b", "a@b", "a_b", "a b"})
+        @DisplayName("GDR-NFR-3: a notes reference outside the form of a provider id is logged without its name")
+        void named(String chosen) {
+            assertEquals(FetchedAnchoring.OTHER_NOTES, FetchedAnchoring.named(StoreReferences.ANCHOR_NOTES + chosen),
+                    "the name is replaced");
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-17: a checkpoint tag and the notes of a provider id of any length are logged by name")
+        void namedAsItIs() {
+            String longId = "a-1".repeat(40);
+            assertAll(
+                    () -> assertEquals(notesRef, FetchedAnchoring.named(notesRef), "the notes of the provider signed"),
+                    () -> assertEquals(StoreReferences.anchorNotes(longId),
+                            FetchedAnchoring.named(StoreReferences.anchorNotes(longId)), "an id of 120 characters"),
+                    () -> assertEquals(StoreReferences.checkpoint(7), FetchedAnchoring.named(StoreReferences.checkpoint(7)),
+                            "a checkpoint tag"),
+                    () -> assertEquals(FetchedAnchoring.OTHER_NOTES, FetchedAnchoring.named(StoreReferences.ANCHOR_NOTES),
+                            "a reference without a last part"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-17: a fetch that brings new notes and a new checkpoint tag of another clone logs nothing")
+        void forwardMovesAreNotLogged(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            try (var writer = open(remote); var other = open(remote)) {
+                checkpoints(writer, repository, 1);
+                value(other.fetch());
+                checkpoints(writer, repository, 2);
+
+                var moved = value(other.fetch());
+
+                assertAll(
+                        () -> assertTrue(moved.contains(notesRef), () -> "the notes moved forward: " + moved),
+                        () -> assertTrue(moved.contains(StoreReferences.checkpoint(3)),
+                                () -> "a new checkpoint tag arrived: " + moved),
+                        () -> assertEquals(List.of(), warnings(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK),
+                                "no record for a reference that only moves forward"));
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("The guards of the verification (GDR-STORE-17)")
+    class Guards {
+
+        @Test
+        @DisplayName("GDR-STORE-17: a repository with a shallow boundary is INCOMPLETE, and VerifyAnchors exits 2")
+        void shallowRepository(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            try (var writer = open(remote)) {
+                checkpoints(writer, repository, 1);
+            }
+            repository.getObjectDatabase().setShallowCommits(Set.of(tip(repository, StoreReferences.MAIN)));
+
+            var result = AnchorVerification.verifyAnchors(repository, SignedAnchorProvider.verifier(anchorSigners()));
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, AnchorVerification.SHALLOW), result,
+                            "never a report"),
+                    () -> assertEquals(VerifyAnchors.FAILED, exitCode(remote), "exit 2"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-17: a deleted Git tag a checkpoint lists is reported")
+        void deletedListedTag(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var main = commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            String tag = "refs/tags/" + word();
+            setRef(repository, tag, main);
+            try (var writer = open(remote)) {
+                checkpoints(writer, repository, 1);
+            }
+            var checkpoint = tip(repository, StoreReferences.checkpoint(1)).name();
+            delete(repository, tag);
+
+            var report = verify(remote);
+
+            assertEquals(List.of(new Finding(Kind.GIT_TAG_RETARGETED, checkpoint, tag, null)), report.findings(),
+                    "the listed tag is gone");
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-17: a listed notes reference is clean while it moves forward and reported once rewritten")
+        void listedNotesReference(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            String notes = "refs/notes/" + word();
+            var listed = commit(repository, notes, Instant.ofEpochSecond(110_000));
+            try (var writer = open(remote)) {
+                checkpoints(writer, repository, 1);
+            }
+            var checkpoint = tip(repository, StoreReferences.checkpoint(1)).name();
+            commit(repository, notes, Instant.ofEpochSecond(120_000), listed);
+            var forward = verify(remote).findings();
+            commit(repository, notes, Instant.ofEpochSecond(130_000));
+
+            var rewritten = verify(remote).findings();
+
+            assertAll(
+                    () -> assertEquals(List.of(), forward, "the notes moved forward and still reach the listed commit"),
+                    () -> assertEquals(List.of(new Finding(Kind.REFERENCE_UNREACHABLE, checkpoint, notes, null)),
+                            rewritten, "the rewritten notes no longer reach it"));
+        }
+    }
+
+    @Nested
+    @DisplayName("The reason of a refused proof (GDR-STORE-15)")
+    class Refused {
+
+        @Test
+        @DisplayName("GDR-STORE-15: the result and the log name why the provider signed refused")
+        void reasonOfARefusedProof(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            String reason = "REFUSED: " + SignedAnchorProvider.CLOCK_BEHIND_PREVIOUS;
+            try (var writer = open(remote)) {
+                value(writer.anchor());
+                var version = FixtureRefs.versionCommit(repository, versionReference(), Instant.ofEpochSecond(200_000));
+                clock.advance(Duration.ofDays(-1));
+
+                var refused = value(writer.anchor());
+
+                assertAll(
+                        () -> assertEquals(List.of(), refused.anchored(), "nothing is anchored"),
+                        () -> assertEquals(version.name(), refused.pending().getFirst(),
+                                "the version stays pending, the oldest subject first"),
+                        () -> assertEquals(reason, refused.reason(), "with the reason of the provider"),
+                        () -> assertEquals(1, warnings(GitStoreLogMessages.WARN.ANCHORING_PENDING).stream()
+                                .filter(message -> message.endsWith(reason)).count(), "and the log names it once"));
+            }
+        }
+    }
+
+    @Nested
     @DisplayName("Checkpoints, subjects and listed references (GDR-STORE-17)")
     class Anchoring {
 
@@ -388,15 +943,21 @@ class AnchorVerificationTest {
             try (var writer = open(remote)) {
                 checkpoints(writer, repository, 6);
             }
-            delete(repository, StoreReferences.checkpoint(2));
-            delete(repository, StoreReferences.checkpoint(4));
-            delete(repository, StoreReferences.checkpoint(5));
+            List<Finding> left = new ArrayList<>();
+            for (int number : List.of(2, 4, 5)) {
+                left.add(withoutSubject(tip(repository, StoreReferences.checkpoint(number))));
+                delete(repository, StoreReferences.checkpoint(number));
+            }
 
             var report = verify(remote);
 
-            assertEquals(List.of(new Finding(Kind.CHECKPOINT_MISSING, "refs/tags/checkpoints/2", null, null),
-                            new Finding(Kind.CHECKPOINT_MISSING, "refs/tags/checkpoints/4..5", null, null)),
-                    report.findings(), "the missing number and the gap, nothing else");
+            assertAll(
+                    () -> assertEquals(List.of(new Finding(Kind.CHECKPOINT_MISSING, "refs/tags/checkpoints/2", null, null),
+                                    new Finding(Kind.CHECKPOINT_MISSING, "refs/tags/checkpoints/4..5", null, null)),
+                            report.findings().subList(0, 2), "the missing number and the gap"),
+                    () -> assertEquals(Set.copyOf(left), Set.copyOf(report.findings().subList(2, 5)),
+                            "and the proofs of the three deleted checkpoints"),
+                    () -> assertEquals(5, report.findings().size(), "nothing else"));
         }
 
         @Test
@@ -623,8 +1184,8 @@ class AnchorVerificationTest {
 
             var findings = verify(remote).findings();
 
-            assertEquals(List.of(chain(engine.get(1), 3, Kind.CHECKPOINT_DUPLICATE)), findings,
-                    "the duplicate, and nothing else");
+            assertEquals(List.of(chain(engine.get(1), 3, Kind.CHECKPOINT_DUPLICATE), withoutSubject(engine.get(2))),
+                    findings, "the duplicate, and the proof of the commit the tag left");
         }
 
         @Test
@@ -764,8 +1325,9 @@ class AnchorVerificationTest {
         }
 
         private Started start(Repository repository) throws IOException {
-            var first = commit(repository, "refs/heads/" + word(), Instant.ofEpochSecond(100_000));
-            var second = commit(repository, "refs/heads/" + word(), Instant.ofEpochSecond(110_000));
+            // the subjects are versions: a proof about any other commit is a finding of its own
+            var first = FixtureRefs.versionCommit(repository, versionReference(), Instant.ofEpochSecond(100_000));
+            var second = FixtureRefs.versionCommit(repository, versionReference(), Instant.ofEpochSecond(110_000));
             var time = Instant.ofEpochSecond(1_700_000_000);
             byte[] firstProof = sign(new AnchorStatement(first, time, 1, null));
             proof(repository, first, firstProof);

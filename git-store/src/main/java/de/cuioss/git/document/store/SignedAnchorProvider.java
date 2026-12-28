@@ -25,6 +25,8 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 
 import de.cuioss.tools.logging.CuiLogger;
@@ -182,6 +184,49 @@ public final class SignedAnchorProvider implements AnchorProvider {
     }
 
     /**
+     * {@inheritDoc}
+     * <p>
+     * Every refusal of this provider is a fixed text without a key, a path or a time, so each is passed on.
+     */
+    @Override
+    public Set<String> refusalDetails() {
+        return Refusal.DETAILS;
+    }
+
+    /**
+     * The answers of {@link #obtain} that sign nothing: the one list both {@link #obtain} and
+     * {@link #refusalDetails()} read, so a refusal cannot be returned without being declared.
+     */
+    private enum Refusal {
+
+        VERIFY_ONLY(StoreOutcome.REFUSED, SignedAnchorProvider.VERIFY_ONLY),
+        PREVIOUS_UNREADABLE(StoreOutcome.REFUSED, SignedAnchorProvider.PREVIOUS_UNREADABLE),
+        SEQUENCE_EXHAUSTED(StoreOutcome.REFUSED, SignedAnchorProvider.SEQUENCE_EXHAUSTED),
+        CLOCK_BEHIND_PREVIOUS(StoreOutcome.REFUSED, SignedAnchorProvider.CLOCK_BEHIND_PREVIOUS),
+        CLOCK_BEHIND_COMMIT(StoreOutcome.REFUSED, SignedAnchorProvider.CLOCK_BEHIND_COMMIT),
+        SOURCE_UNAVAILABLE(StoreOutcome.UNAVAILABLE, SignedAnchorProvider.SOURCE_UNAVAILABLE),
+        SOURCE_REFUSED(StoreOutcome.REFUSED, SignedAnchorProvider.SOURCE_REFUSED),
+        KEY_MISMATCH(StoreOutcome.REFUSED, SignedAnchorProvider.KEY_MISMATCH);
+
+        /** The details of all refusals. */
+        static final Set<String> DETAILS = Arrays.stream(values()).map(refusal -> refusal.detail)
+                .collect(Collectors.toUnmodifiableSet());
+
+        private final StoreOutcome outcome;
+        private final String detail;
+
+        Refusal(StoreOutcome outcome, String detail) {
+            this.outcome = outcome;
+            this.detail = detail;
+        }
+
+        /** The answer of {@link #obtain} for this refusal. */
+        StoreResult<byte[]> result() {
+            return StoreResult.of(outcome, detail);
+        }
+    }
+
+    /**
      * Signs the statement of the subject.
      * <p>
      * The statement takes the time of the clock in whole seconds, the sequence 1 and {@code previous none} for the
@@ -208,25 +253,25 @@ public final class SignedAnchorProvider implements AnchorProvider {
         Objects.requireNonNull(previous, "previous");
         AnchorKey anchorKey = key;
         if (anchorKey == null) {
-            return StoreResult.of(StoreOutcome.REFUSED, VERIFY_ONLY);
+            return Refusal.VERIFY_ONLY.result();
         }
         Optional<AnchorStatement.Proof> split = Optional.empty();
         if (previous.length > 0) {
             split = AnchorStatement.split(previous.clone());
             if (split.isEmpty()) {
-                return StoreResult.of(StoreOutcome.REFUSED, PREVIOUS_UNREADABLE);
+                return Refusal.PREVIOUS_UNREADABLE.result();
             }
             if (split.get().statement().sequence() == Long.MAX_VALUE) {
-                return StoreResult.of(StoreOutcome.REFUSED, SEQUENCE_EXHAUSTED);
+                return Refusal.SEQUENCE_EXHAUSTED.result();
             }
         }
         var before = split.orElse(null);
         var statement = AnchorStatement.next(subject, clock.instant(), before);
         if (before != null && statement.time().isBefore(before.statement().time())) {
-            return StoreResult.of(StoreOutcome.REFUSED, CLOCK_BEHIND_PREVIOUS);
+            return Refusal.CLOCK_BEHIND_PREVIOUS.result();
         }
         if (statement.time().plus(maxClockSkew).isBefore(commitTime)) {
-            return StoreResult.of(StoreOutcome.REFUSED, CLOCK_BEHIND_COMMIT);
+            return Refusal.CLOCK_BEHIND_COMMIT.result();
         }
         byte[] statementBytes = statement.encode();
         StoreResult<byte[]> signed = anchorKey.source()
@@ -234,14 +279,14 @@ public final class SignedAnchorProvider implements AnchorProvider {
         byte[] signature = signed.value();
         if (!signed.isOk() || signature == null) {
             return signed.outcome() == StoreOutcome.UNAVAILABLE
-                    ? StoreResult.of(StoreOutcome.UNAVAILABLE, SOURCE_UNAVAILABLE)
-                    : StoreResult.of(StoreOutcome.REFUSED, SOURCE_REFUSED);
+                    ? Refusal.SOURCE_UNAVAILABLE.result()
+                    : Refusal.SOURCE_REFUSED.result();
         }
         byte[] publicKeyBlob = anchorKey.publicKey().blob();
         var made = new SshSignatures.DecodedSignature(publicKeyBlob, NAMESPACE, SshSignatures.HASH_SHA512,
                 SshSignatures.KEY_TYPE, signature);
         if (!SshSignatures.verify(made, NAMESPACE, statementBytes)) {
-            return StoreResult.of(StoreOutcome.REFUSED, KEY_MISMATCH);
+            return Refusal.KEY_MISMATCH.result();
         }
         var proof = new ByteArrayOutputStream();
         proof.writeBytes(statementBytes);

@@ -50,6 +50,7 @@ import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
@@ -481,9 +482,10 @@ class CheckpointsTest {
     }
 
     @Test
-    @DisplayName("GDR-STORE-16: a checkpoint whose kept reference cannot be written gets no tag")
+    @DisplayName("GDR-STORE-16: a checkpoint whose kept reference cannot be written gets no tag and ends the due check as INCOMPLETE")
     void unkeptCheckpointNotPushed(@Remote LocalRemote remote) throws Exception {
         commit(remote.repository(), StoreReferences.MAIN);
+        var version = FixtureRefs.versionCommit(remote.repository(), versionReference(), Instant.ofEpochSecond(200_000));
         String tag = StoreReferences.checkpoint(1);
 
         try (var fixture = open(remote)) {
@@ -492,11 +494,19 @@ class CheckpointsTest {
             cloneRef(fixture, prefix.substring(0, prefix.length() - 1), Objects.requireNonNull(
                     tip(remote.repository(), StoreReferences.MAIN)));
 
-            var anchoring = fixture.anchor();
+            var anchoring = fixture.writer().anchor();
+            var again = fixture.writer().anchor();
 
             assertAll(
-                    () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of()), anchoring,
-                            "nothing is anchored"),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, "anchor: " + tag + Checkpoints.NOT_KEPT),
+                            anchoring, "the due check tells that its checkpoint was not made"),
+                    () -> assertEquals(anchoring, again, "and so does every later one while the cause remains"),
+                    () -> assertEquals(List.of(version), fixture.provider().subjects(),
+                            "the pending version was anchored first, once"),
+                    () -> assertNotNull(tip(remote.repository(), StoreReferences.anchorNotes(fixture.provider().id())),
+                            "its note is on the remote"),
+                    () -> assertEquals(2, notMade("anchor: " + tag + Checkpoints.NOT_KEPT),
+                            "each is logged once as GIT_STORE-118 with the detail"),
                     () -> assertTrue(fixture.operations().pushes().stream()
                             .noneMatch(push -> push.remoteRef().equals(tag)), "no tag push"),
                     () -> assertNull(tip(remote.repository(), tag), "no tag on the remote"),
@@ -619,6 +629,144 @@ class CheckpointsTest {
                     () -> assertEquals(List.of(checkpoint(remote.repository(), 1).name()), next.anchored(),
                             "the next due check makes and anchors the checkpoint"));
         }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-16: a checkpoint whose local tag cannot be written ends the due check as INCOMPLETE, and the next one pushes it")
+    void untaggedCheckpointIsTold(@Remote LocalRemote remote) throws Exception {
+        commit(remote.repository(), StoreReferences.MAIN);
+        String tag = StoreReferences.checkpoint(1);
+
+        try (var fixture = open(remote)) {
+            // a lock file a killed process left keeps the local tag from being written
+            Path lock = fixture.gitDir().resolve(tag + ".lock");
+            Files.createDirectories(lock.getParent());
+            Files.createFile(lock);
+
+            var untagged = fixture.writer().anchor();
+            Files.delete(lock);
+            var repaired = fixture.anchor();
+
+            var checkpoint = checkpoint(remote.repository(), 1);
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, AnchorEngine.CHECKPOINT_UNTAGGED),
+                            untagged, "the due check tells that the checkpoint got no tag"),
+                    () -> assertEquals(1, notMade(AnchorEngine.CHECKPOINT_UNTAGGED), "logged once as GIT_STORE-118"),
+                    () -> assertEquals(List.of(checkpoint.name()), repaired.anchored(),
+                            "without the lock the next due check pushes the kept checkpoint and anchors it"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-15, GDR-STORE-16: a checkpoint that is not made and a subject that got no proof are both told")
+    void untaggedCheckpointAndRefusedProof(@Remote LocalRemote remote) throws Exception {
+        commit(remote.repository(), StoreReferences.MAIN);
+        FixtureRefs.versionCommit(remote.repository(), versionReference(), Instant.ofEpochSecond(200_000));
+
+        try (var fixture = open(remote)) {
+            Path lock = fixture.gitDir().resolve(StoreReferences.checkpoint(1) + ".lock");
+            Files.createDirectories(lock.getParent());
+            Files.createFile(lock);
+            fixture.provider().fail(StoreOutcome.REFUSED);
+
+            var told = fixture.writer().anchor();
+
+            assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, AnchorEngine.CHECKPOINT_UNTAGGED
+                            + AnchorEngine.SUBJECT_PENDING + "REFUSED: " + AnchorEngine.NO_REASON), told,
+                    "the detail names the checkpoint and why the version stays pending");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-16: a list of references above the bound of its reader makes no checkpoint, and the versions are anchored")
+    void listAboveTheBoundMakesNoCheckpoint(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var main = commit(repository, StoreReferences.MAIN);
+        var version = FixtureRefs.versionCommit(repository, versionReference(), Instant.ofEpochSecond(200_000));
+        // few references with very long names: the directories are shared, the last segment differs
+        String directory = (word().repeat(20).substring(0, 240) + "/").repeat(14);
+        var packed = new StringBuilder("# pack-refs with: peeled fully-peeled sorted \n");
+        for (int number = 0; number < 5_000; number++) {
+            packed.append(main.name()).append(' ').append(StoreReferences.GIT_TAGS).append(directory)
+                    .append("t%04d".formatted(number)).append('\n');
+        }
+        Files.writeString(repository.getDirectory().toPath().resolve("packed-refs"), packed);
+        int listed = Checkpoints.refsFile(repository).length;
+
+        try (var fixture = open(remote)) {
+            var first = fixture.anchor();
+            var next = fixture.anchor();
+
+            assertAll(
+                    () -> assertTrue(listed > ExplicitSave.BLOB_LIMIT, () -> "the list is above the bound: " + listed),
+                    () -> assertEquals(new StoreWriter.Anchoring(List.of(version.name()), List.of()), first,
+                            "the version is anchored, and the due check is a success"),
+                    () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of()), next,
+                            "the next due check works"),
+                    () -> assertNull(tip(repository, StoreReferences.checkpoint(1)), "no checkpoint on the remote"),
+                    () -> assertNull(cloneTip(fixture, StoreReferences.retainedCheckpoints() + 1), "none kept"),
+                    () -> assertEquals(2, notMade(AnchorEngine.LIST_TOO_LARGE),
+                            "each due check says so once, as GIT_STORE-118"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-16: a newest checkpoint dated a year after the clock does not stop the next checkpoint")
+    void newestCheckpointDatedAhead(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var main = commit(repository, StoreReferences.MAIN);
+
+        try (var fixture = open(remote)) {
+            fixture.anchor();
+            // the clock is a year behind the date of the first checkpoint: by the interval none would be due for a year
+            fixture.clock().advance(Duration.ofDays(-365));
+            commit(repository, StoreReferences.MAIN, main);
+
+            var anchoring = fixture.anchor();
+
+            var second = checkpoint(repository, 2);
+            assertAll(
+                    () -> assertEquals(List.of(second.name()), anchoring.anchored(), "the next checkpoint is made"),
+                    () -> assertEquals(1, List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
+                            .map(logRecord -> String.valueOf(logRecord.getMessage()))
+                            .filter(message -> message.contains(GitStoreLogMessages.WARN.CHECKPOINT_DATED_AHEAD
+                                    .resolveIdentifierString()) && message.contains(", number 1, is dated after the clock"))
+                            .count(), "and GIT_STORE-119 names the checkpoint dated ahead"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-16: a newest checkpoint within the allowed skew after the clock waits for its interval")
+    void newestCheckpointWithinTheSkew(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var main = commit(repository, StoreReferences.MAIN);
+
+        try (var fixture = open(remote)) {
+            fixture.anchor();
+            fixture.clock().advance(Checkpoints.CLOCK_SKEW.negated());
+            commit(repository, StoreReferences.MAIN, main);
+
+            var anchoring = fixture.anchor();
+
+            assertAll(
+                    () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of()), anchoring, "no checkpoint is due"),
+                    () -> assertNull(tip(repository, StoreReferences.checkpoint(2)), "none is made"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN,
+                            GitStoreLogMessages.WARN.CHECKPOINT_DATED_AHEAD.resolveIdentifierString()));
+        }
+    }
+
+    /** The number of records {@code GIT_STORE-118} that end with a reason. */
+    private static long notMade(String reason) {
+        return List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
+                .map(logRecord -> String.valueOf(logRecord.getMessage()))
+                .filter(message -> message.contains(GitStoreLogMessages.WARN.CHECKPOINT_NOT_MADE
+                        .resolveIdentifierString()) && message.endsWith(reason)).count();
+    }
+
+    private static String versionReference() {
+        var collection = value(DocumentCollection.of("c" + word(), DocumentCollection.Kind.PER_DOCUMENT));
+        return StoreReferences.version(value(DocumentKey.of(collection, Ulid.next())), 1);
     }
 
     private static @Nullable ObjectId cloneTip(Fixture fixture, String ref) throws IOException {
