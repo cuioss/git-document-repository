@@ -334,7 +334,7 @@ class WritePathSecretsTest {
             }
 
             var expired = writer.expireDrafts(now.atOffset(ZoneOffset.UTC).plusYears(1).toInstant());
-            assertEquals(List.of(value(StoreReferences.draft(other.pseudonym(), key))), value(expired),
+            assertEquals(List.of(value(StoreReferences.draft(other.pseudonym(), key))), value(expired).deleted(),
                     "the remaining draft expires");
             rendered.add(expired);
 

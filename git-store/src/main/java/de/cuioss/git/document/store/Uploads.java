@@ -262,6 +262,10 @@ final class Uploads {
      * declared length is checked against it by {@link BlobStreams#write} before a byte is read. Every piece of the
      * content the write reads is handed to the check first ({@link CheckedStream}), and the check decides once the blob
      * is stored; a refusal creates no upload reference, so the blob is left to the next collection of the draft expiry.
+     * <p>
+     * The stream of the caller is read under the shared side of the maintenance lock, so the draft expiry, which never
+     * waits for the exclusive side, is a conflict for as long as the caller takes to send the content
+     * ({@link RepositoryGuard#exclusive}).
      *
      * @param content    the content, read up to one byte past the declared length and never closed
      * @param length     the length the caller declares

@@ -37,6 +37,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 
+import de.cuioss.git.document.core.GitIdentity;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
@@ -751,7 +752,7 @@ public final class AnchorVerification {
     private static boolean listedReference(Repository repository, RevWalk walk, RevCommit checkpoint, String line,
             Map<String, Boolean> reached, List<Finding> findings) throws IOException {
         int space = line.indexOf(' ');
-        if (space < 0 || !ObjectId.isId(line.substring(0, space)) || space == line.length() - 1) {
+        if (space < 0 || !GitIdentity.isFullCommitId(line.substring(0, space)) || space == line.length() - 1) {
             return false;
         }
         ObjectId listed = ObjectId.fromString(line.substring(0, space));

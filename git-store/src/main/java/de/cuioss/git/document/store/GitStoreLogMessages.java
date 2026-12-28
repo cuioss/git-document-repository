@@ -372,5 +372,48 @@ public final class GitStoreLogMessages {
                 .prefix(PREFIX)
                 .identifier(120)
                 .build();
+
+        /**
+         * The draft expiry kept drafts whose commit could not be read (GDR-STORE-7): the number of drafts and the
+         * repository alias, never a reference, which holds the pseudonym of its user. Each stays until an operator
+         * removes its reference.
+         */
+        public static final LogRecord DRAFTS_UNREADABLE = LogRecordModel.builder()
+                .template("Kept %s drafts that could not be read in repository %s")
+                .prefix(PREFIX)
+                .identifier(121)
+                .build();
+
+        /**
+         * The draft expiry deleted nothing and collected no garbage because a directory below {@code refs/} could not
+         * be listed or a file in it could not be read (GDR-STORE-7): the repository alias and the class of the exception, never its message, which
+         * holds the path.
+         */
+        public static final LogRecord REFERENCES_NOT_LISTED = LogRecordModel.builder()
+                .template("Did not expire the drafts of repository %s, the references below refs/ cannot all be read: %s")
+                .prefix(PREFIX)
+                .identifier(122)
+                .build();
+
+        /**
+         * The opening of the first writer of a clone in this JVM removed lock files a process that ended had left
+         * (GDR-STORE-26): the number of files, the repository alias and where they lay, {@code packed-refs.lock} or
+         * the prefix below {@code refs/}, such as {@code refs/heads/}, never the name of a reference.
+         */
+        public static final LogRecord LEFTOVER_LOCKS_REMOVED = LogRecordModel.builder()
+                .template("Removed %s leftover lock files of repository %s: %s")
+                .prefix(PREFIX)
+                .identifier(123)
+                .build();
+
+        /**
+         * The opening of the first writer of a clone in this JVM could not search or remove the leftover lock files
+         * (GDR-STORE-26): the repository alias and the class of the exception, never its message. The open goes on.
+         */
+        public static final LogRecord LEFTOVER_LOCKS_NOT_REMOVED = LogRecordModel.builder()
+                .template("Could not remove the leftover lock files of repository %s: %s")
+                .prefix(PREFIX)
+                .identifier(124)
+                .build();
     }
 }

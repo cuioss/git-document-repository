@@ -159,9 +159,14 @@ public final class Binaries {
      * bytes already, in a draft or a commit, the upload returns that blob and writes no second copy. An upload no draft
      * or save consumes loses its reference to {@link StoreWriter#expireDrafts} once its time lies at or before the
      * cutoff. The collection of the expiry is reachability-based: it removes the blob only when no other reference
-     * reaches it. A stale reference another process holds locked is left, and the expiry ends as
-     * {@link de.cuioss.git.document.core.GitOutcome#CONFLICT}, so the caller retries. The upload runs under the shared
-     * side of the maintenance lock, like a draft.
+     * reaches it. A stale reference another process holds locked is left, and the expiry reports its cleanup as
+     * incomplete ({@link ExpiryReport.Undone#UPLOADS}), so the caller retries.
+     * <p>
+     * The upload runs under the shared side of the maintenance lock, like a draft, and holds it while it reads
+     * {@code content}: until the stream ends, every {@link StoreWriter#expireDrafts} of the clone is a
+     * {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} and deletes nothing. The client that sends the content
+     * so decides how long the expiry is kept away; an application bounds the time of a request body before it hands
+     * the stream over, or receives the content first.
      *
      * @param content the content, read up to one byte past the declared length; the caller closes it
      * @param length  the length of the content in bytes, declared before it is read; at most

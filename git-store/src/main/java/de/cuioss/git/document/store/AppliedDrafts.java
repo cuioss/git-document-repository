@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 
 
+import de.cuioss.git.document.core.GitIdentity;
 import de.cuioss.git.document.core.RepositoryReader;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Ref;
@@ -241,7 +242,7 @@ public final class AppliedDrafts {
         for (Ref ref : repository.getRefDatabase().getRefsByPrefix(prefix)) {
             String save = ref.getName().substring(prefix.length());
             @Nullable ObjectId applied = ref.getObjectId();
-            if (applied != null && ObjectId.isId(save)) {
+            if (applied != null && GitIdentity.isFullCommitId(save)) {
                 applying.put(ObjectId.fromString(save), applied);
             }
         }

@@ -743,7 +743,9 @@ every writer that opens it:
 |===
 |Lock |Taken by
 
-|maintenance lock, shared side |draft writes and saves
+|maintenance lock, shared side |uploads, which hold it while they read the stream of their caller, draft writes, the
+draft search, saves, finalizes, a fetch, the writes of a due check of the anchoring, the hold of an opening writer and
+the reopening of a binary content
 |maintenance lock, exclusive side |the deletes and the garbage collection of <<GDR-STORE-7>>
 |one lock per draft reference |the saves of that draft, serialised
 |transport lock |the fetch, apply and push of one save attempt
@@ -1036,15 +1038,65 @@ Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]
 
 `StoreWriter.expireDrafts(now)` deletes every draft whose tip's committer time is at or before `now` minus
 `drafts.expiry`, computed in UTC. Each delete is a compare-and-delete expecting the tip read as stale; a draft changed
-meanwhile gets `CONFLICT` and is kept. The result is `OK` with the sorted full names of the deleted drafts, possibly
-none; the run is logged as `GIT_STORE-4` with their number. Every reference below `refs/applied/` or `refs/applying/`
+meanwhile gets `CONFLICT` and is kept. The result carries an `ExpiryReport` (see _The report_ below); the run is
+logged as `GIT_STORE-4` with the number of deleted drafts. Every reference below `refs/applied/` or `refs/applying/`
 (<<GDR-STORE-3>>) whose draft is gone is deleted the same way, so it keeps no draft commit from the garbage collection
 (`DraftExpiryTest#deletesOrphanedAppliedReferences`).
 
 Every upload reference `refs/uploads/<ulid>` whose ULID time lies at or before the same cutoff is deleted expecting its
 blob (`Uploads.deleteStale`). The collection below then removes an upload no draft or save consumed. A younger one is
 kept. A name below `refs/uploads/` that is no ULID was not written by the store and is left. The deleted upload
-references are not in the returned list, which names drafts only (`DraftExpiryTest`, nested class `UploadExpiry`).
+references are not in the report, which names drafts only (`DraftExpiryTest`, nested class `UploadExpiry`).
+
+*Nothing is deleted while the references cannot be listed.* JGit 8.0.0 lists the loose references with `File.list` and
+takes a directory that answers `null`, one it cannot list, for an empty one
+(link:{jgit-src}/internal/storage/file/RefDirectory.java[JGit 8.0.0 `RefDirectory.scanTree`], checked in the sources
+of `org.eclipse.jgit` 8.0.0.202612020050-r). The references in such a directory would be no tips of the collection
+below, which would remove their objects while the expiry answered `OK`. A reference file whose read fails it takes
+for no reference, with the same end (`RefDirectory.scanOne`). So before its first delete, under the exclusive side,
+the expiry lists every directory below `refs/` with `Files.walkFileTree`, which throws, following a link to a
+directory as `File.list` does, and reads the start of every file in them. When that fails, nothing is deleted and nothing collected: the result is the
+passed-on `FAILED`, detail `refs/: <exception class>`, logged as `GIT_STORE-122`
+(`DraftExpiryFaultsTest`, `unlistableDirectoryEndsTheExpiryBeforeItDeletes` and
+`unreadableReferenceFileEndsTheExpiryBeforeItDeletes`). The check covers a fault that lasts. A
+fault that begins after it, during the collection, is not covered (owner's decision of 2026-12-28, with the expiry
+`now` below).
+
+*One unreadable draft stops nobody.* A draft whose commit JGit cannot parse, whose committer line or time cannot be
+read, or whose commit is missing is kept and counted. The expiry goes on with the drafts after it in name order, the
+orphaned records, the uploads and the collection, and logs the number as `GIT_STORE-121`
+(`DraftExpiryFaultsTest.unreadableDraftStopsNobody`). The draft stays until an operator removes its reference
+(xref:usage.adoc#_expire_drafts[Usage, Expire drafts]).
+
+*The report.* `ExpiryReport` holds the sorted full names of the deleted drafts (`deleted`), the number of drafts that
+could not be read (`unreadable`) and the steps the run did not complete (`undone`); `complete()` tells whether
+anything is left for a later run. The steps run in this order, and one that cannot list or delete its references ends
+the run, so every later step is undone with it:
+
+[cols="1,3"]
+|===
+|Step |Undone when
+
+|`DRAFTS` |the drafts could not be listed or a delete of a stale draft failed, which ends the run, or a stale draft
+stayed locked although it did not change, as by a lock file that appeared while the process runs, which does not
+(`DraftExpiryFaultsTest.lockedStaleDraftIsLeftUndone`)
+|`RECORDS` |the references below `refs/applied/` and `refs/applying/` could not be listed or one could not be
+deleted, which ends the run, or one stayed locked although it did not change, which does not
+(`DraftExpiryFaultsTest.lockedOrphanedRecordIsLeftUndone`)
+|`UPLOADS` |the upload references could not be listed or deleted, which ends the run before the collection, or a stale
+one stayed locked by another process, which does not
+|`COLLECTION` |the collection failed, was skipped for a held `gc.pid`, or an earlier step ended the run
+|===
+
+A run that is complete, and one that deleted at least one draft, is `OK` with its report, so the names of the deleted
+drafts reach the caller whatever came after the delete (owner's decision of 2026-12-28;
+`DraftExpiryFaultsTest.deletedDraftsAreReportedWhenTheCollectionIsSkipped`). A run that deleted no draft and is not
+complete is a non-success: that of the first step it left undone, as in the paragraphs below, and, when it completed
+every step but kept a draft it could not read, the passed-on `FAILED`, detail `refs/drafts/: <n> unreadable, kept`.
+A failed delete is named by the prefix of its references, such as `refs/drafts/: a delete failed`.
+`GIT_STORE-4` is logged for every run that reached the deletes, whatever its end. No detail and no log record names
+a draft reference, which holds the pseudonym of its user; the report alone names them, to the caller
+(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 [cols="2,3"]
 |===
@@ -1053,8 +1105,9 @@ references are not in the returned list, which names drafts only (`DraftExpiryTe
 |from a thread holding the shared side of the maintenance lock, such as a `SaveStep` or another callback re-entering
 the writer |`REFUSED`, detail `maintenance: re-entered from a callback that holds the shared lock`, nothing deleted
 (<<GDR-STORE-3>>). The cutoff is computed inside the exclusive section, which a refused call never reaches.
-|while another thread holds either side of the maintenance lock: a draft write, a save or a finalize on the shared
-side, or another expiry on the exclusive side |passed-on `CONFLICT`, detail
+|while another thread holds either side of the maintenance lock: an upload, a draft write, the draft search, a save,
+a finalize, a fetch, the writes of a due check of the anchoring, the hold of an opening writer or the reopening of a
+binary content on the shared side, or another expiry on the exclusive side |passed-on `CONFLICT`, detail
 `maintenance: the lock is held by another operation, retry later`, at once; nothing deleted and no garbage collected.
 The caller retries later.
 |`now`, or its cutoff, outside the range of `OffsetDateTime` (such as `Instant.MAX`, or an instant close to
@@ -1071,6 +1124,12 @@ The expiry never queues for that side. After the re-entry refusal, which reads o
 acquisition. A busy lock is the `CONFLICT` above. `DraftExpiryTest` and `RepositoryGuardTest` hold the shared side from
 another thread and show the expiry returning at once, and a free lock still expiring.
 
+An upload without a transform holds the shared side while it reads the stream of its caller (`Uploads.upload`), so
+the client that sends the content decides how long every expiry of the clone is that `CONFLICT`; one with a transform
+reads its stream before it takes the lock. The store does not bound that time
+(owner's decision of 2026-12-28): receiving the content into a file first would need a second copy of every upload on
+disk. The application bounds the time of a request body (xref:usage.adoc#_limits[Usage, Limits]).
+
 *Garbage collection.* Still under the exclusive side, so no in-process write holds unreferenced objects, the expiry
 runs `Git.wrap(repository).gc()`, JGit's `GarbageCollectCommand`, with `gc.pruneExpire` and `gc.prunePackExpire` set
 to `now` in the clone's in-memory configuration. In JGit 8.0.0 (link:{jgit-src}/api/GarbageCollectCommand.java[JGit
@@ -1083,17 +1142,24 @@ into a new pack, deletes old packs older than the pack expiry and prunes unrefer
 expiry. It runs no hook and starts no process.
 
 Every reference update of the store disables the reflog, so no reflog keeps a deleted draft's object alive. A failed
-collection is the passed-on `FAILED`, detail `gc: <exception class>`, logged as `GIT_STORE-102` and at DEBUG with the
-exception class only; no log record attaches the exception or names its message or causes, which may carry a path
+collection leaves the step `COLLECTION` undone; for a run that deleted no draft it is the passed-on `FAILED`, detail
+`gc: <exception class>`. It is logged as `GIT_STORE-102` and at DEBUG with the exception class only; no log record
+attaches the exception or names its message or causes, which may carry a path
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+
+The collection reads every commit behind a reference on the calling thread, and JGit 8.0.0
+`GarbageCollectCommand.call` wraps checked exceptions only. The expiry runs it through `RepositoryReader.read` of
+`git-core`, so a commit JGit cannot parse behind any reference of the clone is a `CorruptObjectException` and the
+detail `gc: CorruptObjectException`, at every run, and no unchecked exception
+(`DraftExpiryFaultsTest.unparsableCommitEndsTheCollectionAsFailed`).
 
 *Skipped collection.* JGit 8.0.0 `GC.doGc` returns without collecting or error while another collection holds the
 clone's `gc.pid`, which `GC.PidLock` takes as held when modified less than 12 hours ago. It starts the command's
 progress monitor (`GarbageCollectCommand.setProgressMonitor`, passed to `GC.setProgressMonitor`) only after taking
 `gc.pid`. The expiry passes a monitor; if it never started, the collection was skipped, however late the other took
-`gc.pid`. The expiry then logs `GIT_STORE-104` and ends as the passed-on `CONFLICT`, detail
-`gc: skipped, another collection holds gc.pid`, which may be retried. So a skip is never reported as success; the
-deleted drafts stay deleted.
+`gc.pid`. The expiry then logs `GIT_STORE-104` and leaves the step `COLLECTION` undone; a run that deleted no draft
+ends as the passed-on `CONFLICT`, detail `gc: skipped, another collection holds gc.pid`, which may be retried. So a
+skip is never reported as a complete run; the deleted drafts stay deleted and are named by the report.
 
 *No grace period.* The expiry instant is `now`. JGit 8.0.0 `GC.prune` deletes a loose object only when no reference
 reaches it and its file time lies before the expiry instant, which `GC.getExpireDate` parses once per collection. It
@@ -2294,7 +2360,9 @@ and the emission. The package-private `SaveAttempt` runs one attempt: fetch, ste
 draft. The tree reads of an attempt are in the package-private `SaveTrees`: the changed paths, the conflict and overlap
 checks, the draft's edits, the check whether the edits leave the target's tree as it is, and `SaveTrees.View`, the
 step's read-only view. The split keeps behaviour, locks and lock order, and
-aims to keep every class below the dependency threshold of Sonar's `java:S6539` without a suppression.
+aims to keep every class below the dependency threshold of Sonar's `java:S6539` without a suppression. `StoreWriter`
+is the one exception (owner's decision of 2026-12-28): every type it names is public API, and the report of
+`expireDrafts` is the 21st.
 
 * *Checkpoints.* The package-private `Checkpoints` writes the checkpoint commit of <<GDR-STORE-16>> in core, signed
   through `CommitSignatures` without identity trailers (<<GDR-STORE-12>>, <<GDR-STORE-13>>). It writes the tag
@@ -2898,6 +2966,51 @@ end the hold: `BranchHold.holdAll` goes on with the other branches, moves them a
 branch with the whole list again (`BranchHoldTest.failingBranchIsNamed`, `BranchHoldTest.recheckedAfterAFailedHold`).
 A commit JGit cannot parse is such a failure: an open or fetch still ends as `FAILED` while a branch reaches one.
 
+*Leftover lock files.* JGit 8.0.0 locks a reference with a file beside it, the name of the reference file followed by
+`.lock`, and the packed references with `packed-refs.lock`; it removes the file when the update ends
+(link:{jgit-src}/internal/storage/file/LockFile.java[JGit 8.0.0 `LockFile.getLockFile`],
+link:{jgit-src}/internal/storage/file/RefDirectoryUpdate.java[`RefDirectoryUpdate.tryLock`],
+link:{jgit-src}/internal/storage/file/RefDirectory.java[`RefDirectory.lockPackedRefs`], checked in the sources of
+`org.eclipse.jgit` 8.0.0.202612020050-r). A process killed in between leaves the file, and nothing removes it: the
+branch beside it is then one "whose move is lost on every attempt", so every fetch, save and finalize that has to move
+it ends as `FAILED`; `packed-refs.lock` ends every draft expiry, and a lock beside a draft the writes of that draft.
+
+The clone is the cache of one process
+(xref:../../doc/adr/0002-Every_repository_has_a_remote_and_the_local_bare_clone_is_a_disposable_cache.adoc[ADR-0002]).
+So the opening of the first writer of a clone in the JVM removes such files before it reads or moves a reference
+(`LeftoverLocks.remove`, run once per clone by `RepositoryGuard.atFirstOpen`; owner's decision of 2026-12-28). No
+operation of the process holds a lock of a reference then:
+
+* The opening of an existing clone fetches nothing before it: `JGitRepositoryOperations.cloneIfMissing` only opens it.
+* JGit starts its background collection after a fetch only
+  (link:{jgit-src}/transport/Transport.java[JGit 8.0.0 `Transport.fetch`], `FileRepository.autoGC`). For a clone this
+  opening made, that collection finds nothing to collect (`GC.needGc`) and returns before it locks a reference.
+* A later opening in the same JVM removes nothing, since a lock may then belong to a writer
+  (`LeftoverLocksTest.ThroughWriter#laterOpeningRemovesNothing`).
+
+[cols="1,3"]
+|===
+|Lock file |Handling
+
+|`packed-refs.lock` in the git directory |removed
+|a regular file below `refs/` whose name ends with `.lock`, at any depth: beside a branch, a draft, a tag, an upload
+or any other reference |removed; no reference can have such a name
+(link:{jgit-src}/lib/Repository.java[JGit 8.0.0 `Repository.isValidRefName`])
+|a symbolic link or a directory of that name |kept; a link is not followed
+|`gc.pid`, `gc.log.lock`, `config.lock`, `HEAD.lock`, `shallow.lock`, the temporary files below `objects/` |not
+covered. A `gc.pid` older than 12 hours no longer keeps a collection away (<<GDR-STORE-7>>).
+|===
+
+Each place with a removed file is logged once as `GIT_STORE-123`, with the number of files and `packed-refs.lock` or
+the prefix below `refs/`, such as `refs/heads/`, never the name of a reference, which holds a document id or the
+pseudonym of a user. A file or directory that cannot be inspected or removed is logged as `GIT_STORE-124` with the
+class of the exception; the search goes on and the open is not refused for it
+(`LeftoverLocksTest`, `ThroughWriter#firstWriterRemovesTheLeftovers` and the nested class `TheSearch`).
+
+A second process that writes to the same clone, which the store does not support, would lose a lock it holds: its
+update fails when it finds its lock file gone, or two updates of one reference run without excluding each other.
+A lock file that appears while the process runs is not removed; the operation that meets it ends as before.
+
 *Offending and restored.* A commit whose check is `OUTSIDE_PATHS` is offending, and so is one of a restricted key with
 or after a tree above the bound (_Trees above the bound_). Seen from a later commit, it is
 resolved when a commit between the two, itself included, is signed with a key valid and unrestricted at its committer
@@ -3318,8 +3431,9 @@ An unreadable checkpoint blob still ends it as `FAILED`.
 pushed or fetched (ADR 0003, the fetch reference specifications of `git-core`), so only a local process or a damaged
 repository writes one; it is converted either way.
 | `RepositoryReader` turns it into `CorruptObjectException`, the result of any read failure (<<GDR-STORE-2>>,
-<<GDR-STORE-7>>). The expiry ends as the passed-on `FAILED` (`refs/drafts/: CorruptObjectException`); drafts deleted
-before it in name order stay deleted, and no garbage is collected (`DraftExpiryTest.committerOutOfRangeIsFailed`). The
+<<GDR-STORE-7>>). The expiry keeps and counts the draft and goes on with the others, the uploads and the collection
+(`DraftExpiryFaultsTest.unreadableDraftStopsNobody`); a run that deleted no draft ends as the passed-on `FAILED`
+(`refs/drafts/: <n> unreadable, kept`, `DraftExpiryTest.committerOutOfRangeIsFailed`). The
 draft search ends as `UNAVAILABLE` (`drafts: CorruptObjectException`,
 `StoreWriterDraftTest.Races#committerOutOfRangeSearchIsUnavailable`; <<GDR-STORE-25>>).
 
@@ -3459,7 +3573,9 @@ streaming the blob.
 |===
 
 *Upload.* The package-private `Uploads` holds the uploads of one opened clone. An upload runs under the shared side of
-the maintenance lock, so no draft expiry collects between the write of the blob and its reference.
+the maintenance lock, so no draft expiry collects between the write of the blob and its reference. Without a transform it reads the stream
+of its caller under that lock, so until the stream ends every draft expiry of the clone is a `CONFLICT`
+(<<GDR-STORE-7>>); with a transform it reads the stream whole before it takes the lock.
 
 * The caller declares the length before the first byte. `BlobStreams.write` checks it against the limit, reads at most
   one byte past it and refuses a shorter or longer stream. Each is the passed-on `REFUSED_BY_POLICY`, nothing
@@ -3515,8 +3631,8 @@ Its collection is reachability-based, so it removes a blob only when no other re
 expired upload therefore never removes a blob another reference needs.
 
 A stale reference another process holds locked is tried once more and then left. The expiry still deletes the drafts
-and collects, then ends as the passed-on `CONFLICT`, detail `refs/uploads/: locked, cleanup incomplete`. The caller
-retries later.
+and collects, and its report names the step `UPLOADS` as undone; a run that deleted no draft ends as the passed-on
+`CONFLICT`, detail `refs/uploads/: locked, cleanup incomplete`. The caller retries later.
 
 *Open.* `Binaries.open(key, path, at)` reads under the shared side of the maintenance lock.
 

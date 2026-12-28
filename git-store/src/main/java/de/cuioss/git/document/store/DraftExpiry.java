@@ -16,6 +16,13 @@
 package de.cuioss.git.document.store;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.FileVisitOption;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -23,9 +30,11 @@ import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -38,12 +47,14 @@ import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.api.errors.JGitInternalException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.lib.ConfigConstants;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ProgressMonitor;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.revwalk.RevWalk;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The expiry of the drafts of one bare clone (GDR-STORE-7; checked against JGit 8.0.0).
@@ -53,18 +64,33 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * that was read as stale, so a draft changed meanwhile is kept. The deletes run under the exclusive side of the
  * clone's maintenance lock, so no in-process draft write or save runs while a draft is deleted: a write that found its
  * draft present cannot lose it before its compare-and-swap. The expiry never waits for that side
- * ({@link RepositoryGuard#exclusive}): while a draft write, a save, a finalize or another expiry holds the lock, it
- * ends at once as the passed-on {@link GitOutcome#CONFLICT} with the detail {@value RepositoryGuard#BUSY}, nothing
- * deleted and no garbage collected, and the caller retries later. Every applied-draft reference
+ * ({@link RepositoryGuard#exclusive}): while an upload, a draft write, a save, a finalize, a fetch, a due check of the
+ * anchoring or another expiry holds the lock, it ends at once as the passed-on {@link GitOutcome#CONFLICT} with the
+ * detail {@value RepositoryGuard#BUSY}, nothing deleted and no garbage collected, and the caller retries later. An
+ * upload without a transform holds the shared side while it reads the stream of its caller
+ * ({@link Uploads#upload}), so the client of an upload decides how long that is. Every applied-draft reference
  * ({@link StoreReferences#APPLIED}) and every record a save wrote before its push ({@link StoreReferences#APPLYING})
  * whose draft no longer exists is deleted the same way, so neither keeps a draft commit alive. Every upload reference ({@link StoreReferences#UPLOADS}) whose ULID time lies at or before the same cutoff is
  * deleted expecting its blob ({@link Uploads#deleteStale}), so an upload no draft or save consumed is collected by the
  * same collection, and its handle leaves the handles the uploads record as spent; one that is younger is kept, so a
  * collection between an upload and its save keeps the blob. The
- * deleted upload references are not part of the returned list, which names drafts only. One that moved meanwhile is
- * skipped; one another process holds locked is tried once more and then left, and once the collection ran the expiry
- * ends as the passed-on {@link GitOutcome#CONFLICT} with the detail {@value #UPLOADS_LOCKED}, so the caller learns the
- * cleanup is incomplete and retries later.
+ * deleted upload references are not part of the report, which names drafts only. One that moved meanwhile is
+ * skipped; one another process holds locked is tried once more and then left, and once the collection ran the step
+ * {@link ExpiryReport.Undone#UPLOADS} is undone, so the caller learns the cleanup is incomplete and retries later.
+ * <p>
+ * Before the first delete, under the same lock, every directory below {@code refs/} is listed and every file in them
+ * read with an API that throws ({@link Files#walkFileTree}). JGit 8.0.0 lists the loose references itself, takes a
+ * directory it cannot list for an empty one ({@code RefDirectory.scanTree}) and a reference file it cannot read for
+ * no reference ({@code RefDirectory.scanOne}): such references would be no tips of the collection, which would
+ * remove their objects while the expiry answered {@link StoreOutcome#OK}. When the check fails, nothing is deleted
+ * and nothing collected, and the expiry ends as the passed-on {@link GitOutcome#FAILED} with the detail
+ * {@code refs/: <exception class>}. A fault that begins after the check, during the collection, is not covered.
+ * <p>
+ * The answer is an {@link ExpiryReport}: the deleted drafts, the number of drafts that could not be read, and the
+ * steps left undone. A run that is complete, or that deleted at least one draft, answers {@link StoreOutcome#OK} with
+ * it, so the names of the deleted drafts reach the caller whatever came after the delete; a run that deleted no draft
+ * and is not complete answers the non-success of what it met first. The number of deleted drafts is logged for every
+ * run that reached the deletes.
  * <p>
  * Then, still under the exclusive side of that lock, so that no in-process write holds objects not yet referenced, a
  * garbage collection removes the objects reachable only from deleted references: {@code Git.wrap(repository).gc()}, JGit's
@@ -81,8 +107,11 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * {@code ProgressMonitor.start} only after it took that file; the expiry gives the command a progress monitor
  * ({@code GarbageCollectCommand.setProgressMonitor}, passed on to {@code GC.setProgressMonitor}) and, when that monitor
  * was never started, ends in {@link GitOutcome#CONFLICT}, which may be retried, so a skipped collection is never
- * reported as a successful expiry, however late the other collection took {@code gc.pid}. The drafts it deleted stay
- * deleted.
+ * reported as a complete expiry, however late the other collection took {@code gc.pid}. The drafts it deleted stay
+ * deleted and are named by the report, with the step {@link ExpiryReport.Undone#COLLECTION} undone. The collection
+ * reads every commit behind a reference; it runs through {@link RepositoryReader#read}, so a commit JGit cannot parse
+ * is the passed-on {@link GitOutcome#FAILED} with the detail {@code gc: CorruptObjectException}, at every run, and no
+ * unchecked exception.
  * <p>
  * The expiry {@code now} is kept, with no grace period (decision recorded in GDR-STORE-7, checked against JGit 8.0.0
  * {@code GC.prune}, {@code GC.getExpireDate} and {@code GC.PidLock}). {@code GC.prune} deletes a loose object only when
@@ -105,13 +134,23 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * <p>
  * A draft commit JGit cannot parse, or whose committer line it cannot read or whose committer time lies outside the
  * range of {@link Instant} (checked against JGit 8.0.0.202612020050-r), is read through {@link RepositoryReader} as a
- * {@code CorruptObjectException}: it ends the expiry as the passed-on {@link GitOutcome#FAILED} with the detail
- * {@code refs/drafts/: CorruptObjectException}, the drafts deleted before it in name order stay deleted and no garbage is
- * collected. The store never pushes or fetches a draft (ADR 0003), so such a commit is written into the clone only by
- * another writer of its storage or by a damaged object database; the conversion keeps the expiry a result either way.
+ * {@code CorruptObjectException}. Such a draft, and one whose commit is missing, is kept and counted
+ * ({@link ExpiryReport#unreadable()}, WARN {@code GIT_STORE-121}), and the expiry goes on with the drafts after it, the
+ * orphaned records, the uploads and the collection, so one unreadable draft stops nobody. It stays until an operator
+ * removes its reference. A run that deleted no draft, completed every step and kept a draft it could not read ends
+ * as the passed-on {@link GitOutcome#FAILED} with the detail {@code refs/drafts/: <n> unreadable, kept}; when it left
+ * a step undone as well, the non-success of that step is its answer.
  * <p>
- * A failure detail and the debug log name the exception class only, never its message, which may carry a path
- * (GDR-NFR-3).
+ * A stale draft whose reference stays locked although it did not change, as by a lock file that appeared while the
+ * process runs, is kept, and the step {@link ExpiryReport.Undone#DRAFTS} is undone ({@value #DRAFTS_LOCKED}); the
+ * drafts after it are still looked at. A delete that fails otherwise ends the run with the prefix of its references
+ * as the detail, never the reference. The store never pushes or
+ * fetches a draft (ADR 0003), so such a commit is written into the clone only by another writer of its storage or by a
+ * damaged object database; the conversion keeps the expiry a result either way.
+ * <p>
+ * A failure detail and the log name the exception class, a prefix or a number only, never the message of an
+ * exception, which may carry a path, and never a draft reference, which holds the pseudonym of its user (GDR-NFR-3).
+ * The report alone names draft references, to the caller of the expiry.
  */
 final class DraftExpiry {
 
@@ -129,8 +168,26 @@ final class DraftExpiry {
     /** The detail of an expiry whose cutoff cannot be computed; it names the argument, never its value. */
     static final String OUT_OF_RANGE = "now: out of range for drafts.expiry";
 
+    /** What the detail of a run that deleted nothing says of its unreadable drafts, after their number. */
+    private static final String UNREADABLE = " unreadable, kept";
+
+    /** The garbage collection, as the details and the conversion of a failed read name it. */
+    private static final String COLLECTION = "gc";
+
+    /** The end of the detail of a reference that stayed locked, after the prefix of its references. */
+    private static final String LOCKED = ": locked, cleanup incomplete";
+
+    /** The detail of a stale draft whose reference stayed locked although the draft did not change. */
+    static final String DRAFTS_LOCKED = StoreReferences.DRAFTS + LOCKED;
+
+    /** The detail of a record without a draft whose reference stayed locked although it did not change. */
+    static final String RECORDS_LOCKED = StoreReferences.APPLIED + LOCKED;
+
+    /** The end of the detail of a delete that failed, after the prefix of its references. */
+    private static final String DELETE_FAILED = ": a delete failed";
+
     /** The detail of an expiry that left stale upload references because another process held them locked. */
-    static final String UPLOADS_LOCKED = StoreReferences.UPLOADS + ": locked, cleanup incomplete";
+    static final String UPLOADS_LOCKED = StoreReferences.UPLOADS + LOCKED;
 
     private final String alias;
     private final Repository repository;
@@ -167,35 +224,36 @@ final class DraftExpiry {
      * Deletes every draft unchanged for {@code drafts.expiry} and collects the garbage.
      *
      * @param now the current time
-     * @return {@link StoreOutcome#OK} with the deleted draft references, sorted, possibly none;
+     * @return {@link StoreOutcome#OK} with the report of a run that is complete, or that deleted at least one draft
+     *         and is not: its drafts, the number it could not read and the steps it left undone;
      *         {@link StoreOutcome#MALFORMED} with the detail {@value #OUT_OF_RANGE} when {@code now} or {@code now}
      *         minus {@code drafts.expiry} lies outside the range of {@link OffsetDateTime} (such as
      *         {@link Instant#MAX}), nothing deleted and no garbage collected; the passed-on
      *         {@link GitOutcome#CONFLICT} with the detail {@value RepositoryGuard#BUSY}, without waiting, when another
      *         operation of the clone holds the maintenance lock, nothing deleted and no garbage collected, so the caller
      *         retries later; {@link StoreOutcome#REFUSED} with the detail {@value RepositoryGuard#REENTERED} for a call
-     *         from a callback that holds the shared side; the passed-on
-     *         {@link GitOutcome#CONFLICT} when another garbage collection holds {@value #GC_PID}; the passed-on
-     *         {@link GitOutcome#CONFLICT} with the detail {@value #UPLOADS_LOCKED} when a stale upload reference stayed
-     *         locked by another process, the drafts deleted and the garbage collected all the same; or the passed-on
-     *         {@link GitOutcome#FAILED} of a failed read, delete or garbage collection, the detail naming the
-     *         exception class or the reference only
+     *         from a callback that holds the shared side; the passed-on {@link GitOutcome#FAILED} with the detail
+     *         {@code refs/: <exception class>} when a directory below {@code refs/} cannot be listed or a file in it
+     *         cannot be read, nothing deleted and no garbage collected; and, for a run that deleted no draft, the
+     *         non-success of the first step it left undone: the passed-on {@link GitOutcome#CONFLICT} when another
+     *         garbage collection holds {@value #GC_PID} or, with the detail {@value #DRAFTS_LOCKED},
+     *         {@value #RECORDS_LOCKED} or {@value #UPLOADS_LOCKED}, when the reference of a stale draft, of a record
+     *         without a draft or of a stale upload stayed locked, or the passed-on
+     *         {@link GitOutcome#FAILED} or {@link GitOutcome#REJECTED} of a failed listing, delete or garbage
+     *         collection, the detail naming the exception class or the prefix only; or, when it completed every step
+     *         but kept a draft it could not read, the passed-on {@link GitOutcome#FAILED} with the detail
+     *         {@code refs/drafts/: <n> unreadable, kept}
      * @throws NullPointerException if {@code now} is {@code null}
      */
-    StoreResult<List<String>> expire(Instant now) {
+    StoreResult<ExpiryReport> expire(Instant now) {
         Objects.requireNonNull(now, "now");
         // the cutoff is computed inside the action, so a call the guard refuses, from a callback that holds the shared
         // lock, never reaches the conversion of the time
-        StoreResult<List<String>> deleted = guard.exclusive(() -> {
+        return guard.exclusive(() -> {
             Optional<Instant> cutoff = cutoff(now);
             return cutoff.isPresent() ? deleteAndCollect(cutoff.get()) : StoreResult.of(StoreOutcome.MALFORMED,
                     OUT_OF_RANGE);
         });
-        if (deleted.isOk()) {
-            List<String> names = Objects.requireNonNull(deleted.value());
-            LOGGER.info(GitStoreLogMessages.INFO.DRAFTS_EXPIRED, alias, names.size());
-        }
-        return deleted;
     }
 
     /**
@@ -213,40 +271,126 @@ final class DraftExpiry {
         }
     }
 
-    /** Deletes the stale drafts, then collects the garbage; both under the exclusive side of the maintenance lock. */
-    private StoreResult<List<String>> deleteAndCollect(Instant cutoff) {
-        StoreResult<List<String>> deleted = deleteStale(cutoff);
-        if (!deleted.isOk()) {
-            return deleted;
+    /**
+     * What one run did so far: the deleted drafts, the unreadable ones, the steps left undone and the first
+     * non-success, which is the answer of a run that deleted no draft.
+     */
+    private static final class Run {
+
+        private final List<String> deleted = new ArrayList<>();
+        private final Set<ExpiryReport.Undone> undone = EnumSet.noneOf(ExpiryReport.Undone.class);
+        private int unreadable;
+        private @Nullable StoreResult<ExpiryReport> first;
+        private boolean ended;
+
+        /** Ends the run at a step: that step and every step after it are undone. */
+        void end(ExpiryReport.Undone step, StoreResult<ExpiryReport> failure) {
+            undone.addAll(EnumSet.range(step, ExpiryReport.Undone.COLLECTION));
+            ended = true;
+            keep(failure);
         }
-        StoreResult<List<String>> orphans = deleteOrphanedApplied();
-        if (!orphans.isOk()) {
-            return orphans;
+
+        /** Marks one step as undone; the steps after it still run. */
+        void incomplete(ExpiryReport.Undone step, StoreResult<ExpiryReport> failure) {
+            undone.add(step);
+            keep(failure);
         }
-        Uploads.Stale stale;
+
+        private void keep(StoreResult<ExpiryReport> failure) {
+            if (first == null) {
+                first = failure;
+            }
+        }
+
+        /**
+         * The answer of the run: its report when it is complete or deleted a draft, else the first non-success of a
+         * step it left undone, else the non-success of its unreadable drafts.
+         */
+        StoreResult<ExpiryReport> result() {
+            var report = new ExpiryReport(deleted, unreadable, undone);
+            if (report.complete() || !deleted.isEmpty()) {
+                return StoreResult.ok(report);
+            }
+            if (first != null) {
+                return first;
+            }
+            return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                    StoreReferences.DRAFTS + ": " + unreadable + UNREADABLE);
+        }
+    }
+
+    /**
+     * Checks the listing, deletes the stale drafts, the orphaned records and the stale uploads, then collects the
+     * garbage; all under the exclusive side of the maintenance lock. The number of deleted drafts is logged however
+     * the run ends.
+     */
+    private StoreResult<ExpiryReport> deleteAndCollect(Instant cutoff) {
         try {
-            stale = uploads.deleteStale(cutoff);
-            LOGGER.debug("Stale upload references deleted in %s: %s, left locked: %s", alias, stale.deleted(),
-                    stale.locked());
+            readLooseReferences();
         } catch (IOException e) {
-            return StoreResult.passOn(DraftReferences.failure(alias, StoreReferences.UPLOADS, e));
+            LOGGER.warn(GitStoreLogMessages.WARN.REFERENCES_NOT_LISTED, alias, e.getClass().getSimpleName());
+            return StoreResult.passOn(DraftReferences.failure(alias, Constants.R_REFS, e));
         }
-        StoreResult<List<String>> collected = collectGarbage();
-        if (!collected.isOk()) {
-            return collected;
+        var run = new Run();
+        deleteStale(cutoff, run);
+        if (!run.ended) {
+            deleteOrphanedApplied(run);
         }
-        if (stale.locked() > 0) {
-            // the collection ran; the locked references keep their blobs until a later expiry deletes them
-            return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.CONFLICT), null, UPLOADS_LOCKED);
+        if (!run.ended) {
+            deleteUploadsAndCollect(cutoff, run);
         }
-        return deleted;
+        LOGGER.info(GitStoreLogMessages.INFO.DRAFTS_EXPIRED, alias, run.deleted.size());
+        if (run.unreadable > 0) {
+            LOGGER.warn(GitStoreLogMessages.WARN.DRAFTS_UNREADABLE, run.unreadable, alias);
+        }
+        return run.result();
+    }
+
+    /**
+     * Lists every directory below {@code refs/} and reads every file in them with an API that throws. JGit 8.0.0
+     * lists the loose references with {@code File.list} and takes a directory it answers {@code null} for, one that
+     * cannot be listed, as an empty one ({@code RefDirectory.scanTree}), and it takes a reference file whose read
+     * fails for no reference ({@code RefDirectory.scanOne}): such references would not count as tips, and the
+     * collection would remove their objects. A symbolic link to a directory is followed, as {@code File.list} follows
+     * it.
+     *
+     * @throws IOException if a directory cannot be listed, an entry cannot be inspected or a file cannot be read
+     */
+    private void readLooseReferences() throws IOException {
+        Path refs = repository.getDirectory().toPath().resolve(Constants.R_REFS);
+        var check = new ReadableFiles();
+        Files.walkFileTree(refs, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE, check);
+        LOGGER.debug("Read %s bytes of the files below %s in %s", check.read, Constants.R_REFS, alias);
+    }
+
+    /**
+     * Reads the start of every regular file it visits, as far as JGit reads a loose reference. Its
+     * {@code visitFileFailed}, inherited, rethrows the failure of a directory that cannot be opened.
+     */
+    private static final class ReadableFiles extends SimpleFileVisitor<Path> {
+
+        /** The bytes JGit 8.0.0 {@code RefDirectory.scanRef} reads of a loose reference at most. */
+        private static final int LIMIT = 4096;
+
+        private long read;
+
+        @Override
+        public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException {
+            if (attributes.isRegularFile()) {
+                try (InputStream in = Files.newInputStream(file)) {
+                    read += in.readNBytes(LIMIT).length;
+                }
+            }
+            return FileVisitResult.CONTINUE;
+        }
     }
 
     /**
      * Deletes every applied-draft reference and every record of a save written before its push whose draft no longer
-     * exists, by compare-and-delete expecting the tip that was read, so the draft commits it kept reachable are collected as well; the value of a success is unused.
+     * exists, by compare-and-delete expecting the tip that was read, so the draft commits it kept reachable are
+     * collected as well. A listing or a delete that fails ends the run.
      */
-    private StoreResult<List<String>> deleteOrphanedApplied() {
+    private void deleteOrphanedApplied(Run run) {
         try {
             List<Ref> refs = new ArrayList<>(repository.getRefDatabase().getRefsByPrefix(StoreReferences.APPLIED));
             refs.addAll(repository.getRefDatabase().getRefsByPrefix(StoreReferences.APPLYING));
@@ -254,37 +398,69 @@ final class DraftExpiry {
                 ObjectId tip = ref.getObjectId();
                 String draft = ref.getName().startsWith(StoreReferences.APPLIED)
                         ? StoreReferences.draftOf(ref.getName()) : StoreReferences.draftOfApplying(ref.getName());
-                if (tip != null && repository.exactRef(draft) == null) {
-                    var result = updater.compareAndDelete(repository, ref.getName(), tip.name(), attempts);
-                    if (!result.isOk() && result.outcome() != GitOutcome.CONFLICT) {
-                        return StoreResult.passOn(result);
-                    }
+                if (tip != null && repository.exactRef(draft) == null && !deleteOrphan(ref, tip, run)) {
+                    return;
                 }
             }
-            return StoreResult.ok(List.of());
         } catch (IOException e) {
-            return StoreResult.passOn(DraftReferences.failure(alias, StoreReferences.APPLIED, e));
+            run.end(ExpiryReport.Undone.RECORDS,
+                    StoreResult.passOn(DraftReferences.failure(alias, StoreReferences.APPLIED, e)));
         }
     }
 
-    /** Deletes every draft whose tip lies at or before the cutoff, expecting that tip. */
-    private StoreResult<List<String>> deleteStale(Instant cutoff) {
-        try (RevWalk walk = RepositoryReader.walk(repository)) {
+    /**
+     * Deletes one record whose draft is gone, expecting its tip. A record that stayed locked although it did not
+     * change is kept and leaves the step undone; one that moved or is gone meanwhile is left to the next run.
+     *
+     * @return {@code false} when the delete failed and ended the run
+     */
+    private boolean deleteOrphan(Ref ref, ObjectId tip, Run run) throws IOException {
+        var result = updater.compareAndDelete(repository, ref.getName(), tip.name(), attempts);
+        if (result.isOk()) {
+            return true;
+        }
+        if (result.outcome() != GitOutcome.CONFLICT) {
+            // the detail of the delete names the reference, and with it a pseudonym: the prefix instead
+            run.end(ExpiryReport.Undone.RECORDS,
+                    StoreResult.passOn(GitResult.of(result.outcome(), StoreReferences.APPLIED + DELETE_FAILED)));
+            return false;
+        }
+        if (unchanged(ref, tip)) {
+            LOGGER.debug("A record without a draft in %s stayed locked and is kept", alias);
+            run.incomplete(ExpiryReport.Undone.RECORDS,
+                    new StoreResult<>(new StoreResult.PassedOn(GitOutcome.CONFLICT), null, RECORDS_LOCKED));
+        }
+        return true;
+    }
+
+    /** Tells whether a reference still points at the tip that was read, so a lost delete met a lock and no change. */
+    private boolean unchanged(Ref ref, ObjectId tip) throws IOException {
+        Ref current = repository.exactRef(ref.getName());
+        return current != null && tip.equals(current.getObjectId());
+    }
+
+    /**
+     * Deletes every draft whose tip lies at or before the cutoff, expecting that tip, in name order. A draft that
+     * cannot be read is kept and counted, and the drafts after it are looked at all the same; a listing or a delete
+     * that fails ends the run.
+     */
+    private void deleteStale(Instant cutoff, Run run) {
+        try {
             List<Ref> refs = new ArrayList<>(repository.getRefDatabase().getRefsByPrefix(StoreReferences.DRAFTS));
             refs.sort(Comparator.comparing(Ref::getName));
-            List<String> deleted = new ArrayList<>();
             for (Ref ref : refs) {
-                GitResult<Boolean> decided = deleteIfStale(walk, ref, cutoff);
+                GitResult<Boolean> decided = deleteIfStale(ref, cutoff, run);
                 if (!decided.isOk()) {
-                    return StoreResult.passOn(decided);
+                    run.end(ExpiryReport.Undone.DRAFTS, StoreResult.passOn(decided));
+                    return;
                 }
                 if (Boolean.TRUE.equals(decided.value())) {
-                    deleted.add(ref.getName());
+                    run.deleted.add(ref.getName());
                 }
             }
-            return StoreResult.ok(List.copyOf(deleted));
         } catch (IOException e) {
-            return StoreResult.passOn(DraftReferences.failure(alias, StoreReferences.DRAFTS, e));
+            run.end(ExpiryReport.Undone.DRAFTS,
+                    StoreResult.passOn(DraftReferences.failure(alias, StoreReferences.DRAFTS, e)));
         }
     }
 
@@ -292,21 +468,28 @@ final class DraftExpiry {
      * Deletes one draft if its tip lies at or before the cutoff, expecting that tip.
      *
      * @return {@code true} for a deleted draft, {@code false} for one that is kept (younger, without a tip, with a tip
-     *         that is no commit, or changed meanwhile), or the outcome of a failed delete
+     *         that is no commit, unreadable, or changed meanwhile), or the outcome of a failed delete
      */
-    private GitResult<Boolean> deleteIfStale(RevWalk walk, Ref ref, Instant cutoff) throws IOException {
+    private GitResult<Boolean> deleteIfStale(Ref ref, Instant cutoff, Run run) throws IOException {
         ObjectId tip = ref.getObjectId();
         if (tip == null) {
             return GitResult.ok(false);
         }
         Instant committed;
-        try {
+        // a walk of its own: JGit 8.0.0 enters the id of a tree line into the pool of a walk before the commit fails
+        // to parse, so a shared walk would read a later draft with that id as no commit
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             // a malformed draft commit or committer time is a CorruptObjectException (RepositoryReader), an IOException
             committed = RepositoryReader.committer(RepositoryReader.parseCommit(walk, tip)).getWhenAsInstant();
         } catch (IncorrectObjectTypeException e) {
             // a reference below refs/drafts/ this class did not write; it is no draft and is left as it is
             LOGGER.debug("Skipped a reference below %s whose tip is no commit: %s", StoreReferences.DRAFTS,
                     e.getClass().getSimpleName());
+            return GitResult.ok(false);
+        } catch (IOException e) {
+            // kept and counted: neither the reference, which holds the pseudonym, nor the message is named
+            LOGGER.debug("A draft in %s cannot be read and is kept: %s", alias, e.getClass().getSimpleName());
+            run.unreadable++;
             return GitResult.ok(false);
         }
         if (committed.isAfter(cutoff)) {
@@ -317,35 +500,88 @@ final class DraftExpiry {
             return GitResult.ok(true);
         }
         if (result.outcome() == GitOutcome.CONFLICT) {
-            LOGGER.debug("A draft in %s changed meanwhile and is kept", alias);
+            if (unchanged(ref, tip)) {
+                // the draft did not change: its reference stayed locked, so it is still to delete
+                LOGGER.debug("A stale draft in %s stayed locked and is kept", alias);
+                run.incomplete(ExpiryReport.Undone.DRAFTS,
+                        new StoreResult<>(new StoreResult.PassedOn(GitOutcome.CONFLICT), null, DRAFTS_LOCKED));
+            } else {
+                LOGGER.debug("A draft in %s changed meanwhile and is kept", alias);
+            }
             return GitResult.ok(false);
         }
-        return GitResult.of(result.outcome(), Objects.requireNonNull(result.detail()));
+        // the detail of the delete names the reference, and with it the pseudonym: the prefix instead
+        return GitResult.of(result.outcome(), StoreReferences.DRAFTS + DELETE_FAILED);
     }
 
     /**
-     * Collects the garbage with both expiries {@value #NOW}; the value of a success is unused. A collection JGit skips
-     * because another one holds {@value #GC_PID}, which its progress monitor shows by never being started, is passed on
-     * as {@link GitOutcome#CONFLICT}, which may be retried.
+     * Deletes the stale upload references, then collects the garbage. Uploads that cannot be listed or deleted end the
+     * run before the collection; one that stayed locked is reported after it, so the failure of the collection comes
+     * first.
      */
-    private StoreResult<List<String>> collectGarbage() {
+    private void deleteUploadsAndCollect(Instant cutoff, Run run) {
+        Uploads.Stale stale;
+        try {
+            stale = uploads.deleteStale(cutoff);
+            LOGGER.debug("Stale upload references deleted in %s: %s, left locked: %s", alias, stale.deleted(),
+                    stale.locked());
+        } catch (IOException e) {
+            run.end(ExpiryReport.Undone.UPLOADS,
+                    StoreResult.passOn(DraftReferences.failure(alias, StoreReferences.UPLOADS, e)));
+            return;
+        }
+        collectGarbage(run);
+        if (stale.locked() > 0) {
+            // the collection ran; the locked references keep their blobs until a later expiry deletes them
+            run.incomplete(ExpiryReport.Undone.UPLOADS,
+                    new StoreResult<>(new StoreResult.PassedOn(GitOutcome.CONFLICT), null, UPLOADS_LOCKED));
+        }
+    }
+
+    /**
+     * Collects the garbage with both expiries {@value #NOW}. A collection JGit skips because another one holds
+     * {@value #GC_PID}, which its progress monitor shows by never being started, is a {@link GitOutcome#CONFLICT},
+     * which may be retried. The collection reads every commit behind a reference on the calling thread, and JGit
+     * 8.0.0 {@code GarbageCollectCommand.call} wraps checked exceptions only: it runs through
+     * {@link RepositoryReader#read}, so a commit JGit cannot parse is a {@code CorruptObjectException} and the
+     * documented {@link GitOutcome#FAILED}.
+     */
+    private void collectGarbage(Run run) {
         StoredConfig config = repository.getConfig();
         config.setString(ConfigConstants.CONFIG_GC_SECTION, null, ConfigConstants.CONFIG_KEY_PRUNEEXPIRE, NOW);
         config.setString(ConfigConstants.CONFIG_GC_SECTION, null, ConfigConstants.CONFIG_KEY_PRUNEPACKEXPIRE, NOW);
         var started = new StartRecordingMonitor();
+        @Nullable String failed;
         try (Git git = Git.wrap(repository)) {
-            git.gc().setProgressMonitor(started).call();
-        } catch (GitAPIException | JGitInternalException e) {
-            String type = e.getClass().getSimpleName();
-            LOGGER.debug("The garbage collection of %s failed: %s", alias, type);
-            LOGGER.warn(GitStoreLogMessages.WARN.GARBAGE_COLLECTION_FAILED, alias, type);
-            return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null, "gc: " + type);
+            // the collection starts at no object: the zero id names the conversion, whose class alone is reported
+            failed = RepositoryReader.read(ObjectId.zeroId(), COLLECTION, () -> collect(git, started));
+        } catch (IOException | JGitInternalException e) {
+            failed = e.getClass().getSimpleName();
         }
-        if (!started.started()) {
+        if (failed != null) {
+            LOGGER.debug("The garbage collection of %s failed: %s", alias, failed);
+            LOGGER.warn(GitStoreLogMessages.WARN.GARBAGE_COLLECTION_FAILED, alias, failed);
+            run.incomplete(ExpiryReport.Undone.COLLECTION, new StoreResult<>(
+                    new StoreResult.PassedOn(GitOutcome.FAILED), null, COLLECTION + ": " + failed));
+        } else if (!started.started()) {
             LOGGER.warn(GitStoreLogMessages.WARN.GARBAGE_COLLECTION_SKIPPED, alias);
-            return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.CONFLICT), null, GC_SKIPPED);
+            run.incomplete(ExpiryReport.Undone.COLLECTION,
+                    new StoreResult<>(new StoreResult.PassedOn(GitOutcome.CONFLICT), null, GC_SKIPPED));
         }
-        return StoreResult.ok(List.of());
+    }
+
+    /**
+     * Runs the collection.
+     *
+     * @return the class of the checked exception JGit ended it with, or {@code null} when it ended without one
+     */
+    private static @Nullable String collect(Git git, ProgressMonitor monitor) {
+        try {
+            git.gc().setProgressMonitor(monitor).call();
+            return null;
+        } catch (GitAPIException e) {
+            return e.getClass().getSimpleName();
+        }
     }
 
     /**

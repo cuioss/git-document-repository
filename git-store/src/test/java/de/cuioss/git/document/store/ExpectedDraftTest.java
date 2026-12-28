@@ -16,7 +16,9 @@
 package de.cuioss.git.document.store;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -315,6 +317,42 @@ class ExpectedDraftTest {
                     () -> assertEquals(StoreOutcome.OK,
                             binaries.draft(caller, key, put(path, content()), Map.of(), Map.of(), word()).outcome(),
                             "a write that expects nothing is written"));
+        }
+    }
+
+    /**
+     * JGit 8.0.0 {@code ObjectId.isId} casts each character to a byte and so takes U+0130 for the digit {@code 0};
+     * {@code ObjectId.fromString} then refuses the text with an exception whose message holds it.
+     */
+    @Test
+    @DisplayName("GDR-STORE-3: an expected blob id of 39 zeros and U+0130 is MALFORMED for a draft and a save, no value named")
+    void expectedBlobIdWithANonAsciiDigitIsMalformed(@Remote LocalRemote remote) throws Exception {
+        var key = key();
+        var path = pathOf(key);
+        startMain(remote.repository(), word(), content());
+        var pseudonym = word();
+        var caller = persons.caller(pseudonym);
+        var id = "0".repeat(39) + '\u0130';
+
+        try (var fixture = open(remote)) {
+            var writer = fixture.writer();
+            var binaries = writer.binaries();
+
+            var drafted = assertDoesNotThrow(
+                    () -> binaries.draft(caller, key, put(path, content()), Map.of(), Map.of(path, id), word()),
+                    "the draft write throws nothing");
+            value(writer.draft(caller, key, put(path, content()), word()));
+            var saved = assertDoesNotThrow(
+                    () -> writer.save(caller, Attestation.empty(), key, Map.of(path, id), word()),
+                    "the save throws nothing");
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, drafted.outcome(), "the draft write is refused"),
+                    () -> assertEquals(ExplicitSave.INVALID_EXPECTED_BLOB_ID, drafted.detail(), "never the value"),
+                    () -> assertEquals(StoreOutcome.MALFORMED, saved.outcome(), "the save is refused"),
+                    () -> assertEquals(ExplicitSave.INVALID_EXPECTED_BLOB_ID, saved.detail().orElseThrow(),
+                            "never the value"),
+                    () -> assertFalse(Objects.requireNonNull(drafted.detail()).contains(id), "no value in the detail"));
         }
     }
 }
