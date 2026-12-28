@@ -37,8 +37,8 @@ the receipt does not report as delivered
 *Contract.* `WorkflowTasks` calls
 `find(PersonQuery.anyMembership(Set.of(role)).withBinding(PersonQuery.Binding.BOUND))` once per role and search. A
 provider that cannot evaluate memberships, or cannot tell the entries bound to a login, answers `NOT_SUPPORTED`,
-which the task search passes on. A provider whose every entry belongs to a login answers them all as bound. The order
-of the holders is the provider's.
+which the task search passes on. Over a source whose every entry belongs to a login, every entry is bound and the
+criterion leaves out none. The order of the holders is the provider's.
 
 *Failure behaviour.* A non-success ends the call and is returned. An exception propagates.
 

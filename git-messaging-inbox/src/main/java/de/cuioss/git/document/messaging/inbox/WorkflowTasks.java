@@ -154,12 +154,13 @@ public final class WorkflowTasks implements Finder<WorkflowTask, TaskQuery> {
      * holders of the role the state names with {@code notify}. The application sends the request through
      * {@code Messaging.send}.
      * <p>
-     * A holder is a person whose entry of the person directory names the role and is bound to a login, and so a
-     * recipient, not a person with a right. An entry no login is bound to, such as a prefilled one, is no holder: a
-     * request sent before the binding would lie in an inbox that whoever binds the entry later reads. A state whose
-     * role only such entries hold has no holders; after the binding the person is one, and receives what is sent from
-     * then on. As for the right: with the provider {@code git} a user enters and changes the memberships of the entry alone, and
-     * nobody confirms them. No right, approval or access derives from being a holder; where the workflow declares
+     * A holder is a person whose entry of the person directory names the role and is bound to a login. An entry no
+     * login is bound to, such as a prefilled one, is no holder: a request sent before the binding would lie in an inbox
+     * that whoever binds the entry later reads. A state whose role only such entries hold has no holders; after the
+     * binding the person is one, and receives what is sent from then on.
+     * <p>
+     * A holder is a recipient, not a person with a right: with the provider {@code git} a user enters and changes the
+     * memberships of the entry alone, and nobody confirms them. No right, approval or access derives from being a holder; where the workflow declares
      * a right on the transition or the state, the application's {@code AccessCheck} of {@code git-forms} decides it
      * from its own login and groups, and a transition without a right is open to every caller.
      *

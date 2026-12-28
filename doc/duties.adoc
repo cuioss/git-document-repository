@@ -4,8 +4,8 @@
 :toc-title: Table of Contents
 :sectnums:
 
-This page lists every duty the guarantees of the libraries rest on. The libraries check none of them, unless a row
-says so: a duty that is not met fails silently.
+This page lists the duties the guarantees of the libraries rest on, for all modules. The libraries check none of
+them, unless a row says so: a duty that is not met fails silently.
 
 Each row names the duty, who has it, what fails without it and the one place that describes it. The *application* is
 the code built on the libraries, and the row is its developer's. The *operator* runs the application, its Git server
@@ -20,8 +20,9 @@ from the outside.
 |===
 |Duty |Who |What fails without it |Described in
 
-|Give the right to push to the technical user only, on `main`, on the working, collection and per-key branches, on
-the version and checkpoint tags and on `refs/notes`. Forbid every force-push and every deletion by anybody else.
+|In every repository, the persons' one included, give the right to push to the technical user only: on `main`, on
+the working, collection and per-key branches, on the version and checkpoint tags and on `refs/notes`. Forbid every
+force-push and every deletion by anybody else.
 |operator
 |Versions and person entries can be rewritten, and versions and proofs deleted or moved. A commit pushed onto a
 working branch reaches `main` with the next finalize. The verification classes report a rewritten or foreign
@@ -81,11 +82,15 @@ on one checks less than it shows.
 |Unsigned content is shown, decided on and finalized like any other.
 |<<_signatures_at_run_time>>
 
-|Run `VerifyOutput` and `VerifyFourEyes` in CI, `VerifyFourEyes` with every path of the alias.
+|Run `VerifyOutput` in CI.
 |operator
-|A changed output, or a version approved by its own editor, stays unnoticed.
-|xref:../git-forms/doc/usage.adoc#_check_the_output_from_ci[Using `git-forms`, Check the output from CI] and the
-section after it
+|A generated output that was changed by hand stays unnoticed.
+|xref:../git-forms/doc/usage.adoc#_check_the_output_from_ci[Using `git-forms`, Check the output from CI]
+
+|Run `VerifyFourEyes` in CI, with every path of the alias.
+|operator
+|A version approved by its own editor stays unnoticed.
+|xref:../git-forms/doc/usage.adoc#_check_the_distinct_performers_from_ci[Using `git-forms`, Check the distinct performers from CI]
 
 |Give `VerifyFourEyes` the whole history with all tags, and a configuration the repository cannot change.
 |operator
@@ -99,11 +104,15 @@ administrator's control.
 commit-signing key.
 |xref:concepts/evidence-and-companion-stores.adoc#_detecting_a_removed_state[Evidence and Companion Stores, Detecting a Removed State]
 
-|Schedule the periodic fetch and the periodic anchoring, watch `failure()` of both, and schedule again after one
-ended.
+|Schedule the periodic fetch, watch its `failure()`, and schedule a new one after it ended.
 |application
-|The index becomes old, and versions stay without a proof.
-|xref:../git-store/doc/usage.adoc#_wiring_order[Using `git-store`, Wiring order]
+|The index becomes old: the application shows and decides on a state other instances have left.
+|xref:../git-store/doc/usage.adoc#_fetch[Using `git-store`, Fetch]
+
+|Schedule the periodic anchoring and watch its `failure()`.
+|application
+|Versions and checkpoints stay without a proof.
+|xref:../git-store/doc/usage.adoc#_anchor[Using `git-store`, Anchor]
 |===
 
 [#_signatures_at_run_time]
@@ -112,33 +121,36 @@ ended.
 The libraries verify few signatures while the application runs. This section says which, and what is left to the
 application.
 
-*What the libraries check.* Only the hold of a branch looks at a signature, and only while a line of
+*What the libraries check.* Only the hold of a branch looks at the signature of a commit, and only while a line of
 `signing.allowed-signers` carries `paths`. It runs on every open of the writer, on every fetch and before the push of
-a save or finalize. It holds a branch before a commit outside the paths of its key, and before a commit above 16 MiB
-that changes a file
+a save or finalize. It holds a branch before two kinds of commit: one outside the paths of its key, and one above
+16 MiB that changes a file
 (xref:../git-store/doc/usage.adoc#_restrict_a_signing_key_to_paths[Using `git-store`, Restrict a signing key to paths]).
 
-*What they do not check.* Every other commit is read as it is:
+*What they do not check.* No other signature of a commit is looked at:
 
 * an unsigned commit, and one whose signature is invalid, of an unknown key or of a key outside its validity;
 * every commit, while no key carries `paths`;
 * a tag, a checkpoint commit and a notes commit, since the hold covers branches only.
 
-The store opens, fetches, indexes, saves onto and finalizes such a commit, and the transitions, the directory and the
-inbox read it like any other. The only caller of `SignatureVerification.verify` in the libraries is the main class
-`VerifySignatures`.
+As far as its signature goes, the store opens, fetches, indexes, saves onto and finalizes such a commit. The
+transitions, the directory and the inbox read it like any other. The only caller of `SignatureVerification.verify` in
+the libraries is the main class `VerifySignatures`.
 
 *When the application verifies.* It calls `SignatureVerification.verify` itself:
 
 [source,java]
 ----
 StoreResult<AllowedSigners> signers = AllowedSigners.from(configuration);
-StoreResult<List<SignatureVerification.UnverifiedCommit>> unverified =
-        SignatureVerification.verify(writer.repository(), "refs/heads/main", signers.value());
+if (signers.isOk()) {
+    StoreResult<List<SignatureVerification.UnverifiedCommit>> unverified = SignatureVerification
+            .verify(writer.repository(), "refs/heads/main", Objects.requireNonNull(signers.value()));
+}
 ----
 
-Source: `VerifySignatures.run`, which makes the same call for every reference of its command line, and the Javadoc of
-`SignatureVerification.verify`.
+Source: `VerifySignatures.run`, which makes the call of `verify` for every reference of its command line with the
+signers of a file (`AllowedSigners.read`), and the Javadoc of `AllowedSigners.from` and `SignatureVerification.verify`.
+A configuration without `signing.allowed-signers` gives no signers: `from` is then not `OK`.
 
 * *After each fetch*, on `refs/heads/main` and on every branch whose content the application shows or decides on. A
   fetch is what brings a commit somebody else pushed into the clone.
@@ -156,8 +168,8 @@ empty list verifies the reference. The libraries decide nothing from it, so the 
   (<<_git_server_and_repositories>>).
 * It keeps the commits the operator has judged. A listed commit stays in the history, so every later call lists it
   again.
-* A result that is not `OK` verified nothing: `INCOMPLETE` for a shallow history, the passed-on `NOT_FOUND` for an
-  unknown reference and `FAILED` for a repository that cannot be read. The application treats it like a finding.
+* A result that is not `OK` verified nothing, and the application treats it like a finding. It is `INCOMPLETE` for a
+  shallow history, the passed-on `NOT_FOUND` for an unknown reference and `FAILED` for an unreadable repository.
 
 The libraries have no setting that refuses a finalize over an unverified commit.
 
@@ -180,14 +192,16 @@ not refuse a repository that lacks either:
 * On a shallow clone its walk ends at the boundary, so a transition behind it is not seen.
 * On a clone without tags it finds no version.
 
-Both runs exit `0` and print nothing; `PocSECB7Test` of the quality report reproduced them
-(xref:quality-report/security-integrity.adoc#SEC-B-8[SEC-B-8]). The operator runs the check on a clone with the whole
-history and all tags, the mirror clone the verification of `git-store` uses
+Both runs exit `0` and print nothing: `VerifyFourEyes` has no check for a shallow repository and prints no number of
+checked versions (xref:quality-report/security-integrity.adoc#SEC-B-8[SEC-B-8]).
+
+The operator runs the check on a clone with the whole history and all tags. That is the mirror clone the verification
+of `git-store` uses
 (xref:../git-store/doc/usage.adoc#_verify_signatures_and_anchors_from_ci[Using `git-store`, Verify signatures and anchors from CI]).
 
 The check judges by the workflow of `<configuration-dir>` as it is when the check runs. The operator takes that
-directory from the trusted CI configuration, as the allowed signers, and never from the repository under
-verification: a pushed branch could change the rule it is judged by.
+directory from the trusted CI configuration, as the allowed signers. It never comes from the repository under
+verification, where a pushed branch could change the rule a version is judged by.
 
 == Host and Process
 
@@ -207,7 +221,7 @@ The clone holds drafts, person entries and messages, and the process holds the c
 |The credential of the technical user is written to the log.
 |xref:../git-core/doc/usage.adoc#limits[Using `git-core`, Limits]
 
-|Do not set the system property `javax.net.debug` to `plaintext` or `all`.
+|Do not set the system property `javax.net.debug` to an empty value or to one that contains `all` or `plaintext`.
 |operator
 |The credential of the technical user is written to the output of the process.
 |<<_the_tls_debug_output_of_the_jdk>>
@@ -220,9 +234,9 @@ libraries refuse a clone or cache directory of another account, or one its group
 neither the parent, the files below nor the backup.
 |xref:../git-store/doc/usage.adoc#_wiring_order[Using `git-store`, Wiring order]
 
-|Keep the clone on persistent storage with a backup.
+|Keep the clone on persistent storage with a backup, and run one instance per repository.
 |operator
-|Drafts are lost: they live in the clone only, on the instance that wrote them.
+|Drafts are lost, or a second instance does not see them: they live in the clone only.
 |xref:concepts/storage-engine.adoc#_two_levels_of_saving[The Storage Engine on Git, Two Levels of Saving]
 
 |Restore a clone with the owner and the modes it had, before the application starts.
@@ -239,19 +253,24 @@ neither the parent, the files below nor the backup.
 [#_the_tls_debug_output_of_the_jdk]
 === The TLS Debug Output of the JDK
 
-The system property `javax.net.debug` makes the JDK print what a TLS connection sends. With the value `plaintext` or
-`all` the output holds the request header with the credential of the technical user, as a hex dump; with
-`ssl:handshake` it does not. The quality report read both from the decoded output of a clone
-(xref:quality-report/security-boundary.adoc#SEC-A-9[SEC-A-9]).
+The system property `javax.net.debug` makes the TLS implementation of the JDK print what it does. Under its
+checkpoint `plaintext` it prints every record before encryption, the `Authorization` header of a request included.
+The checkpoint is on when the property is set and empty, or when its value contains `all` or `plaintext`; the options
+match as parts of the whole value
+(xref:../git-timestamp/doc/design.adoc#debug-logging[`git-timestamp` Design, No credentialed request under debug logging],
+checked there in OpenJDK 25.0.3).
 
-`git-core` does not refuse a transfer under such a value. An operator who looks for a certificate problem sets
-`ssl:handshake`, and treats an output written with `plaintext` or `all` as a secret.
+A fetch, a push and a clone of `git-core` send the credential of the technical user through that implementation, and
+`git-core` does not refuse a transfer under such a value
+(xref:quality-report/security-boundary.adoc#SEC-A-9[SEC-A-9]). The operator does not set such a value in a process
+that holds the credential, and treats an output written under one as a secret. `git-timestamp` refuses more values
+for its own token (<<_configuration_and_wiring>>).
 
 [#_restoring_a_clone]
 === Restoring a Clone
 
 The draft expiry runs JGit's garbage collection, which deletes at once what no reference reaches. JGit reports no
-error for a directory of references it cannot list, so the drafts below it count as garbage: the expiry answers `OK`
+error for a directory of references it cannot list, so the drafts below it count as garbage. The expiry answers `OK`,
 and their content is gone (xref:quality-report/security-integrity.adoc#SEC-B-6[SEC-B-6], checked there in JGit
 8.0.0).
 
@@ -348,7 +367,7 @@ The libraries know pseudonyms, roles and the names of rights. Who may do what is
 |Offer the binding of a prefilled entry only to a user the application expects for it.
 |application
 |A user binds an entry meant for someone else, appears as that person and reads the messages sent to it before.
-|xref:concepts/directory-and-catalogs.adoc#_first_login[Directory and Catalogs, First Login]
+|xref:../git-directory/doc/usage.adoc#_first_login[Using `git-directory`, First login]
 
 |Call `create` or `bind` before the first write of a new user, and drop the held pseudonym of a first login that
 ends.
@@ -373,16 +392,63 @@ rendered output through a sanitiser.
 |xref:../git-forms/doc/usage.adoc#_write_a_template[Using `git-forms`, Write a template]
 |===
 
+[#_configuration_and_wiring]
+== Configuration and Wiring
+
+Some duties lie in what the application configures and wires at its start.
+
+[cols="3,1,3,3"]
+|===
+|Duty |Who |What fails without it |Described in
+
+|Let the operator alone set the section `timestamp` of the configuration.
+|operator
+|Whoever changes `timestamp.url` receives the token of `timestamp.credentials`.
+|<<_the_section_timestamp_of_the_configuration>>
+
+|Put into `timestamp.trust` only certificates of the timestamp authority the operator chose.
+|operator
+|A token of another signer verifies as a proof.
+|xref:../git-timestamp/doc/usage.adoc#_trust_an_authority[Using `git-timestamp`, Trust an authority]
+
+|With `timestamp.credentials` set, run without debug logging that prints a request.
+|operator
+|The module refuses the request, so that the token is not logged: versions stay without a proof of that provider.
+|xref:../git-timestamp/doc/usage.adoc#_read_what_an_obtain_answers[Using `git-timestamp`, Read what an obtain answers]
+
+|Map the communication type `internal` only to a channel that is to receive the sender's `Caller` and the
+`Attestation`.
+|application
+|A foreign channel receives authority and subject of the sender with every delivery of that type.
+|xref:../git-messaging/doc/usage.adoc#_limits[Using `git-messaging`, Limits]
+
+|Declare the communication types before a contact is written, initialise `erasures.yaml` as a sequence, and close the
+subscription of an instance that is no longer used.
+|application
+|Contacts are checked against a catalog that is not there, every erasure is refused, or the store goes on calling an
+unused instance.
+|xref:../git-directory/doc/usage.adoc#_what_the_application_owes[Using `git-directory`, What the application owes]
+|===
+
+[#_the_section_timestamp_of_the_configuration]
+=== The Section `timestamp` of the Configuration
+
+`git-timestamp` checks the form of `timestamp.url`, an absolute `https` URL with a host and without user information,
+and not which host it names (`TimestampConfiguration`). The module sends the token of `timestamp.credentials` to that
+URL. So the section belongs to the operator alone: whoever may change the URL receives the token, and can make the
+application call an internal `https` service (xref:quality-report/security-boundary.adoc#SEC-A-10[SEC-A-10]).
+
 [#_duties_described_here]
 == Duties Described Here
 
-Five duties have no other document. Each has its section above:
+Six duties have no other document. Each has its section above:
 
 * <<_signatures_at_run_time>>;
 * <<_one_signing_key_per_repository_and_environment>>;
 * <<_the_repository_and_the_configuration_of_verifyfoureyes>>;
 * <<_the_tls_debug_output_of_the_jdk>>;
-* <<_restoring_a_clone>>.
+* <<_restoring_a_clone>>;
+* <<_the_section_timestamp_of_the_configuration>>.
 
 == Related
 

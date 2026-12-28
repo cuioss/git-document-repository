@@ -257,8 +257,8 @@ one repository, and the active `PersonDirectory`.
   index, so a document that moves between two states meanwhile is found in one of them.
 . It keeps the documents whose state names a role (`Workflow.notify`).
 . It asks `PersonDirectory.find` for the holders of each role once per call, with the membership and the binding
-  `PersonQuery.Binding.BOUND`. So a holder is a person who has logged in, and an entry no login is bound to, such as a
-  prefilled one, is none: a request sent to it would lie in an inbox that whoever binds the entry later reads
+  `PersonQuery.Binding.BOUND`. So a holder is a person who has logged in. An entry no login is bound to, such as a
+  prefilled one, is none: whoever binds it later would read a request sent to it before
   (xref:../../doc/concepts/directory-and-catalogs.adoc#_first_login[Directory and Catalogs, First Login]).
 
 A `WorkflowTask` holds the typed link and the key of the document, its state, the role and the holders. The matches

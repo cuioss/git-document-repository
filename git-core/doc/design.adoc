@@ -82,7 +82,8 @@ JVM, so the operations leave the `SystemReader` untouched.
 `RefusingFS.systemReader(SystemReader)` returns a reader that opens the configuration files through a `RefusingFS`. It
 skips the system configuration, which cannot be located without running `git`, and reads the user and JGit configuration
 in process. The limit of GDR-CORE-1: the JVM-wide process start is closed only when the application installs that reader
-with `SystemReader.setInstance` at its start, before it constructs a repository. This is the recommended setup;
+with `SystemReader.setInstance` at its start, before it constructs a repository. This is a step of the setup
+(xref:usage.adoc#_wiring_order[Using `git-core`, Wiring order]);
 `git-core` does not perform it, because it would change every other JGit user of the JVM.
 
 Every repository the operations create, by `init`, for the staged clone and as the cache repository, has the reference

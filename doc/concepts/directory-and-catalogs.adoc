@@ -701,8 +701,9 @@ drift, not remove it; hence no right depends on it in the first iteration.
   a former member, not to an unbound entry. Until an operation exists, the repair is made by hand: a commit on `main`
   of the persons' repository, made outside the libraries and signed like every other, removes the lines
   `subject-hash` and `confirmed` from the file of the entry. The entry is unbound again, the login of the pair that
-  bound it has no entry, and the right person binds it. The inbox of the pseudonym keeps the messages it received
-  meanwhile.
+  bound it has no entry, and the right person binds it. The binding wrote the name, the memberships and the contacts
+  its user entered, so the same commit sets them back: a binding needs one of the memberships of the entry. The inbox
+  of the pseudonym keeps the messages it received meanwhile.
 . *Whether and when an unbound entry nobody binds expires.* None does today; see
   xref:data-protection.adoc#_open_questions[Data Protection, Open Questions].
 . *Which legal basis the directory rests on, legitimate interest or employee data protection?* Each operator settles

@@ -210,16 +210,18 @@ class WorkflowTasksTest {
             var requestedBefore = tasks.holders("note", REVIEW);
 
             searches.persons().bind(person);
+            var after = value(tasks.find(TaskQuery.person(person)));
+            var requestedAfter = tasks.holders("note", REVIEW);
 
             var task = new WorkflowTask(link(notes(), note.key()), note.key(), REVIEW, REVIEWER, List.of(person));
             assertAll(
                     () -> assertEquals(List.of(List.of()), waiting.stream().map(WorkflowTask::holders).toList(),
                             "a task without holders before the binding"),
-                    () -> assertEquals(List.of(), before),
-                    () -> assertEquals(StoreResult.ok(List.of()), requestedBefore),
-                    () -> assertEquals(List.of(task), value(tasks.find(TaskQuery.person(person))),
-                            "the first search after the binding"),
-                    () -> assertEquals(StoreResult.ok(List.of(person)), tasks.holders("note", REVIEW)));
+                    () -> assertEquals(List.of(), before, "no task of the entry before the binding"),
+                    () -> assertEquals(StoreResult.ok(List.of()), requestedBefore, "no recipient before the binding"),
+                    () -> assertEquals(List.of(task), after, "the first search after the binding"),
+                    () -> assertEquals(StoreResult.ok(List.of(person)), requestedAfter,
+                            "a recipient after the binding"));
         }
     }
 
