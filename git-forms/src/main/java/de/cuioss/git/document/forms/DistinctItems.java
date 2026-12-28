@@ -73,17 +73,26 @@ final class DistinctItems implements EvaluatorFactory {
             if (!unique || !node.isArray()) {
                 return Result.success();
             }
-            List<JsonNode> items = node.asArray();
-            Set<String> texts = new HashSet<>();
-            Set<JsonNode> others = new HashSet<>();
-            for (JsonNode item : items) {
-                boolean added = item.isString() ? texts.add(item.asString()) : others.add(item);
-                if (!added) {
-                    // the message is composed by SchemaValidator from the keyword
-                    return Result.failure(UNIQUE_ITEMS);
-                }
-            }
-            return Result.success();
+            // the message is composed by SchemaValidator from the keyword
+            return distinct(node.asArray()) ? Result.success() : Result.failure(UNIQUE_ITEMS);
         }
+    }
+
+    /**
+     * Whether no two items of a list are equal. Each item is looked at once and collected in a hash set.
+     *
+     * @param items the items
+     * @return whether the items are distinct
+     */
+    static boolean distinct(List<JsonNode> items) {
+        Set<String> texts = new HashSet<>();
+        Set<JsonNode> others = new HashSet<>();
+        for (JsonNode item : items) {
+            boolean added = item.isString() ? texts.add(item.asString()) : others.add(item);
+            if (!added) {
+                return false;
+            }
+        }
+        return true;
     }
 }

@@ -207,4 +207,26 @@ class RecursiveSchemaCostTest {
 
         assertEquals(BEYOND_THE_BUDGET, result, "the one finding names the limit, at the document");
     }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: a long list under a plain schema stays valid, since each value adds evaluations")
+    void longListStaysValid() {
+        var plain = schema("""
+                {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+                 "properties": {"rows": {"type": "array", "items": {"type": "object", "required": ["id"],
+                   "properties": {"id": {"type": "integer", "minimum": 0}, "label": {"type": "string"}}}}}}
+                """);
+        List<Object> rows = new ArrayList<>();
+        // 60,000 rows take more than 131,072 evaluations: four for a row and three for its fields
+        for (int index = 0; index < 60_000; index++) {
+            Map<String, @Nullable Object> row = new LinkedHashMap<>();
+            row.put("id", index);
+            row.put("label", "row");
+            rows.add(row);
+        }
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        data.put("rows", rows);
+
+        assertInstanceOf(ValidationResult.Valid.class, validator.validate(plain, data));
+    }
 }
