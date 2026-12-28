@@ -834,7 +834,7 @@ public final class StoreWriter implements AutoCloseable {
      * @throws NullPointerException if {@code now} is {@code null}
      */
     public StoreResult<ExpiryReport> expireDrafts(Instant now) {
-        return binaries.storeClone().writes().expiry().expire(now);
+        return binaries.storeClone().expireDrafts(now);
     }
 
     /**

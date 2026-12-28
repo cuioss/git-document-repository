@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.store;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
@@ -147,6 +148,16 @@ final class StoreClone {
      */
     StoreEvents events() {
         return events;
+    }
+
+    /**
+     * Expires the drafts of the clone; see {@link StoreWriter#expireDrafts}.
+     *
+     * @param now the current time
+     * @return the result of the expiry
+     */
+    StoreResult<ExpiryReport> expireDrafts(Instant now) {
+        return writes.expiry().expire(now);
     }
 
     /**
