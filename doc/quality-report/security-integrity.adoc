@@ -276,7 +276,7 @@ For the owner to decide: an optional setting that refuses a finalize over an unv
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #285, before its first delete the expiry lists every directory below `refs/` and reads every file in them and, while one cannot be listed or read, deletes and collects nothing and ends as `FAILED` (`refs/: <exception class>`, `GIT_STORE-122`). The expiry instant of the collection stays `now` (owner's decision of 2026-12-28), so a fault that begins during the collection is not covered.
+*Fixed:* #286, before its first delete the expiry lists every directory below `refs/` and reads every file in them and, while one cannot be listed or read, deletes and collects nothing and ends as `FAILED` (`refs/: <exception class>`, `GIT_STORE-122`). The expiry instant of the collection stays `now` (owner's decision of 2026-12-28), so a fault that begins during the collection is not covered.
 
 *Attacker:* none; it is a fault of the host.
 

@@ -71,7 +71,7 @@ the correct behaviour and fails while the defect exists; they are not part of th
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
 
-*Fixed:* #285, an expected blob id, and every other text `git-store` reads as an object id, is checked with `GitIdentity.isFullCommitId`, so a text with a non-ASCII character is `MALFORMED` from `save` and `draft`, naming no value.
+*Fixed:* #286, an expected blob id, and every other text `git-store` reads as an object id, is checked with `GitIdentity.isFullCommitId`, so a text with a non-ASCII character is `MALFORMED` from `save` and `draft`, naming no value.
 
 *Where:* `AuthoredWrites.java:149-152`, `ExplicitSave.java:412-415`.
 
@@ -161,7 +161,7 @@ its own files. At least log a warning with the key, and name in `usage.adoc` the
 
 *Severity:* medium. *Category:* concurrency. *Verified:* reproduced.
 
-*Fixed:* #285, by the documents (owner's decision of 2026-12-28): the upload is named among the holders of the maintenance lock in `RepositoryGuard`, `DraftExpiry`, `StoreWriter.expireDrafts` and the design, and the usage guide tells the application to bound the time of a request body. The store sets no time limit on an upload.
+*Fixed:* #286, by the documents (owner's decision of 2026-12-28): the upload is named among the holders of the maintenance lock in `RepositoryGuard`, `DraftExpiry`, `StoreWriter.expireDrafts` and the design, and the usage guide tells the application to bound the time of a request body. The store sets no time limit on an upload.
 
 *Where:* `Uploads.java:283-293`, `RepositoryGuard.java:215`; incomplete lists of lock holders in
 `RepositoryGuard.java:37`, `:83-84`, `:177`, `DraftExpiry.java:56`, `StoreWriter.java:708-709` and
@@ -193,7 +193,7 @@ would free the expiry in the same way.
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
 
-*Fixed:* #285, the collection of the expiry runs through `RepositoryReader.read`, so a commit JGit cannot parse ends it as `FAILED` (`gc: CorruptObjectException`) at every run, with no exception.
+*Fixed:* #286, the collection of the expiry runs through `RepositoryReader.read`, so a commit JGit cannot parse ends it as `FAILED` (`gc: CorruptObjectException`) at every run, with no exception.
 
 *Where:* `DraftExpiry.java:332-339`.
 
@@ -224,7 +224,7 @@ the documented `FAILED`. Add the collection to the failure analysis of `design.a
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
 
-*Fixed:* #285, a draft that cannot be read is kept and counted (`ExpiryReport.unreadable()`, `GIT_STORE-121`), and the expiry goes on with the other drafts, the uploads and the collection; the usage guide tells an operator how to find and remove it.
+*Fixed:* #286, a draft that cannot be read is kept and counted (`ExpiryReport.unreadable()`, `GIT_STORE-121`), and the expiry goes on with the other drafts, the uploads and the collection; the usage guide tells an operator how to find and remove it.
 
 *Where:* `DraftExpiry.java:267-285`, `:301`, `:217-221`.
 
@@ -254,7 +254,7 @@ a reference.
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
 
-*Fixed:* #285, `expireDrafts` answers an `ExpiryReport` with the deleted drafts, the number of unreadable ones and the steps left undone, as `OK` once a draft was deleted (owner's decision of 2026-12-28), and logs the number of deleted drafts however the run ends.
+*Fixed:* #286, `expireDrafts` answers an `ExpiryReport` with the deleted drafts, the number of unreadable ones and the steps left undone, as `OK` once a draft was deleted (owner's decision of 2026-12-28), and logs the number of deleted drafts however the run ends.
 
 *Where:* `DraftExpiry.java:194-198`, `:217-241`.
 
