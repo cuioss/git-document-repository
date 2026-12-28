@@ -64,9 +64,6 @@ final class LeftoverLocks {
 
     private static final CuiLogger LOGGER = new CuiLogger(LeftoverLocks.class);
 
-    /** The ending of a lock file of JGit and of Git. */
-    private static final String LOCK_SUFFIX = Constants.LOCK_SUFFIX;
-
     /** The lock file of the packed references, in the git directory. */
     static final String PACKED_REFS_LOCK = Constants.PACKED_REFS + Constants.LOCK_SUFFIX;
 

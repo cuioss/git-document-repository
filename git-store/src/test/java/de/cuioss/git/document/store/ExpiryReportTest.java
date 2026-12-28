@@ -81,11 +81,15 @@ class ExpiryReportTest {
         names.add(name());
         steps.add(Undone.UPLOADS);
 
+        var deleted = report.deleted();
+        var undone = report.undone();
+        var further = name();
+
         assertAll(
-                () -> assertEquals(expected, report.deleted(), "a later change of the list does not reach the report"),
-                () -> assertEquals(Set.of(Undone.COLLECTION), report.undone(), "nor one of the set"),
-                () -> assertThrows(UnsupportedOperationException.class, () -> report.deleted().add(name())),
-                () -> assertThrows(UnsupportedOperationException.class, () -> report.undone().add(Undone.DRAFTS)));
+                () -> assertEquals(expected, deleted, "a later change of the list does not reach the report"),
+                () -> assertEquals(Set.of(Undone.COLLECTION), undone, "nor one of the set"),
+                () -> assertThrows(UnsupportedOperationException.class, () -> deleted.add(further)),
+                () -> assertThrows(UnsupportedOperationException.class, () -> undone.add(Undone.DRAFTS)));
     }
 
     @Test

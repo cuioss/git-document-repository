@@ -315,8 +315,8 @@ public final class StoreWriter implements AutoCloseable {
      */
     public StoreResult<String> restoreDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
             String stagedDraftCommit, String expectedDraftCommit, String message) {
-        return binaries.storeClone().authored().restoreDraft(caller, key, edits,
-                DraftReferences.Restored.of(stagedDraftCommit, expectedDraftCommit), message);
+        return binaries.storeClone().authored().restoreDraft(caller, key, edits, stagedDraftCommit,
+                expectedDraftCommit, message);
     }
 
     /**
@@ -834,7 +834,7 @@ public final class StoreWriter implements AutoCloseable {
      * @throws NullPointerException if {@code now} is {@code null}
      */
     public StoreResult<ExpiryReport> expireDrafts(Instant now) {
-        return binaries.storeClone().writes().expireDrafts(now);
+        return binaries.storeClone().writes().expiry().expire(now);
     }
 
     /**
