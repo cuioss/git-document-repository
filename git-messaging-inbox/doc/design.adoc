@@ -158,9 +158,9 @@ follows every save and fetch of the writer. One search reads one published index
 |the recipient has no branch |`OK`, empty
 |the index is stale (`StoreIndex.isStale()`), or a refresh changed what it holds while the search asked (`Inbox.current`)
 |`UNAVAILABLE`, `inbox: the index is stale`
-|the branch of an inbox has a reference file that is no reference: after the transfer of a fetch, the hold of the
-writer lists the branches and ends as `FAILED` (`<alias>: hold: ReferenceListingException`) before it holds or moves
-a branch; the index lists the branches of the clone also when the fetch moved nothing, and is stale
+|the branch of an inbox has a reference file that is no reference: the hold of the writer records the fault of
+that branch, holds the others, and the fetch ends as `FAILED` (`<branch>: hold: ReferenceListingException`); the
+index lists the branches of the clone also when the fetch moved nothing, and is stale
 (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23]; `InboxQueryTest#branchThatIsNoReference`)
 |`UNAVAILABLE`, `inbox: the index is stale`, never an inbox without the message
 |the recipient is no pseudonym a branch can be named by |`MALFORMED`, `recipient: invalid`
@@ -362,8 +362,9 @@ signed root commit holding the open messages and nothing else. Ids, contents and
   passed-on outcome of that read, with the detail `target: an inbox cannot be read`.
 * *It lists the inboxes with the checked listing of `git-core`*
   (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23]). An inbox of either repository
-  whose reference file is no reference ends the call as the passed-on `FAILED`, naming `ReferenceListingException`
-  and no recipient: at the fetch of its writer, or at the comparison (`inbox: ReferenceListingException`). Such an
+  whose reference file is no reference ends the call as the passed-on `FAILED`, naming `ReferenceListingException`:
+  at the fetch of its writer, with the detail of `git-store`, which names the branch
+  (`<branch>: hold: ReferenceListingException`), or at the comparison (`inbox: ReferenceListingException`). Such an
   inbox is never taken for one without open messages or one that was not carried
   (`InboxRotationTest#failsForAnInboxThatIsNoReference`, `failsForAnInboxOfTheTargetThatIsNoReference`).
 * *The new repository is another one.* The writer of the inbox itself and a second writer whose clone names the same

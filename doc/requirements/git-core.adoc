@@ -44,6 +44,8 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-2[GDR-CORE-2].
   repository.
 * The library must work on a bare clone of it, cloning it when missing.
 * A new clone must restore every pushed state below `refs/heads/`, `refs/tags/` and `refs/notes/`.
+* On request a clone must be created with its remote and without its fetch, so that a caller whose fetch of every
+  reference fails can fetch them one by one.
 * An existing directory that belongs to another account than the one of the process, or that others than its owner
   may write to, must be refused before its configuration is read, unless the application allows such directories.
 
@@ -95,6 +97,8 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-6[GDR-CORE-6].
 * A fetch, a push and the fetch of a clone must each end within a deadline for the whole transfer, beside the timeout
   of a single read. A transfer the deadline ends must be reported as an unreachable remote, naming the deadline and
   the remote, and must be logged.
+* The library must list the references a remote advertises that a fetch would ask for, under the rules of a fetch
+  and without writing anything.
 * A fetch the deadline ends must leave no reference on objects the repository lacks. A transfer over HTTP must
   therefore take a server of the smart protocol only: another server must be refused before an object is read.
 
@@ -343,9 +347,24 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-22[GDR-CORE-22].
   inspected, or the file of a reference cannot be read, is empty, is cut off or holds no object id.
 * None of these may be a failure: a lock file, a packed reference, a symbolic reference whose target is missing, a
   prefix below which nothing is stored, and a reference that is created, deleted or packed while the listing reads.
+* A `packed-refs` file that is there must begin with its header line and end with a line end: one that is empty or
+  cut off must end the listing as a failure. A repository without that file, and one whose references were all
+  deleted, must list without a failure.
+* A file below `refs/` whose name can be no reference name must be no failure and no reference.
 * The listing must hold beside a fetch, a save and a garbage collection of the same repository.
+* The library must answer the reference of one full name, or that there is none, by a lookup under the same rule for
+  the file of that name alone: it must end as a failure when that file is there and cannot be read, is empty, is cut
+  off or holds no object id, also above an entry of `packed-refs`, and when `packed-refs` is damaged. The file of
+  another reference must not end it.
+* The resolution of a name or revision must ask for the names its argument can have with this lookup and must list
+  nothing; a full commit id can stand for a reference of its name, so it is asked for as every other name.
+* A caller that decides for each reference by itself must be able to learn which references below a prefix are
+  damaged, beside those that are read.
+* The library must remove the file of a damaged reference only for a caller a person asked to give that reference
+  up, only while the file is no reference, and under the lock of that reference. It must repair none.
 * The failure must name no reference, no directory and no path (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
-* Every list of references a module of this repository decides from must come from this one read.
+* Every list of references a module of this repository decides from must come from this one read, and every
+  question about one name of a reference below `refs/` from the one lookup.
 * A repository that keeps no file per reference, an in-memory one or one in the `reftable` format, must keep the
   answer of JGit.
 

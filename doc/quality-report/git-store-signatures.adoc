@@ -142,6 +142,8 @@ Name the branch in the detail when a hold fails.
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
+*Fixed:* #296, by the owner's decision of 2026-12-29 that such a commit stops its branch alone: after a fetch of every reference that ends as `FAILED`, `BranchHold` fetches branch by branch, records the branch whose own fetch fails (`StoreWriter.branchFaults()`, `GIT_STORE-126`), and fetches and holds the others; a save onto that branch and a finalize from it or while it is `main` are refused, every other save and finalize goes on, and a writer opens. A missing clone is created without its fetch and filled the same way. The usage guide and the duties page tell the operator to let the remote check pushed objects. A Git tag or a notes reference at such a commit still ends every fetch.
+
 *Where:* `git-core/src/main/java/de/cuioss/git/document/core/JGitRepositoryOperations.java:763-807`, reached from `BranchHold.fetch` and `StoreWriter.open`.
 
 *What happens:* JGit reads each line directly after `tree` that starts with `p` as a parent. It throws when the line holds no object id.

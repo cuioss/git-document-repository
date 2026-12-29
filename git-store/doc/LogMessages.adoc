@@ -221,8 +221,9 @@ clock of this instance is behind: compare both.
 reference below `refs/notes/anchors/` or moved it to a commit that does not have the commit before among its first parents
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-17[GDR-STORE-17]): the repository alias and the full name of the
 reference, which names a checkpoint number or a provider id and no document. A notes reference whose last part is
-outside the form of a provider id, `[a-z0-9-]+`, is named `refs/notes/anchors/<a name of another form>`. Only a
-fetch that succeeds logs it. The store never moves these references
+outside the form of a provider id, `[a-z0-9-]+`, is named `refs/notes/anchors/<a name of another form>`. A
+fetch that succeeds logs it from its updates, and a fetch that ends as a failure from a comparison of these references
+before and after it. The store never moves these references
 that way, so somebody else changed the remote. A checkpoint tag or a notes commit this clone wrote and the remote
 never held, as a process that ended before its push leaves one, is logged the same way when the fetch removes the tag
 or sets the notes back.
@@ -254,13 +255,22 @@ lock: the store supports one process per clone.
 removed (xref:../../doc/requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26]): the repository alias and the simple
 class name of the first exception, never its message, which carries a path. The open goes on; a lock file that stayed
 ends the operations that need its reference.
-|GIT_STORE-125 |GIT_STORE |The garbage collection of repository %s failed while %s drafts whose commit cannot be read are kept
+|GIT_STORE-125 |GIT_STORE |The garbage collection of repository %s failed; the %s kept drafts whose commit cannot be read may be the cause
 |Logged by a draft expiry whose garbage collection failed while it kept drafts whose commit cannot be parsed or is
 missing (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]): the repository alias and the number of
-those drafts, never a draft reference, which names a pseudonym. A draft is a root of the collection, so it fails at
-every run, and nothing is collected, until each such draft is removed: by its user through
+those drafts, never a draft reference, which names a pseudonym. The record names them as a possible cause: a draft
+is a root of the collection, so while one of them is the cause it fails at every run, and nothing is collected,
+until each such draft is removed: by its user through
 `StoreWriter.discardDraft` or by an operator (xref:usage.adoc#_expire_drafts[Usage, Expire drafts]). `GIT_STORE-102`
 is logged beside it with the class of the failure.
+|GIT_STORE-126 |GIT_STORE |Could not check %s branches of repository %s; they take no write until they can be checked
+|Logged by an open or a fetch that could not check branches of the clone
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26]): their number and the repository alias, never
+a branch, whose name may hold a pseudonym. A branch cannot be checked when a commit of it cannot be read, when its
+reference file in the clone is no reference, when its own fetch fails or when its move is lost. It takes no save and
+no finalize, and no checkpoint is created; the other branches are fetched, held and written. Logged when the set of
+these branches changes; `StoreWriter.branchFaults()` names them with the detail of each
+(xref:usage.adoc#_fetch[Usage, Fetch]).
 |===
 
 == ERROR Level (200-299)

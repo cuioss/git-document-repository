@@ -91,10 +91,20 @@ twice as `FAILED` naming the class of JGit's `IllegalStateException`, for `InCor
 its rename search stays within the bound of a tree and follows none otherwise (`BINARY_FILE`, `RANGE_REFUSED`), its `history` ends as `FAILED` at a commit whose comparison passes the bound, its `snapshot` lists every entry that is no directory with its `FileKind`
 (`isFile()` for the two that hold content) and takes a literal path prefix, and `isRepositoryPath` is the one path
 rule. Its `references(repository, prefix)` and `references(repository)` are the one listing of references of every
-module (GDR-CORE-23, package-private `CheckedReferences`; no main source calls `getRefsByPrefix` or `getRefs` beside
-it): where JGit leaves out a loose reference without an error, in a directory below `refs/` it cannot list or with a
+module, and its `reference(repository, name)` the one lookup of a reference by its full name (GDR-CORE-23,
+package-private `CheckedReferences`; no main source calls `getRefsByPrefix` or `getRefs` beside it, nor `exactRef`
+but for `HEAD`): where JGit leaves out a loose reference without an error, in a directory below `refs/` it cannot list or with a
 file it cannot read or that is empty, cut off or without an object id, also above an entry of `packed-refs`, the
-listing ends with a `ReferenceListingException` (an `IOException` without a cause, naming no reference or path). It
+listing ends with a `ReferenceListingException` (an `IOException` without a cause, naming no reference or path), and
+the lookup ends so for the file of the asked name alone, so a damaged file ends no question about another name.
+`GitIdentity` resolves a name, a full commit id included, with the lookup, over the names its argument can have,
+and lists nothing. A `packed-refs` that is empty, cut off or without its header line ends both, a
+repository without the file is healthy, and a file whose name can be no reference name, as `.DS_Store`, is no fault.
+`listing(repository, prefix)` answers a `ReferenceListing`, the references with the names of the damaged files, for
+a caller that holds each reference for itself, and `deleteDamaged` removes a file that is no reference, under the
+lock of its reference, for a caller a person asked to give it up. `RepositoryOperations.advertised` lists the
+references a fetch would ask for and writes nothing, and `CloneInput.unfetched` creates a clone with its remote and
+without its fetch. The listing
 asks every file itself whether it can be read (`Files.isReadable`), since JGit 8.0.0 answers a file it read before
 from its memory while the file's snapshot is unchanged. A
 lock file or lock directory, also one that cannot be opened, a packed reference, a symbolic reference without a
@@ -179,7 +189,19 @@ on every branch, also while `main` does not exist. A key of
 package-private `BranchHold` holds its branch before it on every open and fetch (`heldBranches()`), refusing saves and
 finalizes onto it; while a key is restricted it holds a commit above 16 MiB the same way. With and without a restricted
 key it holds a branch whose tree is above the bound of a tree or cannot be read (package-private `BoundedTrees`), and no
-branch stops another: the hold goes on after a branch it cannot read and then ends as `FAILED` naming it. A commit of a
+branch stops another (owner's decision of 2026-12-29): a branch that cannot be checked, with a commit that cannot be
+read, a reference file in the clone that is no reference, a fetch of its own that fails or a move that is lost, is
+recorded as a fault (`StoreWriter.branchFaults()`, WARN `GIT_STORE-126` with their number), takes no save and no
+finalize, with `main` no finalize at all, and lets no checkpoint be made, while the other branches are fetched, held
+and written and a writer opens, after its open took every branch it could not check out of the clone (the next hold
+that can check it brings it back) and unless the move of a branch was lost; `fetch()` then ends as `FAILED` naming the
+first such branch, and while the file of a fetched tip is damaged the fetch goes branch by branch and leaves it
+unwritten. A fetch of every
+reference that ends as `FAILED`, as at a branch tip JGit cannot parse, is made again branch by branch, and a missing
+clone whose fetch ends so is created without its fetch and filled the same way, and every open fetches it until one
+succeeded (`gdr.unfetched` in the configuration of the clone); a tag or a notes reference at such a
+commit still ends every fetch. A fetch that ends as a failure still logs `GIT_STORE-120` for the anchoring
+references it moved. A commit of a
 listed key whose time cannot be read is `OUTSIDE_VALIDITY`, one of an unlisted key `UNKNOWN_KEY`. It keeps one state per judged
 commit (package-private `HoldStates`) and verifies only commits without one, until the listed lines change. A save
 records the draft commit it applies before its push (clone-only `refs/applying/`), so no later save applies it again;
@@ -255,10 +277,13 @@ there, what was deleted before stays deleted and nothing is collected. It
 keeps and counts a draft it cannot read, never deletes it and goes on with the other drafts, the records and the
 uploads unless a later step ends the run (`GIT_STORE-121`), and its collection ends as `FAILED` at a commit JGit cannot parse: a kept draft whose
 commit cannot be parsed or is missing is a root of the collection and ends it at every run
-(`gc: <class>, refs/drafts/: <n> unreadable, kept`, `GIT_STORE-125`) until its user discards it
-(`StoreWriter.discardDraft`) or an operator removes its reference. Every list of references the store decides from is
-the checked listing of `git-core`: a failed one marks an index stale, makes the draft search `UNAVAILABLE`, ends the
-hold of an open or fetch and a finalize as `FAILED`, makes no checkpoint and ends `VerifyAnchors` with `2`. An index
+(`gc: <class>, refs/drafts/: <n> unreadable, kept, a possible cause`, `GIT_STORE-125`) until its user discards it
+(`StoreWriter.discardDraft`) or an operator removes its reference. A draft whose reference file is no reference
+takes no write, opens again once its id is written back, and is given up by `discardDraft`, which removes the file. Every list of references the store decides from is
+the checked listing of `git-core`, and every question about one name its checked lookup: a failed listing marks an
+index stale, makes the draft search `UNAVAILABLE`, ends a finalize as `FAILED`, makes no checkpoint and ends
+`VerifyAnchors` with `2`, and a damaged file stops the calls that name it and no save, finalize or snapshot of
+another user. An index
 that is current lists the branches also for a save, finalize or fetch that moved no reference and is stale when that
 listing fails, one more listing of `refs/heads/` per such operation and index, so a fetch that ends at the hold still
 makes the finders `UNAVAILABLE`; `StoreWriter.subscribe` to a branch the clone does not answer throws
@@ -368,7 +393,8 @@ rollover to a further path, and checks a version at the one path its version com
 reports every tag of the name of a version that is none (`NOT_A_VERSION`)
 and every version whose version commit holds no file of its document at a path of the run, or holds it below several
 of them, and exits `1` for each. A tag or a branch whose reference file is no reference ends `VerifyFourEyes` and
-`ListDocuments` with `2` (`FAILED read` or `FAILED repository not readable`, the checked listing of `git-core`).
+`ListDocuments` with `2` (`FAILED read` or `FAILED repository not readable`, the checked listing of `git-core`), as
+does a `main` whose reference file is no reference, by the checked lookup.
 What a version is, the rule and the check read from `VersionTags` of `git-store`. A document whose state the workflow
 does not declare is written by nothing: every transition, stage operation and attached file is `MALFORMED`
 (`TransitionGuards.UNDECLARED`), before anything is written and on every attempt, and `possible` offers nothing. A
@@ -462,7 +488,8 @@ blocks nobody. Every attested write other than a first login, `erase`, `saveUnbo
 `save` and every `confirm` included, refuses an author whose pseudonym names no bound entry (`REFUSED`,
 `AUTHOR_NOT_BOUND_DETAIL`), before the save and on the tip of every attempt, so no write of the person directory is
 authored by an erased pseudonym, also on an instance that has not fetched the erasure. A write discards
-the draft a failed write of the same entry and author left, so it commits only its own changes. Both are built by `from` from the shared configuration (read by the package-private
+the draft a failed write of the same entry and author left, also one whose reference file is no reference, so it
+commits only its own changes. Both are built by `from` from the shared configuration (read by the package-private
 `DirectoryConfiguration`) and attached to a writer, the person directory with the `Catalogs` it reads the
 communication types from. They answer from memory and reread
 on every new commit of `main`. A reread that fails, as a result or by an unchecked exception, marks them stale (fail
