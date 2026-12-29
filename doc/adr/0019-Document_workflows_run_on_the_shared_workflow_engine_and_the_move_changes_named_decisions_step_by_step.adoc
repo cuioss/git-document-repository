@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: git-forms runs its document workflows on workflow-core of cuioss/cui-workflow. States and transitions become a unit of the engine; stages and deadlines keep their YAML in a file of their own. The instance (status, stage completions, review records, tasks) lives in a reserved directory of the document. Tasks are stored and computed: a state still names a role with the clause notify. A review compares a digest of the content, and a call may name the commit it verified in addition. The right of a state goes, attached files ask the right of the act save. Reopening is the act save, separation of duties is the atom of the shipped review unit, and a frozen document takes task writes. The dependency is approved. Nothing of this is built: each of five steps changes the requirements and decisions named for it, and until a step has landed the behaviour of today holds.
+// summary: git-forms runs its document workflows on workflow-core of cuioss/cui-workflow. States and transitions become a unit of the engine; stages and deadlines keep their YAML in a file of their own. The instance (status, stage completions, review records, tasks) lives in the reserved directory gdr/ of the document; a template and a condition still read the state as gdr.state. Tasks are stored and computed: a state still names a role with the clause notify. A review compares a digest of the content, and a call may name the commit it verified in addition. The right of a state goes, attached files ask the right of the act save. Reopening is the act save, separation of duties is the atom of the shipped review unit, and a frozen document takes task writes. The dependency is approved. Nothing of this is built: each of five steps changes the requirements and decisions named for it, and until a step has landed the behaviour of today holds.
 // tags: workflow, engine, tasks, review, dependency
 // affects: git-forms, git-store, git-messaging-inbox, git-directory
 // supersedes:
@@ -86,9 +86,10 @@ definition while documents are open.
 
 === The instance lives in a reserved directory of the document
 
-The state leaves `document.yaml`. A directory of the document reserved to the library, with the working name `gdr/`,
-holds the status, the stage completions, the review records and the stored tasks. The content files hold no state; the
-key `gdr` of `document.yaml` keeps what is no state.
+The state leaves `document.yaml`. A directory of the document reserved to the library, `gdr/`, holds the status, the
+stage completions, the review records and the stored tasks. It has the name of the reserved key of the data, so the
+library has one name in a document. The content files hold no state; the key `gdr` of `document.yaml` keeps what is no
+state.
 
 * The index entry, the listing `ListDocuments`, the time a deadline counts from and the due notifications of
   `git-messaging-inbox` read the status file and its history.
@@ -98,6 +99,10 @@ key `gdr` of `document.yaml` keeps what is no state.
   is refused from step 1 on, as a schema that declares the reserved key is.
 * A signing key restricted with `paths` must cover the directory. A listed directory covers everything below it, so a
   key restricted to the directory of a collection does.
+* A template and a condition go on reading the state as `gdr.state`. From step 2 on the library takes the value from
+  the status and puts it under the reserved key of the data it gives them; no file holds it there. A template and a
+  condition are therefore written as they are today, and the generated output depends on the status as well as on the
+  data (xref:../requirements/git-forms.adoc#GDR-FORMS-4[GDR-FORMS-4]).
 
 Reason: the status of the engine holds a call stack, and an act that changes no content, such as a verdict or a stage
 completion, must not change the content a reviewer approved.
@@ -236,9 +241,11 @@ xref:0008-Documents_are_schema-driven_YAML_data_with_AsciiDoc_fragments_and_gene
 |2
 |The dependency, the dialect of documents with the clause `notify`, the shipped default unit, the status file, and an
 act as one step of the engine inside the save. Stages and deadlines in their own file. Every reader of the state reads
-the status.
+the status; a template and a condition are given it as `gdr.state`.
 |GDR-GEN-1 (the design of `git-forms` declares the dependency);
 xref:../requirements/git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2],
+xref:../requirements/git-forms.adoc#GDR-FORMS-3[-3] (the state is no longer written under the reserved key),
+xref:../requirements/git-forms.adoc#GDR-FORMS-4[-4] (the output is generated from the data and the status),
 xref:../requirements/git-forms.adoc#GDR-FORMS-5[-5],
 xref:../requirements/git-forms.adoc#GDR-FORMS-6[-6],
 xref:../requirements/git-forms.adoc#GDR-FORMS-9[-9],
@@ -249,7 +256,9 @@ xref:../requirements/git-messaging-inbox.adoc#GDR-INBOX-7[GDR-INBOX-7] in where 
 xref:../requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7],
 xref:../requirements/git-forms.adoc#GDR-FORMS-17[-17],
 xref:../requirements/git-forms.adoc#GDR-FORMS-18[-18] and
-xref:../requirements/git-forms.adoc#GDR-FORMS-20[-20] in how they are declared; ADR-0016, _One workflow file_
+xref:../requirements/git-forms.adoc#GDR-FORMS-20[-20] in how they are declared;
+xref:0008-Documents_are_schema-driven_YAML_data_with_AsciiDoc_fragments_and_generated_output.adoc[ADR-0008] (what the
+reserved key holds); ADR-0016, _One workflow file_
 
 |3
 |The attributes of an act (right, step-up, finalize), the access check before the write, the offer with a reason. The
@@ -274,8 +283,9 @@ xref:../requirements/git-forms.adoc#GDR-FORMS-5[-5] (the completion of a stage, 
 writes after it), xref:../requirements/git-forms.adoc#GDR-FORMS-11[-11] (the open tasks in the index entry, within
 the bound of xref:../requirements/general.adoc#GDR-NFR-1[GDR-NFR-1]) and
 xref:../requirements/git-forms.adoc#GDR-FORMS-17[-17];
-xref:../requirements/git-messaging-inbox.adoc#GDR-INBOX-6[GDR-INBOX-6]; ADR-0014, D13, D15 and D16; ADR-0016, _The
-placement_ (assignment to a person, the request to finalize)
+xref:../requirements/git-messaging-inbox.adoc#GDR-INBOX-6[GDR-INBOX-6];
+xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6] (a finalize left unfinished and a task write made after
+it); ADR-0014, D13, D15 and D16; ADR-0016, _The placement_ (assignment to a person, the request to finalize)
 |===
 
 What each earlier decision becomes:
@@ -308,6 +318,10 @@ and the trigger "assignment to a person"
 |ADR-0008: the directory of a document and the reserved key
 |amended: a reserved directory beside the reserved key
 |1
+
+|ADR-0008: the reserved key holds the state
+|amended: the status file holds it; a template and a condition are still given it as `gdr.state`
+|2
 
 |ADR-0016, _The placement_: the request to finalize, and assignment to a person (deferred)
 |amended: both are stored tasks
@@ -372,6 +386,13 @@ The status, call stack included, is kept under the key `gdr` of the content file
 
 *Rejected because* every act would change a content file, so the reviewed revision would have to leave a part of a file
 out, and a reader of the state would read a file a save of content rewrites.
+
+=== A template and a condition no longer see the state
+
+Once the state is in the status file, the data a template and a condition receive hold no state.
+
+*Rejected because* every template that prints the state and every condition that asks for it would have to be
+rewritten with step 2, for a change of where the library keeps a value and not of what a document says.
 
 === Stored tasks alone
 

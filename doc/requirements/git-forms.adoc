@@ -66,6 +66,10 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-2[GDR-FORMS-2].
   must be stored below a directory of its own.
 * Everything the library writes into the data must lie under one reserved key, which no schema may declare as a
   property; a schema that does must be refused as malformed when it is loaded.
+* The directory of a document or entry must hold one directory reserved to the library, of the name of the reserved
+  key. Only the library may write below it (<<GDR-FORMS-22>>), a file below it must be no content of the document
+  (<<GDR-FORMS-5>>), the index must not read it, and a new entry must take it along to the directory of its running
+  number (<<GDR-FORMS-9>>).
 * A file of any type must be attachable to a document or entry. Its path must hold no name a user chose; its display
   name, media type and size must be data of the document.
 * An attached file must be bounded by the store's limit for binary content, which a kind may lower and never raise,
@@ -121,6 +125,9 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
   content from the draft of the caller, whoever wrote that draft and however. A call that saves no changed content
   must ask only the right of its operation, and a resumed finalize only the right of its transition. The answer must
   hold for the content the call saves: content written into the draft after the check must not be saved under it.
+* A file below the reserved directory of a document or entry (<<GDR-FORMS-3>>) must be no content: it must make no
+  call one that changes the content, and a commit that changes nothing else of a document must neither complete nor
+  undo a finalize.
 * A finalize whose save succeeded and whose version was not created must be completed by performing the same
   transition again, and by no other transition: the commit that entered the state must name the performed
   transition.
@@ -426,6 +433,8 @@ the name of the outcome is the owner's decision of 2026-12-08.
 * Such a transition must save no content of its own.
 * A finalize of a reviewed revision whose version was not created must be completed only for the revision that was
   reviewed.
+* Where the branch of a document may move without the document changing, a commit that changes only files below the
+  reserved directory of the document (<<GDR-FORMS-3>>) must leave the reviewed revision valid.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-19[GDR-FORMS-19].
 
@@ -447,6 +456,8 @@ of a save that records nothing the owner's decision of 2026-12-24.
   commits on.
 * The rule must be read from the repository alone: the author and the transition of a commit are its trailers
   (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
+* A commit that changes only files below the reserved directory of a document (<<GDR-FORMS-3>>) must be the save of
+  no editor, for the rule and for its check.
 * A transition on `save` that another one declares must be refused with the outcome nothing recorded when its save
   changes nothing, since no commit would then name its performer. The same transition with a change must be performed.
 * A check must report every version in the history of a repository whose performer its workflow's rule names, and run
@@ -509,8 +520,11 @@ Source: owner's decision of 2026-12-24.
   edits it may come before the state of the document is read, so before the outcome of <<GDR-FORMS-17>>.
 * The refusal must hold for the commit a save writes: every attempt of a save must check the files the draft changes, so
   a file written into the draft while the call runs is refused too.
-* The files the library writes itself must stay possible: the counter of a numbered kind and the move of a new entry to
-  the directory of its running number (<<GDR-FORMS-9>>).
+* A call whose edits name a path below the reserved directory of the document or entry (<<GDR-FORMS-3>>), or at its
+  place, or whose caller's draft brings, changes or deletes a file there, must be refused the same way, at the same
+  points.
+* The files the library writes itself must stay possible: the counter of a numbered kind, the move of a new entry to
+  the directory of its running number (<<GDR-FORMS-9>>) and what it writes below the reserved directory.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-22[GDR-FORMS-22].
 

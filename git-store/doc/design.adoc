@@ -550,6 +550,27 @@ stays, with and without an older applied-draft reference), `nothingAppliedWhileT
 `unrecordedSavePushesNothing`,
 `unchangedSaveIsNotSavedWithoutItsRecord`, `discardDeletesTheRecords`.
 
+*From the step alone.* `StoreWriter.saveFromStep(caller, attestation, key, message, step)` is the save without a
+draft. It runs the same attempts (`SaveAttempt.runStep` beside `run`): fetch through the hold, the tip as base, the
+step, one signed commit, the leased push. The differences are these:
+
+* It reads and writes no reference below `refs/drafts/`, `refs/applied/` and `refs/applying/`, and it does not take the
+  lock of a draft, so a draft of the caller is the same commit afterwards, with its records, however the save ends.
+* The view of the step is the tip without changes: the produced tree is the tree of the tip.
+* It has no expected blob ids and no conflict check of a draft. Two edits of the step on one path are the passed-on
+  `MALFORMED` of every save.
+* It creates no branch: without the working branch it is the passed-on `NOT_FOUND`, detail
+  `<target>: step: no target branch`, before the step is called.
+
+The author, the message, the trailers, the hold, the session of the uploads, the receipt, the emission to the indexes
+and listeners and the due check of the anchors are those of `save`.
+
+Tests (`SaveFromStepTest`): `savesWithoutADraft`, `leavesADraftWithChangesAsItIs`, `leavesAnAppliedDraftAsItIs` (each
+compares every reference below the three prefixes before and after), `runsAgainAfterALostLease`,
+`writesNoCommitForAStepThatChangesNothing`, `endsWithoutTouchingTheDraft` (a refusal, an `UncheckedIOException`,
+another exception, a rejected and an unreachable push), `createsNoBranch`, `refusesAHeldBranch`,
+`refusesAFinalizeSubject`, `keepsToTheReadableKeyOfAPerKeyCollection`.
+
 *Commit and push.* `InCoreWriter` of `git-core` writes one commit, the base its only parent and the changes its edits,
 and pushes it with the base as lease; a new target against the zero-id lease. Every put of a draft's file is a
 `GitTreeEdit.PutBlob` of the blob id the draft holds. So the save reads no file of the draft and saves a binary of any

@@ -50,6 +50,7 @@ A form cannot cleanly reload AsciiDoc someone edited by hand. The layer therefor
   parts/*.yaml         ← one file per independently edited part
   narrative/*.adoc     ← free-text sections as AsciiDoc fragments
   files/<ulid>.<ext>   ← attached files of any type
+  gdr/                 ← reserved to the library: no content, written by no caller
   report.adoc          ← generated: a template joins the YAML and the fragments
 ----
 

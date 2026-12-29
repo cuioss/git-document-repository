@@ -598,7 +598,9 @@ final class TransitionContext {
      * every entry, so the saved commit may be the save of another entry, and the trailer is never compared with it for
      * equality. Only for a version commit without that trailer, the file {@value DocumentLayout#DOCUMENT_FILE} of the
      * version is byte for byte that of the saved commit. The history is read with
-     * {@link RepositoryReader#history(Repository, String, String, int)}, which takes the directory as its path.
+     * {@link RepositoryReader#history(Repository, String, String, int)}, which takes the directory as its path, in
+     * pages of {@value Deadlines#FIRST_PAGE} commits that double; a commit that changed nothing but files of the
+     * reserved directory of the entry is no content and is passed over ({@link CloneReader#changesContent}).
      *
      * @param versionCommitId the full id of the version commit, or of a Git tag of it
      * @param key             the entry
@@ -618,16 +620,25 @@ final class TransitionContext {
                     && Arrays.equals(finalized.get(), saved.get()));
         }
         String directory = directory(key);
-        GitResult<List<GitCommitInfo>> history = reader.history(repository, savedCommitId, directory, 1);
-        if (!history.isOk()) {
-            return FormsResult.passOn(StoreResult.passOn(history));
+        int limit = Deadlines.FIRST_PAGE;
+        int seen = 0;
+        while (true) {
+            GitResult<List<GitCommitInfo>> history = reader.history(repository, savedCommitId, directory, limit);
+            if (!history.isOk()) {
+                return FormsResult.passOn(StoreResult.passOn(history));
+            }
+            List<GitCommitInfo> changes = Objects.requireNonNull(history.value());
+            Optional<String> changed = changes.stream().skip(seen).map(GitCommitInfo::id)
+                    .filter(commitId -> clone.changesContent(commitId, directory)).findFirst();
+            if (changed.isPresent()) {
+                return FormsResult.ok(sources.stream().anyMatch(source -> clone.contains(source, changed.get())));
+            }
+            if (changes.size() < limit || limit > Integer.MAX_VALUE / 2) {
+                return FormsResult.ok(false);
+            }
+            seen = changes.size();
+            limit *= 2;
         }
-        List<GitCommitInfo> changes = Objects.requireNonNull(history.value());
-        if (changes.isEmpty()) {
-            return FormsResult.ok(false);
-        }
-        String changed = changes.getFirst().id();
-        return FormsResult.ok(sources.stream().anyMatch(source -> clone.contains(source, changed)));
     }
 
     /**
