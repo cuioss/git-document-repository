@@ -54,6 +54,7 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 - **PLAN-58 shipped 2026-12-29** (#295 `fc890711`, landings/PLAN-58.md): no blocker, no major. Step 2 of ADR-0019 (P-B in `inbox/archive/rb-54-workflow-engine-comparison/`) can follow; it works in the files PLAN-56 and PLAN-57 change
   in `git-forms`. Its dependency resolves: `workflow-core` `0.1.0-SNAPSHOT` lies in the snapshot repository of Maven Central (read 2026-12-29, built 2026-12-27).
 - **#296 `666e3a56` moved the module paragraphs of `AGENTS.md` to `doc/module-reference.adoc`** (operator, outside the epic): a spec staged from now on names that file. PLAN-56 and PLAN-57 have taken it in.
+- **PLAN-59 is staged and emitted 2026-12-29** (operator: engine step 2; WS-09; 6 deliverables; `git-forms`, two readers of `git-messaging-inbox`): step 2 of ADR-0019. It shares `ListDocuments.java` with PLAN-56 (#297 open) and documents of `git-forms` with PLAN-56 and PLAN-57 (#298 open).
 - **PLAN-56 runs since 2026-12-29** (operator; WS-08; 5 deliverables; `git-core`, `git-store`): a damaged reference stops its own branch or draft and no save of another user; with NEW-STORE-D-1, m2 of landings/PLAN-48.md and the minors of PLAN-55.
 - **PLAN-57 runs since 2026-12-29** (operator; WS-08; 5 deliverables; `git-forms`): the bound of a schema check, the majors of PLAN-52.
 - The operator sends the 29 corrections of the client pages to `cui-workflow`; they stand in the same archived message. 3 and 12 are incomplete (landings/PLAN-54.md).
@@ -608,6 +609,8 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   before instead of listing all notes again, in a `git-store` plan after PLAN-56, which has to show that it finds the same proofs, also when the notes tree is rearranged (not tested yet); (b) a plan of its own that starts with an ADR: what a proof in another repository
   refers to, how `VerifyAnchors` reads both, and when a repository counts as full.
   Every item put to the operator is answered; none is left open.
+- **2026-12-29 — step 2 of ADR-0019 is the next plan, beside PLAN-56 and PLAN-57** (question tool: "Engine step 2"; the question named the shared files): PLAN-59. Not chosen: the ADR for full anchor notes; nothing until PLAN-56 lands. Six deliverables are not split: the state has one home, so its writer and
+  all its readers move together. A draft of the caller goes with a transition as today (orchestrator, from ADR-0019: step 2 changes how a workflow is written and nothing else), which answers the open point of the charter of WS-09.
 
 ## Open Defects
 
