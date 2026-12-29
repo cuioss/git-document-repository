@@ -2316,9 +2316,10 @@ Proofs are Git notes on their subjects, so the pending work is read from Git. Wr
   name with an `@`, a dot or a slash (GDR-NFR-3, `Fetched#removedNotesOfAnotherName`, `Fetched#named`). The form is
   all the rule checks: a name within it is logged as it is. The fetch itself is unchanged by it: the record tells, it refuses nothing, since the
   clone mirrors the remote and the store cannot restore what the remote dropped
-  (`AnchorVerificationTest.Fetched`). The record is written after a fetch that succeeded: `fetch` of `git-core`
-  answers a failure without the references it had moved by then, so a fetch that ends as a failure logs none, and a
-  later fetch does not see that move again. The verification is the check that does not depend on it.
+  (`AnchorVerificationTest.Fetched`). `fetch` of `git-core` answers a failure without the references it had moved
+  by then, so the hold reads the anchoring references before a fetch and compares them after one that ends as a
+  failure (<<GDR-STORE-26>>, `AnchorVerificationTest.replacedCheckpointOfAFailedFetch`). The verification is the
+  check that does not depend on the record.
 * *Notes tree:* `AnchorNotes.notes` reads a notes tree JGit `NoteMap` wrote with enough notes to fan out, as well as a
   flat one (`AnchorNotesTest`). It reads through `GitNotes.notes` of `git-core`, with the limit of a notes tree,
   1,000,000 notes, and not with the bound of a branch tree
@@ -3112,7 +3113,9 @@ What a fault stops:
   (`BranchHoldTest.movesOfAFailedOpenReachTheOtherWriters`, `LeftoverLocksTest.laterOpeningRemovesNothing`).
 * `StoreWriter.fetch` ends as the passed-on `FAILED` with the detail of the first fault by branch name, after the
   other branches were moved.
-* No checkpoint is created (`AnchorEngine`), as while a branch is held; the versions are still anchored.
+* No checkpoint is created (`AnchorEngine`), as while a branch is held; the versions are still anchored, unless
+  `main` is such a branch: the versions stand on `main`, so the due check then ends before it asks for a proof
+  (`AnchorEngine.prepare`).
 * A held branch stays held: the hold of the other branches runs with the same list of allowed signers, and the list
   counts as applied only after a pass in which no branch had a fault, so until then a push judges the history of its
   branch with the list as read (`beforePush`).
@@ -3147,10 +3150,16 @@ the notes are mirrors of the remote, and a fetch writes a damaged file among the
 
 A missing clone whose first fetch ends as `FAILED` is created without its fetch (`CloneInput.unfetched` of
 `git-core`) and then opened and fetched the same way (`CloneOpening`, `BranchHold.openFetching`), so the branch of the
-commit is never a branch of the clone. The opening marks such a clone in its configuration (`gdr.unfetched`) and
-removes the mark once its fetch succeeded or ended at branches alone; until then every opening fetches first, so no
-writer is opened over a clone that holds nothing of its remote
-(`BranchFaultTest.unfetchedCloneIsFetchedByTheNextOpen`). The cost while a branch fails is one listing of the remote, one fetch of the
+commit is never a branch of the clone. `git-core` writes the value `gdr.unfetched` into the configuration of such a
+clone before the clone appears at its directory, so a process that ends before its fetch leaves a clone that tells
+so. The opening removes the value once its fetch succeeded or ended at branches alone; until then every opening
+fetches first, so no writer is opened over a clone that holds nothing of its remote
+(`BranchFaultTest.unfetchedCloneIsFetchedByTheNextOpen`). A branch whose own fetch failed has no fetched reference
+then, and an opening without the value fetches nothing: that branch is asked for again by the next fetch, of a save,
+a finalize, `fetch()` or the schedule, which records its fault, and not by an opening alone. A fetched reference of
+a branch the remote deleted whose deletion is lost, as at a lock another process holds, is the fault of that branch
+(`<branch>: fetch: LOCK_FAILURE`), and the branch of the clone is not moved from it
+(`BranchFaultTest.lostDeletionOfAFetchedReferenceIsTheFaultOfItsBranch`). The cost while a branch fails is one listing of the remote, one fetch of the
 other references and one fetch for every branch that moved or failed, on every fetch.
 
 A fetch that ends as a failure answers no updates, and may have moved references before it ended. The checkpoint tags

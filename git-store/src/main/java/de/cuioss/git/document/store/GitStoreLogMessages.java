@@ -433,8 +433,9 @@ public final class GitStoreLogMessages {
         /**
          * An open or a fetch could not check branches of a clone (GDR-STORE-26): the number of branches and the
          * repository alias, never a reference, which may hold a pseudonym. Each such branch takes no save and no
-         * finalize and stays where it was, the other branches are fetched and held; the result of the fetch and
-         * {@code StoreWriter.branchFaults} name them. Logged when the set of these branches changes.
+         * finalize; after a fetch it stays where it was, and an open takes it out of the clone. The other branches
+         * are fetched and held; the result of the fetch and {@code StoreWriter.branchFaults} name them. Logged when
+         * the set of these branches changes and is not empty: nothing is logged when the last fault ends.
          */
         public static final LogRecord BRANCHES_NOT_CHECKED = LogRecordModel.builder()
                 .template("Could not check %s branches of repository %s; they take no write until they can be checked")

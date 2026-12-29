@@ -260,7 +260,9 @@ directory holding anything else is `NOT_A_REPOSITORY`, and one of another accoun
 fetched.
 
 With `CloneInput.unfetched`, the call returns after the remote is configured: the clone holds its remote and no
-reference, and stays (`AdvertisedReferencesTest.cloneWithoutFetchThenBranchByBranch`). It is for a caller whose clone
+reference, and stays (`AdvertisedReferencesTest.cloneWithoutFetchThenBranchByBranch`). Its configuration holds the
+value `gdr.unfetched = true`, written in the staging directory, so no such clone appears without it; the caller
+removes it once it fetched. It is for a caller whose clone
 ended as `FAILED` at one reference, as at a commit JGit cannot parse: `advertised(FetchInput)` (<<GDR-CORE-7>>) names
 the references, and the caller fetches them one by one, as `git-store` does
 (xref:../../git-store/doc/design.adoc#GDR-STORE-26[`git-store` Design, GDR-STORE-26]). An existing clone is opened as
@@ -817,8 +819,9 @@ Credentials are a `@Nullable org.eclipse.jgit.transport.CredentialsProvider` per
 `advertised(FetchInput)` lists the references the remote advertises that a fetch of the input would ask for: the
 object id of each reference the source of one of its reference specifications matches, by its full name. It reads the
 advertisement with JGit's `LsRemoteCommand` under the rules of `fetch` (remote policy, credentials of the call,
-certificate, smart protocol, deadline), fetches no object and writes nothing; a name that is no valid reference
-name is left out (`AdvertisedReferencesTest.listsWhatAFetchWouldAskFor`).
+certificate, smart protocol, deadline), fetches no object and writes nothing. An input without a reference
+specification stands for those the remote is configured with, a reference a negative specification matches is left
+out, and so is a name that is no valid reference name (`AdvertisedReferencesTest.listsWhatAFetchWouldAskFor`).
 
 A remote that cannot lock a leased reference answers with a message, not a status. JGit's `ReceivePack` updates the
 reference against the advertised id and answers its `LOCK_FAILURE` with `ng <ref> failed to lock`

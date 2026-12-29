@@ -33,6 +33,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -56,6 +58,7 @@ import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.internal.storage.file.RefDirectory;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
@@ -280,6 +283,55 @@ class BranchFaultTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-STORE-26: a fetched reference of a branch the remote deleted that cannot be deleted is the fault of that branch")
+    void lostDeletionOfAFetchedReferenceIsTheFaultOfItsBranch(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        Map<String, String> root = Map.of(paths.inside(), word(), paths.outside(), word());
+        var main = BranchHoldTest.commit(repository, StoreReferences.MAIN, keys.unrestricted(), root);
+        var damaged = StoreReferences.target(documentKey());
+        BranchHoldTest.commit(repository, damaged, keys.unrestricted(), root, main);
+        var gone = StoreReferences.HEADS + "g" + word();
+        var goneTip = BranchHoldTest.commit(repository, gone, keys.unrestricted(), root, main);
+        var signers = temp.resolve(word() + ".allowed");
+        Files.writeString(signers, String.join("\n", keys.lines(paths)) + "\n");
+        var fetchedOf = (UnaryOperator<String>) branch -> StoreReferences.FETCHED_HEADS
+                + branch.substring(StoreReferences.HEADS.length());
+
+        try (var writer = value(open(remote, keys, signers, temp.resolve(word() + ".git")))) {
+            // a damaged fetched reference makes the fetch go branch by branch, which deletes what the remote dropped
+            var reference = file(writer.repository(), fetchedOf.apply(damaged));
+            Files.createDirectories(reference.getParent());
+            Files.writeString(reference, "");
+            RefUpdate deletion = repository.updateRef(gone);
+            deletion.setForceUpdate(true);
+            deletion.delete();
+            var lock = file(writer.repository(), fetchedOf.apply(gone) + ".lock");
+            Files.createDirectories(lock.getParent());
+            Files.writeString(lock, "");
+
+            var locked = writer.fetch();
+            var faults = writer.branchFaults().stream()
+                    .collect(Collectors.toMap(StoreWriter.BranchFault::branch,
+                            StoreWriter.BranchFault::detail));
+            var kept = tip(writer.repository(), gone);
+            Files.delete(lock);
+            var unlocked = writer.fetch();
+            var left = writer.branchFaults().stream().map(StoreWriter.BranchFault::branch).toList();
+
+            assertAll(
+                    () -> assertFalse(locked.isOk(), "the fetch ends as a failure"),
+                    () -> assertEquals(gone + ": fetch: LOCK_FAILURE", faults.get(gone),
+                            "the branch whose fetched reference could not be deleted has a fault"),
+                    () -> assertEquals(goneTip, kept, "and its branch of the clone is not moved from the stale tip"),
+                    () -> assertFalse(unlocked.isOk(), "the damaged fetched reference still ends the fetch"),
+                    () -> assertEquals(List.of(damaged), left, "the deleted branch has no fault once the lock is gone"),
+                    () -> assertNull(tip(writer.repository(), gone), "and is deleted in the clone"));
+        }
+    }
+
     @ParameterizedTest(name = "a commit JGit cannot parse on one branch: {0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("GDR-STORE-26: a commit JGit cannot parse stops the open, the fetch and the saves of its branch alone")
@@ -421,7 +473,7 @@ class BranchFaultTest {
             assertAll(
                     () -> assertInstanceOf(SaveResult.NotSaved.class, ended,
                             () -> "the save over the damaged record ends: " + ended),
-                    () -> assertEquals(FAILED, ended instanceof SaveResult.NotSaved(var outcome, var _) ? outcome : null,
+                    () -> assertEquals(FAILED, ended instanceof SaveResult.NotSaved(var outcome, _) ? outcome : null,
                             "as a failure"),
                     () -> assertNull(target, "and pushes no commit"),
                     () -> assertInstanceOf(SaveResult.Saved.class, saved,

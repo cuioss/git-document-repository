@@ -819,6 +819,10 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             MIRROR_FETCH_REF_SPECS.forEach(spec -> remote.addFetchRefSpec(new RefSpec(spec)));
             pushRefSpecs.forEach(remote::addPushRefSpec);
             remote.update(config);
+            if (input.unfetched()) {
+                // written in the staging directory: no clone without its fetch is published without the value
+                config.setBoolean(CloneInput.UNFETCHED_SECTION, null, CloneInput.UNFETCHED_KEY, true);
+            }
             config.save();
             Optional<GitResult<RepositoryInfo>> refused = checkRemote(repository, ORIGIN, false);
             if (refused.isPresent()) {
@@ -1049,7 +1053,10 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 return refused.get();
             }
             target = describeRemote(repository, input.remote(), false);
-            List<RefSpec> refSpecs = input.refSpecs().stream().map(RefSpec::new).toList();
+            // no specification of the call: those the remote is configured with, as FetchInput.refSpecs says for a fetch
+            List<RefSpec> refSpecs = input.refSpecs().isEmpty()
+                    ? new RemoteConfig(repository.getConfig(), input.remote()).getFetchRefSpecs()
+                    : input.refSpecs().stream().map(RefSpec::new).toList();
             // JGit 8.0.0 LsRemoteCommand opens the transport of the named remote and reads what it advertises
             // (api/LsRemoteCommand.java, execute); it fetches no object and writes no reference
             return withinDeadline(transferDeadline, input.remote(), target, deadline -> GitResult.ok(
@@ -1064,13 +1071,17 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         }
     }
 
-    /** The advertised references a source of the specifications matches, by name, with a valid name and an id. */
+    /**
+     * The advertised references a source of the specifications matches and no negative specification excludes, by
+     * name, with a valid name and an id.
+     */
     private static SortedMap<String, String> asked(Map<String, Ref> advertised, List<RefSpec> refSpecs) {
         SortedMap<String, String> asked = new TreeMap<>();
         advertised.forEach((name, ref) -> {
             @Nullable ObjectId id = ref.getObjectId();
             if (id != null && Repository.isValidRefName(name)
-                    && refSpecs.stream().anyMatch(spec -> !spec.isNegative() && spec.matchSource(name))) {
+                    && refSpecs.stream().anyMatch(spec -> !spec.isNegative() && spec.matchSource(name))
+                    && refSpecs.stream().noneMatch(spec -> spec.isNegative() && spec.matchSource(name))) {
                 asked.put(name, id.name());
             }
         });

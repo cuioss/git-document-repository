@@ -130,10 +130,16 @@ final class CloneSchedules {
     StoreResult<List<String>> fetch() {
         List<StoreEvents.Update> updates = new ArrayList<>();
         RepositoryGuard guard = clone.guard();
-        StoreResult<List<String>> result = guard.shared(() -> guard.transport(() -> mirror(updates)));
+        // read under the transport lock, with the fetch it tells of: a later fetch of another thread sets it anew
+        var atBranches = new AtomicBoolean();
+        StoreResult<List<String>> result = guard.shared(() -> guard.transport(() -> {
+            StoreResult<List<String>> mirrored = mirror(updates);
+            atBranches.set(hold.endedAtBranches());
+            return mirrored;
+        }));
         events.emit(updates);
         // a fetch that ended at the faults of branches alone fetched every other branch: the versions are still due
-        if (result.isOk() || hold.endedAtBranches()) {
+        if (result.isOk() || atBranches.get()) {
             triggerDueCheck();
         }
         return result;

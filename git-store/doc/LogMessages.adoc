@@ -269,7 +269,7 @@ is logged beside it with the class of the failure.
 a branch, whose name may hold a pseudonym. A branch cannot be checked when a commit of it cannot be read, when its
 reference file in the clone is no reference, when its own fetch fails or when its move is lost. It takes no save and
 no finalize, and no checkpoint is created; the other branches are fetched, held and written. Logged when the set of
-these branches changes; `StoreWriter.branchFaults()` names them with the detail of each
+these branches changes and is not empty; `StoreWriter.branchFaults()` names them with the detail of each
 (xref:usage.adoc#_fetch[Usage, Fetch]).
 |===
 

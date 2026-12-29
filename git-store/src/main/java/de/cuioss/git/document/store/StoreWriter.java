@@ -131,6 +131,9 @@ public final class StoreWriter implements AutoCloseable {
     /** The name of the expected commit id argument in its null check. */
     private static final String EXPECTED_COMMIT_ID = "expectedCommitId";
 
+    /** The name of the branch argument in its null check. */
+    private static final String BRANCH = "branch";
+
     /** The name of the receipt argument in its null check. */
     private static final String RECEIPT = "receipt";
 
@@ -356,10 +359,12 @@ public final class StoreWriter implements AutoCloseable {
      * <p>
      * A draft whose commit JGit cannot parse, or whose commit the clone lacks, is discarded as any other: the delete
      * reads nothing of the commit. It is the way a user removes a draft {@link #expireDrafts} keeps as unreadable. A
-     * draft whose reference file cannot be read or holds no object id is not discarded: the call ends as the
-     * passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}. One whose reference file is empty or
-     * shorter than an object id is no draft to this call, as JGit 8.0.0 {@code RefDirectory.scanRef} answers no
-     * reference for it: the call is {@link StoreOutcome#OK}, the file stays, and an operator removes it.
+     * draft whose reference file can be read and is no reference, as an empty file, one cut off or one without an
+     * object id, is given up too: the call removes that file, since nothing can be read from it, and deletes a
+     * draft of the name that {@code packed-refs} holds below it. A draft written between the removal and that
+     * deletion is kept, and the call ends as a conflict. A reference file that cannot be read at all, as one
+     * without the right to read it, is not removed: the call ends as the passed-on
+     * {@link de.cuioss.git.document.core.GitOutcome#FAILED}, and an operator repairs or removes the file.
      * <p>
      * The pseudonym is resolved first through the active {@link PersonDirectory} ({@link #pseudonym(Caller)}); a
      * non-success of the directory is returned passed on, with nothing read or deleted.
@@ -1118,7 +1123,7 @@ public final class StoreWriter implements AutoCloseable {
      *                                      listener is not registered
      */
     public CommitListener.Subscription subscribe(String branch, CommitListener listener) {
-        Objects.requireNonNull(branch, "branch");
+        Objects.requireNonNull(branch, BRANCH);
         Objects.requireNonNull(listener, "listener");
         return binaries.storeClone().subscribe(branch, listener);
     }
@@ -1179,8 +1184,10 @@ public final class StoreWriter implements AutoCloseable {
      * failed, as at a commit JGit cannot parse, one with a commit of its history that cannot be read, and one whose
      * move was lost on every attempt.
      * <p>
-     * Such a fault stays with its branch. The branch of the clone stays at the tip the last hold that checked it left,
-     * the index and the listeners read nothing beyond, and a save or a finalize that uses the branch ends as the
+     * Such a fault stays with its branch. After a fetch, the branch of the clone stays at the tip the last hold that
+     * checked it left; an open takes a branch it could not check out of the clone, so {@link #repository()} then
+     * holds no such branch until a fetch that can check it brings it back from its fetched reference. Either way
+     * the index and the listeners read nothing beyond what was checked, and a save or a finalize that uses the branch ends as the
      * passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail of the fault. Every other branch
      * is fetched, held and written as without it; {@link #fetch()} ends as {@code FAILED} naming the first such
      * branch, and no checkpoint is made while there is one. A fault of {@code main} refuses every finalize. A fault
@@ -1213,7 +1220,7 @@ public final class StoreWriter implements AutoCloseable {
          * @throws NullPointerException if a component is {@code null}
          */
         public BranchFault {
-            Objects.requireNonNull(branch, "branch");
+            Objects.requireNonNull(branch, BRANCH);
             Objects.requireNonNull(detail, "detail");
         }
     }
@@ -1243,7 +1250,7 @@ public final class StoreWriter implements AutoCloseable {
          * @throws NullPointerException if {@code branch} or {@code offendingCommitId} is {@code null}
          */
         public HeldBranch {
-            Objects.requireNonNull(branch, "branch");
+            Objects.requireNonNull(branch, BRANCH);
             Objects.requireNonNull(offendingCommitId, "offendingCommitId");
         }
     }

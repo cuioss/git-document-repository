@@ -61,12 +61,6 @@ final class CloneOpening {
 
     private static final CuiLogger LOGGER = new CuiLogger(CloneOpening.class);
 
-    /** The section of the clone's configuration that holds the mark of a clone created without its fetch. */
-    private static final String UNFETCHED_SECTION = "gdr";
-
-    /** The key of that mark. */
-    private static final String UNFETCHED_KEY = "unfetched";
-
     private CloneOpening() {
     }
 
@@ -238,7 +232,7 @@ final class CloneOpening {
             // per clone, never process-wide: the push and the collection of this clone read it (Uploads); an
             // unparsable old value is replaced there, and whatever still escapes leaves the repository closed
             Uploads.boundDeltaSearch(repository);
-            unfetched = markedUnfetched(repository, unfetched);
+            unfetched = markedUnfetched(repository);
             bounded = true;
         } catch (IOException e) {
             return StoreResult.passOn(DraftReferences.<StoreClone>failure(storeRepository.alias(),
@@ -300,21 +294,16 @@ final class CloneOpening {
     }
 
     /**
-     * Marks a clone that was created without its fetch in its own configuration, and tells whether a clone carries
-     * the mark: until an open fetched it, every open fetches first, so no writer is opened over a clone that holds
-     * nothing of its remote.
+     * Tells whether a clone carries the mark of one created without its fetch, which {@code git-core} writes into
+     * its configuration before the clone appears at its directory ({@link RepositoryOperations.CloneInput}), so also
+     * a clone whose creating call ended before its fetch carries it: until an open fetched it, every open fetches
+     * first, so no writer is opened over a clone that holds nothing of its remote.
      *
-     * @param created whether this call created the clone without its fetch
      * @return whether the clone is still to be fetched
      */
-    private static boolean markedUnfetched(Repository repository, boolean created) throws IOException {
-        StoredConfig config = repository.getConfig();
-        if (created) {
-            config.setBoolean(UNFETCHED_SECTION, null, UNFETCHED_KEY, true);
-            config.save();
-            return true;
-        }
-        return config.getString(UNFETCHED_SECTION, null, UNFETCHED_KEY) != null;
+    private static boolean markedUnfetched(Repository repository) {
+        return repository.getConfig().getString(RepositoryOperations.CloneInput.UNFETCHED_SECTION, null,
+                RepositoryOperations.CloneInput.UNFETCHED_KEY) != null;
     }
 
     /**
@@ -323,7 +312,8 @@ final class CloneOpening {
      */
     private static void clearUnfetched(Repository repository) {
         StoredConfig config = repository.getConfig();
-        config.unset(UNFETCHED_SECTION, null, UNFETCHED_KEY);
+        config.unset(RepositoryOperations.CloneInput.UNFETCHED_SECTION, null,
+                RepositoryOperations.CloneInput.UNFETCHED_KEY);
         try {
             config.save();
         } catch (IOException e) {

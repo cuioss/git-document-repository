@@ -186,8 +186,9 @@ public interface RepositoryOperations {
      * <p>
      * The remote is reached as {@link #fetch(FetchInput)} reaches it: under the remote policy, with the credentials
      * of the call only, verifying the certificate of an HTTPS server, over the smart protocol only and within the
-     * deadline of a transfer. A name that is no valid reference name is left out; {@code prune} of the input has no
-     * meaning here.
+     * deadline of a transfer. An input without a reference specification stands for those the remote is configured
+     * with, as for a fetch, and a reference a negative specification matches is left out, as a fetch leaves it out. A
+     * name that is no valid reference name is left out; {@code prune} of the input has no meaning here.
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the object id of every such reference by its full name, sorted by name;
@@ -683,12 +684,21 @@ public interface RepositoryOperations {
      * @param pushRefSpecs the push reference specifications of remote {@code origin}; empty for none
      * @param credentials  the credentials of this call; {@code null} when none
      * @param unfetched    whether a clone that is created fetches nothing: it then holds its remote and no reference,
-     *                     the remote is not contacted, and its caller fetches; {@code false} by default
+     *                     the remote is not contacted, and its caller fetches; its configuration holds the value
+     *                     {@code gdr.unfetched = true} ({@link #UNFETCHED_SECTION}, {@link #UNFETCHED_KEY}) from
+     *                     before the clone appears at {@code gitDir}, for the caller to remove once it fetched, so a
+     *                     caller that ends before its fetch leaves a clone that tells so; {@code false} by default
      * @since 0.1
      */
     @Builder
     record CloneInput(Path gitDir, String url, List<String> pushRefSpecs, @Nullable CredentialsProvider credentials,
     boolean unfetched) {
+
+        /** The configuration section of the value a clone created without its fetch holds. */
+        public static final String UNFETCHED_SECTION = "gdr";
+
+        /** The configuration key of the value a clone created without its fetch holds. */
+        public static final String UNFETCHED_KEY = "unfetched";
 
         /**
          * Requires the git directory, the URL and the push reference specifications, and copies the latter.

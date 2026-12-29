@@ -1379,7 +1379,8 @@ configuration report the finding again; the stored proof is the operator's to ex
      checkpoint; the other branches are fetched, saved and finalized, and a writer opens (<<_fetch>>);
   ** a damaged draft file refuses the writes of that draft until it is repaired or discarded;
   ** a directory of the branches that cannot be listed, and a `packed-refs` file that is empty, cut off or without
-     its header line, end an open, every fetch, save and finalize as the passed-on `FAILED` naming the alias;
+     its header line, end an open, every fetch, save and finalize as the passed-on `FAILED`, naming the alias, or
+     the target branch for a save that ends at the lookup of its draft;
   ** a finalize allocates no version number, and `VerifyAnchors` exits `2`.
 * *A commit JGit cannot parse stops its branch, and a tag or notes reference at one stops every fetch.* A commit with
   a line after its `tree` line that starts with `p` and holds no object id is read by JGit 8.0.0 as a parent and

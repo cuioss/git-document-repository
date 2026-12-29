@@ -168,7 +168,7 @@ final class BranchHold {
     static final String HOLD = ": hold: ";
 
     /** The detail, after the branch, of a branch whose own fetch failed, before the detail of that fetch. */
-    static final String FETCH = ": fetch: ";
+    static final String FETCH_FAULT = ": fetch: ";
 
     /** The class a damaged reference file of a branch is named by in the detail of its fault. */
     private static final String DAMAGED = "ReferenceListingException";
@@ -485,7 +485,7 @@ final class BranchHold {
                     return ended.get();
                 }
             }
-            pruneFetched(branches.keySet());
+            pruneFetched(branches.keySet(), failures);
         }
         // the fetched references of an unreadable clone cannot be listed
         catch (IOException e) {
@@ -519,16 +519,20 @@ final class BranchHold {
         if (one.outcome() != GitOutcome.FAILED) {
             return Optional.of(StoreResult.passOn(one));
         }
-        failures.put(branch, branch + FETCH + one.detail());
+        failures.put(branch, branch + FETCH_FAULT + one.detail());
         return Optional.empty();
     }
 
     /**
      * Deletes the fetched reference of every branch the remote no longer advertises, as the pruning fetch of every
      * reference does; the hold then deletes the branch of the clone. A fetched reference whose file is no reference,
-     * also one above a packed entry, is left to the hold, which records its branch as failed.
+     * also one above a packed entry, is left to the hold, which records its branch as failed. A deletion that is lost,
+     * as at a lock another process holds, is the fault of that branch: the hold does not move the branch of the clone
+     * to a fetched tip the remote dropped.
+     *
+     * @param failures receives the branch with the detail of a deletion that was lost
      */
-    private void pruneFetched(Set<String> advertised) throws IOException {
+    private void pruneFetched(Set<String> advertised, SortedMap<String, String> failures) throws IOException {
         Repository repository = clone.repository();
         ReferenceListing listing = RepositoryReader.listing(repository, StoreReferences.FETCHED_HEADS);
         for (Ref fetched : listing.references()) {
@@ -537,7 +541,12 @@ final class BranchHold {
                 RefUpdate update = repository.updateRef(fetched.getName());
                 update.setForceUpdate(true);
                 update.disableRefLog();
-                update(update, true);
+                RefUpdate.Result result = update(update, true);
+                if (result == RefUpdate.Result.IO_FAILURE || result == RefUpdate.Result.LOCK_FAILURE
+                        || result == RefUpdate.Result.REJECTED) {
+                    // the fetched reference stays at a tip the remote dropped: its branch is not held from it
+                    failures.put(branch, branch + FETCH_FAULT + result);
+                }
             }
         }
     }

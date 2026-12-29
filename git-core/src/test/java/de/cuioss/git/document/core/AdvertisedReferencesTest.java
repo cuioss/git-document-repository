@@ -95,6 +95,8 @@ class AdvertisedReferencesTest {
         var unknown = operations.advertised(FetchInput.builder().root(gitDir).remote(TestCommits.name())
                 .refSpecs(List.of(HEADS_SPEC)).build());
         var plain = operations.advertised(fetch(temp, HEADS_SPEC));
+        var without = operations.advertised(fetch(gitDir, HEADS_SPEC, "^" + first));
+        var configured = operations.advertised(fetch(gitDir));
 
         assertAll(
                 () -> assertEquals(Map.of(first, firstId.name(), second, secondId.name()), heads.value(),
@@ -103,6 +105,10 @@ class AdvertisedReferencesTest {
                         List.copyOf(Objects.requireNonNull(heads.value()).keySet()), "sorted by name"),
                 () -> assertEquals(Map.of(second, secondId.name()), one.value(), "one named reference"),
                 () -> assertEquals(Map.of(), none.value(), "none for a specification no reference matches"),
+                () -> assertEquals(Map.of(second, secondId.name()), without.value(),
+                        "a branch a negative specification names is left out, as a fetch leaves it out"),
+                () -> assertEquals(Map.of(first, firstId.name(), second, secondId.name()), configured.value(),
+                        "no specification of the call: the branches the remote is configured to fetch"),
                 () -> assertEquals(GitOutcome.OK, none.outcome(), "which is a success"),
                 () -> assertEquals(GitOutcome.NOT_FOUND, unknown.outcome(), "an unknown remote, as for a fetch"),
                 () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, plain.outcome(), "a plain directory, as for a fetch"),
@@ -123,8 +129,10 @@ class AdvertisedReferencesTest {
         var unfetched = operations.cloneIfMissing(CloneInput.builder().gitDir(gitDir).url(remote.uri().toString())
                 .pushRefSpecs(List.of()).unfetched(true).build());
         List<String> created;
+        boolean marked;
         try (Repository clone = open(gitDir)) {
             created = clone.getRefDatabase().getRefsByPrefix(Constants.R_REFS).stream().map(Ref::getName).toList();
+            marked = clone.getConfig().getBoolean(CloneInput.UNFETCHED_SECTION, CloneInput.UNFETCHED_KEY, false);
         }
         var advertised = operations.advertised(fetch(gitDir, HEADS_SPEC));
         var ofFirst = operations.fetch(fetch(gitDir, "+" + first + ":refs/fetched/heads/x"));
@@ -134,6 +142,7 @@ class AdvertisedReferencesTest {
                     () -> assertEquals(GitOutcome.OK, unfetched.outcome(),
                             () -> "the clone without its fetch is created: " + unfetched.detail()),
                     () -> assertEquals(List.of(), created, "without a reference"),
+                    () -> assertTrue(marked, "and its configuration tells that it was not fetched"),
                     () -> assertEquals(Map.of(first, firstId.name(), second, secondId.name()), advertised.value(),
                             "its remote is configured, and both branches are advertised"),
                     () -> assertEquals(GitOutcome.OK, ofFirst.outcome(),

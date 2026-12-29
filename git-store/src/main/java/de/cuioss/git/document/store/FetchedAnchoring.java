@@ -61,6 +61,9 @@ final class FetchedAnchoring {
 
     private static final CuiLogger LOGGER = new CuiLogger(FetchedAnchoring.class);
 
+    /** The name of the repository argument in its null check. */
+    private static final String REPOSITORY = "repository";
+
     private FetchedAnchoring() {
     }
 
@@ -73,7 +76,7 @@ final class FetchedAnchoring {
      * @throws NullPointerException if {@code repository} or {@code alias} is {@code null}
      */
     static void report(Repository repository, String alias, @Nullable List<RepositoryOperations.RefUpdate> updates) {
-        Objects.requireNonNull(repository, "repository");
+        Objects.requireNonNull(repository, REPOSITORY);
         Objects.requireNonNull(alias, "alias");
         if (updates == null) {
             return;
@@ -98,7 +101,7 @@ final class FetchedAnchoring {
      * @throws NullPointerException if {@code repository} is {@code null}
      */
     static Map<String, String> standing(Repository repository) {
-        Objects.requireNonNull(repository, "repository");
+        Objects.requireNonNull(repository, REPOSITORY);
         Map<String, String> standing = new TreeMap<>();
         for (String prefix : List.of(StoreReferences.CHECKPOINTS, StoreReferences.ANCHOR_NOTES)) {
             try {
@@ -127,7 +130,7 @@ final class FetchedAnchoring {
      * @throws NullPointerException if an argument is {@code null}
      */
     static void reportMoved(Repository repository, String alias, Map<String, String> before) {
-        Objects.requireNonNull(repository, "repository");
+        Objects.requireNonNull(repository, REPOSITORY);
         Objects.requireNonNull(alias, "alias");
         for (Map.Entry<String, String> stood : before.entrySet()) {
             try {

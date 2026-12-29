@@ -72,7 +72,8 @@ repository without the file is healthy, and a file whose name can be no referenc
 `listing(repository, prefix)` answers a `ReferenceListing`, the references with the names of the damaged files, for
 a caller that holds each reference for itself, and `deleteDamaged` removes a file that is no reference, under the
 lock of its reference, for a caller a person asked to give it up. `RepositoryOperations.advertised` lists the
-references a fetch would ask for and writes nothing, and `CloneInput.unfetched` creates a clone with its remote and
+references a fetch would ask for, those of the remote's configuration for an input without one and none a negative
+specification matches, and writes nothing, and `CloneInput.unfetched` creates a clone with its remote, marked `gdr.unfetched`, and
 without its fetch. The listing
 asks every file itself whether it can be read (`Files.isReadable`), since JGit 8.0.0 answers a file it read before
 from its memory while the file's snapshot is unchanged. A
@@ -168,7 +169,9 @@ first such branch, and while the file of a fetched tip is damaged the fetch goes
 unwritten. A fetch of every
 reference that ends as `FAILED`, as at a branch tip JGit cannot parse, is made again branch by branch, and a missing
 clone whose fetch ends so is created without its fetch and filled the same way, and every open fetches it until one
-succeeded (`gdr.unfetched` in the configuration of the clone); a tag or a notes reference at such a
+succeeded or ended at branches alone (`gdr.unfetched` in the configuration of the clone, written by `git-core`
+before the clone appears); a branch whose own fetch failed is asked for again by the next fetch, not by an open
+alone; a tag or a notes reference at such a
 commit still ends every fetch. A fetch that ends as a failure still logs `GIT_STORE-120` for the anchoring
 references it moved. A commit of a
 listed key whose time cannot be read is `OUTSIDE_VALIDITY`, one of an unlisted key `UNKNOWN_KEY`. It keeps one state per judged
