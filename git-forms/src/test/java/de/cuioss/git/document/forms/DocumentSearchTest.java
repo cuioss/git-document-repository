@@ -615,6 +615,30 @@ class DocumentSearchTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-21: a save that empties the value of a key the schema does not declare leaves the key,"
+            + " so the search answers the document until the key is removed, and never names the key")
+    void emptiedValueOfAnUndeclaredKey(@Remote LocalRemote remote) {
+        var key = written(remote, DocumentTransitionsTest.seedMain(remote),
+                "status: known\nphones:\n  Jane Example: '1'\n");
+        var path = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        var author = TestPersons.caller("p-author");
+        try (var search = open(remote, new TestCatalogs(), List.of(markedItems()), Function.identity())) {
+
+            var emptied = search.fixture().perform(author, DocumentTransitionsTest.ATTESTATION, key, "finish",
+                    List.of(new GitTreeEdit.Put(path, bytes("status: known\nphones:\n  Jane Example: ''\n"))));
+            var afterEmptying = value(search.find(DocumentQuery.all().withPersonalData()));
+
+            assertAll(
+                    () -> assertEquals(FormsOutcome.OK, emptied.outcome(), () -> "saved: " + emptied.detail()),
+                    () -> assertEquals(List.of(key), afterEmptying.stream().map(DocumentIndex.Hit::key).toList(),
+                            "the document still holds the name, as a key"),
+                    () -> assertEquals(List.of("/phones"), afterEmptying.getFirst().entry().personalFields(),
+                            "the object that holds the key"),
+                    () -> assertFalse(afterEmptying.toString().contains("Jane"), "the key is never named"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-21: over kinds that mark nothing the search is MALFORMED, since an empty list would say that"
             + " no document holds personal data")
     void personalDataNowhereMarked(@Remote LocalRemote remote) {

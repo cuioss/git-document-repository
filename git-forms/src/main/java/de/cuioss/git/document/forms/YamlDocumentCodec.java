@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.IntStream;
@@ -48,7 +49,8 @@ import org.jspecify.annotations.Nullable;
  * form of {@link YamlWriter}, so equal data yields byte-identical content, and for every value {@code encode} accepts,
  * {@code decode(encode(v))} succeeds and {@code encode(decode(encode(v)))} equals {@code encode(v)} byte for byte,
  * because {@code encode} refuses what the reader would refuse: a value nested deeper than its nesting limit, a number
- * a caller built in memory beyond its number bounds, and a value whose YAML would be longer than it takes. Decoding
+ * a caller built in memory beyond its number bounds, and a value whose YAML would be longer than it takes, which the
+ * writer finds while it writes and not after. Decoding
  * reads YAML within the JSON data model of ADR-0008 through {@link YamlReader}: content that is not UTF-8, not YAML of that data model (an anchor, an
  * alias, an explicit tag, a key that is not a string, a duplicate key, ...) or whose root is not a mapping is
  * {@link StoreOutcome#MALFORMED}, its detail naming the position, never the content. A codec is immutable and may
@@ -60,6 +62,9 @@ public final class YamlDocumentCodec implements Codec<Map<String, @Nullable Obje
 
     private static final YamlReader READER = new YamlReader();
     private static final YamlWriter WRITER = new YamlWriter();
+
+    /** The problem of data whose canonical YAML would be longer than the reader takes; it names the limit only. */
+    static final String TOO_LONG = "the YAML would be longer than " + YamlReader.CODE_POINT_LIMIT + " code points";
 
     private final FormSchema schema;
     private final Shape shape;
@@ -112,15 +117,43 @@ public final class YamlDocumentCodec implements Codec<Map<String, @Nullable Obje
      */
     @Override
     public byte[] encode(Map<String, @Nullable Object> value) {
+        return written(value).orElseThrow(
+                () -> new IllegalArgumentException("value: " + TOO_LONG + ", which decode refuses"));
+    }
+
+    /**
+     * Encodes the content of a file a call of the library writes: data it read from the repository and added its own
+     * to, the kind, the state, a completion or the entry of an attached file. The file was read within the limit of
+     * the reader, but its canonical text can be longer than the text it was read from, a list in flow style for
+     * example, which is written with one item per line, indented by two spaces per level. Such a file ends the call in
+     * a result, as every other file the call cannot use does.
+     *
+     * @param value the data, a value of the JSON data model
+     * @param path  the repository-relative path of the file, named in the detail
+     * @return {@link FormsOutcome#OK} with the canonical UTF-8 content, or the passed-on {@link StoreOutcome#MALFORMED}
+     *         naming the file and the limit, never the content, for data whose YAML would be longer than
+     *         {@link #decode(byte[])} reads
+     * @throws IllegalArgumentException as {@link #encode(Map)} for every other value it refuses, none of which data
+     *                                  read through {@link #decode(byte[])} holds
+     */
+    FormsResult<byte[]> encode(Map<String, @Nullable Object> value, String path) {
+        return written(value).map(FormsResult::ok)
+                .orElseGet(() -> FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, path + ": " + TOO_LONG)));
+    }
+
+    /**
+     * The canonical content of a value, written within the limit of the reader: the writer counts while it writes and
+     * stops there, so a value whose text would be far longer costs no more than the limit.
+     *
+     * @return the content, or empty for a value whose YAML would be longer than {@link YamlReader#CODE_POINT_LIMIT}
+     *         code points
+     */
+    private Optional<byte[]> written(Map<String, @Nullable Object> value) {
         Objects.requireNonNull(value, "value");
         DataNode.requireDataModel(value);
         requireReadableNumbers(value);
-        String yaml = WRITER.write(ordered(value, shape));
-        if (yaml.codePointCount(0, yaml.length()) > YamlReader.CODE_POINT_LIMIT) {
-            throw new IllegalArgumentException("value: the YAML would be longer than " + YamlReader.CODE_POINT_LIMIT
-                    + " code points, which decode refuses");
-        }
-        return yaml.getBytes(StandardCharsets.UTF_8);
+        return WRITER.write(ordered(value, shape), YamlReader.CODE_POINT_LIMIT)
+                .map(yaml -> yaml.getBytes(StandardCharsets.UTF_8));
     }
 
     /**

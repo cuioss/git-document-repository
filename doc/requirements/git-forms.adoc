@@ -35,6 +35,13 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-1[GDR-FORMS-1].
   outcome stages open, naming them.
 * The match of a pattern of a schema must be bounded, in the length of the text and in the cost of the match. A text
   that is too long or a match that is too costly must be a validation failure at the field, never a passed check.
+* The work of one check of data against a schema must be bounded, whatever the depth of the data and the shape of the
+  schema. A check beyond the bound must be a validation failure that names the limit, never a passed check. The bound
+  must count work and must not depend on time.
+* The check of mandatory fields must apply a schema to a value once, however many branches lead to it.
+* The check of `uniqueItems` must look at each item once.
+* A schema object that names another dialect than the one of the file must be refused as malformed when the schema is
+  loaded, at every depth, the detail quoting nothing of the schema.
 * The schema file must be plain JSON Schema, usable unchanged by an outside validator for its dialect; only the
   library checks link targets (<<GDR-FORMS-8>>).
 * The prefix `gdr-` is reserved for the library in a schema. A keyword or a value of `format` that starts with it and
@@ -53,6 +60,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-2[GDR-FORMS-2].
   with its length, not faster.
 * YAML must be written in the schema's key order with stable formatting
   (xref:git-store.adoc#GDR-STORE-11[GDR-STORE-11]).
+* The writer must stop at the length the reader takes and never build a longer text. A call of the library that would
+  write a longer file must end in a result that names the file and the limit, never in an exception.
 * A document and an entry of a numbered kind must each be stored as one directory with the same files; a split part
   must be stored below a directory of its own.
 * Everything the library writes into the data must lie under one reserved key, which no schema may declare as a
@@ -481,6 +490,8 @@ owner's decisions of 2026-12-23 and 2026-12-24.
   not be limited to one person.
 * Marked fields must be found from the structure of the schema, so a document that no longer matches its schema is
   answered too. Where the structure does not tell whether a mark applies, the value must be counted.
+* A key the schema does not declare must count as a value where a mark covers it, whatever the value under it: the
+  field must be found until the key is removed. A match must name the object that holds the key, never the key.
 * The module must change no document for an erasure request: the application clears a field with an ordinary save, and
   the history keeps the earlier value.
 

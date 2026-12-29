@@ -524,8 +524,8 @@ final class TransitionStep implements SaveStep {
         if (!started.isOk()) {
             return new FormsResult<>(started.outcome(), null, started.detail());
         }
-        return FormsResult.ok(codec.encode(StateMerge.merge(tip, Objects.requireNonNull(draft.value()),
-                Objects.requireNonNull(started.value()), kind, transition.to())));
+        return codec.encode(StateMerge.merge(tip, Objects.requireNonNull(draft.value()),
+                Objects.requireNonNull(started.value()), kind, transition.to()), documentPath);
     }
 
     /** The base of the merge; an I/O failure while reading the clone is the failure the rules of an attempt answer. */
