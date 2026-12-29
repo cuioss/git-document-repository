@@ -218,11 +218,10 @@ final class CheckedReferences {
             return Files.readAttributes(path, BasicFileAttributes.class).isDirectory();
         } catch (NoSuchFileException | NotDirectoryException _) {
             return false;
-        } catch (AccessDeniedException | FileSystemLoopException e) {
-            throw e;
         } catch (FileSystemException e) {
             @Nullable Path parent = path.getParent();
-            if (parent != null && Files.isRegularFile(parent)) {
+            boolean classified = e instanceof AccessDeniedException || e instanceof FileSystemLoopException;
+            if (!classified && parent != null && Files.isRegularFile(parent)) {
                 return false;
             }
             throw e;
