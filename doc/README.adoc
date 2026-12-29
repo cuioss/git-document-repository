@@ -59,6 +59,10 @@ behaviour, and what is not an extension point.
 |`<module>/README.adoc`
 |The module's entry point.
 
+|`doc/module-reference.adoc`
+|Per module: package, entry types and the behaviour of each call, limits and refusals included. It is the working
+reference for a change to that module.
+
 |`<module>/doc/LogMessages.adoc`
 |The log messages of a module that logs.
 

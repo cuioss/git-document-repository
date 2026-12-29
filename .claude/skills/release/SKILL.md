@@ -7,11 +7,6 @@ allowed-tools: Bash, Read, Edit, Write, AskUserQuestion
 
 # Release Skill
 
-Shipped by `cui-java-module-template`; `customize.sh` sets the repository slug below. Derived from
-API-Sheriff's release runbook (`cuioss/API-Sheriff`, `.claude/skills/release/SKILL.md`), which also
-covers a container-image lane (GHCR, Trivy, Cosign). Extend this file when the repository gains one
-or other release-coupled content.
-
 Always pass `--repo cuioss/git-document-repository` to `gh` (the repository's own slug).
 Temporary files go under `.plan/temp/`.
 
@@ -24,8 +19,7 @@ the `release` job's `if:` there. Step 3(i) states the guarded shape it must stil
 exactly two triggers, so there are exactly two release paths (table below).
 
 The `release` job also excludes `github.repository == 'cuioss/cui-java-module-template'`, so the
-template itself never releases. That literal must stay unchanged in derived repositories, and
-`customize.sh` leaves `release.yml` alone for that reason.
+template itself never releases. Leave that literal unchanged.
 
 | Path | When it publishes | Role |
 |---|---|---|
@@ -40,16 +34,14 @@ the `release / release` job log). It also creates the tag and the GitHub release
 **immutable**: a coordinate can be superseded, never withdrawn. Every safety assertion below therefore
 runs **before** the merge.
 
-### How a release was cut by accident (plan-marshall-mcp, 2026-09-23)
+### Why `current-version` never changes in an ordinary PR
 
-- `plan-marshall-mcp` was created from this template, which then declared `current-version: 1.0.0`.
-- Its bootstrap PR set it to `0.1.0` in passing, among 50+ other files.
-- The guard compared the merge commit against its first parent, saw `1.0.0 -> 0.1.0`, found no tag
-  and logged `PROCEED`. `0.1.0` went to Central with the bootstrap code.
-- Since then the template declares `0.1.0` / `0.1.0-SNAPSHOT`, so a derived repository never has to
-  touch the value; its first release is a Path B dispatch.
+The guard cannot tell an intended release from an incidental edit. It compares the merge commit with its
+first parent, so a PR that changes `current-version` in passing (a bootstrap PR among 50 other files, for
+example) is a version change without a tag: the guard logs `PROCEED` and the code goes to Central. The
+template declares `0.1.0` / `0.1.0-SNAPSHOT`, so a derived repository never has to touch the value before
+its first release, which is a Path B dispatch.
 
-**The guard worked as designed; the PR was the release.** Lessons:
 - **Never touch `release.current-version` in an ordinary PR.** It changes only in the dedicated
   `chore/release_<version>` PR of Step 1c. A PR that changes it anyway must be split before merge.
 - `next-version` is harmless on its own. It drives the SNAPSHOT that `release:prepare` writes after
@@ -92,7 +84,7 @@ echo "declared: current=$PREV_VERSION next=$DECLARED_NEXT pom=$POM_VERSION"
 - The usual release version is `RELEASE_VERSION="${POM_VERSION%-SNAPSHOT}"`.
 - `NEXT_VERSION` (next patch or next minor `-SNAPSHOT`) is a **decision**. Put both numbers to the user
   with `AskUserQuestion` before opening the PR; on Path A there is no later point to reconsider.
-- Pre-1.0 (CLAUDE.md): no deprecation cycles, but a released coordinate still can't be taken back.
+- Pre-1.0: no deprecation cycles, but a released coordinate still can't be taken back.
 
 **1b — Choose the path.**
 - `current-version` already declares the intended version → **Path B**. The guard would refuse a merge.
@@ -284,7 +276,7 @@ GitHub release. If it fails **after** `Maven release <v>` succeeded, the jars ar
 
 Run `git grep -n "$PREV_VERSION"` and partition every hit:
 - **Release-coupled claims** (README install snippets and similar) → update.
-- **Historical records** (the incident note above, `release.yml` comments) → never touch.
+- **Historical records** (the incident note in the header of `release.yml`, for example) → never touch.
 
 Read each hit; don't stream-edit the grep output. Report the count, including "checked, nothing to do".
 
