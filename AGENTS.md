@@ -261,7 +261,7 @@ the checked listing of `git-core`: a failed one marks an index stale, makes the 
 hold of an open or fetch and a finalize as `FAILED`, makes no checkpoint and ends `VerifyAnchors` with `2`. An index
 that is current lists the branches also for a save, finalize or fetch that moved no reference and is stale when that
 listing fails, one more listing of `refs/heads/` per such operation and index, so a fetch that ends at the hold still
-makes the finders `UNAVAILABLE`; `StoreWriter.subscribe` to a branch that does not exist yet throws
+makes the finders `UNAVAILABLE`; `StoreWriter.subscribe` to a branch the clone does not answer throws
 `UncheckedIOException` (cause `ReferenceListingException`) and registers no listener while the branches cannot be
 listed in full. The
 opening of the first writer of a clone in the JVM removes the lock files of references a process that ended left

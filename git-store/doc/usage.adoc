@@ -849,11 +849,13 @@ Source: `CommitListenerTest.calledAfterSaveAndFinalize`; `handle` stands for the
 receives every new commit of its branch, oldest first, after a save, finalize or fetch moved the branch. Closing the
 `CommitListener.Subscription` unsubscribes. Nothing is kept across a restart: a new writer starts at the current tips.
 
-A subscription to a branch that does not exist yet starts at the tips of all branches of the clone. While they cannot
+A subscription to a branch the clone does not answer, one that does not exist yet or whose reference file cannot be
+read, starts at the tips of all branches of the clone. While they cannot
 be listed in full, as with a reference file that is no reference (<<damaged-reference>>), `subscribe` throws an
 `UncheckedIOException` whose cause is a `ReferenceListingException` of `git-core`, and the listener is not
 registered: the commits the clone holds could not be told from new ones. Subscribe again after the repair
-(`CommitListenerTest.subscriptionWithoutAStartIsRefused`).
+(`CommitListenerTest.subscriptionWithoutAStartIsRefused`, `subscriptionToADamagedBranchIsRefused`). `attach` of
+`Catalogs` and of `GitPersonDirectory` of `git-directory` subscribes to `main` and throws the same exception then.
 
 A listener handles its own failures. An exception it throws propagates to the caller of the save, finalize or fetch,
 whose commit stays pushed; the listeners after it are not called then. They receive the commit with a later save,

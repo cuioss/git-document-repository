@@ -432,6 +432,24 @@ class CommitListenerTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-10: a subscription to a branch whose reference file is no reference is refused")
+    void subscriptionToADamagedBranchIsRefused(@Remote LocalRemote remote) throws Exception {
+        var listener = new Recording();
+        String branch = StoreReferences.HEADS + word();
+
+        try (var writer = open(remote)) {
+            Path file = writer.repository().getDirectory().toPath().resolve(branch);
+            // 41 bytes that are no object id: JGit 8.0.0 throws for the name and leaves it out of a listing
+            Files.writeString(file, "z".repeat(40) + "\n");
+
+            var thrown = assertThrows(UncheckedIOException.class, () -> writer.subscribe(branch, listener));
+
+            assertInstanceOf(ReferenceListingException.class, thrown.getCause(),
+                    "the listing that tells the damaged file is the cause");
+        }
+    }
+
+    @Test
     @DisplayName("GDR-STORE-10: a fetch that moves a branch by several commits delivers them oldest first")
     void fetchDeliversOldestFirst(@Remote LocalRemote remote) {
         var layout = layout(remote.repository());

@@ -1514,15 +1514,16 @@ writer (an `IndexContributor`), does not wait for a call in progress on another 
 ends on its own, and `close` stops the calls not yet started
 (`CommitListenerTest.closeFromWithinAContributorDoesNotWait`).
 
-A subscription starts at the tip of its branch. For a branch that does not exist yet it starts at the tips of all
-branches of the clone, read with the checked listing of `git-core`
+A subscription starts at the tip of its branch. For a branch the clone does not answer, one that does not exist yet
+or whose reference file cannot be read, it starts at the tips of all branches of the clone, read with the checked listing of `git-core`
 (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23]), so the commits the clone holds are
 not delivered when the branch appears. While those branches cannot be listed in full, `subscribe` throws an
 `UncheckedIOException` whose cause is the `ReferenceListingException`, which names no reference, and the listener is
 not registered: with an empty start it would be handed every commit of the branch, also those the clone held before.
 The caller subscribes again once the file is repaired
-(`CommitListenerTest.subscriptionWithoutAStartIsRefused`). Any other `IOException` of that read is logged at DEBUG
-with its class, and the subscription starts without a tip.
+(`CommitListenerTest.subscriptionWithoutAStartIsRefused`, `subscriptionToADamagedBranchIsRefused`). Any other
+`IOException` of that listing is the cause in the same way. A subscription refused so is closed under its lock before
+the exception leaves, so an emission that reached it meanwhile delivers nothing.
 
 *Triggers.* The dispatch is the last observer of the writer's `StoreEvents` (<<GDR-STORE-9>>), after a save that pushed
 onto the branch, a finalize that pushed `main`, or a fetch that moved the branch. It runs on that operation's thread

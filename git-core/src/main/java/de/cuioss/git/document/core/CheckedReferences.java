@@ -53,18 +53,21 @@ import org.jspecify.annotations.Nullable;
  * it asks JGit, and requires JGit to answer every file it saw as a loose reference. A file JGit does not answer so is
  * looked at once more, by its name: a reference that was deleted or packed between the two reads has no file any more,
  * one that was written between them is answered now, and neither is a fault. A file that is still there and still no
- * loose reference ends the listing with a {@link ReferenceListingException}. A reference created after the walk is in
+ * loose reference ends the listing with a {@link ReferenceListingException}, as does a file the walk found without the
+ * right to read it and that is still so after the answer of JGit, whatever JGit answered for it: JGit answers a file it
+ * read before from its memory while the file is unchanged. A reference created after the walk is in
  * the answer of JGit and needs no file in the walk. A name that ends with {@code .lock} is skipped, as JGit skips it
  * ({@code LockFile.FILTER} in {@code scanTree}), a symbolic link is followed, as {@code File.list} and
  * {@code File.isDirectory} follow it, and a symbolic reference whose target is missing counts as answered: JGit drops
  * it from a listing (lines 409-423) and answers it by its name.
  * <p>
  * Only the references below {@code refs/} of a repository with a directory are checked. A repository without one, as
- * an in-memory repository, and one in the {@code reftable} format keep the answer of JGit: neither keeps a loose
- * reference file.
+ * an in-memory repository, and one in the {@code reftable} format ({@code core.repositoryFormatVersion} of at least 1
+ * and {@code extensions.refStorage} naming {@code reftable}, the rule of {@code FileRepository}) keep the answer of
+ * JGit: neither keeps a loose reference file.
  * <p>
- * The cost is one walk of the directory of the prefix per call, which reads the attributes of every entry and opens no
- * file, beside the scan JGit makes of the same directory.
+ * The cost is one walk of the directory of the prefix per call, which reads the attributes of every entry, asks for
+ * every file whether it can be read and opens no file, beside the scan JGit makes of the same directory.
  */
 final class CheckedReferences {
 
@@ -92,11 +95,7 @@ final class CheckedReferences {
      * @throws IllegalArgumentException  if a segment of the prefix is {@code .} or {@code ..}
      */
     static List<Ref> below(Repository repository, String prefix) throws IOException {
-        for (String segment : prefix.split("/")) {
-            if (".".equals(segment) || "..".equals(segment)) {
-                throw new IllegalArgumentException("prefix: a segment is no part of a reference name");
-            }
-        }
+        requireReferenceSegments(prefix);
         @Nullable File common = repository.getCommonDirectory();
         if (common == null || isReftable(repository)) {
             return answer(repository, prefix);
@@ -115,15 +114,30 @@ final class CheckedReferences {
                 throw new ReferenceListingException(NOT_ANSWERED);
             }
         }
-        // JGit answers a file it read before from its memory while the file is unchanged: whether it can be read is
-        // asked of the file
-        for (String name : walked.unreadable) {
+        requireReadable(refs, walked.unreadable);
+        return answered;
+    }
+
+    private static void requireReferenceSegments(String prefix) {
+        for (String segment : prefix.split("/")) {
+            if (".".equals(segment) || "..".equals(segment)) {
+                throw new IllegalArgumentException("prefix: a segment is no part of a reference name");
+            }
+        }
+    }
+
+    /**
+     * Requires every file the walk could not read to be readable or gone by now. JGit 8.0.0 answers a file it read
+     * before from its memory while the snapshot of the file is unchanged ({@code RefDirectory.scanRef} lines
+     * 1267-1271), and rights are no part of a snapshot, so whether a file can be read is asked of the file.
+     */
+    private static void requireReadable(Path refs, Set<String> unreadable) throws IOException {
+        for (String name : unreadable) {
             Path file = file(refs, name);
             if (!Files.isReadable(file) && !isGone(refs, file)) {
                 throw new ReferenceListingException(NOT_ANSWERED);
             }
         }
-        return answered;
     }
 
     private static List<Ref> answer(Repository repository, String prefix) throws IOException {
