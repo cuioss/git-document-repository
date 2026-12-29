@@ -2964,8 +2964,9 @@ reference, `lookup`, `resolution` and `candidates`, and with them every operatio
 === Cost
 
 Each call walks the directory of its prefix once, beside the scan JGit makes of the same directory. With 10,000 loose
-references below `refs/heads/`, the listing alone takes <<MEASURED>> milliseconds in the median
-(`StoreIndexListingCostTest` of `git-store`, which reports the median of a refresh of an index and of the listing).
+references below `refs/heads/`, the checked listing took 85 milliseconds in the median of nine rounds, the listing of
+JGit alone 41, and a refresh of an index over them 79 (`StoreIndexListingCostTest` of `git-store`, one run on a
+development machine, which writes the three medians to `target/listing-cost.txt`).
 
 A file JGit cannot read costs more. `FileUtils.readWithRetries` retries the read with a back-off of 50 to 800
 milliseconds, about 1.5 seconds per look (link:{jgit-src}/util/FileUtils.java[`FileUtils`], lines 724-760). The
