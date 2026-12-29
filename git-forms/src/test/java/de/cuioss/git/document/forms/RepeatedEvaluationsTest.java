@@ -348,8 +348,8 @@ class RepeatedEvaluationsTest {
                 () -> assertInstanceOf(ValidationResult.Valid.class, validator.validate(everyLevel, data),
                         "the validation looks at each value once"),
                 () -> assertEquals(new ValidationResult.Invalid(List.of(new Violation("", "needs more than 2097152"
-                        + " evaluations of a keyword of the schema on a value to decide what the schema leaves"
-                        + " unevaluated"))), validator.required(everyLevel, data),
+                                + " evaluations of a keyword of the schema on a value to decide what the schema leaves"
+                                + " unevaluated"))), validator.required(everyLevel, data),
                         "40 levels validate the 40,000 rows again"));
     }
 

@@ -59,7 +59,7 @@ class WrittenWithinTheLimitTest {
 
         assertAll(
                 () -> assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
-                        "item/document.yaml: the YAML would be longer than 3145728 code points")), result,
+                                "item/document.yaml: the YAML would be longer than 3145728 code points")), result,
                         "a result that names the file and the limit"),
                 // 7 code points of the key and 31 whole lines of 100,005 fit below 3,145,728; of the next line the
                 // four code points before its text were written, and the text was not

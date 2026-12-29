@@ -66,7 +66,8 @@ final class YamlWriter {
 
     /** Creates a writer. */
     YamlWriter() {
-        this(_ -> { });
+        this(_ -> {
+        });
     }
 
     /**

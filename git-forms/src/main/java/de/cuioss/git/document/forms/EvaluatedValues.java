@@ -126,7 +126,7 @@ final class EvaluatedValues {
     static @Nullable Object container(@Nullable Object value) {
         boolean mapping = value instanceof Map<?, ?> map && !map.isEmpty();
         boolean list = value instanceof Collection<?> items && !items.isEmpty();
-        return (mapping || list) ? value : null;
+        return mapping || list ? value : null;
     }
 
     private static int size(Object container) {
