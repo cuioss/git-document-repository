@@ -1039,7 +1039,12 @@ public final class StoreWriter implements AutoCloseable {
      * @param branch   the branch, by its full name ({@code refs/heads/main}) or its name below {@code refs/heads/}
      * @param listener the listener
      * @return the subscription; closing it unsubscribes the listener
-     * @throws NullPointerException if an argument is {@code null}
+     * @throws NullPointerException         if an argument is {@code null}
+     * @throws java.io.UncheckedIOException if the branch does not exist yet and the branches of the clone cannot be
+     *                                      listed in full, as with a reference file that is no reference
+     *                                      ({@link de.cuioss.git.document.core.ReferenceListingException}): the
+     *                                      commits the clone holds could not be told from new ones, and the
+     *                                      listener is not registered
      */
     public CommitListener.Subscription subscribe(String branch, CommitListener listener) {
         Objects.requireNonNull(branch, "branch");

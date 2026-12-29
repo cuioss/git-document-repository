@@ -565,8 +565,9 @@ public final class RepositoryReader {
      * compares the expected id under the lock before it parses, and then asks the parsed object only whether it is
      * there, to answer {@link RefUpdate.Result#NO_CHANGE} for a missing one although it deletes the reference
      * ({@code RefUpdate.safeParseOld}, {@code RefDirectoryUpdate.doDelete}). So a forced deletion
-     * ({@code RefUpdate.setForceUpdate}) of a reference at an object JGit cannot parse, and of one at an object the
-     * repository lacks, deletes the reference as any other and answers {@link RefUpdate.Result#FORCED}. A deletion
+     * ({@code RefUpdate.setForceUpdate}) reads nothing of that object: of a reference at an object JGit cannot parse
+     * or read, and of one at an object the repository lacks, it deletes the reference as any other and answers
+     * {@link RefUpdate.Result#FORCED}. A deletion
      * that is not forced keeps the answer of {@link #update(Repository, RefUpdate)} for an object JGit cannot parse,
      * the {@link CorruptObjectException}, and JGit's own for a missing one.
      *
@@ -631,9 +632,10 @@ public final class RepositoryReader {
     }
 
     /**
-     * The walk {@link #delete(ObjectReader, RefUpdate)} hands to JGit's {@code RefUpdate}: it answers an object JGit
-     * cannot parse, and one the repository lacks, as an object that is there and not parsed, since a deletion asks the
-     * object the reference stands on for nothing else (see {@link #delete(Repository, RefUpdate)}).
+     * The walk {@link #delete(ObjectReader, RefUpdate)} hands to JGit's {@code RefUpdate}: for a forced deletion it
+     * reads nothing and answers every object as one that is there and not parsed, since a forced deletion asks the
+     * object the reference stands on for nothing (see {@link #delete(Repository, RefUpdate)}); for any other
+     * deletion it parses as the walk of an update does.
      */
     private static final class DeleteWalk extends CommitObjectWalk {
 
@@ -646,15 +648,11 @@ public final class RepositoryReader {
 
         @Override
         public RevObject parseAny(AnyObjectId id) throws IOException {
-            try {
-                return read(id, OBJECT, () -> super.parseAny(id));
-            } catch (CorruptObjectException | MissingObjectException e) {
-                if (!deletion.isForceUpdate()) {
-                    throw e;
-                }
-                // the type is not known and not asked for: the object only has to be one
+            if (deletion.isForceUpdate()) {
+                // nothing of the object is read: its type is not known and not asked for, it only has to be one
                 return lookupAny(id, Constants.OBJ_BLOB);
             }
+            return read(id, OBJECT, () -> super.parseAny(id));
         }
     }
 

@@ -16,6 +16,7 @@
 package de.cuioss.git.document.store;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -32,6 +33,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 
+import de.cuioss.git.document.core.ReferenceListingException;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.MissingObjectException;
@@ -215,6 +217,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
      * @param pause    run after the registration and the read of the start, with the subscription's lock held
      * @return the subscription
      * @throws NullPointerException if an argument is {@code null}
+     * @throws UncheckedIOException if the branch does not exist yet and the branches of the clone cannot be listed
+     *                              in full; the listener is not registered
      */
     CommitListener.Subscription subscribe(String branch, CommitListener listener, Runnable pause) {
         Objects.requireNonNull(branch, "branch");
@@ -412,7 +416,12 @@ final class ListenerDispatch implements StoreEvents.Observer {
         }
     }
 
-    /** The start of a subscription: the tip of the branch, else the tip of every branch of the clone. */
+    /**
+     * The start of a subscription: the tip of the branch, else the tip of every branch of the clone.
+     *
+     * @throws UncheckedIOException if the branch does not exist and the branches of the clone cannot be listed in
+     *                              full ({@link ReferenceListingException})
+     */
     private List<ObjectId> start(String branch) {
         try {
             Ref ref = repository.exactRef(branch);
@@ -428,6 +437,10 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 }
             }
             return List.copyOf(tips);
+        } catch (ReferenceListingException e) {
+            // an empty start would hand the listener every commit of the branch, also those the clone held before:
+            // the exception names no reference, and the subscription is not kept
+            throw new UncheckedIOException(e);
         } catch (IOException e) {
             LOGGER.debug("The start of a subscription was not read: %s", e.getClass().getName());
             return List.of();

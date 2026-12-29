@@ -102,7 +102,8 @@ final class CheckedReferences {
             return answer(repository, prefix);
         }
         Path refs = common.toPath().resolve(Constants.R_REFS);
-        Set<String> loose = looseNames(refs, prefix);
+        LooseNames walked = looseNames(refs, prefix);
+        Set<String> loose = walked.found;
         List<Ref> answered = answer(repository, prefix);
         for (Ref ref : answered) {
             if (ref.getStorage().isLoose()) {
@@ -114,6 +115,14 @@ final class CheckedReferences {
                 throw new ReferenceListingException(NOT_ANSWERED);
             }
         }
+        // JGit answers a file it read before from its memory while the file is unchanged: whether it can be read is
+        // asked of the file
+        for (String name : walked.unreadable) {
+            Path file = file(refs, name);
+            if (!Files.isReadable(file) && !isGone(refs, file)) {
+                throw new ReferenceListingException(NOT_ANSWERED);
+            }
+        }
         return answered;
     }
 
@@ -122,10 +131,16 @@ final class CheckedReferences {
         return prefix.isEmpty() ? references.getRefs() : references.getRefsByPrefix(prefix);
     }
 
-    /** Tells whether the references are kept in the {@code reftable} format, which has no loose reference file. */
+    /**
+     * Tells whether the references are kept in the {@code reftable} format, which has no loose reference file, by the
+     * rule of JGit 8.0.0 {@code FileRepository}: {@code core.repositoryFormatVersion} of at least 1 and
+     * {@code extensions.refStorage} naming {@code reftable}, case ignored.
+     */
     private static boolean isReftable(Repository repository) {
         var config = repository.getConfig();
-        return ConfigConstants.CONFIG_REF_STORAGE_REFTABLE.equalsIgnoreCase(config.getString(
+        return config.getLong(ConfigConstants.CONFIG_CORE_SECTION, null,
+                ConfigConstants.CONFIG_KEY_REPO_FORMAT_VERSION, 0) >= 1
+                && ConfigConstants.CONFIG_REF_STORAGE_REFTABLE.equalsIgnoreCase(config.getString(
                 ConfigConstants.CONFIG_EXTENSIONS_SECTION, null, ConfigConstants.CONFIG_KEY_REF_STORAGE));
     }
 
@@ -133,7 +148,7 @@ final class CheckedReferences {
      * The names of the loose reference files whose name starts with the prefix. JGit scans the directory the prefix
      * names up to its last slash ({@code RefDatabase.getRefsByPrefix}); the walk starts there too.
      */
-    private static Set<String> looseNames(Path refs, String prefix) throws ReferenceListingException {
+    private static LooseNames looseNames(Path refs, String prefix) throws ReferenceListingException {
         Path start = refs;
         if (prefix.startsWith(Constants.R_REFS)) {
             String directory = prefix.substring(Constants.R_REFS.length(), prefix.lastIndexOf('/') + 1);
@@ -150,7 +165,11 @@ final class CheckedReferences {
             // the message of the exception names a path, and with it a reference: its class alone
             throw new ReferenceListingException(NOT_LISTED + e.getClass().getSimpleName());
         }
-        return names.found;
+        return names;
+    }
+
+    private static Path file(Path refs, String name) {
+        return refs.resolve(name.substring(Constants.R_REFS.length()));
     }
 
     /**
@@ -188,7 +207,7 @@ final class CheckedReferences {
      */
     private static boolean answeredOrGone(Repository repository, Path refs, String name)
             throws ReferenceListingException {
-        Path file = refs.resolve(name.substring(Constants.R_REFS.length()));
+        Path file = file(refs, name);
         for (int look = 0; look < LOOKS; look++) {
             if (isLoose(repository, name) || isGone(refs, file)) {
                 return true;
@@ -235,6 +254,7 @@ final class CheckedReferences {
         private final Path refs;
         private final String prefix;
         private final Set<String> found = new HashSet<>();
+        private final Set<String> unreadable = new HashSet<>();
 
         LooseNames(Path refs, String prefix) {
             this.refs = refs;
@@ -256,6 +276,9 @@ final class CheckedReferences {
                 name.setLength(name.length() - 1);
                 if (name.indexOf(prefix) == 0) {
                     found.add(name.toString());
+                    if (!Files.isReadable(file)) {
+                        unreadable.add(name.toString());
+                    }
                 }
             }
             return FileVisitResult.CONTINUE;
@@ -263,8 +286,7 @@ final class CheckedReferences {
 
         @Override
         public FileVisitResult visitFileFailed(Path file, IOException failure) throws IOException {
-            // gone, or below a directory a reference took the place of, since it was listed
-            if (failure instanceof NoSuchFileException || failure instanceof NotDirectoryException) {
+            if (isLock(file) || isGoneSinceListed(file, failure)) {
                 return FileVisitResult.CONTINUE;
             }
             throw failure;
@@ -272,10 +294,25 @@ final class CheckedReferences {
 
         @Override
         public FileVisitResult postVisitDirectory(Path dir, @Nullable IOException failure) throws IOException {
-            if (failure != null && !(failure instanceof NoSuchFileException)) {
+            if (failure != null && !isGoneSinceListed(dir, failure)) {
                 throw failure;
             }
             return FileVisitResult.CONTINUE;
+        }
+
+        /**
+         * Tells whether an entry failed because it is gone since it was listed: it does not exist, or a directory above
+         * it is none, as when a reference took the place of that directory. The JDK reports the second as a
+         * {@link NotDirectoryException} or as a plain {@code FileSystemException}, so the directories are asked.
+         *
+         * @throws IOException if a directory above the entry cannot be inspected
+         */
+        private boolean isGoneSinceListed(Path entry, IOException failure) throws IOException {
+            if (failure instanceof NoSuchFileException || failure instanceof NotDirectoryException) {
+                return true;
+            }
+            @Nullable Path parent = entry.getParent();
+            return parent != null && !isDirectoryBelow(refs, parent);
         }
 
         private static boolean isLock(Path path) {

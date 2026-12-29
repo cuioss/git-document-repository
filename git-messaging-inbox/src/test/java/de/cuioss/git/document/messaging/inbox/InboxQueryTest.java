@@ -130,8 +130,7 @@ class InboxQueryTest {
             var listed = instance.inbox().find(InboxQuery.of(recipient));
             // an empty reference file, as a crash or a full disk leaves it: JGit lists it as no reference
             Files.writeString(file, "");
-            // a tag the fetch mirrors moves a reference, so the index reads the branches of the clone again
-            commit(remote.repository(), "refs/tags/" + word(), Map.of(), START);
+            // the fetch moves no reference: the index lists the branches of the clone all the same
 
             var fetched = instance.writer().fetch();
             var damaged = instance.inbox().find(InboxQuery.of(recipient));

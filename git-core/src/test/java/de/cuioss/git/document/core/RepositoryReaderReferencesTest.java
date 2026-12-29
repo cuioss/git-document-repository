@@ -28,7 +28,10 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -42,6 +45,7 @@ import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.internal.storage.file.FileRepository;
+import org.eclipse.jgit.lib.ConfigConstants;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Ref;
@@ -173,6 +177,53 @@ class RepositoryReaderReferencesTest {
                 assertFault(damaged, branch);
             }
         });
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-23: a reference file that cannot be read ends the listing also when JGit remembers it")
+    void unreadableFileJGitRemembersEndsTheListing(@LocalRepository Repository repository) throws Exception {
+        String branch = word();
+        set(repository, HEADS + branch, commit(repository));
+        Path reference = file(repository, HEADS + branch);
+        // an old file is not read again by JGit 8.0.0 while its size and time are unchanged (FileSnapshot)
+        Files.setLastModifiedTime(reference, FileTime.from(Instant.now().minus(Duration.ofHours(1))));
+
+        try (Repository remembering = reopen(repository)) {
+            assertEquals(List.of(HEADS + branch), names(RepositoryReader.references(remembering, HEADS)),
+                    "the reference is listed while it can be read");
+            withoutRights(reference, EnumSet.noneOf(PosixFilePermission.class), () -> {
+                assertEquals(List.of(HEADS + branch), names(remembering.getRefDatabase().getRefsByPrefix(HEADS)),
+                        "JGit alone answers the reference from its memory");
+                assertFault(remembering, branch);
+            });
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-23: a lock directory that cannot be listed is no fault")
+    void unlistableLockDirectoryIsNoFault(@LocalRepository Repository repository) throws Exception {
+        String branch = word();
+        set(repository, HEADS + branch, commit(repository));
+        Path lock = Files.createDirectories(file(repository, HEADS + word() + Constants.LOCK_SUFFIX));
+
+        withoutRights(lock, EnumSet.noneOf(PosixFilePermission.class),
+                () -> assertEquals(List.of(HEADS + branch), names(RepositoryReader.references(repository, HEADS)),
+                        "the listing leaves the lock out, as JGit does"));
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-23: the extension reftable without the format version it needs keeps the check")
+    void reftableExtensionWithoutItsFormatVersionIsChecked(@LocalRepository Repository repository)
+            throws Exception {
+        String branch = word();
+        set(repository, HEADS + branch, commit(repository));
+        // JGit 8.0.0 FileRepository reads the extension only from core.repositoryFormatVersion 1 on
+        repository.getConfig().setString(ConfigConstants.CONFIG_EXTENSIONS_SECTION, null,
+                ConfigConstants.CONFIG_KEY_REF_STORAGE, ConfigConstants.CONFIG_REF_STORAGE_REFTABLE);
+        Files.writeString(file(repository, HEADS + branch), "");
+
+        assertThrows(ReferenceListingException.class, () -> RepositoryReader.references(repository, HEADS),
+                "the loose references of the repository are checked");
     }
 
     @Test

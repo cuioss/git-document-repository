@@ -826,6 +826,42 @@ class StoreIndexTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-9: an operation that moves nothing marks a current index stale while a branch is no reference")
+        void damagedReferenceMarksStaleWithoutAMove(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var recorder = new Recorder();
+            var events = new StoreEvents(updates -> {
+                // no listeners in this test
+            });
+            Map<DocumentCollection, IndexContributor<String>> contributors = new LinkedHashMap<>();
+            contributors.put(layout.documents(), recorder);
+            contributors.put(layout.numbered(), recorder);
+
+            try (var index = value(StoreIndex.open(word(), repository, events, contributors))) {
+                Path file = repository.getDirectory().toPath().resolve(StoreReferences.MAIN);
+                boolean loose = Files.isRegularFile(file);
+                events.emit(List.of());
+                boolean staleWhenListed = index.isStale();
+                Files.writeString(file, "");
+
+                events.emit(List.of());
+                boolean staleWhenDamaged = index.isStale();
+                Files.writeString(file, layout.mainTip().name() + "\n");
+                events.emit(List.of());
+
+                assertAll(
+                        () -> assertTrue(loose, "main is a loose reference of the repository"),
+                        () -> assertFalse(staleWhenListed, "an operation that moved nothing leaves the index current"),
+                        () -> assertTrue(staleWhenDamaged,
+                                "an index whose branches cannot be listed does not answer as current"),
+                        () -> assertFalse(index.isStale(), "the retry after the repair read every source"),
+                        () -> assertEquals(Optional.of(layout.mainTip().name()),
+                                index.commitId(StoreReferences.MAIN), "main is published at its commit"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-9: a branch whose reference file is no reference stays at its commit, not at the packed one")
         void damagedReferenceAboveAPackedEntryKeepsTheCommit(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();

@@ -54,6 +54,7 @@ import java.util.logging.LogRecord;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.core.ReferenceListingException;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -399,6 +400,36 @@ class CommitListenerTest {
                     () -> assertFalse(mainCommits.contains(layout.mainTip().name()),
                             "nothing older than the subscription"),
                     () -> assertNothingLeaks(List.of(author.pseudonym(), text, layout.file())));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a subscription to a branch that does not exist yet is refused while the branches cannot be listed")
+    void subscriptionWithoutAStartIsRefused(@Remote LocalRemote remote) throws Exception {
+        var layout = layout(remote.repository());
+        var listener = new Recording();
+        String branch = StoreReferences.HEADS + word();
+
+        try (var writer = open(remote)) {
+            Path file = writer.repository().getDirectory().toPath().resolve(layout.working());
+            boolean loose = Files.isRegularFile(file);
+            // an empty reference file, as a crash or a full disk leaves it: JGit lists it as no reference
+            Files.writeString(file, "");
+            var thrown = assertThrows(UncheckedIOException.class, () -> writer.subscribe(branch, listener));
+            Files.writeString(file, layout.workingTip().name() + "\n");
+
+            try (var _ = writer.subscribe(branch, listener)) {
+                var commit = commit(remote.repository(), branch, layout.workingTree(), layout.workingTip());
+                value(writer.fetch());
+
+                assertAll(
+                        () -> assertTrue(loose, "the working branch is a loose reference of the clone"),
+                        () -> assertInstanceOf(ReferenceListingException.class, thrown.getCause(),
+                                "the listing that failed is the cause"),
+                        () -> assertEquals(List.of(commit.name()), listener.commits(),
+                                "the new commit alone, once: the refused subscription is not registered and the"
+                                        + " commits the clone held are not delivered"));
+            }
         }
     }
 

@@ -252,18 +252,38 @@ public final class StoreIndex<E> implements AutoCloseable {
          * requested from a contributor of a running refresh or snapshot of this or any other index of the writer,
          * which holds the shared lock already (a hold count above one), is deferred to the next save, finalize or fetch: it neither
          * refreshes nor clears the flag, so a contributor that fetches cannot recurse, and two indexes of a writer
-         * never wait for each other's lock.
+         * never wait for each other's lock. An index that is current lists the branches instead and is marked stale
+         * when that fails ({@link #markStaleUnlessListed()}).
          */
         @Override
         public void unchanged() {
             lock.lock();
             try {
                 // the hold count, not an own flag: only the outermost holder retries, a nested call returns
-                if (stale && lock.getHoldCount() == 1) {
-                    refreshQuietly();
+                if (lock.getHoldCount() == 1) {
+                    if (stale) {
+                        refreshQuietly();
+                    } else {
+                        markStaleUnlessListed();
+                    }
                 }
             } finally {
                 lock.unlock();
+            }
+        }
+
+        /**
+         * Lists the branches for an operation that moved no reference, and marks the index stale when the listing
+         * fails: a branch whose reference file is no reference may stand at a commit the index does not hold, and an
+         * operation that ends at that file moves nothing (GDR-CORE-23). The next save, finalize or fetch then retries
+         * the refresh.
+         */
+        private void markStaleUnlessListed() {
+            try {
+                RepositoryReader.references(repository, StoreReferences.HEADS);
+            } catch (IOException e) {
+                stale = true;
+                LOGGER.debug("The branches of the index of %s were not listed: %s", alias, e.getClass().getName());
             }
         }
 
