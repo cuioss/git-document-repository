@@ -869,8 +869,18 @@ class StoreIndexTest {
             var events = new StoreEvents(updates -> {
                 // no listeners in this test
             });
+            Path file = repository.getDirectory().toPath().resolve(StoreReferences.MAIN);
             var nested = new AtomicBoolean();
+            var damaging = new AtomicBoolean();
             IndexContributor<String> emitting = document -> {
+                if (damaging.get()) {
+                    // the file is damaged once the snapshot has resolved its commit
+                    try {
+                        Files.writeString(file, "");
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                }
                 if (nested.get()) {
                     // as a contributor whose fetch ends at the hold and moves nothing
                     events.emit(List.of());
@@ -882,14 +892,14 @@ class StoreIndexTest {
             contributors.put(layout.numbered(), emitting);
 
             try (var index = value(StoreIndex.open(word(), repository, events, contributors))) {
-                Path file = repository.getDirectory().toPath().resolve(StoreReferences.MAIN);
                 nested.set(true);
                 value(index.snapshot(layout.mainTip().name()));
                 boolean staleWhenListed = index.isStale();
-                Files.writeString(file, "");
+                damaging.set(true);
 
                 value(index.snapshot(layout.mainTip().name()));
                 boolean staleWhenDamaged = index.isStale();
+                damaging.set(false);
                 nested.set(false);
                 Files.writeString(file, layout.mainTip().name() + "\n");
                 events.emit(List.of());
