@@ -224,7 +224,7 @@ the documented `FAILED`. Add the collection to the failure analysis of `design.a
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
 
-*Fixed:* #286, a draft that cannot be read is kept and counted (`ExpiryReport.unreadable()`, `GIT_STORE-121`), and the expiry goes on with the other drafts, the uploads and the collection; the usage guide tells an operator how to find and remove it.
+*Fixed:* #286, a draft that cannot be read is kept and counted (`ExpiryReport.unreadable()`, `GIT_STORE-121`), and the expiry goes on with the other drafts, the records and the uploads; the usage guide tells an operator how to find and remove it. #293 corrects what #286 stated of the collection: a draft is one of its roots, so a kept draft whose commit JGit cannot parse or the clone lacks ends the collection as `FAILED` at every run (`gc: <exception class>, refs/drafts/: <n> unreadable, kept`, `GIT_STORE-125`), and the expiry never removes such a draft itself (owner's decision of 2026-12-28). Since #293 its user can remove it: `discardDraft` is `OK` for a draft whose commit cannot be parsed or is missing, because a forced deletion of `RepositoryReader.delete` reads nothing of the commit.
 
 *Where:* `DraftExpiry.java:267-285`, `:301`, `:217-221`.
 

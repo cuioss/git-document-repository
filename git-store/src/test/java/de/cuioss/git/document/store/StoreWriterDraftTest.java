@@ -54,6 +54,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.InCoreWriter;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
+import de.cuioss.git.document.core.ReferenceListingException;
 import de.cuioss.git.document.core.ReferenceUpdater;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
@@ -1032,6 +1033,36 @@ class StoreWriterDraftTest {
                                 StoreResult.<List<Draft>>of(StoreOutcome.UNAVAILABLE, "drafts: CorruptObjectException"),
                                 result, "no partial list, and a detail of the exception class only"),
                         () -> assertEquals(1, value(others).size(), "the drafts of another user are still answered"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-25: a draft whose reference file is no reference makes the search UNAVAILABLE")
+        void damagedDraftReferenceIsUnavailable(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN, word());
+            var user = Author.of(pseudonym());
+            var key = key(Kind.PER_DOCUMENT);
+            var query = DraftQuery.of(user.pseudonym());
+
+            try (var fixture = open(remote)) {
+                var commitId = value(fixture.writer().draft(persons.caller(user), key, put(word()), word()));
+                var expected = List.of(new Draft(key.collection().name(), key.id(), commitId, fixture.now()));
+                var finder = fixture.writer().draftFinder();
+                Path file = fixture.gitDir().resolve(value(StoreReferences.draft(user.pseudonym(), key)));
+
+                var intact = finder.find(query);
+                Files.writeString(file, "");
+                var damaged = finder.find(query);
+                Files.writeString(file, commitId + "\n");
+                var repaired = finder.find(query);
+
+                assertAll(
+                        () -> assertEquals(expected, value(intact), "the draft is found while its file is intact"),
+                        () -> assertEquals(
+                                StoreResult.<List<Draft>>of(StoreOutcome.UNAVAILABLE, DraftReferences.UNREADABLE
+                                        + ReferenceListingException.class.getSimpleName()),
+                                damaged, "no list without the draft, and a detail of the exception class only"),
+                        () -> assertEquals(expected, value(repaired), "the draft is found again after the repair"));
             }
         }
 

@@ -645,6 +645,30 @@ class ListDocumentsTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-16: a branch of a document whose reference file is no reference ends the run with exit"
+            + " code 2")
+    void branchThatIsNoReference(@LocalRepository Repository repository) throws Exception {
+        fixture(repository, GitGenerators.distinctTexts().next());
+        Path branch = repository.getDirectory().toPath().resolve(FIRST_BRANCH);
+        boolean loose = Files.isRegularFile(branch);
+
+        var listed = list(repository);
+        // an empty reference file, as a crash or a full disk leaves it: JGit lists it as no reference
+        Files.writeString(branch, "");
+        var damaged = list(repository);
+
+        assertAll(
+                () -> assertTrue(loose, "the branch of the document is a loose reference of the repository"),
+                () -> assertEquals(ListDocuments.LISTED, listed.code(), "the exit code while the branch is listed"),
+                () -> assertTrue(listed.lines().contains(
+                                line("assessments/" + FIRST, "2016-07-30T23:54:10Z", "assessment", "review", "-")),
+                        "the document is listed with the state of its branch while the branch is listed"),
+                () -> assertEquals(new Ran(ListDocuments.FAILED, "",
+                                "FAILED repository not readable: ReferenceListingException\n"), damaged,
+                        "the exception class is named, nothing listed: not the older state of main"));
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-16: a commit above the bound of a tree in the history of a listed branch ends the run with exit code 2")
     void treeAboveTheBoundInTheHistory(@LocalRepository Repository repository) throws Exception {
         ObjectId content;

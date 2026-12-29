@@ -94,8 +94,9 @@ import org.jspecify.annotations.Nullable;
  * the clone ends the due check as {@link StoreOutcome#INCOMPLETE} naming the class of the exception; a malformed
  * fetched commit or tree (a commit JGit cannot parse, or whose committer line it cannot read) and an object too large to
  * load are such an exception, the {@code CorruptObjectException} that {@link RepositoryReader} of {@code git-core}
- * converts JGit's unchecked failure into, so the engine keeps no conversion of its own; a kept checkpoint reference at
- * such a commit is one too, since its deletion parses the commit through that reader first. Either way the due check ends with a result, so a periodic anchoring goes on; every other exception
+ * converts JGit's unchecked failure into, so the engine keeps no conversion of its own; the forced update of a kept
+ * checkpoint reference at such a commit is one too, while the deletion of a stale kept reference deletes it whatever
+ * commit it stands on. Either way the due check ends with a result, so a periodic anchoring goes on; every other exception
  * propagates. The reference updates of the fetch of a due check are handed to the
  * events of the clone ({@link StoreEvents}) once every lock was released, as those of every other fetch, also when the
  * due check ended early or by an exception.
@@ -411,8 +412,10 @@ final class AnchorEngine {
      * conversion of its own. The reference updates of the checkpoints that can stand on such a commit, the deletion and
      * the forced update of a kept checkpoint reference, run through that reader too
      * ({@link RepositoryReader#update(org.eclipse.jgit.lib.Repository, org.eclipse.jgit.lib.RefUpdate)}), because JGit
-     * 8.0.0 {@code RefUpdate} parses the object a reference stands on even for a forced update or a deletion; a kept reference at a commit JGit cannot load or parse thus ends the due check as
-     * {@code INCOMPLETE} naming {@code CorruptObjectException}. A commit the hold of the fetch reads first ends the due
+     * 8.0.0 {@code RefUpdate} parses the object a reference stands on even for a forced update or a deletion: a
+     * forced update of a kept reference at a commit JGit cannot load or parse thus ends the due check as
+     * {@code INCOMPLETE} naming {@code CorruptObjectException}, and the forced deletion of a stale one deletes it.
+     * A commit the hold of the fetch reads first ends the due
      * check with the non-success of the hold. The due check then ends with a result and the updates its fetch collected are still emitted. Every other
      * exception propagates.
      */
@@ -616,7 +619,7 @@ final class AnchorEngine {
             if (configuration.versions()) {
                 VersionTags.anchored(repository).versions().forEach(version -> targets.add(version.commit()));
             }
-            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.CHECKPOINTS)) {
+            for (Ref ref : RepositoryReader.references(repository, StoreReferences.CHECKPOINTS)) {
                 @Nullable ObjectId target = ref.getObjectId();
                 if (StoreReferences.checkpointNumber(ref.getName()).isPresent() && target != null) {
                     targets.add(target);

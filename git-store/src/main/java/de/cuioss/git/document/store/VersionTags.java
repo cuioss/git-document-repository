@@ -187,7 +187,7 @@ public final class VersionTags {
 
     private static VersionTags below(Repository repository, String prefix, String main) throws IOException {
         List<Ref> candidates = new ArrayList<>();
-        for (Ref ref : repository.getRefDatabase().getRefsByPrefix(prefix)) {
+        for (Ref ref : RepositoryReader.references(repository, prefix)) {
             if (StoreReferences.isVersionReference(ref.getName())) {
                 candidates.add(ref);
             }

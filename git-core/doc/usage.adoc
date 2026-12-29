@@ -283,7 +283,8 @@ Source: `ReferenceUpdaterTest.CompareAndSwap#createsReference`.
   reference, and returns the edits for this attempt.
 * An attempt that loses the race is retried with the new tip, up to the given number of attempts. After the last one
   the outcome is `CONFLICT`.
-* `compareAndDelete` deletes a reference only while it is at the expected id.
+* `compareAndDelete` deletes a reference only while it is at the expected id. It reads nothing of the commit, so it
+  also deletes a reference at a commit JGit cannot parse or the repository lacks.
 
 === Merge two commits in core
 
@@ -401,7 +402,17 @@ Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
   fast-forward on the parents a commit-graph file names (`RepositoryReaderCommitGraphTest.updateDecidesOnTheObjects`).
   A caller with an `ObjectReader` of its own passes that instead of the repository.
   Both throw `CorruptObjectException` for an object of the update that JGit cannot parse, the object a reference to
-  delete stands on included (`updateRefusesAnUnparseableCommit`).
+  delete stands on included (`updateRefusesAnUnparseableCommit`). A forced deletion (`RefUpdate.setForceUpdate`) is
+  the exception: it reads nothing of that object, so it deletes a reference also at an object JGit cannot parse or
+  read or the repository lacks, and answers `FORCED`
+  (`RepositoryReaderReferencesTest.forcedDeletionOfAnUnparsableTip`, `forcedDeletionOfAMissingTip`).
+* List references with `RepositoryReader.references(repository, prefix)` or `references(repository)` instead of
+  `RefDatabase.getRefsByPrefix` or `getRefs`. JGit 8.0.0 leaves out a loose reference it cannot read; the listing ends
+  with a `ReferenceListingException`, an `IOException`, instead. It ends so also for a file that cannot be read while
+  JGit answers it from its memory. Its message names no reference: report its class. A repository in the `reftable`
+  format (`core.repositoryFormatVersion` at least 1 and `extensions.refStorage` naming `reftable`) and one without a
+  directory keep the answer of JGit.
+  Details: xref:design.adoc#GDR-CORE-23[Design, GDR-CORE-23].
 * `log` reads the author and committer of every commit it lists through `author` and `committer`. A listed commit, the
   start commit or a parent below it, without an author or committer line, with one that is no identity or with a time
   beyond the range of `Instant` ends `log` as `FAILED` with the detail `CorruptObjectException`; the shapes are

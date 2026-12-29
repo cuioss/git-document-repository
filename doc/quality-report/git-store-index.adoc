@@ -117,6 +117,8 @@ An anchor provider that fetches beside a contributor that anchors closes the sam
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
+*Fixed:* #293, `RepositoryReader.references` of `git-core` is the one checked listing of references (GDR-CORE-23): it walks the directory of the prefix with `Files.walkFileTree`, requires JGit to answer every file as a loose reference and ends with a `ReferenceListingException` otherwise. A refresh that cannot list its branches keeps the previous index and marks it stale; `Inbox.find` is then `UNAVAILABLE` and `Inbox.carryOpen` ends as `FAILED`.
+
 *Where:* `store/StoreIndex.java:709-732`.
 
 *Claimed:* The index is stale when "the references of the clone could not be read" (`store/StoreIndex.java:511-512`). A finder "must answer `UNAVAILABLE` when its source is stale or cannot be read" (`doc/requirements/git-store.adoc:343`).

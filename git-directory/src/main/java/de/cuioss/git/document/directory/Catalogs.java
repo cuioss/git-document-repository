@@ -214,6 +214,9 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
      *         subscribed then, no snapshot stays published, every read is {@link StoreOutcome#UNAVAILABLE} again and a
      *         later attach is possible
      * @throws NullPointerException if an argument is {@code null}
+     * @throws java.io.UncheckedIOException if the clone holds no {@code main} yet and its branches cannot be listed
+     *                              in full, as with a reference file that is no reference: the subscription is
+     *                              refused ({@code StoreWriter.subscribe}), after the same rollback
      * @throws RuntimeException     any other unchecked exception of the first read, for example of the schema
      *                              validation of an application entry, or of a read the subscription runs before it
      *                              returns, when it delivers a commit of {@code main} queued while it started,

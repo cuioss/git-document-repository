@@ -172,7 +172,7 @@ The libraries mostly distinguish "there is none" from "I cannot tell". In these 
 
 * an unreadable person entry (xref:git-directory-persons.adoc#DIR-A-1[DIR-A-1], fixed in #266) and an unreadable list of erasures (xref:git-directory-persons.adoc#DIR-A-2[DIR-A-2], fixed in #259);
 * a missing catalog file (xref:git-directory-catalogs.adoc#DIR-B-4[DIR-B-4], fixed in #250);
-* a directory of references that cannot be listed (xref:git-store-index.adoc#STORE-C-2[STORE-C-2], xref:security-integrity.adoc#SEC-B-7[SEC-B-7]); the draft expiry then deletes the drafts it does not see (xref:security-integrity.adoc#SEC-B-6[SEC-B-6]);
+* a directory of references that cannot be listed (xref:git-store-index.adoc#STORE-C-2[STORE-C-2], xref:security-integrity.adoc#SEC-B-7[SEC-B-7], both fixed in #293); the draft expiry then deletes the drafts it does not see (xref:security-integrity.adoc#SEC-B-6[SEC-B-6]);
 * commits a listener could not read (xref:git-store-index.adoc#STORE-C-4[STORE-C-4]);
 * a linked working tree that cannot be read (xref:git-core-worktrees.adoc#CORE-C-6[CORE-C-6], fixed in #255) or was removed (xref:git-core-worktrees.adoc#CORE-C-3[CORE-C-3], fixed in #234).
 

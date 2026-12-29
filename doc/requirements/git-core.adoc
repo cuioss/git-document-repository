@@ -333,3 +333,20 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-21[GDR-CORE-21].
   composes from those of the library.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-22[GDR-CORE-22].
+
+[#GDR-CORE-23]
+== GDR-CORE-23: Checked Listing of References
+
+* The library must list the references of a repository, all of them or those below a name prefix, by one read that
+  never takes a reference it cannot read for one that is not there, nor for an older value of the same reference.
+* The listing must end as a failure when a directory of the references cannot be listed, an entry in it cannot be
+  inspected, or the file of a reference cannot be read, is empty, is cut off or holds no object id.
+* None of these may be a failure: a lock file, a packed reference, a symbolic reference whose target is missing, a
+  prefix below which nothing is stored, and a reference that is created, deleted or packed while the listing reads.
+* The listing must hold beside a fetch, a save and a garbage collection of the same repository.
+* The failure must name no reference, no directory and no path (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+* Every list of references a module of this repository decides from must come from this one read.
+* A repository that keeps no file per reference, an in-memory one or one in the `reftable` format, must keep the
+  answer of JGit.
+
+Design: xref:../../git-core/doc/design.adoc#GDR-CORE-23[GDR-CORE-23].

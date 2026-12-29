@@ -16,6 +16,7 @@
 package de.cuioss.git.document.store;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -32,6 +33,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 
+import de.cuioss.git.document.core.ReferenceListingException;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.MissingObjectException;
@@ -194,6 +196,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
      * @param listener the listener
      * @return the subscription
      * @throws NullPointerException if an argument is {@code null}
+     * @throws UncheckedIOException if the clone does not answer the branch and its branches cannot be listed in full;
+     *                              the listener is not registered
      */
     CommitListener.Subscription subscribe(String branch, CommitListener listener) {
         Objects.requireNonNull(branch, "branch");
@@ -215,6 +219,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
      * @param pause    run after the registration and the read of the start, with the subscription's lock held
      * @return the subscription
      * @throws NullPointerException if an argument is {@code null}
+     * @throws UncheckedIOException if the branch does not exist yet and the branches of the clone cannot be listed
+     *                              in full; the listener is not registered
      */
     CommitListener.Subscription subscribe(String branch, CommitListener listener, Runnable pause) {
         Objects.requireNonNull(branch, "branch");
@@ -231,6 +237,9 @@ final class ListenerDispatch implements StoreEvents.Observer {
             started = true;
         } finally {
             if (!started) {
+                // closed under its lock: an emission that picked the subscription meanwhile delivers nothing
+                subscription.closed = true;
+                subscription.pending.clear();
                 subscriptions.remove(subscription);
             }
             subscription.lock.unlock();
@@ -412,16 +421,20 @@ final class ListenerDispatch implements StoreEvents.Observer {
         }
     }
 
-    /** The start of a subscription: the tip of the branch, else the tip of every branch of the clone. */
+    /**
+     * The start of a subscription: the tip of the branch, else the tip of every branch of the clone.
+     *
+     * @throws UncheckedIOException if the clone does not answer the branch and its branches cannot be listed in full,
+     *                              as with a reference file that is no reference ({@link ReferenceListingException})
+     */
     private List<ObjectId> start(String branch) {
+        @Nullable ObjectId tip = tipOf(branch);
+        if (tip != null) {
+            return List.of(tip);
+        }
         try {
-            Ref ref = repository.exactRef(branch);
-            @Nullable ObjectId tip = ref == null ? null : ref.getObjectId();
-            if (tip != null) {
-                return List.of(tip);
-            }
             List<ObjectId> tips = new ArrayList<>();
-            for (Ref other : repository.getRefDatabase().getRefsByPrefix(StoreReferences.HEADS)) {
+            for (Ref other : RepositoryReader.references(repository, StoreReferences.HEADS)) {
                 @Nullable ObjectId id = other.getObjectId();
                 if (id != null) {
                     tips.add(id);
@@ -429,8 +442,23 @@ final class ListenerDispatch implements StoreEvents.Observer {
             }
             return List.copyOf(tips);
         } catch (IOException e) {
-            LOGGER.debug("The start of a subscription was not read: %s", e.getClass().getName());
-            return List.of();
+            // an empty start would hand the listener every commit of the branch, also those the clone held before:
+            // the subscription is not kept
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * The tip the clone answers for a branch, or {@code null} when it answers none: the branch does not exist, or its
+     * reference file cannot be read, which the listing of the branches then tells.
+     */
+    private @Nullable ObjectId tipOf(String branch) {
+        try {
+            Ref ref = repository.exactRef(branch);
+            return ref == null ? null : ref.getObjectId();
+        } catch (IOException e) {
+            LOGGER.debug("The tip of a subscribed branch was not read: %s", e.getClass().getName());
+            return null;
         }
     }
 

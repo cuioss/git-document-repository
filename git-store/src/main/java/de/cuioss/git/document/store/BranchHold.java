@@ -221,7 +221,7 @@ final class BranchHold {
     StoreResult<Boolean> open(List<StoreEvents.Update> updates) {
         SortedMap<String, String> failures = new TreeMap<>();
         try {
-            for (Ref branch : clone.repository().getRefDatabase().getRefsByPrefix(StoreReferences.HEADS)) {
+            for (Ref branch : RepositoryReader.references(clone.repository(), StoreReferences.HEADS)) {
                 recordFetched(branch).ifPresent(detail -> failures.put(branch.getName(), detail));
             }
         }
@@ -469,10 +469,10 @@ final class BranchHold {
         try {
             // a held branch the remote deleted may have no reference left, so the holds are visited as well
             Set<String> branches = new TreeSet<>(holds.keySet());
-            for (Ref branch : repository.getRefDatabase().getRefsByPrefix(StoreReferences.HEADS)) {
+            for (Ref branch : RepositoryReader.references(repository, StoreReferences.HEADS)) {
                 branches.add(branch.getName());
             }
-            for (Ref fetched : repository.getRefDatabase().getRefsByPrefix(StoreReferences.FETCHED_HEADS)) {
+            for (Ref fetched : RepositoryReader.references(repository, StoreReferences.FETCHED_HEADS)) {
                 branches.add(StoreReferences.HEADS
                         + fetched.getName().substring(StoreReferences.FETCHED_HEADS.length()));
             }
@@ -634,8 +634,9 @@ final class BranchHold {
     /**
      * Updates or deletes a reference of the hold. JGit 8.0.0 {@code RefUpdate.updateImpl} parses the commit the
      * reference stands on and the new one, so both are read as the walks of the hold read them, through the one reader
-     * ({@link RepositoryReader#update(ObjectReader, RefUpdate)}): a malformed commit ends the hold
-     * as the {@code CorruptObjectException} of every other read.
+     * ({@link RepositoryReader#update(ObjectReader, RefUpdate)}): a malformed commit ends an update of
+     * the hold as the {@code CorruptObjectException} of every other read, and a forced deletion deletes the
+     * reference whatever commit it stands on.
      */
     private RefUpdate.Result update(RefUpdate update, boolean delete) throws IOException {
         try (var headers = new HeaderOnlyReader(clone.repository())) {

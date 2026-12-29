@@ -450,7 +450,7 @@ public final class AnchorVerification {
         Set<ObjectId> subjects = new LinkedHashSet<>();
         try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = RepositoryReader.walk(reader)) {
             List<ObjectId> versions = new ArrayList<>();
-            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.GIT_TAGS)) {
+            for (Ref ref : RepositoryReader.references(repository, StoreReferences.GIT_TAGS)) {
                 OptionalInt number = StoreReferences.checkpointNumber(ref.getName());
                 if (number.isPresent()) {
                     checkpoints.put(number.getAsInt(), ref.getObjectId());

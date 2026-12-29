@@ -239,7 +239,7 @@ public final class AppliedDrafts {
     private static Map<ObjectId, ObjectId> written(Repository repository, String draftRef) throws IOException {
         String prefix = StoreReferences.applyingPrefix(draftRef);
         Map<ObjectId, ObjectId> applying = new LinkedHashMap<>();
-        for (Ref ref : repository.getRefDatabase().getRefsByPrefix(prefix)) {
+        for (Ref ref : RepositoryReader.references(repository, prefix)) {
             String save = ref.getName().substring(prefix.length());
             @Nullable ObjectId applied = ref.getObjectId();
             if (applied != null && GitIdentity.isFullCommitId(save)) {

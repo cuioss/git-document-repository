@@ -610,7 +610,7 @@ final class Uploads {
         Objects.requireNonNull(cutoff, "cutoff");
         int deleted = 0;
         int locked = 0;
-        for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.UPLOADS)) {
+        for (Ref ref : RepositoryReader.references(repository, StoreReferences.UPLOADS)) {
             String id = ref.getName().substring(StoreReferences.UPLOADS.length());
             @Nullable ObjectId blob = ref.getObjectId();
             if (blob == null || !Ulid.isValid(id) || Ulid.time(id).isAfter(cutoff)) {

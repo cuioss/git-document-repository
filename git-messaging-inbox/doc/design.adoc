@@ -158,6 +158,11 @@ follows every save and fetch of the writer. One search reads one published index
 |the recipient has no branch |`OK`, empty
 |the index is stale (`StoreIndex.isStale()`), or a refresh changed what it holds while the search asked (`Inbox.current`)
 |`UNAVAILABLE`, `inbox: the index is stale`
+|the branch of an inbox has a reference file that is no reference: after the transfer of a fetch, the hold of the
+writer lists the branches and ends as `FAILED` (`<alias>: hold: ReferenceListingException`) before it holds or moves
+a branch; the index lists the branches of the clone also when the fetch moved nothing, and is stale
+(xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23]; `InboxQueryTest#branchThatIsNoReference`)
+|`UNAVAILABLE`, `inbox: the index is stale`, never an inbox without the message
 |the recipient is no pseudonym a branch can be named by |`MALFORMED`, `recipient: invalid`
 |a file of the recipient is no message |`MALFORMED`, `inbox: <ulid>: the file cannot be read as a message`
 |===
@@ -355,6 +360,12 @@ signed root commit holding the open messages and nothing else. Ids, contents and
 * *It reads the new repository before it writes.* While the store of the new repository holds an inbox back, the call
   is `REFUSED` with the detail `target: the store holds a branch back`. An inbox there that cannot be read is the
   passed-on outcome of that read, with the detail `target: an inbox cannot be read`.
+* *It lists the inboxes with the checked listing of `git-core`*
+  (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23]). An inbox of either repository
+  whose reference file is no reference ends the call as the passed-on `FAILED`, naming `ReferenceListingException`
+  and no recipient: at the fetch of its writer, or at the comparison (`inbox: ReferenceListingException`). Such an
+  inbox is never taken for one without open messages or one that was not carried
+  (`InboxRotationTest#failsForAnInboxThatIsNoReference`, `failsForAnInboxOfTheTargetThatIsNoReference`).
 * *The new repository is another one.* The writer of the inbox itself and a second writer whose clone names the same
   physical repository are `MALFORMED`, with the detail `target: the repository of this inbox`. The remotes of the
   two clones are compared by `StoreRepository.physical()` of `git-store`, so another spelling of one remote, a path

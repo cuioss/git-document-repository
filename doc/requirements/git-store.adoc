@@ -120,16 +120,21 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-6[GDR-STORE-6].
 * `expireDrafts` must not wait for another operation on the repository: while one holds it, the expiry must return a
   conflict at once, deleting nothing, and the caller retries.
 * A garbage collection must remove objects reachable only from deleted drafts.
-* While a directory of references of the repository cannot be listed, or a reference in it cannot be read,
-  `expireDrafts` must delete nothing and collect
-  no garbage, and must end with a failure: a draft it cannot see must not count as garbage.
-* A draft that cannot be read must be kept and counted, and must not stop the expiry: the other drafts, the unused
-  uploads and the garbage collection must still be handled.
+* `expireDrafts` must list every reference of the repository before its first delete. While that listing cannot be
+  made in full (xref:git-core.adoc#GDR-CORE-23[GDR-CORE-23]), it must delete nothing and collect no garbage, and must
+  end with a failure: a draft it cannot see must not count as garbage. That holds for a directory that cannot be
+  listed and for a reference file that cannot be read or is damaged, as a crash or a full disk leaves one.
+* A listing that fails later in the run must end the run before the garbage collection. What the run deleted before
+  stays deleted and must be reported.
+* A draft that cannot be read must be kept and counted, and must keep no other draft, no unused record and no unused
+  upload from its delete.
+* `expireDrafts` must never delete a draft it cannot read: only a person removes one, its user by discarding it or an
+  operator.
 * A commit that cannot be parsed and is reachable from a reference must end the garbage collection with a failure, not with
-  an exception.
+  an exception. While a kept draft is the cause, the failure and the log must say that a draft is, naming none.
 * `expireDrafts` must tell its caller which drafts it deleted, whatever came after the delete, with the number of
-  drafts it could not read and what it left undone. A run that deleted no draft and is not complete must name the
-  first step it left undone. Every run must log the number of deleted drafts.
+  drafts it could not read and what it left undone. A run that deleted no draft and is not complete must answer with
+  a non-success of a step it left undone. Every run that reached its deletes must log the number of deleted drafts.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-7[GDR-STORE-7].
 

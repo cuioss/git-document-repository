@@ -252,7 +252,8 @@ public final class StoreIndex<E> implements AutoCloseable {
          * requested from a contributor of a running refresh or snapshot of this or any other index of the writer,
          * which holds the shared lock already (a hold count above one), is deferred to the next save, finalize or fetch: it neither
          * refreshes nor clears the flag, so a contributor that fetches cannot recurse, and two indexes of a writer
-         * never wait for each other's lock.
+         * never wait for each other's lock. An index that is current, and every index for such a nested call, lists
+         * the branches instead and is marked stale when that fails ({@link #markStaleUnlessListed()}).
          */
         @Override
         public void unchanged() {
@@ -261,9 +262,33 @@ public final class StoreIndex<E> implements AutoCloseable {
                 // the hold count, not an own flag: only the outermost holder retries, a nested call returns
                 if (stale && lock.getHoldCount() == 1) {
                     refreshQuietly();
+                } else {
+                    // also for a nested call, whose refresh may clear the flag when it publishes: the listing takes
+                    // no lock and starts no refresh
+                    markStaleUnlessListed();
                 }
             } finally {
                 lock.unlock();
+            }
+        }
+
+        /**
+         * Lists the branches for an operation that moved no reference, and marks the index stale when the listing
+         * fails: a branch whose reference file is no reference may stand at a commit the index does not hold, and an
+         * operation that ends at that file moves nothing (GDR-CORE-23). The next save, finalize or fetch then retries
+         * the refresh. It runs also for an operation a contributor of a running refresh or snapshot makes; a refresh
+         * that runs then keeps the mark.
+         */
+        private void markStaleUnlessListed() {
+            try {
+                RepositoryReader.references(repository, StoreReferences.HEADS);
+            } catch (IOException e) {
+                if (lock.getHoldCount() > 1) {
+                    // a refresh that runs keeps the mark, as for a move a contributor reports
+                    movedDuringRefresh = true;
+                }
+                stale = true;
+                LOGGER.debug("The branches of the index of %s were not listed: %s", alias, e.getClass().getName());
             }
         }
 
@@ -420,7 +445,7 @@ public final class StoreIndex<E> implements AutoCloseable {
      * @throws IOException if the references of the clone cannot be read
      */
     boolean behindFetched(View<E> view) throws IOException {
-        for (Ref fetched : repository.getRefDatabase().getRefsByPrefix(StoreReferences.FETCHED_HEADS)) {
+        for (Ref fetched : RepositoryReader.references(repository, StoreReferences.FETCHED_HEADS)) {
             String branch = StoreReferences.HEADS
                     + fetched.getName().substring(StoreReferences.FETCHED_HEADS.length());
             @Nullable Source<E> source = view.published.get(branch);
@@ -803,7 +828,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             Map<String, Source<E>> before = current.get();
             Map<String, Source<E>> next = new HashMap<>();
             List<PresentSource> present = new ArrayList<>();
-            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.HEADS)) {
+            for (Ref ref : RepositoryReader.references(repository, StoreReferences.HEADS)) {
                 @Nullable Scope scope = scope(ref.getName());
                 @Nullable ObjectId tip = ref.getObjectId();
                 if (scope != null && tip != null) {

@@ -396,7 +396,7 @@ public final class ListDocuments {
             }
             if (!kind.isNumbered()) {
                 String prefix = HEADS + collection + "/";
-                for (Ref branch : repository.getRefDatabase().getRefsByPrefix(prefix)) {
+                for (Ref branch : RepositoryReader.references(repository, prefix)) {
                     addBranch(sources, branch, directory, branch.getName().substring(prefix.length()));
                 }
             }

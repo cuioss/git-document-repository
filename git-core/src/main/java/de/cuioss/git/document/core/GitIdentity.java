@@ -338,7 +338,7 @@ public final class GitIdentity {
     }
 
     private static List<String> matchingRefs(Repository repository, String name) throws IOException {
-        return repository.getRefDatabase().getRefs().stream()
+        return RepositoryReader.references(repository).stream()
                 .map(Ref::getName)
                 .filter(refName -> name.equals(refName) || name.equals(Repository.shortenRefName(refName)))
                 .distinct()

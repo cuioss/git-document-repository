@@ -442,7 +442,7 @@ final class DraftReferences {
         Objects.requireNonNull(refName, "refName");
         try {
             List<String> names = new ArrayList<>(List.of(refName, StoreReferences.applied(refName)));
-            repository.getRefDatabase().getRefsByPrefix(StoreReferences.applyingPrefix(refName))
+            RepositoryReader.references(repository, StoreReferences.applyingPrefix(refName))
                     .forEach(ref -> names.add(ref.getName()));
             for (String name : names) {
                 Optional<ObjectId> tip = tip(name);
@@ -487,7 +487,7 @@ final class DraftReferences {
         }
         String prefix = StoreReferences.drafts(pseudonym);
         try (RevWalk walk = RepositoryReader.walk(repository)) {
-            List<Ref> refs = new ArrayList<>(repository.getRefDatabase().getRefsByPrefix(prefix));
+            List<Ref> refs = new ArrayList<>(RepositoryReader.references(repository, prefix));
             List<Draft> drafts = new ArrayList<>(refs.size());
             for (Ref ref : refs) {
                 draft(walk, prefix, ref).ifPresent(drafts::add);

@@ -30,6 +30,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -775,6 +776,244 @@ class StoreIndexTest {
                                 refreshed.entries().get(layout.working()), "with the entries read at it"),
                         () -> assertEquals(index.entries(layout.workingBranch(), layout.documents()),
                                 refreshed.entries(), "the same entries as entries returns"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-9: a new branch whose reference file is no reference marks the index stale")
+        void damagedReferenceOfNewBranchMarksStale(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var other = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            var otherBranch = StoreReferences.target(other);
+            var recorder = new Recorder();
+            var events = new StoreEvents(updates -> {
+                // no listeners in this test
+            });
+            Map<DocumentCollection, IndexContributor<String>> contributors = new LinkedHashMap<>();
+            contributors.put(layout.documents(), recorder);
+            contributors.put(layout.numbered(), recorder);
+
+            try (var index = value(StoreIndex.open(word(), repository, events, contributors))) {
+                boolean staleWhenBuilt = index.isStale();
+                var otherTip = commit(repository, otherBranch,
+                        merged(layout.main(), Map.of(path(other, ".json"), content())), layout.mainTip());
+                var mainTip = commit(repository, StoreReferences.MAIN,
+                        merged(layout.main(), Map.of(path(layout.finalized(), ".json"), content())),
+                        layout.mainTip());
+                var move = List.of(new StoreEvents.Update(StoreReferences.MAIN, layout.mainTip().name(),
+                        mainTip.name()));
+                Path file = repository.getDirectory().toPath().resolve(otherBranch);
+                Files.writeString(file, "");
+
+                events.emit(move);
+                boolean staleWhenDamaged = index.isStale();
+                var otherWhenDamaged = index.commitId(otherBranch);
+                Files.writeString(file, otherTip.name() + "\n");
+                events.emit(move);
+
+                assertAll(
+                        () -> assertFalse(staleWhenBuilt, "an index that read every source is not stale"),
+                        () -> assertTrue(staleWhenDamaged,
+                                "an index that could not list every branch does not answer as current"),
+                        () -> assertEquals(Optional.empty(), otherWhenDamaged, "the branch is not indexed meanwhile"),
+                        () -> assertFalse(index.isStale(), "the refresh after the repair read every source"),
+                        () -> assertEquals(Optional.of(otherTip.name()), index.commitId(otherBranch),
+                                "the branch is indexed at its tip"),
+                        () -> assertEquals(Optional.of(mainTip.name()), index.commitId(StoreReferences.MAIN),
+                                "main is published fresh"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-9: an operation that moves nothing marks a current index stale while a branch is no reference")
+        void damagedReferenceMarksStaleWithoutAMove(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var recorder = new Recorder();
+            var events = new StoreEvents(updates -> {
+                // no listeners in this test
+            });
+            Map<DocumentCollection, IndexContributor<String>> contributors = new LinkedHashMap<>();
+            contributors.put(layout.documents(), recorder);
+            contributors.put(layout.numbered(), recorder);
+
+            try (var index = value(StoreIndex.open(word(), repository, events, contributors))) {
+                Path file = repository.getDirectory().toPath().resolve(StoreReferences.MAIN);
+                boolean loose = Files.isRegularFile(file);
+                events.emit(List.of());
+                boolean staleWhenListed = index.isStale();
+                Files.writeString(file, "");
+
+                events.emit(List.of());
+                boolean staleWhenDamaged = index.isStale();
+                Files.writeString(file, layout.mainTip().name() + "\n");
+                events.emit(List.of());
+
+                assertAll(
+                        () -> assertTrue(loose, "main is a loose reference of the repository"),
+                        () -> assertFalse(staleWhenListed, "an operation that moved nothing leaves the index current"),
+                        () -> assertTrue(staleWhenDamaged,
+                                "an index whose branches cannot be listed does not answer as current"),
+                        () -> assertFalse(index.isStale(), "the retry after the repair read every source"),
+                        () -> assertEquals(Optional.of(layout.mainTip().name()),
+                                index.commitId(StoreReferences.MAIN), "main is published at its commit"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-9: an operation a snapshot contributor makes marks the index stale while a branch is no reference")
+        void damagedReferenceMarksStaleFromWithinASnapshot(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var events = new StoreEvents(updates -> {
+                // no listeners in this test
+            });
+            Path file = repository.getDirectory().toPath().resolve(StoreReferences.MAIN);
+            var nested = new AtomicBoolean();
+            var damaging = new AtomicBoolean();
+            IndexContributor<String> emitting = document -> {
+                if (damaging.get()) {
+                    // the file is damaged once the snapshot has resolved its commit
+                    try {
+                        Files.writeString(file, "");
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                }
+                if (nested.get()) {
+                    // as a contributor whose fetch ends at the hold and moves nothing
+                    events.emit(List.of());
+                }
+                return document.source();
+            };
+            Map<DocumentCollection, IndexContributor<String>> contributors = new LinkedHashMap<>();
+            contributors.put(layout.documents(), emitting);
+            contributors.put(layout.numbered(), emitting);
+
+            try (var index = value(StoreIndex.open(word(), repository, events, contributors))) {
+                nested.set(true);
+                value(index.snapshot(layout.mainTip().name()));
+                boolean staleWhenListed = index.isStale();
+                damaging.set(true);
+
+                value(index.snapshot(layout.mainTip().name()));
+                boolean staleWhenDamaged = index.isStale();
+                damaging.set(false);
+                nested.set(false);
+                Files.writeString(file, layout.mainTip().name() + "\n");
+                events.emit(List.of());
+
+                assertAll(
+                        () -> assertFalse(staleWhenListed, "a nested operation that moved nothing leaves it current"),
+                        () -> assertTrue(staleWhenDamaged,
+                                "an index whose branches cannot be listed does not answer as current"),
+                        () -> assertFalse(index.isStale(), "the retry after the repair read every source"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-9: an operation a refresh contributor makes keeps the index stale while a branch is no reference")
+        void damagedReferenceMarksStaleFromWithinARefresh(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var events = new StoreEvents(updates -> {
+                // no listeners in this test
+            });
+            Path file = repository.getDirectory().toPath().resolve(StoreReferences.MAIN);
+            var damaging = new AtomicBoolean();
+            var calls = new AtomicInteger();
+            IndexContributor<String> emitting = document -> {
+                if (damaging.get()) {
+                    calls.incrementAndGet();
+                    // the file is damaged once the refresh has listed the branches
+                    try {
+                        Files.writeString(file, "");
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                    // as a contributor whose fetch ends at the hold and moves nothing
+                    events.emit(List.of());
+                }
+                return document.source();
+            };
+            Map<DocumentCollection, IndexContributor<String>> contributors = new LinkedHashMap<>();
+            contributors.put(layout.documents(), emitting);
+            contributors.put(layout.numbered(), emitting);
+
+            try (var index = value(StoreIndex.open(word(), repository, events, contributors))) {
+                var mainTip = commit(repository, StoreReferences.MAIN,
+                        merged(layout.main(), Map.of(path(layout.finalized(), ".json"), content())),
+                        layout.mainTip());
+                var move = List.of(new StoreEvents.Update(StoreReferences.MAIN, layout.mainTip().name(),
+                        mainTip.name()));
+                damaging.set(true);
+
+                events.emit(move);
+                boolean staleWhenDamaged = index.isStale();
+                damaging.set(false);
+                Files.writeString(file, mainTip.name() + "\n");
+                events.emit(List.of());
+
+                assertAll(
+                        () -> assertTrue(calls.get() > 0, "the refresh called the contributor"),
+                        () -> assertTrue(staleWhenDamaged,
+                                "the refresh that published does not clear the mark of the failed listing"),
+                        () -> assertFalse(index.isStale(), "the retry after the repair read every source"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-9: a branch whose reference file is no reference stays at its commit, not at the packed one")
+        void damagedReferenceAboveAPackedEntryKeepsTheCommit(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var other = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            var otherBranch = StoreReferences.target(other);
+            var older = commit(repository, otherBranch,
+                    merged(layout.main(), Map.of(path(other, ".json"), content())), layout.mainTip());
+            Files.writeString(repository.getDirectory().toPath().resolve("packed-refs"),
+                    older.name() + " " + otherBranch + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            var newer = commit(repository, otherBranch,
+                    merged(layout.main(), Map.of(path(other, ".json"), content())), older);
+            var recorder = new Recorder();
+            var events = new StoreEvents(updates -> {
+                // no listeners in this test
+            });
+            Map<DocumentCollection, IndexContributor<String>> contributors = new LinkedHashMap<>();
+            contributors.put(layout.documents(), recorder);
+            contributors.put(layout.numbered(), recorder);
+
+            try (var index = value(StoreIndex.open(word(), repository, events, contributors))) {
+                boolean staleWhenBuilt = index.isStale();
+                var otherWhenBuilt = index.commitId(otherBranch);
+                var mainTip = commit(repository, StoreReferences.MAIN,
+                        merged(layout.main(), Map.of(path(layout.finalized(), ".json"), content())),
+                        layout.mainTip());
+                var move = List.of(new StoreEvents.Update(StoreReferences.MAIN, layout.mainTip().name(),
+                        mainTip.name()));
+                Path file = repository.getDirectory().toPath().resolve(otherBranch);
+                Files.writeString(file, "");
+
+                events.emit(move);
+                boolean staleWhenDamaged = index.isStale();
+                var otherWhenDamaged = index.commitId(otherBranch);
+                Files.writeString(file, newer.name() + "\n");
+                events.emit(move);
+
+                assertAll(
+                        () -> assertFalse(staleWhenBuilt, "an index that read every source is not stale"),
+                        () -> assertEquals(Optional.of(newer.name()), otherWhenBuilt,
+                                "the branch is indexed at the commit of its reference file"),
+                        () -> assertTrue(staleWhenDamaged,
+                                "an index that could not list every branch does not answer as current"),
+                        () -> assertEquals(Optional.of(newer.name()), otherWhenDamaged,
+                                "the branch does not go back to the commit of packed-refs"),
+                        () -> assertFalse(index.isStale(), "the refresh after the repair read every source"),
+                        () -> assertEquals(Optional.of(newer.name()), index.commitId(otherBranch),
+                                "the branch is still at its commit"),
+                        () -> assertEquals(Optional.of(mainTip.name()), index.commitId(StoreReferences.MAIN),
+                                "main is published fresh"));
             }
         }
     }
