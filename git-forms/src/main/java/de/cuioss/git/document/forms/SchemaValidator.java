@@ -259,8 +259,9 @@ public final class SchemaValidator {
                 }
             }
             // the errors and annotations name the places of the schema without the marks, which are the same
+            DataNode.requireDataModel(withoutRequired);
             URI uri = validator.registerSchema(SchemaResources.BASE,
-                    DataNode.root(CountedEvaluations.marked(withoutRequired, pointers)));
+                    DataNode.rootOfMarked(CountedEvaluations.marked(withoutRequired, pointers)));
             Map<String, @Nullable Object> definitions = new LinkedHashMap<>();
             Map<Object, URI> applied = new IdentityHashMap<>();
             for (Map<?, ?> schemaObject : schemaObjects) {

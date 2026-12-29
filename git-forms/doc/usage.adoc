@@ -1471,8 +1471,10 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   above it and reaches that number: 40 levels above 4,000 rows pass, 40 levels above 40,000 rows do not. A schema
   that uses them at one level validates its content once. The limit also holds
   for a document that was stored under another schema: every call checks the data it would save and never passes them
-  unchecked. So a transition, a stage operation or an attached file whose edit brings the document within the limit is
-  saved, and one that leaves it beyond the limit is refused (`StoredBeyondTheBoundTest`). A finalize left unfinished
+  unchecked. So a transition or a stage operation whose edit brings the document within the limit is saved, and one
+  that leaves it beyond the limit is refused (`StoredBeyondTheBoundTest`). `Attachments.attach` and `detach` write the
+  draft and evaluate no schema, so they succeed on such a document; the transition or stage operation that saves the
+  draft is checked as every other. A finalize left unfinished
   saves nothing when it is resumed, so it brings no edit: it checks the saved data and stays refused until the schema
   is one whose check of them stays within the limit.
 * Memory of a check: within the limit of the evaluations, the work and the memory of a check grow with the size of the

@@ -465,4 +465,51 @@ class RepeatedEvaluationsTest {
                 () -> assertInstanceOf(ValidationResult.Valid.class, validator.required(contains, data),
                         "200,000 validations of one integer each evaluate nothing again"));
     }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: the empty values of a mapping held at many places count with it in the check of the"
+            + " mandatory fields")
+    void emptyValuesOfASharedMappingCount() {
+        var properties = new StringBuilder();
+        for (int index = 0; index < 32; index++) {
+            properties.append(index == 0 ? "" : ", ").append("\"e").append(index)
+                    .append("\": {\"type\": \"object\", \"required\": [\"x\"]}");
+        }
+        var rows = schema("{" + DRAFT + ", \"type\": \"object\", \"properties\": {\"rows\": {\"type\": \"array\", "
+                + "\"items\": {\"type\": \"object\", \"properties\": {" + properties + "}}}}}");
+        List<Object> shared = new ArrayList<>();
+        List<Object> own = new ArrayList<>();
+        Map<String, @Nullable Object> one = emptyValues();
+        for (int row = 0; row < 4_500; row++) {
+            shared.add(one);
+            own.add(emptyValues());
+        }
+
+        assertAll(
+                () -> assertEquals(BEYOND_THE_BUDGET, validator.required(rows, Map.of("rows", shared)),
+                        "4,499 further places of a mapping and its 32 empty values"),
+                () -> assertEquals(144_000,
+                        assertInstanceOf(ValidationResult.MandatoryFieldsMissing.class,
+                                validator.required(rows, Map.of("rows", own))).pointers().size(),
+                        "rows of their own are met once, and each empty value misses its field"));
+    }
+
+    private static Map<String, @Nullable Object> emptyValues() {
+        Map<String, @Nullable Object> row = new LinkedHashMap<>();
+        for (int index = 0; index < 32; index++) {
+            row.put("e" + index, new LinkedHashMap<>());
+        }
+        return row;
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {63, 64})
+    @DisplayName("GDR-FORMS-2: a boolean schema counts at every depth the reader takes a schema at")
+    void booleanSchemaAtTheDeepestLevel(int levels) {
+        // each level is a schema object and its mapping of properties: 64 levels nest 128 mappings
+        var deep = schema("{" + DRAFT + ", \"type\": \"object\", \"properties\": {\"a\": "
+                + "{\"properties\": {\"a\": ".repeat(levels - 1) + "true" + "}}".repeat(levels - 1) + "}}");
+
+        assertInstanceOf(ValidationResult.Valid.class, validator.validate(deep, Map.of("a", Map.of())));
+    }
 }

@@ -133,6 +133,22 @@ final class DataNode implements JsonNode {
     }
 
     /**
+     * The root node of a schema in which {@link CountedEvaluations#marked(Map, java.util.Set)} put a schema object in the place
+     * of each boolean schema: such an object lies one level below the deepest container of the schema as read, so
+     * the copy may be nested one level deeper than {@value #MAX_DEPTH}. The schema as read is bounded by
+     * {@link #requireDataModel(Object)}.
+     *
+     * @param marked the marked copy of a schema
+     * @return the node, whose JSON Pointer is the empty string
+     * @throws IllegalArgumentException if the value or a value inside it is outside the data model, or if it is nested
+     *                                  deeper than one level more than {@value #MAX_DEPTH}
+     */
+    static DataNode rootOfMarked(Map<String, @Nullable Object> marked) {
+        requireDataModel(marked, MAX_DEPTH + 1);
+        return new DataNode(marked, null, "", 0);
+    }
+
+    /**
      * The value of the data model this node stands for, by which {@link EvaluatedValues} tells a value from its node.
      *
      * @return the value
@@ -183,6 +199,10 @@ final class DataNode implements JsonNode {
      *                                  deeper than {@value #MAX_DEPTH} levels
      */
     static void requireDataModel(@Nullable Object value) {
+        requireDataModel(value, MAX_DEPTH);
+    }
+
+    private static void requireDataModel(@Nullable Object value, int levels) {
         Map<Object, Integer> deepest = new IdentityHashMap<>();
         Deque<Pending> pending = new ArrayDeque<>();
         pending.push(new Pending(value, 0));
@@ -197,7 +217,7 @@ final class DataNode implements JsonNode {
             }
             if (current instanceof List<?> || current instanceof Map<?, ?>) {
                 int depth = next.depth() + 1;
-                if (depth > MAX_DEPTH) {
+                if (depth > levels) {
                     throw new TooDeep();
                 }
                 Integer seen = deepest.get(current);

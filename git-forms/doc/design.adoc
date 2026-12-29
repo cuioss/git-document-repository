@@ -569,7 +569,10 @@ itself and asks no factory
 A schema that is `false` records an error each time it is applied, `additionalProperties: false` one for each
 property and `items: false` one for each item. So the schema registered with the validator is a copy in which every
 schema carries a mark (`CountedEvaluations.marked`): a schema object the keyword `gdr-applied` as its last one, a
-boolean schema an object that holds the mark alone, with the boolean as its value. The prefix `gdr-` is reserved in a schema, so no
+boolean schema an object that holds the mark alone, with the boolean as its value. That object lies one level below
+the deepest container of the schema as read, so the copy is taken one level deeper than the 128 levels of a schema
+(`DataNode.rootOfMarked`), and a boolean schema counts at every depth a schema is read at
+(`RepeatedEvaluationsTest.booleanSchemaAtTheDeepestLevel`). The prefix `gdr-` is reserved in a schema, so no
 schema file holds the keyword. The factory makes an evaluator for the mark where the schema object
 has no other one: it answers as the boolean schema and counts as every other evaluator. Every other value is copied
 as it is, so the errors and annotations name the places of the schema file, and a violation of the mark reads
@@ -595,7 +598,8 @@ a keyword of the schema on a value to decide what the schema leaves unevaluated`
 answer of another evaluator nor that of a schema it applies (`Evaluator.Result.isValid` is not public in 1.9.1), so
 the module cannot keep the answer of an outer validation for the values below.
 `MandatoryFields` counts a schema it applies to a mapping or a list it has applied that schema to at another place,
-and stops once the budget is spent. `DistinctItems` asks the budget for each node it writes into a key
+and every schema it applies below such a value, to its empty values too, which no identity tells apart
+(`RepeatedEvaluationsTest.emptyValuesOfASharedMappingCount`), and stops once the budget is spent. `DistinctItems` asks the budget for each node it writes into a key
 (<<unique-items>>), since data built in memory may hold one list in many places. The comparison of
 a save with its tip (<<GDR-FORMS-8>>) counts every string of a tip whose check was not decided as held in its field,
 as for a tip the schema no longer accepts (<<GDR-FORMS-13>>): no save makes a document beyond a bound, so such a tip
