@@ -17,6 +17,9 @@ package de.cuioss.git.document.core;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
+import java.nio.file.FileSystemLoopException;
 import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -204,11 +207,25 @@ final class CheckedReferences {
         return isDirectory(current);
     }
 
+    /**
+     * Tells whether a path is a directory. One that does not exist is none, and neither is one below a file: a
+     * reference may take the place of the directory above between two of these questions, which the JDK reports as a
+     * {@link NoSuchFileException}, a {@link NotDirectoryException} or a plain {@link FileSystemException}, so for
+     * the last the directory above is asked. A path that may not be read and a loop of links stay failures.
+     */
     private static boolean isDirectory(Path path) throws IOException {
         try {
             return Files.readAttributes(path, BasicFileAttributes.class).isDirectory();
-        } catch (NoSuchFileException _) {
+        } catch (NoSuchFileException | NotDirectoryException _) {
             return false;
+        } catch (AccessDeniedException | FileSystemLoopException e) {
+            throw e;
+        } catch (FileSystemException e) {
+            @Nullable Path parent = path.getParent();
+            if (parent != null && Files.isRegularFile(parent)) {
+                return false;
+            }
+            throw e;
         }
     }
 
