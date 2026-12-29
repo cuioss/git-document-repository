@@ -15,18 +15,15 @@
  */
 package de.cuioss.git.document.forms;
 
-import java.util.ArrayDeque;
-import java.util.Collection;
-import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 
+import dev.harrel.jsonschema.JsonNode;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -58,15 +55,22 @@ import org.jspecify.annotations.Nullable;
  * The validator evaluates every branch of {@code allOf}, {@code anyOf} and {@code oneOf} and remembers no answer. Under
  * a recursive schema whose branches describe the same children, as the branches {@code and} and {@code or} of a tree
  * of conditions do, each level of the data therefore doubles the evaluations, and whoever may save a document decides
- * the depth. So the evaluations of the keywords in one check, those that decide what a schema leaves unevaluated
- * ({@link EvaluatedLocations}) included, are at most {@value #EVALUATIONS} and {@value #EVALUATIONS_PER_VALUE} more for
- * each value of the data ({@link #forData(Object)}). The validator keeps an annotation or an error for an evaluation
- * until the schema around it is decided, each with the path that led to it, so the bound also limits what one check
- * holds in memory: measured with {@code dev.harrel:json-schema} 1.9.1, a tree of conditions of five levels with three
- * conditions each takes about 117,000 evaluations and a chain of twelve about 110,000, which both stay within it. The
- * bound counts work and no time, so the same schema and data
- * give the same answer everywhere. A check beyond it has one finding, {@link #TOO_MANY_EVALUATIONS} at the document,
- * and no other: every evaluation after the last one allowed fails without being made.
+ * the depth. A schema that looks at each value once does not: its evaluations grow with the data and no faster. So a
+ * check counts the evaluations of a keyword on a value the keyword was evaluated on before
+ * ({@link #evaluation(int, JsonNode, boolean)}), those that decide what a schema leaves unevaluated
+ * ({@link EvaluatedLocations}) included, and makes at most {@value #EVALUATIONS} of them, whatever the data hold: a
+ * value no schema looks at adds nothing, and the first evaluation of each keyword on each value is free
+ * ({@link EvaluatedValues}).
+ * <p>
+ * The validator keeps an annotation or an error for an evaluation until the schema around it is decided, each with the
+ * path that led to it, and that is what a check holds in memory. Measured with {@code dev.harrel:json-schema} 1.9.1:
+ * a tree under two branches that are both satisfied keeps one annotation for every second evaluation, 43 MB at 139,256
+ * evaluations 14 levels deep and four times that when the tree lies below 100 further levels, since the paths grow
+ * with the depth; a tree of conditions under {@code oneOf} keeps next to nothing at 3,670,002 evaluations. The first
+ * evaluations keep what the schema says about the data once: 133 MB for 1,500,000 integers with a {@code title}, the
+ * most a data file of the reader holds. The bound counts work and no time, so the same schema and data give the same
+ * answer everywhere. A check beyond it has one finding, {@link #TOO_MANY_EVALUATIONS} at the document, and no other:
+ * every evaluation after the last one allowed fails without being made.
  * <p>
  * The budget of a check is bound to the thread while the check runs ({@link #during}), since the validator hands its
  * evaluators no state of their own; the evaluation of {@code dev.harrel:json-schema} 1.9.1 runs on the thread of its
@@ -97,70 +101,43 @@ final class MatchBudget {
     /** The message of a match that reads its text too often or needs too much stack. */
     static final String TOO_COSTLY = "takes too many steps to match against the pattern of the schema";
 
-    /** The evaluations of keywords in a check beside those per value. */
+    /** The evaluations of a keyword on a value it was evaluated on before that one check makes. */
     static final long EVALUATIONS = 1L << 17;
 
-    /** The evaluations of keywords each value of the data adds: a mapping, a list or a scalar. */
-    static final int EVALUATIONS_PER_VALUE = 32;
-
-    /** The message of a check that would evaluate more keywords than its budget holds. */
-    static final String TOO_MANY_EVALUATIONS = "needs more evaluations of the schema than one check makes: "
-            + EVALUATIONS + " and " + EVALUATIONS_PER_VALUE + " for each value of the data";
+    /** The message of a check that would evaluate keywords again more often than its budget holds. */
+    static final String TOO_MANY_EVALUATIONS = "needs more than " + EVALUATIONS
+            + " evaluations of a keyword of the schema on a value it was evaluated on before";
 
     private static final ScopedValue<MatchBudget> CURRENT = ScopedValue.newInstance();
 
     private final Map<String, Violation> refused = new LinkedHashMap<>();
     private long allowed = READS;
     private long used;
-    /** The evaluations of keywords still allowed. */
-    private long left;
+    /** The repeated evaluations still allowed. */
+    private long left = EVALUATIONS;
     private boolean spent;
+    /** The keywords evaluated on each value in the running validation; {@code null} for a budget that counts none. */
+    private @Nullable EvaluatedValues evaluated;
     /** The refusals of the validation that runs apart, by their JSON Pointer within its value; {@code null} outside one. */
     private @Nullable Map<String, Violation> within;
 
     /** Creates a budget that bounds the matches and no evaluation, for a lookup that evaluates no keyword. */
     MatchBudget() {
-        this(Long.MAX_VALUE);
+        this(null);
     }
 
-    private MatchBudget(long allowed) {
-        this.left = allowed;
+    private MatchBudget(@Nullable EvaluatedValues evaluated) {
+        this.evaluated = evaluated;
     }
 
     /**
-     * Creates the budget of a check of data: {@value #EVALUATIONS} evaluations and {@value #EVALUATIONS_PER_VALUE}
-     * more for each value.
+     * Creates the budget of a check of data: its matches, and {@value #EVALUATIONS} evaluations of a keyword on a
+     * value it was evaluated on before.
      *
-     * @param data the data of the check, which has passed {@link DataNode#requireDataModel(Object)}, so it holds no
-     *             cycle; a mapping or a list that several parents share is counted once, with its values
      * @return the budget
      */
-    static MatchBudget forData(@Nullable Object data) {
-        return new MatchBudget(EVALUATIONS + EVALUATIONS_PER_VALUE * values(data));
-    }
-
-    /** The number of values a value holds, itself included: the walk runs over an explicit stack. */
-    private static long values(@Nullable Object data) {
-        long count = 1;
-        Set<Object> walked = FormSchema.identitySet();
-        Deque<Object> pending = new ArrayDeque<>();
-        if (data != null) {
-            pending.push(data);
-        }
-        while (!pending.isEmpty()) {
-            Collection<?> inside = switch (pending.pop()) {
-                case Map<?, ?> map when walked.add(map) -> map.values();
-                case List<?> list when walked.add(list) -> list;
-                default -> List.of();
-            };
-            count += inside.size();
-            for (Object value : inside) {
-                if (value instanceof Map<?, ?> || value instanceof List<?>) {
-                    pending.push(value);
-                }
-            }
-        }
-        return count;
+    static MatchBudget forCheck() {
+        return new MatchBudget(new EvaluatedValues());
     }
 
     /** The answer of a match. */
@@ -208,22 +185,56 @@ final class MatchBudget {
     }
 
     /**
-     * Counts one evaluation of a keyword against the budget of the running check.
+     * Tells whether a keyword may be evaluated on a value in the running check, counting the evaluation when the
+     * keyword was evaluated on that value before.
      *
+     * @param keyword the number of the evaluator, one for each keyword of each schema object
+     *                ({@link CountedEvaluations})
+     * @param node    the value
+     * @param names   whether the keyword hands the names of an object to a schema, as {@code propertyNames} does: a
+     *                name is no value of the data, so a repeated evaluation counts once more for each name
      * @return whether the evaluation may be made: {@code false} once the check has used its evaluations, and then for
      *         every further one; always {@code true} outside a check, as when the validator checks a schema against
      *         its meta-schema
      */
-    static boolean evaluation() {
-        return !CURRENT.isBound() || CURRENT.get().evaluate();
+    static boolean evaluation(int keyword, JsonNode node, boolean names) {
+        return !CURRENT.isBound() || CURRENT.get().evaluate(keyword, node, names);
     }
 
-    private boolean evaluate() {
-        if (left == 0) {
+    private boolean evaluate(int keyword, JsonNode node, boolean names) {
+        EvaluatedValues values = evaluated;
+        if (values == null) {
+            return true;
+        }
+        if (spent) {
+            return false;
+        }
+        // a node of the library is the name of a property, which propertyNames counts with its object
+        if (!(node instanceof DataNode data) || values.first(keyword, data)) {
+            return true;
+        }
+        return take(names && node.isObject() ? 1L + node.asObject().size() : 1L);
+    }
+
+    /**
+     * Counts one evaluation that the caller knows to be a repeated one, such as a schema {@link MandatoryFields}
+     * applies to a mapping or a list it met at another place before.
+     *
+     * @return whether the evaluation may be made, as {@link #evaluation(int, JsonNode, boolean)} answers
+     */
+    static boolean repeated() {
+        return !CURRENT.isBound() || CURRENT.get().take(1L);
+    }
+
+    private boolean take(long evaluations) {
+        if (evaluated == null) {
+            return true;
+        }
+        if (spent || left < evaluations) {
             spent = true;
             return false;
         }
-        left--;
+        left -= evaluations;
         return true;
     }
 
@@ -284,7 +295,9 @@ final class MatchBudget {
      * Runs the validation of a value inside the data, which the validator reads as a root
      * ({@link DataNode#root(Object)}): the matches take this budget, and their refusals are returned with the JSON
      * Pointers within the value instead of being recorded, since only the caller knows the place of the value. The
-     * caller records them with {@link #refuseBelow(String, List)} for every place the value lies at.
+     * caller records them with {@link #refuseBelow(String, List)} for every place the value lies at. The
+     * evaluations of the validation are told apart for it alone: the validator reads the value anew, so a keyword it
+     * evaluates there is evaluated again only when this one validation comes back to it.
      *
      * @param validation the validation, which runs on the calling thread and starts no other one apart
      * @param <T>        the type of its result
@@ -297,11 +310,14 @@ final class MatchBudget {
             throw new IllegalStateException("a validation apart inside another one");
         }
         Map<String, Violation> collected = new LinkedHashMap<>();
+        EvaluatedValues outside = evaluated;
         within = collected;
+        evaluated = outside == null ? null : new EvaluatedValues();
         try {
             return new Apart<>(validation.get(), List.copyOf(collected.values()));
         } finally {
             within = null;
+            evaluated = outside;
         }
     }
 

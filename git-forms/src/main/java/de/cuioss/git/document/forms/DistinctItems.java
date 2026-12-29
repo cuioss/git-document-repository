@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.IntSupplier;
 
 
 import dev.harrel.jsonschema.EvaluationContext;
@@ -56,6 +57,17 @@ final class DistinctItems implements EvaluatorFactory {
 
     private static final String UNIQUE_ITEMS = "uniqueItems";
 
+    private final IntSupplier keywords;
+
+    /**
+     * Creates the factory.
+     *
+     * @param keywords gives each evaluator its number, by which the budget tells its looks at a node apart
+     */
+    DistinctItems(IntSupplier keywords) {
+        this.keywords = keywords;
+    }
+
     @Override
     public Optional<Evaluator> create(SchemaParsingContext ctx, String fieldName, JsonNode fieldNode) {
         if (!UNIQUE_ITEMS.equals(fieldName)) {
@@ -63,15 +75,16 @@ final class DistinctItems implements EvaluatorFactory {
         }
         // the evaluator of the library exists for a boolean only
         return ctx.getDialect().getEvaluatorFactory().create(ctx, fieldName, fieldNode)
-                .map(_ -> new Distinct(fieldNode.asBoolean()));
+                .map(_ -> new Distinct(fieldNode.asBoolean(), keywords.getAsInt()));
     }
 
     /**
      * The keyword {@code uniqueItems}: a list satisfies {@code true} when no two of its items are equal.
      *
-     * @param unique the value of the keyword
+     * @param unique  the value of the keyword
+     * @param keyword the number its looks at the nodes of a list count under
      */
-    record Distinct(boolean unique) implements Evaluator {
+    record Distinct(boolean unique, int keyword) implements Evaluator {
 
         @Override
         public Result evaluate(EvaluationContext ctx, JsonNode node) {
@@ -79,23 +92,24 @@ final class DistinctItems implements EvaluatorFactory {
                 return Result.success();
             }
             // the message is composed by SchemaValidator from the keyword
-            return distinct(node.asArray()) ? Result.success() : Result.failure(UNIQUE_ITEMS);
+            return distinct(node.asArray(), keyword) ? Result.success() : Result.failure(UNIQUE_ITEMS);
         }
     }
 
     /**
      * Whether no two items of a list are equal. Each item is looked at once and collected by its key.
      *
-     * @param items the items
+     * @param items   the items
+     * @param keyword the number the looks at the nodes count under
      * @return whether the items are distinct; {@code false} also when the check has no evaluation left for a key,
      *         and the check then has the one finding of its budget
      */
-    static boolean distinct(List<JsonNode> items) {
+    static boolean distinct(List<JsonNode> items, int keyword) {
         Set<String> keys = new HashSet<>();
         Map<Object, Integer> names = new HashMap<>();
         for (JsonNode item : items) {
             var key = new StringBuilder();
-            if (!key(item, key, names) || !keys.add(key.toString())) {
+            if (!key(item, key, names, keyword) || !keys.add(key.toString())) {
                 return false;
             }
         }
@@ -104,16 +118,18 @@ final class DistinctItems implements EvaluatorFactory {
 
     /**
      * Writes the key of a node: one text for all nodes {@code JsonNodeUtil.equals} calls equal, and for no other.
-     * Each node written counts as an evaluation of the running check ({@link MatchBudget#evaluation()}): data built
-     * in memory may hold one list in many places, and its key has a part for each of them. A text and a number are
+     * Each node written is an evaluation of the running check ({@link MatchBudget#evaluation(int, JsonNode, boolean)}),
+     * which counts when the node was written before: data built in memory may hold one list in many places, and its
+     * key has a part for each of them. A text and a number are
      * written as their number in {@code names}, so a key grows with the nodes and not with the length of a text held
      * in many places.
      *
-     * @param names the texts and numbers of the list, each with the number that stands for it in a key
+     * @param names   the texts and numbers of the list, each with the number that stands for it in a key
+     * @param keyword the number the looks at the nodes count under
      * @return whether the key is complete: {@code false} once the check has no evaluation left
      */
-    private static boolean key(JsonNode node, StringBuilder key, Map<Object, Integer> names) {
-        if (!MatchBudget.evaluation()) {
+    private static boolean key(JsonNode node, StringBuilder key, Map<Object, Integer> names, int keyword) {
+        if (!MatchBudget.evaluation(keyword, node, false)) {
             return false;
         }
         boolean complete = true;
@@ -125,13 +141,13 @@ final class DistinctItems implements EvaluatorFactory {
             case NUMBER -> named('d', node.asNumber(), key, names);
             case ARRAY -> {
                 key.append('[');
-                complete = node.asArray().stream().allMatch(item -> key(item, key, names));
+                complete = node.asArray().stream().allMatch(item -> key(item, key, names, keyword));
                 key.append(']');
             }
             case OBJECT -> {
                 key.append('{');
                 complete = new TreeMap<>(node.asObject()).entrySet().stream()
-                        .allMatch(entry -> key(entry.getValue(), named('s', entry.getKey(), key, names), names));
+                        .allMatch(entry -> key(entry.getValue(), named('s', entry.getKey(), key, names), names, keyword));
                 key.append('}');
             }
         }

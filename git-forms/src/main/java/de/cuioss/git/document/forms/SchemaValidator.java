@@ -20,12 +20,14 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 
 import dev.harrel.jsonschema.Annotation;
@@ -145,7 +147,7 @@ public final class SchemaValidator {
         // the data model holds for the whole data, also for the reserved block the validator does not see
         DataNode.requireDataModel(data);
         DataNode root = DataNode.root(Reserved.without(data, schema.splitProperties()));
-        MatchBudget budget = MatchBudget.forData(data);
+        MatchBudget budget = MatchBudget.forCheck();
         Validator.Result result = budget.during(() -> prepared.validator().validate(prepared.uri(), root));
         List<Violation> undecided = budget.refusals();
         if (!undecided.isEmpty()) {
@@ -218,7 +220,7 @@ public final class SchemaValidator {
         Objects.requireNonNull(schema, "schema");
         Objects.requireNonNull(data, "data");
         DataNode.requireDataModel(data);
-        MatchBudget budget = MatchBudget.forData(data);
+        MatchBudget budget = MatchBudget.forCheck();
         List<String> found = budget.during(
                 () -> MandatoryFields.missing(schema, Reserved.without(data, schema.splitProperties())));
         List<Violation> undecided = budget.refusals();
@@ -232,7 +234,8 @@ public final class SchemaValidator {
 
     /**
      * Prepares the validator of a schema, the one preparation of {@link FormSchema#parse(String, byte[])}: a validator
-     * of its own, with the schema without {@code required} registered, and one schema of references to every schema
+     * of its own, with the schema without {@code required} registered, each of its schemas marked so that every one
+     * counts ({@link CountedEvaluations#marked(Map, Set)}), and one schema of references to every schema
      * object of the file, by which {@link EvaluatedLocations} applies a sub-schema without registering anything later.
      *
      * @param withoutRequired the schema without {@code required}
@@ -248,7 +251,16 @@ public final class SchemaValidator {
                     .withMessageProvider(KEY_ONLY)
                     .withEvaluatorFactory(new CountedEvaluations())
                     .createValidator();
-            URI uri = validator.registerSchema(SchemaResources.BASE, DataNode.root(withoutRequired));
+            Set<String> pointers = new HashSet<>();
+            for (Map<?, ?> schemaObject : schemaObjects) {
+                @Nullable String pointer = resources.pointerOf(schemaObject);
+                if (pointer != null) {
+                    pointers.add(pointer);
+                }
+            }
+            // the errors and annotations name the places of the schema without the marks, which are the same
+            URI uri = validator.registerSchema(SchemaResources.BASE,
+                    DataNode.root(CountedEvaluations.marked(withoutRequired, pointers)));
             Map<String, @Nullable Object> definitions = new LinkedHashMap<>();
             Map<Object, URI> applied = new IdentityHashMap<>();
             for (Map<?, ?> schemaObject : schemaObjects) {
@@ -275,7 +287,8 @@ public final class SchemaValidator {
 
     /** The violation of an error of the library: its instance location and a message of this class. */
     private static Violation violation(FormSchema schema, Error error) {
-        @Nullable String keyword = error.getKeyword();
+        // a schema that is false fails by the mark of the module, which stands for no keyword of the file
+        @Nullable String keyword = CountedEvaluations.APPLIED.equals(error.getKeyword()) ? null : error.getKeyword();
         @Nullable Object constraint = keyword == null ? null
                 : constraint(schema.withoutRequired(), error.getSchemaLocation(), keyword);
         return new Violation(error.getInstanceLocation(), message(keyword, constraint));

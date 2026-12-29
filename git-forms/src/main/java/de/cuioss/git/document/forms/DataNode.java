@@ -93,16 +93,19 @@ final class DataNode implements JsonNode {
      * token is encoded when the pointer is joined.
      */
     private final String segment;
+    /** The position of this node among the members of its parent, from 0; 0 for a root. */
+    private final int slot;
     private final @Nullable BigDecimal number;
     private final SimpleType type;
     private @Nullable String pointer;
     private @Nullable List<JsonNode> array;
     private @Nullable Map<String, JsonNode> object;
 
-    private DataNode(@Nullable Object value, @Nullable DataNode parent, String segment) {
+    private DataNode(@Nullable Object value, @Nullable DataNode parent, String segment, int slot) {
         this.value = value;
         this.parent = parent;
         this.segment = segment;
+        this.slot = slot;
         this.pointer = parent == null ? segment : null;
         this.number = canonicalNumber(value);
         this.type = typeOf(value, number);
@@ -126,7 +129,37 @@ final class DataNode implements JsonNode {
      */
     static DataNode root(@Nullable Object value) {
         requireDataModel(value);
-        return new DataNode(value, null, "");
+        return new DataNode(value, null, "", 0);
+    }
+
+    /**
+     * The value of the data model this node stands for, by which {@link EvaluatedValues} tells a value from its node.
+     *
+     * @return the value
+     */
+    @Nullable
+    Object value() {
+        return value;
+    }
+
+    /**
+     * The node this one is a member of.
+     *
+     * @return the parent, or {@code null} for a root
+     */
+    @Nullable
+    DataNode parent() {
+        return parent;
+    }
+
+    /**
+     * The position of this node among the members of its parent: the index of an item, and for a property its place
+     * in the order of the mapping.
+     *
+     * @return the position, from 0; 0 for a root
+     */
+    int slot() {
+        return slot;
     }
 
     /**
@@ -382,7 +415,7 @@ final class DataNode implements JsonNode {
             List<JsonNode> built = new ArrayList<>();
             if (value instanceof List<?> list) {
                 for (int index = 0; index < list.size(); index++) {
-                    built.add(new DataNode(list.get(index), this, Integer.toString(index)));
+                    built.add(new DataNode(list.get(index), this, Integer.toString(index), index));
                 }
             }
             items = Collections.unmodifiableList(built);
@@ -400,7 +433,7 @@ final class DataNode implements JsonNode {
                 for (Map.Entry<?, ?> entry : map.entrySet()) {
                     // every key is a string: the root checked the whole value
                     String key = (String) entry.getKey();
-                    built.put(key, new DataNode(entry.getValue(), this, key));
+                    built.put(key, new DataNode(entry.getValue(), this, key, built.size()));
                 }
             }
             entries = Collections.unmodifiableMap(built);
@@ -457,7 +490,7 @@ final class DataNode implements JsonNode {
         @Override
         public JsonNode wrap(Object node) {
             return switch (node) {
-                case DataNode data -> new DataNode(data.value, null, "");
+                case DataNode data -> new DataNode(data.value, null, "", 0);
                 case JsonNode foreign -> throw new IllegalArgumentException(
                         "not a node of git-forms: " + foreign.getClass().getName());
                 default -> root(node);

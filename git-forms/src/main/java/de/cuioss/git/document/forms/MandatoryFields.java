@@ -19,6 +19,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -38,8 +39,10 @@ import org.jspecify.annotations.Nullable;
  * A schema is walked once per value: the sub-schemas applied to a mapping or a list are kept for its place in the data,
  * whatever schema leads there. Two branches of {@code allOf} that describe the same children would otherwise each walk
  * the schema of a child again, and the walks would double with every level of the data. The missing fields and their
- * order are those of the first walk of each schema, so they do not depend on it. Each schema applied to a value counts
- * against the evaluations of the check ({@link MatchBudget#evaluation()}), which bounds the walk and what it keeps.
+ * order are those of the first walk of each schema, so they do not depend on it. A schema applied to a mapping or a
+ * list it was applied to at another place before, as in data built in memory that holds one list at many places, is
+ * an evaluation made again and counts against those of the check ({@link MatchBudget#repeated()}); the first one is
+ * free, so the walk and what it keeps grow with the data and no faster.
  * <p>
  * The walk runs over an explicit stack, in the order a recursive walk would take: a value nested
  * {@value DataNode#MAX_DEPTH} levels deep under a chain of {@value InPlaceCycles#MAX_IN_PLACE_CHAIN} schemas applied to
@@ -56,6 +59,8 @@ final class MandatoryFields {
      * value is walked once.
      */
     private final Map<String, Set<Object>> entered = new HashMap<>();
+    /** The sub-schemas already applied to each mapping and list that is not empty, both compared by identity. */
+    private final Map<Object, Set<Object>> applied = new IdentityHashMap<>();
 
     private MandatoryFields(FormSchema schema) {
         this.schema = schema;
@@ -100,8 +105,8 @@ final class MandatoryFields {
         // a scalar has no field: no schema is walked for it
         if (!(call.subSchema() instanceof Map<?, ?> keywords) || !(data instanceof Map<?, ?> || data instanceof List<?>)
                 || !entered.computeIfAbsent(pointer, _ -> FormSchema.identitySet()).add(keywords)
-                // each schema applied to a value counts as an evaluation, so the schemas kept per place are bounded
-                || !MatchBudget.evaluation()) {
+                // a value met at a further place is walked there too, and that walk is an evaluation made again
+                || !first(keywords, data) && !MatchBudget.repeated()) {
             return next;
         }
         if (data instanceof Map<?, ?> object) {
@@ -123,6 +128,15 @@ final class MandatoryFields {
             next.add(new Call(target, data, pointer));
         }
         return next;
+    }
+
+    /**
+     * Whether a schema is applied to a value for the first time; an empty mapping or list has no identity that tells,
+     * since the empty collections of the JDK are one object each, and nothing is walked in it.
+     */
+    private boolean first(Map<?, ?> keywords, Object data) {
+        boolean empty = data instanceof Map<?, ?> map ? map.isEmpty() : ((List<?>) data).isEmpty();
+        return empty || applied.computeIfAbsent(data, _ -> FormSchema.identitySet()).add(keywords);
     }
 
     private static String child(String pointer, String key) {

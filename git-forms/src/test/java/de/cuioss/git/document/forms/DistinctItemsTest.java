@@ -129,7 +129,7 @@ class DistinctItemsTest {
         var reads = new AtomicInteger();
         var comparisons = new AtomicInteger();
 
-        boolean distinct = DistinctItems.distinct(items(SimpleType.STRING, reads, comparisons));
+        boolean distinct = DistinctItems.distinct(items(SimpleType.STRING, reads, comparisons), 0);
 
         assertAll(
                 () -> assertTrue(distinct, "no two texts are equal"),
@@ -143,7 +143,7 @@ class DistinctItemsTest {
         var reads = new AtomicInteger();
         var comparisons = new AtomicInteger();
 
-        boolean distinct = DistinctItems.distinct(items(SimpleType.INTEGER, reads, comparisons));
+        boolean distinct = DistinctItems.distinct(items(SimpleType.INTEGER, reads, comparisons), 0);
 
         assertAll(
                 () -> assertTrue(distinct, "no two numbers are equal"),
@@ -159,7 +159,7 @@ class DistinctItemsTest {
         List<JsonNode> numbers = items(SimpleType.INTEGER, reads, comparisons);
         numbers.add(new Counting(SimpleType.INTEGER, 7, reads, comparisons));
 
-        boolean distinct = DistinctItems.distinct(numbers);
+        boolean distinct = DistinctItems.distinct(numbers, 0);
 
         assertAll(
                 () -> assertFalse(distinct, "the last number equals the eighth"),
@@ -182,6 +182,6 @@ class DistinctItemsTest {
                 List.of(Map.of("a", 1), Map.of("a", "a"), List.of("a", 1)));
 
         assertAll(distinct.stream().map(items -> () -> assertTrue(
-                DistinctItems.distinct(DataNode.root(items).asArray()), "distinct: " + items)));
+                DistinctItems.distinct(DataNode.root(items).asArray(), 0), "distinct: " + items)));
     }
 }
