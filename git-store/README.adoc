@@ -96,7 +96,8 @@ the author pseudonym through the person directory
 |`DraftFinder` |The draft search of a writer, from `StoreWriter.draftFinder()`
 |`SaveStep` |The optional per-attempt step of a save: adds edits or refuses with an outcome, `REFUSED` by default; its
 view `SaveStep.Attempt` gives the contents, modes and paths of the attempt and, by `tipBlobIds` and `blobIds`, the blob
-ids of a directory on the tip and in the produced tree, by `tipModes` and `modes` their modes
+ids of a directory on the tip and in the produced tree, by `tipModes` and `modes` their modes;
+`StoreWriter.saveFromStep` saves the edits of a step alone, without a draft
 |`SaveResult` |The result of a save: `Saved`, `Conflicting` or `NotSaved`
 |`BinaryRef` |The handle of one upload, accepted once by the writer that issued it, in a draft of `Binaries` or a save
 step

@@ -441,17 +441,65 @@ final class ExplicitSave {
         if (!composed.isOk()) {
             return report(target, SaveResult.NotSaved.of(composed));
         }
+        String draft = Objects.requireNonNull(draftRef.value());
         var session = binaries.open();
-        var request = new SaveRequest(author, target, key,
-                Objects.requireNonNull(draftRef.value()), expected,
+        var request = new SaveRequest(author, target, key, draft, expected,
                 Objects.requireNonNull(composed.value()), step, new ArrayList<>(), session);
         RepositoryGuard guard = clone.guard();
         // the moves the fetch of an attempt made reach the observers also when the step or the signing key source
         // throws; the session closes first, so an observer finds the handles of the save released
         try (var _ = events.emission(request.updates()); session) {
-            SaveResult result = report(target, guard.shared(() -> guard.draft(request.draft(),
-                    () -> saveDraft(request))));
+            SaveResult result = report(target, guard.shared(() -> guard.draft(draft,
+                    () -> saveDraft(request, draft))));
             // recorded before the emission closes, so the caller holds the commit when an observer throws there
+            if (result instanceof SaveResult.Saved(String commit)) {
+                receipt.recordCommit(commit);
+            }
+            return result;
+        }
+    }
+
+    /**
+     * Saves what the per-attempt step returns onto the target branch of the document, from the step alone
+     * (GDR-STORE-3): no draft is needed, read, recorded as applied or settled. A draft of the author for the document,
+     * its applied-draft reference and the records below {@link StoreReferences#APPLYING} are the same after the call as
+     * before it, whatever its end. The step runs on every attempt with the tip of the target branch as its view
+     * ({@link SaveAttempt#runStep}), and everything else is as for {@link #save}: the lease and the attempts with
+     * their pause, the hold, the signature, the trailers, the refusal of a finalize subject, the receipt, the events
+     * and the binaries of the step. The save runs under the shared side of the maintenance lock and each attempt under
+     * the transport lock; it takes the lock of no draft.
+     *
+     * @param author  the author of the commit
+     * @param message the commit message, before the trailers, with the checked trailers of the caller's attestation
+     * @param key     the document or entry
+     * @param step    the per-attempt step
+     * @param receipt the receipt of the call, filled as by {@link #save}
+     * @return {@link SaveResult.Saved} with the save commit, or with the tip of the target branch when the step's
+     *         edits leave its tree as it is; {@link SaveResult.Conflicting} for edits that overlap a file and a
+     *         directory; {@link SaveResult.NotSaved} with the passed-on {@link GitOutcome#NOT_FOUND} and the detail
+     *         {@value SaveAttempt#NO_TARGET_BRANCH} without the target branch, and with every other outcome of
+     *         {@link #save} that does not concern a draft or an expected blob id
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    SaveResult saveFromStep(Author author, SaveMessage message, DocumentKey key, SaveStep step, SaveReceipt receipt) {
+        Objects.requireNonNull(author, "author");
+        Objects.requireNonNull(message, "message");
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(step, "step");
+        Objects.requireNonNull(receipt, "receipt");
+        receipt.recordKey(key);
+        String target = StoreReferences.target(key);
+        var composed = message.compose(author.pseudonym(), key);
+        if (!composed.isOk()) {
+            return report(target, SaveResult.NotSaved.of(composed));
+        }
+        var session = binaries.open();
+        var request = new SaveRequest(author, target, key, null, Map.of(),
+                Objects.requireNonNull(composed.value()), step, new ArrayList<>(), session);
+        RepositoryGuard guard = clone.guard();
+        try (var _ = events.emission(request.updates()); session) {
+            SaveResult result = report(target, guard.shared(() -> attempts(request,
+                    attempt.undrafted(target), true)));
             if (result instanceof SaveResult.Saved(String commit)) {
                 receipt.recordCommit(commit);
             }
@@ -465,11 +513,11 @@ final class ExplicitSave {
      * of the draft, so the draft and its applied-draft reference are read after every earlier save of the draft has
      * settled.
      */
-    private SaveResult saveDraft(SaveRequest request) {
+    private SaveResult saveDraft(SaveRequest request, String draftRef) {
         Repository repository = clone.repository();
         SaveAttempt.Drafted drafted;
         try {
-            @Nullable Ref draftTip = RepositoryReader.reference(repository, request.draft()).orElse(null);
+            @Nullable Ref draftTip = RepositoryReader.reference(repository, draftRef).orElse(null);
             @Nullable ObjectId draft = draftTip == null ? null : draftTip.getObjectId();
             if (draft == null) {
                 return SaveAttempt.notSaved(GitOutcome.NOT_FOUND, DRAFT_NOT_FOUND);
@@ -478,9 +526,22 @@ final class ExplicitSave {
         } catch (IOException e) {
             return attempt.failed(request, e);
         }
+        return attempts(request, drafted, false);
+    }
+
+    /**
+     * Runs the attempts of a save with the pause after each lost lease.
+     *
+     * @param request  the save
+     * @param drafted  the draft, or none, and the signing
+     * @param stepOnly whether the save is from the step alone ({@link SaveAttempt#runStep})
+     * @return the result of the save
+     */
+    private SaveResult attempts(SaveRequest request, SaveAttempt.Drafted drafted, boolean stepOnly) {
         int attempts = attempt.attempts();
         for (int number = 1; number <= attempts; number++) {
-            Optional<SaveResult> done = clone.guard().transport(() -> attempt.run(request, drafted));
+            Optional<SaveResult> done = clone.guard().transport(
+                    () -> stepOnly ? attempt.runStep(request, drafted) : attempt.run(request, drafted));
             if (done.isPresent()) {
                 return done.get();
             }

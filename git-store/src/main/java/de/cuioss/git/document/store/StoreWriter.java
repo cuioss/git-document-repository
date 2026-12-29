@@ -598,6 +598,75 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
+     * Saves what a per-attempt step returns onto the target branch of the document, from the step alone
+     * (GDR-STORE-3): the edits of the commit come from the step and from nothing else. The save needs no draft, reads
+     * none and settles none: a draft of the caller for the document, with the store's records of what a former save
+     * applied of it, is the same after the call as before it, whatever its end.
+     * <p>
+     * Use it for a write the library makes about a document, which is no change its user staged; use
+     * {@link #save(Caller, Attestation, DocumentKey, Map, String, SaveStep)} for the changes a user staged in a
+     * draft, with or without a step beside them.
+     * <p>
+     * The step runs on every attempt, the first and each one after a lost lease, with the tip of the target branch as
+     * its {@link SaveStep.Attempt}; it decides from what it reads there and refuses by itself, so the save takes no
+     * expected blob ids. Its {@link SaveStep.Edits}, with their binaries and moves, are the one signed commit with the
+     * tip as its only parent, carrying the trailer {@code Actor} and the trailers of the attestation. Edits that leave
+     * the tree of the tip as it is write no commit. The save creates no branch: without the target branch it is
+     * {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} and calls no step. Everything else is as for
+     * {@link #save(Caller, Attestation, DocumentKey, Map, String, SaveStep)}: the lease and the attempts with their
+     * pause, a held target branch, the signing, the refusal of a finalize subject as the message, the readable key of
+     * a per-key collection, the references emitted to the indexes and the listeners, and the exceptions of the step.
+     * <p>
+     * No draft records what such a save published. After an end that does not tell whether the remote took the push
+     * (a passed-on {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE} or {@code FAILED}), a repeated call runs the step on the fetched
+     * tip, which may hold the commit of the call before: a step whose edits add to what the tip holds recognises its
+     * own write there.
+     *
+     * @param caller      the user in whose name the commit is written; the pseudonym the directory holds for them is
+     *                    the commit's author and the trailer {@code Actor}
+     * @param attestation what the application attests about the caller, written after {@code Actor}
+     * @param key         the document or entry
+     * @param message     the commit message, before the trailers
+     * @param step        the per-attempt step
+     * @return {@link SaveResult.Saved} with the save commit, or with the tip of the target branch when the step's
+     *         edits leave its tree as it is; {@link SaveResult.Conflicting} with the paths of edits that would turn a
+     *         file into a directory or replace a directory; {@link SaveResult.NotSaved} with the passed-on
+     *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} and the detail {@code step: no target branch}
+     *         without the target branch, and with the outcomes of
+     *         {@link #save(Caller, Attestation, DocumentKey, Map, String, SaveStep)} that concern no draft and no
+     *         expected blob id
+     * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
+     */
+    public SaveResult saveFromStep(Caller caller, Attestation attestation, DocumentKey key, String message,
+            SaveStep step) {
+        return binaries.storeClone().authored().saveFromStep(caller, attestation, key, message,
+                Objects.requireNonNull(step, STEP), new SaveReceipt());
+    }
+
+    /**
+     * Saves from the step alone like {@link #saveFromStep(Caller, Attestation, DocumentKey, String, SaveStep)} and
+     * records what it wrote in the caller's receipt as
+     * {@link #save(Caller, Attestation, DocumentKey, Map, String, SaveReceipt)} does: the key before the first
+     * attempt, so the step may replace it, and the commit of a {@link SaveResult.Saved} before the moved references
+     * reach the indexes and the listeners.
+     *
+     * @param caller      the user in whose name the commit is written
+     * @param attestation what the application attests about the caller, written after {@code Actor}
+     * @param key         the document or entry
+     * @param message     the commit message, before the trailers
+     * @param step        the per-attempt step
+     * @param receipt     the receipt of this call, confined to its thread
+     * @return the results of {@link #saveFromStep(Caller, Attestation, DocumentKey, String, SaveStep)}
+     * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
+     */
+    public SaveResult saveFromStep(Caller caller, Attestation attestation, DocumentKey key, String message,
+            SaveStep step, SaveReceipt receipt) {
+        Objects.requireNonNull(receipt, RECEIPT).clear();
+        return binaries.storeClone().authored().saveFromStep(caller, attestation, key, message,
+                Objects.requireNonNull(step, STEP), receipt);
+    }
+
+    /**
      * Finalizes a document or numbered entry into its next version (GDR-STORE-6): merges its saved state into
      * {@code main} as one version commit, stores the version as the Git tag {@code refs/tags/<collection>/<id>/v<n>}
      * on that commit, {@code n} counting the versions of the document from 1, and pushes {@code main} with lease and

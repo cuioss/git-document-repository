@@ -735,7 +735,12 @@ xref:design.adoc#GDR-FORMS-23[Design, GDR-FORMS-23]). `DocumentLayout` gives its
 |`narrative(id, name)` |`narrative/<name>.adoc` |a free-text fragment
 |`file(id, attachment, extension)` |`files/<ulid>.<ext>` |an attached file
 |`output(id)` |`report.adoc` |the generated output, for a kind with a template
+|`reserved(id)` |`gdr` |the directory reserved to the library; it holds no file
 |===
+
+The directory `gdr/` is the library's (xref:design.adoc#reserved-directory[design, The Reserved Directory]). A call
+whose edits or whose caller's draft write below it is the passed-on `MALFORMED`, as for a path outside the document
+(xref:design.adoc#GDR-FORMS-22[Design, GDR-FORMS-22]), and a file there is no content of the document.
 
 * *Per-document kind.* `<id>` is the document's ULID, on its working branch.
 * *Numbered kind.* `<id>` is the running number, on the collection branch; `counter()` gives `<collection>/.counter`
@@ -1397,7 +1402,10 @@ written again after a save deleted it. Either way, read the draft before perform
 * *`MALFORMED`*: refused again with the same input. With the detail `state: not declared by the workflow`, the
   workflow file no longer declares the state the document is in: declare it again (<<_limits>>). With the detail `edits: a path outside the directory of the
   document`, pass only paths of the document or entry the call names. With `draft: a changed file outside the directory
-  of the document`, put that file back through `StoreWriter.draft`, or discard the draft. That also happens to the draft
+  of the document`, put that file back through `StoreWriter.draft`, or discard the draft. The details
+  `edits: a path below the reserved directory of the document` and
+  `draft: a changed file below the reserved directory of the document` name a path in the directory `gdr/` of the
+  document, which is the library's: handle them the same way. The refusal of a draft also happens to the draft
   of a new document when another writer creates its branch meanwhile from an older commit of `main`: discard the draft
   and enter the change again.
 * *Every other*, `REJECTED` included: as
@@ -1485,7 +1493,8 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 * The rules of a workflow for every writer (frozen state, reopen on save, reviewed commit, distinct performers) hold
   for `DocumentTransitions` and `Attachments`; a save through `StoreWriter` directly is not checked.
 * A call accepts changes only to files in the directory of the document or entry it names. An edit, or a file the
-  caller's draft changes, outside it refuses the call as `MALFORMED`, with nothing pushed. The library itself writes the
+  caller's draft changes, outside it or below its reserved directory `gdr/` refuses the call as `MALFORMED`, with
+  nothing pushed. The library itself writes the
   counter of a numbered kind and moves a new entry to the directory of its running number. A save checks the draft again
   on every attempt; `attach`, `detach` and an `intermediate-save` check it once, before they write. A file written
   into the draft right after that check does not refuse them, only the next save

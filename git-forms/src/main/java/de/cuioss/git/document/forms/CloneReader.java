@@ -262,6 +262,74 @@ final class CloneReader {
         }
     }
 
+    /**
+     * The commits in the history of a tip, outside the history of given commits, that changed the content of the
+     * directory of a document or entry: as {@link #changedOutside}, without the commits that changed nothing but
+     * files of its reserved directory ({@link DocumentLayout#isReserved}), which are the library's and no content.
+     *
+     * @param tipCommitId the full id of the commit whose history is read
+     * @param holding     the full ids of the commits whose history is left out; empty for the whole history of the tip
+     * @param directory   the directory of the document or entry, without a trailing {@code /}
+     * @return the full ids of the commits in the order of the walk, newest commit time first
+     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
+     */
+    List<String> changedContentOutside(String tipCommitId, List<String> holding, String directory) {
+        return changedOutside(tipCommitId, holding, directory).stream()
+                .filter(commitId -> changesContent(commitId, directory)).toList();
+    }
+
+    /**
+     * The newest commit in the history of a commit that changed the content of the directory of a document or entry,
+     * in the order of the walk, newest commit time first: a commit that changed nothing but files of its reserved
+     * directory ({@link DocumentLayout#isReserved}) is passed over. The walk is one and ends at that commit, so it
+     * parses no commit beyond it and the author and committer line of none.
+     *
+     * @param commitId  the full id of the commit whose history is read
+     * @param directory the directory of the document or entry, without a trailing {@code /}
+     * @return the full id of that commit; empty when no commit of the history changed the content of the directory
+     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
+     */
+    Optional<String> newestContentChange(String commitId, String directory) {
+        ObjectId id = ObjectId.fromString(commitId);
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            walk.markStart(RepositoryReader.parseCommit(walk, id));
+            Optional<RevCommit> next = RepositoryReader.next(walk, id);
+            while (next.isPresent()) {
+                RevCommit commit = next.get();
+                if (changes(walk, commit, directory) && changesContent(commit.name(), directory)) {
+                    return Optional.of(commit.name());
+                }
+                next = RepositoryReader.next(walk, id);
+            }
+            return Optional.empty();
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+    }
+
+    /**
+     * Whether a commit that changed the directory of a document or entry changed a file of it outside its reserved
+     * directory: a root commit when it holds such a file, any other commit when the blob id or the mode of such a file
+     * differs from that of at least one parent.
+     *
+     * @param commitId  the full id of the commit
+     * @param directory the directory of the document or entry, without a trailing {@code /}
+     * @return whether the commit changed more of the directory than its reserved directory
+     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
+     */
+    boolean changesContent(String commitId, String directory) {
+        SaveStep.Attempt own = savedCommit(commitId);
+        Map<String, String> blobIds = DocumentLayout.content(own.blobIds(directory), directory);
+        Map<String, GitTreeEdit.Mode> modes = DocumentLayout.content(own.modes(directory), directory);
+        List<String> parents = parents(commitId);
+        if (parents.isEmpty()) {
+            return !blobIds.isEmpty();
+        }
+        return parents.stream().map(this::savedCommit)
+                .anyMatch(parent -> !blobIds.equals(DocumentLayout.content(parent.blobIds(directory), directory))
+                        || !modes.equals(DocumentLayout.content(parent.modes(directory), directory)));
+    }
+
     /** Whether the object at a path of a commit differs from that of at least one parent, or of no tree at all. */
     private static boolean changes(RevWalk walk, RevCommit commit, String path) throws IOException {
         ObjectReader objects = walk.getObjectReader();
@@ -420,6 +488,20 @@ final class CloneReader {
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             RevCommit commit = RepositoryReader.parseCommit(walk, id);
             return commit.getParentCount() == 0 ? Optional.empty() : Optional.of(commit.getParent(0).name());
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+    }
+
+    /** The full ids of the parents of a commit, in their order; empty for a root commit. */
+    private List<String> parents(String commitId) {
+        ObjectId id = ObjectId.fromString(commitId);
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            List<String> parents = new ArrayList<>();
+            for (RevCommit parent : RepositoryReader.parseCommit(walk, id).getParents()) {
+                parents.add(parent.name());
+            }
+            return List.copyOf(parents);
         } catch (IOException e) {
             throw new ReadFailure(e);
         }

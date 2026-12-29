@@ -414,8 +414,7 @@ final class TransitionContext {
      * @return {@link FormsOutcome#OK} with the full id of the tip to finalize, or with empty when there is no target
      *         branch, its tip holds no file of the document or entry or one in another state, or a version of the key
      *         already holds that tip; the result of {@link TransitionStep#readState} when the file of the tip holds a
-     *         state that cannot be read, which ends the resumed finalize with that outcome passed on (GDR-FORMS-5); for
-     *         a numbered key also the passed-on outcome of a history that cannot be read
+     *         state that cannot be read, which ends the resumed finalize with that outcome passed on (GDR-FORMS-5)
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a version or source commit the clone
      *                                 does not hold included
      */
@@ -535,8 +534,7 @@ final class TransitionContext {
      *
      * @param key      the document or entry
      * @param entering the full id of the commit that entered the state ({@link #enteredThrough})
-     * @return {@link FormsOutcome#OK} with whether a version holds it; for a numbered key also the passed-on outcome
-     *         of a history that cannot be read
+     * @return {@link FormsOutcome#OK} with whether a version holds it
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
      */
     FormsResult<Boolean> finalizeComplete(DocumentKey key, String entering) {
@@ -571,8 +569,7 @@ final class TransitionContext {
      * Whether the highest version of a numbered key holds the saved state of the tip, by the rule of
      * {@link #versionHolds}.
      *
-     * @return {@link FormsOutcome#OK} with whether it does, {@code false} for a key without a version, or the
-     *         passed-on outcome of a history that cannot be read
+     * @return {@link FormsOutcome#OK} with whether it does, {@code false} for a key without a version
      */
     private FormsResult<Boolean> latestVersionHolds(DocumentKey key, String tipCommitId) {
         Optional<String> latest = clone.latestVersionTarget(key);
@@ -597,14 +594,15 @@ final class TransitionContext {
      * trailer {@value #SOURCE_COMMIT} of the version commit names. The target branch of a numbered kind is shared by
      * every entry, so the saved commit may be the save of another entry, and the trailer is never compared with it for
      * equality. Only for a version commit without that trailer, the file {@value DocumentLayout#DOCUMENT_FILE} of the
-     * version is byte for byte that of the saved commit. The history is read with
-     * {@link RepositoryReader#history(Repository, String, String, int)}, which takes the directory as its path.
+     * version is byte for byte that of the saved commit. A commit that changed nothing but files of the reserved
+     * directory of the entry is no content and is passed over; one walk finds the newest other one and reads no
+     * commit beyond it ({@link CloneReader#newestContentChange}).
      *
      * @param versionCommitId the full id of the version commit, or of a Git tag of it
      * @param key             the entry
      * @param savedCommitId   the full id of the saved commit, which holds the entry's directory
-     * @return {@link FormsOutcome#OK} with whether it does, {@code false} when the saved commit holds no file of the
-     *         entry; or the passed-on outcome of a history that cannot be read
+     * @return {@link FormsOutcome#OK} with whether it does, {@code false} when no commit of the saved commit's history
+     *         changed a file of the entry outside its reserved directory
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a version or source commit the clone
      *                                 does not hold and a trailer that names no commit id included
      */
@@ -617,17 +615,9 @@ final class TransitionContext {
             return FormsResult.ok(finalized.isPresent() && saved.isPresent()
                     && Arrays.equals(finalized.get(), saved.get()));
         }
-        String directory = directory(key);
-        GitResult<List<GitCommitInfo>> history = reader.history(repository, savedCommitId, directory, 1);
-        if (!history.isOk()) {
-            return FormsResult.passOn(StoreResult.passOn(history));
-        }
-        List<GitCommitInfo> changes = Objects.requireNonNull(history.value());
-        if (changes.isEmpty()) {
-            return FormsResult.ok(false);
-        }
-        String changed = changes.getFirst().id();
-        return FormsResult.ok(sources.stream().anyMatch(source -> clone.contains(source, changed)));
+        Optional<String> changed = clone.newestContentChange(savedCommitId, directory(key));
+        return FormsResult.ok(changed.isPresent()
+                && sources.stream().anyMatch(source -> clone.contains(source, changed.get())));
     }
 
     /**

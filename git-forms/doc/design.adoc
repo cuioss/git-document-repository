@@ -735,6 +735,7 @@ image::../../doc/resources/diagrams/document-directory-layout.svg["The directory
   parts/<property>.yaml  one file per split part
   narrative/<name>.adoc  free-text fragments, one file per section
   files/<ulid>.<ext>     attached files
+  gdr/                   reserved to the library; it holds no file
   report.adoc            generated output, for a kind with a template
 <collection>/.counter    numbered kind only
 <collection>/.closed     numbered kind only, once its running numbers are closed (GDR-FORMS-24)
@@ -760,6 +761,7 @@ joins them back.
 |`part(id, property)` |`<collection>/<id>/parts/<property>.yaml`
 |`narrative(id, name)` |`<collection>/<id>/narrative/<name>.adoc`
 |`file(id, attachment, extension)` |`<collection>/<id>/files/<ulid>.<ext>`, without `.<ext>` for a `null` extension
+|`reserved(id)` |`<collection>/<id>/gdr`, the directory reserved to the library (<<reserved-directory>>)
 |`output(id)` |`<collection>/<id>/report.adoc`, for a kind with a template (`hasOutput`)
 |`counter()` |`<collection>/.counter`; an `IllegalStateException` for a per-document kind
 |`closed()` |`<collection>/.closed`, the closing record of the running numbers (<<GDR-FORMS-24>>); an
@@ -789,6 +791,54 @@ with a non-boolean value, makes the schema `MALFORMED`, also in a schema only a 
 
 The parts have a directory of their own, so a split property may carry any name that is a name segment: a property
 `document` is the part `parts/document.yaml` (`DocumentDirectoryTest.splitPropertyNamedDocument`).
+
+[#reserved-directory]
+=== The Reserved Directory
+
+The directory `gdr/` of a document or entry (`DocumentLayout.RESERVED_DIRECTORY`, the name of the reserved key) is
+the library's. The library writes no file into it; the rules below hold for every file a writer beside the
+transitions puts there
+(xref:../../doc/adr/0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019]).
+One rule says what lies in it, `DocumentLayout.isReserved(path, directory)`: the path `<collection>/<id>/gdr` itself,
+as a file at the place of the directory has it, and every path below it. A name that only starts with `gdr`, a
+directory of that name deeper in the document and another case of the letters are not it.
+
+[cols="1,3",options="header"]
+|===
+|Rule |Where
+
+|No call writes below it.
+|`OwnFiles`, at its three points (<<GDR-FORMS-22>>).
+
+|A file below it is no content.
+|`ContentChange.between` leaves it out of both sides, so a call beside it asks no right of a content change
+(<<rights>>) and a commit of it alone changes no content. `TransitionGuards.sameDirectory` leaves it out of the
+comparison with a reviewed commit (<<GDR-FORMS-19>>). `VersionHistory.since` lists no commit that changed nothing
+else of the directory (`CloneReader.changedContentOutside`), so its author is no editor, for the rule and for
+`VerifyFourEyes` (<<GDR-FORMS-20>>). `TransitionContext.versionHolds` passes over such a commit when it looks for the
+newest commit of an entry, in one walk that ends at the commit that decides (`CloneReader.newestContentChange`;
+`ReservedDirectoryTest.versionHoldsAcrossIt`, `versionReadStopsAtTheContentChange`,
+`versionReadKeepsBothSidesOfAMerge`).
+
+|The index does not read it.
+|`DocumentLayout.isRead` is `false` for it, so `DocumentEntries.reads` leaves its files unopened, as it leaves an
+attached file.
+
+|A new entry takes it along.
+|The first save of a new entry moves every file of the directory of its ULID to that of its number
+(<<GDR-FORMS-9>>), the files below `gdr/` among them.
+|===
+
+*What still reads it as a file of the document.* The store knows no reserved directory. A finalize brings its files
+to `main` with the others, a save through `StoreWriter` directly may write there (<<GDR-FORMS-22>>, _Limits_), a
+commit of it alone is a new commit of the document for the index, which builds the same entry again, and a directory
+that holds nothing but files below `gdr/` is taken for an entry that exists, by the allocation of a running number as
+by the check of a key (<<GDR-FORMS-9>>). `OutputCheck` and `ListDocuments` find a document by its `document.yaml` and
+see nothing of it.
+
+The tests are `ReservedDirectoryTest` and `DocumentLayoutTest` (`reservedDirectoryIsNotRead`, `reservedPaths`); the
+test writes its files there through `StoreWriter.saveFromStep`
+(xref:../../git-store/doc/design.adoc#GDR-STORE-3[GDR-STORE-3]), as a writer beside the transitions does.
 
 [#reserved-key]
 === The Reserved Key
@@ -1647,7 +1697,8 @@ either; in a part no stage of the workflow owns, `gdr.completion` is content lik
 removed or of other bytes is changed content, and so is a file whose mode differs, whatever it holds (a file made
 executable or a link, a new file that is no regular file; not `document.yaml` and the generated output, which every
 save writes itself as regular files, so their modes are the library's), a file that cannot be decoded
-and the file `report.adoc` of a kind without a template, which nothing regenerates. A document or entry that does not
+and the file `report.adoc` of a kind without a template, which nothing regenerates. A file below the reserved
+directory `gdr/` is on neither side of the comparison (<<reserved-directory>>). A document or entry that does not
 exist yet is created with content when the call would save a file beside `document.yaml` and the generated output,
 or more in `document.yaml` than the kind and the state.
 
@@ -3349,10 +3400,14 @@ document's target branch when the application read the document for the reviewer
 
 *What is compared.* The branch still holds what was reviewed when:
 
-* per-document kind: the tip of the working branch is the reviewed commit;
+* per-document kind: the tip of the working branch is the reviewed commit. Every commit onto that branch ends the
+  review, one of the reserved directory alone included: the branch is the document's own, and nothing but a write
+  about the document moves it;
 * numbered kind: the collection branch is shared by every entry, so its tip moves with the saves of other entries.
   The tip must have the reviewed commit in its history and hold the same files in the directory of the entry as that
-  commit, compared by blob id and file mode (`TransitionGuards.unchangedSince`).
+  commit, compared by blob id and file mode (`TransitionGuards.unchangedSince`). The files below the reserved
+  directory `gdr/` are left out (<<reserved-directory>>): a commit of them alone leaves the reviewed commit valid
+  (`ReservedDirectoryTest.reviewedCommitStaysValid`).
 
 *Where it is checked.*
 
@@ -3412,8 +3467,9 @@ every author of a save since the last version. `Transition.distinct()` returns t
 default (the owner's decision of 2026-12-08).
 
 *The commits.* The rule reads the commits of the document or entry since its last version (`VersionHistory`): the
-commits in the history of the tip that changed a file of its directory and that the highest version of its key does
-not hold. The highest version holds a commit that is in the history of its version commit or of the commit its trailer
+commits in the history of the tip that changed a file of its directory outside the reserved directory `gdr/`
+(<<reserved-directory>>) and that the highest version of its key does not hold. A commit of the reserved directory
+alone is the save of no editor (`ReservedDirectoryTest.editorsNamesNobody`, `verifyFourEyesPasses`). The highest version holds a commit that is in the history of its version commit or of the commit its trailer
 `Source-Commit` names. What a version is the store decides (`VersionTags`,
 xref:../../git-store/doc/design.adoc#what-a-version-is[design of GDR-STORE-6, What a version is]): a Git tag that has
 the name of a version and does not point at the version commit of that document and number on `main`, one pushed
@@ -3430,7 +3486,7 @@ make the highest version, a state entered on `save` or by a finalize left unfini
 count then too. And it reaches one version back only: behind a chain of finalized states, `approved`, `signed`,
 `published` for example, the rule on the transition out of the second sees the commits since the first and not the
 people behind the first. The history is walked from the tip with the
-commits the version holds marked uninteresting (`CloneReader.changedOutside`), so a commit outside the version is
+commits the version holds marked uninteresting (`CloneReader.changedContentOutside`), so a commit outside the version is
 read wherever the commit times place it, also behind a newer commit of the version that a merge brings in. Of each
 commit two trailers are read, both
 written by the store under reserved keys
@@ -3725,8 +3781,10 @@ Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-22[GDR-FORMS-2
 
 The checks of a call read the directory `<collection>/<id>/` of the document or entry it names. A file outside it would
 be saved without the frozen state (<<GDR-FORMS-17>>), the rights (<<rights>>), the reviewed commit (<<GDR-FORMS-19>>)
-and the four-eyes rule (<<GDR-FORMS-20>>) of the document it belongs to. The package-private `OwnFiles` refuses it, as
-the passed-on `MALFORMED`, at three points:
+and the four-eyes rule (<<GDR-FORMS-20>>) of the document it belongs to. A file below the reserved directory `gdr/`
+of that directory (<<reserved-directory>>) is no content, so the same rules would not see a caller's change of it.
+The package-private `OwnFiles` refuses both, as the passed-on `MALFORMED`, at three points; the detail of the second
+case reads `below the reserved directory` in place of `outside the directory`:
 
 [cols="1,2,2"]
 |===
@@ -3735,16 +3793,17 @@ the passed-on `MALFORMED`, at three points:
 |the edits of the call, deletions included
 |by `perform`, `complete` and `reopen` right after the attestation, as a malformed argument of the call: before the
 state is read, so also for a document in a frozen state
-|`edits: a path outside the directory of the document`
+|`edits: a path outside the directory of the document`, `edits: a path below the reserved directory of the document`
 
 |the files the caller's draft changes
 |by the same calls after the rights and before the verifier, the retry of an unfinished finalize included, and by `Attachments.attach` and `detach` after the right of
 the state, before the content is read
-|`draft: a changed file outside the directory of the document`
+|`draft: a changed file outside the directory of the document`,
+`draft: a changed file below the reserved directory of the document`
 
 |the files an attempt of a save changes
 |by the `TransitionStep`, first on every attempt
-|`draft: a changed file outside the directory of the document`
+|the two details of a draft
 |===
 
 No detail names a path.
@@ -3754,14 +3813,18 @@ No detail names a path.
 branch. A file whose content is put back is no change. Every file of a draft that has neither commit is one.
 
 *The attempt.* `SaveStep.Attempt` shows the step the files of the tip and the files of the attempt. `OwnFiles.attempt`
-compares the blob id and the mode of every file outside the directory. The view names no changed paths, so each attempt
+compares the blob id and the mode of every file outside the directory, and of every file below its reserved
+directory. The view names no changed paths, so each attempt
 lists the files of the whole tree, twice of the tip and twice of the attempt, without reading one: the cost of a save
 grows with the number of files on its branch. A file written into the draft after the second
 check, through `StoreWriter.draft` or `Binaries`, is thus refused with nothing pushed.
 
 *The files of the library.* The step returns its own edits after the check: the counter `<collection>/.counter` and the
 move of a new entry from the directory of its ULID to that of its number (<<GDR-FORMS-9>>). An edit of the counter by a
-caller is refused like every other path outside the directory.
+caller is refused like every other path outside the directory. What a step writes below the reserved directory
+passes the same way, and so does a file there that the branch already holds: the attempt compares it with the tip,
+so only a draft that brings, changes or deletes one is refused
+(`ReservedDirectoryTest.draftOverALibraryFile`).
 
 *After a refusal.* A refused draft stays as it is, and every later call onto it is refused the same way. Its author puts
 the file back through `StoreWriter.draft`, or discards the draft.
@@ -3782,7 +3845,11 @@ Tests: `OwnFilesTest`: an edit and a draft with a file of a frozen entry or docu
 the branch and `main` unchanged; the counter; a new entry that receives its number; a draft put back; a file written
 between the check and the save; the retry of a finalize
 (`DocumentTransitionsFinalizeRetryTest#retryWithForeignDraft`); `intermediate-save`, `attach`, `detach`, `complete` and `reopen`; a transition that a
-`distinct-from` lists, with an edit outside the directory only; the order of the checks.
+`distinct-from` lists, with an edit outside the directory only; the order of the checks. `ReservedDirectoryTest`,
+nested class `Refused`, for the reserved directory: an edit (a put, a deletion, a file at the place of the
+directory), a draft, a draft over a file the branch holds there, a file written between the check and the save,
+`attach` and `detach`, `intermediate-save`, `complete` and `reopen`, for a document and for a numbered entry, each
+with a file of the content as its control.
 
 [#GDR-FORMS-23]
 == GDR-FORMS-23: Kinds of a Logical Alias
