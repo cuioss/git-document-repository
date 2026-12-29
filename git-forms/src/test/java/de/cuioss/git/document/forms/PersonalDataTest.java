@@ -188,12 +188,74 @@ class PersonalDataTest {
                         "{ \"properties\": { \"a/b~c\": " + MARK + " } }", Map.of("a/b~c", "A"),
                         List.of("/a~1b~0c")),
                 Arguments.of("fields without a value",
-                        "{ \"properties\": { \"a\": " + MARK + ", \"b\": " + MARK + ", \"c\": " + MARK + " } }",
-                        Map.of("a", "", "b", List.of(), "c", Map.of("d", List.of(""))), List.of()),
+                        "{ \"properties\": { \"a\": " + MARK + ", \"b\": " + MARK + ", \"c\": { \"gdr-personal\":"
+                                + " true, \"properties\": { \"d\": {} } }, \"e\": { \"gdr-personal\": true,"
+                                + " \"required\": [\"f\"] } } }",
+                        Map.of("a", "", "b", List.of(), "c", Map.of("d", List.of("")), "e", Map.of("f", "")),
+                        List.of()),
                 Arguments.of("a document the schema refuses",
                         "{ \"additionalProperties\": false, \"properties\": { \"name\": { \"type\": \"integer\","
                                 + " \"gdr-personal\": true } } }",
                         Map.of("name", "A", "gone", 1), List.of("/name")));
+    }
+
+    /** Data with one key whose value is {@code null}, which {@link Map#of} does not take. */
+    private static Map<String, Object> cleared(String key) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put(key, null);
+        return map;
+    }
+
+    static Stream<Arguments> undeclaredKeys() {
+        String key = "Jane Example";
+        String phones = "{ \"properties\": { \"phones\": %s } }";
+        return Stream.of(
+                Arguments.of("an empty text below a mark on the object", phones.formatted(MARK),
+                        Map.of("phones", Map.of(key, "")), List.of("/phones")),
+                Arguments.of("null below a mark on the object", phones.formatted(MARK),
+                        Map.of("phones", cleared(key)), List.of("/phones")),
+                Arguments.of("an empty list below a mark on the object", phones.formatted(MARK),
+                        Map.of("phones", Map.of(key, List.of())), List.of("/phones")),
+                Arguments.of("an empty text under a mark on additionalProperties",
+                        phones.formatted("{ \"additionalProperties\": " + MARK + " }"),
+                        Map.of("phones", Map.of(key, "")), List.of("/phones")),
+                Arguments.of("null under a mark on additionalProperties",
+                        phones.formatted("{ \"additionalProperties\": " + MARK + " }"),
+                        Map.of("phones", cleared(key)), List.of("/phones")),
+                Arguments.of("an empty text under a mark on patternProperties",
+                        phones.formatted("{ \"patternProperties\": { \"^J\": " + MARK + " } }"),
+                        Map.of("phones", Map.of(key, "")), List.of("/phones")),
+                Arguments.of("an empty text under a mark on unevaluatedProperties",
+                        phones.formatted("{ \"unevaluatedProperties\": " + MARK + " }"),
+                        Map.of("phones", Map.of(key, "")), List.of("/phones")),
+                Arguments.of("a key two objects below the mark",
+                        "{ \"properties\": { \"contact\": { \"gdr-personal\": true, \"properties\": {"
+                                + " \"phones\": { \"type\": \"object\" } } } } }",
+                        Map.of("contact", Map.of("phones", Map.of(key, ""))), List.of("/contact")),
+                Arguments.of("a key in an item of a marked list", "{ \"properties\": { \"calls\": " + MARK + " } }",
+                        Map.of("calls", List.of(List.of(), cleared(key))), List.of("/calls")),
+                Arguments.of("a key of the document under a mark on additionalProperties",
+                        "{ \"properties\": { \"status\": {} }, \"additionalProperties\": " + MARK + " }",
+                        Map.of("status", "known", key, ""), List.of("")),
+                Arguments.of("a declared key beside it holds nothing",
+                        "{ \"properties\": { \"phones\": { \"gdr-personal\": true, \"properties\": {"
+                                + " \"home\": {} } } } }",
+                        Map.of("phones", Map.of("home", "")), List.of()),
+                Arguments.of("a marked object without a key", phones.formatted(MARK), Map.of("phones", Map.of()),
+                        List.of()),
+                Arguments.of("an unmarked key beside a marked pattern holds nothing",
+                        phones.formatted("{ \"patternProperties\": { \"^J\": " + MARK + " } }"),
+                        Map.of("phones", Map.of("Other", "")), List.of()));
+    }
+
+    @ParameterizedTest(name = "GDR-FORMS-21: a key the schema does not declare counts as a value below a mark: {0}")
+    @MethodSource("undeclaredKeys")
+    void undeclaredKeyBelowAMark(String what, String schema, Map<String, Object> data, List<String> pointers) {
+        var found = schema(schema).personalFields(data);
+
+        assertAll(what,
+                () -> assertEquals(pointers, found, "the object that holds the key, until the key is removed"),
+                () -> assertFalse(found.toString().contains("Jane"), "the key is never named"));
     }
 
     @ParameterizedTest(name = "GDR-FORMS-21: the marked fields with a value: {0}")

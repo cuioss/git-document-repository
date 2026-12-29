@@ -35,8 +35,8 @@ import org.jspecify.annotations.Nullable;
  * The JSON Schema of a kind of document (GDR-FORMS-2, GDR-FORMS-3), in the dialect JSON Schema Draft 2020-12.
  * <p>
  * The schema is plain JSON Schema: a validator outside the library that supports the dialect uses it unchanged. Its
- * key {@code $schema} is absent or {@value #DIALECT}. Beyond the dialect the library reads three things from it: the
- * declaration order of the {@code properties} of every object, nested objects and the items of an array by their
+ * key {@code $schema} is absent or {@value #DIALECT}, at the root and at every schema object below it. Beyond the
+ * dialect the library reads three things from it: the declaration order of the {@code properties} of every object, nested objects and the items of an array by their
  * sub-schema, also where a branch of {@code allOf} or a {@code $ref} within the file declares them (but not a
  * {@code $dynamicRef}, {@code anyOf}, {@code oneOf} or a conditional, which apply depending on the data), which orders
  * the keys of the YAML the {@link YamlDocumentCodec} writes; and the annotation keyword
@@ -223,10 +223,6 @@ public final class FormSchema {
             return malformed(path, Objects.requireNonNull(read.detail()));
         }
         Map<String, @Nullable Object> schema = Objects.requireNonNull(read.value());
-        @Nullable Object dialect = schema.get("$schema");
-        if (schema.containsKey("$schema") && !DIALECT.equals(dialect)) {
-            return malformed(path, "$schema: not the dialect Draft 2020-12");
-        }
         SchemaResources resources = SchemaResources.of(schema);
         List<Map<?, ?>> schemas = resources.schemaObjects();
         @Nullable String problem = SchemaChecks.problem(resources, schema, schemas);
@@ -426,7 +422,10 @@ public final class FormSchema {
      * {@value #PERSONAL} that holds something. The fields are found from the structure of the schema, so the data need
      * not match it; where only a validation tells whether a schema applies ({@code anyOf}, {@code oneOf}, {@code if},
      * {@code dependentSchemas}, {@code contains}) the mark counts. {@code null}, an empty text, and an object or a list
-     * that holds nothing else hold no value.
+     * that holds nothing else hold no value. A key that neither {@code properties} nor {@code required} names is data
+     * of the document and counts as a value where a mark covers it, also with an empty value: below a marked object,
+     * and under a marked schema of {@code additionalProperties}, {@code patternProperties} or
+     * {@code unevaluatedProperties}. Such a field is found until the key is removed.
      *
      * @param data the data of the document joined with its parts
      * @return the JSON Pointer (RFC 6901) of each field, at the place of the mark and not of the values below it, in

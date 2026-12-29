@@ -394,7 +394,7 @@ public final class Attachments {
             }
         }
         entry.accept(document);
-        return FormsResult.ok(codec.encode(document));
+        return codec.encode(document, documentPath);
     }
 
     private static void putEntry(Map<String, @Nullable Object> document, Attachment attachment) {

@@ -272,7 +272,8 @@ which a schema may not declare (`MALFORMED`) and the validator never sees. Every
 (`FormSchema.titleProperty()`, `DocumentEntry.name()`; a second mark, one elsewhere or a non-boolean is `MALFORMED`);
 no path, reference, commit message, log record or detail carries a name (GDR-FORMS-14). The keyword `gdr-personal`
 marks a field at any depth, with everything below it, as personal data (GDR-FORMS-21): `FormSchema.personalLocations()`
-answers the marks, `personalFields(data)` the fields of a document that hold a value. A marked name is in no listing and
+answers the marks, `personalFields(data)` the fields of a document that hold a value; a key the schema does not
+declare counts as a value where a mark covers it, also with an empty value. A marked name is in no listing and
 no index entry, a finding in a marked field names no key the schema does not declare, and `Definition.of` refuses a mark
 on a deadline field or a tag field. The package-private `SchemaFields` finds marked fields and tag fields from the
 structure of the schema, without a validation; where only a validation tells whether a schema applies, the value
@@ -293,6 +294,12 @@ reserved: an unknown keyword or `format` value starting with it is `MALFORMED`. 
 (package-private `MatchBudget`, put into the validator by `BoundedPatterns`): a text above 4,096 characters or a match
 above the budget of the check is `INVALID` at the field and the only finding of that check, in the validation and in
 the check of mandatory fields (`required`, a stage completion included), each naming the field from the root of the data.
+One check evaluates at most 131,072 keywords of a schema and 32 more for each value of the data (`MatchBudget`, counted
+by `CountedEvaluations`): beyond that it is `INVALID` with the one finding that names the limit, at the document, and
+the check of mandatory fields applies a schema to a value once. `uniqueItems` looks at each item once (`DistinctItems`).
+A `$schema` other than Draft 2020-12 is `MALFORMED` at every schema object of a file. `YamlWriter` stops at the length
+the reader takes, and a transition, a stage operation or an attached file whose data file would be longer is the
+passed-on `MALFORMED` naming the file; the public `encode` throws.
 Tags and search: a field of the format `gdr-tag` (a string, or an array with the format on it or on its items) holds a
 tag; every save checks it through `CatalogResolver` (`tagCatalog`, `resolve`, `retired`): no reference, a catalog that
 is no tag catalog applying to `documents`, an unknown entry, a further tag of a catalog of the cardinality `one`

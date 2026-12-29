@@ -80,3 +80,8 @@ of the schema would then be missing from the answer to an erasure request, or en
   the value is gone once the repository, its clones and backups are deleted after the retention period.
 * Where the structure of a schema does not tell whether a mark applies, under `oneOf`, `anyOf` or `if`, the value is
   counted. A search may name a field that holds no personal data; it leaves none out.
+* A key the schema does not declare counts as a value where a mark covers it, also with an empty value: the key may be
+  the name. Such a field is found until the key is removed.
+* The marks are read from the schema as it is when the search runs. A marked property that is renamed or removed, or
+  that loses its mark, hides the values the stored documents hold under it. Such a property stays in the schema, marked
+  and optional, until no document holds it.

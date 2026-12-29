@@ -240,6 +240,17 @@ array, an anchor no schema declares, a non-canonical array index.
 | `$ref: a fragment with a plus sign, which the validator decodes as a space`
 | A fragment that holds a `+`.
 
+| `$schema: not the dialect Draft 2020-12`
+| A `$schema` with another value, at the root or at any schema object below it, with or without an `$id`, and at an
+object under any other keyword that encloses a schema a reference selects. The validator reads a nested object with
+`$schema` and the id keyword of that dialect, with everything below it, as an embedded schema of the named dialect: up
+to Draft 7 it ignores every keyword beside a `$ref`, and it makes no evaluator for a keyword the older dialect does
+not know
+(link:https://github.com/harrel56/json-schema/blob/1.9.1/lib/src/main/java/dev/harrel/jsonschema/JsonParser.java[`JsonParser.parseObject`]),
+while the checks of the module read the file as Draft 2020-12: a limit, a person field or a link field there would be
+checked by nothing. A property named `$schema` and a literal value that holds the key are no keyword
+(`NestedDialectTest`).
+
 | `a reference cycle that returns to the same value without descending into a child value`
 | A cycle of schemas applied to the same value, such as `{"allOf": [{"$ref": "#"}]}`.
 
@@ -478,14 +489,70 @@ stands at the object that holds the name, and names no key. The result then hold
 because a match that was not decided says nothing about the rest: under `not`, `anyOf` or `if` it could otherwise let
 the data pass (`PatternLimitsTest.undecidedNeverPasses`).
 
-`BoundedPatterns` puts the budget into the validator: it is the `EvaluatorFactory` given to
-`ValidatorFactory.withEvaluatorFactory` and wraps the evaluators of `pattern` and `patternProperties`; every other
-keyword keeps the evaluator of the dialect
+`BoundedPatterns` puts the budget into the validator: `CountedEvaluations` (<<evaluation-budget>>), the
+`EvaluatorFactory` given to `ValidatorFactory.withEvaluatorFactory`, asks it first, and it wraps the evaluators of
+`pattern` and `patternProperties`; `uniqueItems` has the evaluator of <<unique-items>>, and every other keyword keeps
+the evaluator of the dialect
 (link:https://github.com/harrel56/json-schema/blob/1.9.1/lib/src/main/java/dev/harrel/jsonschema/ValidatorFactory.java[`ValidatorFactory`]).
 The library hands an evaluator no state of the running check and evaluates on the thread of its caller, so the budget
 is bound to that thread as a `ScopedValue`. The module's own matches of property names, in `MandatoryFields`,
 `EvaluatedLocations` and `SchemaFields`, take the same budget. `SchemaFields` counts an undecided name as selected, so a
 personal field is not missed (`PatternLimitsTest.undecidedNameIsPersonal`).
+
+[#evaluation-budget]
+=== Limit of the Evaluations
+
+`dev.harrel:json-schema` 1.9.1 evaluates every branch of `allOf`, `anyOf` and `oneOf` and remembers no answer
+(link:https://github.com/harrel56/json-schema/blob/1.9.1/lib/src/main/java/dev/harrel/jsonschema/EvaluationContext.java[`EvaluationContext.validateAgainstSchema`]).
+Under a recursive schema whose branches describe the same children, as the branches `and` and `or` of a tree of
+conditions do, each level of the data doubles the evaluations, and whoever may save a document decides the depth. The
+validator also keeps an annotation or an error for an evaluation, with the path that led to it, until the schema around
+it is decided, so the memory grows the same way.
+
+`MatchBudget` therefore counts the evaluations of keywords in one `validate` or `required`: at most 131,072
+(`EVALUATIONS`) and 32 more for each value of the data, a mapping, a list or a scalar (`EVALUATIONS_PER_VALUE`). The
+count depends on the schema and the data alone, never on time. Measured with the library, a tree of conditions of five
+levels with three conditions each takes about 117,000 evaluations, a chain of twelve conditions about 110,000 and a
+tree of six levels with three conditions each about 700,000; a list of 60,000 rows under a plain schema takes about
+420,000, which its values pay for (`RecursiveSchemaCostTest`).
+
+`CountedEvaluations` is the `EvaluatorFactory` given to `ValidatorFactory.withEvaluatorFactory`. The library asks it
+before the factory of the dialect for every keyword of every schema object
+(link:https://github.com/harrel56/json-schema/blob/1.9.1/lib/src/main/java/dev/harrel/jsonschema/JsonParser.java[`JsonParser.createEvaluatorFactory`]),
+so it wraps every evaluator of a keyword in one that counts before it evaluates. The wrapper passes on the order and
+the result of its evaluator, and the library reads the keyword from its own wrapper, so a check within the budget has
+the answers and annotations it has without the count. An evaluation beyond the budget is not made and fails; each
+further one fails the same way, so the check ends after little more work, without an exception. The result is then
+`INVALID` with the one violation `needs more evaluations of the schema than one check makes: 131072 and 32 for each
+value of the data`, at the document (pointer `""`), and nothing else: an evaluation that was not made says nothing about
+the rest. The check of a schema against its meta-schema, when a schema is loaded, runs outside a check and is not
+counted.
+
+`MandatoryFields` and `EvaluatedLocations`, the module's own walk for `required`, take the same budget:
+`EvaluatedLocations` asks the validator whether a sub-schema holds, which counts, and `MandatoryFields` counts each
+schema it applies to a mapping or a list and stops once the budget is spent. `DistinctItems` counts each node it
+writes into a key (<<unique-items>>), since data built in memory may hold one list in many places. The comparison of
+a save with its tip (<<GDR-FORMS-8>>) counts no value of a tip whose check was not decided as held, so every link,
+person and tag field of the attempt is checked as newly entered (`HeldFieldsTest`). `MandatoryFields` keeps the sub-schemas it has applied to a mapping or a list per place in the data,
+whatever schema leads there, so it walks a schema once per value: two branches of `allOf` that describe the same
+children do not double its walk, and the missing fields with their order are those of the first walk
+(`RecursiveSchemaCostTest.requiredWalksEachSchemaOncePerValue`).
+
+[#unique-items]
+=== `uniqueItems`
+
+The evaluator of the library collects the items in a hash set only for its own node classes and compares every pair of
+items of any other class, `DataNode` among them
+(link:https://github.com/harrel56/json-schema/blob/1.9.1/lib/src/main/java/dev/harrel/jsonschema/Evaluators.java[`UniqueItemsEvaluator`]),
+whatever `maxItems` says beside it. `DistinctItems` replaces it, where the dialect makes one: it reads each item
+once, writes it as a text, its key, and collects the keys in a hash set of strings, which stays fast also for keys
+chosen to share one hash value. Two items have the same key exactly when the library calls them equal: the same type
+and, for numbers, the same canonical form, so `1` and `1.0` are equal; for lists equal items in the same order; for
+objects the same keys with equal values in any order, the key writing them sorted. A text and a number are written as
+a number that stands for them in that list, so none is taken for another item and a key has a few characters for each
+node, also for a long text held in many places, and a node keeps the key of its mapping and no copy of it, so an
+object held in many places is walked without a text for each place (`UniqueItemsTest`, which compares each answer with that of the library;
+`DistinctItemsTest` counts the reads and comparisons of items that share one hash value).
 
 === Nesting Limit
 
@@ -912,15 +979,27 @@ double-quoted, because `:` is not a plain-string character. By the owner's decis
 strings are not quoted for a YAML 1.1 reader.
 
 `encode` refuses with an `IllegalArgumentException` what decoding would refuse. It checks numbers and nesting before it
-orders or writes anything, and the length after it has written the YAML:
+orders or writes anything, and the length while it writes:
 
 * a value whose YAML would exceed 3,145,728 code points (3 Mi), the code point limit `YamlReader` sets for
-  snakeyaml-engine;
+  snakeyaml-engine. `YamlWriter` counts the code points as it writes, every block into the one text, and stops at the
+  first part that would pass the limit, a string written with escapes included, so the text it builds is never longer
+  than the limit (`YamlWriterTest`). The copy `encode` orders before it writes is as large as the value in memory, which
+  the limit does not bound. A list in flow style is read within the limit and written with one item per line, indented by
+  two spaces per level, so data a file held can be too long to write;
 * a `BigDecimal` or `BigInteger` built in memory whose written form exceeds a number bound of <<GDR-FORMS-2>>, for
   example `new BigDecimal("1e1001")` or `BigInteger.TEN.pow(1000)`. The bounds come from `YamlReader` itself, so the
   two cannot drift. The message names the limit (`value: a number with more than 1000 digits, which decode refuses`),
   never the number;
 * a value nested deeper than the nesting limit (<<GDR-FORMS-2>>).
+
+The calls of the library that write a file from data they read do not throw for the length: `perform`, `complete`,
+`reopen`, `attach` and `detach` end as the passed-on `MALFORMED` with the detail `<path>: the YAML would be longer than
+3145728 code points`, naming the file and never its content, before the draft is written or, for the merge of a save,
+on the attempt that finds it, which changes no branch (`EncodedLengthTest`). The content `attach` has uploaded by then
+stays under `refs/uploads` of the clone until the expiry of the drafts removes it
+(xref:../../git-store/doc/design.adoc#GDR-STORE-27[GDR-STORE-27]). The calls go through the package-private
+`encode(value, path)`, which returns a result; the public `encode` keeps its exception.
 
 So for every value `encode` accepts, `decode(encode(v))` succeeds and `encode(decode(encode(v)))` equals `encode(v)`
 byte for byte. `decode` reads through `YamlReader`, so content it refuses (<<GDR-FORMS-1>>), and a double-quoted string
@@ -3564,6 +3643,12 @@ Such a mark would change nothing and say nothing.
 * `personalFields(data)`: the JSON Pointers of the marked fields of a document that hold a value. `null`, an empty text,
   and an object or list that holds nothing else are no value, so a field cleared in any of these ways is not found
   again; `false` and `0` are values.
+* A key that neither `properties` nor `required` of an applied schema names is data of the document, a name for
+  example, and counts as a value where a mark covers it, whatever stands under it: below a marked object, and under a
+  marked schema of `additionalProperties`, `patternProperties` or `unevaluatedProperties`. Emptying the value leaves
+  the key in the file, so the field is found until the key is removed. The pointer ends at the object that holds the
+  key and never names it (`PersonalDataTest.undeclaredKeyBelowAMark`,
+  `DocumentSearchTest.emptiedValueOfAnUndeclaredKey`).
 
 [#field-lookup]
 === Finding a Field from the Structure
@@ -4109,6 +4194,11 @@ of `int`, and for a text that ends right behind `\u`, `\U` or `\x` in a double-q
 `NumberFormatException` of `Integer.parseInt` instead.
 | Both are caught by type and returned as `MALFORMED`, `unknown position: not well-formed YAML` where the exception
 carries no position; the message, which quotes the digits, is dropped (`YamlReaderTest.escapeThatIsNoNumber`).
+
+| `YamlWriter`, a text longer than its limit
+| The writer has no result to return from within its recursion, so the text it writes into throws the private
+`YamlWriter.Full`.
+| Caught by type in `YamlWriter.write(value, limit)`, which answers no text; it never leaves the class.
 
 | `MatchBudget`, a match against a pattern of a schema
 | The match reads more than the budget allows. The matcher takes no signal to stop, so the text it reads throws the

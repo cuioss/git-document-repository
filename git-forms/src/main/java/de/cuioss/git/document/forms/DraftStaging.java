@@ -134,18 +134,11 @@ final class DraftStaging {
                 return Drafted.ended(staged);
             }
         }
-        Map<String, @Nullable Object> document = new LinkedHashMap<>();
-        if (content.isPresent()) {
-            StoreResult<Map<String, @Nullable Object>> decoded = context.codec().decode(content.get());
-            if (!decoded.isOk()) {
-                return Drafted.ended(new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
-                        documentPath + ": " + decoded.detail()));
-            }
-            document.putAll(Objects.requireNonNull(decoded.value()));
+        FormsResult<byte[]> encoded = withState(call, content, documentPath);
+        if (!encoded.isOk()) {
+            return Drafted.ended(new Result.NotPerformed(encoded.outcome(), Objects.requireNonNull(encoded.detail())));
         }
-        Reserved.put(document, Reserved.KIND_KEY, context.kindId());
-        Reserved.put(document, Reserved.STATE_KEY, call.transition().to());
-        edits.add(new GitTreeEdit.Put(documentPath, context.codec().encode(document)));
+        edits.add(new GitTreeEdit.Put(documentPath, Objects.requireNonNull(encoded.value())));
         StoreResult<String> drafted = writer.draft(call.caller(), call.key(), edits, call.change().message());
         if (!drafted.isOk()) {
             return Drafted.ended(TransitionOutcomes.passOn(drafted));
@@ -167,6 +160,29 @@ final class DraftStaging {
             // the draft is written; what it held before cannot be told, so a restore reports FAILED and writes nothing
             return new Drafted(null, new Restoring(draftRef, commitId, null), refused);
         }
+    }
+
+    /**
+     * The file of the document or entry with the id of the kind and the state the transition leads to.
+     *
+     * @param call         the transition
+     * @param content      the content of the file as edited or as the draft holds it, empty for none
+     * @param documentPath the path of the file
+     * @return the content to write, or the passed-on {@link StoreOutcome#MALFORMED} naming the file for content that
+     *         cannot be decoded and for a file whose YAML would be longer than the reader takes
+     */
+    private FormsResult<byte[]> withState(TransitionCall call, Optional<byte[]> content, String documentPath) {
+        Map<String, @Nullable Object> document = new LinkedHashMap<>();
+        if (content.isPresent()) {
+            StoreResult<Map<String, @Nullable Object>> decoded = context.codec().decode(content.get());
+            if (!decoded.isOk()) {
+                return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, documentPath + ": " + decoded.detail()));
+            }
+            document.putAll(Objects.requireNonNull(decoded.value()));
+        }
+        Reserved.put(document, Reserved.KIND_KEY, context.kindId());
+        Reserved.put(document, Reserved.STATE_KEY, call.transition().to());
+        return context.codec().encode(document, documentPath);
     }
 
     /**
@@ -415,7 +431,8 @@ final class DraftStaging {
      * @param edits     the edits of the draft, to which the part is added
      * @param read      the content read before the write by path, to which that of the part is added
      * @return {@code null} when the part was staged, otherwise the result that ends the operation: the failed read of
-     *         the clone, or the passed-on {@link StoreOutcome#MALFORMED} for a part that cannot be decoded
+     *         the clone, or the passed-on {@link StoreOutcome#MALFORMED} for a part that cannot be decoded and for one
+     *         whose YAML would be longer than the reader takes
      */
     private @Nullable Result stagePart(TransitionCall call, TransitionCall.StageOperation operation, String draftRef,
             List<GitTreeEdit> edits, Map<String, Optional<byte[]>> read) {
@@ -448,7 +465,11 @@ final class DraftStaging {
         } else {
             Reserved.remove(part, Stages.COMPLETION);
         }
-        edits.add(new GitTreeEdit.Put(partPath, partCodec.encode(part)));
+        FormsResult<byte[]> encoded = partCodec.encode(part, partPath);
+        if (!encoded.isOk()) {
+            return new Result.NotPerformed(encoded.outcome(), Objects.requireNonNull(encoded.detail()));
+        }
+        edits.add(new GitTreeEdit.Put(partPath, Objects.requireNonNull(encoded.value())));
         return null;
     }
 

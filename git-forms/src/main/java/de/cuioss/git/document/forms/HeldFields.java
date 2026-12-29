@@ -81,8 +81,21 @@ final class HeldFields {
             evaluation = validator.evaluate(schema, before);
             evaluated = evaluation;
         }
-        List<LinkFields.Field> held = evaluation.validation() instanceof ValidationResult.Valid
+        return FormsResult.ok(LinkFields.entered(fields, values, held(evaluation, before, format), before));
+    }
+
+    /**
+     * The values of the tip that count as held: the fields of the format of a tip the schema accepts; every string of
+     * a tip the schema no longer accepts, which has no annotations; and none of a tip whose check was not decided
+     * within its budget ({@link MatchBudget}), since nothing tells then which field held what, so every value of the
+     * attempt is checked as newly entered.
+     */
+    private static List<LinkFields.Field> held(SchemaValidator.Evaluation evaluation,
+            Map<String, @Nullable Object> before, String format) {
+        if (!evaluation.decided()) {
+            return List.of();
+        }
+        return evaluation.validation() instanceof ValidationResult.Valid
                 ? LinkFields.collect(before, evaluation.formats(), format) : LinkFields.strings(before);
-        return FormsResult.ok(LinkFields.entered(fields, values, held, before));
     }
 }
