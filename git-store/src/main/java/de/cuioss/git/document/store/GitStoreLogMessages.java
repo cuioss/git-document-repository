@@ -415,5 +415,18 @@ public final class GitStoreLogMessages {
                 .prefix(PREFIX)
                 .identifier(124)
                 .build();
+
+        /**
+         * The garbage collection after the draft expiry failed while drafts are kept whose commit cannot be parsed or
+         * is missing (GDR-STORE-7): the repository alias and the number of those drafts, never a reference, which
+         * holds the pseudonym of its user. A draft is a root of the collection, so it fails at every run, and nothing
+         * is collected, until each such draft is removed, by its user through {@code StoreWriter.discardDraft} or by
+         * an operator.
+         */
+        public static final LogRecord COLLECTION_BEHIND_UNREADABLE_DRAFT = LogRecordModel.builder()
+                .template("The garbage collection of repository %s failed while %s drafts whose commit cannot be read are kept")
+                .prefix(PREFIX)
+                .identifier(125)
+                .build();
     }
 }

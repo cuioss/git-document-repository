@@ -16,6 +16,7 @@
 package de.cuioss.git.document.store;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -71,11 +72,15 @@ import org.eclipse.jgit.lib.RefStorageFormat;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
+import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
+import org.eclipse.jgit.treewalk.TreeWalk;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * The expiry of drafts of GDR-STORE-7 on a clone with a fault: a directory of references that cannot be listed, a commit
@@ -96,6 +101,12 @@ class DraftExpiryFaultsTest {
     private static final Attestation ATTESTATION = Attestation.empty();
 
     private static final StoreResult.Outcome FAILED = new StoreResult.PassedOn(GitOutcome.FAILED);
+
+    /** The detail of an expiry whose listing of the references failed. */
+    private static final String NOT_LISTED = "refs/: ReferenceListingException";
+
+    /** The end of the detail of a collection that failed while a draft whose commit cannot be read is kept. */
+    private static final String ONE_KEPT = ", refs/drafts/: 1 unreadable, kept";
 
     /** A directory its owner may enter and write to, but not list. */
     private static final Set<PosixFilePermission> UNLISTABLE = EnumSet.of(PosixFilePermission.OWNER_WRITE,
@@ -281,7 +292,7 @@ class DraftExpiryFaultsTest {
                 var saved = writer.save(freshCaller, ATTESTATION, freshKey, Map.of(), word());
                 assertAll(
                         () -> assertEquals(FAILED, result.outcome(), "the expiry fails: " + result),
-                        () -> assertEquals("refs/: AccessDeniedException", result.detail(),
+                        () -> assertEquals(NOT_LISTED, result.detail(),
                                 "the detail names the prefix and the class only"),
                         () -> assertEquals(before, after, "no reference is deleted"),
                         () -> assertTrue(before.contains(freshRef), "the fresh draft is among them"),
@@ -451,7 +462,175 @@ class DraftExpiryFaultsTest {
                     () -> assertEquals(List.of(staleRef), Objects.requireNonNull(result.value()).deleted(),
                             "the stale draft is deleted"),
                     () -> assertEquals(1, Objects.requireNonNull(result.value()).unreadable(),
-                            "and the unreadable one counted"));
+                            "and the unreadable one counted"),
+                    () -> assertEquals(Set.of(ExpiryReport.Undone.COLLECTION),
+                            Objects.requireNonNull(result.value()).undone(),
+                            "the collection cannot read the unreadable draft and is left undone"));
+        }
+    }
+
+    /**
+     * The reference file of a fresh draft is empty, as a crash or a full disk leaves it, while a record names a commit
+     * a save applied of it. JGit 8.0.0 {@code RefDirectory.scanRef} takes an empty file for no reference, so without
+     * the checked listing the draft is in no list: the stale draft of the other user is deleted, the record is deleted
+     * as orphaned, the collection removes the commits of the draft, and the run answers {@code OK}.
+     */
+    @Test
+    @DisplayName("GDR-STORE-7: while the reference file of a draft is empty the expiry is FAILED and destroys nothing")
+    void emptyReferenceFileEndsTheExpiryBeforeItDeletes(@Remote LocalRemote remote) throws Exception {
+        commit(remote.repository(), StoreReferences.MAIN, time());
+        var expiry = expiry();
+        var configuration = configuration(expiry);
+        var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
+        var gitDir = temp.resolve(word() + ".git");
+        var staleAt = time();
+        var now = staleAt.atOffset(ZoneOffset.UTC).plus(expiry).toInstant();
+        var staleCaller = persons.caller("a" + word());
+        var staleKey = key();
+        var freshPseudonym = "z" + word();
+        var freshCaller = persons.caller(freshPseudonym);
+        var freshKey = key();
+        var freshRef = value(StoreReferences.draft(freshPseudonym, freshKey));
+        var appliedRecord = StoreReferences.applied(freshRef);
+        var path = freshKey.collection().name() + "/" + freshKey.id() + "/" + word();
+        var text = content();
+
+        try (var staleWriter = open(storeRepository, gitDir, configuration, staleAt)) {
+            value(staleWriter.draft(staleCaller, staleKey, List.of(new GitTreeEdit.Put(word(), content())), word()));
+        }
+        try (var writer = open(storeRepository, gitDir, configuration, now)) {
+            var applied = ObjectId.fromString(value(writer.draft(freshCaller, freshKey,
+                    List.of(new GitTreeEdit.Put(path, content())), word())));
+            var freshCommit = ObjectId.fromString(value(writer.draft(freshCaller, freshKey,
+                    List.of(new GitTreeEdit.Put(path, text)), word())));
+            point(gitDir, appliedRecord, applied);
+            List<String> before;
+            try (Repository clone = openRepository(gitDir)) {
+                before = clone.getRefDatabase().getRefs().stream().map(Ref::getName).sorted().toList();
+            }
+            Files.writeString(gitDir.resolve(freshRef), "");
+
+            var result = writer.expireDrafts(now);
+
+            point(gitDir, freshRef, freshCommit);
+            try (Repository clone = openRepository(gitDir)) {
+                var after = clone.getRefDatabase().getRefs().stream().map(Ref::getName).sorted().toList();
+                var drafts = writer.draftFinder().find(DraftQuery.of(freshPseudonym));
+                assertAll(
+                        () -> assertEquals(FAILED, result.outcome(), "the expiry fails: " + result),
+                        () -> assertEquals(NOT_LISTED, result.detail(), "the detail names the prefix and the class only"),
+                        () -> assertEquals(before, after, "no reference is deleted, the stale draft included"),
+                        () -> assertEquals(applied, Objects.requireNonNull(clone.exactRef(appliedRecord),
+                                "the appliedRecord of the applied commit is there").getObjectId(), "at its commit"),
+                        () -> assertTrue(has(clone, applied), "the applied commit is kept"),
+                        () -> assertEquals(List.of(freshCommit.name()),
+                                value(drafts).stream().map(Draft::commitId).toList(), "the draft opens"),
+                        () -> assertArrayEquals(text, fileAt(clone, freshCommit, path), "with its content"));
+            }
+        }
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                GitStoreLogMessages.WARN.REFERENCES_NOT_LISTED.resolveIdentifierString());
+    }
+
+    /** The content of a file at a commit. */
+    private static byte[] fileAt(Repository repository, ObjectId commit, String path) throws IOException {
+        try (RevWalk walk = new RevWalk(repository);
+                TreeWalk file = Objects.requireNonNull(TreeWalk.forPath(repository, path,
+                        walk.parseCommit(commit).getTree()), "the commit holds the file")) {
+            return repository.open(file.getObjectId(0), Constants.OBJ_BLOB).getBytes();
+        }
+    }
+
+    /**
+     * The owner's decision of 2026-12-28: a draft whose commit JGit cannot parse is a root of the collection, which
+     * therefore fails at every run until a person removes the draft; the expiry never removes it itself. The first
+     * run deletes the stale draft of the other user and answers its report, the second one deletes nothing and answers
+     * the failure of the collection, naming the kept draft as what stands behind it.
+     */
+    @Test
+    @DisplayName("GDR-STORE-7: a draft JGit cannot parse leaves the collection undone at every run, and the answer names it")
+    void unparsableDraftLeavesTheCollectionUndoneAtEveryRun() throws Exception {
+        var gitDir = bareRepository();
+        var expiry = expiry();
+        var staleAt = time();
+        var now = staleAt.atOffset(ZoneOffset.UTC).plus(expiry).toInstant();
+        var unreadableRef = value(StoreReferences.draft("a" + word(), key()));
+        var staleRef = value(StoreReferences.draft("z" + word(), key()));
+        ObjectId unreadable;
+        try (Repository writer = openRepository(gitDir)) {
+            commit(writer, staleRef, staleAt);
+            unreadable = MalformedObjects.endsAfterTreeLineCommit(writer, MalformedObjects.emptyTree(writer));
+            point(gitDir, unreadableRef, unreadable);
+        }
+
+        try (Repository repository = openRepository(gitDir)) {
+            var run = expiryOf(repository, expiry);
+
+            var first = run.expire(now);
+            var second = run.expire(now);
+
+            assertAll(
+                    () -> assertTrue(first.isOk(), () -> "the first run deleted a draft: " + first),
+                    () -> assertEquals(new ExpiryReport(List.of(staleRef), 1, Set.of(ExpiryReport.Undone.COLLECTION)),
+                            first.value(), "it names the stale draft, counts the unreadable one, collects nothing"),
+                    () -> assertEquals(FAILED, second.outcome(), "the second run deleted nothing and fails: " + second),
+                    () -> assertEquals("gc: CorruptObjectException" + ONE_KEPT, second.detail(),
+                            "the detail names the collection and the kept draft behind it, no reference"),
+                    () -> assertEquals(unreadable, Objects.requireNonNull(repository.exactRef(unreadableRef),
+                            "the unreadable draft is kept").getObjectId(), "at its commit"));
+        }
+        LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                GitStoreLogMessages.WARN.COLLECTION_BEHIND_UNREADABLE_DRAFT.resolveIdentifierString());
+    }
+
+    /** What the reference of a draft points at that the collection cannot read. */
+    enum Unread {
+        /** A commit that ends after its tree line, which JGit 8.0.0 cannot parse. */
+        UNPARSABLE,
+        /** A commit the clone lacks. */
+        MISSING
+    }
+
+    /**
+     * The documented way out: the user discards the draft whose commit cannot be read, which deletes its reference as
+     * the one of any other draft, and the next expiry is complete.
+     */
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Unread.class)
+    @DisplayName("GDR-STORE-7: discardDraft removes a draft whose commit cannot be read, and the next expiry is complete")
+    void discardedUnreadableDraftLetsTheCollectionRun(Unread unread, @Remote LocalRemote remote) throws Exception {
+        commit(remote.repository(), StoreReferences.MAIN, time());
+        var expiry = expiry();
+        var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
+        var gitDir = temp.resolve(word() + ".git");
+        var now = time();
+        var pseudonym = "a" + word();
+        var caller = persons.caller(pseudonym);
+        var key = key();
+        var draftRef = value(StoreReferences.draft(pseudonym, key));
+
+        try (var writer = open(storeRepository, gitDir, configuration(expiry), now)) {
+            value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(word(), content())), word()));
+            try (Repository clone = openRepository(gitDir)) {
+                point(gitDir, draftRef, unread == Unread.MISSING ? ObjectId.fromString("1234567890".repeat(4))
+                        : MalformedObjects.endsAfterTreeLineCommit(clone, MalformedObjects.emptyTree(clone)));
+            }
+
+            var blocked = writer.expireDrafts(now);
+            var discarded = writer.discardDraft(caller, key);
+            var complete = writer.expireDrafts(now);
+
+            try (Repository clone = openRepository(gitDir)) {
+                assertAll(
+                        () -> assertEquals(FAILED, blocked.outcome(), "the collection fails behind the draft: " + blocked),
+                        () -> assertTrue(Objects.requireNonNull(blocked.detail()).startsWith("gc: ")
+                                && blocked.detail().endsWith(ONE_KEPT), () -> "naming the kept draft: " + blocked),
+                        () -> assertTrue(discarded.isOk(), () -> "the user discards the draft: " + discarded),
+                        () -> assertNull(clone.exactRef(draftRef), "its reference is gone"),
+                        () -> assertTrue(complete.isOk(), () -> "the next run is complete: " + complete),
+                        () -> assertEquals(new ExpiryReport(List.of(), 0, Set.of()), complete.value(),
+                                "nothing unreadable, nothing left undone"));
+            }
         }
     }
 

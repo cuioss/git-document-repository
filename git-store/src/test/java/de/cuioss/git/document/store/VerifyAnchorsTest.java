@@ -40,6 +40,7 @@ import java.util.Objects;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.ReferenceListingException;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -192,6 +193,35 @@ class VerifyAnchorsTest {
                         "the counts on standard output, and no finding"),
                 () -> assertEquals("", run.err(), "nothing on standard error"));
         assertNoSecret(run, gitDir(remote), signers);
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-17: a tag whose reference file is no reference exits 2, and 0 again once it is repaired")
+    void damagedTagExitsTwo(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        commit(repository, StoreReferences.MAIN);
+        anchor(remote);
+        String signers = anchorSignersFile().toString();
+        String tag = StoreReferences.checkpoint(1);
+        var checkpoint = Objects.requireNonNull(repository.exactRef(tag), "the checkpoint tag exists").getObjectId();
+        Path file = repository.getDirectory().toPath().resolve(tag);
+        Files.createDirectories(file.getParent());
+
+        var intact = run(gitDir(remote), signers);
+        Files.writeString(file, "");
+        var damaged = run(gitDir(remote), signers);
+        Files.writeString(file, checkpoint.name() + "\n");
+        var repaired = run(gitDir(remote), signers);
+
+        assertAll(
+                () -> assertEquals(VerifyAnchors.VERIFIED, intact.code(), "exit 0 while the file is intact"),
+                () -> assertEquals(VerifyAnchors.FAILED, damaged.code(), "exit 2 for the damaged file"),
+                () -> assertEquals("", damaged.out(), "no counts of a verification without the tag"),
+                () -> assertTrue(damaged.err().contains(ReferenceListingException.class.getSimpleName()),
+                        () -> "the class of the exception on standard error: " + damaged.err()),
+                () -> assertFalse(damaged.err().contains(tag), "naming no reference"),
+                () -> assertEquals(VerifyAnchors.VERIFIED, repaired.code(), "exit 0 again after the repair"));
+        assertNoSecret(damaged, gitDir(remote), signers);
     }
 
     @Test

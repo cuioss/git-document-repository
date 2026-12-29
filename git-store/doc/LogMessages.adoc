@@ -223,19 +223,22 @@ reference below `refs/notes/anchors/` or moved it to a commit that does not have
 reference, which names a checkpoint number or a provider id and no document. A notes reference whose last part is
 outside the form of a provider id, `[a-z0-9-]+`, is named `refs/notes/anchors/<a name of another form>`. Only a
 fetch that succeeds logs it. The store never moves these references
-that way, so somebody else changed the remote. A checkpoint tag this clone made and no remote ever held, removed by
-the pruning fetch, is logged the same way.
+that way, so somebody else changed the remote. A checkpoint tag or a notes commit this clone wrote and the remote
+never held, as a process that ended before its push leaves one, is logged the same way when the fetch removes the tag
+or sets the notes back.
 |GIT_STORE-121 |GIT_STORE |Kept %s drafts that could not be read in repository %s
 |Logged by a draft expiry that found drafts whose commit it could not read
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]): their number and the repository alias, never a
-draft reference, which names a pseudonym. The drafts are kept and the expiry went on. They stay until an operator
-removes their references (xref:usage.adoc#_expire_drafts[Usage, Expire drafts]).
+draft reference, which names a pseudonym. The drafts are kept, and the expiry went on with the other drafts, the
+records and the uploads. They stay until a person removes them, the user through `StoreWriter.discardDraft` or an
+operator (xref:usage.adoc#_expire_drafts[Usage, Expire drafts]).
 |GIT_STORE-122 |GIT_STORE |Did not expire the drafts of repository %s, the references below refs/ cannot all be read: %s
-|Logged by a draft expiry that deleted and collected nothing, because a directory below `refs/` of the clone could not
-be listed or a file in it could not be read
-(xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]): the repository alias and the simple
-class name of the exception, never its message, which carries a path. Repair the directory: until then no draft
-expires.
+|Logged by a draft expiry that deleted and collected nothing, because the checked listing of the references failed
+(xref:../../doc/requirements/git-core.adoc#GDR-CORE-23[GDR-CORE-23]): a directory below `refs/` of the clone could not
+be listed, or a reference file in it could not be read or is damaged, empty, cut off or without an object id
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]). It names the repository alias and the simple
+class name of the exception, `ReferenceListingException`, never a reference or a path. Repair the directory or the
+file (xref:usage.adoc#damaged-reference[Usage, A damaged reference file]): until then no draft expires.
 |GIT_STORE-123 |GIT_STORE |Removed %s leftover lock files of repository %s: %s
 |Logged by the opening of the first writer of a clone in the JVM, once per place, when it removed lock files of
 references a process that ended had left (xref:../../doc/requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26]): their
@@ -247,6 +250,13 @@ lock: the store supports one process per clone.
 removed (xref:../../doc/requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26]): the repository alias and the simple
 class name of the first exception, never its message, which carries a path. The open goes on; a lock file that stayed
 ends the operations that need its reference.
+|GIT_STORE-125 |GIT_STORE |The garbage collection of repository %s failed while %s drafts whose commit cannot be read are kept
+|Logged by a draft expiry whose garbage collection failed while it kept drafts whose commit cannot be parsed or is
+missing (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]): the repository alias and the number of
+those drafts, never a draft reference, which names a pseudonym. A draft is a root of the collection, so it fails at
+every run, and nothing is collected, until each such draft is removed: by its user through
+`StoreWriter.discardDraft` or by an operator (xref:usage.adoc#_expire_drafts[Usage, Expire drafts]). `GIT_STORE-102`
+is logged beside it with the class of the failure.
 |===
 
 == ERROR Level (200-299)

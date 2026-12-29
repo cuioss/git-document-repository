@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -631,6 +632,35 @@ class AliasDocumentsTest {
                         () -> assertTrue(readable.isOk(), () -> "listed before: " + readable.detail()),
                         () -> assertEquals(StoreOutcome.UNAVAILABLE, listed.outcome()),
                         () -> assertNull(listed.value(), "no listing"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-31: the listing is UNAVAILABLE while the reference file of a branch of the clone is no "
+                + "reference, so no collection is left out unseen")
+        void damagedBranchReference(@Remote LocalRemote remote) throws Exception {
+            var entry = new StoreRepository(word(), remote.uri().toString(), "isms", word(), null, null);
+            var registry = value(RepositoryRegistry.of(List.of(entry), RemotePolicy.localOnly()));
+            var read = value(DocumentCollection.of(word(), Kind.PER_DOCUMENT, entry.path()));
+
+            try (var writer = value(opening(entry, List.of(read))); var index = index(writer, read)) {
+                var documents = value(AliasDocuments.of(registry, entry.alias(), Map.of(entry, index)));
+                var branch = StoreReferences.target(saved(writer, read));
+                var tip = Objects.requireNonNull(writer.repository().exactRef(branch), "the branch of the save")
+                        .getObjectId();
+                var file = writer.repository().getDirectory().toPath().resolve(branch);
+
+                var readable = documents.documents();
+                Files.writeString(file, "");
+                var listed = documents.documents();
+                Files.writeString(file, tip.name() + "\n");
+                var repaired = documents.documents();
+
+                assertAll(
+                        () -> assertTrue(readable.isOk(), () -> "listed before: " + readable.detail()),
+                        () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, AliasDocuments.STALE), listed,
+                                "no listing while a branch of the clone may be missing from the list"),
+                        () -> assertEquals(readable, repaired, "listed again after the repair"));
             }
         }
 

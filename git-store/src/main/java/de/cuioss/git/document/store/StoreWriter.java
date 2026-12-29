@@ -354,6 +354,13 @@ public final class StoreWriter implements AutoCloseable {
      * {@link #expireDrafts} deletes them. The discarded commits stay in the clone, unreferenced,
      * until the garbage collection of {@link #expireDrafts}; nothing is pushed.
      * <p>
+     * A draft whose commit JGit cannot parse, or whose commit the clone lacks, is discarded as any other: the delete
+     * reads nothing of the commit. It is the way a user removes a draft {@link #expireDrafts} keeps as unreadable. A
+     * draft whose reference file cannot be read or holds no object id is not discarded: the call ends as the
+     * passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}. One whose reference file is empty or
+     * shorter than an object id is no draft to this call, as JGit 8.0.0 {@code RefDirectory.scanRef} answers no
+     * reference for it: the call is {@link StoreOutcome#OK}, the file stays, and an operator removes it.
+     * <p>
      * The pseudonym is resolved first through the active {@link PersonDirectory} ({@link #pseudonym(Caller)}); a
      * non-success of the directory is returned passed on, with nothing read or deleted.
      *
@@ -787,13 +794,22 @@ public final class StoreWriter implements AutoCloseable {
      * The collection is reachability-based: it removes the blob of a deleted upload reference only when no other
      * reference reaches it, so a blob a draft or commit holds as well stays.
      * <p>
-     * The expiry destroys nothing it cannot see. Before the first delete it lists every directory below {@code refs/}
-     * of the clone and reads every file in them; while one cannot be listed or read, it deletes nothing, collects nothing and ends as the passed-on
-     * {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail {@code refs/: <exception class>}.
+     * The expiry destroys nothing it cannot see. Before the first delete it lists every reference of the clone with
+     * the checked listing of {@code git-core}
+     * ({@link de.cuioss.git.document.core.RepositoryReader#references(org.eclipse.jgit.lib.Repository)}, GDR-CORE-23).
+     * While a directory below {@code refs/} cannot be listed, or a reference file in it cannot be read, is empty, is
+     * cut off or holds no object id, as a crash or a full disk leaves one, it deletes nothing, collects nothing and
+     * ends as the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail
+     * {@code refs/: ReferenceListingException}.
      * <p>
-     * One draft stops no other. A draft whose commit cannot be read is kept and counted
-     * ({@link ExpiryReport#unreadable()}), and the expiry goes on with the other drafts, the uploads and the
-     * collection; such a draft stays until an operator removes its reference.
+     * One draft keeps no other from its delete. A draft whose commit cannot be read is kept and counted
+     * ({@link ExpiryReport#unreadable()}), and the expiry goes on with the other drafts, the records and the uploads.
+     * The expiry never deletes such a draft: it stays until a person removes it, its user through
+     * {@link #discardDraft} or an operator. A draft is a root of the garbage collection, so while the commit of a
+     * kept draft cannot be parsed or is missing, the collection ends as a failure at every run and nothing is
+     * collected: the step {@link ExpiryReport.Undone#COLLECTION} is undone, the detail reads
+     * {@code gc: <exception class>, refs/drafts/: <n> unreadable, kept} and {@code GIT_STORE-125} is logged. A draft
+     * whose commit JGit parses and whose committer line or time alone cannot be read does not end the collection.
      * <p>
      * The caller learns what was deleted however the run ends. A run that deleted at least one draft answers
      * {@link StoreOutcome#OK} with its {@link ExpiryReport}, also when a later step did not complete: the report names
@@ -802,8 +818,9 @@ public final class StoreWriter implements AutoCloseable {
      * {@link ExpiryReport#complete()} as {@code false} calls again later. The number of deleted drafts is logged for
      * every run that reached the deletes ({@code GIT_STORE-4}).
      * <p>
-     * The expiry never waits for the maintenance lock: while an upload, a draft write, a save, a finalize, a fetch, a
-     * due check of the anchoring or another expiry of the clone holds it, the expiry ends at once as the passed-on
+     * The expiry never waits for the maintenance lock: while an upload, a draft write, the draft search, a save, a
+     * finalize, a fetch, a due check of the anchoring, the hold of an opening writer, the opening or reopening of a
+     * binary content ({@link Binaries#open}) or another expiry of the clone holds it, the expiry ends at once as the passed-on
      * {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail
      * {@code maintenance: the lock is held by another operation, retry later}, nothing deleted and no garbage
      * collected, and the caller retries later. An upload without a transform holds the lock while it reads the stream of its caller, so
@@ -821,16 +838,19 @@ public final class StoreWriter implements AutoCloseable {
      *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail
      *         {@code maintenance: the lock is held by another operation, retry later} when another operation of the
      *         clone holds the maintenance lock; the passed-on
-     *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail {@code refs/: <exception class>}
-     *         when a directory of references cannot be listed or a file in it cannot be read; each of these with no
-     *         draft deleted and no garbage collected. For a run that deleted no draft and is not complete, the
-     *         non-success of the first step it left undone: the passed-on
+     *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail
+     *         {@code refs/: ReferenceListingException} when a directory of references cannot be listed or a reference
+     *         file in it is no reference JGit answers; each of these with no draft deleted and no garbage collected.
+     *         For a run that deleted no draft and is not complete, the non-success it met first in a step it left
+     *         undone, the one of the collection before the one of a locked upload: the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} when another garbage collection holds
      *         {@code gc.pid}, or with the detail {@code refs/drafts/: locked, cleanup incomplete},
      *         {@code refs/applied/: locked, cleanup incomplete} or {@code refs/uploads/: locked, cleanup incomplete}
      *         when the reference of a stale draft, of a record without a draft or of a stale upload stayed locked,
      *         or the non-success of a failed listing, delete or garbage collection, a commit JGit cannot parse
-     *         included ({@code gc: CorruptObjectException}); and, when it completed every step but kept a draft it
+     *         included ({@code gc: CorruptObjectException}, followed by
+     *         {@code , refs/drafts/: <n> unreadable, kept} while a kept draft is the cause); and, when it completed
+     *         every step but kept a draft it
      *         could not read, the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail
      *         {@code refs/drafts/: <n> unreadable, kept}. No detail names a draft, a path or the message of an
      *         exception

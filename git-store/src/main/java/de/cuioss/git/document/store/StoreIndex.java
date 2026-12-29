@@ -420,7 +420,7 @@ public final class StoreIndex<E> implements AutoCloseable {
      * @throws IOException if the references of the clone cannot be read
      */
     boolean behindFetched(View<E> view) throws IOException {
-        for (Ref fetched : repository.getRefDatabase().getRefsByPrefix(StoreReferences.FETCHED_HEADS)) {
+        for (Ref fetched : RepositoryReader.references(repository, StoreReferences.FETCHED_HEADS)) {
             String branch = StoreReferences.HEADS
                     + fetched.getName().substring(StoreReferences.FETCHED_HEADS.length());
             @Nullable Source<E> source = view.published.get(branch);
@@ -803,7 +803,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             Map<String, Source<E>> before = current.get();
             Map<String, Source<E>> next = new HashMap<>();
             List<PresentSource> present = new ArrayList<>();
-            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.HEADS)) {
+            for (Ref ref : RepositoryReader.references(repository, StoreReferences.HEADS)) {
                 @Nullable Scope scope = scope(ref.getName());
                 @Nullable ObjectId tip = ref.getObjectId();
                 if (scope != null && tip != null) {

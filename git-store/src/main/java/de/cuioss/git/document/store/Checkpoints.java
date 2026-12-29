@@ -200,7 +200,7 @@ final class Checkpoints {
     Latest latest() throws IOException {
         int highest = 0;
         @Nullable ObjectId target = null;
-        for (Ref ref : clone.repository().getRefDatabase().getRefsByPrefix(StoreReferences.CHECKPOINTS)) {
+        for (Ref ref : RepositoryReader.references(clone.repository(), StoreReferences.CHECKPOINTS)) {
             OptionalInt number = StoreReferences.checkpointNumber(ref.getName());
             if (number.isPresent() && number.getAsInt() > highest && ref.getObjectId() != null) {
                 highest = number.getAsInt();
@@ -231,7 +231,7 @@ final class Checkpoints {
      */
     static byte[] refsFile(Repository repository) throws IOException {
         List<Ref> listed = new ArrayList<>();
-        for (Ref ref : repository.getRefDatabase().getRefs()) {
+        for (Ref ref : RepositoryReader.references(repository)) {
             if (!ref.isSymbolic() && ref.getObjectId() != null && StoreReferences.listedByCheckpoint(ref.getName())) {
                 listed.add(ref);
             }
@@ -345,8 +345,7 @@ final class Checkpoints {
     Repair repair(Latest latest) throws IOException {
         List<ObjectId> pushed = new ArrayList<>();
         Repository repository = clone.repository();
-        List<Ref> kept = new ArrayList<>(repository.getRefDatabase().getRefsByPrefix(
-                StoreReferences.retainedCheckpoints()));
+        List<Ref> kept = new ArrayList<>(RepositoryReader.references(repository, StoreReferences.retainedCheckpoints()));
         kept.sort((first, second) -> Integer.compare(number(first), number(second)));
         int newest = latest.number();
         @Nullable ObjectId parent = latest.commit();
@@ -509,9 +508,9 @@ final class Checkpoints {
 
     /**
      * Runs a reference update of the anchoring through {@link RepositoryReader}: JGit 8.0.0 {@code RefUpdate}
-     * parses the object a reference stands on even for a forced update or a deletion, so a kept checkpoint reference
-     * at a commit JGit cannot load or parse is the {@link CorruptObjectException} of the one reader, never JGit's
-     * unchecked failure.
+     * parses the object a reference stands on, so an update of a kept checkpoint reference at a commit JGit cannot
+     * load or parse is the {@link CorruptObjectException} of the one reader, never JGit's unchecked failure. A
+     * forced deletion deletes such a reference.
      */
     private RefUpdate.Result run(RefUpdate update, boolean delete) throws IOException {
         return delete ? RepositoryReader.delete(clone.repository(), update)

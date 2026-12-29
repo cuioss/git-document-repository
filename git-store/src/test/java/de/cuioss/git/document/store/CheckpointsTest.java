@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -39,8 +40,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 
-
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.ReferenceListingException;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -569,7 +570,7 @@ class CheckpointsTest {
     }
 
     @Test
-    @DisplayName("GDR-STORE-16: a stale kept checkpoint reference at a commit JGit parses unchecked ends the due check as INCOMPLETE, and the next one anchors")
+    @DisplayName("GDR-STORE-16: a stale kept checkpoint reference at a commit JGit parses unchecked is dropped, and the due check anchors")
     void staleKeptReferenceAtMalformedCommit(@Remote LocalRemote remote) throws Exception {
         // JGit 8.0.0 RevCommit.parseCanonical raises ArrayIndexOutOfBoundsException for this commit
         staleKeptReference(remote, clone -> MalformedObjects.endsAfterTreeLineCommit(clone,
@@ -577,7 +578,7 @@ class CheckpointsTest {
     }
 
     @Test
-    @DisplayName("GDR-STORE-16: a stale kept checkpoint reference at a commit too large to load ends the due check as INCOMPLETE, and the next one anchors")
+    @DisplayName("GDR-STORE-16: a stale kept checkpoint reference at a commit too large to load is dropped, and the due check anchors")
     void staleKeptReferenceAtLargeCommit(@Remote LocalRemote remote) throws Exception {
         // JGit 8.0.0 RevWalk.getCachedBytes raises LargeObjectException for a commit above 5 MiB that is streamed; a
         // repository on disk streams a loose object from the stream file threshold of the window cache on
@@ -601,7 +602,7 @@ class CheckpointsTest {
 
     /**
      * A kept checkpoint reference whose number does not follow the newest checkpoint is dropped by the repair, by a
-     * deletion JGit 8.0.0 {@code RefUpdate} makes only after parsing the commit the reference stands on.
+     * forced deletion, which {@code RepositoryReader.delete} makes whatever object the reference stands on.
      */
     private void staleKeptReference(LocalRemote remote, ObjectWrite unreadable) throws Exception {
         commit(remote.repository(), StoreReferences.MAIN);
@@ -615,19 +616,12 @@ class CheckpointsTest {
                 MalformedObjects.writeLooseRef(clone, stale, unreadable.write(clone));
             }
 
-            var ended = fixture.writer().anchor();
+            var anchoring = fixture.anchor();
             var keptAfterwards = cloneTip(fixture, stale);
-            var checkpointAfterwards = tip(remote.repository(), StoreReferences.checkpoint(1));
-            Files.delete(fixture.gitDir().resolve(stale));
-            var next = fixture.anchor();
 
-            assertAll(
-                    () -> assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, "anchor: CorruptObjectException"),
-                            ended, "the due check ends with a result naming the converted class"),
-                    () -> assertNotNull(keptAfterwards, "the reference was not deleted"),
-                    () -> assertNull(checkpointAfterwards, "no checkpoint was made by the ended due check"),
-                    () -> assertEquals(List.of(checkpoint(remote.repository(), 1).name()), next.anchored(),
-                            "the next due check makes and anchors the checkpoint"));
+            assertAll(() -> assertNull(keptAfterwards, "the stale reference was deleted"),
+                    () -> assertEquals(List.of(checkpoint(remote.repository(), 1).name()), anchoring.anchored(),
+                            "the due check makes and anchors the checkpoint"));
         }
     }
 
@@ -754,6 +748,85 @@ class CheckpointsTest {
                     () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN,
                             GitStoreLogMessages.WARN.CHECKPOINT_DATED_AHEAD.resolveIdentifierString()));
         }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-16: a kept checkpoint reference whose file is no reference makes no checkpoint")
+    void damagedKeptReferenceMakesNoCheckpoint(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        commit(repository, StoreReferences.MAIN);
+
+        try (var fixture = open(remote)) {
+            Path reference = fixture.gitDir().resolve(StoreReferences.retainedCheckpoints() + 1);
+            Files.createDirectories(reference.getParent());
+            Files.writeString(reference, "");
+
+            var damaged = fixture.writer().anchor();
+            var tagWhenDamaged = tip(repository, StoreReferences.checkpoint(1));
+            Files.delete(reference);
+            var repaired = fixture.anchor();
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, "anchor: ReferenceListingException"),
+                            damaged, "the due check that cannot list the kept checkpoints ends with a result"),
+                    () -> assertNull(tagWhenDamaged, "no checkpoint was made"),
+                    () -> assertEquals(List.of(checkpoint(repository, 1).name()), repaired.anchored(),
+                            "after the repair the next due check makes and anchors the checkpoint"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-16: a branch whose reference file is no reference makes no checkpoint, and the next due check makes it")
+    void damagedReferenceMakesNoCheckpoint(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var main = commit(repository, StoreReferences.MAIN);
+        String branch = StoreReferences.HEADS + word();
+        var branchTip = commit(repository, branch, main);
+
+        try (var fixture = open(remote)) {
+            Path reference = fixture.gitDir().resolve(branch);
+            Files.writeString(reference, "");
+
+            var damaged = fixture.writer().anchor();
+            var tagWhenDamaged = tip(repository, StoreReferences.checkpoint(1));
+            var keptWhenDamaged = cloneTip(fixture, StoreReferences.retainedCheckpoints() + 1);
+            Files.writeString(reference, branchTip.name() + "\n");
+            var repaired = fixture.anchor();
+
+            var checkpoint = checkpoint(repository, 1);
+            String refs = files(repository, checkpoint).get(Checkpoints.REFS_FILE);
+            assertAll(
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), damaged.outcome(),
+                            "the due check that cannot list every branch fails"),
+                    () -> assertTrue(String.valueOf(damaged.detail())
+                            .endsWith(ReferenceListingException.class.getSimpleName()),
+                            () -> "naming the class of the exception: " + damaged.detail()),
+                    () -> assertNull(tagWhenDamaged, "no checkpoint on the remote without the branch"),
+                    () -> assertNull(keptWhenDamaged, "none kept"),
+                    () -> assertEquals(List.of(checkpoint.name()), repaired.anchored(),
+                            "after the repair the next due check makes and anchors the checkpoint"),
+                    () -> assertTrue(refs.contains(branchTip.name() + " " + branch + "\n"),
+                            "which lists the branch at its tip"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-16: the list of references ends at a reference file that is no reference")
+    void refsFileEndsAtADamagedReference(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var main = commit(repository, StoreReferences.MAIN);
+        String branch = StoreReferences.HEADS + word();
+        var branchTip = commit(repository, branch, main);
+        Path reference = repository.getDirectory().toPath().resolve(branch);
+
+        String intact = new String(Checkpoints.refsFile(repository), StandardCharsets.UTF_8);
+        Files.writeString(reference, "");
+
+        assertAll(
+                () -> assertTrue(intact.contains(branchTip.name() + " " + branch + "\n"),
+                        "the list of the intact repository holds the branch"),
+                () -> assertThrows(ReferenceListingException.class, () -> Checkpoints.refsFile(repository),
+                        "no list without the branch"));
     }
 
     /** The number of records {@code GIT_STORE-118} that end with a reason. */

@@ -550,8 +550,7 @@ final class SaveAttempt {
             }
         }
         try {
-            for (Ref ref : clone.repository().getRefDatabase()
-                    .getRefsByPrefix(StoreReferences.applyingPrefix(draftRef))) {
+            for (Ref ref : RepositoryReader.references(clone.repository(), StoreReferences.applyingPrefix(draftRef))) {
                 delete(ref.getName());
             }
         } catch (IOException e) {

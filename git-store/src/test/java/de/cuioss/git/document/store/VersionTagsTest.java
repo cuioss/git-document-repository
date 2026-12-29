@@ -18,13 +18,16 @@ package de.cuioss.git.document.store;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 
 
+import de.cuioss.git.document.core.ReferenceListingException;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.store.VersionTags.ForeignTag;
 import de.cuioss.git.document.store.VersionTags.VersionTag;
@@ -164,6 +167,24 @@ class VersionTagsTest {
                                 new ForeignTag(StoreReferences.version(key, 3), malformed)), tags.foreign(),
                         "both are foreign, with the object their tag names"),
                 () -> assertEquals(4, tags.nextNumber(), "and the next finalize skips their names"));
+    }
+
+    @Test
+    @DisplayName("a tag whose reference file is no reference ends the reading, where the version would be missing")
+    void damagedTagEndsTheReading(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var key = document("items");
+        var first = FixtureRefs.versionCommit(repository, StoreReferences.version(key, 1), TIME);
+        var file = repository.getDirectory().toPath().resolve(StoreReferences.version(key, 1));
+
+        var intact = VersionTags.of(repository, key);
+        Files.writeString(file, "");
+
+        assertAll(
+                () -> assertEquals(List.of(new VersionTag(StoreReferences.version(key, 1), first, 1)),
+                        intact.versions(), "the version is read while its file is intact"),
+                () -> assertThrows(ReferenceListingException.class, () -> VersionTags.of(repository, key),
+                        "no reading without the version"));
     }
 
     @Test

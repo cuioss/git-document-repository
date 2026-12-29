@@ -505,7 +505,8 @@ later run. Tests: `DraftExpiryTest`, `DraftExpiryFaultsTest` and `DraftExpiryRee
 |`OK`, not complete
 |the drafts of `deleted()`, at least one. With `COLLECTION` in `undone()` their objects may still be in the clone; with
 `UPLOADS` a stale upload stayed; with `unreadable()` above 0 a draft was kept
-|call again later; for an unreadable draft see below
+|call again later; for an unreadable draft see below. `COLLECTION` stays in `undone()` at every run while a kept
+draft is the cause (`GIT_STORE-125`)
 
 |`REFUSED`, `maintenance: re-entered from a callback that holds the shared lock`
 |nothing
@@ -513,20 +514,28 @@ later run. Tests: `DraftExpiryTest`, `DraftExpiryFaultsTest` and `DraftExpiryRee
 
 |passed-on `CONFLICT`, `maintenance: the lock is held by another operation, retry later`
 |nothing
-|call again later: another operation of the repository runs. The expiry never waits for it
+|call again later: another operation of the repository runs, an upload, a draft write, the draft search, a save, a
+finalize, a fetch, a due check of the anchoring, the opening of a writer, `Binaries.open` or a binary content that reopens its
+blob, or another expiry. The expiry never waits for it
 
 |`MALFORMED`, `now: out of range for drafts.expiry`
 |nothing
 |pass a time `drafts.expiry` can be subtracted from
 
-|passed-on `FAILED`, `refs/: <exception class>`
+|passed-on `FAILED`, `refs/: ReferenceListingException`
 |nothing, and nothing collected
-|a directory below `refs/` of the git directory cannot be listed or a file in it cannot be read, as with rights taken
-from it or a fault of the file system (`GIT_STORE-122`): repair it. The expiry destroys nothing while it cannot see every reference
+|a directory below `refs/` of the git directory cannot be listed, or a reference file in it cannot be read or is
+damaged: empty, cut off or without an object id, as a crash or a full disk leaves one (`GIT_STORE-122`). Repair it
+(<<damaged-reference>>). The expiry destroys nothing while it cannot see every reference
 
 |passed-on `FAILED`, `refs/drafts/: <n> unreadable, kept`
 |no draft; stale uploads are deleted and the garbage is collected
-|see below
+|see below. This ending means that JGit parses the commit of every kept draft
+
+|passed-on `FAILED`, `gc: <exception class>, refs/drafts/: <n> unreadable, kept`
+|no draft; stale uploads are deleted, no garbage is collected
+|a kept draft whose commit cannot be parsed or is missing ends the collection, at every run, until a person removes
+it (`GIT_STORE-125`): see below
 
 |passed-on `CONFLICT`, `gc: skipped, another collection holds gc.pid`
 |no draft; stale uploads are deleted
@@ -549,10 +558,18 @@ its drafts and unused uploads are the only content the remote does not hold
 The number of deleted drafts is logged as `GIT_STORE-4` for every run that reached the deletes. Neither a detail nor a
 log record names a draft: its reference holds the pseudonym of its user. The report names them to the caller only.
 
-*An unreadable draft.* A draft whose commit cannot be read stops no other draft: it is kept and counted, logged as
-`GIT_STORE-121` with the number only. It stays, and is counted by every expiry, until an operator removes it. To find
-it, list the drafts in the git directory of the clone and read each tip; the one that fails is the unreadable one.
-A reference whose tip is another object than a commit is no draft, is not counted and is skipped here too:
+*An unreadable draft.* A draft whose commit cannot be read keeps no other draft, record or upload from its delete: it
+is kept and counted, logged as `GIT_STORE-121` with the number only. The expiry never removes it, so it stays, and is
+counted by every expiry, until a person removes it.
+
+A draft is a root of the garbage collection. While a kept draft's commit cannot be parsed or is missing, the
+collection fails at every run and collects nothing that the deleted drafts and uploads of any user left
+(`GIT_STORE-125`). A draft whose commit JGit parses and whose committer line or time alone the store cannot read does
+not stop the collection.
+
+To find the draft, list the drafts in the git directory of the clone and read each tip; the one that fails is the
+unreadable one. A reference whose tip is another object than a commit is no draft, is not counted and is skipped here
+too:
 
 [source,bash]
 ----
@@ -566,12 +583,72 @@ git for-each-ref --format='%(refname)' refs/drafts/ |
 ----
 
 A draft whose committer line Git reads and the store does not, such as a time beyond what the store reads, passes
-that check and is still counted; compare the dates `git log -1 --format=%cd` prints. Remove the reference with
-`git update-ref -d <reference>` while no writer of the clone runs, or let the user discard the draft (`StoreWriter.discardDraft`). The content of the draft
-is lost either way: a draft exists in the clone only. The commands are those of
+that check and is still counted; compare the dates `git log -1 --format=%cd` prints.
+
+Two ways remove it, and the next expiry is then complete
+(`DraftExpiryFaultsTest.discardedUnreadableDraftLetsTheCollectionRun`):
+
+* The user discards the draft: `StoreWriter.discardDraft(caller, key)` is `OK` also for a draft whose commit cannot
+  be parsed or is missing.
+* An operator removes the reference with `git update-ref -d <reference>` while no writer of the clone runs.
+
+The content of the draft is lost either way: a draft exists in the clone only. The commands are those of
 link:https://git-scm.com/docs/git-for-each-ref[`git for-each-ref`],
 link:https://git-scm.com/docs/git-cat-file[`git cat-file`] and
 link:https://git-scm.com/docs/git-update-ref[`git update-ref`].
+
+[#damaged-reference]
+==== A damaged reference file
+
+A reference file that is empty, cut off or without an object id, or a directory below `refs/` that cannot be listed,
+ends every expiry as `refs/: ReferenceListingException` and deletes nothing. The same fault makes the index stale and
+ends the draft search, the hold and the due check of the anchoring (<<_limits>>). No detail and no log record names
+the file. The commands below find it; they were run with Git 2.56.1 and are those of
+link:https://git-scm.com/docs/git-rev-parse[`git rev-parse`], link:https://git-scm.com/docs/git-fsck[`git fsck`],
+link:https://git-scm.com/docs/git-log[`git log`] and link:https://git-scm.com/docs/git-update-ref[`git update-ref`].
+Stop every writer of the clone first.
+
+*Find it.* List every file below `refs/` that is no lock file, no symbolic reference and names no object of the
+clone. `find` reports a directory it cannot list as an error (`Permission denied`); give the rights back.
+
+[source,bash]
+----
+export GIT_DIR=/path/of/the/clone.git
+find "$GIT_DIR/refs" -type f ! -name '*.lock' |
+  while read -r file; do
+    head -c 5 "$file" | grep -q '^ref: ' && continue
+    git rev-parse --verify --quiet "$(cat "$file")^{object}" >/dev/null || echo "$file"
+  done
+----
+
+`git fsck` names the same files as `badRefContent` or `invalid sha1 pointer`.
+
+*What can be recovered.* The expiry collected nothing, so the commit the reference named is still in the clone. The
+store writes no reflog, so none names it. These name candidates:
+
+[cols="1,3"]
+|===
+|Source |What it names
+
+|`git fsck --unreachable --no-reflogs`
+|Every commit no reference reaches (`unreachable commit <id>`). `git log -1 --format='%H %cd %s' <id>` shows the
+commit time and the subject of each.
+|`refs/applied/<name>` and `refs/applying/<name>/<save commit>`, `<name>` being the name of the draft after
+`refs/drafts/`
+|A commit of that draft a save applied. The later draft commits are its descendants among the unreachable commits.
+|`grep ' <reference>$' "$GIT_DIR/packed-refs"`
+|An older commit of the same reference, when the damaged file lies above an entry of `packed-refs`.
+|===
+
+A branch, a tag and the notes are on the remote: after the file is removed, the next fetch writes them again. A draft
+and an upload exist in the clone only.
+
+*Repair.* Remove the damaged file with `rm`; `git update-ref -d` refuses a reference it cannot read
+(`reference broken`). Then one of:
+
+* Write the commit back: `git update-ref <reference> <id>`.
+* Give the draft up and write nothing. The next expiry collects its commits. When `packed-refs` holds an entry of the
+  reference, that entry is its value again; remove it with `git update-ref -d <reference>` as well.
 
 [#_build_and_read_the_index]
 === Build and read the index
@@ -1201,6 +1278,17 @@ configuration report the finding again; the stored proof is the operator's to ex
   `gc.log.lock`, `config.lock`, `HEAD.lock`, `shallow.lock` and the temporary files below `objects/`; a lock file that
   appears while the process runs stays until its restart. A second process that writes to the same clone would lose a
   lock it holds, so run none (xref:design.adoc#GDR-STORE-26[Design, GDR-STORE-26]).
+* *A reference file that is no reference stops what decides from the references.* Every module lists references with
+  the checked listing of `git-core` (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23]).
+  While a directory below `refs/` cannot be listed, or a reference file in the listed directory is damaged, none of
+  the following names the file; find and repair it as in <<damaged-reference>>:
+  ** `expireDrafts` deletes and collects nothing (<<_expire_drafts>>);
+  ** an index is stale and its finders answer `UNAVAILABLE`, `StoreIndex.open` is the passed-on `FAILED`, and
+     `AliasDocuments.documents()` is `UNAVAILABLE`;
+  ** the draft search is `UNAVAILABLE`, `drafts: ReferenceListingException`;
+  ** an open and a fetch end as the passed-on `FAILED` of the hold, and a due check of the anchoring makes no
+     checkpoint;
+  ** a finalize allocates no version number, and `VerifyAnchors` exits `2`.
 * *Callbacks run under locks.* A `SaveStep` runs under the locks of its save, a contributor under the lock of the
   index; both return within milliseconds and call no remote service. A call back into the writer that would wait for
   a lock its own thread holds is refused: `expireDrafts`, `anchor()`, `StoreIndex.snapshot` and `StoreIndex.open`

@@ -421,7 +421,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 return List.of(tip);
             }
             List<ObjectId> tips = new ArrayList<>();
-            for (Ref other : repository.getRefDatabase().getRefsByPrefix(StoreReferences.HEADS)) {
+            for (Ref other : RepositoryReader.references(repository, StoreReferences.HEADS)) {
                 @Nullable ObjectId id = other.getObjectId();
                 if (id != null) {
                     tips.add(id);

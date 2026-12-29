@@ -35,7 +35,8 @@ import de.cuioss.git.document.core.GitOutcome;
  * {@link StoreWriter} that opens the clone.
  * <p>
  * Uploads, draft writes, the draft search, saves, finalizes, a fetch, the writes of a due check of the anchoring, the
- * hold of an opening writer and the reopening of a binary content take the shared side of the maintenance lock; an
+ * hold of an opening writer and the opening and the reopening of a binary content ({@code Binaries.open}) take the
+ * shared side of the maintenance lock; an
  * upload without a transform holds it while it reads the stream of its caller. The expiry of drafts takes, for its deletes and
  * its garbage collection, the exclusive side, so no write runs while the expiry deletes references and objects; the
  * expiry never waits for that side, it ends with a conflict while another operation holds the lock. One

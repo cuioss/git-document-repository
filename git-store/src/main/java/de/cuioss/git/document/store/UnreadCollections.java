@@ -97,7 +97,7 @@ final class UnreadCollections {
             if (mainTree != null) {
                 read(walk, mainTree, null);
             }
-            for (Ref branch : repository.getRefDatabase().getRefsByPrefix(StoreReferences.HEADS)) {
+            for (Ref branch : RepositoryReader.references(repository, StoreReferences.HEADS)) {
                 @Nullable RevTree tree = StoreReferences.MAIN.equals(branch.getName()) ? null
                         : tree(walk, branch, indexedAt);
                 if (tree != null) {

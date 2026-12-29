@@ -339,7 +339,7 @@ final class AnchorNotes {
     Map<ObjectId, Kept> kept() throws IOException {
         Map<ObjectId, Kept> kept = new LinkedHashMap<>();
         Repository repository = clone.repository();
-        for (Ref ref : repository.getRefDatabase().getRefsByPrefix(keptPrefix)) {
+        for (Ref ref : RepositoryReader.references(repository, keptPrefix)) {
             String name = ref.getName().substring(keptPrefix.length());
             @Nullable ObjectId blob = ref.getObjectId();
             if (blob != null && GitIdentity.isFullCommitId(name)) {

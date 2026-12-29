@@ -55,6 +55,7 @@ import java.util.zip.DeflaterOutputStream;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
+import de.cuioss.git.document.core.ReferenceListingException;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.GitGenerators;
@@ -1860,6 +1861,56 @@ class BranchHoldTest {
                     () -> assertEquals(expected, writer.heldBranches(), "held again under the first file"),
                     () -> assertEquals(history.second(), tip(writer.repository(), StoreReferences.MAIN),
                             "the clone reads the second commit"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a branch whose reference file is no reference fails the hold, and the next one checks every branch")
+    void damagedReferenceFailsTheHold(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        var history = history(repository, keys, paths);
+        var third = commit(repository, StoreReferences.MAIN, keys.restricted(),
+                files(history.inside(), paths.outside(), word()), history.second());
+        var looser = List.of(keys.restrictedPrincipal() + " " + keys.restricted().publicKeyLine(),
+                keys.unrestrictedPrincipal() + " " + keys.unrestricted().publicKeyLine(),
+                word() + "@example.org " + keys.writer().key().publicKeyLine(),
+                word() + "@example.org " + paths.restricted() + " " + TestKeys.ed25519().publicKeyLine());
+        var file = signersFile(keys.lines(paths));
+        var branch = "refs/heads/zz" + word();
+        var branchTip = commit(repository, branch, keys.unrestricted(), history.inside(), history.second());
+        var expected = heldMain(history.second(), third);
+
+        try (var writer = value(open(remote, keys, file))) {
+            var intact = writer.fetch();
+            var before = writer.heldBranches();
+            Files.writeString(file, String.join("\n", looser) + "\n");
+            var reference = writer.repository().getDirectory().toPath().resolve(branch);
+            Files.writeString(reference, "");
+            var failed = writer.fetch();
+            var heldByTheFailedHold = writer.heldBranches();
+            var mainAfterTheFailedHold = tip(writer.repository(), StoreReferences.MAIN);
+            Files.writeString(reference, branchTip.name() + "\n");
+
+            var repaired = writer.fetch();
+
+            assertAll(
+                    () -> assertTrue(intact.isOk(), () -> "the hold of the intact clone succeeds: " + intact.detail()),
+                    () -> assertEquals(expected, before, "held under the first file"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), failed.outcome(),
+                            "the hold that cannot list every branch fails"),
+                    () -> assertTrue(String.valueOf(failed.detail())
+                            .endsWith(": hold: " + ReferenceListingException.class.getSimpleName()),
+                            () -> "naming the class of the exception only: " + failed.detail()),
+                    () -> assertEquals(expected, heldByTheFailedHold, "it released no branch under the second file"),
+                    () -> assertEquals(history.second(), mainAfterTheFailedHold, "and moved none"),
+                    () -> assertTrue(repaired.isOk(), () -> "the next hold succeeds: " + repaired.detail()),
+                    () -> assertEquals(List.of(), writer.heldBranches(),
+                            "it checks every branch with the second file, which the failed hold did not apply"),
+                    () -> assertEquals(third, tip(writer.repository(), StoreReferences.MAIN),
+                            "the clone reads the third commit"),
+                    () -> assertEquals(branchTip, tip(writer.repository(), branch), "and the repaired branch"));
         }
     }
 
