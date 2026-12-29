@@ -67,6 +67,7 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -502,6 +503,39 @@ class ReservedDirectoryTest {
                         () -> assertEquals(FormsResult.ok(false),
                                 context.versionHolds(version.commitId(), key, withContent),
                                 "a commit of content is one the version does not hold"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-5: the version check of an entry reads no commit older than the newest one that"
+                + " changed its content")
+        void versionReadStopsAtTheContentChange(@Remote LocalRemote remote) throws Exception {
+            seedMain(remote);
+            var definition = defined(numbered(), schema(), IntegrityFixtures.workflow(WORKFLOW), null);
+            try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
+                         new TestSigning(Integer.MAX_VALUE))) {
+                var key = inReview(fixture, true);
+                var clone = fixture.bareClone();
+                var scratch = "refs/heads/scratch";
+                var file = directory(key) + DocumentLayout.DOCUMENT_FILE;
+                var first = DocumentTransitionsTest.commit(clone, scratch, Map.of(file, bytes("title: first\n")));
+                var unreadable = MalformedObjects.withoutAuthorCommit(clone, clone.parseCommit(first).getTree());
+                Map<String, byte[]> content = Map.of(file, bytes("title: second\n"));
+                var changed = DocumentTransitionsTest.commit(clone, scratch, content, unreadable);
+                var once = DocumentTransitionsTest.commit(clone, scratch,
+                        Map.of(file, bytes("title: second\n"), reserved(key), bytes(STATUS)), changed);
+                var twice = DocumentTransitionsTest.commit(clone, scratch,
+                        Map.of(file, bytes("title: second\n"), reserved(key), bytes("a: 2\n")), once);
+                var version = DocumentTransitionsTest.savedBy(clone, "refs/heads/scratch-version",
+                        new DocumentTransitionsTest.Performed("p-fixture",
+                                APPROVE + "\n" + TransitionContext.SOURCE_COMMIT + ": " + changed.name()),
+                        content);
+                var context = new TransitionContext(clone, definition,
+                        DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index()),
+                        TestPersons.DIRECTORY);
+
+                assertEquals(FormsResult.ok(true), context.versionHolds(version.name(), key, twice.name()),
+                        "decided by the commit that changed the content, the commit below it unread");
             }
         }
 

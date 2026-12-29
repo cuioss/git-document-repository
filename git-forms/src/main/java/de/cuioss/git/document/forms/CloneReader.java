@@ -465,7 +465,7 @@ final class CloneReader {
     }
 
     /** The full ids of the parents of a commit, in their order; empty for a root commit. */
-    private List<String> parents(String commitId) {
+    List<String> parents(String commitId) {
         ObjectId id = ObjectId.fromString(commitId);
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             List<String> parents = new ArrayList<>();

@@ -599,8 +599,9 @@ final class TransitionContext {
      * equality. Only for a version commit without that trailer, the file {@value DocumentLayout#DOCUMENT_FILE} of the
      * version is byte for byte that of the saved commit. The history is read with
      * {@link RepositoryReader#history(Repository, String, String, int)}, which takes the directory as its path, in
-     * one commit first and then in pages that double; a commit that changed nothing but files of the reserved
-     * directory of the entry is no content and is passed over ({@link CloneReader#changesContent}).
+     * one commit at a time: a commit that changed nothing but files of the reserved directory of the entry is no
+     * content and is passed over ({@link CloneReader#changesContent}), and the read goes on at its parent, so no
+     * commit older than the one that decides is read.
      *
      * @param versionCommitId the full id of the version commit, or of a Git tag of it
      * @param key             the entry
@@ -621,25 +622,28 @@ final class TransitionContext {
                     && Arrays.equals(finalized.get(), saved.get()));
         }
         String directory = directory(key);
-        // the newest change decides for every entry but one the library wrote about since: one commit is read first
+        String from = savedCommitId;
         int limit = 1;
-        int seen = 0;
         while (true) {
-            GitResult<List<GitCommitInfo>> history = reader.history(repository, savedCommitId, directory, limit);
+            GitResult<List<GitCommitInfo>> history = reader.history(repository, from, directory, limit);
             if (!history.isOk()) {
                 return FormsResult.passOn(StoreResult.passOn(history));
             }
             List<GitCommitInfo> changes = Objects.requireNonNull(history.value());
-            Optional<String> changed = changes.stream().skip(seen).map(GitCommitInfo::id)
-                    .filter(commitId -> clone.changesContent(commitId, directory)).findFirst();
-            if (changed.isPresent()) {
-                return FormsResult.ok(sources.stream().anyMatch(source -> clone.contains(source, changed.get())));
-            }
-            if (changes.size() < limit || limit > Integer.MAX_VALUE / 2) {
+            if (changes.size() < limit) {
                 return FormsResult.ok(false);
             }
-            seen = changes.size();
-            limit *= 2;
+            String newest = changes.getLast().id();
+            if (clone.changesContent(newest, directory)) {
+                return FormsResult.ok(sources.stream().anyMatch(source -> clone.contains(source, newest)));
+            }
+            List<String> parents = clone.parents(newest);
+            if (limit == 1 && parents.size() == 1) {
+                from = parents.getFirst();
+            } else {
+                // below a merge the walk decides the order: one more commit of the same walk
+                limit++;
+            }
         }
     }
 
