@@ -41,6 +41,11 @@ the planning, places each:
 |Presentation and its domain, expressed as configuration where the library offers a mechanism.
 |===
 
+xref:0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019] moves the document workflows onto the shared workflow engine. It replaces the workflow file of
+states and transitions, the right of a state, `reopen-on-save`, the reviewed commit and `distinct-from`, and amends the
+frozen state, the request to finalize and the assignment to a person, each with the step it names. Until that step has
+landed, each holds as it stands here. The placement rule itself stays.
+
 === The placement
 
 Source of the feature set: the application at commit `f40fd89` of `cuioss/Audit-Notary` (its web application, its mock
