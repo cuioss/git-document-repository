@@ -30,9 +30,11 @@ grouped by their shared cause; a low one is fixed only where a plan rewrites the
 | PLAN-49-workflow-rules-and-output-checks | shipped | #280, landings/PLAN-49.md; FORMS-A-2, 3, 4, 7, 8, NEW-forms-a-1, FORMS-C-1 to 5, SEC-C-1, DOCS-1 |
 | PLAN-50-malformed-trees-and-merge-base | shipped | #278, landings/PLAN-50.md; CORE-B-1, CORE-B-4, m1 to m3 of landings/PLAN-45.md |
 | PLAN-51-draft-expiry-and-leftover-locks | shipped | #286, landings/PLAN-51.md; STORE-B-1, 4, 5, 6, 7, SEC-B-6, SEC-A-7 |
-| PLAN-52-schema-limits-and-personal-data | running | FORMS-B-3, B-4, B-5, B-6, B-18, SEC-C-3, SEC-D-3 |
+| PLAN-52-schema-limits-and-personal-data | shipped | #289, landings/PLAN-52.md; FORMS-B-3, B-4, B-5, B-6, B-18, SEC-C-3, SEC-D-3 |
 | PLAN-53-duties-and-messages-before-a-binding | shipped | #285, landings/PLAN-53.md; SEC-C-4, DOCS-2, DOCS-3, SEC-B-5, DIR-A-5 |
-| PLAN-55-checked-reference-listing | staged | the majors of PLAN-51; SEC-B-7, STORE-C-2 |
+| PLAN-55-checked-reference-listing | shipped | #293, landings/PLAN-55.md; the majors of PLAN-51; SEC-B-7, STORE-C-2, STORE-C-6 |
+| PLAN-56-damaged-reference-stops-its-own | staged | the majors of PLAN-55; NEW-STORE-D-1 |
+| PLAN-57-schema-budget-holds | staged | the majors of PLAN-52; the rest of FORMS-B-3 |
 
 ## Sequencing and Surface Notes
 

@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-55",
+  "slug": "checked-reference-listing",
+  "workstream": "WS-08",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "rb-55-checked-reference-listing",
+  "pr": "#293",
+  "landing": "landings/PLAN-55.md",
+  "seq": 55
+}

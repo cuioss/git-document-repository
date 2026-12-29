@@ -49,17 +49,18 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 > ↪ Archived to history.md § "Queue annotations settled up to the landing of PLAN-49 (2026-12-28)" — the start of PLAN-48 and PLAN-49, the landing of PLAN-50, the staging of PLAN-51
 > ↪ Archived to history.md § "Queue annotations settled up to the landing of PLAN-48 (2026-12-28)" — the run of PLAN-48, the landing of PLAN-49, the staging of PLAN-51 and PLAN-52
 > ↪ Archived to history.md § "Queue annotations settled up to the landing of PLAN-51 (2026-12-28)" — the landings of PLAN-48 and PLAN-53, the start of PLAN-51
-- **PLAN-51 shipped 2026-12-28** (#286 `9de2bd03`, landings/PLAN-51.md): no blocker, two majors in the draft expiry; both and four minors are in PLAN-55.
-- **PLAN-52 runs since 2026-12-28** (lane `rb-52-schema-limits-and-personal-data`; the schema limits; 6 deliverables; `git-forms`).
-- **PLAN-54 runs since 2026-12-28** (operator: LIB-1 comparison; WS-09; 5 deliverables; documents only): the comparison of the rollout page of `cui-workflow` with the library as
-  built, the owner's decisions and one ADR. PLAN-51 changes `doc/duties.adoc` too, which its spec does not declare: whoever lands second takes `main` in.
-  The plans with code for `LIB-1` follow from its landing message, after PLAN-52.
-- **PLAN-55 is staged 2026-12-28** (operator: checked listing; 6 deliverables; `git-core`, `git-store`, two files of the others): the two majors of PLAN-51 with SEC-B-7 and STORE-C-2, and
-  m1 of landings/PLAN-48.md and of landings/PLAN-50.md. PLAN-52 changes no file of `git-forms` it names (read in the diff of #289).
-- Waiting minors: m2 of landings/PLAN-48.md goes with NEW-STORE-D-1, m1 of landings/PLAN-49.md with SEC-B-4 and SEC-B-8.
+> ↪ Archived to history.md § "Queue annotations settled up to the landings of PLAN-52, PLAN-54 and PLAN-55 (2026-12-29)" — the landing of PLAN-51, the runs of PLAN-52, PLAN-54 and PLAN-55
+- **PLAN-52 (#289 `1931f6d0`), PLAN-54 (#291 `065045aa`) and PLAN-55 (#293 `232b777d`) shipped 2026-12-29**, no blocker: four majors in the bound of the schema check, two inputs of the next engine plan, three majors in the reach
+  of a damaged reference.
+- **PLAN-56 is staged 2026-12-29** (operator; WS-08; 5 deliverables; `git-core`, `git-store`): a damaged reference stops its own branch or draft and no save of another user; with NEW-STORE-D-1, m2 of landings/PLAN-48.md and the minors of PLAN-55.
+- **PLAN-57 is staged 2026-12-29** (operator; WS-08; 5 deliverables; `git-forms`): the bound of a schema check, the majors of PLAN-52.
+- **PLAN-58 is staged 2026-12-29** (operator; WS-09; 5 deliverables; `git-store`, `git-forms`): step 1 of ADR-0019, the first plan with code for `LIB-1`. The steps 2 to 5 (P-B to P-E in `inbox/archive/rb-54-workflow-engine-comparison/`) follow one after the other.
+- The three run side by side (operator, on the overlap in documents): PLAN-56 and PLAN-58 share `SaveAttempt.java` and `CloneWrites.java` of `git-store`, all three `AGENTS.md`, `doc/duties.adoc`, the documents and the test package of `git-forms`. Whoever lands second takes `main` in.
+- The operator sends the 29 corrections of the client pages to `cui-workflow`; they stand in the same archived message. 3 and 12 are incomplete (landings/PLAN-54.md).
+- Waiting minors: m1 of landings/PLAN-49.md goes with SEC-B-4 and SEC-B-8, m2 of landings/PLAN-54.md with step 4 of ADR-0019.
 - **Then the other medium findings** of the quality report, grouped by cause, with the leftovers in landings/PLAN-30.md § Routing. Candidates:
   the save (6), the index (3) and the rest of the drafts (2) of `git-store`; what
-  `VerifyFourEyes` reads on a shallow clone and of unsigned commits (SEC-B-4, SEC-B-8), after PLAN-52, which works in the same module.
+  `VerifyFourEyes` reads on a shallow clone and of unsigned commits (SEC-B-4, SEC-B-8), after PLAN-58, which works in the same class.
 - The Audit-Notary side of WS-06 is `handover-audit-notary.md`, carried by the operator; nothing is written there from this epic.
 - Closed: the emit of PLAN-30 and PLAN-31, the landings of PLAN-10 and PLAN-29 (history.md:2637-2653).
 
@@ -594,6 +595,8 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   `doc/duties.adoc`, with three minors of the same pages.
 - **2026-12-28 — one checked listing of references is the next plan** (question tool: "Checked listing"): PLAN-55 takes the two majors of PLAN-51 with SEC-B-7 and STORE-C-2, one
   cause. The question named the files of `git-forms` beside PLAN-52. Not chosen: the two majors alone; the majors with the save after a lost answer (STORE-A-1, NEW-STORE-A-1, STORE-A-5).
+- **2026-12-29 — two fix plans and the first step of the engine, all emitted at once** (question tool: "All three"): PLAN-56 (majors of PLAN-55 with NEW-STORE-D-1), PLAN-57 (majors of PLAN-52), PLAN-58 (step 1 of ADR-0019). The question named the
+  shared documents and that whoever lands later takes `main` in. Not chosen: the engine after both fix plans; the references alone; nothing. The leaf rated the bound of PLAN-52 a blocker, the orchestrator major (landings/PLAN-52.md).
 
 ## Open Defects
 
@@ -606,8 +609,9 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
 > ↪ Archived to history.md § "PLAN-35 closed five of the six high findings on one bad input (#262)" — PLAN-35 shipped 2026-12-26 (#262 `458e3c72`, landings/PLAN-35.md); what is left are the next two entries
 > ↪ Archived to history.md § "PLAN-44 closed the last high finding of the report (#266)" — PLAN-44 shipped 2026-12-27 (#266 `1910dc2e`, landings/PLAN-44.md)
 > ↪ Archived to history.md § "PLAN-46 closed the two majors of PLAN-35 (#276)" — PLAN-46 shipped 2026-12-27 (#276 `12ca8979`, landings/PLAN-46.md)
-- **27 medium findings of the report carry no `*Fixed:*` line at `9de2bd03`, and no high one is open** (counted 2026-12-28 over
-  `doc/quality-report/`; operator, 2026-12-25: after the high ones). 8 of the 27 have a plan: 6 in PLAN-52, 2 in PLAN-55.
+- **19 medium findings of the report carry no `*Fixed:*` line at `232b777d`, and no high one is open** (counted 2026-12-29 over
+  `doc/quality-report/`; operator, 2026-12-25: after the high ones). 1 of the 19 has a plan: NEW-STORE-D-1 in PLAN-56. FORMS-B-3 has the line and is not
+  closed (landings/PLAN-52.md M1, PLAN-57).
   The largest groups without one are in `git-store` (save 6, index 3).
   [decided 2026-12-25, handle-open (5): stays; the next group is staged on the operator's word when a slot is free; see Decisions]
   [keep: open_item — retire when they are planned]
@@ -626,7 +630,7 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
   a wait ends with it. No plan.
   [keep: open_item — staged on the operator's word]
 - **Landing records are incomplete:** the `/land-spec` runs send `total_tokens` unknown by design, and `review-gate` counts 0 review-body
-  findings where the runs handled some (#227: 7, #229: 3, #234: 4, #236 and #242: 13, #243: 3, #248: 2, #249: 2, #250: 2; for #255, #256, #259, #260, #262, #268, #272, #275, #276, #278, #279, #280, #285 and #286 the gate counts 6, 2, 2, 2, 8, 3, 2, 3, 3, 2, 8, 8, 3 and 2 but reads none as handled after the merge). For #236, #242, #248, #249, #250, #255, #256, #259, #260, #262, #266, #268, #272, #275, #276, #278, #279, #280, #285 and #286 the Sonar count was
+  findings where the runs handled some (#227: 7, #229: 3, #234: 4, #236 and #242: 13, #243: 3, #248: 2, #249: 2, #250: 2; for #255, #256, #259, #260, #262, #268, #272, #275, #276, #278, #279, #280, #285, #286, #289, #291 and #293 the gate counts 6, 2, 2, 2, 8, 3, 2, 3, 3, 2, 8, 8, 3, 2, 4, 1 and 2 but reads none as handled after the merge). For #236, #242, #248, #249, #250, #255, #256, #259, #260, #262, #266, #268, #272, #275, #276, #278, #279, #280, #285, #286, #289 and #293 the Sonar count was
   not re-verified either: the read is `undecidable` after a merge. plan-marshall's to fix; reconcile by re-reading `review-gate` and the PR.
   [decided 2026-12-25, handle-open (6): stays, plan-marshall's to fix; see Decisions]
   [keep: open_item — recurs for every landing until the lane and the gate record them]

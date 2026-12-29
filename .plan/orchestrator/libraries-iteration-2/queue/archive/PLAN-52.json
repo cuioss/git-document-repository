@@ -2,10 +2,10 @@
   "id": "PLAN-52",
   "slug": "schema-limits-and-personal-data",
   "workstream": "WS-08",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "rb-52-schema-limits-and-personal-data",
-  "pr": "",
-  "landing": "",
+  "pr": "#289",
+  "landing": "landings/PLAN-52.md",
   "seq": 52
 }

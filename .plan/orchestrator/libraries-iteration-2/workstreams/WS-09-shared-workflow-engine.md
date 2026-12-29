@@ -20,8 +20,11 @@ work on 2026-12-28.
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-54-workflow-engine-comparison | running | documents only; the decisions before any code |
+| PLAN-54-workflow-engine-comparison | shipped | #291, landings/PLAN-54.md; ADR-0019, five steps |
+| PLAN-58-reserved-directory-and-step-save | staged | step 1 of ADR-0019: the reserved directory, a save from the step alone |
 
 ## Sequencing and Surface Notes
 
-- The steps with code come after PLAN-52, which works in `git-forms`, and are staged on the operator's word.
+- The steps 2 to 5 of ADR-0019 follow one after the other, each staged on the operator's word. Their drafts are P-B to P-E in `inbox/archive/rb-54-workflow-engine-comparison/`.
+- Step 2 needs a snapshot of `workflow-core` that this build can resolve (not checked yet), and an answer to: a transition without edits by a caller whose draft has changes, does it apply that draft as today? P-B does not name the save of step 1 as its way to write.
+- Step 4: what the binding of a commit leaves out (m2 of landings/PLAN-54.md). Step 5: a finalize resumed after a task write.
