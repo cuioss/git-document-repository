@@ -185,10 +185,12 @@ public interface RepositoryOperations {
      * fetch fails is named.
      * <p>
      * The remote is reached as {@link #fetch(FetchInput)} reaches it: under the remote policy, with the credentials
-     * of the call only, verifying the certificate of an HTTPS server, over the smart protocol only and within the
-     * deadline of a transfer. An input without a reference specification stands for those the remote is configured
-     * with, as for a fetch, and a reference a negative specification matches is left out, as a fetch leaves it out. A
-     * name that is no valid reference name is left out; {@code prune} of the input has no meaning here.
+     * of the call only, verifying the certificate of an HTTPS server and over the smart protocol only. The deadline
+     * of a transfer ends an advertisement over HTTP; over another transport, as to a local path, JGit 8.0.0
+     * {@code LsRemoteCommand} takes no progress monitor, and the timeout per read alone bounds the call. An input
+     * without a reference specification stands for those the remote is configured with, as for a fetch, and a
+     * reference a negative specification matches is left out, as a fetch leaves it out. A name that is no valid
+     * reference name is left out; {@code prune} of the input has no meaning here.
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the object id of every such reference by its full name, sorted by name;

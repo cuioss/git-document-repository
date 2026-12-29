@@ -173,13 +173,16 @@ final class BranchHold {
     /** The class a damaged reference file of a branch is named by in the detail of its fault. */
     private static final String DAMAGED = "ReferenceListingException";
 
-    /** The fetch specification of the branches, the one of {@link StoreReferences#FETCH_REF_SPECS} for them. */
-    private static final String BRANCHES_SPEC = "+" + StoreReferences.HEADS + "*:" + StoreReferences.FETCHED_HEADS
-            + "*";
+    /** The start of a fetch specification whose source is a branch. */
+    private static final String BRANCH_SOURCE = "+" + StoreReferences.HEADS;
 
-    /** The fetch specifications of everything but the branches: the Git tags and the notes. */
+    /** The fetch specifications of the branches: those of {@link StoreReferences#FETCH_REF_SPECS} by their source. */
+    private static final List<String> BRANCH_SPECS = StoreReferences.FETCH_REF_SPECS.stream()
+            .filter(spec -> spec.startsWith(BRANCH_SOURCE)).toList();
+
+    /** The other ones of {@link StoreReferences#FETCH_REF_SPECS}, by their source: the Git tags and the notes. */
     private static final List<String> OTHER_SPECS = StoreReferences.FETCH_REF_SPECS.stream()
-            .filter(spec -> !BRANCHES_SPEC.equals(spec)).toList();
+            .filter(spec -> !spec.startsWith(BRANCH_SOURCE)).toList();
 
     /** The attempts of the compare-and-swap of one branch. */
     static final int MOVE_ATTEMPTS = 3;
@@ -464,7 +467,7 @@ final class BranchHold {
      */
     private StoreResult<Boolean> fetchBranchByBranch(List<StoreEvents.Update> updates,
             @Nullable GitResult<?> whole) {
-        var advertised = operations.advertised(fetchOf(List.of(BRANCHES_SPEC), false));
+        var advertised = operations.advertised(fetchOf(BRANCH_SPECS, false));
         if (!advertised.isOk()) {
             return StoreResult.passOn(whole == null ? advertised : whole);
         }

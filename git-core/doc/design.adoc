@@ -819,7 +819,8 @@ Credentials are a `@Nullable org.eclipse.jgit.transport.CredentialsProvider` per
 `advertised(FetchInput)` lists the references the remote advertises that a fetch of the input would ask for: the
 object id of each reference the source of one of its reference specifications matches, by its full name. It reads the
 advertisement with JGit's `LsRemoteCommand` under the rules of `fetch` (remote policy, credentials of the call,
-certificate, smart protocol, deadline), fetches no object and writes nothing. An input without a reference
+certificate, smart protocol), fetches no object and writes nothing. The deadline of a transfer ends it over HTTP;
+`LsRemoteCommand` of JGit 8.0.0 takes no progress monitor (`api/LsRemoteCommand.java`), so over another transport the timeout per read alone bounds it. An input without a reference
 specification stands for those the remote is configured with, a reference a negative specification matches is left
 out, and so is a name that is no valid reference name (`AdvertisedReferencesTest.listsWhatAFetchWouldAskFor`).
 
