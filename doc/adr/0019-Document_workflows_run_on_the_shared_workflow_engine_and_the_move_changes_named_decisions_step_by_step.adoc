@@ -149,8 +149,9 @@ Reason: a task or a verdict moves the branch and leaves the content as it is, so
 review. The commit binds a finalize to a commit whose signatures the application verified
 (xref:../duties.adoc[Duties of the application and of the operator]). The binding has the limit that page states for
 a numbered kind today: the commits between the named one and the tip are below the version and were not verified
-before it. The named commit and the tip hold the same revision, so the version holds the content of the verified
-commit, whatever the commits between them did.
+before it. The named commit and the tip hold the same revision, so the tip the finalize is pinned to holds the
+content of the verified commit, whatever the commits between them did. What the merge of a finalize brings from `main`
+is outside this binding, as it is today.
 
 === The right of a state goes, and an attached file asks the right of the act `save`
 
@@ -188,8 +189,9 @@ rule between two arbitrary acts.
 
 A frozen document is one whose unit has ended. It refuses every change of its content, every attached file and every
 stage operation, although the completion of a stage is a file of the reserved directory. A task write is accepted: a
-task can be created, closed and cancelled. Such a write stays on the branch of the document and reaches neither `main`
-nor a version, and the rule that tells a complete finalize passes over it.
+task can be created, closed and cancelled. No finalize follows the end of a unit, so such a write stays on the branch
+of the document and reaches neither `main` nor a version, and the rule that tells a complete finalize passes over it.
+A finalize left unfinished must be completed without a task write made after it: step 5 designs how.
 
 Reason: a finding about a finalized document needs somebody it is given to.
 
