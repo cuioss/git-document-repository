@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
+import java.util.SortedMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -59,6 +60,7 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
     private final List<CloneInput> clones = new ArrayList<>();
     private final List<FetchInput> fetches = new ArrayList<>();
     private int unchangedFetches;
+    private int failedAfterRunning;
     private int lostAcknowledgments;
     private final List<PushInput> pushes = new ArrayList<>();
 
@@ -82,6 +84,18 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
      */
     synchronized ScriptedRepositoryOperations unchangedFetches(int count) {
         unchangedFetches += count;
+        return this;
+    }
+
+    /**
+     * Scripts the next fetches to write the clone as a fetch does and then to answer {@link GitOutcome#FAILED}, as a
+     * fetch that ends after it moved references does.
+     *
+     * @param count the number of fetches
+     * @return this double
+     */
+    synchronized ScriptedRepositoryOperations failFetchesAfterTheyRan(int count) {
+        failedAfterRunning += count;
         return this;
     }
 
@@ -208,9 +222,15 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
     }
 
     @Override
+    public GitResult<SortedMap<String, String>> advertised(FetchInput input) {
+        return delegate.advertised(input);
+    }
+
+    @Override
     public GitResult<List<RefUpdate>> fetch(FetchInput input) {
         GitOutcome scripted;
         boolean unchanged;
+        boolean failedAfter;
         synchronized (this) {
             fetches.add(input);
             scripted = fetchScript.poll();
@@ -218,10 +238,18 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
             if (unchanged) {
                 unchangedFetches--;
             }
+            failedAfter = scripted == null && !unchanged && failedAfterRunning > 0;
+            if (failedAfter) {
+                failedAfterRunning--;
+            }
             notifyAll();
         }
         if (unchanged) {
             return GitResult.ok(List.of());
+        }
+        if (failedAfter) {
+            delegate.fetch(input);
+            return GitResult.of(GitOutcome.FAILED, SCRIPTED);
         }
         return scripted == null ? delegate.fetch(input) : GitResult.of(scripted, SCRIPTED);
     }

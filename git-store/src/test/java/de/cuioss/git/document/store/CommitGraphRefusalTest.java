@@ -29,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -197,7 +198,7 @@ class CommitGraphRefusalTest {
 
         @ParameterizedTest
         @EnumSource(Damage.class)
-        @DisplayName("GDR-STORE-26: a missing or malformed commit the file lists ends the hold, an oversized one holds its branch")
+        @DisplayName("GDR-STORE-26: a missing or malformed commit the file lists is a fault of its branch, an oversized one holds its branch")
         void damagedCommit(Damage damage, @LocalRepository Repository repository) throws Exception {
             var keys = Keys.generate();
             var paths = Paths.generate();
@@ -244,11 +245,12 @@ class CommitGraphRefusalTest {
                         () -> assertEquals(second, tip(repository), "the branch stays before it"));
             } else {
                 assertAll(
-                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), opened.outcome(), "a failure"),
-                        () -> assertEquals(StoreReferences.MAIN + ": hold: " + damage.failure,
-                                opened.detail(), "the detail names the branch and the exception of the read"),
-                        () -> assertNull(opened.value(), "no value"),
-                        () -> assertEquals(second, tip(repository), "the branch did not move"));
+                        () -> assertTrue(opened.isOk(), () -> "the open goes on beside the branch: " + opened.detail()),
+                        () -> assertEquals(Optional.of(StoreReferences.MAIN + ": hold: " + damage.failure),
+                                hold.fault(StoreReferences.MAIN),
+                                "the fault names the branch and the exception of the read"),
+                        () -> assertNull(repository.exactRef(StoreReferences.MAIN),
+                                "the branch this open could not check is taken out of the clone"));
             }
         }
 

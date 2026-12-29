@@ -106,7 +106,7 @@ class DraftExpiryFaultsTest {
     private static final String NOT_LISTED = "refs/: ReferenceListingException";
 
     /** The end of the detail of a collection that failed while a draft whose commit cannot be read is kept. */
-    private static final String ONE_KEPT = ", refs/drafts/: 1 unreadable, kept";
+    private static final String ONE_KEPT = ", refs/drafts/: 1 unreadable, kept, a possible cause";
 
     /** A directory its owner may enter and write to, but not list. */
     private static final Set<PosixFilePermission> UNLISTABLE = EnumSet.of(PosixFilePermission.OWNER_WRITE,

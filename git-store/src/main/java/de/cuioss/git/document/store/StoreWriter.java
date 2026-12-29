@@ -808,7 +808,8 @@ public final class StoreWriter implements AutoCloseable {
      * {@link #discardDraft} or an operator. A draft is a root of the garbage collection, so while the commit of a
      * kept draft cannot be parsed or is missing, the collection ends as a failure at every run and nothing is
      * collected: the step {@link ExpiryReport.Undone#COLLECTION} is undone, the detail reads
-     * {@code gc: <exception class>, refs/drafts/: <n> unreadable, kept} and {@code GIT_STORE-125} is logged. A draft
+     * {@code gc: <exception class>, refs/drafts/: <n> unreadable, kept, a possible cause} and {@code GIT_STORE-125}
+     * is logged. A draft
      * whose commit JGit parses and whose committer line or time alone cannot be read does not end the collection.
      * <p>
      * The caller learns what was deleted however the run ends. A run that deleted at least one draft answers
@@ -849,7 +850,7 @@ public final class StoreWriter implements AutoCloseable {
      *         when the reference of a stale draft, of a record without a draft or of a stale upload stayed locked,
      *         or the non-success of a failed listing, delete or garbage collection, a commit JGit cannot parse
      *         included ({@code gc: CorruptObjectException}, followed by
-     *         {@code , refs/drafts/: <n> unreadable, kept} while a kept draft is the cause); and, when it completed
+     *         {@code , refs/drafts/: <n> unreadable, kept, a possible cause} while such drafts are kept); and, when it completed
      *         every step but kept a draft it
      *         could not read, the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail
      *         {@code refs/drafts/: <n> unreadable, kept}. No detail names a draft, a path or the message of an
@@ -1101,6 +1102,51 @@ public final class StoreWriter implements AutoCloseable {
      */
     public List<HeldBranch> heldBranches() {
         return binaries.storeClone().heldBranches();
+    }
+
+    /**
+     * Returns the branches the last open or fetch of the writer could not check (GDR-STORE-26), sorted by branch: a
+     * branch whose reference file in the clone, or that of its fetched reference, is no reference, one whose own fetch
+     * failed, as at a commit JGit cannot parse, one with a commit of its history that cannot be read, and one whose
+     * move was lost on every attempt.
+     * <p>
+     * Such a fault stays with its branch. The branch of the clone stays at the tip the last hold that checked it left,
+     * the index and the listeners read nothing beyond, and a save or a finalize that uses the branch ends as the
+     * passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail of the fault. Every other branch
+     * is fetched, held and written as without it; {@link #fetch()} ends as {@code FAILED} naming the first such
+     * branch, and no checkpoint is made while there is one. A fault of {@code main} refuses every finalize. A fault
+     * ends with the fetch that can check the branch again: after the remote branch was repaired, or after an operator
+     * repaired or removed the damaged reference file of the clone.
+     *
+     * @return the branches with a fault, possibly none
+     */
+    public List<BranchFault> branchFaults() {
+        return binaries.storeClone().branchFaults();
+    }
+
+    /**
+     * A branch of the clone the last open or fetch could not check (GDR-STORE-26).
+     *
+     * @param branch the full name of the branch, {@code refs/heads/<branch>}
+     * @param detail the detail of the fault, as a save onto the branch answers it: the branch, then {@code hold} with
+     *               the class of an exception, {@code fetch} with the detail of the failed fetch, which names the
+     *               remote and the class of an exception, or the rule that was broken; never a path of the clone or
+     *               the message of an exception
+     * @since 0.1
+     */
+    public record BranchFault(String branch, String detail) {
+
+        /**
+         * Checks the components.
+         *
+         * @param branch the branch
+         * @param detail the detail
+         * @throws NullPointerException if a component is {@code null}
+         */
+        public BranchFault {
+            Objects.requireNonNull(branch, "branch");
+            Objects.requireNonNull(detail, "detail");
+        }
     }
 
     /**

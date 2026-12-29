@@ -452,7 +452,7 @@ final class Checkpoints {
      * commit. A local tag that already points at it, left by a push that failed before any fetch pruned it, counts.
      */
     private boolean createTag(String tag, ObjectId commit) throws IOException {
-        Ref existing = clone.repository().exactRef(tag);
+        @Nullable Ref existing = RepositoryReader.reference(clone.repository(), tag).orElse(null);
         if (existing != null) {
             return commit.equals(existing.getObjectId());
         }
@@ -479,7 +479,7 @@ final class Checkpoints {
         update.setNewObjectId(target);
         update.disableRefLog();
         RefUpdate.Result result = run(update, false);
-        Ref written = clone.repository().exactRef(name);
+        @Nullable Ref written = RepositoryReader.reference(clone.repository(), name).orElse(null);
         boolean kept = switch (result) {
             case NEW, FORCED, FAST_FORWARD, NO_CHANGE -> written != null && target.equals(written.getObjectId());
             default -> false;
@@ -492,14 +492,14 @@ final class Checkpoints {
 
     /** Deletes a local reference of the anchoring; whether it is gone now. An absent reference counts. */
     private boolean deleteRef(String name) throws IOException {
-        if (clone.repository().exactRef(name) == null) {
+        if (RepositoryReader.reference(clone.repository(), name).orElse(null) == null) {
             return true;
         }
         RefUpdate update = clone.repository().updateRef(name);
         update.setForceUpdate(true);
         update.disableRefLog();
         RefUpdate.Result result = run(update, true);
-        boolean deleted = clone.repository().exactRef(name) == null;
+        boolean deleted = RepositoryReader.reference(clone.repository(), name).orElse(null) == null;
         if (!deleted) {
             LOGGER.debug("The local anchoring reference was not deleted: %s", result);
         }

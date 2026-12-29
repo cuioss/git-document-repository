@@ -141,8 +141,8 @@ public final class VersionTags {
     static VersionTags anchored(Repository repository) throws IOException {
         VersionTags own = read(repository);
         String fetched = StoreReferences.fetched(StoreReferences.MAIN);
-        @Nullable Ref fetchedMain = repository.exactRef(fetched);
-        @Nullable Ref main = repository.exactRef(StoreReferences.MAIN);
+        @Nullable Ref fetchedMain = RepositoryReader.reference(repository, fetched).orElse(null);
+        @Nullable Ref main = RepositoryReader.reference(repository, StoreReferences.MAIN).orElse(null);
         if (fetchedMain == null || main != null && Objects.equals(main.getObjectId(), fetchedMain.getObjectId())) {
             return own;
         }
@@ -283,7 +283,7 @@ public final class VersionTags {
     private static Set<ObjectId> onMain(Repository repository, String reference, Set<ObjectId> wanted)
             throws IOException {
         Set<ObjectId> found = new HashSet<>();
-        @Nullable Ref main = repository.exactRef(reference);
+        @Nullable Ref main = RepositoryReader.reference(repository, reference).orElse(null);
         @Nullable ObjectId tip = main == null ? null : main.getObjectId();
         if (wanted.isEmpty() || tip == null) {
             return found;

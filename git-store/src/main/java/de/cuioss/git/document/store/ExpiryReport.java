@@ -31,8 +31,8 @@ import java.util.Set;
  * and no message of an exception.
  *
  * @param deleted    the full names of the deleted draft references, sorted, possibly none
- * @param unreadable the number of drafts whose commit could not be read; each is kept, and stays until an operator
- *                   removes its reference
+ * @param unreadable the number of drafts whose commit could not be read; each is kept, and stays until its user
+ *                   discards it ({@link StoreWriter#discardDraft}) or an operator removes its reference
  * @param undone     the steps the run did not complete, possibly none
  * @since 0.1
  */

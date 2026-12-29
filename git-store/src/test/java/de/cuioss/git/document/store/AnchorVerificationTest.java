@@ -191,11 +191,14 @@ class AnchorVerificationTest {
     }
 
     private StoreWriter open(LocalRemote remote) {
+        return open(remote, new ScriptedRepositoryOperations());
+    }
+
+    private StoreWriter open(LocalRemote remote, ScriptedRepositoryOperations operations) {
         var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         return value(StoreWriter.open(storeRepository, temp.resolve(word() + ".git"), user, configuration(), List.of(),
-                new StoreProviders(commitKeys, new TestPersonDirectory(), signing()),
-                new ScriptedRepositoryOperations(), clock));
+                new StoreProviders(commitKeys, new TestPersonDirectory(), signing()), operations, clock));
     }
 
     private AnchorVerification.Report verify(LocalRemote remote) throws IOException {
@@ -586,6 +589,28 @@ class AnchorVerificationTest {
                         () -> assertEquals(1, warnings(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK).stream()
                                         .filter(message -> message.endsWith(replaced.tag())).count(),
                                 "the fetch that moved the checkpoint tag is logged once"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-26: a fetch that moved a checkpoint tag and then ended as a failure logs the move")
+        void replacedCheckpointOfAFailedFetch(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+            var operations = new ScriptedRepositoryOperations();
+            try (var writer = open(remote, operations)) {
+                var replaced = replaceNewest(writer, repository);
+                operations.failFetchesAfterTheyRan(1);
+
+                var fetched = writer.fetch();
+
+                assertAll(
+                        () -> assertEquals(1, warnings(GitStoreLogMessages.WARN.ANCHORING_REFERENCE_SET_BACK).stream()
+                                        .filter(message -> message.endsWith(replaced.tag())).count(),
+                                "the move of the checkpoint tag is logged once"),
+                        () -> assertEquals(replaced.replacement(), tip(writer.repository(), replaced.tag()),
+                                "which the failed fetch had written"),
+                        () -> assertTrue(fetched.isOk(), () -> "the fetch branch by branch succeeds: " + fetched.detail()));
             }
         }
     }

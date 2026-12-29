@@ -492,9 +492,9 @@ final class Uploads {
                 return StoreResult.of(StoreOutcome.MALFORMED, CONSUMED);
             }
             String refName = StoreReferences.UPLOADS + handle.id();
-            Ref ref;
+            @Nullable Ref ref;
             try {
-                ref = repository.exactRef(refName);
+                ref = RepositoryReader.reference(repository, refName).orElse(null);
             } catch (IOException e) {
                 return StoreResult.passOn(failure(e));
             }
@@ -647,7 +647,7 @@ final class Uploads {
             if (result == RefUpdate.Result.IO_FAILURE) {
                 throw new IOException("upload reference: " + result);
             }
-            Ref now = repository.exactRef(refName);
+            @Nullable Ref now = RepositoryReader.reference(repository, refName).orElse(null);
             if (now == null || !blob.equals(now.getObjectId())) {
                 return StaleDelete.MOVED;
             }

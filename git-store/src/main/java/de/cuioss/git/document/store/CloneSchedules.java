@@ -132,7 +132,8 @@ final class CloneSchedules {
         RepositoryGuard guard = clone.guard();
         StoreResult<List<String>> result = guard.shared(() -> guard.transport(() -> mirror(updates)));
         events.emit(updates);
-        if (result.isOk()) {
+        // a fetch that ended at the faults of branches alone fetched every other branch: the versions are still due
+        if (result.isOk() || hold.endedAtBranches()) {
             triggerDueCheck();
         }
         return result;

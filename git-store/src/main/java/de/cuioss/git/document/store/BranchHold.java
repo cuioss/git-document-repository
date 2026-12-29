@@ -29,6 +29,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitResult;
+import de.cuioss.git.document.core.ReferenceListing;
+import de.cuioss.git.document.core.ReferenceListingException;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.git.document.core.RepositoryReader;
@@ -116,10 +119,16 @@ import org.jspecify.annotations.Nullable;
  * signers changed since the last completed hold, the commit's whole history is judged with the new list, and a commit
  * on a history it would hold is refused with {@code <target branch>}{@value #HELD_BEFORE}{@code <offending commit id>}.
  * <p>
- * Expected failures are results. A failure of one branch, an unreadable commit of its history or a move that was not
- * made, leaves that branch as it is, and the other branches are held; then the call ends as the passed-on
- * {@link GitOutcome#FAILED} naming the first branch that failed and the class of the exception. A failure to list the
- * branches names the alias instead. Every commit, tree and blob the hold reads is read through {@link RepositoryReader}
+ * Expected failures are results. A fault of one branch, an unreadable commit of its history, a reference file of the
+ * branch or of its fetched reference that is no reference, a fetch of the branch that failed or a move that was not
+ * made, leaves that branch as it is, and the other branches are held; it is recorded ({@link #fault}), and
+ * {@link #fetch} then ends as the passed-on {@link GitOutcome#FAILED} naming the first such branch and the class of
+ * the exception. A save, a finalize and a due check ask for the branches they use ({@link #fetchFor}) and go on
+ * beside the fault of another one; a branch with a fault takes no write. {@link #open} ends as a success beside such
+ * faults, after it took every branch with a fault out of the clone, so no reader meets a branch its open did not
+ * check.
+ * A failure that names no branch, a directory of references that cannot be listed, a damaged {@code packed-refs} or an
+ * allowed-signers file that cannot be read, ends every call and names the alias instead. Every commit, tree and blob the hold reads is read through {@link RepositoryReader}
  * of {@code git-core}, which converts JGit's unchecked parse failures, a tree that ends inside an entry and an object
  * too large to load included, into a {@code CorruptObjectException} with the JGit exception as its cause; the hold
  * keeps no conversion of its own. A tree that cannot be read is no failure: it holds its branch, as one above the
@@ -156,7 +165,21 @@ final class BranchHold {
     static final String NOT_MOVED = ": the held tip was not moved";
 
     /** The detail, after the branch or the alias, of a hold that could not read the clone. */
-    private static final String HOLD = ": hold: ";
+    static final String HOLD = ": hold: ";
+
+    /** The detail, after the branch, of a branch whose own fetch failed, before the detail of that fetch. */
+    static final String FETCH = ": fetch: ";
+
+    /** The class a damaged reference file of a branch is named by in the detail of its fault. */
+    private static final String DAMAGED = "ReferenceListingException";
+
+    /** The fetch specification of the branches, the one of {@link StoreReferences#FETCH_REF_SPECS} for them. */
+    private static final String BRANCHES_SPEC = "+" + StoreReferences.HEADS + "*:" + StoreReferences.FETCHED_HEADS
+            + "*";
+
+    /** The fetch specifications of everything but the branches: the Git tags and the notes. */
+    private static final List<String> OTHER_SPECS = StoreReferences.FETCH_REF_SPECS.stream()
+            .filter(spec -> !BRANCHES_SPEC.equals(spec)).toList();
 
     /** The attempts of the compare-and-swap of one branch. */
     static final int MOVE_ATTEMPTS = 3;
@@ -167,6 +190,19 @@ final class BranchHold {
     private final StoreConfiguration configuration;
     private final BoundedTrees trees;
     private final Map<String, StoreWriter.HeldBranch> holds = new ConcurrentHashMap<>();
+
+    /**
+     * The branches the last hold could not check, each with the detail of its fault; replaced by every hold that
+     * visited every branch. Written under the transport lock of the clone only.
+     */
+    private final Map<String, String> faults = new ConcurrentHashMap<>();
+
+    /**
+     * Whether the last open or fetch visited every branch, so that {@link #faults} names every branch that was not
+     * checked; {@code false} after one that ended before, as a fetch the remote did not answer. Read and written under
+     * the transport lock of the clone only.
+     */
+    private boolean confined;
 
     /**
      * The allowed signers the last hold checked with, when it completed; {@code null} before the first one, after one
@@ -207,21 +243,25 @@ final class BranchHold {
      * the branches of a clone the remote was just cloned into or of a clone written before the fetched references,
      * first gets one at its tip, and a fetched reference behind its branch, which an accepted push left unwritten, is
      * moved to the tip ({@link #fetchedRecorded}); then every fetched tip is checked. A branch for which that fails is
-     * left as it is, and the others are held before the open ends with the failure. Every move of a
-     * branch of the clone
-     * is added to {@code updates}, which the opening hands to the other writers of the clone, whose observers read the
+     * recorded ({@link #fault}), and the others are held; the open then succeeds, after it took every branch with a
+     * fault out of the clone ({@link #takenOut}): what an earlier process checked is no check of this one, whose
+     * list of keys may differ, so no reader of the writer meets a branch this hold did not check. A branch whose
+     * move was lost ends the open, since it may stand beyond the commit it is held before. Every move of a branch of
+     * the clone is added to {@code updates}, which the opening hands to the other writers of the clone, whose observers read the
      * branches this hold moved.
      *
      * @param updates the updates of the open
-     * @return {@link StoreOutcome#OK}; the result of {@link AllowedSigners#from} for a configured file that cannot be
-     *         read; or the passed-on {@link GitOutcome#FAILED} with {@code <alias>: hold: <class name>} for a clone
-     *         whose branches cannot be listed, with {@code <branch>: hold: <class name>} for a branch that cannot be
-     *         read, or with {@code <branch>}{@value #NOT_MOVED}
+     * @return {@link StoreOutcome#OK}, also beside the faults of branches; the result of {@link AllowedSigners#from}
+     *         for a configured file that cannot be read; or the passed-on {@link GitOutcome#FAILED} with
+     *         {@code <alias>: hold: <class name>} for a clone whose branches cannot be listed, with
+     *         {@code <branch>}{@value #NOT_MOVED}, or with the detail of the fault of a branch that could not be
+     *         taken out
      */
     StoreResult<Boolean> open(List<StoreEvents.Update> updates) {
+        confined = false;
         SortedMap<String, String> failures = new TreeMap<>();
         try {
-            for (Ref branch : RepositoryReader.references(clone.repository(), StoreReferences.HEADS)) {
+            for (Ref branch : RepositoryReader.listing(clone.repository(), StoreReferences.HEADS).references()) {
                 recordFetched(branch).ifPresent(detail -> failures.put(branch.getName(), detail));
             }
         }
@@ -229,7 +269,73 @@ final class BranchHold {
         catch (IOException e) {
             return failed(clone.alias(), e.getClass());
         }
-        return holdAll(updates, failures);
+        StoreResult<Boolean> held = holdAll(updates, failures);
+        if (held.isOk() || !confined) {
+            return held;
+        }
+        // a branch that was not moved may stand beyond the commit it is held before: no writer is opened over it
+        Optional<String> notMoved = faults.values().stream().filter(detail -> detail.endsWith(NOT_MOVED)).sorted()
+                .findFirst();
+        if (notMoved.isPresent()) {
+            confined = false;
+            return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null, notMoved.get());
+        }
+        try {
+            for (String branch : new TreeSet<>(faults.keySet())) {
+                if (!takenOut(branch, updates)) {
+                    confined = false;
+                    return held;
+                }
+            }
+        }
+        // a branch that was not checked and cannot be taken out would be read unchecked: the open ends
+        catch (IOException e) {
+            confined = false;
+            return failed(clone.alias(), e.getClass());
+        }
+        return StoreResult.ok(Boolean.TRUE);
+    }
+
+    /**
+     * Opens a clone that was created without a fetch, since the fetch of every reference failed: the open of
+     * {@link #open}, then the fetch of {@link #fetch}, which goes branch by branch after it failed as a whole. Such a
+     * clone holds no branch before, so every branch it gets was checked.
+     *
+     * @param updates the updates of the open
+     * @return the result of {@link #open} when that fails; {@link StoreOutcome#OK} when the fetch succeeded or ended
+     *         at branches alone; the result of {@link #fetch} otherwise
+     */
+    StoreResult<Boolean> openFetching(List<StoreEvents.Update> updates) {
+        StoreResult<Boolean> opened = open(updates);
+        if (!opened.isOk()) {
+            return opened;
+        }
+        StoreResult<Boolean> fetched = fetch(updates);
+        return fetched.isOk() || confined ? StoreResult.ok(Boolean.TRUE) : fetched;
+    }
+
+    /**
+     * Takes a branch the hold of an open could not check out of the clone, by a forced compare-and-delete expecting
+     * its tip. Its fetched reference stays where it is, so the next hold that can check the branch brings it back. A
+     * branch whose own reference file is no reference stays: the checked lookup answers it to no reader.
+     *
+     * @return whether no reader is answered the branch; {@code false} when it was not at the tip read
+     */
+    private boolean takenOut(String branch, List<StoreEvents.Update> updates) throws IOException {
+        @Nullable ObjectId current;
+        try {
+            current = tip(clone.repository(), branch);
+        } catch (ReferenceListingException _) {
+            return true;
+        }
+        if (current == null) {
+            return true;
+        }
+        if (!move(branch, current, null)) {
+            return false;
+        }
+        updates.add(new StoreEvents.Update(branch, current.name(), null));
+        return true;
     }
 
     /**
@@ -243,11 +349,11 @@ final class BranchHold {
         if (tip == null) {
             return Optional.empty();
         }
+        String fetched = StoreReferences.FETCHED_HEADS + name.substring(StoreReferences.HEADS.length());
         try {
-            return fetchedRecorded(StoreReferences.FETCHED_HEADS + name.substring(StoreReferences.HEADS.length()), tip)
-                    ? Optional.empty() : Optional.of(name + NOT_MOVED);
+            return fetchedRecorded(fetched, tip) ? Optional.empty() : Optional.of(name + NOT_MOVED);
         }
-        // a malformed or too large commit of the branch (RepositoryReader)
+        // a malformed or too large commit of the branch (RepositoryReader), or a fetched reference file that is none
         catch (IOException e) {
             return Optional.of(name + HOLD + e.getClass().getSimpleName());
         }
@@ -268,8 +374,7 @@ final class BranchHold {
      */
     private boolean fetchedRecorded(String fetched, ObjectId tip) throws IOException {
         Repository repository = clone.repository();
-        @Nullable Ref recorded = repository.exactRef(fetched);
-        @Nullable ObjectId recordedTip = recorded == null ? null : recorded.getObjectId();
+        @Nullable ObjectId recordedTip = tip(repository, fetched);
         if (recordedTip != null && (recordedTip.equals(tip) || !reaches(tip, recordedTip))) {
             return true;
         }
@@ -310,14 +415,199 @@ final class BranchHold {
      *         or the passed-on {@link GitOutcome#FAILED} of {@link #open}
      */
     StoreResult<Boolean> fetch(List<StoreEvents.Update> updates) {
-        var fetched = operations.fetch(FetchInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
-                .refSpecs(StoreReferences.FETCH_REF_SPECS).credentials(user.credentials()).prune(true).build());
-        if (!fetched.isOk()) {
+        confined = false;
+        try {
+            // a fetch of every branch would write a fetched reference whose file is no reference anew, and the
+            // branch would then be written again without a person having looked at the file: branch by branch,
+            // which leaves that one out
+            if (!RepositoryReader.listing(clone.repository(), StoreReferences.FETCHED_HEADS).damaged().isEmpty()) {
+                return fetchBranchByBranch(updates, null);
+            }
+        }
+        // the fetched references of an unreadable clone cannot be listed
+        catch (IOException e) {
+            return failed(clone.alias(), e.getClass());
+        }
+        Map<String, String> anchoring = FetchedAnchoring.standing(clone.repository());
+        var fetched = operations.fetch(fetchOf(StoreReferences.FETCH_REF_SPECS, true));
+        if (fetched.isOk()) {
+            StoreEvents.fetched(fetched.value(), updates);
+            FetchedAnchoring.report(clone.repository(), clone.alias(), fetched.value());
+            return holdAll(updates, new TreeMap<>());
+        }
+        // the fetch answers no updates: what it moved before it failed is read from the clone
+        FetchedAnchoring.reportMoved(clone.repository(), clone.alias(), anchoring);
+        if (fetched.outcome() != GitOutcome.FAILED) {
             return StoreResult.passOn(fetched);
         }
-        StoreEvents.fetched(fetched.value(), updates);
-        FetchedAnchoring.report(clone.repository(), clone.alias(), fetched.value());
-        return holdAll(updates, new TreeMap<>());
+        return fetchBranchByBranch(updates, fetched);
+    }
+
+    /**
+     * Fetches branch by branch, after the fetch of every reference failed or in its place while a fetched reference
+     * file is no reference, so that the fault of one branch stays with it: the
+     * Git tags and the notes in one fetch, then every branch the remote advertises whose fetched reference does not
+     * stand at the advertised commit in a fetch of its own, and the fetched references of the branches the remote no
+     * longer advertises are deleted, as the pruning fetch deletes them. A branch whose own fetch fails keeps its
+     * fetched reference and its branch of the clone where they were and is passed to the hold as failed; the other
+     * branches are held. JGit 8.0.0 {@code FetchProcess.executeImp} parses the fetched tips when it updates the
+     * tracking references, after the objects arrived, so one commit it cannot parse ends the fetch of every branch
+     * asked for with it and of none asked for alone.
+     * <p>
+     * The cost is one listing of the remote, one fetch of the other references and one fetch for every branch that
+     * moved or failed, on every fetch while a branch fails.
+     *
+     * @param updates the updates of the operation
+     * @param whole   the failed fetch of every reference; {@code null} when none was made
+     * @return the result of {@link #holdAll}; the failure of the first fetch when the remote cannot be listed; or the
+     *         passed-on outcome of a fetch here that failed for the whole remote
+     */
+    private StoreResult<Boolean> fetchBranchByBranch(List<StoreEvents.Update> updates,
+            @Nullable GitResult<?> whole) {
+        var advertised = operations.advertised(fetchOf(List.of(BRANCHES_SPEC), false));
+        if (!advertised.isOk()) {
+            return StoreResult.passOn(whole == null ? advertised : whole);
+        }
+        Map<String, String> anchoring = FetchedAnchoring.standing(clone.repository());
+        var others = operations.fetch(fetchOf(OTHER_SPECS, true));
+        if (!others.isOk()) {
+            FetchedAnchoring.reportMoved(clone.repository(), clone.alias(), anchoring);
+            return StoreResult.passOn(others);
+        }
+        StoreEvents.fetched(others.value(), updates);
+        FetchedAnchoring.report(clone.repository(), clone.alias(), others.value());
+        SortedMap<String, String> failures = new TreeMap<>();
+        Map<String, String> branches = Objects.requireNonNull(advertised.value());
+        try {
+            for (Map.Entry<String, String> branch : branches.entrySet()) {
+                Optional<StoreResult<Boolean>> ended = fetchOne(branch.getKey(), branch.getValue(), failures);
+                if (ended.isPresent()) {
+                    return ended.get();
+                }
+            }
+            pruneFetched(branches.keySet());
+        }
+        // the fetched references of an unreadable clone cannot be listed
+        catch (IOException e) {
+            return failed(clone.alias(), e.getClass());
+        }
+        return holdAll(updates, failures);
+    }
+
+    /**
+     * Fetches one branch into its fetched reference, unless that already stands at the advertised commit.
+     *
+     * @param failures receives the branch with the detail of a fetch that failed for it
+     * @return the passed-on outcome of a fetch that failed for the whole remote, which ends the call; else empty
+     */
+    private Optional<StoreResult<Boolean>> fetchOne(String branch, String advertised,
+            SortedMap<String, String> failures) {
+        String fetchedRef = StoreReferences.FETCHED_HEADS + branch.substring(StoreReferences.HEADS.length());
+        try {
+            @Nullable ObjectId fetched = tip(clone.repository(), fetchedRef);
+            if (fetched != null && fetched.name().equals(advertised)) {
+                return Optional.empty();
+            }
+        } catch (IOException e) {
+            failures.put(branch, branch + HOLD + e.getClass().getSimpleName());
+            return Optional.empty();
+        }
+        var one = operations.fetch(fetchOf(List.of("+" + branch + ":" + fetchedRef), false));
+        if (one.isOk()) {
+            return Optional.empty();
+        }
+        if (one.outcome() != GitOutcome.FAILED) {
+            return Optional.of(StoreResult.passOn(one));
+        }
+        failures.put(branch, branch + FETCH + one.detail());
+        return Optional.empty();
+    }
+
+    /**
+     * Deletes the fetched reference of every branch the remote no longer advertises, as the pruning fetch of every
+     * reference does; the hold then deletes the branch of the clone. A fetched reference whose file is no reference,
+     * also one above a packed entry, is left to the hold, which records its branch as failed.
+     */
+    private void pruneFetched(Set<String> advertised) throws IOException {
+        Repository repository = clone.repository();
+        ReferenceListing listing = RepositoryReader.listing(repository, StoreReferences.FETCHED_HEADS);
+        for (Ref fetched : listing.references()) {
+            String branch = StoreReferences.HEADS + fetched.getName().substring(StoreReferences.FETCHED_HEADS.length());
+            if (!advertised.contains(branch) && !listing.damaged().contains(fetched.getName())) {
+                RefUpdate update = repository.updateRef(fetched.getName());
+                update.setForceUpdate(true);
+                update.disableRefLog();
+                update(update, true);
+            }
+        }
+    }
+
+    private FetchInput fetchOf(List<String> refSpecs, boolean prune) {
+        return FetchInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN).refSpecs(refSpecs)
+                .credentials(user.credentials()).prune(prune).build();
+    }
+
+    /**
+     * Fetches as {@link #fetch} does, for a caller that uses the named branches only: a fetch that ended at the
+     * faults of other branches is a success for it, since every other branch was fetched and held, and one that ended
+     * at a fault of a named branch is the passed-on {@link GitOutcome#FAILED} with the detail of that fault.
+     *
+     * @param updates  the updates of the operation
+     * @param branches the full names of the branches the caller reads or writes
+     * @return {@link StoreOutcome#OK}; the failure of the first named branch with a fault; or the result of
+     *         {@link #fetch} that names no branch
+     */
+    StoreResult<Boolean> fetchFor(List<StoreEvents.Update> updates, String... branches) {
+        StoreResult<Boolean> fetched = fetch(updates);
+        if (fetched.isOk() || !confined) {
+            return fetched;
+        }
+        for (String branch : branches) {
+            @Nullable String fault = faults.get(branch);
+            if (fault != null) {
+                return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null, fault);
+            }
+        }
+        return StoreResult.ok(Boolean.TRUE);
+    }
+
+    /**
+     * Returns the fault of a branch the last hold could not check.
+     *
+     * @param branch the full name of the branch
+     * @return the detail of the fault, or empty when the branch was checked
+     */
+    Optional<String> fault(String branch) {
+        return Optional.ofNullable(faults.get(branch));
+    }
+
+    /**
+     * Tells whether the last open or fetch ended at the faults of branches alone: every other branch was fetched and
+     * held.
+     *
+     * @return whether the last call failed for branches only
+     */
+    boolean endedAtBranches() {
+        return confined;
+    }
+
+    /**
+     * Tells whether the last hold left a branch unchecked.
+     *
+     * @return whether a branch has a fault
+     */
+    boolean anyFault() {
+        return !faults.isEmpty();
+    }
+
+    /**
+     * Returns every branch the last hold could not check, sorted by branch.
+     *
+     * @return the faults
+     */
+    List<StoreWriter.BranchFault> branchFaults() {
+        return faults.entrySet().stream().map(fault -> new StoreWriter.BranchFault(fault.getKey(), fault.getValue()))
+                .sorted(Comparator.comparing(StoreWriter.BranchFault::branch)).toList();
     }
 
     /**
@@ -469,12 +759,20 @@ final class BranchHold {
         try {
             // a held branch the remote deleted may have no reference left, so the holds are visited as well
             Set<String> branches = new TreeSet<>(holds.keySet());
-            for (Ref branch : RepositoryReader.references(repository, StoreReferences.HEADS)) {
+            ReferenceListing heads = RepositoryReader.listing(repository, StoreReferences.HEADS);
+            ReferenceListing fetchedHeads = RepositoryReader.listing(repository, StoreReferences.FETCHED_HEADS);
+            for (Ref branch : heads.references()) {
                 branches.add(branch.getName());
             }
-            for (Ref fetched : RepositoryReader.references(repository, StoreReferences.FETCHED_HEADS)) {
-                branches.add(StoreReferences.HEADS
-                        + fetched.getName().substring(StoreReferences.FETCHED_HEADS.length()));
+            for (Ref fetched : fetchedHeads.references()) {
+                branches.add(branchOf(fetched.getName()));
+            }
+            // a reference file that is no reference is a fault of its branch, which is left as it is
+            for (String damaged : heads.damaged()) {
+                failures.putIfAbsent(damaged, damaged + HOLD + DAMAGED);
+            }
+            for (String damaged : fetchedHeads.damaged()) {
+                failures.putIfAbsent(branchOf(damaged), branchOf(damaged) + HOLD + DAMAGED);
             }
             branches.removeAll(failures.keySet());
             for (String branch : branches) {
@@ -485,11 +783,17 @@ final class BranchHold {
         catch (IOException e) {
             return failed(clone.alias(), e.getClass());
         }
+        boolean known = faults.keySet().equals(failures.keySet());
+        faults.keySet().retainAll(failures.keySet());
+        faults.putAll(failures);
+        confined = true;
         if (failures.isEmpty()) {
             checkedWith = allowed;
             return StoreResult.ok(Boolean.TRUE);
         }
-        LOGGER.debug("The hold of %s branches of %s failed", failures.size(), clone.alias());
+        if (!known) {
+            LOGGER.warn(GitStoreLogMessages.WARN.BRANCHES_NOT_CHECKED, failures.size(), clone.alias());
+        }
         return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
                 failures.firstEntry().getValue());
     }
@@ -644,9 +948,13 @@ final class BranchHold {
         }
     }
 
+    /** The commit a reference of the clone stands at, by the checked lookup: a file that is no reference ends it. */
     private static @Nullable ObjectId tip(Repository repository, String ref) throws IOException {
-        Ref found = repository.exactRef(ref);
-        return found == null ? null : found.getObjectId();
+        return RepositoryReader.reference(repository, ref).map(Ref::getObjectId).orElse(null);
+    }
+
+    private static String branchOf(String fetched) {
+        return StoreReferences.HEADS + fetched.substring(StoreReferences.FETCHED_HEADS.length());
     }
 
     private static <V> StoreResult<V> failed(String alias, Class<?> exception) {

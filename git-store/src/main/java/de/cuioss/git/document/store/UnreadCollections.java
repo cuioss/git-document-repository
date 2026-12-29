@@ -92,7 +92,7 @@ final class UnreadCollections {
      */
     List<String> names(Function<String, Optional<ObjectId>> indexedAt) throws IOException {
         try (RevWalk walk = RepositoryReader.walk(repository)) {
-            @Nullable Ref main = repository.exactRef(StoreReferences.MAIN);
+            @Nullable Ref main = RepositoryReader.reference(repository, StoreReferences.MAIN).orElse(null);
             @Nullable RevTree mainTree = main == null ? null : tree(walk, main, indexedAt);
             if (mainTree != null) {
                 read(walk, mainTree, null);

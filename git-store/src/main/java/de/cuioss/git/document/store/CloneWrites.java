@@ -289,7 +289,7 @@ final class CloneWrites {
                     .filter(version -> version.reference().equals(at)).findFirst()
                     .map(version -> StoreResult.ok(version.commit())).orElseGet(CloneWrites::notFound);
         }
-        Ref ref = repository.exactRef(at);
+        @Nullable Ref ref = RepositoryReader.reference(repository, at).orElse(null);
         @Nullable ObjectId id = ref == null ? null : ref.getObjectId();
         return id == null ? notFound() : StoreResult.ok(id);
     }

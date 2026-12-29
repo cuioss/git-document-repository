@@ -30,8 +30,10 @@ import de.cuioss.git.document.core.InCoreWriter;
 import de.cuioss.git.document.core.ReferenceUpdater;
 import de.cuioss.git.document.core.RefusingFS;
 import de.cuioss.git.document.core.RepositoryOperations;
+import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.RemoteConfig;
 import org.eclipse.jgit.transport.URIish;
@@ -56,6 +58,14 @@ import org.jspecify.annotations.Nullable;
  * same branches; the opened writer's own events are attached then, and detached by its close.
  */
 final class CloneOpening {
+
+    private static final CuiLogger LOGGER = new CuiLogger(CloneOpening.class);
+
+    /** The section of the clone's configuration that holds the mark of a clone created without its fetch. */
+    private static final String UNFETCHED_SECTION = "gdr";
+
+    /** The key of that mark. */
+    private static final String UNFETCHED_KEY = "unfetched";
 
     private CloneOpening() {
     }
@@ -190,12 +200,22 @@ final class CloneOpening {
         if (keyReference == null) {
             return StoreResult.of(StoreOutcome.MALFORMED, StoreWriter.SIGNING_KEY_MISSING);
         }
-        var cloned = operations.cloneIfMissing(RepositoryOperations.CloneInput.builder()
+        var cloning = RepositoryOperations.CloneInput.builder()
                 .gitDir(gitDir)
                 .url(storeRepository.remote())
                 .pushRefSpecs(StoreReferences.PUSH_REF_SPECS)
-                .credentials(user.credentials())
-                .build());
+                .credentials(user.credentials());
+        var cloned = operations.cloneIfMissing(cloning.build());
+        // a clone whose fetch of every reference failed, as at one commit JGit cannot parse, is created without a
+        // fetch, and the hold then fetches branch by branch, so the fault stays with its branch (GDR-STORE-26)
+        boolean unfetched = false;
+        if (cloned.outcome() == GitOutcome.FAILED) {
+            var empty = operations.cloneIfMissing(cloning.unfetched(true).build());
+            if (empty.isOk()) {
+                cloned = empty;
+                unfetched = true;
+            }
+        }
         if (!cloned.isOk()) {
             return StoreResult.passOn(cloned);
         }
@@ -218,6 +238,7 @@ final class CloneOpening {
             // per clone, never process-wide: the push and the collection of this clone read it (Uploads); an
             // unparsable old value is replaced there, and whatever still escapes leaves the repository closed
             Uploads.boundDeltaSearch(repository);
+            unfetched = markedUnfetched(repository, unfetched);
             bounded = true;
         } catch (IOException e) {
             return StoreResult.passOn(DraftReferences.<StoreClone>failure(storeRepository.alias(),
@@ -245,10 +266,13 @@ final class CloneOpening {
         var committing = new ExplicitSave.Committing(identities, signatures, clock);
         // the branches are held before the writer is returned, under the locks every fetch takes
         List<StoreEvents.Update> moved = new ArrayList<>();
-        StoreResult<Boolean> held = openHold(guard, hold, moved, repository);
+        StoreResult<Boolean> held = openHold(guard, hold, moved, repository, unfetched);
         if (!held.isOk()) {
             // the moves the hold completed before it failed were handed to the other writers by openHold
             return new StoreResult<>(held.outcome(), null, held.detail());
+        }
+        if (unfetched) {
+            clearUnfetched(repository);
         }
         var schedules = new CloneSchedules(bareClone,
                 new CloneSchedules.Transport(operations, user, configuration.fetch().interval(),
@@ -276,6 +300,39 @@ final class CloneOpening {
     }
 
     /**
+     * Marks a clone that was created without its fetch in its own configuration, and tells whether a clone carries
+     * the mark: until an open fetched it, every open fetches first, so no writer is opened over a clone that holds
+     * nothing of its remote.
+     *
+     * @param created whether this call created the clone without its fetch
+     * @return whether the clone is still to be fetched
+     */
+    private static boolean markedUnfetched(Repository repository, boolean created) throws IOException {
+        StoredConfig config = repository.getConfig();
+        if (created) {
+            config.setBoolean(UNFETCHED_SECTION, null, UNFETCHED_KEY, true);
+            config.save();
+            return true;
+        }
+        return config.getString(UNFETCHED_SECTION, null, UNFETCHED_KEY) != null;
+    }
+
+    /**
+     * Removes the mark of {@link #markedUnfetched} once the clone was fetched. A mark that cannot be removed stays,
+     * and the next open fetches once more.
+     */
+    private static void clearUnfetched(Repository repository) {
+        StoredConfig config = repository.getConfig();
+        config.unset(UNFETCHED_SECTION, null, UNFETCHED_KEY);
+        try {
+            config.save();
+        } catch (IOException e) {
+            LOGGER.debug("The mark of a clone without its fetch could not be removed: %s",
+                    e.getClass().getSimpleName());
+        }
+    }
+
+    /**
      * Opens the hold under the locks every fetch takes. The repository is closed when the hold refuses the open and
      * when it throws: {@link BranchHold#open} lets every exception it does not read as a result propagate (an
      * {@code IllegalStateException} for a held commit that reaches no offending commit, an unchecked JGit failure), and
@@ -286,11 +343,12 @@ final class CloneOpening {
      * propagates from a successful open.
      */
     private static StoreResult<Boolean> openHold(RepositoryGuard guard, BranchHold hold,
-            List<StoreEvents.Update> moved, Repository repository) {
+            List<StoreEvents.Update> moved, Repository repository, boolean unfetched) {
         boolean opened = false;
         var handover = new Handover(guard, moved);
         try (handover) {
-            StoreResult<Boolean> held = guard.shared(() -> guard.transport(() -> hold.open(moved)));
+            StoreResult<Boolean> held = guard.shared(() -> guard.transport(
+                    () -> unfetched ? hold.openFetching(moved) : hold.open(moved)));
             opened = held.isOk();
             if (opened) {
                 handover.skip();

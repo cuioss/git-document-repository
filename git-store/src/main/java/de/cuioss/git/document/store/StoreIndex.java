@@ -453,7 +453,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             if (source != null) {
                 shown = source.commit();
             } else {
-                @Nullable Ref local = repository.exactRef(branch);
+                @Nullable Ref local = RepositoryReader.reference(repository, branch).orElse(null);
                 shown = local == null ? null : local.getObjectId();
             }
             @Nullable ObjectId tip = fetched.getObjectId();

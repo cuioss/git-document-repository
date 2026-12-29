@@ -420,7 +420,8 @@ final class AnchorEngine {
      * exception propagates.
      */
     private StoreResult<Plan> prepare(AnchorNotes proofs, List<String> anchored, List<StoreEvents.Update> updates) {
-        var fetched = hold.fetch(updates);
+        // the versions stand on main: the fault of another branch does not end the due check
+        var fetched = hold.fetchFor(updates, StoreReferences.MAIN);
         if (!fetched.isOk()) {
             return new StoreResult<>(fetched.outcome(), null, fetched.detail());
         }
@@ -489,10 +490,10 @@ final class AnchorEngine {
         if (!repair.pushed().isEmpty()) {
             latest = checkpoints.latest();
         }
-        if (hold.anyHeld()) {
-            // a checkpoint lists the branches of the clone, and a held branch does not stand for the remote
-            // (GDR-STORE-26); the versions are still anchored
-            LOGGER.debug("A branch is held; no checkpoint is made");
+        if (hold.anyHeld() || hold.anyFault()) {
+            // a checkpoint lists the branches of the clone, and a held branch or one that could not be checked does
+            // not stand for the remote (GDR-STORE-26); the versions are still anchored
+            LOGGER.debug("A branch is held or could not be checked; no checkpoint is made");
             return new Checkpointed(Checkpoints.Standing.CURRENT, null);
         }
         byte[] listed = Checkpoints.refsFile(clone.repository());

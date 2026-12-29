@@ -1865,7 +1865,7 @@ class BranchHoldTest {
     }
 
     @Test
-    @DisplayName("GDR-STORE-26: a branch whose reference file is no reference fails the hold, and the next one checks every branch")
+    @DisplayName("GDR-STORE-26: a branch whose reference file is no reference is a fault of its own, and the other branches are held with the list as read")
     void damagedReferenceFailsTheHold(@Remote LocalRemote remote) throws Exception {
         var keys = Keys.generate();
         var paths = Paths.generate();
@@ -1898,16 +1898,14 @@ class BranchHoldTest {
             assertAll(
                     () -> assertTrue(intact.isOk(), () -> "the hold of the intact clone succeeds: " + intact.detail()),
                     () -> assertEquals(expected, before, "held under the first file"),
-                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), failed.outcome(),
-                            "the hold that cannot list every branch fails"),
-                    () -> assertTrue(String.valueOf(failed.detail())
-                                    .endsWith(": hold: " + ReferenceListingException.class.getSimpleName()),
-                            () -> "naming the class of the exception only: " + failed.detail()),
-                    () -> assertEquals(expected, heldByTheFailedHold, "it released no branch under the second file"),
-                    () -> assertEquals(history.second(), mainAfterTheFailedHold, "and moved none"),
+                    () -> assertEquals(new StoreResult<List<String>>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                                    branch + ": hold: " + ReferenceListingException.class.getSimpleName()), failed,
+                            "the fetch names the branch that cannot be checked and the class of the exception only"),
+                    () -> assertEquals(List.of(), heldByTheFailedHold,
+                            "main, which was checked, is held by the second file, which releases it"),
+                    () -> assertEquals(third, mainAfterTheFailedHold, "and reads its third commit"),
                     () -> assertTrue(repaired.isOk(), () -> "the next hold succeeds: " + repaired.detail()),
-                    () -> assertEquals(List.of(), writer.heldBranches(),
-                            "it checks every branch with the second file, which the failed hold did not apply"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "with no branch held"),
                     () -> assertEquals(third, tip(writer.repository(), StoreReferences.MAIN),
                             "the clone reads the third commit"),
                     () -> assertEquals(branchTip, tip(writer.repository(), branch), "and the repaired branch"));

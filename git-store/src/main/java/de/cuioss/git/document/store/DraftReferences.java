@@ -32,6 +32,8 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.GitTreeOperation;
 import de.cuioss.git.document.core.InCoreWriter;
 import de.cuioss.git.document.core.ReferenceUpdater;
+import de.cuioss.git.document.core.ReferenceListing;
+import de.cuioss.git.document.core.ReferenceListingException;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
@@ -306,7 +308,7 @@ final class DraftReferences {
     private Optional<StoreResult<String>> attempt(Author author, DocumentKey key, String refName, Content content,
             boolean onlyNew) {
         try {
-            if (repository.exactRef(refName) == null) {
+            if (RepositoryReader.reference(repository, refName).orElse(null) == null) {
                 return create(author, key, refName, content);
             }
             if (onlyNew) {
@@ -442,10 +444,11 @@ final class DraftReferences {
         Objects.requireNonNull(refName, "refName");
         try {
             List<String> names = new ArrayList<>(List.of(refName, StoreReferences.applied(refName)));
-            RepositoryReader.references(repository, StoreReferences.applyingPrefix(refName))
-                    .forEach(ref -> names.add(ref.getName()));
+            ReferenceListing records = RepositoryReader.listing(repository, StoreReferences.applyingPrefix(refName));
+            records.references().forEach(ref -> names.add(ref.getName()));
+            names.addAll(records.damaged());
             for (String name : names) {
-                Optional<ObjectId> tip = tip(name);
+                Optional<ObjectId> tip = tipOrGivenUp(name);
                 if (tip.isPresent()) {
                     GitResult<?> deleted = updater.compareAndDelete(repository, name, tip.get().name(), attempts);
                     if (!deleted.isOk()) {
@@ -532,8 +535,24 @@ final class DraftReferences {
         }
     }
 
+    /**
+     * The tip of a reference a discard gives up: a reference file that is no reference is removed first, since the
+     * user asked for the draft to be given up and nothing can be read from it, and then the reference is read again,
+     * which answers an entry of {@code packed-refs} of the name.
+     */
+    private Optional<ObjectId> tipOrGivenUp(String refName) throws IOException {
+        try {
+            return tip(refName);
+        } catch (ReferenceListingException damaged) {
+            if (!RepositoryReader.deleteDamaged(repository, refName)) {
+                throw damaged;
+            }
+            return tip(refName);
+        }
+    }
+
     private Optional<ObjectId> tip(String refName) throws IOException {
-        Ref ref = repository.exactRef(refName);
+        @Nullable Ref ref = RepositoryReader.reference(repository, refName).orElse(null);
         return ref == null ? Optional.empty() : Optional.ofNullable(ref.getObjectId());
     }
 

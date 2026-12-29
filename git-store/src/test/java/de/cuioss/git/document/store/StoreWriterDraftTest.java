@@ -732,8 +732,8 @@ class StoreWriterDraftTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-2: a discard whose draft reference cannot be read is FAILED, naming the reference and the class of the error only")
-        void discardOfAnUnreadableDraftIsFailed() throws Exception {
+        @DisplayName("GDR-STORE-2: a discard of a draft whose reference file is no reference gives the draft up and removes the file")
+        void discardOfADamagedDraftGivesItUp() throws Exception {
             var gitDir = bareRepository();
             var author = Author.of(pseudonym());
             var key = key(Kind.PER_DOCUMENT);
@@ -752,12 +752,9 @@ class StoreWriterDraftTest {
                 var result = drafts(repository, Clock.fixed(time(), ZoneOffset.UTC)).discard(draftRef);
 
                 assertAll(
-                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), result.outcome(),
-                                () -> "the discard is a read failure: " + result),
-                        () -> assertEquals(draftRef + ": IOException", result.detail(),
-                                "the reference and the class of the error"),
-                        () -> assertEquals(garbage + "\n", Files.readString(loose),
-                                "the reference is left as it is"));
+                        () -> assertTrue(result.isOk(), () -> "the user gives the draft up: " + result),
+                        () -> assertFalse(Files.exists(loose), "the file that is no reference is removed"),
+                        () -> assertNull(repository.exactRef(draftRef), "and the draft is gone"));
             }
         }
     }
