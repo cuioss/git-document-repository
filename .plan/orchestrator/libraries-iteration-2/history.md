@@ -3376,3 +3376,13 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
 - **PLAN-51 runs since 2026-12-28** (lane `rb-51-draft-expiry-and-leftover-locks`; the draft expiry; 6 deliverables; `git-store`): its claims were read again at `98a600a9` and hold.
 - **PLAN-53 shipped 2026-12-28** (#285 `253cdd0e`, landings/PLAN-53.md): no blocker, one major, a false sentence of the page of duties; it is deliverable 5 of PLAN-54 with
   three minors. m4 and the infos stay in the record.
+
+## Queue annotations settled up to the landings of PLAN-52, PLAN-54 and PLAN-55 (2026-12-29)
+
+- **PLAN-51 shipped 2026-12-28** (#286 `9de2bd03`, landings/PLAN-51.md): no blocker, two majors in the draft expiry; both and four minors are in PLAN-55.
+- **PLAN-52 runs since 2026-12-28** (lane `rb-52-schema-limits-and-personal-data`; the schema limits; 6 deliverables; `git-forms`).
+- **PLAN-54 runs since 2026-12-28** (operator: LIB-1 comparison; WS-09; 5 deliverables; documents only): the comparison of the rollout page of `cui-workflow` with the library as
+  built, the owner's decisions and one ADR. PLAN-51 changes `doc/duties.adoc` too, which its spec does not declare: whoever lands second takes `main` in.
+  The plans with code for `LIB-1` follow from its landing message, after PLAN-52.
+- **PLAN-55 is running since 2026-12-28** (operator: checked listing; 6 deliverables; `git-core`, `git-store`, two files of the others): the two majors of PLAN-51 with SEC-B-7 and STORE-C-2, and
+  m1 of landings/PLAN-48.md and of landings/PLAN-50.md. PLAN-52 changes no file of `git-forms` it names (read in the diff of #289).
