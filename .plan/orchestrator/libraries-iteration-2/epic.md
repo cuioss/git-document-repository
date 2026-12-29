@@ -602,6 +602,8 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   (1) *The cost of `StoreIndex.open` is worth a fix and goes with the index findings* (85): the cause is one walk over the whole collection per working branch, in the class STORE-C-1, STORE-C-3 and STORE-C-4 name. Follow-up named: one plan
   for `git-store` with the four, after PLAN-56, which changes `StoreIndex.java` and `ListenerDispatch.java`; not staged here.
   (2) *The wait for the transport lock is an accepted limit and is retired* (80): each transfer ahead ends at its deadline since #272, and the usage guide says that the waits add up (`git-store/doc/usage.adoc`, _Limits_, "A slow Git server"). No follow-up.
+  (3) *A signature becomes verifiable by commit id* (operator, 2026-12-29: "1"): an addition beside `SignatureVerification.verify`, on which step 4 of ADR-0019 can build. The setting that refuses a finalize over an unverified commit is not
+  chosen. Follow-up named: one deliverable of the next `git-store` plan after PLAN-56, which names `SignatureVerification.java`; `doc/duties.adoc` changes with it; not staged here.
   Put to the operator, one per turn: the verification of a signature by commit id, then the cost of `VerifyAnchors` with the full anchor notes.
 
 ## Open Defects
@@ -633,6 +635,7 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
 - **No signature can be verified by commit id** (landings/PLAN-53.md, the open question of SEC-B-5): `SignatureVerification.verify` takes a reference and does not tell
   which commit it walked from, so a verification before a finalize is no proof; `doc/duties.adoc` says so. Either such a call or a setting that refuses a finalize
   over an unverified commit is the owner's. No plan.
+  [decided 2026-12-29, handle-open (3), operator: a verification by commit id, in the next `git-store` plan after PLAN-56; no setting; see Decisions]
   [keep: open_item — staged on the operator's word]
 > ↪ Archived to history.md § "Open defects settled by cleanup and handle-open (2026-12-29)" — the wait for the transport lock, an accepted and documented limit; what #227 and #229 closed
 - **Landing records are incomplete:** the `/land-spec` runs send `total_tokens` unknown by design, and `review-gate` counts 0 review-body
