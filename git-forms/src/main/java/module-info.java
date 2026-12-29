@@ -27,6 +27,7 @@ module de.cuioss.git.document.forms {
     exports de.cuioss.git.document.forms;
 
     requires transitive de.cuioss.git.document.store;
+    requires transitive de.cuioss.workflow;
     requires dev.harrel.jsonschema;
     requires org.snakeyaml.engine;
     requires static lombok;
