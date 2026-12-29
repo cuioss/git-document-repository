@@ -62,13 +62,14 @@ import org.jspecify.annotations.Nullable;
  * ({@link EvaluatedValues}). The document itself and the name of a property are values too.
  * <p>
  * The validations that decide what a schema leaves unevaluated ({@link EvaluatedLocations}) each validate a part of
- * the data alone ({@link #apart}), once for each pair of sub-schema and value. Within one of them a keyword
- * evaluated again counts as in every validation. A schema that leaves properties unevaluated at every level of the
- * data asks for one at each level, and each looks at everything below its value: what one of them evaluates for the
- * first time, on a value an earlier one evaluated the keyword on, is work made again too. The check makes at most
- * {@value #EVALUATIONS_ACROSS} such evaluations, {@value #VALIDATIONS_ACROSS} times those of one validation, and
- * beyond that has the one finding {@link #TOO_MANY_VALIDATIONS}. They are made one validation after the other, so
- * they add time and no memory.
+ * the data alone ({@link #apart}), once for each pair of sub-schema and value. A keyword that one of them evaluates
+ * again on a value counts against the {@value #EVALUATIONS} of the check, which all of them share. A schema that
+ * leaves properties unevaluated at every level of the data asks for one at each level, and each looks at everything
+ * below its value: what one of them evaluates for the first time, on a value an earlier one evaluated the keyword
+ * on, is work made again too. The check makes at most {@value #EVALUATIONS_ACROSS} such evaluations,
+ * {@value #VALIDATIONS_ACROSS} times {@value #EVALUATIONS}, and beyond that has the one finding
+ * {@link #TOO_MANY_VALIDATIONS}. They are made one validation after the other, so what the validator keeps for one
+ * is free before the next.
  * <p>
  * The validator keeps an annotation or an error for an evaluation until the schema around it is decided, each with the
  * path that led to it, and that is what a check holds in memory. Measured with {@code dev.harrel:json-schema} 1.9.1 at
@@ -77,8 +78,9 @@ import org.jspecify.annotations.Nullable;
  * further levels, since the paths grow with the depth. The first evaluations keep what the schema says about the data
  * once: 150 MB, with the record and without the nodes of the data, for 1,500,000 integers with a {@code title}, the
  * most a data file of the reader holds, and 18 MB without the annotations. The bound counts work and no time, so the
- * same schema and data give the same answer everywhere. A check beyond it has one finding, {@link #TOO_MANY_EVALUATIONS} at the document, and no other:
- * every evaluation after the last one allowed fails without being made.
+ * same schema and data give the same answer everywhere. A check beyond it has one finding,
+ * {@link #TOO_MANY_EVALUATIONS} at the document, and no other: every evaluation after the last one allowed fails
+ * without being made.
  * <p>
  * The budget of a check is bound to the thread while the check runs ({@link #during}), since the validator hands its
  * evaluators no state of their own; the evaluation of {@code dev.harrel:json-schema} 1.9.1 runs on the thread of its
@@ -116,7 +118,7 @@ final class MatchBudget {
     static final String TOO_MANY_EVALUATIONS = "needs more than " + EVALUATIONS
             + " evaluations of a keyword of the schema on a value it was evaluated on before";
 
-    /** The validations of parts of the data that may each make again what {@link #EVALUATIONS} allows one. */
+    /** The factor of {@link #EVALUATIONS} that gives {@link #EVALUATIONS_ACROSS}. */
     static final int VALIDATIONS_ACROSS = 16;
 
     /**
@@ -395,8 +397,8 @@ final class MatchBudget {
         } finally {
             within = null;
             alone = null;
-            if (values != null && around != null) {
-                values.resume(around);
+            if (around != null) {
+                Objects.requireNonNull(values).resume(around);
             }
         }
     }
@@ -428,8 +430,8 @@ final class MatchBudget {
      * The refused matches.
      *
      * @return one violation for each location, in the order of the check; the one violation
-     *         {@link #TOO_MANY_EVALUATIONS} at the document for a check beyond its evaluations, whose matches say
-     *         nothing either; empty when every match was decided and every evaluation made
+     *         {@link #TOO_MANY_EVALUATIONS} or {@link #TOO_MANY_VALIDATIONS} at the document for a check beyond its
+     *         evaluations, whose matches say nothing either; empty when every match was decided and every evaluation made
      */
     List<Violation> refusals() {
         if (spent) {

@@ -310,8 +310,8 @@ One check makes at most 131,072 evaluations of a keyword of a schema on a value 
 on each value is free, no value raises the bound, the document and the name of a property are values too, and a
 boolean schema counts through the mark `gdr-applied` of the registered schema): beyond that it is `INVALID` with the
 one finding that names the limit, at the document, and the check of mandatory fields applies a schema to a value
-once; the validations by which it decides what a schema leaves unevaluated each have that bound and together
-2,097,152 evaluations on a value an earlier one evaluated. Within the bound the memory of a check grows with
+once; the validations by which it decides what a schema leaves unevaluated share that bound and make together at
+most 2,097,152 evaluations on a value an earlier one evaluated. Within the bound the memory of a check grows with
 schema times data. A save onto a stored document beyond a bound checks the data it would save, and every string of
 that document counts as held in its field (`HeldFields`). `uniqueItems` looks at each item once (`DistinctItems`).
 A `$schema` other than Draft 2020-12 is `MALFORMED` at every schema object of a file. `YamlWriter` stops at the length

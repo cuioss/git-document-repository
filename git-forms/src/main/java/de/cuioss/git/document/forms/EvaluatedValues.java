@@ -15,7 +15,7 @@
  */
 package de.cuioss.git.document.forms;
 
-import java.util.BitSet;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -40,19 +40,20 @@ import org.jspecify.annotations.Nullable;
  * <li>a scalar or an empty mapping or list that is validated alone, which nothing holds, by its validation: that of
  * the document, or that of a part of it ({@link #apart()}).</li>
  * </ul>
- * The evaluators are numbered in the order the validator makes them ({@link CountedEvaluations}), so those of one
- * schema object follow each other, and a value is mostly looked at by the keywords of few schema objects. The record
- * therefore keeps for each value the number of the first keyword evaluated on it and one {@code long}, whose bits
- * stand for the {@value #NEAR} numbers from that one on, and for a keyword outside them one bit for each number
- * between it and the first one. Its size grows with the values, and for a value with the distance between the
- * numbers of the keywords evaluated on it, never with the number of a keyword itself.
+ * The evaluators are numbered in the order the validator makes them ({@link CountedEvaluations}): those of a schema
+ * object, then those of its sub-schemas, before its next keyword. The keywords evaluated on one value therefore lie in
+ * a few runs of numbers, far from each other: those of a schema object, those of the target of its reference. So the
+ * record keeps for a value one {@code long} for each run of {@value #RUN} numbers that holds a keyword evaluated on
+ * it, with the number of the run: the first one beside the value, each further one in a sorted list. Its size grows
+ * with the values and with the evaluations made for the first time, at most one {@code long} and one {@code int} for
+ * each, and never with the number of a keyword or the distance between two.
  * <p>
  * One instance serves one check on one thread.
  */
 final class EvaluatedValues {
 
-    /** The numbers of keywords the {@code long} of a value stands for. */
-    private static final int NEAR = Long.SIZE;
+    /** The numbers of keywords one {@code long} stands for. */
+    private static final int RUN = Long.SIZE;
 
     private final Map<Object, Marks> byContainer = new IdentityHashMap<>();
 
@@ -138,9 +139,10 @@ final class EvaluatedValues {
      */
     static final class Marks {
 
-        private int from = -1;
-        private long near;
-        private @Nullable Far far;
+        /** The run of the first keyword evaluated and one more, so that 0 says none. */
+        private int run;
+        private long bits;
+        private @Nullable Runs further;
         private @Nullable Slots members;
         private @Nullable Slots names;
 
@@ -148,20 +150,21 @@ final class EvaluatedValues {
         }
 
         private boolean first(int keyword) {
-            if (from < 0) {
-                from = keyword;
+            int of = keyword / RUN + 1;
+            if (run == 0) {
+                run = of;
             }
-            int distance = keyword - from;
-            if (distance < 0 || distance >= NEAR) {
-                @Nullable Far kept = far;
+            if (run != of) {
+                @Nullable Runs kept = further;
                 if (kept == null) {
-                    kept = new Far();
-                    far = kept;
+                    kept = new Runs();
+                    further = kept;
                 }
-                return kept.first(distance);
+                return kept.first(keyword);
             }
-            boolean first = (near & 1L << distance) == 0;
-            near |= 1L << distance;
+            long bit = 1L << keyword % RUN;
+            boolean first = (bits & bit) == 0;
+            bits |= bit;
             return first;
         }
 
@@ -187,69 +190,77 @@ final class EvaluatedValues {
     /** The keywords evaluated on each position of a mapping or a list. */
     private static final class Slots {
 
-        /** For each position the number of the first keyword evaluated there and one more, so that 0 says none. */
-        private final int[] from;
-        private final long[] near;
-        private Far @Nullable [] far;
+        /** For each position the run of the first keyword evaluated there and one more, so that 0 says none. */
+        private final int[] run;
+        private final long[] bits;
+        private @Nullable Runs @Nullable [] further;
 
         Slots(int size) {
-            from = new int[size];
-            near = new long[size];
+            run = new int[size];
+            bits = new long[size];
         }
 
+        /**
+         * @return whether the keyword is evaluated for the first time at the position; {@code false} for a position
+         *         beyond those the mapping or list had when its first keyword was evaluated, of which nothing is known
+         */
         boolean first(int slot, int keyword) {
-            if (from[slot] == 0) {
-                from[slot] = keyword + 1;
+            if (slot >= run.length) {
+                return false;
             }
-            int distance = keyword - from[slot] + 1;
-            if (distance < 0 || distance >= NEAR) {
-                Far @Nullable [] all = far;
-                if (all == null) {
-                    all = new Far[from.length];
-                    far = all;
-                }
-                @Nullable Far kept = all[slot];
-                if (kept == null) {
-                    kept = new Far();
-                    all[slot] = kept;
-                }
-                return kept.first(distance);
+            int of = keyword / RUN + 1;
+            if (run[slot] == 0) {
+                run[slot] = of;
             }
-            boolean first = (near[slot] & 1L << distance) == 0;
-            near[slot] |= 1L << distance;
+            if (run[slot] != of) {
+                return further(slot).first(keyword);
+            }
+            long bit = 1L << keyword % RUN;
+            boolean first = (bits[slot] & bit) == 0;
+            bits[slot] |= bit;
             return first;
+        }
+
+        private Runs further(int slot) {
+            @Nullable Runs @Nullable [] all = further;
+            if (all == null) {
+                all = new Runs[run.length];
+                further = all;
+            }
+            @Nullable Runs kept = all[slot];
+            if (kept == null) {
+                kept = new Runs();
+                all[slot] = kept;
+            }
+            return kept;
         }
     }
 
-    /** The keywords evaluated on a value whose numbers lie outside the {@value #NEAR} from the first one on. */
-    private static final class Far {
+    /** The keywords evaluated on a value outside the run of the first one: the runs in ascending order. */
+    private static final class Runs {
 
-        private @Nullable BitSet above;
-        private @Nullable BitSet below;
+        private int[] run = new int[2];
+        private long[] bits = new long[2];
+        private int count;
 
-        /**
-         * @param distance the number of the keyword less that of the first one: negative, or {@value #NEAR} and more
-         */
-        boolean first(int distance) {
-            if (distance < 0) {
-                @Nullable BitSet kept = below;
-                if (kept == null) {
-                    kept = new BitSet();
-                    below = kept;
+        boolean first(int keyword) {
+            int of = keyword / RUN;
+            int at = Arrays.binarySearch(run, 0, count, of);
+            if (at < 0) {
+                at = -at - 1;
+                if (count == run.length) {
+                    run = Arrays.copyOf(run, count * 2);
+                    bits = Arrays.copyOf(bits, count * 2);
                 }
-                return firstIn(kept, -distance - 1);
+                System.arraycopy(run, at, run, at + 1, count - at);
+                System.arraycopy(bits, at, bits, at + 1, count - at);
+                run[at] = of;
+                bits[at] = 0;
+                count++;
             }
-            @Nullable BitSet kept = above;
-            if (kept == null) {
-                kept = new BitSet();
-                above = kept;
-            }
-            return firstIn(kept, distance - NEAR);
-        }
-
-        private static boolean firstIn(BitSet bits, int bit) {
-            boolean first = !bits.get(bit);
-            bits.set(bit);
+            long bit = 1L << keyword % RUN;
+            boolean first = (bits[at] & bit) == 0;
+            bits[at] |= bit;
             return first;
         }
     }

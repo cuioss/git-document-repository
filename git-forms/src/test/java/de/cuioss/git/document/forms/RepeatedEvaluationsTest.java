@@ -395,4 +395,74 @@ class RepeatedEvaluationsTest {
                 () -> assertInstanceOf(ValidationResult.Valid.class, validator.validate(union(false), unionRows(20_000)),
                         "the base beside the choice is evaluated once for each row"));
     }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: required passes where validate passes, also when the one level that asks what its"
+            + " content leaves unevaluated includes that content through a reference")
+    void requiredValidatesAReferenceAndItsTargetOnce() {
+        String base = "{\"$ref\": \"#/$defs/base\"}";
+        String alternatives = "abc".chars().mapToObj(kind -> "{\"allOf\": [" + base + "], \"properties\": {\"kind\": "
+                + "{\"const\": \"" + (char) kind + "\"}}}").collect(Collectors.joining(", "));
+        var included = schema("{" + DRAFT + ", \"type\": \"object\", \"allOf\": [{\"$ref\": \"#/$defs/content\"}], "
+                + "\"unevaluatedProperties\": {\"type\": \"object\", \"required\": [\"id\"]}, "
+                + "\"$defs\": {\"content\": {\"type\": \"object\", \"properties\": {\"rows\": {\"type\": \"array\", "
+                + "\"items\": {\"oneOf\": [" + alternatives + "]}}}}, "
+                + "\"base\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"integer\"}, "
+                + "\"name\": {\"type\": \"string\"}, \"kind\": {\"type\": \"string\"}}}}}");
+        Map<String, @Nullable Object> data = unionRows(7_000);
+
+        assertAll(
+                () -> assertInstanceOf(ValidationResult.Valid.class, validator.validate(included, data),
+                        "7,000 rows evaluate the base again within the budget"),
+                () -> assertInstanceOf(ValidationResult.Valid.class, validator.required(included, data),
+                        "the member that is the reference and its target are one validation"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: a schema applied twice to each name counts each of its keywords once for each name")
+    void namesCountOnceForEachNameAndKeyword() {
+        var twice = schema("{" + DRAFT + ", \"type\": \"object\", \"propertyNames\": {\"allOf\": [{\"$ref\": "
+                + "\"#/$defs/name\"}, {\"$ref\": \"#/$defs/name\"}]}, "
+                + "\"$defs\": {\"name\": {\"type\": \"string\", \"maxLength\": 20}}}");
+        Map<String, @Nullable Object> within = new LinkedHashMap<>();
+        // the two keywords of the definition are evaluated a second time on each name: 131,072 evaluations again
+        for (int index = 0; index < 65_536; index++) {
+            within.put("k" + index, index);
+        }
+        Map<String, @Nullable Object> beyond = new LinkedHashMap<>(within);
+        beyond.put("one-more", 0);
+
+        assertAll(
+                () -> assertInstanceOf(ValidationResult.Valid.class, validator.validate(twice, within),
+                        "65,536 names are within the budget"),
+                () -> assertEquals(BEYOND_THE_BUDGET, validator.validate(twice, beyond), "one more name is beyond it"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: definitions that stand before the schema that uses them count the same")
+    void definitionsBeforeTheirUse() {
+        var before = schema("{" + DRAFT + ", " + levels("{\"type\": \"object\"}") + ", \"allOf\": " + twentyTimes("l1")
+                + "}");
+
+        assertEquals(BEYOND_THE_BUDGET, validator.validate(before, Map.of("field", 1)));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: required validates the scalar items of a list alone, each as a value of its own")
+    void scalarItemsValidatedAlone() {
+        var contains = schema("{" + DRAFT + ", \"type\": \"object\", \"properties\": {\"list\": {\"type\": \"array\", "
+                + "\"contains\": {\"type\": \"integer\"}, "
+                + "\"unevaluatedItems\": {\"type\": \"object\", \"required\": [\"id\"]}}}}");
+        List<Object> items = new ArrayList<>();
+        for (int index = 0; index < 200_000; index++) {
+            items.add(index);
+        }
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        data.put("list", items);
+
+        assertAll(
+                () -> assertInstanceOf(ValidationResult.Valid.class, validator.validate(contains, data)),
+                () -> assertInstanceOf(ValidationResult.Valid.class, validator.required(contains, data),
+                        "200,000 validations of one integer each evaluate nothing again"));
+    }
 }
