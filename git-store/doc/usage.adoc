@@ -522,11 +522,13 @@ blob, or another expiry. The expiry never waits for it
 |nothing
 |pass a time `drafts.expiry` can be subtracted from
 
-|passed-on `FAILED`, `refs/: ReferenceListingException`
+|passed-on `FAILED`, `refs/: <exception class>`
 |nothing, and nothing collected
-|a directory below `refs/` of the git directory cannot be listed, or a reference file in it cannot be read or is
-damaged: empty, cut off or without an object id, as a crash or a full disk leaves one (`GIT_STORE-122`). Repair it
-(<<damaged-reference>>). The expiry destroys nothing while it cannot see every reference
+|the first listing of the run, of every reference, failed (`GIT_STORE-122`). `refs/: ReferenceListingException`: a
+directory below `refs/` of the git directory cannot be listed, or a reference file in it cannot be read or is
+damaged: empty, cut off or without an object id, as a crash or a full disk leaves one. Repair it
+(<<damaged-reference>>). Another class is that of the `IOException` JGit ended its read of the references with. The
+expiry destroys nothing while its first listing cannot see every reference
 
 |passed-on `FAILED`, `refs/drafts/: <n> unreadable, kept`
 |no draft; stale uploads are deleted and the garbage is collected
@@ -549,7 +551,10 @@ it (`GIT_STORE-125`): see below
 |passed-on `FAILED` or `REJECTED`, `gc: <exception class>`, `<prefix>: <exception class>` or
 `<prefix>: a delete failed`
 |no draft; what the steps before the failing one deleted of records and uploads
-|`gc: CorruptObjectException` means that a reference of the clone reaches a commit JGit cannot parse: every expiry
+|`<prefix>: <exception class>` with a prefix other than `refs/` means that the listing of a later step failed, as
+`refs/applied/: ReferenceListingException` for a reference file damaged after the first listing: the run ended
+there, collected nothing, and what it deleted before stays deleted. A run that had deleted a draft by then is the
+`OK`, not complete, above. `gc: CorruptObjectException` means that a reference of the clone reaches a commit JGit cannot parse: every expiry
 ends this way until it is repaired. The clone is a cache
 (xref:../../doc/adr/0002-Every_repository_has_a_remote_and_the_local_bare_clone_is_a_disposable_cache.adoc[ADR-0002]);
 its drafts and unused uploads are the only content the remote does not hold
@@ -560,7 +565,8 @@ log record names a draft: its reference holds the pseudonym of its user. The rep
 
 *An unreadable draft.* A draft whose commit cannot be read keeps no other draft, record or upload from its delete: it
 is kept and counted, logged as `GIT_STORE-121` with the number only. The expiry never removes it, so it stays, and is
-counted by every expiry, until a person removes it.
+counted by every expiry, until a person removes it. A run that ends at a later step for another reason, a listing or
+a delete that fails, logs `GIT_STORE-121` too and names the steps it left in `undone()`.
 
 A draft is a root of the garbage collection. While a kept draft's commit cannot be parsed or is missing, the
 collection fails at every run and collects nothing that the deleted drafts and uploads of any user left
@@ -600,28 +606,40 @@ link:https://git-scm.com/docs/git-update-ref[`git update-ref`].
 [#damaged-reference]
 ==== A damaged reference file
 
-A reference file that is empty, cut off or without an object id, or a directory below `refs/` that cannot be listed,
-ends every expiry as `refs/: ReferenceListingException` and deletes nothing. The same fault makes the index stale and
+A reference file that is empty, cut off or without an object id, or that cannot be read, or a directory below
+`refs/` that cannot be listed, ends every expiry at its first listing as `refs/: ReferenceListingException` and
+deletes nothing. The same fault makes the index stale and
 ends the draft search, the hold and the due check of the anchoring (<<_limits>>). No detail and no log record names
 the file. The commands below find it; they were run with Git 2.56.1 and are those of
-link:https://git-scm.com/docs/git-rev-parse[`git rev-parse`], link:https://git-scm.com/docs/git-fsck[`git fsck`],
+link:https://git-scm.com/docs/git-cat-file[`git cat-file`], link:https://git-scm.com/docs/git-fsck[`git fsck`],
 link:https://git-scm.com/docs/git-log[`git log`] and link:https://git-scm.com/docs/git-update-ref[`git update-ref`].
 Stop every writer of the clone first.
 
-*Find it.* List every file below `refs/` that is no lock file, no symbolic reference and names no object of the
-clone. `find` reports a directory it cannot list as an error (`Permission denied`); give the rights back.
+*Find it.* List every file below `refs/` that is no lock file and no symbolic reference (`ref: `) and whose content
+is not exactly one full object id, 40 hexadecimal digits, of an object the clone holds. The form is checked before
+the object is asked for, since Git resolves a shorter text as an abbreviated id. `find` reports a directory it
+cannot list as an error (`Permission denied`); give the rights back, as to a file that cannot be read.
 
 [source,bash]
 ----
 export GIT_DIR=/path/of/the/clone.git
 find "$GIT_DIR/refs" -type f ! -name '*.lock' |
   while read -r file; do
-    head -c 5 "$file" | grep -q '^ref: ' && continue
-    git rev-parse --verify --quiet "$(cat "$file")^{object}" >/dev/null || echo "$file"
+    id=$(tr -d '\0' < "$file")
+    case "$id" in "ref: "*) continue ;; esac
+    printf '%s' "$id" | grep -qxE '[0-9a-f]{40}' && git cat-file -e "$id" 2>/dev/null || echo "$file"
   done
 ----
 
-`git fsck` names the same files as `badRefContent` or `invalid sha1 pointer`.
+Run on a clone with one file of each kind, the command printed an empty file, a file that holds NUL bytes only, the
+first 8 and the first 39 digits of the id of a commit the clone holds, a text of 41 bytes that is no id, a full id of
+an object the clone lacks and a file without read permission (with `Permission denied` beside it). It printed
+neither a reference at a commit, nor a symbolic reference, nor a file whose name ends with `.lock`. It also printed a
+file that holds text after the id, which Git reads as a reference (`git fsck`: the warning `trailingRefContent`) and
+so does JGit 8.0.0 (`RefDirectory.scanRef` reads the first 40 digits); the store writes none.
+
+`git fsck` named the first five of these files as `badRefContent`, the id of the missing object as
+`invalid sha1 pointer` and the file without read permission as `cannot read ref file`: run it as a second check.
 
 *What can be recovered.* The expiry collected nothing, so the commit the reference named is still in the clone. The
 store writes no reflog, so none names it. These name candidates:
@@ -830,6 +848,12 @@ try (var subscription = writer.subscribe("main", (branch, commitId) -> handle(br
 Source: `CommitListenerTest.calledAfterSaveAndFinalize`; `handle` stands for the application's code. The listener
 receives every new commit of its branch, oldest first, after a save, finalize or fetch moved the branch. Closing the
 `CommitListener.Subscription` unsubscribes. Nothing is kept across a restart: a new writer starts at the current tips.
+
+A subscription to a branch that does not exist yet starts at the tips of all branches of the clone. While they cannot
+be listed in full, as with a reference file that is no reference (<<damaged-reference>>), `subscribe` throws an
+`UncheckedIOException` whose cause is a `ReferenceListingException` of `git-core`, and the listener is not
+registered: the commits the clone holds could not be told from new ones. Subscribe again after the repair
+(`CommitListenerTest.subscriptionWithoutAStartIsRefused`).
 
 A listener handles its own failures. An exception it throws propagates to the caller of the save, finalize or fetch,
 whose commit stays pushed; the listeners after it are not called then. They receive the commit with a later save,
@@ -1284,7 +1308,10 @@ configuration report the finding again; the stored proof is the operator's to ex
   the following names the file; find and repair it as in <<damaged-reference>>:
   ** `expireDrafts` deletes and collects nothing (<<_expire_drafts>>);
   ** an index is stale and its finders answer `UNAVAILABLE`, `StoreIndex.open` is the passed-on `FAILED`, and
-     `AliasDocuments.documents()` is `UNAVAILABLE`;
+     `AliasDocuments.documents()` is `UNAVAILABLE`. An index lists the branches also after a save, finalize or fetch
+     that moved no reference, so a fetch that ends at the hold makes it stale too; that is one more listing of
+     `refs/heads/` per such operation and index (`StoreIndexTest.damagedReferenceMarksStaleWithoutAMove`);
+  ** `subscribe` to a branch that does not exist yet throws `UncheckedIOException` (<<_listen_to_new_commits>>);
   ** the draft search is `UNAVAILABLE`, `drafts: ReferenceListingException`;
   ** an open and a fetch end as the passed-on `FAILED` of the hold, and a due check of the anchoring makes no
      checkpoint;

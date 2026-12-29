@@ -1054,10 +1054,9 @@ blob (`Uploads.deleteStale`). The collection below then removes an upload no dra
 kept. A name below `refs/uploads/` that is no ULID was not written by the store and is left. The deleted upload
 references are not in the report, which names drafts only (`DraftExpiryTest`, nested class `UploadExpiry`).
 
-*Nothing is deleted while the references cannot be listed.* Before its first delete, under the exclusive side, the
+*Nothing is deleted while the first listing fails.* Before its first delete, under the exclusive side, the
 expiry lists every reference with the checked listing of `git-core`, `RepositoryReader.references(repository)`
-(xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23]). The lists it reads afterwards, of
-the drafts, the records and the uploads, are checked listings too. JGit 8.0.0 alone leaves out a reference in a
+(xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23]). JGit 8.0.0 alone leaves out a reference in a
 directory it cannot list and one whose file it cannot read, or that is empty, cut off or without an object id, as a
 crash or a full disk leaves one (link:{jgit-src}/internal/storage/file/RefDirectory.java[JGit 8.0.0 `RefDirectory`],
 `LooseScanner.scanTree`, `scanOne` and `scanRef`).
@@ -1066,12 +1065,21 @@ Such a draft would be in no list. Its record of an applied commit would be delet
 below would remove its commits while the expiry answered `OK`. A damaged file above an older entry of `packed-refs`
 would lose the commits after that entry the same way.
 
-When the listing fails, nothing is deleted and nothing collected: the result is the passed-on `FAILED`, detail
-`refs/: ReferenceListingException`, logged as `GIT_STORE-122`. The tests are in `DraftExpiryFaultsTest`:
+When that first listing fails, nothing is deleted and nothing collected: the result is the passed-on `FAILED`,
+detail `refs/: <exception class>`, logged as `GIT_STORE-122`. The class is `ReferenceListingException` for a fault the
+checked listing finds, and that of JGit's own `IOException` when its read of the references fails otherwise
+(`DraftExpiry.deleteAndCollect`). The tests are in `DraftExpiryFaultsTest`:
 
 * `unlistableDirectoryEndsTheExpiryBeforeItDeletes`
 * `unreadableReferenceFileEndsTheExpiryBeforeItDeletes`
 * `emptyReferenceFileEndsTheExpiryBeforeItDeletes`
+
+The promise that nothing is deleted is that of the first listing alone. The lists the expiry reads afterwards, of the
+drafts, the records and the uploads, are checked listings too, each read when its step begins. One that fails, as for
+a fault that begins after the first listing, ends the run at its step (_The report_ below): the drafts and records
+the earlier steps deleted stay deleted, the later steps are undone and nothing is collected. The run is then `OK`
+with its report when it deleted a draft, and the failure it met first otherwise, detail `<prefix>: <exception class>`;
+`GIT_STORE-122` is not logged for it.
 
 The check covers a fault that lasts. A fault that begins after the last listing, during the collection, is not
 covered (owner's decision of 2026-12-28, with the expiry `now` below). How an operator finds the file and what can be
@@ -1080,7 +1088,9 @@ recovered: xref:usage.adoc#damaged-reference[Usage, A Damaged Reference File].
 *An unreadable draft keeps no other reference from its delete.* A draft whose commit JGit cannot parse, whose
 committer line or time cannot be read, or whose commit is missing is kept and counted. The expiry goes on with the
 drafts after it in name order, the orphaned records and the uploads, and logs the number as `GIT_STORE-121`
-(`DraftExpiryFaultsTest.unreadableDraftStopsNobody`, `unreadableDraftNamingALaterDraftHidesNothing`).
+(`DraftExpiryFaultsTest.unreadableDraftStopsNobody`, `unreadableDraftNamingALaterDraftHidesNothing`). A step that ends
+the run for another reason, a listing that fails or a delete that fails with another outcome than `CONFLICT`, still
+leaves the steps after it undone, and `GIT_STORE-121` is logged all the same.
 
 The expiry never removes such a draft itself: nothing is destroyed without a person deciding it (owner's decision of
 2026-12-28). The draft stays until its user discards it or an operator removes its reference.
@@ -1467,6 +1477,16 @@ reference therefore fails the refresh: the previous index stays published and is
 answers `UNAVAILABLE`, where the list of JGit would drop the branch or answer the older commit of `packed-refs`
 (`StoreIndexTest`, `damagedReferenceOfNewBranchMarksStale` and `damagedReferenceAboveAPackedEntryKeepsTheCommit`).
 
+An operation that moved nothing refreshes no index that is current, so it would not meet such a file: a fetch that
+ends at the hold of the writer with a damaged branch file moves no reference. For such an operation
+(`StoreEvents.Observer.unchanged`) an index that is current therefore lists the branches,
+`RepositoryReader.references(repository, "refs/heads/")`, reads nothing else and is marked stale when the listing
+fails, by a `ReferenceListingException` or another `IOException`, logged at DEBUG with the class only. The next
+save, finalize or fetch then retries the refresh, and the index is current again once the file is repaired
+(`StoreIndexTest.damagedReferenceMarksStaleWithoutAMove`). The cost is one more listing of the branches per save,
+finalize or fetch that moves nothing, for every index of the writer; what a listing costs is measured in
+xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23, _Cost_].
+
 Only the outermost lock holder retries. A retry requested from a contributor of a running refresh or snapshot, which
 holds the lock, is deferred to the next save, finalize or fetch and the index stays stale, so a contributor calling the writer cannot
 recurse. A move a contributor's fetch reports is deferred the same way: the running refresh publishes its result but
@@ -1493,6 +1513,16 @@ its own subscription. A `close` from a listener of another subscription, or from
 writer (an `IndexContributor`), does not wait for a call in progress on another thread, so cannot deadlock: that call
 ends on its own, and `close` stops the calls not yet started
 (`CommitListenerTest.closeFromWithinAContributorDoesNotWait`).
+
+A subscription starts at the tip of its branch. For a branch that does not exist yet it starts at the tips of all
+branches of the clone, read with the checked listing of `git-core`
+(xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23]), so the commits the clone holds are
+not delivered when the branch appears. While those branches cannot be listed in full, `subscribe` throws an
+`UncheckedIOException` whose cause is the `ReferenceListingException`, which names no reference, and the listener is
+not registered: with an empty start it would be handed every commit of the branch, also those the clone held before.
+The caller subscribes again once the file is repaired
+(`CommitListenerTest.subscriptionWithoutAStartIsRefused`). Any other `IOException` of that read is logged at DEBUG
+with its class, and the subscription starts without a tip.
 
 *Triggers.* The dispatch is the last observer of the writer's `StoreEvents` (<<GDR-STORE-9>>), after a save that pushed
 onto the branch, a finalize that pushed `main`, or a fetch that moved the branch. It runs on that operation's thread

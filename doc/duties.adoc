@@ -327,8 +327,9 @@ error for a directory of references it cannot list or a reference file it cannot
 count as garbage (xref:quality-report/security-integrity.adoc#SEC-B-6[SEC-B-6], checked there in JGit 8.0.0). The
 expiry therefore lists every reference with the checked listing of `git-core` before its first delete
 (xref:requirements/git-core.adoc#GDR-CORE-23[GDR-CORE-23]). It ends as `FAILED`, with nothing deleted and nothing
-collected, while a directory below `refs/` cannot be listed or a reference file cannot be read or is damaged
-(xref:../git-store/doc/design.adoc#GDR-STORE-7[Design of `git-store`, GDR-STORE-7]).
+collected, while that first listing fails: a directory below `refs/` cannot be listed or a reference file cannot be
+read or is damaged. A listing that fails later in the run ends it without a collection, and what the run deleted
+before stays deleted (xref:../git-store/doc/design.adoc#GDR-STORE-7[Design of `git-store`, GDR-STORE-7]).
 
 One directory with a wrong owner or mode after a restore is such a fault: no draft expires until it is repaired. The
 operator restores a clone with the owner and the modes it had, and checks them before the application starts. A fault

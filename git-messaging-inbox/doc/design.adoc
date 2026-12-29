@@ -158,8 +158,9 @@ follows every save and fetch of the writer. One search reads one published index
 |the recipient has no branch |`OK`, empty
 |the index is stale (`StoreIndex.isStale()`), or a refresh changed what it holds while the search asked (`Inbox.current`)
 |`UNAVAILABLE`, `inbox: the index is stale`
-|the branch of an inbox has a reference file that is no reference: the fetch of the writer fails
-(`<alias>: hold: ReferenceListingException`) and the index stays stale
+|the branch of an inbox has a reference file that is no reference: the fetch of the writer fails at the hold
+(`<alias>: hold: ReferenceListingException`) and moves no reference; the index lists the branches of the clone all
+the same and is stale
 (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23]; `InboxQueryTest#branchThatIsNoReference`)
 |`UNAVAILABLE`, `inbox: the index is stale`, never an inbox without the message
 |the recipient is no pseudonym a branch can be named by |`MALFORMED`, `recipient: invalid`

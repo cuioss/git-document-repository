@@ -411,19 +411,17 @@ class CommitListenerTest {
         String branch = StoreReferences.HEADS + word();
 
         try (var writer = open(remote)) {
-            Path file = writer.repository().getDirectory().toPath().resolve(layout.working());
-            boolean loose = Files.isRegularFile(file);
+            Path file = writer.repository().getDirectory().toPath().resolve(StoreReferences.HEADS + word());
             // an empty reference file, as a crash or a full disk leaves it: JGit lists it as no reference
             Files.writeString(file, "");
             var thrown = assertThrows(UncheckedIOException.class, () -> writer.subscribe(branch, listener));
-            Files.writeString(file, layout.workingTip().name() + "\n");
+            Files.delete(file);
 
             try (var _ = writer.subscribe(branch, listener)) {
                 var commit = commit(remote.repository(), branch, layout.workingTree(), layout.workingTip());
                 value(writer.fetch());
 
                 assertAll(
-                        () -> assertTrue(loose, "the working branch is a loose reference of the clone"),
                         () -> assertInstanceOf(ReferenceListingException.class, thrown.getCause(),
                                 "the listing that failed is the cause"),
                         () -> assertEquals(List.of(commit.name()), listener.commits(),

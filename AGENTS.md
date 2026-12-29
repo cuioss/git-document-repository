@@ -75,9 +75,9 @@ bound of a tree, and `write` refuses a note that would pass it before the refere
 paths every module reads itself (static members on the caller's `RevWalk` or `ObjectReader`; its `walk` gives the one
 walk every module walks with, which reads every commit from its object and never from a commit-graph file, and the
 members that take a walk refuse another one whose reader has such a file in use; its `update` and `delete` run a
-reference update on that walk, as every reference update of the main sources runs, and a forced deletion deletes a
-reference also at an object JGit cannot parse or the repository lacks, so `ReferenceUpdater.compareAndDelete` is `OK`
-there; `JGitRepositoryOperations`
+reference update on that walk, as every reference update of the main sources runs, and a forced deletion reads
+nothing of the object the reference stands on, so it deletes a reference also at an object JGit cannot parse or read
+or the repository lacks and `ReferenceUpdater.compareAndDelete` is `OK` there; `JGitRepositoryOperations`
 reads `log` and `readFile` through it, `log` also the author and committer of every listed commit through `author` and
 `committer`, so a listed commit without an author or committer line, with one that is no identity or with a time beyond
 `Instant` ends `log` as `FAILED`) and holds the one conversion of JGit's unchecked parse failures,
@@ -94,10 +94,14 @@ rule. Its `references(repository, prefix)` and `references(repository)` are the 
 module (GDR-CORE-23, package-private `CheckedReferences`; no main source calls `getRefsByPrefix` or `getRefs` beside
 it): where JGit leaves out a loose reference without an error, in a directory below `refs/` it cannot list or with a
 file it cannot read or that is empty, cut off or without an object id, also above an entry of `packed-refs`, the
-listing ends with a `ReferenceListingException` (an `IOException` without a cause, naming no reference or path); a
-lock file, a packed reference, a symbolic reference without a target and a reference created, deleted or packed while
-it reads are no fault, damage outside the directory of the prefix does not end it, and an in-memory repository and
-one in the `reftable` format keep the answer of JGit. Reads JGit makes inside an API the reader cannot wrap stay outside it; their
+listing ends with a `ReferenceListingException` (an `IOException` without a cause, naming no reference or path). It
+asks every file itself whether it can be read (`Files.isReadable`), since JGit 8.0.0 answers a file it read before
+from its memory while the file's snapshot is unchanged. A
+lock file or lock directory, also one that cannot be opened, a packed reference, a symbolic reference without a
+target and a reference created, deleted or packed while it reads, also below a directory a reference took the place
+of, are no fault, damage outside the directory of the prefix does not end it, and an in-memory repository and
+one in the `reftable` format (`core.repositoryFormatVersion` at least 1 and `extensions.refStorage=reftable`, the rule
+of JGit 8.0.0 `FileRepository`) keep the answer of JGit. Reads JGit makes inside an API the reader cannot wrap stay outside it; their
 catches of `LargeObjectException` are the other ones in main sources, result mappings in `git-core`: `GitNotes` (note
 map and note blob), `InCoreMerger` (`merge`, and `attempt`, which reads a tree too large for the merger as a refusal,
 and the walk of conflicting paths; its `mergedFiles` answers the states a merge may give named files and writes no
@@ -244,15 +248,22 @@ reached by an operation made from within another listener's call also leaves tha
 a schedule that ends logs `GIT_STORE-116` and `FetchSchedule.failure()` /
 `AnchorSchedule.failure()` return the exception. `expireDrafts` answers an `ExpiryReport` (the deleted drafts, the
 number of unreadable ones, the steps left undone), `OK` once a draft was deleted or the run is complete: it deletes and
-collects nothing while the checked listing of the references fails, a directory below `refs/` that cannot be listed
-or a reference file that cannot be read or is damaged (`FAILED`, `refs/: ReferenceListingException`, `GIT_STORE-122`),
+collects nothing while its first listing, the checked listing of every reference, fails, a directory below `refs/`
+that cannot be listed or a reference file that cannot be read or is damaged (`FAILED`, `refs/: <exception class>`,
+`ReferenceListingException` for such a fault, `GIT_STORE-122`); a listing of a later step that fails ends the run
+there, what was deleted before stays deleted and nothing is collected. It
 keeps and counts a draft it cannot read, never deletes it and goes on with the other drafts, the records and the
-uploads (`GIT_STORE-121`), and its collection ends as `FAILED` at a commit JGit cannot parse: a kept draft whose
+uploads unless a later step ends the run (`GIT_STORE-121`), and its collection ends as `FAILED` at a commit JGit cannot parse: a kept draft whose
 commit cannot be parsed or is missing is a root of the collection and ends it at every run
 (`gc: <class>, refs/drafts/: <n> unreadable, kept`, `GIT_STORE-125`) until its user discards it
 (`StoreWriter.discardDraft`) or an operator removes its reference. Every list of references the store decides from is
 the checked listing of `git-core`: a failed one marks an index stale, makes the draft search `UNAVAILABLE`, ends the
-hold of an open or fetch and a finalize as `FAILED`, makes no checkpoint and ends `VerifyAnchors` with `2`. The
+hold of an open or fetch and a finalize as `FAILED`, makes no checkpoint and ends `VerifyAnchors` with `2`. An index
+that is current lists the branches also for a save, finalize or fetch that moved no reference and is stale when that
+listing fails, one more listing of `refs/heads/` per such operation and index, so a fetch that ends at the hold still
+makes the finders `UNAVAILABLE`; `StoreWriter.subscribe` to a branch that does not exist yet throws
+`UncheckedIOException` (cause `ReferenceListingException`) and registers no listener while the branches cannot be
+listed in full. The
 opening of the first writer of a clone in the JVM removes the lock files of references a process that ended left
 (package-private `LeftoverLocks`: `packed-refs.lock` and `*.lock` below `refs/`, WARN `GIT_STORE-123`). A text read as
 an object id is checked with `GitIdentity.isFullCommitId`, never `ObjectId.isId`. Log messages: `GitStoreLogMessages`. Details:

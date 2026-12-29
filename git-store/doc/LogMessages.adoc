@@ -229,15 +229,19 @@ or sets the notes back.
 |GIT_STORE-121 |GIT_STORE |Kept %s drafts that could not be read in repository %s
 |Logged by a draft expiry that found drafts whose commit it could not read
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]): their number and the repository alias, never a
-draft reference, which names a pseudonym. The drafts are kept, and the expiry went on with the other drafts, the
-records and the uploads. They stay until a person removes them, the user through `StoreWriter.discardDraft` or an
+draft reference, which names a pseudonym. The drafts are kept, and they kept the expiry from no other draft, record
+or upload. The message does not tell that the run reached every step: it is logged also when a later listing or
+delete ended the run before the records, the uploads or the collection, which `ExpiryReport.undone()` names. The
+drafts stay until a person removes them, the user through `StoreWriter.discardDraft` or an
 operator (xref:usage.adoc#_expire_drafts[Usage, Expire drafts]).
 |GIT_STORE-122 |GIT_STORE |Did not expire the drafts of repository %s, the references below refs/ cannot all be read: %s
-|Logged by a draft expiry that deleted and collected nothing, because the checked listing of the references failed
+|Logged by a draft expiry that deleted and collected nothing, because its first listing, the checked listing of
+every reference, failed
 (xref:../../doc/requirements/git-core.adoc#GDR-CORE-23[GDR-CORE-23]): a directory below `refs/` of the clone could not
 be listed, or a reference file in it could not be read or is damaged, empty, cut off or without an object id
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]). It names the repository alias and the simple
-class name of the exception, `ReferenceListingException`, never a reference or a path. Repair the directory or the
+class name of the exception, never a reference or a path: `ReferenceListingException` for such a fault, and the
+class of the `IOException` JGit ended its own read of the references with otherwise. Repair the directory or the
 file (xref:usage.adoc#damaged-reference[Usage, A damaged reference file]): until then no draft expires.
 |GIT_STORE-123 |GIT_STORE |Removed %s leftover lock files of repository %s: %s
 |Logged by the opening of the first writer of a clone in the JVM, once per place, when it removed lock files of
