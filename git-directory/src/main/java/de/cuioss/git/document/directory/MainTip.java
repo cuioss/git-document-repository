@@ -145,7 +145,7 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
         Objects.requireNonNull(repository, "repository");
         Objects.requireNonNull(scope, "scope");
         try {
-            Ref main = repository.exactRef(MAIN);
+            @Nullable Ref main = RepositoryReader.reference(repository, MAIN).orElse(null);
             @Nullable ObjectId commitId = main == null ? null : main.getObjectId();
             if (commitId == null) {
                 return StoreResult.ok(new MainTip(repository, null, Map.of(), Set.of()));

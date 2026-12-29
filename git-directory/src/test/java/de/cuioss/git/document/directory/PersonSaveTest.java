@@ -237,8 +237,8 @@ class PersonSaveTest {
     }
 
     @Test
-    // a loose draft reference whose first 40 characters are no object id: JGit 8.0.0 RefDirectory.scanRef reads it as an
-    // IOException (notARef), so the discard the first run makes before its draft fails
+    // a loose draft reference whose first 40 characters are no object id, locked by another writer: the discard the
+    // first run makes before its draft cannot give the file up and fails
     @DisplayName("GDR-DIR-3: a save whose discard of the author's draft fails ends as FAILED and writes nothing")
     void shouldWriteNothingWhenTheDiscardFails(@Remote LocalRemote remote) throws Exception {
         String entry = new Pseudonyms().next();
@@ -254,20 +254,47 @@ class PersonSaveTest {
             Path loose = clone.getDirectory().toPath().resolve(draftRef);
             Files.createDirectories(loose.getParent());
             Files.writeString(loose, garbage);
+            Path lock = loose.resolveSibling(loose.getFileName() + ".lock");
+            Files.createFile(lock);
 
             var result = persons.save(entry, changed, onTip -> new PersonSave.Proceed(List.of()));
+            Files.delete(lock);
 
             var failed = assertInstanceOf(PersonSave.Failed.class, result, () -> "the save fails: " + result);
             assertAll(
                     () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), failed.result().outcome(),
                             "the failure of the discard, passed on"),
-                    () -> assertEquals(draftRef + ": IOException", failed.result().detail(),
+                    () -> assertEquals(draftRef + ": FileAlreadyExistsException", failed.result().detail(),
                             "naming the reference and the class of the error only"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
                     () -> assertEquals(former, fileOnMain(remote.repository(), path(entry)).orElse(""),
                             "main keeps the entry"),
                     () -> assertEquals(garbage, Files.readString(loose),
                             "and no draft is written"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: a save gives up the author's leftover draft whose reference file is no reference and commits its own changes")
+    void shouldGiveUpADamagedLeftoverDraft(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        String changed = "name: " + word() + word() + "\n";
+        commit(remote, Map.of(path(entry), "name: " + word() + "\n"));
+
+        try (var persons = attached(remote)) {
+            var clone = persons.opened().repository();
+            String author = value(persons.opened().writer().pseudonym(persons.caller()));
+            String draftRef = value(StoreReferences.draft(author, new DocumentKey(PersonSave.PERSONS, entry)));
+            Path loose = clone.getDirectory().toPath().resolve(draftRef);
+            Files.createDirectories(loose.getParent());
+            Files.writeString(loose, "");
+
+            var result = persons.save(entry, changed, onTip -> new PersonSave.Proceed(List.of()));
+
+            assertAll(
+                    () -> assertInstanceOf(PersonSave.Saved.class, result, () -> "the save succeeds: " + result),
+                    () -> assertEquals(changed, fileOnMain(remote.repository(), path(entry)).orElse(""),
+                            "main holds the changed entry"));
         }
     }
 

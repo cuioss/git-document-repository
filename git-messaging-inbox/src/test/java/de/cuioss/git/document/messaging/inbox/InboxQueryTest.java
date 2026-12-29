@@ -143,7 +143,7 @@ class InboxQueryTest {
                     () -> assertEquals(StoreResult.ok(List.of(message)), listed,
                             "the message while the branch is listed"),
                     () -> assertEquals(new StoreResult<List<String>>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
-                            "persons: hold: ReferenceListingException"), fetched, "the fetch names the class only"),
+                            branch(recipient) + ": hold: ReferenceListingException"), fetched, "the fetch names the branch and the class only"),
                     () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, "inbox: the index is stale"), damaged,
                             "no answer from branches that were not listed"),
                     () -> assertTrue(fetchedAgain.isOk(), "the fetch once the reference file holds the id again"),

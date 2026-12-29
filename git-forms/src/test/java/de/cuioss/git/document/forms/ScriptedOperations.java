@@ -22,6 +22,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.SortedMap;
 import java.util.Map;
 import java.util.Set;
 
@@ -163,6 +164,11 @@ final class ScriptedOperations implements RepositoryOperations {
     @Override
     public GitResult<List<GitCommitInfo>> log(Path root, String revision, int maxCount) {
         return delegate.log(root, revision, maxCount);
+    }
+
+    @Override
+    public GitResult<SortedMap<String, String>> advertised(FetchInput input) {
+        return delegate.advertised(input);
     }
 
     @Override

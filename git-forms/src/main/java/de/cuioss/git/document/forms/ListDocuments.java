@@ -409,7 +409,7 @@ public final class ListDocuments {
          */
         private FormsResult<Boolean> add(Map<String, Source> sources, String ref, String collection)
                 throws IOException {
-            if (repository.exactRef(ref) == null) {
+            if (RepositoryReader.reference(repository, ref).orElse(null) == null) {
                 return FormsResult.ok(false);
             }
             GitResult<Snapshot> read = reader.snapshot(repository, ref, collection);
