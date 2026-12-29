@@ -40,6 +40,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 
+
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.ReferenceListingException;
 import de.cuioss.git.document.core.RemotePolicy;
@@ -799,7 +800,7 @@ class CheckpointsTest {
                     () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), damaged.outcome(),
                             "the due check that cannot list every branch fails"),
                     () -> assertTrue(String.valueOf(damaged.detail())
-                            .endsWith(ReferenceListingException.class.getSimpleName()),
+                                    .endsWith(ReferenceListingException.class.getSimpleName()),
                             () -> "naming the class of the exception: " + damaged.detail()),
                     () -> assertNull(tagWhenDamaged, "no checkpoint on the remote without the branch"),
                     () -> assertNull(keptWhenDamaged, "none kept"),

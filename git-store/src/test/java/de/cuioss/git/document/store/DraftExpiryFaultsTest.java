@@ -535,8 +535,8 @@ class DraftExpiryFaultsTest {
     /** The content of a file at a commit. */
     private static byte[] fileAt(Repository repository, ObjectId commit, String path) throws IOException {
         try (RevWalk walk = new RevWalk(repository);
-                TreeWalk file = Objects.requireNonNull(TreeWalk.forPath(repository, path,
-                        walk.parseCommit(commit).getTree()), "the commit holds the file")) {
+             TreeWalk file = Objects.requireNonNull(TreeWalk.forPath(repository, path,
+                     walk.parseCommit(commit).getTree()), "the commit holds the file")) {
             return repository.open(file.getObjectId(0), Constants.OBJ_BLOB).getBytes();
         }
     }

@@ -1901,7 +1901,7 @@ class BranchHoldTest {
                     () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), failed.outcome(),
                             "the hold that cannot list every branch fails"),
                     () -> assertTrue(String.valueOf(failed.detail())
-                            .endsWith(": hold: " + ReferenceListingException.class.getSimpleName()),
+                                    .endsWith(": hold: " + ReferenceListingException.class.getSimpleName()),
                             () -> "naming the class of the exception only: " + failed.detail()),
                     () -> assertEquals(expected, heldByTheFailedHold, "it released no branch under the second file"),
                     () -> assertEquals(history.second(), mainAfterTheFailedHold, "and moved none"),

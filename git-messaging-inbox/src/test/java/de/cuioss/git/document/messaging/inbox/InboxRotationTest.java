@@ -286,7 +286,7 @@ class InboxRotationTest {
                     () -> assertEquals(new StoreResult<Set<String>>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
                             "inbox: ReferenceListingException"), compared, "the comparison names the class only"),
                     () -> assertEquals(new StoreResult<Integer>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
-                            "persons: hold: ReferenceListingException"), resumed,
+                                    "persons: hold: ReferenceListingException"), resumed,
                             "the fetch of the target ends the call"),
                     () -> assertEquals(Set.of(path(message)), kept, "the new repository is left as it is"));
         }
@@ -314,7 +314,7 @@ class InboxRotationTest {
             assertAll(
                     () -> assertTrue(loose, "the branch of the inbox is a loose reference of the clone"),
                     () -> assertEquals(new StoreResult<Integer>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
-                            "persons: hold: ReferenceListingException"), failed,
+                                    "persons: hold: ReferenceListingException"), failed,
                             "the fetch of this repository ends the call"),
                     () -> assertEquals(List.of(), written, "nothing is carried without the inbox"),
                     () -> assertEquals(StoreResult.ok(1), carried,

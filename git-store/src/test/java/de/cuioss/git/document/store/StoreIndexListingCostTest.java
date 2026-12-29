@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
+
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.MalformedObjects;
@@ -123,7 +124,7 @@ class StoreIndexListingCostTest {
         List<Long> listings = new ArrayList<>();
         List<Long> uncheckedListings = new ArrayList<>();
         try (Repository created = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setBare()
-                .setRefStorageFormat(RefStorageFormat.FILES).build()) {
+                     .setRefStorageFormat(RefStorageFormat.FILES).build()) {
             created.create(true);
             ObjectId tip = commitOnMain(created, word());
             String directory = Constants.R_HEADS + "x" + word() + "/";

@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 
+
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRepository;
@@ -326,7 +327,7 @@ class RepositoryReaderReferencesTest {
         set(repository, HEADS + kept, commit(repository));
 
         try (Repository raced = new Interleaved(repository.getDirectory(),
-                () -> Files.delete(file(repository, HEADS + gone)))) {
+                     () -> Files.delete(file(repository, HEADS + gone)))) {
             assertEquals(List.of(HEADS + kept), names(RepositoryReader.references(raced, HEADS)),
                     "the listing answers the reference that is left");
         }
@@ -340,15 +341,15 @@ class RepositoryReaderReferencesTest {
         set(repository, HEADS + directory + "/" + word(), id);
 
         try (Repository raced = new Interleaved(repository.getDirectory(), () -> {
-            Path replaced = file(repository, HEADS + directory);
-            try (var entries = Files.list(replaced)) {
-                for (Path entry : entries.toList()) {
-                    Files.delete(entry);
-                }
-            }
-            Files.delete(replaced);
-            Files.writeString(replaced, id.name() + "\n");
-        })) {
+                 Path replaced = file(repository, HEADS + directory);
+                 try (var entries = Files.list(replaced)) {
+                     for (Path entry : entries.toList()) {
+                         Files.delete(entry);
+                     }
+                 }
+                 Files.delete(replaced);
+                 Files.writeString(replaced, id.name() + "\n");
+             })) {
             assertEquals(List.of(HEADS + directory), names(RepositoryReader.references(raced, HEADS)),
                     "the listing answers the reference that took the place of the directory");
         }
@@ -362,9 +363,9 @@ class RepositoryReaderReferencesTest {
         set(repository, HEADS + branch, id);
 
         try (Repository raced = new Interleaved(repository.getDirectory(), () -> {
-            Files.writeString(file(repository, "packed-refs"), id.name() + " " + HEADS + branch + "\n");
-            Files.delete(file(repository, HEADS + branch));
-        })) {
+                 Files.writeString(file(repository, "packed-refs"), id.name() + " " + HEADS + branch + "\n");
+                 Files.delete(file(repository, HEADS + branch));
+             })) {
             List<Ref> answered = RepositoryReader.references(raced, HEADS);
             assertAll(
                     () -> assertEquals(List.of(HEADS + branch), names(answered), "the reference is answered"),
@@ -381,7 +382,7 @@ class RepositoryReaderReferencesTest {
         set(repository, HEADS + early, id);
 
         try (Repository raced = new Interleaved(repository.getDirectory(),
-                () -> Files.writeString(file(repository, HEADS + late), id.name() + "\n"))) {
+                     () -> Files.writeString(file(repository, HEADS + late), id.name() + "\n"))) {
             assertEquals(Stream.of(HEADS + early, HEADS + late).sorted().toList(),
                     names(RepositoryReader.references(raced, HEADS)), "both references are answered");
         }
