@@ -21,7 +21,7 @@ work on 2026-12-28.
 | Plan | Status | Notes |
 |------|--------|-------|
 | PLAN-54-workflow-engine-comparison | shipped | #291, landings/PLAN-54.md; ADR-0019, five steps |
-| PLAN-58-reserved-directory-and-step-save | staged | step 1 of ADR-0019: the reserved directory, a save from the step alone |
+| PLAN-58-reserved-directory-and-step-save | running | step 1 of ADR-0019: the reserved directory, a save from the step alone |
 
 ## Sequencing and Surface Notes
 

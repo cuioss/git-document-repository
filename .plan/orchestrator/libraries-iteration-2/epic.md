@@ -52,9 +52,9 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 > ↪ Archived to history.md § "Queue annotations settled up to the landings of PLAN-52, PLAN-54 and PLAN-55 (2026-12-29)" — the landing of PLAN-51, the runs of PLAN-52, PLAN-54 and PLAN-55
 - **PLAN-52 (#289 `1931f6d0`), PLAN-54 (#291 `065045aa`) and PLAN-55 (#293 `232b777d`) shipped 2026-12-29**, no blocker: four majors in the bound of the schema check, two inputs of the next engine plan, three majors in the reach
   of a damaged reference.
-- **PLAN-56 is staged 2026-12-29** (operator; WS-08; 5 deliverables; `git-core`, `git-store`): a damaged reference stops its own branch or draft and no save of another user; with NEW-STORE-D-1, m2 of landings/PLAN-48.md and the minors of PLAN-55.
-- **PLAN-57 is staged 2026-12-29** (operator; WS-08; 5 deliverables; `git-forms`): the bound of a schema check, the majors of PLAN-52.
-- **PLAN-58 is staged 2026-12-29** (operator; WS-09; 5 deliverables; `git-store`, `git-forms`): step 1 of ADR-0019, the first plan with code for `LIB-1`. The steps 2 to 5 (P-B to P-E in `inbox/archive/rb-54-workflow-engine-comparison/`) follow one after the other.
+- **PLAN-56 runs since 2026-12-29** (operator; WS-08; 5 deliverables; `git-core`, `git-store`): a damaged reference stops its own branch or draft and no save of another user; with NEW-STORE-D-1, m2 of landings/PLAN-48.md and the minors of PLAN-55.
+- **PLAN-57 runs since 2026-12-29** (operator; WS-08; 5 deliverables; `git-forms`): the bound of a schema check, the majors of PLAN-52.
+- **PLAN-58 runs since 2026-12-29** (operator; WS-09; 5 deliverables; `git-store`, `git-forms`): step 1 of ADR-0019, the first plan with code for `LIB-1`. The steps 2 to 5 (P-B to P-E in `inbox/archive/rb-54-workflow-engine-comparison/`) follow one after the other.
 - The three run side by side (operator, on the overlap in documents): PLAN-56 and PLAN-58 share `SaveAttempt.java` and `CloneWrites.java` of `git-store`, all three `AGENTS.md`, `doc/duties.adoc`, the documents and the test package of `git-forms`. Whoever lands second takes `main` in.
 - The operator sends the 29 corrections of the client pages to `cui-workflow`; they stand in the same archived message. 3 and 12 are incomplete (landings/PLAN-54.md).
 - Waiting minors: m1 of landings/PLAN-49.md goes with SEC-B-4 and SEC-B-8, m2 of landings/PLAN-54.md with step 4 of ADR-0019.
