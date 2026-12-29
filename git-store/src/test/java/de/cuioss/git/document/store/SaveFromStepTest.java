@@ -498,7 +498,7 @@ class SaveFromStepTest {
 
     @Test
     @DisplayName("GDR-STORE-3: without the target branch it is NOT_FOUND, calls no step and creates no branch")
-    void createsNoBranch(@Remote LocalRemote remote) throws Exception {
+    void createsNoBranch(@Remote LocalRemote remote) {
         var key = key();
         var target = StoreReferences.target(key);
         commit(remote.repository(), "refs/heads/main", Map.of(word() + "m", content()));
@@ -541,7 +541,7 @@ class SaveFromStepTest {
 
     @Test
     @DisplayName("GDR-STORE-4: an edit below a file of the tip is a conflict naming the path, nothing pushed")
-    void conflictsOnAFileBelowAFile(@Remote LocalRemote remote) throws Exception {
+    void conflictsOnAFileBelowAFile(@Remote LocalRemote remote) {
         var key = key();
         var target = StoreReferences.target(key);
         var file = word() + "a";
@@ -560,7 +560,7 @@ class SaveFromStepTest {
 
     @Test
     @DisplayName("GDR-STORE-3: a fetch that fails ends the save with its outcome, the step not called")
-    void endsAtAFailedFetch(@Remote LocalRemote remote) throws Exception {
+    void endsAtAFailedFetch(@Remote LocalRemote remote) {
         var key = key();
         var target = StoreReferences.target(key);
         var tipId = commit(remote.repository(), target, Map.of(word() + "a", content()));
@@ -613,7 +613,7 @@ class SaveFromStepTest {
 
     @Test
     @DisplayName("GDR-STORE-6: a message that carries the finalize subject is MALFORMED before anything is read")
-    void refusesAFinalizeSubject(@Remote LocalRemote remote) throws Exception {
+    void refusesAFinalizeSubject(@Remote LocalRemote remote) {
         var key = key();
         var other = key();
         var target = StoreReferences.target(key);

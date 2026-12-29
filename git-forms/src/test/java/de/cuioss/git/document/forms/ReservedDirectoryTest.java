@@ -112,6 +112,9 @@ class ReservedDirectoryTest {
     private static final String BRANCH_UNCHANGED = "the branch unchanged";
     private static final String SUMMARY = "narrative/summary.adoc";
 
+    /** More commits than the first pages of a history read hold together. */
+    private static final int LIBRARY_WRITES = 9;
+
     private static final Result EDIT_REFUSED = refused(MALFORMED, RESERVED_EDIT);
 
     private static final Result DRAFT_REFUSED = refused(MALFORMED, RESERVED_DRAFT);
@@ -474,7 +477,7 @@ class ReservedDirectoryTest {
 
         @Test
         @DisplayName("GDR-FORMS-5: the version of an entry holds its saved state across commits of the reserved"
-                + " directory alone, more of them than one page of its history, and not across a commit of content")
+                + " directory alone, more of them than its first pages hold, and not across a commit of content")
         void versionHoldsAcrossIt(@Remote LocalRemote remote) {
             seedMain(remote);
             var definition = defined(numbered(), schema(), IntegrityFixtures.workflow(WORKFLOW), null);
@@ -486,7 +489,7 @@ class ReservedDirectoryTest {
                         DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index()),
                         TestPersons.DIRECTORY);
                 var libraryWrite = "";
-                for (int write = 0; write <= Deadlines.FIRST_PAGE; write++) {
+                for (int write = 0; write < LIBRARY_WRITES; write++) {
                     libraryWrite = library(fixture, THIRD, key, reservedPut(key, "a: " + write + "\n"));
                 }
                 var afterLibrary = libraryWrite;

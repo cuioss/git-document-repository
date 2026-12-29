@@ -599,8 +599,8 @@ final class TransitionContext {
      * equality. Only for a version commit without that trailer, the file {@value DocumentLayout#DOCUMENT_FILE} of the
      * version is byte for byte that of the saved commit. The history is read with
      * {@link RepositoryReader#history(Repository, String, String, int)}, which takes the directory as its path, in
-     * pages of {@value Deadlines#FIRST_PAGE} commits that double; a commit that changed nothing but files of the
-     * reserved directory of the entry is no content and is passed over ({@link CloneReader#changesContent}).
+     * one commit first and then in pages that double; a commit that changed nothing but files of the reserved
+     * directory of the entry is no content and is passed over ({@link CloneReader#changesContent}).
      *
      * @param versionCommitId the full id of the version commit, or of a Git tag of it
      * @param key             the entry
@@ -621,7 +621,8 @@ final class TransitionContext {
                     && Arrays.equals(finalized.get(), saved.get()));
         }
         String directory = directory(key);
-        int limit = Deadlines.FIRST_PAGE;
+        // the newest change decides for every entry but one the library wrote about since: one commit is read first
+        int limit = 1;
         int seen = 0;
         while (true) {
             GitResult<List<GitCommitInfo>> history = reader.history(repository, savedCommitId, directory, limit);
