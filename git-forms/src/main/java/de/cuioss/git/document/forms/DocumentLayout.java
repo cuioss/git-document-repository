@@ -89,6 +89,13 @@ public final class DocumentLayout {
      */
     public static final String RESERVED_KEY = "gdr";
 
+    /**
+     * The directory of a document or entry that is reserved to the library (GDR-FORMS-3), of the name of the reserved
+     * key: only the library writes below it, a file below it is no content of the document, and the index never reads
+     * one.
+     */
+    public static final String RESERVED_DIRECTORY = RESERVED_KEY;
+
     private static final String YAML = ".yaml";
     private static final String ADOC = ".adoc";
 
@@ -149,6 +156,45 @@ public final class DocumentLayout {
      */
     public FormsResult<String> document(String id) {
         return inDirectory(id, DOCUMENT_FILE);
+    }
+
+    /**
+     * The directory of a document or entry that is reserved to the library.
+     *
+     * @param id the ULID of the document, the running number of the entry, or the ULID of the draft of a new entry
+     * @return {@link FormsOutcome#OK} with {@code <collection>/<id>/gdr}, without a trailing {@code /}, or
+     *         {@link FormsOutcome#INVALID} for an id that is no name segment
+     * @throws NullPointerException if {@code id} is {@code null}
+     */
+    public FormsResult<String> reserved(String id) {
+        return inDirectory(id, RESERVED_DIRECTORY);
+    }
+
+    /**
+     * Whether a path lies in the reserved directory of a document or entry: below it, or at its place, as a file of
+     * its name does. This is the one rule of what is the library's and no content.
+     *
+     * @param path      a repository-relative path
+     * @param directory the directory of the document or entry, without a trailing {@code /}
+     * @return whether the path is {@code <directory>/gdr} or lies below it
+     */
+    static boolean isReserved(String path, String directory) {
+        String reserved = directory + "/" + RESERVED_DIRECTORY;
+        return path.equals(reserved) || path.startsWith(reserved + "/");
+    }
+
+    /**
+     * The files of a directory that are content: every entry but those of the reserved directory.
+     *
+     * @param files     the entries of the files of the directory, by their paths
+     * @param directory the directory of the document or entry, without a trailing {@code /}
+     * @param <V>       what an entry holds of its file
+     * @return the entries outside the reserved directory, in the order of {@code files}
+     */
+    static <V> Map<String, V> content(Map<String, V> files, String directory) {
+        Map<String, V> content = new LinkedHashMap<>(files);
+        content.keySet().removeIf(path -> isReserved(path, directory));
+        return content;
     }
 
     /**
@@ -353,11 +399,12 @@ public final class DocumentLayout {
 
     /**
      * Whether an index contributor of the kind reads a file: every file but an attached one, which it never holds in
-     * memory ({@link de.cuioss.git.document.store.IndexContributor#reads(String)}).
+     * memory, and one of the reserved directory, which is no data of the document
+     * ({@link de.cuioss.git.document.store.IndexContributor#reads(String)}).
      *
      * @param path a repository-relative path of a document or entry
-     * @return {@code false} for a file below the directory {@value #FILES_DIRECTORY} of a document or entry of the
-     *         collection of the kind
+     * @return {@code false} for a file below the directory {@value #FILES_DIRECTORY} and for one in the directory
+     *         {@value #RESERVED_DIRECTORY} of a document or entry of the collection of the kind
      */
     boolean isRead(String path) {
         String prefix = collectionDirectory() + "/";
@@ -365,7 +412,8 @@ public final class DocumentLayout {
             return true;
         }
         int slash = path.indexOf('/', prefix.length());
-        return slash < 0 || !path.startsWith(FILES_DIRECTORY + "/", slash + 1);
+        return slash < 0 || !path.startsWith(FILES_DIRECTORY + "/", slash + 1)
+                && !isReserved(path, path.substring(0, slash));
     }
 
     /**

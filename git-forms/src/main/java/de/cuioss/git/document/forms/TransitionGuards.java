@@ -390,8 +390,10 @@ final class TransitionGuards {
         String directory = directory(key);
         SaveStep.Attempt first = clone.savedCommit(one);
         SaveStep.Attempt second = clone.savedCommit(other);
-        return first.blobIds(directory).equals(second.blobIds(directory))
-                && first.modes(directory).equals(second.modes(directory));
+        return DocumentLayout.content(first.blobIds(directory), directory)
+                .equals(DocumentLayout.content(second.blobIds(directory), directory))
+                && DocumentLayout.content(first.modes(directory), directory)
+                .equals(DocumentLayout.content(second.modes(directory), directory));
     }
 
     /**

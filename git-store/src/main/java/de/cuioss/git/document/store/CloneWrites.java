@@ -62,6 +62,8 @@ final class CloneWrites {
     /** The name of the author argument, for its null check. */
     private static final String AUTHOR_ARGUMENT = "author";
 
+    private static final String RECEIPT_ARGUMENT = "receipt";
+
     private final ExplicitSave.Clone clone;
     private final Parts parts;
     private final Runnable dueCheck;
@@ -330,13 +332,37 @@ final class CloneWrites {
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(expectedBlobIds, "expectedBlobIds");
         Objects.requireNonNull(message, "message");
-        Objects.requireNonNull(receipt, "receipt");
+        Objects.requireNonNull(receipt, RECEIPT_ARGUMENT);
         var checked = IdentityTrailers.read(attestation, requiredTrailers);
         if (!checked.isOk()) {
             return SaveResult.NotSaved.of(checked);
         }
         SaveResult result = parts.saves().save(author, new SaveMessage(Objects.requireNonNull(checked.value()), message),
                 key, expectedBlobIds, step, receipt);
+        if (result instanceof SaveResult.Saved) {
+            dueCheck.run();
+        }
+        return result;
+    }
+
+    /**
+     * Saves from the step alone as the author the writer resolved through the directory; see
+     * {@link StoreWriter#saveFromStep(Caller, Attestation, DocumentKey, String, SaveStep, SaveReceipt)}. The trailers
+     * of the attestation are read once and checked before anything is read from or written to the clone.
+     */
+    SaveResult saveFromStep(Author author, Attestation attestation, DocumentKey key, String message, SaveStep step,
+            SaveReceipt receipt) {
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(message, "message");
+        Objects.requireNonNull(step, "step");
+        Objects.requireNonNull(receipt, RECEIPT_ARGUMENT);
+        var checked = IdentityTrailers.read(attestation, requiredTrailers);
+        if (!checked.isOk()) {
+            return SaveResult.NotSaved.of(checked);
+        }
+        SaveResult result = parts.saves().saveFromStep(author,
+                new SaveMessage(Objects.requireNonNull(checked.value()), message), key, step, receipt);
         if (result instanceof SaveResult.Saved) {
             dueCheck.run();
         }
@@ -354,7 +380,7 @@ final class CloneWrites {
             @Nullable String expectedCommitId, SaveReceipt receipt) {
         Objects.requireNonNull(author, AUTHOR_ARGUMENT);
         Objects.requireNonNull(key, "key");
-        Objects.requireNonNull(receipt, "receipt");
+        Objects.requireNonNull(receipt, RECEIPT_ARGUMENT);
         var checked = IdentityTrailers.read(attestation, requiredTrailers);
         if (!checked.isOk()) {
             return new StoreResult<>(checked.outcome(), null, checked.detail());

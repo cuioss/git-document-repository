@@ -275,6 +275,56 @@ class DocumentLayoutTest {
                     () -> assertTrue(layout.isRead(name() + "/" + id + "/files/" + name()),
                             "a path of another collection is left to its contributor"));
         }
+
+        @Test
+        @DisplayName("GDR-FORMS-3: the reserved directory is <collection>/<id>/gdr, and an index contributor reads no"
+                + " file of it")
+        void reservedDirectoryIsNotRead() {
+            var collection = name();
+            var id = name();
+            var layout = layout(perDocument(collection));
+            var directory = collection + "/" + id;
+
+            assertAll(
+                    () -> assertEquals(directory + "/gdr", layout.reserved(id).value(), "its path"),
+                    () -> assertEquals(FormsOutcome.INVALID, layout.reserved("a/b").outcome(), "an id of two segments"),
+                    () -> assertFalse(layout.isRead(directory + "/gdr/" + name() + ".yaml"), "a file of it"),
+                    () -> assertFalse(layout.isRead(directory + "/gdr/" + name() + "/" + name()), "a file deeper"),
+                    () -> assertFalse(layout.isRead(directory + "/gdr"), "a file at its place"),
+                    () -> assertTrue(layout.isRead(directory + "/gdr.yaml"), "a file whose name starts with it is"),
+                    () -> assertTrue(layout.isRead(directory + "/parts/gdr.yaml"), "a part of its name is"),
+                    () -> assertTrue(layout.isRead(directory + "/narrative/gdr/" + name() + ".adoc"),
+                            "a directory of its name elsewhere in the document is"),
+                    () -> assertTrue(layout.isRead(collection + "/gdr/document.yaml"),
+                            "the fields of a document whose id is its name are"),
+                    () -> assertFalse(layout.isRead(collection + "/gdr/gdr/" + name()),
+                            "the reserved directory of that document is not"));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-3: a path is reserved below <directory>/gdr and at its place, and nowhere else")
+        void reservedPaths() {
+            var directory = name() + "/" + name();
+            var file = directory + "/gdr/" + name();
+            var files = new LinkedHashMap<String, String>();
+            files.put(directory + "/document.yaml", "a");
+            files.put(file, "b");
+            var beside = directory + "/gdrx/" + name();
+            files.put(beside, "c");
+
+            assertAll(
+                    () -> assertTrue(DocumentLayout.isReserved(file, directory), "a file of it"),
+                    () -> assertTrue(DocumentLayout.isReserved(directory + "/gdr", directory), "a file at its place"),
+                    () -> assertFalse(DocumentLayout.isReserved(beside, directory),
+                            "a directory whose name starts with it"),
+                    () -> assertFalse(DocumentLayout.isReserved(directory + "/GDR/" + name(), directory),
+                            "another case is another name in a Git tree"),
+                    () -> assertFalse(DocumentLayout.isReserved(directory + "/files/gdr/" + name(), directory),
+                            "a directory of its name deeper"),
+                    () -> assertFalse(DocumentLayout.isReserved("gdr/" + name(), directory), "outside the document"),
+                    () -> assertEquals(List.of(directory + "/document.yaml", beside),
+                            List.copyOf(DocumentLayout.content(files, directory).keySet()), "the content files"));
+        }
     }
 
     @Nested
