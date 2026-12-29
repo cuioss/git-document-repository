@@ -2,10 +2,10 @@
   "id": "PLAN-51",
   "slug": "draft-expiry-and-leftover-locks",
   "workstream": "WS-08",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "rb-51-draft-expiry-and-leftover-locks",
-  "pr": "",
-  "landing": "",
+  "pr": "#286",
+  "landing": "landings/PLAN-51.md",
   "seq": 51
 }

@@ -100,7 +100,9 @@ public final class SchemaValidator {
      *
      * @param schema the schema of the kind
      * @param data   the data of the document
-     * @return {@link ValidationResult.Valid}, or {@link ValidationResult.Invalid} with every violation
+     * @return {@link ValidationResult.Valid}, or {@link ValidationResult.Invalid} with every violation; for a check
+     *         beyond its budget ({@link MatchBudget}) with the refused matches only, or with the one violation that
+     *         names the limit of the evaluations
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if the data holds a value outside the JSON data model or is nested deeper than
      *                                  128 levels
@@ -143,11 +145,11 @@ public final class SchemaValidator {
         // the data model holds for the whole data, also for the reserved block the validator does not see
         DataNode.requireDataModel(data);
         DataNode root = DataNode.root(Reserved.without(data, schema.splitProperties()));
-        MatchBudget budget = new MatchBudget();
+        MatchBudget budget = MatchBudget.forData(data);
         Validator.Result result = budget.during(() -> prepared.validator().validate(prepared.uri(), root));
         List<Violation> undecided = budget.refusals();
         if (!undecided.isEmpty()) {
-            return new Evaluation(new ValidationResult.Invalid(schema.named(undecided, data)), List.of());
+            return new Evaluation(new ValidationResult.Invalid(schema.named(undecided, data)), List.of(), false);
         }
         if (result.isValid()) {
             List<FormatAnnotation> formats = new ArrayList<>();
@@ -157,7 +159,7 @@ public final class SchemaValidator {
                             catalogs(schema, annotation.getSchemaLocation())));
                 }
             }
-            return new Evaluation(new ValidationResult.Valid(), List.copyOf(formats));
+            return new Evaluation(new ValidationResult.Valid(), List.copyOf(formats), true);
         }
         List<Violation> violations = result.getErrors().stream()
                 .map(error -> violation(schema, error))
@@ -165,7 +167,7 @@ public final class SchemaValidator {
         return new Evaluation(new ValidationResult.Invalid(
                         violations.isEmpty() ? List.of(new Violation("", "does not match the schema"))
                                 : schema.named(violations, data)),
-                List.of());
+                List.of(), true);
     }
 
     /**
@@ -206,7 +208,8 @@ public final class SchemaValidator {
      * @param data   the data of the document
      * @return {@link ValidationResult.Valid} when no mandatory field is missing, otherwise
      *         {@link ValidationResult.MandatoryFieldsMissing} with the JSON Pointers of the missing fields, or
-     *         {@link ValidationResult.Invalid} when a match against a pattern was refused ({@link MatchBudget})
+     *         {@link ValidationResult.Invalid} when a match against a pattern was refused or the check needs more
+     *         evaluations of the schema than its budget holds ({@link MatchBudget})
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if the data holds a value outside the JSON data model or is nested deeper than
      *                                  128 levels, checked before any schema is applied
@@ -215,7 +218,7 @@ public final class SchemaValidator {
         Objects.requireNonNull(schema, "schema");
         Objects.requireNonNull(data, "data");
         DataNode.requireDataModel(data);
-        MatchBudget budget = new MatchBudget();
+        MatchBudget budget = MatchBudget.forData(data);
         List<String> found = budget.during(
                 () -> MandatoryFields.missing(schema, Reserved.without(data, schema.splitProperties())));
         List<Violation> undecided = budget.refusals();
@@ -243,7 +246,7 @@ public final class SchemaValidator {
             Validator validator = new ValidatorFactory()
                     .withJsonNodeFactory(DataNode.FACTORY)
                     .withMessageProvider(KEY_ONLY)
-                    .withEvaluatorFactory(new BoundedPatterns())
+                    .withEvaluatorFactory(new CountedEvaluations())
                     .createValidator();
             URI uri = validator.registerSchema(SchemaResources.BASE, DataNode.root(withoutRequired));
             Map<String, @Nullable Object> definitions = new LinkedHashMap<>();
@@ -372,8 +375,10 @@ public final class SchemaValidator {
      * @param validation the result of {@link #validate(FormSchema, Map)}
      * @param formats    the {@code format} annotations of a valid result, in the order the validator reported them;
      *                   empty for any other result
+     * @param decided    whether the check was made in full: {@code false} for one beyond its budget
+     *                   ({@link MatchBudget}), whose result says only that it was not decided
      */
-    record Evaluation(ValidationResult validation, List<FormatAnnotation> formats) {
+    record Evaluation(ValidationResult validation, List<FormatAnnotation> formats, boolean decided) {
     }
 
     /**

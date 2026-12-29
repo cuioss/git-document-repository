@@ -215,6 +215,8 @@ buffer 65,536             750,000 letters:  16 ms   1,500,000:    32 ms   3,000,
 
 *Severity:* medium. *Category:* resource. *Verified:* reproduced.
 
+*Fixed:* #289, one check evaluates at most 131,072 keywords of the schema and 32 more for each value of the data, beyond which it is `INVALID` with one finding that names the limit, and `MandatoryFields` applies a schema to a value once.
+
 *Where:* `forms/MandatoryFields.java:131-161`; `OneOfEvaluator`, `AnyOfEvaluator` and `AllOfEvaluator` of the validator.
 
 *Claimed:* "the validator therefore meets at most a chain of 11 schemas at each of the levels of the data, a product bounded at parse" (`forms/SchemaChecks.java:47-50`).
@@ -250,6 +252,8 @@ For the validator, bound the number of evaluations per check, or refuse at load 
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
+*Fixed:* #289, a `$schema` other than Draft 2020-12 is `MALFORMED` at every schema object of the file, with or without an `$id`.
+
 *Where:* `forms/FormSchema.java:226-228`, the only check of `$schema` in the module.
 
 *Claimed:* "``$schema`` must be absent or the URI of Draft 2020-12." (`git-forms/doc/design.adoc:215`); likewise `git-forms/doc/usage.adoc:603` and `git-forms/doc/extending.adoc`, _What is not an extension point_.
@@ -280,6 +284,8 @@ with:    Valid[], formats []
 
 *Severity:* medium. *Category:* documentation. *Verified:* reproduced.
 
+*Fixed:* #289, the usage document and ADR 0017 state that a marked property stays in the schema, marked and optional, until no document holds it; the library does not detect the rename.
+
 *Where:* `git-forms/doc/usage.adoc:867-884`, `doc/adr/0017-A_schema_marks_personal_data_and_the_library_finds_the_marked_fields_and_clears_none.adoc`, _Consequences_.
 
 *Claimed:* "Ask the search again. An empty list means that no marked field of a searched kind holds a value." (`usage.adoc:867`).
@@ -302,6 +308,8 @@ A marked property stays in the schema, marked and optional, until no document ho
 
 *Severity:* medium. *Category:* resource. *Verified:* reproduced.
 
+*Fixed:* #289, `DistinctItems` evaluates `uniqueItems` with a hash set and looks at each item once, with the answers of the library.
+
 *Where:* `UniqueItemsEvaluator` of the validator, used with `forms/DataNode.java`.
 
 *Claimed:* "The step runs under the store's save locks and must return within milliseconds" (`git-forms/doc/design.adoc:2548`).
@@ -321,6 +329,8 @@ End to end with 20,000 items, the fetch of another thread waited 5707 ms.
 === FORMS-B-5: A document just below the size limit makes a save throw instead of returning a result
 
 *Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
+
+*Fixed:* #289, `perform`, `complete`, `reopen`, `attach` and `detach` end as the passed-on `MALFORMED` naming the file when its YAML would pass the limit of the reader.
 
 *Where:* `forms/YamlDocumentCodec.java:119-122`; callers without a guard: `forms/DraftStaging.java:148` and `:422`, `forms/TransitionStep.java:459`, `forms/StageChecks.java:163`, `forms/Attachments.java:371`.
 
