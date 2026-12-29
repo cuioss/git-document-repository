@@ -3386,3 +3386,18 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
   The plans with code for `LIB-1` follow from its landing message, after PLAN-52.
 - **PLAN-55 is running since 2026-12-28** (operator: checked listing; 6 deliverables; `git-core`, `git-store`, two files of the others): the two majors of PLAN-51 with SEC-B-7 and STORE-C-2, and
   m1 of landings/PLAN-48.md and of landings/PLAN-50.md. PLAN-52 changes no file of `git-forms` it names (read in the diff of #289).
+
+## Queue annotations settled up to the landing of PLAN-58 (2026-12-29)
+
+- **PLAN-52 (#289 `1931f6d0`), PLAN-54 (#291 `065045aa`) and PLAN-55 (#293 `232b777d`) shipped 2026-12-29**, no blocker: four majors in the bound of the schema check, two inputs of the next engine plan, three majors in the reach
+  of a damaged reference.
+- **PLAN-58 runs since 2026-12-29** (operator; WS-09; 5 deliverables; `git-store`, `git-forms`): step 1 of ADR-0019, the first plan with code for `LIB-1`. The steps 2 to 5 (P-B to P-E in `inbox/archive/rb-54-workflow-engine-comparison/`) follow one after the other.
+- The three run side by side (operator, on the overlap in documents): PLAN-56 and PLAN-58 share `SaveAttempt.java` and `CloneWrites.java` of `git-store`, all three `AGENTS.md`, `doc/duties.adoc`, the documents and the test package of `git-forms`. Whoever lands second takes `main` in.
+
+## Open defects settled by cleanup and handle-open (2026-12-29)
+
+- Closed by #227: foreign files and deadline pointers, formats on arrays, the unreadable earlier version. Closed by #229: the held branch, the
+  ignored listed path, the repeated deletion in `git-store` (history.md:3115-3142).
+- **The wait for the transport lock has no limit** (`RepositoryGuard` of `git-store`, the rest of SEC-A-1): a transfer now ends at a deadline, so
+  a wait ends with it. No plan.
+  [keep: open_item — staged on the operator's word]

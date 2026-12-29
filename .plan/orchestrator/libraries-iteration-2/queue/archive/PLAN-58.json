@@ -2,10 +2,10 @@
   "id": "PLAN-58",
   "slug": "reserved-directory-and-step-save",
   "workstream": "WS-09",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "rb-58-reserved-directory-and-step-save",
-  "pr": "",
-  "landing": "",
+  "pr": "#295",
+  "landing": "landings/PLAN-58.md",
   "seq": 58
 }
