@@ -305,9 +305,13 @@ reserved: an unknown keyword or `format` value starting with it is `MALFORMED`. 
 (package-private `MatchBudget`, put into the validator by `BoundedPatterns`): a text above 4,096 characters or a match
 above the budget of the check is `INVALID` at the field and the only finding of that check, in the validation and in
 the check of mandatory fields (`required`, a stage completion included), each naming the field from the root of the data.
-One check evaluates at most 131,072 keywords of a schema and 32 more for each value of the data (`MatchBudget`, counted
-by `CountedEvaluations`): beyond that it is `INVALID` with the one finding that names the limit, at the document, and
-the check of mandatory fields applies a schema to a value once. `uniqueItems` looks at each item once (`DistinctItems`).
+One check makes at most 131,072 evaluations of a keyword of a schema on a value the keyword was evaluated on before
+(`MatchBudget`, counted by `CountedEvaluations` over the record `EvaluatedValues`; the first evaluation of each keyword
+on each value is free, no value raises the bound, and a boolean schema counts through the mark `gdr-applied` of the
+registered schema): beyond that it is `INVALID` with the one finding that names the limit, at the document, and
+the check of mandatory fields applies a schema to a value once. Within the bound the memory of a check grows with
+schema times data. A save onto a stored document beyond a bound checks the data it would save, and every string of
+that document counts as held in its field (`HeldFields`). `uniqueItems` looks at each item once (`DistinctItems`).
 A `$schema` other than Draft 2020-12 is `MALFORMED` at every schema object of a file. `YamlWriter` stops at the length
 the reader takes, and a transition, a stage operation or an attached file whose data file would be longer is the
 passed-on `MALFORMED` naming the file; the public `encode` throws.

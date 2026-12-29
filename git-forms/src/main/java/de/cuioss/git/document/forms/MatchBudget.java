@@ -63,12 +63,12 @@ import org.jspecify.annotations.Nullable;
  * ({@link EvaluatedValues}).
  * <p>
  * The validator keeps an annotation or an error for an evaluation until the schema around it is decided, each with the
- * path that led to it, and that is what a check holds in memory. Measured with {@code dev.harrel:json-schema} 1.9.1:
- * a tree under two branches that are both satisfied keeps one annotation for every second evaluation, 43 MB at 139,256
- * evaluations 14 levels deep and four times that when the tree lies below 100 further levels, since the paths grow
- * with the depth; a tree of conditions under {@code oneOf} keeps next to nothing at 3,670,002 evaluations. The first
- * evaluations keep what the schema says about the data once: 133 MB for 1,500,000 integers with a {@code title}, the
- * most a data file of the reader holds. The bound counts work and no time, so the same schema and data give the same
+ * path that led to it, and that is what a check holds in memory. Measured with {@code dev.harrel:json-schema} 1.9.1 at
+ * a heap of 1 GiB, kept after the check: a chain of 13 levels under two branches that are both satisfied makes 106,366
+ * evaluations again and keeps 49,149 annotations in 31 MB, and 121 MB when the chain lies below 90 further levels,
+ * since the paths grow with the depth. The first evaluations keep what the schema says about the data once: 219 MB,
+ * with the nodes of the data and the record, for 1,500,000 integers with a {@code title}, the most a data file of the
+ * reader holds, and 86 MB without the annotations. The bound counts work and no time, so the same schema and data give the same
  * answer everywhere. A check beyond it has one finding, {@link #TOO_MANY_EVALUATIONS} at the document, and no other:
  * every evaluation after the last one allowed fails without being made.
  * <p>
