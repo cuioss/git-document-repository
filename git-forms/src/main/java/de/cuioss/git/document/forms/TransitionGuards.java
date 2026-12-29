@@ -393,7 +393,7 @@ final class TransitionGuards {
         return DocumentLayout.content(first.blobIds(directory), directory)
                 .equals(DocumentLayout.content(second.blobIds(directory), directory))
                 && DocumentLayout.content(first.modes(directory), directory)
-                        .equals(DocumentLayout.content(second.modes(directory), directory));
+                .equals(DocumentLayout.content(second.modes(directory), directory));
     }
 
     /**

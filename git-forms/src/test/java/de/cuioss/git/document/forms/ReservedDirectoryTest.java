@@ -53,6 +53,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitions.Change;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
@@ -366,7 +367,7 @@ class ReservedDirectoryTest {
                         () -> assertEquals(EDIT_REFUSED, completed, "complete with an edit"),
                         () -> assertEquals(DRAFT_REFUSED, reopened, "reopen with a draft"),
                         () -> assertEquals(List.of(seeded), DocumentTransitionsTest.parents(remote.repository(),
-                                tip(remote.repository(), StoreReferences.target(key))),
+                                        tip(remote.repository(), StoreReferences.target(key))),
                                 "only the control moved the branch"),
                         () -> performed(control));
             }
