@@ -544,8 +544,8 @@ The bound holds the evaluations made again, not the memory of the first ones (ow
 it, the work and the memory of a check grow with the size of the schema times the size of the data. Measured with the
 library at a heap of 1 GiB, kept at the end of the check with the result of the validator and the record, the nodes
 of the data not counted: 150 MB for 1,500,000 integers under a schema that gives each a `title`, the most values a
-data file of the reader holds, with one annotation each, of 1,084 MB the check allocated on the way; 18 MB for the
-same list without an annotation; 71 MB for 100,000 rows with a choice of 250 labelled entries; 65 MB for the 300,000
+data file of the reader holds, with one annotation each, of 1,158 MB the check allocated on the way; 18 MB for the
+same list without an annotation; 73 MB for 100,000 rows with a choice of 250 labelled entries; 65 MB for the 300,000
 errors of an object closed with `additionalProperties: false`. The evaluations made again add what they keep: a
 chain of 13 levels under two branches that both hold makes 69,483 of them and keeps 32,764 annotations in 20 MB, and
 in 80 MB when the chain lies below 90 further levels, since each annotation holds the path that led to it. A check beyond the bound keeps next to nothing, since every evaluation after the last one

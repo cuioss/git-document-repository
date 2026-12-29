@@ -61,7 +61,7 @@ import org.jspecify.annotations.Nullable;
 public final class YamlDocumentCodec implements Codec<Map<String, @Nullable Object>> {
 
     private static final YamlReader READER = new YamlReader();
-    private static final YamlWriter WRITER = new YamlWriter();
+    private static final YamlWriter PLAIN = new YamlWriter();
 
     /** The problem of data whose canonical YAML would be longer than the reader takes; it names the limit only. */
     static final String TOO_LONG = "the YAML would be longer than " + YamlReader.CODE_POINT_LIMIT + " code points";
@@ -77,7 +77,7 @@ public final class YamlDocumentCodec implements Codec<Map<String, @Nullable Obje
      * @throws NullPointerException if {@code schema} is {@code null}
      */
     public YamlDocumentCodec(FormSchema schema) {
-        this(schema, WRITER);
+        this(schema, PLAIN);
     }
 
     /**

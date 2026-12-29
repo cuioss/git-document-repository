@@ -1477,7 +1477,7 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   is one whose check of them stays within the limit.
 * Memory of a check: within the limit of the evaluations, the work and the memory of a check grow with the size of the
   schema times the size of the data and have no fixed number. Measured with `dev.harrel:json-schema` 1.9.1, the check
-  of the largest data file kept 150 MB at its end and allocated 1,084 MB on the way: 1,500,000 integers under a
+  of the largest data file kept 150 MB at its end and allocated 1,158 MB on the way: 1,500,000 integers under a
   schema that gives each a `title`, of which the validator keeps one annotation each; the same list under a schema
   without an annotation kept 18 MB. The nodes the check builds for the data come on top while it runs. The
   evaluations made again within the limit added up to 80 MB in the measured cases. Size the heap of

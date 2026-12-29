@@ -215,7 +215,7 @@ buffer 65,536             750,000 letters:  16 ms   1,500,000:    32 ms   3,000,
 
 *Severity:* medium. *Category:* resource. *Verified:* reproduced.
 
-*Fixed:* #289 and #297, one check makes at most 131,072 evaluations of a keyword of the schema on a value the keyword was evaluated on before, whatever the data hold, beyond which it is `INVALID` with one finding that names the limit; a boolean schema counts as every other, and `MandatoryFields` applies a schema to a value once.
+*Fixed:* #289 and #298, one check makes at most 131,072 evaluations of a keyword of the schema on a value the keyword was evaluated on before, whatever the data hold, beyond which it is `INVALID` with one finding that names the limit; a boolean schema counts as every other, and `MandatoryFields` applies a schema to a value once.
 
 *Where:* `forms/MandatoryFields.java:131-161`; `OneOfEvaluator`, `AnyOfEvaluator` and `AllOfEvaluator` of the validator.
 

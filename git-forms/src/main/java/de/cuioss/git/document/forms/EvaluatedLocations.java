@@ -250,8 +250,7 @@ final class EvaluatedLocations {
         for (Map<?, ?> included : settled) {
             Map<Object, MatchBudget.Apart<Boolean>> byValue = satisfied.computeIfAbsent(included,
                     _ -> new IdentityHashMap<>());
-            if (!byValue.containsKey(value)) {
-                byValue.put(value, new MatchBudget.Apart<>(holds, List.of()));
+            if (byValue.putIfAbsent(value, new MatchBudget.Apart<>(holds, List.of())) == null) {
                 imply(included, value, holds);
             }
         }
