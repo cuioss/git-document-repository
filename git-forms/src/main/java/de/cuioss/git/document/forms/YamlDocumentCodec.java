@@ -68,6 +68,7 @@ public final class YamlDocumentCodec implements Codec<Map<String, @Nullable Obje
 
     private final FormSchema schema;
     private final Shape shape;
+    private final YamlWriter writer;
 
     /**
      * Creates the codec of the documents or entries of a kind: the file {@code document.yaml} of each.
@@ -76,12 +77,24 @@ public final class YamlDocumentCodec implements Codec<Map<String, @Nullable Obje
      * @throws NullPointerException if {@code schema} is {@code null}
      */
     public YamlDocumentCodec(FormSchema schema) {
-        this(schema, Objects.requireNonNull(schema, "schema").shape());
+        this(schema, WRITER);
     }
 
-    private YamlDocumentCodec(FormSchema schema, Shape shape) {
+    /**
+     * Creates the codec of a kind that writes through a given writer, so that a caller can count what is written.
+     *
+     * @param schema the schema of the kind
+     * @param writer the writer of every text
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    YamlDocumentCodec(FormSchema schema, YamlWriter writer) {
+        this(schema, Objects.requireNonNull(schema, "schema").shape(), Objects.requireNonNull(writer, "writer"));
+    }
+
+    private YamlDocumentCodec(FormSchema schema, Shape shape, YamlWriter writer) {
         this.schema = schema;
         this.shape = shape;
+        this.writer = writer;
     }
 
     /**
@@ -97,7 +110,7 @@ public final class YamlDocumentCodec implements Codec<Map<String, @Nullable Obje
         if (!schema.splitProperties().contains(property)) {
             throw new IllegalArgumentException("property: not a split part of the schema");
         }
-        return new YamlDocumentCodec(schema, schema.shape().property(property));
+        return new YamlDocumentCodec(schema, schema.shape().property(property), writer);
     }
 
     /**
@@ -152,7 +165,7 @@ public final class YamlDocumentCodec implements Codec<Map<String, @Nullable Obje
         Objects.requireNonNull(value, "value");
         DataNode.requireDataModel(value);
         requireReadableNumbers(value);
-        return WRITER.write(ordered(value, shape), YamlReader.CODE_POINT_LIMIT)
+        return writer.write(ordered(value, shape), YamlReader.CODE_POINT_LIMIT)
                 .map(yaml -> yaml.getBytes(StandardCharsets.UTF_8));
     }
 
