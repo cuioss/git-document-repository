@@ -165,7 +165,12 @@ the commit id of the branch from the clone before the verification and again aft
 when both are the same. It binds the finalize to that id:
 
 * With `git-store`, it calls the overload of `finalizeVersion` that takes `expectedCommitId`. A branch that moved
-  since is then `CONFLICT`; the overload without the id merges whatever tip it fetches.
+  since is then `CONFLICT`; the overload without the id merges whatever tip it fetches. One case is an exception:
+  while `main` holds the merge of an earlier finalize whose version is missing, the call completes that version and
+  returns `OK` without comparing the id. That `OK` is the version of the earlier finalize. When the branch moved
+  since that finalize, the verified commit is not finalized. The application tells the two apart as
+  xref:../git-store/doc/usage.adoc#_a_pinned_finalize_can_complete_an_earlier_finalize[Using `git-store`, A pinned finalize can complete an earlier finalize instead]
+  describes.
 * With `git-forms`, it passes `Change.reviewed(commitId)`; a document that changed since is `CHANGED_SINCE_REVIEW`
   (xref:requirements/git-forms.adoc#GDR-FORMS-19[GDR-FORMS-19]).
 
@@ -188,6 +193,12 @@ moves branches only, so it reaches the version commit. The walk covers that comm
 `Source-Commit` to the source of a version, so it lists a commit of each of the three kinds. A verification of
 `refs/heads/main` covers a version only while `main` reaches its version commit: a hold can move `main` of the clone
 back behind it.
+
+A fetch writes a tag as the remote holds it, so the walk of a tag somebody moved starts at another commit. The
+application therefore reads the commit of the tag before the verification and again after it, and relies on the
+result only when both are `Version.commitId()`. A fetch can move the tag away and back while the verification runs,
+as it can a branch: the limit of the first of the three above, and the protection of the tags on the server is the
+one way to close it.
 
 A call walks the whole history of its reference and, through `Source-Commit`, the saves behind every version. Its
 cost grows with the history: after a fetch that moved nothing there is nothing new to verify.
@@ -415,7 +426,7 @@ The libraries know pseudonyms, roles and the names of rights. Who may do what is
 
 |Decide who may write the entry of another person, and who may set whose tags.
 |application
-|Any caller changes the contacts, tags, initials and image of a person, changes an unbound entry and erases a person.
+|Any caller changes the name, memberships, contacts, tags, initials and image of a person, changes an unbound entry and erases a person.
 |xref:../git-directory/doc/usage.adoc#_what_the_application_owes[Using `git-directory`, What the application owes]
 
 |Derive no right from a membership, a contact or a tag of the provider `git`.
