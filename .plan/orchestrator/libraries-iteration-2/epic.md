@@ -604,7 +604,10 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   (2) *The wait for the transport lock is an accepted limit and is retired* (80): each transfer ahead ends at its deadline since #272, and the usage guide says that the waits add up (`git-store/doc/usage.adoc`, _Limits_, "A slow Git server"). No follow-up.
   (3) *A signature becomes verifiable by commit id* (operator, 2026-12-29: "1"): an addition beside `SignatureVerification.verify`, on which step 4 of ADR-0019 can build. The setting that refuses a finalize over an unverified commit is not
   chosen. Follow-up named: one deliverable of the next `git-store` plan after PLAN-56, which names `SignatureVerification.java`; `doc/duties.adoc` changes with it; not staged here.
-  Put to the operator, one per turn: the verification of a signature by commit id, then the cost of `VerifyAnchors` with the full anchor notes.
+  (4) *`VerifyAnchors` gets cheaper, and a later repository of an alias may anchor the subjects of an earlier one whose notes are full* (operator, 2026-12-29: "2"). Follow-ups named, neither staged here: (a) the verification compares each notes commit with the one
+  before instead of listing all notes again, in a `git-store` plan after PLAN-56, which has to show that it finds the same proofs, also when the notes tree is rearranged (not tested yet); (b) a plan of its own that starts with an ADR: what a proof in another repository
+  refers to, how `VerifyAnchors` reads both, and when a repository counts as full.
+  Every item put to the operator is answered; none is left open.
 
 ## Open Defects
 
@@ -631,6 +634,7 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
 - **`VerifyAnchors` reads the notes of every notes commit**, so its time grows with the square of the number of proofs, and a repository whose
   anchor notes are full stays full: each checkpoint it still makes has no proof (landings/PLAN-46.md; the usage guide of `git-store` states
   both). Whether a later repository of the alias may anchor the subjects of an earlier one is the owner's. No plan.
+  [decided 2026-12-29, handle-open (4), operator: both; the cost in a `git-store` plan after PLAN-56, the later repository with an ADR of its own; see Decisions]
   [keep: open_item — staged on the operator's word]
 - **No signature can be verified by commit id** (landings/PLAN-53.md, the open question of SEC-B-5): `SignatureVerification.verify` takes a reference and does not tell
   which commit it walked from, so a verification before a finalize is no proof; `doc/duties.adoc` says so. Either such a call or a setting that refuses a finalize
