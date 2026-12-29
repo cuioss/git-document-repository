@@ -279,6 +279,35 @@ final class CloneReader {
     }
 
     /**
+     * The newest commit in the history of a commit that changed the content of the directory of a document or entry,
+     * in the order of the walk, newest commit time first: a commit that changed nothing but files of its reserved
+     * directory ({@link DocumentLayout#isReserved}) is passed over. The walk is one and ends at that commit, so it
+     * parses no commit beyond it and the author and committer line of none.
+     *
+     * @param commitId  the full id of the commit whose history is read
+     * @param directory the directory of the document or entry, without a trailing {@code /}
+     * @return the full id of that commit; empty when no commit of the history changed the content of the directory
+     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
+     */
+    Optional<String> newestContentChange(String commitId, String directory) {
+        ObjectId id = ObjectId.fromString(commitId);
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            walk.markStart(RepositoryReader.parseCommit(walk, id));
+            Optional<RevCommit> next = RepositoryReader.next(walk, id);
+            while (next.isPresent()) {
+                RevCommit commit = next.get();
+                if (changes(walk, commit, directory) && changesContent(commit.name(), directory)) {
+                    return Optional.of(commit.name());
+                }
+                next = RepositoryReader.next(walk, id);
+            }
+            return Optional.empty();
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+    }
+
+    /**
      * Whether a commit that changed the directory of a document or entry changed a file of it outside its reserved
      * directory: a root commit when it holds such a file, any other commit when the blob id or the mode of such a file
      * differs from that of at least one parent.
@@ -465,7 +494,7 @@ final class CloneReader {
     }
 
     /** The full ids of the parents of a commit, in their order; empty for a root commit. */
-    List<String> parents(String commitId) {
+    private List<String> parents(String commitId) {
         ObjectId id = ObjectId.fromString(commitId);
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             List<String> parents = new ArrayList<>();

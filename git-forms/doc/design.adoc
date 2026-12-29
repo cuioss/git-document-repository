@@ -816,8 +816,9 @@ directory of that name deeper in the document and another case of the letters ar
 comparison with a reviewed commit (<<GDR-FORMS-19>>). `VersionHistory.since` lists no commit that changed nothing
 else of the directory (`CloneReader.changedContentOutside`), so its author is no editor, for the rule and for
 `VerifyFourEyes` (<<GDR-FORMS-20>>). `TransitionContext.versionHolds` passes over such a commit when it looks for the
-newest commit of an entry, and that read stops at the commit that decides
-(`ReservedDirectoryTest.versionHoldsAcrossIt`, `versionReadStopsAtTheContentChange`).
+newest commit of an entry, in one walk that ends at the commit that decides (`CloneReader.newestContentChange`;
+`ReservedDirectoryTest.versionHoldsAcrossIt`, `versionReadStopsAtTheContentChange`,
+`versionReadKeepsBothSidesOfAMerge`).
 
 |The index does not read it.
 |`DocumentLayout.isRead` is `false` for it, so `DocumentEntries.reads` leaves its files unopened, as it leaves an

@@ -68,8 +68,9 @@ while the keys are protected and somebody verifies.
 |List the store's own signing key, when it is restricted with `paths`, with a directory that covers every document
 it saves, the directory `gdr/` of each document included.
 |operator
-|A save or finalize whose commit changes a path outside them, signed while the listed line is valid, ends as
-`REFUSED`, and nothing is pushed.
+|A save or finalize whose commit changes a path outside the paths the listed lines give the key for that commit
+ends as `REFUSED`, and nothing is pushed. A line that is not valid at the commit time or does not list the key for
+commits gives it none, and a line without `paths` that applies restricts nothing.
 |xref:../git-store/doc/usage.adoc#_restrict_a_signing_key_to_paths[Using `git-store`, Restrict a signing key to paths]
 
 |Take the allowed signers from the trusted CI configuration, never from the repository under verification.
