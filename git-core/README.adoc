@@ -52,7 +52,8 @@ limit; `BlobStreams.OpenBlob` is an open blob
 |`RepositoryReader` |Snapshot of a revision with the kind of every entry and an optional path prefix, history of a
 path, changed paths between two commits, merge base of two revisions, blame of a file; the one reader of commits,
 objects, blobs and paths of every module, which turns JGit 8.0.0's unchecked parse failures into
-`CorruptObjectException` with the JGit exception as its cause
+`CorruptObjectException` with the JGit exception as its cause; the one checked listing of references (`references`)
+|`ReferenceListingException` |Thrown by `RepositoryReader.references` when the references cannot be listed in full
 |`GitNotes` |Reads and writes Git notes
 |`GitCoreLogMessages` |The log records of the module
 2+|*`de.cuioss.git.document.core.worktrees`*
@@ -65,7 +66,7 @@ and, on request, ignored paths
 
 == Documentation
 
-* Requirements: xref:../doc/requirements/git-core.adoc[`git-core` Requirements] (`GDR-CORE-1` to `GDR-CORE-22`)
+* Requirements: xref:../doc/requirements/git-core.adoc[`git-core` Requirements] (`GDR-CORE-1` to `GDR-CORE-23`)
 * Design and behaviour: xref:doc/design.adoc[`git-core` Design], including the design shared by all modules (build
   checks, test approach)
 * Usage: xref:doc/usage.adoc[Using `git-core`]

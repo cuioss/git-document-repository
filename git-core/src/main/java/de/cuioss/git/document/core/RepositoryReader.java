@@ -58,6 +58,8 @@ import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.ObjectStream;
 import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.Ref;
+import org.eclipse.jgit.lib.RefDatabase;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
@@ -444,6 +446,49 @@ public final class RepositoryReader {
     }
 
     /**
+     * The references whose name starts with a prefix, as JGit's {@code RefDatabase.getRefsByPrefix} answers them,
+     * checked (GDR-CORE-23): the one listing of references of every module. JGit 8.0.0 lists the loose references of a
+     * repository without an error for what it cannot use: a directory it cannot list is an empty one, and a reference
+     * file it cannot read, an empty one, one shorter than an object id and one that holds no object id is no
+     * reference ({@code RefDirectory.LooseScanner}). A caller that decides from the list would take such a reference
+     * for one that is not there, or for the older one of {@code packed-refs}. This listing ends with a
+     * {@link ReferenceListingException} instead, whose message names no reference.
+     * <p>
+     * It holds beside a fetch, a save and a garbage collection of the same repository: a reference deleted, created
+     * or packed while it reads is no fault, and a lock file ({@code .lock}) is none. A repository without a directory
+     * and one in the {@code reftable} format keep the answer of JGit. Each call walks the directory of the prefix
+     * once, reading the attributes of its entries and opening no file, beside the scan JGit makes of it.
+     *
+     * @param repository the repository
+     * @param prefix     the prefix of the reference names, such as {@code refs/heads/}
+     * @return the references JGit answers, in its order
+     * @throws ReferenceListingException if a directory below {@code refs/} cannot be listed, or a loose reference file
+     *                                   is there that JGit does not answer as a reference
+     * @throws IOException               if JGit fails to read the references
+     * @throws NullPointerException      if an argument is {@code null}
+     * @throws IllegalArgumentException  if a segment of the prefix is {@code .} or {@code ..}
+     */
+    public static List<Ref> references(Repository repository, String prefix) throws IOException {
+        return CheckedReferences.below(Objects.requireNonNull(repository, REPOSITORY),
+                Objects.requireNonNull(prefix, "prefix"));
+    }
+
+    /**
+     * Every reference, as JGit's {@code RefDatabase.getRefs} answers them, with the check of
+     * {@link #references(Repository, String)} on the references below {@code refs/}.
+     *
+     * @param repository the repository
+     * @return the references JGit answers, in its order
+     * @throws ReferenceListingException if a directory below {@code refs/} cannot be listed, or a loose reference file
+     *                                   is there that JGit does not answer as a reference
+     * @throws IOException               if JGit fails to read the references
+     * @throws NullPointerException      if {@code repository} is {@code null}
+     */
+    public static List<Ref> references(Repository repository) throws IOException {
+        return CheckedReferences.below(Objects.requireNonNull(repository, REPOSITORY), RefDatabase.ALL);
+    }
+
+    /**
      * A walk that reads every commit from its object, never from a commit-graph file; it closes its reader when it is
      * closed. Every walk of the libraries is one of these (see the class description).
      *
@@ -516,14 +561,20 @@ public final class RepositoryReader {
     /**
      * Deletes a reference on a walk of the reader, as {@link #update(Repository, RefUpdate)} updates one: JGit 8.0.0
      * {@code RefUpdate.delete()} opens a {@code RevWalk} of its own, with which it parses the object the reference
-     * stands on. A reference at an object JGit cannot parse is not deleted: the parse is the
-     * {@link CorruptObjectException} of {@link #update(Repository, RefUpdate)}.
+     * stands on. A deletion decides nothing from that object: JGit 8.0.0 {@code RefUpdate.updateImpl} (lines 699-742)
+     * compares the expected id under the lock before it parses, and then asks the parsed object only whether it is
+     * there, to answer {@link RefUpdate.Result#NO_CHANGE} for a missing one although it deletes the reference
+     * ({@code RefUpdate.safeParseOld}, {@code RefDirectoryUpdate.doDelete}). So a forced deletion
+     * ({@code RefUpdate.setForceUpdate}) of a reference at an object JGit cannot parse, and of one at an object the
+     * repository lacks, deletes the reference as any other and answers {@link RefUpdate.Result#FORCED}. A deletion
+     * that is not forced keeps the answer of {@link #update(Repository, RefUpdate)} for an object JGit cannot parse,
+     * the {@link CorruptObjectException}, and JGit's own for a missing one.
      *
      * @param repository the repository of the reference
      * @param update     the prepared deletion
      * @return the result of {@code RefUpdate.delete(RevWalk)}
-     * @throws CorruptObjectException if JGit cannot parse the object the reference stands on, with the JGit exception
-     *                                as its cause
+     * @throws CorruptObjectException if the deletion is not forced and JGit cannot parse the object the reference
+     *                                stands on, with the JGit exception as its cause
      * @throws IOException            as {@code RefUpdate.delete(RevWalk)}
      * @throws NullPointerException   if an argument is {@code null}
      */
@@ -541,14 +592,14 @@ public final class RepositoryReader {
      * @param reader the caller's reader, left open
      * @param update the prepared deletion
      * @return the result of {@code RefUpdate.delete(RevWalk)}
-     * @throws CorruptObjectException if JGit cannot parse the object the reference stands on, with the JGit exception
-     *                                as its cause
+     * @throws CorruptObjectException if the deletion is not forced and JGit cannot parse the object the reference
+     *                                stands on, with the JGit exception as its cause
      * @throws IOException            as {@code RefUpdate.delete(RevWalk)}
      * @throws NullPointerException   if an argument is {@code null}
      */
     public static RefUpdate.Result delete(ObjectReader reader, RefUpdate update) throws IOException {
         Objects.requireNonNull(update, UPDATE);
-        try (RevWalk walk = new UpdateWalk(Objects.requireNonNull(reader, READER))) {
+        try (RevWalk walk = new DeleteWalk(Objects.requireNonNull(reader, READER), update)) {
             walk.setRetainBody(false);
             return update.delete(walk);
         }
@@ -580,7 +631,35 @@ public final class RepositoryReader {
     }
 
     /**
-     * The walk {@link #update(ObjectReader, RefUpdate)} and {@link #delete(ObjectReader, RefUpdate)} hand to JGit's
+     * The walk {@link #delete(ObjectReader, RefUpdate)} hands to JGit's {@code RefUpdate}: it answers an object JGit
+     * cannot parse, and one the repository lacks, as an object that is there and not parsed, since a deletion asks the
+     * object the reference stands on for nothing else (see {@link #delete(Repository, RefUpdate)}).
+     */
+    private static final class DeleteWalk extends CommitObjectWalk {
+
+        private final RefUpdate deletion;
+
+        DeleteWalk(ObjectReader reader, RefUpdate deletion) {
+            super(reader);
+            this.deletion = deletion;
+        }
+
+        @Override
+        public RevObject parseAny(AnyObjectId id) throws IOException {
+            try {
+                return read(id, OBJECT, () -> super.parseAny(id));
+            } catch (CorruptObjectException | MissingObjectException e) {
+                if (!deletion.isForceUpdate()) {
+                    throw e;
+                }
+                // the type is not known and not asked for: the object only has to be one
+                return lookupAny(id, Constants.OBJ_BLOB);
+            }
+        }
+    }
+
+    /**
+     * The walk {@link #update(ObjectReader, RefUpdate)} hands to JGit's
      * {@code RefUpdate}. JGit 8.0.0 {@code RefUpdate.updateImpl} reaches the walk through {@code RevWalk.parseAny}
      * ({@code safeParseNew}, {@code safeParseOld}) and {@code RevWalk.isMergedInto} only, so these two run through
      * {@link #read} here, where no caller can wrap them.

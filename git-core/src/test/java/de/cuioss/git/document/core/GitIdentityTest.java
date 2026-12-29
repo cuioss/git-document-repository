@@ -358,6 +358,8 @@ class GitIdentityTest {
         var name = names.next();
         Repository repository = EasyMock.createMock(Repository.class);
         RefDatabase refDatabase = EasyMock.createMock(RefDatabase.class);
+        // no directory: the listing is the one of JGit
+        EasyMock.expect(repository.getCommonDirectory()).andReturn(null).times(3);
         EasyMock.expect(repository.getRefDatabase()).andReturn(refDatabase).times(3);
         EasyMock.expect(refDatabase.getRefs()).andThrow(new IOException(message)).times(3);
         EasyMock.replay(repository, refDatabase);
@@ -380,6 +382,7 @@ class GitIdentityTest {
         var prefix = "abcdef1";
         Repository repository = EasyMock.createMock(Repository.class);
         RefDatabase refDatabase = EasyMock.createMock(RefDatabase.class);
+        EasyMock.expect(repository.getCommonDirectory()).andReturn(null);
         EasyMock.expect(repository.getRefDatabase()).andReturn(refDatabase);
         EasyMock.expect(refDatabase.getRefs()).andReturn(List.of());
         EasyMock.expect(repository.resolve(prefix)).andThrow(new IOException(message));

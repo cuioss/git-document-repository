@@ -47,6 +47,8 @@ merge
 |`RepositoryReader` |Reads the files of a commit, the history of a path and the paths changed between two commits; the
 one reader of the commits, objects, blobs and paths a module reads itself, with the one conversion of JGit's
 unchecked parse failures
+|`ReferenceListingException` |Thrown by `RepositoryReader.references` when the references cannot be listed in full
+(<<GDR-CORE-23>>)
 |`GitNotes` |Reads and writes the note of a commit under a caller-named notes reference
 |`GitCoreLogMessages` |The `LogRecord` holder of the module, catalogued in `git-core/doc/LogMessages.adoc`
 (xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4])
@@ -590,6 +592,15 @@ An attempt parses the reference's target as it is (`RevWalk.parseAny`). An annot
 commit, ends the call `REJECTED` with the detail `<refName>: points at no commit`; `RevWalk.parseCommit` would peel the
 tag and move the reference from the tag to a commit.
 
+A delete reads nothing of the object the reference stands on. JGit 8.0.0 `RefUpdate.updateImpl` (lines 699-742)
+compares the expected id under the lock before it parses that object, and then asks it only whether it is there: for
+a missing one `RefUpdate` answers `NO_CHANGE` although `RefDirectoryUpdate.doDelete` deletes the reference
+(`safeParseOld`, link:{jgit-src}/lib/RefUpdate.java[`RefUpdate`]). `RepositoryReader.delete` therefore hands a forced
+deletion a walk that answers an object JGit cannot parse, and one the repository lacks, as an object that is there. A
+`compareAndDelete` of a reference at such an object is `OK` while the expected id matches, and `CONFLICT` otherwise
+(`forcedDeletionOfAnUnparsableTip`, `forcedDeletionOfAMissingTip` of `RepositoryReaderReferencesTest`). A deletion
+that is not forced keeps the `CorruptObjectException` for an object JGit cannot parse.
+
 The outcomes:
 
 * `compareAndSwap`: `OK` with the new commit's full id for `NEW` or `FAST_FORWARD`; `REFUSED_BY_POLICY` for an invalid
@@ -940,7 +951,10 @@ it would have created nor its staging directory, and a directory the caller prep
 the deadline ended may have written some of its references, as one that ends `REJECTED` or `FAILED` at a single
 update may have, and reports none; the next fetch reports the updates it makes then. No reference is written for a
 transfer of objects the deadline cancelled: JGit 8.0.0 `FetchProcess.executeImp` writes the references only after
-`fetchObjects` returned, and the transfer of a pack either stores the whole pack or throws (<<smart-only>>). A push the deadline ends may have reached the remote: its outcome says
+`fetchObjects` returned, and the transfer of a pack either stores the whole pack or throws (<<smart-only>>). A fetch
+cancelled during the negotiation returns without a pack (`BasePackFetchConnection`, lines 456-458), and its reference
+updates are refused: JGit 8.0.0 `BatchRefUpdate.execute` (lines 468-471) answers a new object the repository lacks as
+`REJECTED_MISSING_OBJECT`, and so does `RefUpdate.updateImpl` (lines 736-740). A push the deadline ends may have reached the remote: its outcome says
 that the answer did not arrive in time, not that nothing was written, as for every `UNREACHABLE` push. A refusal of
 the remote policy or of the file system that surfaces after the deadline stays `REFUSED_BY_POLICY`.
 
@@ -1280,7 +1294,9 @@ with `p` (link:https://github.com/git/git/blob/v2.52.0/commit.c[`commit.c`, `par
   to `RefUpdate.update(RevWalk)` and `delete(RevWalk)` (link:{jgit-src}/lib/RefUpdate.java[`RefUpdate`]).
   `RefUpdate.updateImpl` parses the new object and the one the reference stands on with `RevWalk.parseAny`, the force
   flag notwithstanding, and catches only a missing object; the walk the two members pass converts the unchecked
-  failure of those parses and of `isMergedInto` into the `CorruptObjectException` of every other read. A revision
+  failure of those parses and of `isMergedInto` into the `CorruptObjectException` of every other read. The walk of a
+  forced deletion answers the object the reference stands on unparsed instead, so the reference is deleted
+  (<<GDR-CORE-5>>). A revision
   is resolved to its commit through `parseCommit`, not through `Repository.resolve`, which opens its own walk.
 * `InCoreMerger` selects the merge base on a walk of the reader and hands JGit's merger trees only (<<GDR-CORE-6>>),
   so the `RevWalk` JGit's `Merger` opens walks no commit.
@@ -1291,8 +1307,8 @@ with `p` (link:https://github.com/git/git/blob/v2.52.0/commit.c[`commit.c`, `par
 refusing a listed commit that is missing, above the load limit or one of three malformed shapes, with and without
 retained bodies (`refusedWhereReached`, `rawRefused`), the object winning where the file names another parent
 (`objectWinsOverTheFile`), a reference update that is no fast-forward by the commit objects rejected although the
-file makes it one (`updateDecidesOnTheObjects`), a reference update and a deletion refusing a malformed commit the
-file answers for (`updateRefusesAnUnparseableCommit`), a revision that names a malformed commit refused where it is resolved
+file makes it one (`updateDecidesOnTheObjects`), a reference update and a deletion that is not forced refusing a
+malformed commit the file answers for (`updateRefusesAnUnparseableCommit`), a revision that names a malformed commit refused where it is resolved
 (`revisionRefusedWhereResolved`), the refusal of a walk that reads through the file (`foreignWalkRefused`) and an
 intact history read as without the file (`intactHistory`). Each refusal is preceded by its premise: a plain `RevWalk`
 without retained bodies fills the damaged commit from the file and does not raise. `CommitGraphRefusalTest` of
@@ -2852,6 +2868,129 @@ in a sound and in a damaged repository.
 `GitOutcome` holds `UNAVAILABLE` for an answer that could not be produced whole. No operation of `git-core` raises it.
 It is in the closed list for an operation a consumer composes from these, such as a digest over the status of a working
 tree (<<GDR-CORE-14>>), so that its caller switches on a constant of the list instead of the prefix of a detail.
+
+[#GDR-CORE-23]
+== GDR-CORE-23: Checked Listing of References
+
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-23[GDR-CORE-23].
+
+`RepositoryReader.references(Repository, String prefix)` and `references(Repository)` are the one listing of
+references of every module. They answer what JGit's `RefDatabase.getRefsByPrefix` and `getRefs` answer, in its order,
+and end with a `ReferenceListingException`, an `IOException`, where JGit would leave a reference out. The
+package-private `CheckedReferences` holds the check.
+
+=== What JGit Leaves Out
+
+JGit 8.0.0 lists the loose references of a repository in the `files` format without an error for what it cannot use
+(link:{jgit-src}/internal/storage/file/RefDirectory.java[`RefDirectory`]):
+
+[cols="2,3"]
+|===
+|Place |Behaviour
+
+|`LooseScanner.scanTree`, lines 505-525
+|Lists a directory with `File.list(LockFile.FILTER)` and takes `null`, the answer for a directory that cannot be
+listed, for an empty directory.
+|`LooseScanner.scanOne`, lines 551-555
+|Catches every `IOException` of `scanRef` and takes the file for no reference.
+|`scanRef`, from line 1259
+|Answers `null` for an empty file (lines 1299-1300) and for one shorter than an object id (lines 1322-1323). Throws
+for a file it cannot read and for one that holds no object id.
+|`getRefs`, lines 409-423
+|Drops a symbolic reference whose target is missing from a listing. `exactRef` answers it by its name.
+|===
+
+Such a reference is missing from the list, or is answered with the older value of `packed-refs`. A caller that
+decides from the list takes it for a reference that is not there: the draft expiry would collect its commits
+(xref:../../git-store/doc/design.adoc#GDR-STORE-7[`git-store` Design, GDR-STORE-7]).
+
+=== The Check
+
+`CheckedReferences.below` reads twice and compares:
+
+. It walks the directory of the prefix with `Files.walkFileTree`, which throws where `File.list` answers `null`, and
+  collects the name of every file. The walk reads the attributes of every entry and opens no file.
+. It asks JGit for the references (`getRefsByPrefix`, or `getRefs` for all).
+. Every file of the walk must be answered as a loose reference (`Ref.getStorage().isLoose()`).
+. A file not answered so is looked at again by its name (`RefDatabase.exactRef`), twice. Answered as loose by then,
+  it was written between the two reads. A file that is gone, also below a directory a reference took the place of,
+  was deleted or packed between them. Neither is a fault.
+. A file that is still there and still no loose reference ends the listing.
+
+The walk comes first, so a reference created after it is in the answer of JGit and needs no file in the walk. The walk
+starts at the directory JGit scans for the prefix, the prefix up to its last slash
+(link:{jgit-src}/lib/RefDatabase.java[`RefDatabase.getRefsByPrefix`]). Damage outside that directory does not end the
+listing of the prefix (`damageOutsideThePrefix`). A symbolic link is followed, as `File.list` and `File.isDirectory`
+follow it.
+
+[cols="1,3"]
+|===
+|Ends the listing |Case
+
+|Yes
+|A directory within the directory of the prefix that cannot be listed, or an entry that cannot be inspected. Message:
+`refs/: a directory cannot be listed or an entry not inspected: <exception class>`.
+|Yes
+|A loose reference file that cannot be read, is empty, is shorter than an object id or holds no object id, also above
+an entry of `packed-refs`. Message: `refs/: a loose reference file is no reference`.
+|No
+|A file or a directory whose name ends with `.lock`, skipped as `LockFile.FILTER` skips it.
+|No
+|A packed reference, and a reference deleted, created or packed between the two reads.
+|No
+|A symbolic reference whose target is missing.
+|No
+|A prefix whose directory is missing, a reference file in the place of a directory of the prefix, and an entry that
+vanishes during the walk.
+|===
+
+The message names the rule and, for a failed walk, the class of its exception: never a reference, a directory or a
+path. The exception carries no cause, whose message would name one
+(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+
+=== Scope
+
+Only the references below `refs/` of a repository with a directory (`Repository.getCommonDirectory()`) are checked.
+`HEAD` and every other reference outside `refs/` keep the answer of JGit. So does a repository without a directory,
+as an in-memory one, and one in the `reftable` format (`extensions.refStorage`): neither keeps a file per reference.
+A prefix with a segment `.` or `..`, which is no part of a reference name, is an `IllegalArgumentException`, so the
+walk never leaves `refs/` (`refusesAPrefixThatLeavesTheReferences`).
+
+`getRefsByPrefix` and `getRefs` are called by `CheckedReferences` alone in the main sources of all modules.
+`GitIdentity` resolves a name over the checked listing too, over every reference: while a file below `refs/` is no
+reference, `lookup`, `resolution` and `candidates`, and with them every operation that resolves a name, as
+`snapshot`, end as `FAILED`, `repository not readable: ReferenceListingException`.
+
+=== Cost
+
+Each call walks the directory of its prefix once, beside the scan JGit makes of the same directory. With 10,000 loose
+references below `refs/heads/`, the listing alone takes <<MEASURED>> milliseconds in the median
+(`StoreIndexListingCostTest` of `git-store`, which reports the median of a refresh of an index and of the listing).
+
+A file JGit cannot read costs more. `FileUtils.readWithRetries` retries the read with a back-off of 50 to 800
+milliseconds, about 1.5 seconds per look (link:{jgit-src}/util/FileUtils.java[`FileUtils`], lines 724-760). The
+listing looks at such a file twice before it ends.
+
+=== Tests
+
+`RepositoryReaderReferencesTest` shows, for a prefix and for all references:
+
+* each damaged file ending the listing (`damagedFileEndsTheListing`, `unreadableFileEndsTheListing`), also above an
+  entry of `packed-refs`, where JGit answers the older commit (`damagedFileAboveAPackedEntryEndsTheListing`);
+* a directory that cannot be listed ending it, the message naming the rule and the class only
+  (`unlistableDirectoryEndsTheListing`);
+* what is no fault (`whatIsNoFault`, `prefixWithoutADirectory`) and the three races, each with a repository that
+  changes the reference between the two reads (`deletedBetweenTheReadsIsNoFault`, `packedBetweenTheReadsIsNoFault`,
+  `createdBetweenTheReadsIsNoFault`);
+* the two repositories that keep the answer of JGit (`inMemoryKeepsTheAnswerOfJGit`, `reftableKeepsTheAnswerOfJGit`).
+
+=== Decisions
+
+* *One check, in `git-core`.* A module keeps no walk of `refs/` of its own. What a failed listing means is the
+  caller's: each caller maps the `IOException` as it maps every other failed read of its references.
+* *No repair.* The listing removes and rewrites nothing. A person decides what becomes of a damaged file
+  (xref:../../git-store/doc/usage.adoc#damaged-reference[Using `git-store`, A Damaged Reference File]).
+* *A fault that begins after the listing is not covered.* The listing tells what the files held when it read them.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-core`

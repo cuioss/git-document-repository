@@ -324,8 +324,8 @@ class RepositoryReaderCommitGraphTest {
         move.setNewObjectId(history.tip());
         RefUpdate create = repository.updateRef(absent);
         create.setNewObjectId(history.victim());
+        // not forced: a forced deletion asks the commit for nothing and deletes the reference
         RefUpdate delete = repository.updateRef(onVictim);
-        delete.setForceUpdate(true);
 
         assertAll(
                 () -> assertRefused(damage, "the commit the reference stands on",
