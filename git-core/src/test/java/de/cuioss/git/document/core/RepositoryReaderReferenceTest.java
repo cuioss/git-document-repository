@@ -343,7 +343,7 @@ class RepositoryReaderReferenceTest {
     void foreignFileIsNoFault(@LocalRepository Repository repository) throws Exception {
         String branch = word();
         set(repository, HEADS + branch, commit(repository));
-        Files.write(file(repository, HEADS + ".DS_Store"), new byte[] {0, 0, 0, 1, 'B', 'u', 'd', '1'});
+        Files.write(file(repository, HEADS + ".DS_Store"), new byte[]{0, 0, 0, 1, 'B', 'u', 'd', '1'});
         Files.writeString(file(repository, Constants.R_REFS + ".DS_Store"), "");
         Files.writeString(file(repository, HEADS + word() + "~"), "");
 

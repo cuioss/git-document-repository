@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
@@ -331,7 +332,7 @@ class BranchFaultTest {
                                 faultsAfterOpen.stream().map(StoreWriter.BranchFault::branch).toList(),
                                 "the open names the branch it could not fetch"),
                         () -> assertTrue(faultsAfterOpen.getFirst().detail().startsWith(fetchFault)
-                                        && faultsAfterOpen.getFirst().detail().endsWith(UnparsableBranchRemote.FAILURE),
+                                && faultsAfterOpen.getFirst().detail().endsWith(UnparsableBranchRemote.FAILURE),
                                 () -> "with the failure of its own fetch: " + faultsAfterOpen),
                         () -> assertNull(branchAfterOpen, "the clone holds no branch it could not check"),
                         () -> assertEquals(FAILED, fetched.outcome(), "the fetch fails"),

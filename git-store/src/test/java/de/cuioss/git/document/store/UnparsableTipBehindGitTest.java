@@ -23,18 +23,19 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.file.Path;
 
-import de.cuioss.test.generator.Generators;
-import de.cuioss.test.generator.junit.EnableGeneratorController;
+
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.Generators;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.errors.InvalidObjectIdException;
-import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevWalk;
+import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.RefSpec;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -77,7 +78,7 @@ class UnparsableTipBehindGitTest {
         MalformedObjects.writeLooseRef(source, broken, brokenId);
 
         try (Repository client = new FileRepositoryBuilder().setGitDir(temp.resolve("client.git").toFile()).setBare()
-                .build()) {
+                     .build()) {
             client.create(true);
             var config = client.getConfig();
             config.setString("remote", ORIGIN, "url", remote.uri().toString());

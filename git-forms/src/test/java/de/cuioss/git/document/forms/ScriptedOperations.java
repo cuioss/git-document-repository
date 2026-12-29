@@ -22,9 +22,9 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.SortedMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedMap;
 
 
 import de.cuioss.git.document.core.GitOutcome;
