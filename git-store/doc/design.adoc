@@ -1081,8 +1081,10 @@ the earlier steps deleted stay deleted, the later steps are undone and nothing i
 with its report when it deleted a draft, and the failure it met first otherwise, detail `<prefix>: <exception class>`;
 `GIT_STORE-122` is not logged for it.
 
-The check covers a fault that lasts. A fault that begins after the last listing, during the collection, is not
-covered (owner's decision of 2026-12-28, with the expiry `now` below). How an operator finds the file and what can be
+The check covers a fault that lasts. A fault that begins after the listing that last read its reference is not
+covered (owner's decision of 2026-12-28, with the expiry `now` below): each later listing reads its own prefix only,
+so a draft reference that is damaged after the listing of the drafts is seen by no later step of that run, and the
+collection then runs without it as a root. How an operator finds the file and what can be
 recovered: xref:usage.adoc#damaged-reference[Usage, A Damaged Reference File].
 
 *An unreadable draft keeps no other reference from its delete.* A draft whose commit JGit cannot parse, whose
@@ -1478,12 +1480,14 @@ answers `UNAVAILABLE`, where the list of JGit would drop the branch or answer th
 (`StoreIndexTest`, `damagedReferenceOfNewBranchMarksStale` and `damagedReferenceAboveAPackedEntryKeepsTheCommit`).
 
 An operation that moved nothing refreshes no index that is current, so it would not meet such a file: a fetch that
-ends at the hold of the writer with a damaged branch file moves no reference. For such an operation
+ends at the hold of the writer with a damaged branch file holds and moves no branch, and may have mirrored nothing. For such an operation
 (`StoreEvents.Observer.unchanged`) an index that is current therefore lists the branches,
 `RepositoryReader.references(repository, "refs/heads/")`, reads nothing else and is marked stale when the listing
 fails, by a `ReferenceListingException` or another `IOException`, logged at DEBUG with the class only. The next
 save, finalize or fetch then retries the refresh, and the index is current again once the file is repaired
-(`StoreIndexTest.damagedReferenceMarksStaleWithoutAMove`). The cost is one more listing of the branches per save,
+(`StoreIndexTest.damagedReferenceMarksStaleWithoutAMove`). The listing takes no lock and starts no refresh, so it
+runs also for an operation a contributor of a running refresh or snapshot makes; a refresh that runs then keeps the
+mark, as for a move a contributor reports (`damagedReferenceMarksStaleFromWithinASnapshot`). The cost is one more listing of the branches per save,
 finalize or fetch that moves nothing, for every index of the writer; what a listing costs is measured in
 xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23, _Cost_].
 

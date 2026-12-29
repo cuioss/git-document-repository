@@ -862,6 +862,47 @@ class StoreIndexTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-9: an operation a snapshot contributor makes marks the index stale while a branch is no reference")
+        void damagedReferenceMarksStaleFromWithinASnapshot(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var events = new StoreEvents(updates -> {
+                // no listeners in this test
+            });
+            var nested = new AtomicBoolean();
+            IndexContributor<String> emitting = document -> {
+                if (nested.get()) {
+                    // as a contributor whose fetch ends at the hold and moves nothing
+                    events.emit(List.of());
+                }
+                return document.source();
+            };
+            Map<DocumentCollection, IndexContributor<String>> contributors = new LinkedHashMap<>();
+            contributors.put(layout.documents(), emitting);
+            contributors.put(layout.numbered(), emitting);
+
+            try (var index = value(StoreIndex.open(word(), repository, events, contributors))) {
+                Path file = repository.getDirectory().toPath().resolve(StoreReferences.MAIN);
+                nested.set(true);
+                value(index.snapshot(layout.mainTip().name()));
+                boolean staleWhenListed = index.isStale();
+                Files.writeString(file, "");
+
+                value(index.snapshot(layout.mainTip().name()));
+                boolean staleWhenDamaged = index.isStale();
+                nested.set(false);
+                Files.writeString(file, layout.mainTip().name() + "\n");
+                events.emit(List.of());
+
+                assertAll(
+                        () -> assertFalse(staleWhenListed, "a nested operation that moved nothing leaves it current"),
+                        () -> assertTrue(staleWhenDamaged,
+                                "an index whose branches cannot be listed does not answer as current"),
+                        () -> assertFalse(index.isStale(), "the retry after the repair read every source"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-9: a branch whose reference file is no reference stays at its commit, not at the packed one")
         void damagedReferenceAboveAPackedEntryKeepsTheCommit(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();

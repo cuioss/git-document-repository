@@ -356,6 +356,26 @@ class RepositoryReaderReferencesTest {
     }
 
     @Test
+    @DisplayName("GDR-CORE-23: a reference deleted for one below its name between the two reads is no fault")
+    void referenceReplacedByADirectoryBetweenTheReadsIsNoFault(@LocalRepository Repository repository)
+            throws Exception {
+        String branch = word();
+        String child = word();
+        ObjectId id = commit(repository);
+        set(repository, HEADS + branch, id);
+
+        try (Repository raced = new Interleaved(repository.getDirectory(), () -> {
+                 Path replaced = file(repository, HEADS + branch);
+                 Files.delete(replaced);
+                 Files.createDirectory(replaced);
+                 Files.writeString(replaced.resolve(child), id.name() + "\n");
+             })) {
+            assertEquals(List.of(HEADS + branch + "/" + child), names(RepositoryReader.references(raced, HEADS)),
+                    "the listing answers the reference below the name of the deleted one");
+        }
+    }
+
+    @Test
     @DisplayName("GDR-CORE-23: a reference packed between the two reads is no fault")
     void packedBetweenTheReadsIsNoFault(@LocalRepository Repository repository) throws Exception {
         String branch = word();

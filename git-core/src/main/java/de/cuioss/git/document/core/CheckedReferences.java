@@ -231,9 +231,12 @@ final class CheckedReferences {
         return false;
     }
 
-    /** Tells whether a file is gone: it does not exist, or a directory above it is none. */
+    /**
+     * Tells whether a reference file is gone: it does not exist, a directory took its place, as when the reference
+     * was deleted and one below its name created, or a directory above it is none.
+     */
     private static boolean isGone(Path refs, Path file) throws ReferenceListingException {
-        if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) {
+        if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS) || Files.isDirectory(file)) {
             return true;
         }
         try {

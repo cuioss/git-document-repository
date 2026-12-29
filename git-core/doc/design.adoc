@@ -2943,7 +2943,8 @@ case alone: it is a `NotDirectoryException` for a file that is listed as a direc
 `Files.newDirectoryStream`), and may be a plain `FileSystemException`. For every other type the walk therefore asks
 each directory from `refs/` down to the entry whether it is one, and the entry is gone when one of them is not. Every
 other failure ends the listing. The second look of step 4 decides a replaced directory by the same question
-(`directoryReplacedBetweenTheReadsIsNoFault`).
+(`directoryReplacedBetweenTheReadsIsNoFault`), and takes a directory at the place of the file for a deleted reference,
+as when one below its name was created (`referenceReplacedByADirectoryBetweenTheReadsIsNoFault`).
 
 [cols="1,3"]
 |===
@@ -3014,7 +3015,8 @@ listing looks at such a file twice before it ends.
   (`unlistableDirectoryEndsTheListing`);
 * what is no fault (`whatIsNoFault`, `prefixWithoutADirectory`, `unlistableLockDirectoryIsNoFault`) and the four
   races, each with a repository that changes the reference between the two reads (`deletedBetweenTheReadsIsNoFault`,
-  `directoryReplacedBetweenTheReadsIsNoFault`, `packedBetweenTheReadsIsNoFault`, `createdBetweenTheReadsIsNoFault`);
+  `directoryReplacedBetweenTheReadsIsNoFault`, `referenceReplacedByADirectoryBetweenTheReadsIsNoFault`,
+  `packedBetweenTheReadsIsNoFault`, `createdBetweenTheReadsIsNoFault`);
 * the two repositories that keep the answer of JGit (`inMemoryKeepsTheAnswerOfJGit`, `reftableKeepsTheAnswerOfJGit`),
   and the one with the extension alone that is checked (`reftableExtensionWithoutItsFormatVersionIsChecked`).
 

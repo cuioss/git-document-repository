@@ -252,20 +252,19 @@ public final class StoreIndex<E> implements AutoCloseable {
          * requested from a contributor of a running refresh or snapshot of this or any other index of the writer,
          * which holds the shared lock already (a hold count above one), is deferred to the next save, finalize or fetch: it neither
          * refreshes nor clears the flag, so a contributor that fetches cannot recurse, and two indexes of a writer
-         * never wait for each other's lock. An index that is current lists the branches instead and is marked stale
-         * when that fails ({@link #markStaleUnlessListed()}).
+         * never wait for each other's lock. An index that is current lists the branches instead, also for such a
+         * nested call, and is marked stale when that fails ({@link #markStaleUnlessListed()}).
          */
         @Override
         public void unchanged() {
             lock.lock();
             try {
                 // the hold count, not an own flag: only the outermost holder retries, a nested call returns
-                if (lock.getHoldCount() == 1) {
-                    if (stale) {
-                        refreshQuietly();
-                    } else {
-                        markStaleUnlessListed();
-                    }
+                if (!stale) {
+                    // also for a nested call: the listing takes no lock and starts no refresh
+                    markStaleUnlessListed();
+                } else if (lock.getHoldCount() == 1) {
+                    refreshQuietly();
                 }
             } finally {
                 lock.unlock();
@@ -276,12 +275,17 @@ public final class StoreIndex<E> implements AutoCloseable {
          * Lists the branches for an operation that moved no reference, and marks the index stale when the listing
          * fails: a branch whose reference file is no reference may stand at a commit the index does not hold, and an
          * operation that ends at that file moves nothing (GDR-CORE-23). The next save, finalize or fetch then retries
-         * the refresh.
+         * the refresh. It runs also for an operation a contributor of a running refresh or snapshot makes; a refresh
+         * that runs then keeps the mark.
          */
         private void markStaleUnlessListed() {
             try {
                 RepositoryReader.references(repository, StoreReferences.HEADS);
             } catch (IOException e) {
+                if (lock.getHoldCount() > 1) {
+                    // a refresh that runs keeps the mark, as for a move a contributor reports
+                    movedDuringRefresh = true;
+                }
                 stale = true;
                 LOGGER.debug("The branches of the index of %s were not listed: %s", alias, e.getClass().getName());
             }
