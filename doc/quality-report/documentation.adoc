@@ -475,6 +475,8 @@ library.
 === DOCS-23: The module section of `AGENTS.md` is a second design document
 *Severity:* low. *Category:* duplication. *Verified:* by script.
 
+*Fixed:* #296, the module section moved from `AGENTS.md` to xref:../module-reference.adoc[Module Reference], which is read per module before a change; `AGENTS.md` keeps one row per module. The entries keep their length.
+
 *Where:* `AGENTS.md:38-330`.
 
 *Claimed:* "One paragraph per module: its package, its entry types and where the rest is" (`AGENTS.md:40`).
@@ -596,6 +598,8 @@ texts, private members included, 486 only repeat the name of the parameter.
 [#DOCS-31]
 === DOCS-31: The agent instructions disagree on how to build
 *Severity:* info. *Category:* consistency. *Verified:* by reading.
+
+*Fixed:* #296, `CLAUDE.md` states that the `./mvnw` commands of `AGENTS.md` are passed to the build executor, both files run the quality gate with tests, and the release skill cites neither the rule nor the script.
 
 *Where:* `AGENTS.md:384-394`, `CLAUDE.md` (Build Commands), `.claude/skills/land-spec/SKILL.md:51`,
 `.claude/skills/release/SKILL.md:10`, `:28`, `:95`.

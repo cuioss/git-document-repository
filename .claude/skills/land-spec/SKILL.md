@@ -79,17 +79,8 @@ command again.
    only change is a version or a citation second). Count again before you add anything to an open pull request, and
    count what it draws in, as an index or the documents that link to a file you delete; when that passes the limit,
    leave it to a follow-up and name it under Residue. Leave the first part room: the fixes of a review add files, and a
-   first part at 100 files has reached 108 after one review and needed a second split. A split runs like this:
-   - Do the whole work on the first branch. Then one commit returns the files of the second part to the state of
-     `main`; keep their list and their diff in the progress directory.
-   - Cut along commits, one per deliverable, and not along files when the parts share classes: parts cut by file did not
-     compile on their own. Compile the first part with its tests before the push.
-   - Before the first push, search the first part for what only the second one brings: links to its new files and its
-     rows in a register or a traceability table. Two such leftovers have cost a commit of their own.
-   - The first pull request passes every gate and merges. Its body says which "Done when" waits for the second.
-   - The second part is a new branch from `origin/main` in the same worktree, with the same body slot: apply the kept
-     diff, pass every gate, merge.
-   - The landing is filed once, after the last part. _After the merge_ prunes every branch of the plan.
+   first part at 100 files has reached 108 after one review and needed a second split. A split runs as
+   `.claude/skills/land-spec/references/split.md` says.
 2. `plan-marshall:runbook-lane:runbook_lane executor-skew`. `skew` means the executor is behind the lane. When
    `executor_version` and `lane_version` differ in their last number only, by at most 10, continue and name both
    versions in the landing (owner's decision of 2026-12-22). A larger distance, or a difference in another number:
@@ -267,7 +258,8 @@ command again.
      build in a later call: a call that fetched, counted and built in one chain started a build of 11 minutes on a head
      already behind.
 2. Have one fresh agent, with `plan-marshall:persona-code-reviewer` loaded, check the diff against every "Done when"
-   and against the Sonar rules gate 5 lists as shown by no local build. When the change adds state that is kept from
+   and against the rules of
+   `.claude/skills/land-spec/references/sonar-rules.md` that no local build shows. When the change adds state that is kept from
    one call to the next, ask it also for every place that state is dropped or rebuilt, and for what each leaves behind
    when a call ends early. It reports and does not edit. Fix what holds.
    - Run this review before the first full build of gate 1, on a commit whose module tests are green: its findings
@@ -400,70 +392,8 @@ command again.
      Duplicated lines are a condition as well (`new_duplicated_lines_density`, above 3 % of the new lines): the same
      opening lines added to several classes fail it in a small pull request. Give them one method.
    - Sonar can report a rule on a line the pull request did not change, in any file it touches, and it counts a
-     renamed line as new code. So look before you push, not after:
-     - An unused `catch` parameter, try-with-resources variable, pattern variable or lambda parameter is `java:S7467`
-       or `java:S1481` and is fixed with the unnamed variable `_` (the owner's decision of 2026-12-21; no question
-       needed). The fix has follow-on rules: an unnamed resource is declared with `var` (`java:S7466`; a method
-       reference then takes its type from a cast), and an unnamed record component names no type (`java:S7475`). Fix
-       all of them in the touched files before the first push.
-     - Each `catch` clause renamed this way is a new line to cover. Predict the condition locally: build with
-       `"verify -Pcoverage"` and compare the changed lines of the main sources with the report
-       `target/site/jacoco/jacoco.xml` of each module.
-     - A file you touch later, a test file for the coverage included, brings its own findings into the pull request.
-     - So does a fix: hold the lines you write for a review or a Sonar finding against the list below as well. Two new
-       findings, one of them of the type bug, came from such fixes and turned the quality gate red.
-     - No local build shows these:
-       - `java:S5778`, a lambda of `assertThrows` with more than one call that can throw: build the arguments before
-         the lambda, so that it holds the one call.
-       - `java:S3776`, cognitive complexity, and `java:S1141`, a `try` within a `try`: give the part a method of its
-         own.
-       - `java:S107`, more than seven parameters: give those that belong together a record.
-       - `java:S1845`, two members whose names differ in case only, such as a constant `ID` beside a component `id`.
-       - `java:S2583`, of the type bug, a null check on a value whose type says it is never null: read a value that
-         comes from outside the module through a function typed `@Nullable`, as `StoreProviders` and
-         `Messaging.readId` do.
-       - `java:S8491`, a Javadoc comment with no declaration below it, which a method or a constant inserted between
-         a comment and its declaration leaves.
-       - `java:S6218`, of the type bug, a record with an array component: give it a list, or `equals`, `hashCode` and
-         `toString` of its own.
-       - `java:S3077`, of the type bug, a `volatile` field of a type that is no primitive: an atomic reference, or no
-         such field.
-       - `java:S1192`, a string literal repeated in one file: give it a constant.
-       - `java:S4144`, two methods with the same body, also two parameterized tests that differ in their values only:
-         make them one test, or give each the shape its case needs.
-       - `java:S9068`, `@Singleton` on a bean or a producer: use `@ApplicationScoped`, or, where the type takes no
-         client proxy (a record, a final class) or must exist at start, keep `@Singleton` and give the reason in a `//`
-         comment on the line above the annotation.
-       - `java:S5738`, a use of an API that is deprecated for removal, as `io.quarkus.arc.DefaultBean` is: move to its
-         replacement.
-       - `java:S5998`, of the type bug, a regular expression that repeats a group: check the form with a character class
-         and plain string tests.
-       - `java:S6916`, an `if` inside a `case` of a `switch`: a guard (`case … when`), or the conditions without a
-         `switch`.
-       - `java:S1130`, a `throws` clause for an exception the method cannot throw, as `throws Exception` on a test:
-         remove it.
-       - `java:S2637`, of the type bug, a `@Nullable` value that reaches a non-null type, also through `Optional.map`
-         over a nullable accessor or an accessor read twice: read it once into a local variable and branch on that.
-       - `java:S4449`, a value that can be null passed to a parameter that is not `@Nullable`: check the value before,
-         or declare `@Nullable` where null is meant.
-       - `java:S6213`, a lambda parameter or local variable named `record` or another restricted identifier: rename it.
-       - `java:S1871`, two branches of an `if` or a `switch` with the same body: join their conditions.
-       - `java:S6126`, a concatenated string of several lines: write a text block.
-       - `java:S6885`, `Math.max` around `Math.min`: use `Math.clamp`. Its first parameter is a `long`, so an `int`
-         subtraction passed there is `java:S2184`, of the type bug: cast one operand,
-         `Math.clamp((long) a - b, low, high)`.
-       - `java:S135`, more than one `break` or `continue` in a loop: give the body a method of its own that answers
-         whether to go on.
-       - `java:S3457`, a `\n` in a format string: where the text needs `\n` on every platform, join the lines
-         (`String.join("\n", …)`) instead of formatting them.
-       - `java:S8786`, a regular expression that backtracks, such as `\s*(.*)`, where both parts match the same
-         characters: drop the first and strip the group in code.
-       - `java:S1117`, a local variable with the name of a field: rename the variable.
-       - `java:S127`, a loop counter changed in the body of its `for`: use a `while` loop.
-       - `java:S1643`, a string put together with `+=` in a loop: use a `StringBuilder` or a joining collector.
-       - `java:S2677`, a `read` whose result is not used: use the result.
-       - `java:S2692`, `indexOf(…) > 0`, which leaves out a match at the start: compare with `>= 0` or `== -1`, or say
-         with another method that the start is meant to be left out.
+     renamed line as new code. So look before you push, not after: before the first push, and before you push a
+     fix, check against `.claude/skills/land-spec/references/sonar-rules.md`.
 6. If `origin/main` moved in a path outside `.plan/orchestrator/`, or the pull request reports a conflict, merge it
    into the branch and pass gates 1 and 3 to 5 again. A move confined to the orchestrator ledger needs no merge: it
    brings no source, and the merge queue builds the merge. Then `ci pr merge-queue --pr-number <N>` and
