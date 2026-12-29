@@ -141,6 +141,21 @@ public final class MalformedObjects {
     }
 
     /**
+     * Writes a commit with the line {@code pfoo bar} right after its tree line: JGit 8.0.0 reads every line there
+     * that starts with {@code p} as a parent line and raises an {@code InvalidObjectIdException} for one without an
+     * object id, where stock Git reads an unknown header. A fetch that brings the commit as the tip of a reference
+     * fails when it parses that tip.
+     *
+     * @param repository the repository
+     * @param tree       the tree of the commit
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId parentLikeLineCommit(Repository repository, ObjectId tree) throws IOException {
+        return rawCommit(repository, TREE_HEADER + tree.name() + "\npfoo bar\n" + AUTHOR + COMMITTER + "\nm\n");
+    }
+
+    /**
      * Writes a commit that ends right after its tree line, which JGit reads on while it looks for a parent line.
      *
      * @param repository the repository

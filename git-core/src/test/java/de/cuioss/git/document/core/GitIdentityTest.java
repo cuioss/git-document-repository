@@ -358,10 +358,10 @@ class GitIdentityTest {
         var name = names.next();
         Repository repository = EasyMock.createMock(Repository.class);
         RefDatabase refDatabase = EasyMock.createMock(RefDatabase.class);
-        // no directory: the listing is the one of JGit
+        // no directory: the lookup of a name is the one of JGit
         EasyMock.expect(repository.getCommonDirectory()).andReturn(null).times(3);
         EasyMock.expect(repository.getRefDatabase()).andReturn(refDatabase).times(3);
-        EasyMock.expect(refDatabase.getRefs()).andThrow(new IOException(message)).times(3);
+        EasyMock.expect(refDatabase.exactRef(EasyMock.anyString())).andThrow(new IOException(message)).times(3);
         EasyMock.replay(repository, refDatabase);
 
         var lookup = GitIdentity.lookup(repository, name);
@@ -382,9 +382,10 @@ class GitIdentityTest {
         var prefix = "abcdef1";
         Repository repository = EasyMock.createMock(Repository.class);
         RefDatabase refDatabase = EasyMock.createMock(RefDatabase.class);
-        EasyMock.expect(repository.getCommonDirectory()).andReturn(null);
-        EasyMock.expect(repository.getRefDatabase()).andReturn(refDatabase);
-        EasyMock.expect(refDatabase.getRefs()).andReturn(List.of());
+        // one lookup below each of the three prefixes of a short name
+        EasyMock.expect(repository.getCommonDirectory()).andReturn(null).times(3);
+        EasyMock.expect(repository.getRefDatabase()).andReturn(refDatabase).times(3);
+        EasyMock.expect(refDatabase.exactRef(EasyMock.anyString())).andReturn(null).times(3);
         EasyMock.expect(repository.resolve(prefix)).andThrow(new IOException(message));
         EasyMock.replay(repository, refDatabase);
 
