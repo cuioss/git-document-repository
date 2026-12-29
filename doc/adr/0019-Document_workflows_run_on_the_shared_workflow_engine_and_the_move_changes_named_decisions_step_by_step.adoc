@@ -88,7 +88,7 @@ definition while documents are open.
 
 The state leaves `document.yaml`. A directory of the document reserved to the library, `gdr/`, holds the status, the
 stage completions, the review records and the stored tasks. It has the name of the reserved key of the data, so the
-library has one name in a document. The content files hold no state; the key `gdr` of `document.yaml` keeps what is no
+library has one name in a document (owner, 2026-12-29). The content files hold no state; the key `gdr` of `document.yaml` keeps what is no
 state.
 
 * The index entry, the listing `ListDocuments`, the time a deadline counts from and the due notifications of
@@ -99,7 +99,7 @@ state.
   is refused from step 1 on, as a schema that declares the reserved key is.
 * A signing key restricted with `paths` must cover the directory. A listed directory covers everything below it, so a
   key restricted to the directory of a collection does.
-* A template and a condition go on reading the state as `gdr.state`. From step 2 on the library takes the value from
+* A template and a condition go on reading the state as `gdr.state` (owner, 2026-12-29). From step 2 on the library takes the value from
   the status and puts it under the reserved key of the data it gives them; no file holds it there. A template and a
   condition are therefore written as they are today, and the generated output depends on the status as well as on the
   data (xref:../requirements/git-forms.adoc#GDR-FORMS-4[GDR-FORMS-4]).

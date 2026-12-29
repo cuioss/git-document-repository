@@ -221,8 +221,8 @@ transitions:
   the document is as that commit holds it, and saves no content of its own; a branch that moved on is
   `CHANGED_SINCE_REVIEW` (owner, 2026-12-08). The files below the reserved directory `gdr/` of a document
   (xref:0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019])
-  are no content: where the branch may move without the document changing, as for a numbered entry, a commit of them
-  alone leaves the reviewed commit valid.
+  are no content: for a numbered entry, whose branch moves with the saves of other entries, a commit of them alone
+  leaves the reviewed commit valid.
 * *Distinct performers.* `distinct-from` lists the transitions whose performer may not perform this one, and with
   `editors` every author of a save since the last version; a performer the rule names is `SAME_PERSON` (owner,
   2026-12-08). For a transition that leaves a finalized state, as `publish` above, the commits count from the version

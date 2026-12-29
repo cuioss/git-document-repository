@@ -404,7 +404,7 @@ SaveResult result = writer.saveFromStep(caller, attestation, key, message,
         attempt -> new SaveStep.Edits(List.of(new GitTreeEdit.Put(path, content))));
 ----
 
-Source: `SaveFromStepTest.savesWithoutADraft`. The commit holds the edits the step returns for the tip of the working
+Source: `SaveFromStepTest.savesWithoutADraft`, which passes a `SaveReceipt` as well. The commit holds the edits the step returns for the tip of the working
 branch, and nothing of a draft. Use it for a write the library or the application makes itself, which no user staged:
 the caller needs no draft, and a draft of that caller for the key is afterwards what it was, with the records of the
 saves that applied it (`leavesADraftWithChangesAsItIs`, `leavesAnAppliedDraftAsItIs`). Use `save` for what a user
@@ -414,7 +414,10 @@ staged in a draft.
   `blobIds` and `tipBlobIds` are the same until the step returns its edits.
 * It takes no expected blob ids: the step reads the tip and refuses what it cannot write onto.
 * It creates no branch. Without the working branch it ends as the passed-on `NOT_FOUND`, detail
-  `<target>: step: no target branch`, and the step is not called (`createsNoBranch`).
+  `step: no target branch`, and the step is not called (`createsNoBranch`).
+* No draft records what it published. After `UNREACHABLE` or a passed-on `FAILED` the remote may hold the commit. A
+  repeated call runs the step on the fetched tip, so a step whose edits add to what the tip holds, as a counter or an
+  appended line, must recognise its own write there.
 * A step whose edits leave the tree of the tip as it is writes no commit and reports saved with that tip
   (`writesNoCommitForAStepThatChangesNothing`).
 * Everything else is as for `save`: the lease and the attempts, the hold of a branch, the refusal of a message with a

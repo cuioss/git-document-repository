@@ -74,7 +74,7 @@ final class ContentChange {
          * The side without the files of the reserved directory of the document or entry, which are the library's and
          * no content ({@link DocumentLayout#isReserved}).
          */
-        Side content(String directory) {
+        Side withoutReserved(String directory) {
             return new Side(DocumentLayout.content(blobIds, directory), DocumentLayout.content(modes, directory),
                     content);
         }
@@ -136,7 +136,8 @@ final class ContentChange {
      * @return whether the content differs
      */
     static boolean between(Side before, Side after, Scope scope) {
-        return betweenContent(before.content(scope.directory()), after.content(scope.directory()), scope);
+        return betweenContent(before.withoutReserved(scope.directory()), after.withoutReserved(scope.directory()),
+                scope);
     }
 
     /** Whether two sides without the files of the reserved directory differ in content. */

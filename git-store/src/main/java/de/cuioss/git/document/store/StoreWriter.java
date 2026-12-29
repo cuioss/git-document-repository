@@ -616,6 +616,11 @@ public final class StoreWriter implements AutoCloseable {
      * {@link #save(Caller, Attestation, DocumentKey, Map, String, SaveStep)}: the lease and the attempts with their
      * pause, a held target branch, the signing, the refusal of a finalize subject as the message, the readable key of
      * a per-key collection, the references emitted to the indexes and the listeners, and the exceptions of the step.
+     * <p>
+     * No draft records what such a save published. After an end that does not tell whether the remote took the push
+     * ({@link StoreOutcome#UNREACHABLE}, a passed-on {@code FAILED}), a repeated call runs the step on the fetched
+     * tip, which may hold the commit of the call before: a step whose edits add to what the tip holds recognises its
+     * own write there.
      *
      * @param caller      the user in whose name the commit is written; the pseudonym the directory holds for them is
      *                    the commit's author and the trailer {@code Actor}

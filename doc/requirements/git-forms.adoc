@@ -433,8 +433,9 @@ the name of the outcome is the owner's decision of 2026-12-08.
 * Such a transition must save no content of its own.
 * A finalize of a reviewed revision whose version was not created must be completed only for the revision that was
   reviewed.
-* Where the branch of a document may move without the document changing, a commit that changes only files below the
-  reserved directory of the document (<<GDR-FORMS-3>>) must leave the reviewed revision valid.
+* The branch of a numbered kind is shared by its entries and moves without an entry changing. There a commit that
+  changes only files below the reserved directory of the entry (<<GDR-FORMS-3>>) must leave the reviewed revision
+  valid, as a commit of another entry does.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-19[GDR-FORMS-19].
 

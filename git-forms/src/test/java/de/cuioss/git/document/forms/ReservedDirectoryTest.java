@@ -45,7 +45,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -53,7 +52,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-
 
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitions.Change;
@@ -100,6 +98,19 @@ class ReservedDirectoryTest {
 
     private static final String RESERVED_DRAFT = "draft: a changed file below the reserved directory of the document";
 
+    private static final String STATUS = "a: 1\n";
+    private static final String CONTENT = "Content.\n";
+    private static final String NOTE = "note";
+    private static final String SUBMIT = "submit";
+    private static final String APPROVE = "approve";
+    private static final String RELEASE = "release";
+    private static final String TRIAGE = "triage";
+    private static final String FILE_NAME = "offer.txt";
+    private static final String MEDIA_TYPE = "text/plain";
+    private static final String NUMBERED_NAME = "an entry of a numbered kind: {0}";
+    private static final String BRANCH_UNCHANGED = "the branch unchanged";
+    private static final String SUMMARY = "narrative/summary.adoc";
+
     private static final Result EDIT_REFUSED = refused(MALFORMED, RESERVED_EDIT);
 
     private static final Result DRAFT_REFUSED = refused(MALFORMED, RESERVED_DRAFT);
@@ -118,7 +129,7 @@ class ReservedDirectoryTest {
 
     /** A content file of a document or entry, which leaves its fields. */
     private static GitTreeEdit content(DocumentKey key, String text) {
-        return new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes(text));
+        return new GitTreeEdit.Put(directory(key) + SUMMARY, bytes(text));
     }
 
     private static GitTreeEdit entry(DocumentKey key, String title) {
@@ -132,7 +143,7 @@ class ReservedDirectoryTest {
     /** Writes onto the branch as the library does: one commit whose edits come from the step alone. */
     private static String library(Fixture fixture, Caller caller, DocumentKey key, GitTreeEdit... edits) {
         var saved = fixture.writer().saveFromStep(caller, ATTESTATION, key, "Library write",
-                attempt -> new SaveStep.Edits(List.of(edits)));
+                _ -> new SaveStep.Edits(List.of(edits)));
         return assertInstanceOf(SaveResult.Saved.class, saved, () -> "the library write is saved: " + saved)
                 .commitId();
     }
@@ -158,14 +169,14 @@ class ReservedDirectoryTest {
             return key;
         }
         var draft = RunningNumbers.newKey(numbered());
-        return performed(fixture.perform(AUTHOR, ATTESTATION, draft, "submit", List.of(entry(draft, "First")))).key();
+        return performed(fixture.perform(AUTHOR, ATTESTATION, draft, SUBMIT, List.of(entry(draft, "First")))).key();
     }
 
     @Nested
     @DisplayName("No call writes below it")
     class Refused {
 
-        @ParameterizedTest(name = "an entry of a numbered kind: {0}")
+        @ParameterizedTest(name = NUMBERED_NAME)
         @ValueSource(booleans = {false, true})
         @DisplayName("GDR-FORMS-22: an edit below the reserved directory, a put or a deletion, is refused; an edit"
                 + " of a content file is saved")
@@ -176,27 +187,27 @@ class ReservedDirectoryTest {
                 var target = StoreReferences.target(key);
                 var before = tip(remote.repository(), target);
 
-                var put = fixture.perform(REVIEWER, ATTESTATION, key, "note", List.of(reservedPut(key, "a: 1\n")));
-                var deleted = fixture.perform(REVIEWER, ATTESTATION, key, "note",
+                var put = fixture.perform(REVIEWER, ATTESTATION, key, NOTE, List.of(reservedPut(key, STATUS)));
+                var deleted = fixture.perform(REVIEWER, ATTESTATION, key, NOTE,
                         List.of(new GitTreeEdit.Delete(reserved(key))));
-                var exact = fixture.perform(REVIEWER, ATTESTATION, key, "note",
+                var exact = fixture.perform(REVIEWER, ATTESTATION, key, NOTE,
                         List.of(new GitTreeEdit.Put(directory(key) + "gdr", bytes("a file at its place\n"))));
                 var afterRefusals = tip(remote.repository(), target);
-                var control = fixture.perform(REVIEWER, ATTESTATION, key, "note",
-                        List.of(content(key, "Content.\n")));
+                var control = fixture.perform(REVIEWER, ATTESTATION, key, NOTE,
+                        List.of(content(key, CONTENT)));
 
                 assertAll(
                         () -> assertEquals(EDIT_REFUSED, put, "a put, naming no path"),
                         () -> assertEquals(EDIT_REFUSED, deleted, "a deletion"),
                         () -> assertEquals(EDIT_REFUSED, exact, "a file at the place of the directory"),
-                        () -> assertEquals(before, afterRefusals, "the branch unchanged"),
+                        () -> assertEquals(before, afterRefusals, BRANCH_UNCHANGED),
                         () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-reviewer", key))),
                                 "no draft written by the refused calls"),
                         () -> performed(control));
             }
         }
 
-        @ParameterizedTest(name = "an entry of a numbered kind: {0}")
+        @ParameterizedTest(name = NUMBERED_NAME)
         @ValueSource(booleans = {false, true})
         @DisplayName("GDR-FORMS-22: a draft that brings a file below the reserved directory is refused; a draft with"
                 + " a content file is saved")
@@ -206,23 +217,23 @@ class ReservedDirectoryTest {
                 var key = inReview(fixture, numbered);
                 var target = StoreReferences.target(key);
                 var before = tip(remote.repository(), target);
-                autosave(fixture, REVIEWER, key, reservedPut(key, "a: 1\n"), content(key, "Beside it.\n"));
-                autosave(fixture, THIRD, key, content(key, "Content.\n"));
+                autosave(fixture, REVIEWER, key, reservedPut(key, STATUS), content(key, "Beside it.\n"));
+                autosave(fixture, THIRD, key, content(key, CONTENT));
 
-                var result = perform(fixture, REVIEWER, key, "note");
+                var result = perform(fixture, REVIEWER, key, NOTE);
                 var afterRefusal = tip(remote.repository(), target);
-                var control = perform(fixture, THIRD, key, "note");
+                var control = perform(fixture, THIRD, key, NOTE);
 
                 assertAll(
                         () -> assertEquals(DRAFT_REFUSED, result, "refused, naming no path"),
-                        () -> assertEquals(before, afterRefusal, "the branch unchanged"),
+                        () -> assertEquals(before, afterRefusal, BRANCH_UNCHANGED),
                         () -> performed(control),
-                        () -> assertEquals("Content.\n", files(remote.repository(), target)
-                                .get(directory(key) + "narrative/summary.adoc"), "the control is saved"));
+                        () -> assertEquals(CONTENT, files(remote.repository(), target)
+                                .get(directory(key) + SUMMARY), "the control is saved"));
             }
         }
 
-        @ParameterizedTest(name = "an entry of a numbered kind: {0}")
+        @ParameterizedTest(name = NUMBERED_NAME)
         @ValueSource(booleans = {false, true})
         @DisplayName("GDR-FORMS-22: a draft that changes or deletes a file the library wrote there is refused")
         void draftOverALibraryFile(boolean numbered, @Remote LocalRemote remote) {
@@ -230,19 +241,19 @@ class ReservedDirectoryTest {
             try (var fixture = open(remote, numbered, WORKFLOW)) {
                 var key = inReview(fixture, numbered);
                 var target = StoreReferences.target(key);
-                var written = library(fixture, AUTHOR, key, reservedPut(key, "a: 1\n"));
+                var written = library(fixture, AUTHOR, key, reservedPut(key, STATUS));
                 autosave(fixture, REVIEWER, key, reservedPut(key, "a: 2\n"));
                 autosave(fixture, THIRD, key, new GitTreeEdit.Delete(reserved(key)));
 
-                var changed = perform(fixture, REVIEWER, key, "note");
-                var deleted = perform(fixture, THIRD, key, "note");
+                var changed = perform(fixture, REVIEWER, key, NOTE);
+                var deleted = perform(fixture, THIRD, key, NOTE);
 
                 assertAll(
                         () -> assertEquals(DRAFT_REFUSED, changed, "a changed file"),
                         () -> assertEquals(DRAFT_REFUSED, deleted, "a deleted file"),
                         () -> assertEquals(written, Objects.requireNonNull(tip(remote.repository(), target)).name(),
                                 "the branch as the library left it"),
-                        () -> assertEquals("a: 1\n", files(remote.repository(), target).get(reserved(key)),
+                        () -> assertEquals(STATUS, files(remote.repository(), target).get(reserved(key)),
                                 "the file of the library"));
             }
         }
@@ -260,28 +271,28 @@ class ReservedDirectoryTest {
                 var before = tip(remote.repository(), target);
                 // the lookups are the resolution, the draft write and the save: the write lands before the save
                 TestPersons.beforeLookup(caller, 2, () -> autosave(fixture, caller, key,
-                        reservedFile ? reservedPut(key, "a: 1\n") : content(key, "Written meanwhile.\n")));
+                        reservedFile ? reservedPut(key, STATUS) : content(key, "Written meanwhile.\n")));
 
-                var result = perform(fixture, caller, key, "approve");
+                var result = perform(fixture, caller, key, APPROVE);
 
                 if (reservedFile) {
                     assertAll(
                             () -> assertEquals(DRAFT_REFUSED, result, "refused on the attempt"),
-                            () -> assertEquals(before, tip(remote.repository(), target), "the branch unchanged"),
+                            () -> assertEquals(before, tip(remote.repository(), target), BRANCH_UNCHANGED),
                             () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)),
                                     "no version"));
                 } else {
                     assertAll(
                             () -> performed(result),
                             () -> assertEquals("Written meanwhile.\n", files(remote.repository(), target)
-                                    .get(directory(key) + "narrative/summary.adoc"), "the content file is saved"));
+                                    .get(directory(key) + SUMMARY), "the content file is saved"));
                 }
             } finally {
                 TestPersons.forget(caller);
             }
         }
 
-        @ParameterizedTest(name = "an entry of a numbered kind: {0}")
+        @ParameterizedTest(name = NUMBERED_NAME)
         @ValueSource(booleans = {false, true})
         @DisplayName("GDR-FORMS-22: attach and detach onto a draft with a file below the reserved directory are"
                 + " refused, nothing uploaded; onto a draft with a content file a file is attached")
@@ -290,20 +301,20 @@ class ReservedDirectoryTest {
             var bytes = bytes("an offer");
             try (var fixture = open(remote, numbered, WORKFLOW)) {
                 var key = inReview(fixture, numbered);
-                autosave(fixture, REVIEWER, key, reservedPut(key, "a: 1\n"));
-                autosave(fixture, THIRD, key, content(key, "Content.\n"));
+                autosave(fixture, REVIEWER, key, reservedPut(key, STATUS));
+                autosave(fixture, THIRD, key, content(key, CONTENT));
                 var draft = value(StoreReferences.draft("p-reviewer", key));
                 var drafted = tip(fixture.bareClone(), draft);
                 var attachments = new Attachments(fixture.writer(), kind(numbered), schema(),
                         IntegrityFixtures.workflow(WORKFLOW), null);
-                var attachment = Objects.requireNonNull(Attachment.of(Ulid.next(), "offer.txt", "text/plain",
+                var attachment = Objects.requireNonNull(Attachment.of(Ulid.next(), FILE_NAME, MEDIA_TYPE,
                         bytes.length).value());
                 var stream = new ByteArrayInputStream(bytes);
 
-                var attached = attachments.attach(REVIEWER, key, "offer.txt", "text/plain", stream, bytes.length,
+                var attached = attachments.attach(REVIEWER, key, FILE_NAME, MEDIA_TYPE, stream, bytes.length,
                         "Attach");
                 var detached = attachments.detach(REVIEWER, key, attachment, "Detach");
-                var control = attachments.attach(THIRD, key, "offer.txt", "text/plain",
+                var control = attachments.attach(THIRD, key, FILE_NAME, MEDIA_TYPE,
                         new ByteArrayInputStream(bytes), bytes.length, "Attach");
 
                 assertAll(
@@ -321,7 +332,7 @@ class ReservedDirectoryTest {
             seedMain(remote);
             var key = document();
             try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW)) {
-                var edited = fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(reservedPut(key, "a: 1\n")));
+                var edited = fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(reservedPut(key, STATUS)));
                 var afterEdit = tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key)));
                 var control = fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(content(key, "Own.\n")));
 
@@ -343,12 +354,12 @@ class ReservedDirectoryTest {
                          new TestSigning(Integer.MAX_VALUE))) {
                 value(fixture.writer().fetch());
 
-                var completed = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "triage",
-                        Change.of(List.of(reservedPut(key, "a: 1\n")), "Complete"));
-                autosave(fixture, REVIEWER, key, reservedPut(key, "a: 1\n"));
-                var reopened = fixture.transitions().reopen(REVIEWER, ATTESTATION, key, "triage",
+                var completed = fixture.transitions().complete(AUTHOR, ATTESTATION, key, TRIAGE,
+                        Change.of(List.of(reservedPut(key, STATUS)), "Complete"));
+                autosave(fixture, REVIEWER, key, reservedPut(key, STATUS));
+                var reopened = fixture.transitions().reopen(REVIEWER, ATTESTATION, key, TRIAGE,
                         Change.of(List.of(), "Reopen"));
-                var control = fixture.transitions().reopen(AUTHOR, ATTESTATION, key, "triage",
+                var control = fixture.transitions().reopen(AUTHOR, ATTESTATION, key, TRIAGE,
                         Change.of(List.of(), "Reopen"));
 
                 assertAll(
@@ -389,23 +400,23 @@ class ReservedDirectoryTest {
             seedMain(remote);
             try (var fixture = open(remote, true, WORKFLOW)) {
                 var first = RunningNumbers.newKey(numbered());
-                var firstSave = performed(fixture.perform(AUTHOR, ATTESTATION, first, "submit",
+                var firstSave = performed(fixture.perform(AUTHOR, ATTESTATION, first, SUBMIT,
                         List.of(entry(first, "First"))));
                 var second = RunningNumbers.newKey(numbered());
-                var secondSave = performed(fixture.perform(AUTHOR, ATTESTATION, second, "submit",
+                var secondSave = performed(fixture.perform(AUTHOR, ATTESTATION, second, SUBMIT,
                         List.of(entry(second, "Second"))));
-                library(fixture, THIRD, firstSave.key(), reservedPut(firstSave.key(), "a: 1\n"));
-                library(fixture, THIRD, secondSave.key(), content(secondSave.key(), "Content.\n"));
+                library(fixture, THIRD, firstSave.key(), reservedPut(firstSave.key(), STATUS));
+                library(fixture, THIRD, secondSave.key(), content(secondSave.key(), CONTENT));
 
-                var reviewed = perform(fixture, REVIEWER, firstSave.key(), "approve",
+                var reviewed = perform(fixture, REVIEWER, firstSave.key(), APPROVE,
                         Change.of(List.of(), "Approve").reviewed(firstSave.commitId()));
-                var control = perform(fixture, REVIEWER, secondSave.key(), "approve",
+                var control = perform(fixture, REVIEWER, secondSave.key(), APPROVE,
                         Change.of(List.of(), "Approve").reviewed(secondSave.commitId()));
 
                 assertAll(
                         () -> assertEquals(1, Objects.requireNonNull(performed(reviewed).version()).number(),
                                 "the entry is finalized as reviewed"),
-                        () -> assertEquals("a: 1\n", files(remote.repository(),
+                        () -> assertEquals(STATUS, files(remote.repository(),
                                         StoreReferences.target(firstSave.key())).get(reserved(firstSave.key())),
                                 "the file of the library stays"),
                         () -> assertEquals(MOVED, control, "a content file moves the reviewed entry on"));
@@ -422,11 +433,11 @@ class ReservedDirectoryTest {
             try (var fixture = open(remote, false, FourEyesTest.DISTINCT)) {
                 submitted(fixture, key);
                 submitted(fixture, other);
-                library(fixture, REVIEWER, key, reservedPut(key, "a: 1\n"));
-                library(fixture, REVIEWER, other, content(other, "Content.\n"));
+                library(fixture, REVIEWER, key, reservedPut(key, STATUS));
+                library(fixture, REVIEWER, other, content(other, CONTENT));
 
-                var released = perform(fixture, REVIEWER, key, "release");
-                var control = perform(fixture, REVIEWER, other, "release");
+                var released = perform(fixture, REVIEWER, key, RELEASE);
+                var control = perform(fixture, REVIEWER, other, RELEASE);
 
                 assertAll(
                         () -> assertEquals(1, Objects.requireNonNull(performed(released).version()).number(),
@@ -435,7 +446,7 @@ class ReservedDirectoryTest {
             }
         }
 
-        @ParameterizedTest(name = "an entry of a numbered kind: {0}")
+        @ParameterizedTest(name = NUMBERED_NAME)
         @ValueSource(booleans = {false, true})
         @DisplayName("GDR-FORMS-5: a finalize is complete after a commit of the reserved directory alone: it is not"
                 + " performed again")
@@ -443,11 +454,11 @@ class ReservedDirectoryTest {
             seedMain(remote);
             try (var fixture = open(remote, numbered, WORKFLOW)) {
                 var key = inReview(fixture, numbered);
-                var first = performed(perform(fixture, REVIEWER, key, "approve"));
+                var first = performed(perform(fixture, REVIEWER, key, APPROVE));
                 var versionCommit = tip(remote.repository(), StoreReferences.MAIN);
-                library(fixture, THIRD, key, reservedPut(key, "a: 1\n"));
+                library(fixture, THIRD, key, reservedPut(key, STATUS));
 
-                var repeated = perform(fixture, REVIEWER, key, "approve");
+                var repeated = perform(fixture, REVIEWER, key, APPROVE);
 
                 assertAll(
                         () -> assertEquals(1, Objects.requireNonNull(first.version()).number(), "the first version"),
@@ -461,19 +472,49 @@ class ReservedDirectoryTest {
         }
 
         @Test
+        @DisplayName("GDR-FORMS-5: the version of an entry holds its saved state across commits of the reserved"
+                + " directory alone, more of them than one page of its history, and not across a commit of content")
+        void versionHoldsAcrossIt(@Remote LocalRemote remote) {
+            seedMain(remote);
+            var definition = defined(numbered(), schema(), IntegrityFixtures.workflow(WORKFLOW), null);
+            try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
+                         new TestSigning(Integer.MAX_VALUE))) {
+                var key = inReview(fixture, true);
+                var version = Objects.requireNonNull(performed(perform(fixture, REVIEWER, key, APPROVE)).version());
+                var context = new TransitionContext(fixture.bareClone(), definition,
+                        DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index()),
+                        TestPersons.DIRECTORY);
+                var libraryWrite = "";
+                for (int write = 0; write <= Deadlines.FIRST_PAGE; write++) {
+                    libraryWrite = library(fixture, THIRD, key, reservedPut(key, "a: " + write + "\n"));
+                }
+                var afterLibrary = libraryWrite;
+                var withContent = library(fixture, THIRD, key, content(key, CONTENT));
+
+                assertAll(
+                        () -> assertEquals(FormsResult.ok(true),
+                                context.versionHolds(version.commitId(), key, afterLibrary),
+                                "the version holds the state after the writes of the library"),
+                        () -> assertEquals(FormsResult.ok(false),
+                                context.versionHolds(version.commitId(), key, withContent),
+                                "a commit of content is one the version does not hold"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-FORMS-20: VerifyFourEyes passes a version whose finalizer wrote the reserved directory alone"
                 + " before it, and reports one whose finalizer wrote a content file")
-        void verifyFourEyesPasses(@Remote LocalRemote remote) throws IOException {
+        void verifyFourEyesPasses(@Remote LocalRemote remote) throws Exception {
             seedMain(remote);
             var key = document();
             var other = document();
             try (var fixture = open(remote, false, WORKFLOW)) {
                 submitted(fixture, key);
                 submitted(fixture, other);
-                library(fixture, REVIEWER, key, reservedPut(key, "a: 1\n"));
-                library(fixture, REVIEWER, other, content(other, "Content.\n"));
-                performed(perform(fixture, REVIEWER, key, "release"));
-                performed(perform(fixture, REVIEWER, other, "release"));
+                library(fixture, REVIEWER, key, reservedPut(key, STATUS));
+                library(fixture, REVIEWER, other, content(other, CONTENT));
+                performed(perform(fixture, REVIEWER, key, RELEASE));
+                performed(perform(fixture, REVIEWER, other, RELEASE));
             }
             Path configuration = temp.toRealPath().resolve("configuration");
             Files.createDirectories(configuration.resolve("schemas"));
@@ -506,6 +547,33 @@ class ReservedDirectoryTest {
     class NewEntry {
 
         @Test
+        @DisplayName("GDR-FORMS-22: an edit and a draft below the reserved directory of the ULID directory of a new"
+                + " entry are refused, and no number is allocated")
+        void refusedBelowItsUlid(@Remote LocalRemote remote) {
+            seedMain(remote);
+            try (var fixture = open(remote, true, WORKFLOW)) {
+                inReview(fixture, true);
+                var created = RunningNumbers.newKey(numbered());
+                var branch = StoreReferences.target(created);
+                var before = tip(remote.repository(), branch);
+
+                var edited = fixture.perform(AUTHOR, ATTESTATION, created, SUBMIT,
+                        List.of(entry(created, "New"), reservedPut(created, STATUS)));
+                autosave(fixture, REVIEWER, created, entry(created, "New"), reservedPut(created, STATUS));
+                var drafted = perform(fixture, REVIEWER, created, SUBMIT);
+                var afterRefusals = tip(remote.repository(), branch);
+                var control = performed(fixture.perform(AUTHOR, ATTESTATION, created, SUBMIT,
+                        List.of(entry(created, "New"))));
+
+                assertAll(
+                        () -> assertEquals(EDIT_REFUSED, edited, "the edit"),
+                        () -> assertEquals(DRAFT_REFUSED, drafted, "the draft"),
+                        () -> assertEquals(before, afterRefusals, BRANCH_UNCHANGED),
+                        () -> assertEquals("R-002", control.key().id(), "the control takes the next number"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-FORMS-9: a new entry with a file below the reserved directory keeps it below its number")
         void keepsItBelowItsNumber(@Remote LocalRemote remote) {
             seedMain(remote);
@@ -514,15 +582,15 @@ class ReservedDirectoryTest {
                 inReview(fixture, true);
                 var created = RunningNumbers.newKey(numbered());
                 var branch = StoreReferences.target(created);
-                library(fixture, AUTHOR, created, reservedPut(created, "a: 1\n"));
+                library(fixture, AUTHOR, created, reservedPut(created, STATUS));
 
-                var result = performed(fixture.perform(AUTHOR, ATTESTATION, created, "submit",
+                var result = performed(fixture.perform(AUTHOR, ATTESTATION, created, SUBMIT,
                         List.of(entry(created, "New"))));
 
                 var saved = files(remote.repository(), branch);
                 assertAll(
                         () -> assertEquals("R-002", result.key().id(), "the number"),
-                        () -> assertEquals("a: 1\n", saved.get(COLLECTION + "/R-002/gdr/status.yaml"),
+                        () -> assertEquals(STATUS, saved.get(COLLECTION + "/R-002/gdr/status.yaml"),
                                 "the file of the library below the number"),
                         () -> assertEquals(List.of(), saved.keySet().stream()
                                         .filter(path -> path.startsWith(directory(created))).toList(),

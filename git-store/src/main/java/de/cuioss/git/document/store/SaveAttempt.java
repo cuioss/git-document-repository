@@ -156,7 +156,8 @@ final class SaveAttempt {
      * {@code refs/applied/} and {@code refs/applying/} is read, written or deleted, whatever the end of the attempt.
      * Without the target branch the attempt is the passed-on {@link GitOutcome#NOT_FOUND} with the detail
      * {@value #NO_TARGET_BRANCH} and calls no step: such a save creates no branch. Edits that leave the tree of the
-     * tip as it is are {@link SaveResult.Saved} with that tip, no commit written.
+     * tip as it is are {@link SaveResult.Saved} with that tip, no commit written. Of two edits of one path the later
+     * one counts, as in {@link #run}.
      *
      * @param request the save, without a draft reference and with its step
      * @param drafted the signing, without a draft ({@link #undrafted})
@@ -187,7 +188,7 @@ final class SaveAttempt {
                 if (ended != null) {
                     return Optional.of(ended);
                 }
-                List<GitTreeEdit> edits = Objects.requireNonNull(stepped.edits());
+                List<GitTreeEdit> edits = merge(List.of(), Objects.requireNonNull(stepped.edits()));
                 List<String> overlapping = SaveTrees.overlapping(repository, edits, baseCommit);
                 if (!overlapping.isEmpty()) {
                     return Optional.of(new SaveResult.Conflicting(overlapping));
@@ -393,8 +394,9 @@ final class SaveAttempt {
 
     /**
      * Writes the signed, trailer-carrying save commit, pushes it with the lease and, once accepted, moves the local
-     * branch and settles the draft. Before the push the save records the draft commit it applies under the id of the save
-     * commit ({@link #recordApplying}); without that record nothing is pushed. A write that failed because the signing
+     * branch and settles the draft. Before the push a save of a draft records the draft commit it applies under the id of
+     * the save commit ({@link #recordApplying}); without that record nothing is pushed. A save from the step alone
+     * has no draft and writes no record. A write that failed because the signing
      * key source did not sign ends the save with the outcome of the source. A local branch that cannot be moved after the remote accepted the commit does not undo
      * the save: it is logged by the class of the error only, and the next fetch mirrors the remote branch into the
      * clone. Once the push was accepted, the step's binaries are consumed and their upload references deleted

@@ -120,6 +120,11 @@ class SaveFromStepTest {
         return Objects.requireNonNull(result.value(), "a success carries its value");
     }
 
+    private static final String DRAFT_SAME = "the draft and its records are the same";
+    private static final String REMOTE_UNCHANGED = "the remote is unchanged";
+    private static final String STEP_NOT_CALLED = "the step is not called";
+    private static final String NOTHING_PUSHED = "nothing is pushed";
+
     private static DocumentKey key() {
         var collection = value(DocumentCollection.of("c" + word(), Kind.PER_DOCUMENT));
         return value(DocumentKey.of(collection, Ulid.next()));
@@ -145,7 +150,15 @@ class SaveFromStepTest {
     }
 
     private static SaveStep putting(String path, String content) {
-        return attempt -> new SaveStep.Edits(List.of(new GitTreeEdit.Put(path, bytes(content))));
+        return _ -> new SaveStep.Edits(List.of(new GitTreeEdit.Put(path, bytes(content))));
+    }
+
+    /** A step that records the tip it is called with and puts a file of its own. */
+    private static SaveStep recording(List<String> calls) {
+        return attempt -> {
+            calls.add(attempt.tip());
+            return new SaveStep.Edits(List.of(new GitTreeEdit.Put(word(), bytes(content()))));
+        };
     }
 
     /** Writes a commit holding exactly the files onto a reference, forcing the reference. */
@@ -340,7 +353,7 @@ class SaveFromStepTest {
             assertAll(
                     () -> assertEquals(Map.of(value(StoreReferences.draft(author.pseudonym(), key)), draft), before,
                             "the draft is the only reference of a draft"),
-                    () -> assertEquals(before, fixture.draftState(), "the draft and its records are the same"),
+                    () -> assertEquals(before, fixture.draftState(), DRAFT_SAME),
                     () -> assertEquals(Map.of(kept, keptContent, stepped, steppedContent),
                             tree(remote.repository(), ObjectId.fromString(saved.commitId())),
                             "the commit holds nothing of the draft"));
@@ -368,7 +381,7 @@ class SaveFromStepTest {
             assertAll(
                     () -> assertInstanceOf(SaveResult.Saved.class, result, "saved"),
                     () -> assertEquals(3, before.size(), "the draft, its applied reference and one record"),
-                    () -> assertEquals(before, fixture.draftState(), "the draft and its records are the same"));
+                    () -> assertEquals(before, fixture.draftState(), DRAFT_SAME));
         }
     }
 
@@ -406,7 +419,7 @@ class SaveFromStepTest {
                             "the save commit is on the new tip"),
                     () -> assertEquals(Map.of(path, concurrent, stepped, steppedContent),
                             tree(remote.repository(), commit), "the new tip's file and the step's edit"),
-                    () -> assertEquals(before, fixture.draftState(), "the draft and its records are the same"));
+                    () -> assertEquals(before, fixture.draftState(), DRAFT_SAME));
         }
     }
 
@@ -424,16 +437,16 @@ class SaveFromStepTest {
             fixture.draft(author, key, puts(Map.of(word() + "d", content())));
             var before = fixture.draftState();
 
-            var none = fixture.saveFromStep(author, key, attempt -> new SaveStep.Edits(List.of()));
+            var none = fixture.saveFromStep(author, key, _ -> new SaveStep.Edits(List.of()));
             var restoring = fixture.saveFromStep(author, key, putting(path, same));
 
             assertAll(
                     () -> assertEquals(new SaveResult.Saved(tipId.name()), none, "saved as the tip, without edits"),
                     () -> assertEquals(new SaveResult.Saved(tipId.name()), restoring,
                             "saved as the tip, with an edit that leaves the tree as it is"),
-                    () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
-                    () -> assertEquals(tipId, tip(remote.repository(), target), "the remote is unchanged"),
-                    () -> assertEquals(before, fixture.draftState(), "the draft and its records are the same"));
+                    () -> assertEquals(List.of(), fixture.operations().pushes(), NOTHING_PUSHED),
+                    () -> assertEquals(tipId, tip(remote.repository(), target), REMOTE_UNCHANGED),
+                    () -> assertEquals(before, fixture.draftState(), DRAFT_SAME));
         }
     }
 
@@ -453,11 +466,11 @@ class SaveFromStepTest {
             fixture.write(StoreReferences.applied(draftRef), draft);
             var before = fixture.draftState();
 
-            var refused = fixture.saveFromStep(author, key, attempt -> new SaveStep.Refusal(StoreOutcome.MALFORMED));
-            var failed = fixture.saveFromStep(author, key, attempt -> {
+            var refused = fixture.saveFromStep(author, key, _ -> new SaveStep.Refusal(StoreOutcome.MALFORMED));
+            var failed = fixture.saveFromStep(author, key, _ -> {
                 throw new UncheckedIOException(new IOException(word()));
             });
-            SaveStep throwing = attempt -> {
+            SaveStep throwing = _ -> {
                 throw unchecked;
             };
             var thrown = assertThrows(IllegalStateException.class,
@@ -477,7 +490,7 @@ class SaveFromStepTest {
                             assertInstanceOf(SaveResult.NotSaved.class, rejected).outcome(), "the rejected push"),
                     () -> assertEquals(new StoreResult.PassedOn(GitOutcome.UNREACHABLE),
                             assertInstanceOf(SaveResult.NotSaved.class, unreachable).outcome(), "the failed push"),
-                    () -> assertEquals(tipId, tip(remote.repository(), target), "the remote is unchanged"),
+                    () -> assertEquals(tipId, tip(remote.repository(), target), REMOTE_UNCHANGED),
                     () -> assertEquals(before, fixture.draftState(),
                             "the draft and its records are the same, and no record of a push is left"));
         }
@@ -493,17 +506,79 @@ class SaveFromStepTest {
         List<String> calls = new ArrayList<>();
 
         try (var fixture = open(remote)) {
-            var result = fixture.saveFromStep(author, key, attempt -> {
-                calls.add(attempt.tip());
-                return new SaveStep.Edits(List.of(new GitTreeEdit.Put(word(), bytes(content()))));
-            });
+            var result = fixture.saveFromStep(author, key, recording(calls));
 
             assertAll(
                     () -> assertEquals(new SaveResult.NotSaved(new StoreResult.PassedOn(GitOutcome.NOT_FOUND),
                             "step: no target branch"), result, "not found"),
-                    () -> assertEquals(List.of(), calls, "the step is not called"),
-                    () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
+                    () -> assertEquals(List.of(), calls, STEP_NOT_CALLED),
+                    () -> assertEquals(List.of(), fixture.operations().pushes(), NOTHING_PUSHED),
                     () -> assertNull(tip(remote.repository(), target), "no branch is created"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: of two edits of the step on one path the later one counts")
+    void laterEditOfAPathCounts(@Remote LocalRemote remote) throws Exception {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var kept = word() + "a";
+        var keptContent = content();
+        commit(remote.repository(), target, Map.of(kept, keptContent));
+        var path = word() + "s";
+        var later = content();
+        var author = Author.of(pseudonym());
+
+        try (var fixture = open(remote)) {
+            var saved = assertInstanceOf(SaveResult.Saved.class, fixture.saveFromStep(author, key,
+                    _ -> new SaveStep.Edits(List.of(new GitTreeEdit.Put(path, bytes(content())),
+                            new GitTreeEdit.Put(path, bytes(later))))));
+
+            assertEquals(Map.of(kept, keptContent, path, later),
+                    tree(remote.repository(), ObjectId.fromString(saved.commitId())), "the later edit is saved");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-4: an edit below a file of the tip is a conflict naming the path, nothing pushed")
+    void conflictsOnAFileBelowAFile(@Remote LocalRemote remote) throws Exception {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var file = word() + "a";
+        var tipId = commit(remote.repository(), target, Map.of(file, content()));
+        var author = Author.of(pseudonym());
+
+        try (var fixture = open(remote)) {
+            var result = fixture.saveFromStep(author, key, putting(file + "/" + word(), content()));
+
+            assertAll(
+                    () -> assertInstanceOf(SaveResult.Conflicting.class, result, "a conflict"),
+                    () -> assertEquals(List.of(), fixture.operations().pushes(), NOTHING_PUSHED),
+                    () -> assertEquals(tipId, tip(remote.repository(), target), REMOTE_UNCHANGED));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: a fetch that fails ends the save with its outcome, the step not called")
+    void endsAtAFailedFetch(@Remote LocalRemote remote) throws Exception {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var tipId = commit(remote.repository(), target, Map.of(word() + "a", content()));
+        var author = Author.of(pseudonym());
+        List<String> calls = new ArrayList<>();
+
+        try (var fixture = open(remote)) {
+            fixture.operations().failFetch(GitOutcome.UNREACHABLE);
+
+            var result = fixture.saveFromStep(author, key, recording(calls));
+
+            assertAll(
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.UNREACHABLE),
+                            assertInstanceOf(SaveResult.NotSaved.class, result, "not saved").outcome(),
+                            "the outcome of the fetch"),
+                    () -> assertEquals(List.of(), calls, STEP_NOT_CALLED),
+                    () -> assertEquals(List.of(), fixture.operations().pushes(), NOTHING_PUSHED),
+                    () -> assertEquals(tipId, tip(remote.repository(), target), REMOTE_UNCHANGED));
         }
     }
 
@@ -525,17 +600,14 @@ class SaveFromStepTest {
             }
             fixture.operations().unchangedFetches(1);
 
-            var result = fixture.saveFromStep(author, key, attempt -> {
-                calls.add(attempt.tip());
-                return new SaveStep.Edits(List.of(new GitTreeEdit.Put(word(), bytes(content()))));
-            });
+            var result = fixture.saveFromStep(author, key, recording(calls));
 
             assertAll(
                     () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.REFUSED,
                             target + ": held before " + broken.name()), result, "refused, naming the commit"),
-                    () -> assertEquals(List.of(), calls, "the step is not called"),
+                    () -> assertEquals(List.of(), calls, STEP_NOT_CALLED),
                     () -> assertEquals(List.of(), fixture.operations().pushes(), "no push"),
-                    () -> assertEquals(start, tip(remote.repository(), target), "the remote is unchanged"));
+                    () -> assertEquals(start, tip(remote.repository(), target), REMOTE_UNCHANGED));
         }
     }
 
@@ -548,10 +620,7 @@ class SaveFromStepTest {
         var tipId = commit(remote.repository(), target, Map.of(word() + "a", content()));
         var author = Author.of(pseudonym());
         List<String> calls = new ArrayList<>();
-        SaveStep step = attempt -> {
-            calls.add(attempt.tip());
-            return new SaveStep.Edits(List.of(new GitTreeEdit.Put(word(), bytes(content()))));
-        };
+        SaveStep step = recording(calls);
 
         try (var fixture = open(remote)) {
             var own = fixture.writer().saveFromStep(fixture.caller(author), ATTESTATION, key,
@@ -563,9 +632,9 @@ class SaveFromStepTest {
             assertAll(
                     () -> assertEquals(expected, own, "the finalize subject of the document"),
                     () -> assertEquals(expected, foreign, "the finalize subject of another document"),
-                    () -> assertEquals(List.of(), calls, "the step is not called"),
+                    () -> assertEquals(List.of(), calls, STEP_NOT_CALLED),
                     () -> assertEquals(List.of(), fixture.operations().fetches(), "nothing is fetched"),
-                    () -> assertEquals(tipId, tip(remote.repository(), target), "the remote is unchanged"));
+                    () -> assertEquals(tipId, tip(remote.repository(), target), REMOTE_UNCHANGED));
         }
     }
 

@@ -605,8 +605,9 @@ final class TransitionContext {
      * @param versionCommitId the full id of the version commit, or of a Git tag of it
      * @param key             the entry
      * @param savedCommitId   the full id of the saved commit, which holds the entry's directory
-     * @return {@link FormsOutcome#OK} with whether it does, {@code false} when the saved commit holds no file of the
-     *         entry; or the passed-on outcome of a history that cannot be read
+     * @return {@link FormsOutcome#OK} with whether it does, {@code false} when no commit of the saved commit's history
+     *         changed a file of the entry outside its reserved directory; or the passed-on outcome of a history that
+     *         cannot be read
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a version or source commit the clone
      *                                 does not hold and a trailer that names no commit id included
      */

@@ -796,8 +796,8 @@ The parts have a directory of their own, so a split property may carry any name 
 === The Reserved Directory
 
 The directory `gdr/` of a document or entry (`DocumentLayout.RESERVED_DIRECTORY`, the name of the reserved key) is
-the library's. The library writes no file into it; the rules below hold for every file a later version of the
-library, or a writer beside it, puts there
+the library's. The library writes no file into it; the rules below hold for every file a writer beside the
+transitions puts there
 (xref:../../doc/adr/0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019]).
 One rule says what lies in it, `DocumentLayout.isReserved(path, directory)`: the path `<collection>/<id>/gdr` itself,
 as a file at the place of the directory has it, and every path below it. A name that only starts with `gdr`, a
@@ -816,7 +816,7 @@ directory of that name deeper in the document and another case of the letters ar
 comparison with a reviewed commit (<<GDR-FORMS-19>>). `VersionHistory.since` lists no commit that changed nothing
 else of the directory (`CloneReader.changedContentOutside`), so its author is no editor, for the rule and for
 `VerifyFourEyes` (<<GDR-FORMS-20>>). `TransitionContext.versionHolds` passes over such a commit when it looks for the
-newest commit of an entry.
+newest commit of an entry (`ReservedDirectoryTest.versionHoldsAcrossIt`).
 
 |The index does not read it.
 |`DocumentLayout.isRead` is `false` for it, so `DocumentEntries.reads` leaves its files unopened, as it leaves an
@@ -3398,7 +3398,9 @@ document's target branch when the application read the document for the reviewer
 
 *What is compared.* The branch still holds what was reviewed when:
 
-* per-document kind: the tip of the working branch is the reviewed commit;
+* per-document kind: the tip of the working branch is the reviewed commit. Every commit onto that branch ends the
+  review, one of the reserved directory alone included: the branch is the document's own, and nothing but a write
+  about the document moves it;
 * numbered kind: the collection branch is shared by every entry, so its tip moves with the saves of other entries.
   The tip must have the reviewed commit in its history and hold the same files in the directory of the entry as that
   commit, compared by blob id and file mode (`TransitionGuards.unchangedSince`). The files below the reserved
