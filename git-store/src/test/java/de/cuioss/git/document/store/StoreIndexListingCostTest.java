@@ -22,9 +22,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -152,8 +154,12 @@ class StoreIndexListingCostTest {
                 }
             }
         }
-        reporter.publishEntry("refresh-median-ms", Long.toString(medianMillis(refreshes)));
-        reporter.publishEntry("listing-median-ms", Long.toString(medianMillis(listings)));
-        reporter.publishEntry("jgit-listing-median-ms", Long.toString(medianMillis(uncheckedListings)));
+        Map<String, String> medians = new LinkedHashMap<>();
+        medians.put("refresh-median-ms", Long.toString(medianMillis(refreshes)));
+        medians.put("listing-median-ms", Long.toString(medianMillis(listings)));
+        medians.put("jgit-listing-median-ms", Long.toString(medianMillis(uncheckedListings)));
+        reporter.publishEntry(medians);
+        // surefire keeps no report entry: the build directory holds the medians of the last run
+        Files.writeString(Path.of("target", "listing-cost.txt"), medians.toString());
     }
 }
