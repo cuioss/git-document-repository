@@ -1152,7 +1152,10 @@ repository, run it once per repository with the path of that entry. Exit codes:
    `<reference> <version commit> not checked: the version commit holds the document at several paths of the run`
    on standard error: run the check over one of these paths to check it there
    (`VersionRulesTest#documentBelowSeveralPathsOfTheRun`);
-* `2`: every other failure.
+* `2`: every other failure. A tag whose reference file is no reference is one, with the line
+  `FAILED read: de.cuioss.git.document.core.ReferenceListingException` on standard error: the run never takes such a
+  version for one that is not there (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23];
+  `VerifyFourEyesTest#versionTagThatIsNoReference`).
 
 A version whose version commit names no transition of the workflow, or no performer, has no rule to apply: it is
 reported on standard error as `not checked` and does not change the exit code. No line names a person.
@@ -1226,7 +1229,11 @@ Exit codes:
 
 * `0`: every document and entry found is listed;
 * `1`: one was left out as unreadable and named on standard error as `MALFORMED <path>: <problem>`;
-* `2`: every other failure.
+* `2`: every other failure. A branch of a document whose reference file is no reference is one, with the line
+  `FAILED repository not readable: ReferenceListingException` on standard error, the answer of the snapshot of
+  `git-core`, which resolves its reference name over the checked listing: the run never lists a repository without
+  that document (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23];
+  `ListDocumentsTest#branchThatIsNoReference`).
 
 The creation time of an entry of a numbered kind is read from the history of the commit its file is read at: the tool
 compares the collection of every commit of that history with its parents. While that history holds a commit whose

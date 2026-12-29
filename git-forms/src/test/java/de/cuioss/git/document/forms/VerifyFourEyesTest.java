@@ -35,6 +35,7 @@ import static de.cuioss.git.document.forms.IntegrityFixtures.submitted;
 import static de.cuioss.git.document.forms.IntegrityFixtures.summary;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -364,6 +365,35 @@ class VerifyFourEyesTest {
         assertEquals(new Ran(VerifyFourEyes.FAILED, List.of(),
                         List.of("FAILED read: org.eclipse.jgit.errors.CorruptObjectException")), ran,
                 "a failure of the read, not a version that breaks the rule");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a tag of a version whose reference file is no reference ends the run with one line"
+            + " and the exit code 2, not as a repository without that version")
+    void versionTagThatIsNoReference(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var selfApproved = document();
+        try (var fixture = withoutRule(remote)) {
+            submitted(fixture, selfApproved);
+            performed(perform(fixture, AUTHOR, selfApproved, "approve"));
+        }
+        String ruled = configuration("ruled", PER_DOCUMENT, FourEyesTest.DISTINCT);
+        String reported = line(remote, selfApproved, "SAME_PERSON approve");
+        Path tag = remote.repository().getDirectory().toPath().resolve(StoreReferences.version(selfApproved, 1));
+        boolean loose = Files.isRegularFile(tag);
+
+        var whole = run(gitDir(remote), ruled, ALIAS);
+        // an empty reference file, as a crash or a full disk leaves it: JGit lists it as no reference
+        Files.writeString(tag, "");
+        var damaged = run(gitDir(remote), ruled, ALIAS);
+
+        assertAll(
+                () -> assertTrue(loose, "the tag of the version is a loose reference of the repository"),
+                () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(reported), List.of()), whole,
+                        "the version its submitter approved is reported while its tag is listed"),
+                () -> assertEquals(new Ran(VerifyFourEyes.FAILED, List.of(),
+                                List.of("FAILED read: de.cuioss.git.document.core.ReferenceListingException")), damaged,
+                        "a failure of the read, not a run that passes over the version"));
     }
 
     @Test

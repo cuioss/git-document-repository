@@ -127,7 +127,7 @@ final class OpenMessages {
     static StoreResult<Set<String>> carried(Repository clone, Map<String, List<InboxMessage>> open) {
         List<Ref> branches;
         try {
-            branches = clone.getRefDatabase().getRefsByPrefix(Inbox.BRANCHES);
+            branches = RepositoryReader.references(clone, Inbox.BRANCHES);
         } catch (IOException e) {
             return failed(e);
         }

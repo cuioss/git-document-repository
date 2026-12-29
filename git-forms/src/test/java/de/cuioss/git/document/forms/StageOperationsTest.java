@@ -900,10 +900,15 @@ class StageOperationsTest {
         }
     }
 
-    /** Puts a file in the place of the directory of the applied-draft references, so none of them can be written. */
+    /**
+     * Puts a reference in the place of the directory of the applied-draft references, so none of them can be written.
+     * It is a reference and no other file: the listing of the references ends at a file below {@code refs/} that is
+     * none.
+     */
     private static void lockAppliedDrafts(Repository clone) {
         try {
-            Files.createFile(clone.getDirectory().toPath().resolve("refs/applied"));
+            ObjectId tip = clone.getRefDatabase().getRefsByPrefix("refs/heads/").getFirst().getObjectId();
+            Files.writeString(clone.getDirectory().toPath().resolve("refs/applied"), tip.name() + "\n");
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

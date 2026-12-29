@@ -18,6 +18,7 @@ package de.cuioss.git.document.messaging.inbox;
 import static de.cuioss.git.document.messaging.inbox.InboxFixtures.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -253,6 +254,72 @@ class InboxRotationTest {
                                 StoreResult.of(StoreOutcome.REFUSED, "target: the store holds a branch back"), refused),
                         () -> assertEquals(List.of(), references(rotated.repository(), branch(recipient))));
             }
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-8: an inbox of the new repository whose reference file is no reference fails the call, not"
+            + " taken for an inbox that was not carried")
+    void failsForAnInboxOfTheTargetThatIsNoReference(@Remote LocalRemote old, @Remote LocalRemote rotated)
+            throws Exception {
+        try (var from = open(old, temp);var to = open(rotated, temp)) {
+            var recipient = pseudonym();
+            var message = delivered(from.inbox(), recipient);
+            var open = Map.of(recipient, List.of(message));
+            var first = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+            var clone = to.writer().repository();
+            Path file = clone.getDirectory().toPath().resolve(branch(recipient));
+            boolean loose = Files.isRegularFile(file);
+            var listed = OpenMessages.carried(clone, open);
+            // an empty reference file, as a crash or a full disk leaves it: JGit lists it as no reference
+            Files.writeString(file, "");
+
+            var compared = OpenMessages.carried(clone, open);
+            var resumed = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+
+            var kept = files(rotated.repository(), branch(recipient)).keySet();
+            assertAll(
+                    () -> assertTrue(loose, "the branch of the inbox is a loose reference of the clone"),
+                    () -> assertEquals(StoreResult.ok(1), first),
+                    () -> assertEquals(StoreResult.ok(Set.of(recipient)), listed,
+                            "the carried inbox while its branch is listed"),
+                    () -> assertEquals(new StoreResult<Set<String>>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                            "inbox: ReferenceListingException"), compared, "the comparison names the class only"),
+                    () -> assertEquals(new StoreResult<Integer>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                            "persons: hold: ReferenceListingException"), resumed,
+                            "the fetch of the target ends the call"),
+                    () -> assertEquals(Set.of(path(message)), kept, "the new repository is left as it is"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-8: an inbox of this repository whose reference file is no reference fails the call, its"
+            + " open message not left behind")
+    void failsForAnInboxThatIsNoReference(@Remote LocalRemote old, @Remote LocalRemote rotated) throws Exception {
+        try (var from = open(old, temp);var to = open(rotated, temp)) {
+            var recipient = pseudonym();
+            var message = delivered(from.inbox(), recipient);
+            var clone = from.writer().repository();
+            String tip = parse(clone, branch(recipient)).name();
+            Path file = clone.getDirectory().toPath().resolve(branch(recipient));
+            boolean loose = Files.isRegularFile(file);
+            // an empty reference file, as a crash or a full disk leaves it: JGit lists it as no reference
+            Files.writeString(file, "");
+
+            var failed = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+            var written = references(rotated.repository(), "refs/heads/");
+            Files.writeString(file, tip + "\n");
+            var carried = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+
+            assertAll(
+                    () -> assertTrue(loose, "the branch of the inbox is a loose reference of the clone"),
+                    () -> assertEquals(new StoreResult<Integer>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                            "persons: hold: ReferenceListingException"), failed,
+                            "the fetch of this repository ends the call"),
+                    () -> assertEquals(List.of(), written, "nothing is carried without the inbox"),
+                    () -> assertEquals(StoreResult.ok(1), carried,
+                            "the open message is carried once the reference file holds the id again"),
+                    () -> assertEquals(List.of(message), value(to.inbox().find(InboxQuery.of(recipient)))));
         }
     }
 

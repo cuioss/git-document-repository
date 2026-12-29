@@ -278,7 +278,7 @@ For the owner to decide: an optional setting that refuses a finalize over an unv
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #286, before its first delete the expiry lists every directory below `refs/` and reads every file in them and, while one cannot be listed or read, deletes and collects nothing and ends as `FAILED` (`refs/: <exception class>`, `GIT_STORE-122`). The expiry instant of the collection stays `now` (owner's decision of 2026-12-28), so a fault that begins during the collection is not covered.
+*Fixed:* #286, before its first delete the expiry checks the references and, while a directory below `refs/` cannot be listed or a reference file cannot be read, deletes and collects nothing and ends as `FAILED` (`GIT_STORE-122`). The expiry instant of the collection stays `now` (owner's decision of 2026-12-28), so a fault that begins during the collection is not covered. The check of #286 read every file and did not ask whether JGit takes it for a reference: a file that reads and is damaged, empty, cut off or without an object id, as a crash or a full disk leaves one, passed it, and the draft was collected while the run could answer `OK`. #293 replaces it by the checked listing of `git-core` (`RepositoryReader.references`, GDR-CORE-23), which requires JGit to answer every reference file as a loose reference; the detail is `refs/: ReferenceListingException`.
 
 *Attacker:* none; it is a fault of the host.
 
@@ -317,6 +317,8 @@ A fault that begins later stays possible. For the owner to decide: keep unreacha
 === SEC-B-7: A failed listing of references reads as "nothing there": two CI checks pass and a signed checkpoint is incomplete
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced; the rows marked _read_ by reading.
+
+*Fixed:* #293, every caller of all modules lists references with the checked listing of `git-core` (`RepositoryReader.references`, GDR-CORE-23), which ends with a `ReferenceListingException` where JGit leaves a reference out: `VerifyFourEyes`, `ListDocuments` and `VerifyAnchors` exit `2`, a due check makes no checkpoint, and the draft search is `UNAVAILABLE`.
 
 *Attacker:* none; it is a fault of the host. An operator of the Git server can cause it where CI reads the directory of the server.
 

@@ -2988,8 +2988,10 @@ of `git-core`:
 
 * `snapshot` reads the entries at the tip of `main` and of a collection branch, once per kind;
 * `parseCommit` and `findEntry` read the tip of the branch of a document at the path of its file alone, from the
-  references `getRefsByPrefix` of the reference database lists (JGit 8.0.0), so a run reads the references once per
-  kind and not once per document;
+  references `RepositoryReader.references` lists, the checked listing of `git-core`
+  (xref:../../git-core/doc/design.adoc#GDR-CORE-23[GDR-CORE-23]), so a run reads the references once per kind and not
+  once per document, and a branch whose reference file is no reference ends the run with the exit code `2`
+  (`ListDocumentsTest#branchThatIsNoReference`);
 * `readBlob` reads the file;
 * one walk of the history of a tip (`walk`, `next`) gives the first commit of every entry of a numbered kind: each
   commit is compared with its parents below the collection (`TreeWalk` with `TreeFilter.ANY_DIFF`, run through
@@ -4080,14 +4082,19 @@ problem, and no repository for the two of the builder, which the main classes pr
 | A reference or a blob cannot be read (`IOException`, a `CorruptObjectException` of `RepositoryReader` included); an
 argument is no path (`InvalidPathException`).
 | The `IOException` ends the run with exit code `2` and `FAILED read: <class name>`, the `InvalidPathException` with
-`MALFORMED arguments: not a valid path`. A snapshot that fails is a result of `RepositoryReader` and is printed as its
-outcome. Every other exception propagates.
+`MALFORMED arguments: not a valid path`. A `ReferenceListingException` of the checked listing
+(xref:../../git-core/doc/design.adoc#GDR-CORE-23[GDR-CORE-23]) is such an `IOException`. A snapshot that fails is a result of `RepositoryReader` and is printed as its
+outcome; a snapshot resolves its reference name over the checked listing, so a reference file that is no reference
+ends the run there, with exit code `2` and `FAILED repository not readable: ReferenceListingException`. Every other exception propagates.
 
 | `VerifyFourEyes.run`, the reads of the repository
 | A reference, a commit or a tree cannot be read (`CloneReader.ReadFailure`, the wrapper of an `IOException`, a
 `CorruptObjectException` of `RepositoryReader` included); an argument is no path (`InvalidPathException`).
 | The `ReadFailure` ends the run with exit code `2` and `FAILED read: <class name>`, the `InvalidPathException` with
-`MALFORMED arguments: not a valid path`. The history of a version is read through `CloneReader` too, and a version
+`MALFORMED arguments: not a valid path`. The tags of the versions are listed through `VersionTags` of `git-store`,
+on the checked listing of `git-core` (xref:../../git-core/doc/design.adoc#GDR-CORE-23[GDR-CORE-23]): a tag whose
+reference file is no reference is such a `ReadFailure` (`VerifyFourEyesTest#versionTagThatIsNoReference`). The history
+of a version is read through `CloneReader` too, and a version
 commit whose trailer `Source-Commit` names no commit id is such a `ReadFailure`
 (`VerifyFourEyesTest#sourceCommitThatIsNoId`). Every other exception propagates.
 

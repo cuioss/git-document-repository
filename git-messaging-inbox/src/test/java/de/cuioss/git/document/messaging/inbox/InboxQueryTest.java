@@ -18,6 +18,7 @@ package de.cuioss.git.document.messaging.inbox;
 import static de.cuioss.git.document.messaging.inbox.InboxFixtures.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -25,6 +26,7 @@ import java.util.Map;
 import java.util.Optional;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.messaging.inbox.InboxQuery.Status;
 import de.cuioss.git.document.store.StoreIndex;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -112,6 +114,42 @@ class InboxQueryTest {
         }
         assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, "inbox: the index is stale"),
                 instance.inbox().find(InboxQuery.of(pseudonym())), "a closed inbox");
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-2: an inbox whose reference file is no reference is UNAVAILABLE, never an inbox without"
+            + " a message")
+    void branchThatIsNoReference(@Remote LocalRemote remote) throws Exception {
+        var recipient = pseudonym();
+        try (var instance = open(remote, temp)) {
+            var message = delivered(instance.inbox(), recipient);
+            var clone = instance.writer().repository();
+            String tip = parse(clone, branch(recipient)).name();
+            Path file = clone.getDirectory().toPath().resolve(branch(recipient));
+            boolean loose = Files.isRegularFile(file);
+            var listed = instance.inbox().find(InboxQuery.of(recipient));
+            // an empty reference file, as a crash or a full disk leaves it: JGit lists it as no reference
+            Files.writeString(file, "");
+            // a tag the fetch mirrors moves a reference, so the index reads the branches of the clone again
+            commit(remote.repository(), "refs/tags/" + word(), Map.of(), START);
+
+            var fetched = instance.writer().fetch();
+            var damaged = instance.inbox().find(InboxQuery.of(recipient));
+            Files.writeString(file, tip + "\n");
+            var fetchedAgain = instance.writer().fetch();
+            var repaired = instance.inbox().find(InboxQuery.of(recipient));
+
+            assertAll(
+                    () -> assertTrue(loose, "the branch of the inbox is a loose reference of the clone"),
+                    () -> assertEquals(StoreResult.ok(List.of(message)), listed,
+                            "the message while the branch is listed"),
+                    () -> assertEquals(new StoreResult<List<String>>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                            "persons: hold: ReferenceListingException"), fetched, "the fetch names the class only"),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, "inbox: the index is stale"), damaged,
+                            "no answer from branches that were not listed"),
+                    () -> assertTrue(fetchedAgain.isOk(), "the fetch once the reference file holds the id again"),
+                    () -> assertEquals(StoreResult.ok(List.of(message)), repaired, "the message again"));
+        }
     }
 
     @Test
