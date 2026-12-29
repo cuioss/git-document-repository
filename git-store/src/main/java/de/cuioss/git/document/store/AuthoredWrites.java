@@ -277,6 +277,34 @@ final class AuthoredWrites {
     }
 
     /**
+     * Saves from the step alone after the arguments were checked and the author was resolved through the directory;
+     * a non-success of the directory is the save's {@link SaveResult.NotSaved}, nothing read or written.
+     *
+     * @param caller      the caller
+     * @param attestation what the application attests about the caller
+     * @param key         the document or entry
+     * @param message     the commit message
+     * @param step        the per-attempt step
+     * @param receipt     the receipt of the call, filled by the save before its events are emitted
+     * @return the result of the save
+     * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
+     */
+    SaveResult saveFromStep(Caller caller, Attestation attestation, DocumentKey key, String message, SaveStep step,
+            SaveReceipt receipt) {
+        Objects.requireNonNull(caller, CALLER);
+        Objects.requireNonNull(attestation, ATTESTATION);
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(message, MESSAGE);
+        Objects.requireNonNull(step, "step");
+        Objects.requireNonNull(receipt, RECEIPT);
+        StoreResult<Author> author = author(caller);
+        if (!author.isOk()) {
+            return SaveResult.NotSaved.of(author);
+        }
+        return writes.saveFromStep(Objects.requireNonNull(author.value()), attestation, key, message, step, receipt);
+    }
+
+    /**
      * Finalizes after the arguments were checked and the author was resolved through the directory; a non-success of
      * the directory is the finalize's result, nothing fetched, written or pushed.
      *

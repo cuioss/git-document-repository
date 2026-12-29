@@ -31,7 +31,7 @@ import org.jspecify.annotations.Nullable;
  * @param key      the document or entry, which gives the branch a missing target branch starts at
  *                 ({@link StoreReferences#start(DocumentKey)}) and the paths the save may write
  *                 ({@link DocumentPaths#isWritable(DocumentKey, String)})
- * @param draft    the draft reference
+ * @param draft    the draft reference; {@code null} for a save from the step alone, which reads and settles none
  * @param expected the expected blob id per path
  * @param message  the commit message with its identity trailers
  * @param step     the per-attempt step; {@code null} for none
@@ -39,6 +39,6 @@ import org.jspecify.annotations.Nullable;
  *                 on the saving thread and emitted after the locks were released
  * @param session  the binaries of the save, whose claims hold the step's handles over all attempts
  */
-record SaveRequest(Author author, String target, DocumentKey key, String draft, Map<String, ObjectId> expected,
+record SaveRequest(Author author, String target, DocumentKey key, @Nullable String draft, Map<String, ObjectId> expected,
 String message, @Nullable SaveStep step, List<StoreEvents.Update> updates, SaveBinaries.Session session) {
 }

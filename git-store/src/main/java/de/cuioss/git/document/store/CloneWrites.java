@@ -344,6 +344,30 @@ final class CloneWrites {
     }
 
     /**
+     * Saves from the step alone as the author the writer resolved through the directory; see
+     * {@link StoreWriter#saveFromStep(Caller, Attestation, DocumentKey, String, SaveStep, SaveReceipt)}. The trailers
+     * of the attestation are read once and checked before anything is read from or written to the clone.
+     */
+    SaveResult saveFromStep(Author author, Attestation attestation, DocumentKey key, String message, SaveStep step,
+            SaveReceipt receipt) {
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(message, "message");
+        Objects.requireNonNull(step, "step");
+        Objects.requireNonNull(receipt, "receipt");
+        var checked = IdentityTrailers.read(attestation, requiredTrailers);
+        if (!checked.isOk()) {
+            return SaveResult.NotSaved.of(checked);
+        }
+        SaveResult result = parts.saves().saveFromStep(author,
+                new SaveMessage(Objects.requireNonNull(checked.value()), message), key, step, receipt);
+        if (result instanceof SaveResult.Saved) {
+            dueCheck.run();
+        }
+        return result;
+    }
+
+    /**
      * Finalizes a document or entry into its next version, pinned to a commit or not, as the author the writer
      * resolved through the directory; see {@link StoreWriter#finalizeVersion(Caller, Attestation, DocumentKey, String)}
      * and {@link StoreWriter#finalizeVersion(Caller, Attestation, DocumentKey)}. The trailers of the attestation are read
