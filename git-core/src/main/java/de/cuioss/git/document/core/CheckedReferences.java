@@ -211,7 +211,7 @@ final class CheckedReferences {
      * Tells whether a path is a directory. One that does not exist is none, and neither is one below a file: a
      * reference may take the place of the directory above between two of these questions, which the JDK reports as a
      * {@link NoSuchFileException}, a {@link NotDirectoryException} or a plain {@link FileSystemException}, so for
-     * the last the directory above is asked. A path that may not be read and a loop of links stay failures.
+     * the last the directories above are asked, at every level. A path that may not be read and a loop of links stay failures.
      */
     private static boolean isDirectory(Path path) throws IOException {
         try {
@@ -219,13 +219,22 @@ final class CheckedReferences {
         } catch (NoSuchFileException | NotDirectoryException _) {
             return false;
         } catch (FileSystemException e) {
-            @Nullable Path parent = path.getParent();
             boolean classified = e instanceof AccessDeniedException || e instanceof FileSystemLoopException;
-            if (!classified && parent != null && Files.isRegularFile(parent)) {
+            if (!classified && isBelowAFile(path)) {
                 return false;
             }
             throw e;
         }
+    }
+
+    /** Tells whether a directory above a path, at any level, is a regular file. */
+    private static boolean isBelowAFile(Path path) {
+        for (@Nullable Path above = path.getParent(); above != null; above = above.getParent()) {
+            if (Files.isRegularFile(above)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

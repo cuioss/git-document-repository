@@ -252,19 +252,20 @@ public final class StoreIndex<E> implements AutoCloseable {
          * requested from a contributor of a running refresh or snapshot of this or any other index of the writer,
          * which holds the shared lock already (a hold count above one), is deferred to the next save, finalize or fetch: it neither
          * refreshes nor clears the flag, so a contributor that fetches cannot recurse, and two indexes of a writer
-         * never wait for each other's lock. An index that is current lists the branches instead, also for such a
-         * nested call, and is marked stale when that fails ({@link #markStaleUnlessListed()}).
+         * never wait for each other's lock. An index that is current, and every index for such a nested call, lists
+         * the branches instead and is marked stale when that fails ({@link #markStaleUnlessListed()}).
          */
         @Override
         public void unchanged() {
             lock.lock();
             try {
                 // the hold count, not an own flag: only the outermost holder retries, a nested call returns
-                if (!stale) {
-                    // also for a nested call: the listing takes no lock and starts no refresh
-                    markStaleUnlessListed();
-                } else if (lock.getHoldCount() == 1) {
+                if (stale && lock.getHoldCount() == 1) {
                     refreshQuietly();
+                } else {
+                    // also for a nested call, whose refresh may clear the flag when it publishes: the listing takes
+                    // no lock and starts no refresh
+                    markStaleUnlessListed();
                 }
             } finally {
                 lock.unlock();

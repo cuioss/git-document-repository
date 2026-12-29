@@ -1487,7 +1487,8 @@ fails, by a `ReferenceListingException` or another `IOException`, logged at DEBU
 save, finalize or fetch then retries the refresh, and the index is current again once the file is repaired
 (`StoreIndexTest.damagedReferenceMarksStaleWithoutAMove`). The listing takes no lock and starts no refresh, so it
 runs also for an operation a contributor of a running refresh or snapshot makes; a refresh that runs then keeps the
-mark, as for a move a contributor reports (`damagedReferenceMarksStaleFromWithinASnapshot`). The cost is one more listing of the branches per save,
+mark, as for a move a contributor reports, also when the index was stale already, since that refresh clears the
+flag when it publishes (`damagedReferenceMarksStaleFromWithinASnapshot`, `damagedReferenceMarksStaleFromWithinARefresh`). The cost is one more listing of the branches per save,
 finalize or fetch that moves nothing, for every index of the writer; what a listing costs is measured in
 xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23, _Cost_].
 
