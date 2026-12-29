@@ -395,6 +395,35 @@ catalogs, leaves out a symbolic link.
 * An `UncheckedIOException` ends it as the passed-on `FAILED`.
 * Any other exception of the step propagates out of `save`, with nothing pushed and the draft unchanged.
 
+[#_save_from_the_step_alone]
+=== Save from the step alone
+
+[source,java]
+----
+SaveResult result = writer.saveFromStep(caller, attestation, key, message,
+        attempt -> new SaveStep.Edits(List.of(new GitTreeEdit.Put(path, content))));
+----
+
+Source: `SaveFromStepTest.savesWithoutADraft`, which passes a `SaveReceipt` as well. The commit holds the edits the step returns for the tip of the working
+branch, and nothing of a draft. Use it for a write the library or the application makes itself, which no user staged:
+the caller needs no draft, and a draft of that caller for the key is afterwards what it was, with the records of the
+saves that applied it (`leavesADraftWithChangesAsItIs`, `leavesAnAppliedDraftAsItIs`). Use `save` for what a user
+staged in a draft.
+
+* The step is called on every attempt (`runsAgainAfterALostLease`). Its attempt shows the tip on both sides:
+  `blobIds` and `tipBlobIds` are the same until the step returns its edits.
+* It takes no expected blob ids: the step reads the tip and refuses what it cannot write onto.
+* It creates no branch. Without the working branch it ends as the passed-on `NOT_FOUND`, detail
+  `step: no target branch`, and the step is not called (`createsNoBranch`).
+* No draft records what it published. After `UNREACHABLE` or a passed-on `FAILED` the remote may hold the commit. A
+  repeated call runs the step on the fetched tip, so a step whose edits add to what the tip holds, as a counter or an
+  appended line, must recognise its own write there.
+* A step whose edits leave the tree of the tip as it is writes no commit and reports saved with that tip
+  (`writesNoCommitForAStepThatChangesNothing`).
+* Everything else is as for `save`: the lease and the attempts, the hold of a branch, the refusal of a message with a
+  finalize subject, the outcomes of a refusal, an exception and a failed push (`endsWithoutTouchingTheDraft`,
+  `refusesAHeldBranch`, `refusesAFinalizeSubject`), and the overload with a `SaveReceipt`.
+
 [[_attest_a_save_or_finalize]]
 === Attest a save or finalize
 
@@ -765,7 +794,11 @@ Messages]). No configuration overrides it.
 
 *The store's own key.* When the store's own signing key (`signing.key`) is listed in `signing.allowed-signers` with
 `paths`, those paths must cover every path the store writes: the saved documents, and for a finalize every path in
-which the version commit differs from either of its parents, `main` and the working branch alike. The store does not
+which the version commit differs from either of its parents, `main` and the working branch alike. A listed directory
+covers every file below it at any depth, so a key restricted to the directory of a collection also covers the
+directory `gdr/` that `git-forms` reserves in every document
+(xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[GDR-FORMS-3]); a key restricted to single files of a document, or
+to a directory beside it, does not. The store does not
 push a commit its own hold would hold. A save or finalize whose commit changes a path outside them ends as `REFUSED`
 (a save as `NotSaved`), detail `<target branch>: outside the paths of its key or above 16 MiB, not pushed`; nothing is pushed, no
 branch or version reference moves and the draft is kept (`BranchHoldTest.ownCommitOutsidePathsRefused`;

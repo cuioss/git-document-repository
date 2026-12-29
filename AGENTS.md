@@ -221,7 +221,9 @@ show in full: one no contributor reads, and one with a document its contributor 
 the clone without the contributors (package-private `UnreadCollections`). A
 `DocumentCollection` of the kind `PER_KEY` keeps one branch per readable key, `refs/heads/<collection>/<key>`, which
 starts empty and not at `main` (GDR-STORE-29). A `SaveStep` returns edits, binaries and
-moves (`SaveStep.Edits`); a move puts a file at another path by its blob id. An `IndexContributor` may leave a file
+moves (`SaveStep.Edits`); a move puts a file at another path by its blob id. `StoreWriter.saveFromStep` is the save
+whose commit holds the edits of the step alone (GDR-STORE-3): it needs no draft, leaves a draft of its caller and
+the records of its saves as they are, takes no expected blob ids and creates no branch (`NOT_FOUND`). An `IndexContributor` may leave a file
 unread (`reads(path)`), which the index then never opens. `PersonDirectory.entry` answers the
 passed-on `NOT_FOUND` for a pseudonym without an entry and `MALFORMED` for a text outside the provider's form; every
 other non-success says nothing about the pseudonym. From the exception handling: every read of a commit, object, blob
@@ -276,6 +278,11 @@ Kinds and data: `KindConfiguration` (reads `kinds.yaml`), `FormSchema`, `SchemaV
 `YamlDocumentCodec` and `CounterCodec`. A document and an entry of a numbered kind are one directory each,
 `<collection>/<id>/` with `document.yaml`, `parts/<property>.yaml`, `narrative/<name>.adoc`, `files/<ulid>.<ext>` and
 `report.adoc`; the first save of a new entry moves the directory of its draft's ULID to that of its number. The
+directory `gdr/` of a document or entry is reserved to the library (`DocumentLayout.RESERVED_DIRECTORY`, `reserved`,
+the one rule `isReserved`; GDR-FORMS-3, ADR 0019) and holds no file: no call writes below it (`MALFORMED` naming no
+path, at the three points of `OwnFiles`), a file below it is no content (for the right of a state, a reviewed commit
+of a numbered entry, `distinct-from: editors` and `VerifyFourEyes`), the index does not read it, and a new entry
+takes it along to its number. The
 library writes into the data only under the reserved key `gdr` (`kind`, `state`, `files`, in a part `completion`),
 which a schema may not declare (`MALFORMED`) and the validator never sees. Every save records the id of the kind as
 `gdr.kind`; a file that records another kind than the kind of its collection is `MALFORMED`, naming neither

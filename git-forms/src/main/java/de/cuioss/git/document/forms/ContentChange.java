@@ -70,6 +70,15 @@ final class ContentChange {
         /** A directory without files. */
         static final Side EMPTY = new Side(Map.of(), Map.of(), _ -> Optional.empty());
 
+        /**
+         * The side without the files of the reserved directory of the document or entry, which are the library's and
+         * no content ({@link DocumentLayout#isReserved}).
+         */
+        Side withoutReserved(String directory) {
+            return new Side(DocumentLayout.content(blobIds, directory), DocumentLayout.content(modes, directory),
+                    content);
+        }
+
         /** The files of a directory as an attempt holds them, or a saved commit read as one. */
         static Side of(SaveStep.Attempt attempt, String directory) {
             return new Side(attempt.blobIds(directory), attempt.modes(directory), attempt::content);
@@ -127,6 +136,12 @@ final class ContentChange {
      * @return whether the content differs
      */
     static boolean between(Side before, Side after, Scope scope) {
+        return betweenContent(before.withoutReserved(scope.directory()), after.withoutReserved(scope.directory()),
+                scope);
+    }
+
+    /** Whether two sides without the files of the reserved directory differ in content. */
+    private static boolean betweenContent(Side before, Side after, Scope scope) {
         String documentPath = scope.documentPath();
         @Nullable String output = scope.output();
         if (modeChanged(before, after, documentPath, output)) {
