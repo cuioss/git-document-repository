@@ -262,13 +262,6 @@ final class MandatoryFields {
      * @param data      the value
      * @param pointer   the JSON Pointer of the value from the root of the data, which names its place: every
      *                  application to that place shares the set of the sub-schemas applied there
-     */
-    /**
-     * A schema to apply to a value.
-     *
-     * @param subSchema the schema
-     * @param data      the value
-     * @param pointer   the place of the value
      * @param again     whether the call comes from a schema applied to a value it was applied to before, so that this
      *                  schema was applied to this value before too
      */
