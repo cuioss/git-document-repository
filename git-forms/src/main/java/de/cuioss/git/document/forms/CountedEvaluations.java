@@ -196,14 +196,16 @@ final class CountedEvaluations implements EvaluatorFactory {
      *
      * @param counted the evaluator of the keyword
      * @param keyword its number
-     * @param names   whether the keyword hands the names of an object to a schema
+     * @param names   whether the keyword hands the names of an object to a schema, as {@code propertyNames} does
      */
     private record Counted(Evaluator counted, int keyword, boolean names) implements Evaluator {
 
         @Override
         public Result evaluate(EvaluationContext ctx, JsonNode node) {
-            return MatchBudget.evaluation(keyword, node, names) ? counted.evaluate(ctx, node)
-                    : Result.failure(NOT_EVALUATED);
+            if (!MatchBudget.evaluation(keyword, node)) {
+                return Result.failure(NOT_EVALUATED);
+            }
+            return names ? MatchBudget.names(node, () -> counted.evaluate(ctx, node)) : counted.evaluate(ctx, node);
         }
 
         @Override
@@ -223,7 +225,7 @@ final class CountedEvaluations implements EvaluatorFactory {
 
         @Override
         public Result evaluate(EvaluationContext ctx, JsonNode node) {
-            if (!MatchBudget.evaluation(keyword, node, false)) {
+            if (!MatchBudget.evaluation(keyword, node)) {
                 return Result.failure(NOT_EVALUATED);
             }
             return satisfied ? Result.success() : Result.failure(FALSE);

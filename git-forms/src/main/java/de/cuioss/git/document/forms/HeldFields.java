@@ -89,7 +89,8 @@ final class HeldFields {
      * The values of the tip that count as held: the fields of the format of a tip the schema accepts; and every
      * string of a tip the schema no longer accepts or whose check was not decided within a bound
      * ({@link MatchBudget}), neither of which has annotations. No save makes a document beyond a bound, so such a tip
-     * stems from another schema or from before the bound, and reading its strings needs no evaluation.
+     * was written under another schema or by another writer than the library, and reading its strings needs no
+     * evaluation.
      */
     private static List<LinkFields.Field> held(SchemaValidator.Evaluation evaluation,
             Map<String, @Nullable Object> before, String format) {

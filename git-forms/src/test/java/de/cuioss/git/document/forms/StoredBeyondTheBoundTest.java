@@ -29,8 +29,8 @@ import static org.easymock.EasyMock.replay;
 import static org.easymock.EasyMock.verify;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -220,7 +220,7 @@ class StoredBeyondTheBoundTest {
                             () -> "performed: " + result.outcome() + " " + result.detail()),
                     () -> assertEquals("review", state(remote.repository(), StoreReferences.target(key),
                             directory(key) + DocumentLayout.DOCUMENT_FILE), "saved, in the state of the transition"),
-                    () -> assertFalse(before.equals(tip(remote.repository(), StoreReferences.target(key))),
+                    () -> assertNotEquals(before, tip(remote.repository(), StoreReferences.target(key)),
                             "a commit above the stored one"),
                     () -> verify(persons));
         }

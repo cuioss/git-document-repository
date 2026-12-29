@@ -690,11 +690,18 @@ same rule (`PatternLimitsTest`).
 One check makes at most 131,072 evaluations of a keyword on a value the keyword was evaluated on before; beyond that
 the data is `INVALID` with one finding at the document, `needs more than 131072 evaluations of a keyword of the schema
 on a value it was evaluated on before`. The first evaluation of each keyword on each value is not counted, and no
-value adds to the limit. A schema that looks at each value once therefore passes whatever the size of the data: 60,000
-rows of three fields take 300,004 evaluations, and 1,000 rows with a choice of 250 labelled entries (`oneOf` of
+value adds to the limit. The document itself and the name of a property that `propertyNames` checks are values too.
+A schema that looks at each value once therefore passes whatever the size of the data: 60,000
+rows of two fields take 300,004 evaluations, and 1,000 rows with a choice of 250 labelled entries (`oneOf` of
 `const` with `title`) 504,004, none of them a second one (`RecursiveSchemaCostTest`, `RepeatedEvaluationsTest`). A
 boolean schema counts as every other, so `additionalProperties: false` and `items: false` are evaluated once for each
-property or item they refuse. A
+property or item they refuse.
+
+A schema evaluates again where it applies one schema object to a value several times. The common case is a list of
+rows of several kinds whose alternatives each include a common base: with `oneOf` of three alternatives that each hold
+`allOf: [{"$ref": "#/$defs/base"}]`, the keywords of the base are evaluated three times on every row, and such a list
+passes with 2,000 rows and not with 20,000. Put the base beside the choice, `"allOf": [{"$ref": "#/$defs/base"}],
+"oneOf": […]` on the row, and the same 20,000 rows pass (`RepeatedEvaluationsTest`). A
 recursive schema evaluates again when two branches describe the same children: the validator evaluates every branch of
 `allOf`, `anyOf` and `oneOf`, so each level of the data doubles the work. A tree of conditions whose `oneOf` has a branch for
 `and` and one for `or`, both with `"of": {"items": {"$ref": …}}`, passes with five levels of three conditions each and
@@ -1448,7 +1455,11 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 * Evaluations: one check makes at most 131,072 evaluations of a keyword of the schema on a value the keyword was
   evaluated on before. The first evaluation of each keyword on each value is not counted, and no value of the data
   adds to the limit. Beyond it the check is `INVALID` at the document and reports nothing else
-  (xref:design.adoc#evaluation-budget[Design, Limit of the Evaluations]). The limit also holds
+  (xref:design.adoc#evaluation-budget[Design, Limit of the Evaluations]). The check of mandatory fields validates
+  parts of the data to decide what `unevaluatedProperties` and `unevaluatedItems` leave: each such validation has
+  that limit, and together they make at most 2,097,152 evaluations on a value an earlier one of them evaluated the
+  keyword on. A schema that uses these keywords at every level of deeply nested data reaches it: 40 levels above
+  4,000 rows pass, 40 levels above 40,000 rows do not. The limit also holds
   for a document that was stored under another schema: every call checks the data it would save and never passes them
   unchecked. So a transition, a stage operation or an attached file whose edit brings the document within the limit is
   saved, and one that leaves it beyond the limit is refused (`StoredBeyondTheBoundTest`). A finalize left unfinished
@@ -1456,9 +1467,10 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   is one whose check of them stays within the limit.
 * Memory of a check: within the limit of the evaluations, the work and the memory of a check grow with the size of the
   schema times the size of the data and have no fixed number. Measured with `dev.harrel:json-schema` 1.9.1, the check
-  of the largest data file kept 219 MB: 1,500,000 integers under a schema that gives each a `title`, of which the
-  validator keeps one annotation each; the same list under a schema without an annotation kept 86 MB. The evaluations
-made again within the limit added up to 121 MB in the measured cases. Size the heap of
+  of the largest data file kept 150 MB at its end and allocated 1,084 MB on the way: 1,500,000 integers under a
+  schema that gives each a `title`, of which the validator keeps one annotation each; the same list under a schema
+  without an annotation kept 18 MB. The nodes the check builds for the data come on top while it runs. The
+  evaluations made again within the limit added up to 80 MB in the measured cases. Size the heap of
   the application for the checks that run at the same time
   (xref:design.adoc#evaluation-budget[Design, Limit of the Evaluations]).
 * Schemas: a chain of at most 11 schemas applied to the same value; `$schema`, where present, is Draft 2020-12 at every

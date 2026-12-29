@@ -118,7 +118,7 @@ final class DistinctItems implements EvaluatorFactory {
 
     /**
      * Writes the key of a node: one text for all nodes {@code JsonNodeUtil.equals} calls equal, and for no other.
-     * Each node written is an evaluation of the running check ({@link MatchBudget#evaluation(int, JsonNode, boolean)}),
+     * Each node written is an evaluation of the running check ({@link MatchBudget#evaluation(int, JsonNode)}),
      * which counts when the node was written before: data built in memory may hold one list in many places, and its
      * key has a part for each of them. A text and a number are
      * written as their number in {@code names}, so a key grows with the nodes and not with the length of a text held
@@ -129,7 +129,7 @@ final class DistinctItems implements EvaluatorFactory {
      * @return whether the key is complete: {@code false} once the check has no evaluation left
      */
     private static boolean key(JsonNode node, StringBuilder key, Map<Object, Integer> names, int keyword) {
-        if (!MatchBudget.evaluation(keyword, node, false)) {
+        if (!MatchBudget.evaluation(keyword, node)) {
             return false;
         }
         boolean complete = true;

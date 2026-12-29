@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 
 import org.jspecify.annotations.Nullable;
@@ -262,5 +263,136 @@ class RepeatedEvaluationsTest {
                 () -> assertInstanceOf(ValidationResult.Valid.class,
                         validator.validate(plain, Map.of("lists", lists.subList(0, 100))),
                         "99 further places are within it"));
+    }
+
+    private static final String DRAFT = "\"$schema\": \"https://json-schema.org/draft/2020-12/schema\"";
+
+    /** Twenty references to a definition, as the members of an {@code allOf}. */
+    private static String twentyTimes(String definition) {
+        return "[" + ("{\"$ref\": \"#/$defs/" + definition + "\"}, ").repeat(19) + "{\"$ref\": \"#/$defs/" + definition
+                + "\"}]";
+    }
+
+    /**
+     * The definitions {@code l1} to {@code l4}, each of the first three an {@code allOf} of twenty references to the
+     * next: a schema that applies {@code l1} twenty times applies {@code last} to its value 160,000 times, within
+     * the chain of schemas applied in place.
+     */
+    private static String levels(String last) {
+        var levels = new StringBuilder("\"$defs\": {");
+        for (int level = 1; level <= 3; level++) {
+            levels.append("\"l").append(level).append("\": {\"allOf\": ").append(twentyTimes("l" + (level + 1)))
+                    .append("}, ");
+        }
+        return levels.append("\"l4\": ").append(last).append("}").toString();
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: a schema applied again and again to a document without a value of the schema is beyond"
+            + " the budget")
+    void emptyDocumentCounts() {
+        var often = schema("{" + DRAFT + ", \"allOf\": " + twentyTimes("l1") + ", " + levels("{\"type\": \"object\"}")
+                + "}");
+        Map<String, @Nullable Object> onlyReserved = new LinkedHashMap<>();
+        onlyReserved.put("gdr", Map.of("state", "draft"));
+
+        assertAll(
+                () -> assertEquals(BEYOND_THE_BUDGET, validator.validate(often, onlyReserved),
+                        "the document holds the reserved key alone, so the schema sees an empty mapping"),
+                () -> assertEquals(BEYOND_THE_BUDGET, validator.validate(often, Map.of("field", 1)),
+                        "as for a document with a field"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: a schema applied again and again to the name of a property is beyond the budget")
+    void namesCount() {
+        var names = schema("{" + DRAFT + ", \"type\": \"object\", \"propertyNames\": {\"allOf\": " + twentyTimes("l1")
+                + "}, " + levels("{\"type\": \"string\"}") + "}");
+
+        assertEquals(BEYOND_THE_BUDGET, validator.validate(names, Map.of("field", 1)),
+                "a name is told by its object and its place there");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: property names under a plain schema stay valid, whatever their number")
+    void manyNamesStayValid() {
+        var names = schema("""
+                {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+                 "propertyNames": {"type": "string", "maxLength": 12}}
+                """);
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        for (int index = 0; index < 200_000; index++) {
+            data.put("k" + index, index);
+        }
+
+        assertInstanceOf(ValidationResult.Valid.class, validator.validate(names, data),
+                "each keyword looks at each name once");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: required counts what each level validates again, and ends at the evaluations it may"
+            + " make across its validations")
+    void requiredCountsWhatEachLevelValidatesAgain() {
+        Map<String, @Nullable Object> node = new LinkedHashMap<>();
+        node.put("rows", rows(40_000));
+        for (int level = 0; level < 40; level++) {
+            Map<String, @Nullable Object> outer = new LinkedHashMap<>();
+            outer.put("next", node);
+            node = outer;
+        }
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        data.put("tree", node);
+        var everyLevel = schema(UNEVALUATED_AT_EVERY_LEVEL);
+
+        assertAll(
+                () -> assertInstanceOf(ValidationResult.Valid.class, validator.validate(everyLevel, data),
+                        "the validation looks at each value once"),
+                () -> assertEquals(new ValidationResult.Invalid(List.of(new Violation("", "needs more than 2097152"
+                        + " evaluations of a keyword of the schema on a value to decide what the schema leaves"
+                        + " unevaluated"))), validator.required(everyLevel, data),
+                        "40 levels validate the 40,000 rows again"));
+    }
+
+    /**
+     * Rows of three alternatives. With {@code shared} each alternative includes the base, so the keywords of the base
+     * are evaluated on a row once for each alternative; without it the base stands beside the choice.
+     */
+    private static FormSchema union(boolean shared) {
+        String base = "{\"$ref\": \"#/$defs/base\"}";
+        String alternatives = "abc".chars().mapToObj(kind -> "{" + (shared ? "\"allOf\": [" + base + "], " : "")
+                + "\"properties\": {\"kind\": {\"const\": \"" + (char) kind + "\"}}}")
+                .collect(Collectors.joining(", "));
+        return schema("{" + DRAFT + ", \"type\": \"object\", "
+                + "\"properties\": {\"rows\": {\"type\": \"array\", \"items\": {"
+                + (shared ? "" : "\"allOf\": [" + base + "], ") + "\"oneOf\": [" + alternatives + "]}}}, "
+                + "\"$defs\": {\"base\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"integer\"}, "
+                + "\"name\": {\"type\": \"string\"}, \"kind\": {\"type\": \"string\"}}}}}");
+    }
+
+    private static Map<String, @Nullable Object> unionRows(int count) {
+        List<Object> rows = new ArrayList<>();
+        for (int index = 0; index < count; index++) {
+            Map<String, @Nullable Object> row = new LinkedHashMap<>();
+            row.put("id", index);
+            row.put("name", "n" + index);
+            row.put("kind", String.valueOf("abc".charAt(index % 3)));
+            rows.add(row);
+        }
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        data.put("rows", rows);
+        return data;
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: rows of three alternatives that each include a common base evaluate the base three times,"
+            + " so 2,000 rows pass and 20,000 do not; with the base beside the choice 20,000 pass")
+    void unionRowsWithASharedBase() {
+        assertAll(
+                () -> assertInstanceOf(ValidationResult.Valid.class, validator.validate(union(true), unionRows(2_000)),
+                        "2,000 rows are within the budget"),
+                () -> assertEquals(BEYOND_THE_BUDGET, validator.validate(union(true), unionRows(20_000)),
+                        "20,000 rows evaluate the base again too often"),
+                () -> assertInstanceOf(ValidationResult.Valid.class, validator.validate(union(false), unionRows(20_000)),
+                        "the base beside the choice is evaluated once for each row"));
     }
 }

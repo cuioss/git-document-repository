@@ -274,15 +274,7 @@ class RecursiveSchemaCostTest {
     @DisplayName("GDR-FORMS-2: required applies each of many branches to each of many rows once, which is no"
             + " evaluation made again")
     void requiredOfManyBranchesStaysValid() {
-        var branches = new StringBuilder();
-        for (int branch = 0; branch < 1_000; branch++) {
-            branches.append(branch == 0 ? "" : ", ").append("{\"required\": [\"id\"], \"title\": \"").append(branch)
-                    .append("\"}");
-        }
-        var manyBranches = schema("""
-                {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
-                 "properties": {"rows": {"type": "array", "items": {"type": "object", "allOf": [%s]}}}}
-                """.formatted(branches));
+        var manyBranches = rowsUnderManyBranches();
         List<Object> rows = new ArrayList<>();
         // 1,000 rows under 1,000 branches are a million schemas applied, each to its row once
         for (int index = 0; index < 1_000; index++) {
@@ -300,15 +292,7 @@ class RecursiveSchemaCostTest {
     @DisplayName("GDR-FORMS-2: required counts a schema it applies to a row held at a further place of data built in"
             + " memory")
     void requiredOfSharedRowsTakesTheBudget() {
-        var branches = new StringBuilder();
-        for (int branch = 0; branch < 1_000; branch++) {
-            branches.append(branch == 0 ? "" : ", ").append("{\"required\": [\"id\"], \"title\": \"").append(branch)
-                    .append("\"}");
-        }
-        var manyBranches = schema("""
-                {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
-                 "properties": {"rows": {"type": "array", "items": {"type": "object", "allOf": [%s]}}}}
-                """.formatted(branches));
+        var manyBranches = rowsUnderManyBranches();
         Map<String, @Nullable Object> row = new LinkedHashMap<>();
         row.put("id", 1);
         List<Object> rows = new ArrayList<>();
@@ -325,5 +309,18 @@ class RecursiveSchemaCostTest {
                 () -> assertInstanceOf(ValidationResult.Valid.class,
                         validator.required(manyBranches, Map.of("rows", rows.subList(0, 100))),
                         "a hundred places are within it"));
+    }
+
+    /** Rows that each stand under 1,000 branches of an {@code allOf}, every branch requiring the one field. */
+    private static FormSchema rowsUnderManyBranches() {
+        var branches = new StringBuilder();
+        for (int branch = 0; branch < 1_000; branch++) {
+            branches.append(branch == 0 ? "" : ", ").append("{\"required\": [\"id\"], \"title\": \"").append(branch)
+                    .append("\"}");
+        }
+        return schema("""
+                {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+                 "properties": {"rows": {"type": "array", "items": {"type": "object", "allOf": [%s]}}}}
+                """.formatted(branches));
     }
 }

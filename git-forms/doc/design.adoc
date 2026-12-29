@@ -522,20 +522,30 @@ depends on the schema and the data alone, never on time.
 validator builds the nodes of a value anew at every place that holds it: a mapping or a list that is not empty by its
 identity, so one that data built in memory holds at several places is one value and is evaluated again at the second
 place; every other value, a scalar or an empty mapping or list, by the mapping or list that holds it and its position
-there. The record holds one `long` for each value a keyword was evaluated on, and a bit set beside it only for the
-keywords numbered 64 and above; the evaluators of a schema are numbered in the order of its file. A name handed to the
-schema of `propertyNames` is no value of the data, so an evaluation of `propertyNames` made again counts once more for
-each name of its object.
+there. The name of a property, which `propertyNames` hands to a schema, is a value of its own, told by its mapping
+and the position of the property: `PropertyNamesEvaluator` of the library makes one node for each name, in the order
+of the mapping
+(link:https://github.com/harrel56/json-schema/blob/1.9.1/lib/src/main/java/dev/harrel/jsonschema/Applicators.java[`Applicators.java`]).
+A scalar or an empty mapping or list that is validated alone, as a document that holds the reserved key only, is a
+value of its validation. So a schema applied again and again to such a document or to a name is counted as on every
+other value (`RepeatedEvaluationsTest.emptyDocumentCounts`, `namesCount`).
+
+The evaluators are numbered in the order the validator makes them, so those of one schema object follow each other.
+The record keeps for each value the number of the first keyword evaluated on it and one `long`, whose bits stand for
+the 64 numbers from that one on, and for a keyword outside them one bit for each number between it and the first
+one. Its size therefore grows with the values and, for a value, with the distance between the numbers of the keywords
+evaluated on it, never with the number of a keyword itself: the evaluators of the meta-schema, which the validator
+makes first, cost nothing.
 
 The bound holds the evaluations made again, not the memory of the first ones (owner's decision of 2026-12-29): within
 it, the work and the memory of a check grow with the size of the schema times the size of the data. Measured with the
-library at a heap of 1 GiB, kept after the check with the nodes of the data and the record: 219 MB for 1,500,000
-integers under a schema that gives each a `title`, the most values a data file of the reader holds, with one
-annotation each; 86 MB for the same list without an annotation; 77 MB for 100,000 rows with a choice of 250 labelled
-entries; 45 MB for the 300,000 errors of an object closed with `additionalProperties: false`. The evaluations made
-again add what they keep: a chain of 13 levels under two branches that both hold makes 106,366 of them and keeps
-49,149 annotations in 31 MB, and in 121 MB when the chain lies below 90 further levels, since each annotation holds
-the path that led to it. A check beyond the bound keeps next to nothing, since every evaluation after the last one
+library at a heap of 1 GiB, kept at the end of the check with the result of the validator and the record, the nodes
+of the data not counted: 150 MB for 1,500,000 integers under a schema that gives each a `title`, the most values a
+data file of the reader holds, with one annotation each, of 1,084 MB the check allocated on the way; 18 MB for the
+same list without an annotation; 71 MB for 100,000 rows with a choice of 250 labelled entries; 65 MB for the 300,000
+errors of an object closed with `additionalProperties: false`. The evaluations made again add what they keep: a
+chain of 13 levels under two branches that both hold makes 69,483 of them and keeps 32,764 annotations in 20 MB, and
+in 80 MB when the chain lies below 90 further levels, since each annotation holds the path that led to it. A check beyond the bound keeps next to nothing, since every evaluation after the last one
 allowed fails without being made.
 
 `CountedEvaluations` is the `EvaluatorFactory` given to `ValidatorFactory.withEvaluatorFactory`. The library asks it
@@ -564,9 +574,19 @@ as it is, so the errors and annotations name the places of the schema file, and 
 recursive schema therefore ends by the bound (`RepeatedEvaluationsTest`).
 
 `MandatoryFields` and `EvaluatedLocations`, the module's own walk for `required`, take the same budget.
-`EvaluatedLocations` asks the validator whether a sub-schema holds for a value; that validation reads the value anew
-and has a record of its own, so `required` is not refused where `validate` passes, also when every level of the data
-asks what its content leaves unevaluated (`RepeatedEvaluationsTest.requiredPassesWhereValidatePasses`).
+`EvaluatedLocations` asks the validator whether a sub-schema holds for a value, once for each pair of sub-schema and
+value; that validation reads the value anew and has a record of its own, so a keyword it evaluates again counts as in
+every validation, and `required` is not refused where `validate` passes, also when every level of the data asks what
+its content leaves unevaluated (`RepeatedEvaluationsTest.requiredPassesWhereValidatePasses`). Each of those
+validations looks at everything below its value, so under such a schema a value is validated once for each level
+above it. That is work made again as well, though one validation after the other, which adds time and no memory. The
+check therefore keeps a second record over all of them and counts what a validation evaluates for the first time on
+a value an earlier one evaluated the keyword on: at most 2,097,152 such evaluations (`EVALUATIONS_ACROSS`, 16 times
+those of one validation), beyond which it is `INVALID` with the one violation `needs more than 2097152 evaluations of
+a keyword of the schema on a value to decide what the schema leaves unevaluated`
+(`RepeatedEvaluationsTest.requiredCountsWhatEachLevelValidatesAgain`). The library tells an evaluator neither the
+answer of another evaluator nor that of a schema it applies (`Evaluator.Result.isValid` is not public in 1.9.1), so
+the module cannot keep the answer of an outer validation for the values below.
 `MandatoryFields` counts a schema it applies to a mapping or a list it has applied that schema to at another place,
 and stops once the budget is spent. `DistinctItems` asks the budget for each node it writes into a key
 (<<unique-items>>), since data built in memory may hold one list in many places. The comparison of

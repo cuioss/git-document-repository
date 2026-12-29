@@ -42,7 +42,7 @@ import org.jspecify.annotations.Nullable;
  * order are those of the first walk of each schema, so they do not depend on it. A schema applied to a mapping or a
  * list it was applied to at another place before, as in data built in memory that holds one list at many places, is
  * an evaluation made again and counts against those of the check ({@link MatchBudget#repeated()}); the first one is
- * free, so the walk and what it keeps grow with the data and no faster.
+ * free, so the walk and what it keeps grow with the schemas applied to the data, schema times data, and no faster.
  * <p>
  * The walk runs over an explicit stack, in the order a recursive walk would take: a value nested
  * {@value DataNode#MAX_DEPTH} levels deep under a chain of {@value InPlaceCycles#MAX_IN_PLACE_CHAIN} schemas applied to
