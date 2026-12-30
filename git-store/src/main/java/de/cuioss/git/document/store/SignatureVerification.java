@@ -292,8 +292,9 @@ public final class SignatureVerification {
         }
         try {
             @Nullable ObjectId commit;
-            try (ObjectReader reader = repository.newObjectReader()) {
-                commit = sourceCommit(reader, commitId);
+            // the reader of the walk, whose bound holds for the look at the type of the object too
+            try (RevWalk walk = walk(repository)) {
+                commit = sourceCommit(walk.getObjectReader(), commitId);
             }
             return commit == null ? notFound(commitId) : walked(repository, commitId, commit, allowedSigners);
         } catch (IOException e) {

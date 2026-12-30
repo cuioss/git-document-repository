@@ -237,6 +237,25 @@ class LostAnswerSaveTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-STORE-5: a file somebody else put back to the blob the caller loaded is as expected")
+    void theirRestoreOfTheLoadedBlobIsNoConflict(@Remote LocalRemote remote) throws Exception {
+        try (var fixture = open(remote)) {
+            var loaded = fixture.loaded();
+            var original = Objects.requireNonNull(fixture.published().get(fixture.file()), "the file is published");
+            fixture.edit(fixture.file(), word());
+            fixture.saveUnseen(loaded);
+            var theirs = fixture.theirs(fixture.file(), original);
+
+            var repeat = fixture.save(loaded);
+
+            assertAll(
+                    () -> assertEquals(new SaveResult.Saved(theirs.name()), repeat,
+                            "the tip holds the expected blob, so the repeat is saved and writes nothing"),
+                    () -> assertEquals(original, fixture.published().get(fixture.file()), "their content stays"));
+        }
+    }
+
     @ParameterizedTest(name = "the draft was edited since: {0}")
     @ValueSource(booleans = {false, true})
     @DisplayName("GDR-STORE-5: a repeat with the loaded ids is Saved when somebody else changed another file in between")

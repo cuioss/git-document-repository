@@ -95,7 +95,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-4[GDR-STORE-4].
 * The caller's own save must be no conflict. Where a former save of the draft was published without its answer
   (<<GDR-STORE-3>>), a file must count as expected also when the tip holds what that save wrote to it.
 * A change somebody else made to such a file after that save must be a conflict of the repeat, also when the draft
-  did not change the file since.
+  did not change the file since. A file the tip holds with the blob the caller expects is as expected, also when
+  somebody put it back to that blob.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-5[GDR-STORE-5].
 

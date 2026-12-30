@@ -485,8 +485,9 @@ the same `FAILED`, nothing applied. So it never applies a change again. A record
 was not published and counts for nothing. A draft a former save applied as a whole and could not settle has no
 changes; the step of the save still runs, over the tip of the target branch alone, since it belongs to another call.
 When the former save had a step as well, the tip holds what that one wrote, and the step decides from it. A record of
-the draft tip tells such a draft. One written again since with the same content has no
-changes either and calls no step. A save without a
+the draft tip tells such a draft, and so does a record of a commit the draft descends from when no path changed
+since: a draft written again with the same content runs the step as well. Without a record, such a draft has no
+changes and calls no step. A save without a
 commit (_Nothing left to change_) publishes nothing and writes no record; when it can neither delete the draft nor
 write the applied-draft reference, it ends as `FAILED` too.
 
@@ -838,8 +839,11 @@ lost answer_). `SaveTrees.conflicts` then reads those commits too:
   when the base holds neither the expected blob nor the blob of the newest such commit: somebody else changed it
   afterwards.
 
-So the caller's own commit is no conflict, and somebody else's change of the same file is one. A file without an
-expected id is not compared, as in every save.
+So the caller's own commit is no conflict, and somebody else's change of the same file is one. A file the base holds
+with the expected blob is as expected, whoever wrote it: when somebody put the file back to the blob the caller
+loaded, a repeat that does not change the file since is no conflict and leaves it
+(`LostAnswerSaveTest#theirRestoreOfTheLoadedBlobIsNoConflict`). A file without an expected id is not compared, as in
+every save.
 
 A written path also conflicts, with or without an expected id, when it overlaps the base as file and directory in a
 way the draft did not resolve:

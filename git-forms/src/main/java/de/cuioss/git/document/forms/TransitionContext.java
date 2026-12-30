@@ -211,6 +211,20 @@ final class TransitionContext {
     }
 
     /**
+     * Tells whether a former save applied the draft of a new entry without settling it, on the clone as it is
+     * ({@link CloneReader#applied}): the remote may have taken that save, and the call is then the repeat of a first
+     * call whose entry exists and needs no number (GDR-FORMS-9).
+     *
+     * @param key   the document or entry
+     * @param draft the full name of the draft reference
+     * @return whether the key is that of a new entry and a save applied a commit of its draft
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
+     */
+    boolean appliedBefore(DocumentKey key, String draft) {
+        return allocation(key) != null && clone.applied(draft, StoreReferences.target(key)).isPresent();
+    }
+
+    /**
      * Tells whether a new entry needs the counter of the earlier repository, on the clone as it is (GDR-FORMS-24): its
      * repository takes new entries and holds no counter file. A refusal of {@link #noAllocation} then rests on a
      * counter the repository may no longer need, because another instance saved its first entry since the clone was

@@ -1410,8 +1410,14 @@ written again after a save deleted it. Either way, read the draft before perform
 * *Finalize conflict*: `Result.NotPerformed`, `CONFLICT`; the saved state stays on the branch. See the retry below.
 * *`UNREACHABLE`, or `FAILED` of a push*: `Result.NotPerformed`. The save or the finalize may be published. Perform
   the same transition again with the same key and edits: nothing is applied twice and no second version is written.
-  ** A new numbered entry keeps the ULID key of the draft. The repeat is `Performed` and names the entry the first
-     call created, with no second number (`LostAnswerNumberingTest`).
+  ** A new numbered entry whose result carries `allocatedKey()` is performed again under that key: its save was
+     answered and settled the draft, and only the finalize is open. The ULID key would create a second entry.
+  ** A new numbered entry without `allocatedKey()` keeps the ULID key of the draft. The repeat is `Performed` and
+     names the entry the first call created, with no second number (`LostAnswerNumberingTest`). Repeat the same
+     transition: another one from the same state is `TRANSITION_REFUSED`. A file of the entry that somebody changed
+     since, and that the repeat would write or delete, ends it as `CONFLICT`; an edit since the first call of a
+     `finalize` into a frozen state ends it as `DOCUMENT_FROZEN`. Repeat without that change, then edit the entry
+     under its number.
   ** For every other document a repeat of a transition that changes the state is `TRANSITION_REFUSED` when the first
      call was published: the document is in the `to` state. Read it, and save what the draft still holds with a
      transition of that state.

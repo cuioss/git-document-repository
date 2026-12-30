@@ -251,7 +251,7 @@ final class SaveTrees {
         } else {
             var read = READER.changes(repository, save.getParent(0).name(), save.name());
             if (!read.isOk()) {
-                return GitResult.of(read.outcome(), read.detail());
+                return GitResult.of(read.outcome(), Objects.requireNonNullElse(read.detail(), save.name()));
             }
             changes = Objects.requireNonNull(read.value());
         }
@@ -528,7 +528,7 @@ final class SaveTrees {
 
         @Override
         public List<String> deleted(String directory) {
-            Objects.requireNonNull(directory, "directory");
+            Objects.requireNonNull(directory, DIRECTORY);
             String prefix = directory.isEmpty() ? "" : directory + "/";
             List<String> deleted = new ArrayList<>();
             for (GitTreeEdit edit : edits.values()) {

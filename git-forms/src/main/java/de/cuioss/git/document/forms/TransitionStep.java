@@ -21,8 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
-import java.util.TreeSet;
 import java.util.function.Supplier;
 
 
@@ -234,7 +232,7 @@ final class TransitionStep implements SaveStep {
     /**
      * Applies the checks of the step to a view of files, the attempt of a save or a saved commit: the state, the merge
      * of the file, the validation, {@code required} and the regenerated output. The repeat of the first save of a new
-     * entry whose former save the remote took ({@link #publishedEntry}) is checked as the entry that save created.
+     * entry whose former save the remote took ({@link FormerEntry#of}) is checked as the entry that save created.
      *
      * @param saved the files; for a saved commit the tip and the produced tree are both that commit
      * @return the edits the step makes, or a refusal whose outcome and findings {@link #captured()} returns
@@ -242,8 +240,8 @@ final class TransitionStep implements SaveStep {
     Outcome check(Attempt saved) {
         startAttempt();
         @Nullable Allocation numbering = allocation;
-        @Nullable PublishedEntry entry = numbering == null ? null : publishedEntry(saved, numbering);
-        Attempt attempt = entry == null ? saved : new EntryUnderDraft(saved, directory(), entry.directory());
+        @Nullable FormerEntry entry = numbering == null ? null : FormerEntry.of(saved, numbering, directory(), unit);
+        Attempt attempt = entry == null ? saved : entry.under(saved, directory());
         Optional<byte[]> tipContent = attempt.tipContent(documentPath);
         FormsResult<String> read = readState(codec, tipContent, documentPath, kind, initialState);
         if (!read.isOk()) {
@@ -251,11 +249,12 @@ final class TransitionStep implements SaveStep {
         }
         String current = Objects.requireNonNull(read.value());
         if (entry != null) {
+            @Nullable Outcome ended = endedRepeat(saved, entry, current);
+            if (ended != null) {
+                return ended;
+            }
             // the former save performed the transition: the entry is in its target state, and the rules of the state
             // it left hold for the repeat as they held for the first call
-            if (!transition.to().equals(current)) {
-                return movedOn(saved, entry);
-            }
             current = transition.from();
         }
         Optional<TransitionGuards.Refused> notWritable = guarded.notWritableIn(current);
@@ -389,46 +388,37 @@ final class TransitionStep implements SaveStep {
     }
 
     /**
-     * The entry a former save of the draft created, the push of which the remote took while its answer was lost
-     * (GDR-FORMS-9, GDR-STORE-3): the store tells the step that former save and the paths it wrote
-     * ({@link Attempt#formerSave()}), and the entry is the one directory of a running number among them whose file the
-     * tip holds. The store answers a save of this draft only, so an entry somebody else created is never taken. A
-     * former save that wrote into no directory of a running number or into several, and an entry whose file the tip
-     * lacks, name none, and the attempt allocates a number.
+     * Ends the attempt of a repeat that cannot continue into the entry (GDR-FORMS-9). A former save that recorded
+     * another operation than the one of this call is no first call of it: the call is refused, since the entry is
+     * not in the state the transition starts in. An entry in another state than the former save gave it ends as
+     * {@link #movedOn} says. An entry in a state no call writes in, as the frozen target of a {@code finalize},
+     * takes no change of the draft: such a repeat is refused with the refusal of that state, and one without a
+     * change continues.
      *
-     * @param attempt   the attempt
-     * @param numbering what the allocation needs
-     * @return the entry, or {@code null} for an attempt that is no repeat
+     * @param saved   the attempt of the save
+     * @param entry   the entry
+     * @param current the state of the entry on the tip
+     * @return what ends the attempt, or {@code null} for a repeat that continues
      */
-    private @Nullable PublishedEntry publishedEntry(Attempt attempt, Allocation numbering) {
-        Optional<SaveStep.FormerSave> former = attempt.formerSave();
-        if (former.isEmpty()) {
-            return null;
+    private @Nullable Outcome endedRepeat(Attempt saved, FormerEntry entry, String current) {
+        Optional<TransitionGuards.Refused> another = guarded.notRepeated(entry.commitId());
+        if (another.isPresent()) {
+            return refuse(another.get().outcome(), another.get().detail(), null);
         }
+        if (!transition.to().equals(current)) {
+            return movedOn(saved, entry);
+        }
+        Optional<TransitionGuards.Refused> notWritable = guarded.notWritableIn(current);
+        if (notWritable.isPresent() && changesSince(saved)) {
+            return refuse(notWritable.get().outcome(), notWritable.get().detail(), null);
+        }
+        return null;
+    }
+
+    /** Whether the draft of a repeat changes a file since its former save. */
+    private boolean changesSince(Attempt saved) {
         String draftDirectory = directory();
-        if (!draftDirectory.endsWith(unit)) {
-            return null;
-        }
-        String collection = draftDirectory.substring(0, draftDirectory.length() - unit.length());
-        Set<String> numbers = new TreeSet<>();
-        for (String path : former.get().paths()) {
-            int end = path.indexOf('/', collection.length());
-            if (path.startsWith(collection) && end != -1) {
-                String name = path.substring(collection.length(), end);
-                if (RunningNumbers.isNumber(numbering.numbering(), name)) {
-                    numbers.add(name);
-                }
-            }
-        }
-        if (numbers.size() != 1) {
-            return null;
-        }
-        String number = numbers.iterator().next();
-        @Nullable String directory = numbering.layout().directory(number).value();
-        if (directory == null || attempt.tipContent(directory + "/" + DocumentLayout.DOCUMENT_FILE).isEmpty()) {
-            return null;
-        }
-        return new PublishedEntry(number, directory, former.get().commitId());
+        return !saved.paths(draftDirectory).isEmpty() || !saved.deleted(draftDirectory).isEmpty();
     }
 
     /**
@@ -438,10 +428,8 @@ final class TransitionStep implements SaveStep {
      * into the entry, and every {@code finalize}, is refused: the transition does not start in the state the entry is
      * in.
      */
-    private Outcome movedOn(Attempt saved, PublishedEntry entry) {
-        String draftDirectory = directory();
-        if (transition.mechanism() == Mechanism.FINALIZE || !saved.paths(draftDirectory).isEmpty()
-                || !saved.deleted(draftDirectory).isEmpty()) {
+    private Outcome movedOn(Attempt saved, FormerEntry entry) {
+        if (transition.mechanism() == Mechanism.FINALIZE || changesSince(saved)) {
             return refuse(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NOT_IN_CURRENT_STATE, null);
         }
         answerWith(entry);
@@ -449,7 +437,7 @@ final class TransitionStep implements SaveStep {
     }
 
     /** Records the entry of a repeat as the one of the attempt: its number, its key and the commit that created it. */
-    private void answerWith(PublishedEntry entry) {
+    private void answerWith(FormerEntry entry) {
         allocated = entry.number();
         published = entry.commitId();
         @Nullable DocumentKey key = receiptKey;
@@ -459,40 +447,38 @@ final class TransitionStep implements SaveStep {
     }
 
     /**
-     * An entry a former save of the draft created.
-     *
-     * @param number    its running number
-     * @param directory its directory
-     * @param commitId  the full id of the commit of the former save
-     */
-    private record PublishedEntry(String number, String directory, String commitId) {
-    }
-
-    /**
      * Continues the attempt of a repeat (GDR-FORMS-9): the entry exists under its number, so no number is allocated
      * and the counter stays. What the draft changed since the former save is written into the entry: the merged file,
      * the regenerated output and every other file of the directory of the ULID draft key, moved there; a file the
-     * draft deletes since is deleted in the entry. A repeat
-     * without such a change writes what the tip holds, so the save writes no commit.
+     * draft deletes since is deleted in the entry. A file of the entry the repeat would write or delete that
+     * somebody changed since the former save refuses the attempt as the passed-on {@link GitOutcome#CONFLICT}
+     * ({@link TransitionGuards.OfCall#changedSince}); the fields of the merged file follow {@link StateMerge}. A
+     * repeat without such a change writes what the tip holds, so the save writes no commit.
      *
      * @param saved   the attempt of the save, which holds the files of the draft under its ULID key
      * @param attempt the attempt with the entry shown under that key
      * @param entry   the entry
      * @param content the merged file
      */
-    private Outcome intoEntry(Attempt saved, Attempt attempt, PublishedEntry entry, byte[] content) {
+    private Outcome intoEntry(Attempt saved, Attempt attempt, FormerEntry entry, byte[] content) {
         List<GitTreeEdit> further = new ArrayList<>();
         if (saved.content(documentPath).isPresent()) {
             further.add(new GitTreeEdit.Delete(documentPath));
         }
         String draftDirectory = directory();
         Map<String, String> moves = relocated(saved, draftDirectory, entry.directory(), further);
+        List<String> written = new ArrayList<>(moves.values());
         for (String path : saved.deleted(draftDirectory)) {
-            String inEntry = entry.directory() + path.substring(draftDirectory.length());
+            String inEntry = entry.inEntry(path, draftDirectory);
             // a file the draft deletes since is deleted in the entry; one it writes again is moved there
             if (!path.equals(documentPath) && saved.mode(path).isEmpty() && saved.mode(inEntry).isPresent()) {
                 further.add(new GitTreeEdit.Delete(inEntry));
+                written.add(inEntry);
             }
+        }
+        Optional<TransitionGuards.Refused> changed = guarded.changedSince(entry.commitId(), saved, written);
+        if (changed.isPresent()) {
+            return refuse(changed.get().outcome(), changed.get().detail(), null);
         }
         Outcome outcome = checkedEdits(attempt, new Overlay(attempt, documentPath, content, null), content,
                 new Destination(unit, documentPath, entry.number(),

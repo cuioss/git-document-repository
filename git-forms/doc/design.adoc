@@ -2600,11 +2600,27 @@ The step takes the one directory of a running number among them whose `document.
 and then:
 
 * allocates no number and leaves the counter as it is;
+* reads the operation the commit of the former save recorded in its trailer `Transition` or `Stage`. A call of
+  another operation is no repeat and is `TRANSITION_REFUSED`: two transitions may lead from one state to another, and
+  the commit of the one is never answered for the other;
 * checks the attempt as that entry, its files shown under the ULID key with the draft's on top
   (`EntryUnderDraft`). The entry must be in the `to` state of the transition, else the call is `TRANSITION_REFUSED`;
   the rights are those of the `from` state, as for the first call;
 * writes what the draft changed since into `<collection>/<number>/`: the merged `document.yaml`, the output and the
   moved files, and deletes there a file the draft deleted since.
+
+Two rules keep the repeat from writing what the first call could not have written:
+
+* A file of the entry that the repeat would write or delete, and that the tip holds with another content than the
+  commit of the former save, ends the call as the passed-on `CONFLICT`: somebody changed it since. The expected blob
+  ids of the call name paths of the draft, which the branch never holds, so the store compares nothing here. The
+  fields of `document.yaml` are merged as for every save (_The Merge Rule_).
+* A `to` state that is frozen takes no change: a repeat whose draft changes a file since is `DOCUMENT_FROZEN`. The
+  repeat without a change continues, and its `finalize` finalizes the entry.
+
+The check that a repository allocates the number, made before the draft is written
+(xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-24[GDR-FORMS-24]), is left to the step when a former save
+applied the draft: a repeat needs no number, also after the running numbers were closed.
 
 The result is `Performed` with the key of the number. A repeat that changes nothing writes no commit and names the
 commit of the former save, also when the tip is a later commit of somebody else; a `finalize` finalizes the tip. The

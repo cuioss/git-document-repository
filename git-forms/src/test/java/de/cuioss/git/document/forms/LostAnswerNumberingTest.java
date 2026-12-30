@@ -43,6 +43,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -93,6 +94,31 @@ class LostAnswerNumberingTest {
         return DocumentTransitionsTest.open(Files.createDirectories(temp.resolve(name)), remote, definition,
                 new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY,
                 operations);
+    }
+
+    /** A workflow with two transitions into one state, a save that keeps the state and a finalize of a new entry. */
+    private static Workflow branching() {
+        return Objects.requireNonNull(Workflow.parse("workflows/branching.yaml", """
+                states: [draft, review, approved]
+                transitions:
+                  - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
+                  - { id: submit,  from: draft,  to: review,   mechanism: save }
+                  - { id: certify, from: draft,  to: review,   mechanism: save }
+                  - { id: amend,   from: review, to: review,   mechanism: save }
+                  - { id: publish, from: draft,  to: approved, mechanism: finalize }
+                """.getBytes(StandardCharsets.UTF_8)).value());
+    }
+
+    private DocumentTransitionsTest.Fixture openBranching(LocalRemote remote, String name,
+            ScriptedOperations operations) throws IOException {
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), branching(), null);
+        return DocumentTransitionsTest.open(Files.createDirectories(temp.resolve(name)), remote, definition,
+                new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY,
+                operations);
+    }
+
+    private static byte[] text(String content) {
+        return content.getBytes(StandardCharsets.UTF_8);
     }
 
     private static void assertUnseen(Result unseen) {
@@ -218,6 +244,133 @@ class LostAnswerNumberingTest {
                     () -> assertEquals("Kept.\n", onRemote.get(COLLECTION + "/R-001/kept.txt"),
                             "and keeps the other"),
                     () -> assertEquals("1\n", onRemote.get(COUNTER), "one number"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-9: another transition from the same state is no repeat of the first call")
+    void anotherTransitionIsNoRepeat(@Remote LocalRemote remote) throws Exception {
+        DocumentTransitionsTest.seedMain(remote);
+        var author = TestPersons.caller("p-author");
+        try (var fixture = openBranching(remote, "writer", new ScriptedOperations().loseAcknowledgment(branch()))) {
+            var draft = RunningNumbers.newKey(numbered());
+
+            var unseen = fixture.perform(author, ATTESTATION, draft, "submit", newEntry(draft, "Entry"));
+            var published = tip(remote.repository());
+            var other = fixture.perform(author, ATTESTATION, draft, "certify", newEntry(draft, "Entry"));
+            var repeat = fixture.perform(author, ATTESTATION, draft, "submit", newEntry(draft, "Entry"));
+
+            var onRemote = files(remote.repository(), branch());
+            assertUnseen(unseen);
+            var performed = assertInstanceOf(Result.Performed.class, repeat,
+                    () -> "the repeat is performed: " + repeat.outcome() + " " + repeat.detail());
+            assertAll(
+                    () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, other.outcome(),
+                            "the commit of the first call recorded another transition"),
+                    () -> assertEquals("R-001", performed.key().id(), "the repeat names the entry"),
+                    () -> assertEquals(published, performed.commitId(), "with the commit the first call published"),
+                    () -> assertEquals(new TreeSet<>(List.of("R-001")), entries(onRemote), "one entry"),
+                    () -> assertEquals("1\n", onRemote.get(COUNTER), "one number"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-9: a repeat does not overwrite a file of the entry somebody changed since the first call")
+    void repeatKeepsTheChangeOfSomebodyElse(@Remote LocalRemote remote) throws Exception {
+        DocumentTransitionsTest.seedMain(remote);
+        var author = TestPersons.caller("p-author");
+        try (var fixture = openBranching(remote, "writer", new ScriptedOperations().loseAcknowledgment(branch()));
+             var rival = openBranching(remote, "rival", new ScriptedOperations())) {
+            var draft = RunningNumbers.newKey(numbered());
+            var entry = new DocumentKey(draft.collection(), "R-001");
+            var notes = COLLECTION + "/" + draft.id() + "/notes.txt";
+            var inEntry = COLLECTION + "/R-001/notes.txt";
+            List<GitTreeEdit> first = new ArrayList<>(newEntry(draft, "Entry"));
+            first.add(new GitTreeEdit.Put(notes, text("Notes.\n")));
+
+            var unseen = fixture.perform(author, ATTESTATION, draft, "submit", first);
+            var amended = rival.perform(author, ATTESTATION, entry, "amend",
+                    List.of(new GitTreeEdit.Put(inEntry, text("Theirs.\n"))));
+            var theirs = tip(remote.repository());
+            var overwriting = fixture.perform(author, ATTESTATION, draft, "submit",
+                    List.of(new GitTreeEdit.Put(notes, text("Mine.\n"))));
+            var deleting = fixture.perform(author, ATTESTATION, draft, "submit",
+                    List.of(new GitTreeEdit.Delete(notes)));
+
+            var onRemote = files(remote.repository(), branch());
+            var conflict = new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT));
+            assertUnseen(unseen);
+            assertInstanceOf(Result.Performed.class, amended,
+                    () -> "the rival changed the file: " + amended.outcome() + " " + amended.detail());
+            assertAll(
+                    () -> assertEquals(conflict, overwriting.outcome(), "a write over their change is a conflict"),
+                    () -> assertEquals(conflict, deleting.outcome(), "and so is a deletion of the file"),
+                    () -> assertEquals("Theirs.\n", onRemote.get(inEntry), "their change is kept"),
+                    () -> assertEquals(theirs, tip(remote.repository()), "nothing pushed"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-9: the repeat of a finalize of a new entry finalizes the entry and writes no change into its frozen state")
+    void repeatOfAFinalize(@Remote LocalRemote remote) throws Exception {
+        DocumentTransitionsTest.seedMain(remote);
+        var author = TestPersons.caller("p-author");
+        try (var fixture = openBranching(remote, "writer", new ScriptedOperations().loseAcknowledgment(branch()))) {
+            var draft = RunningNumbers.newKey(numbered());
+
+            var unseen = fixture.perform(author, ATTESTATION, draft, "publish", newEntry(draft, "Entry"));
+            var published = tip(remote.repository());
+            var edited = fixture.perform(author, ATTESTATION, draft, "publish", newEntry(draft, "Edited since"));
+            var afterEdit = tip(remote.repository());
+            var repeat = fixture.perform(author, ATTESTATION, draft, "publish", newEntry(draft, "Entry"));
+
+            var onRemote = files(remote.repository(), branch());
+            assertUnseen(unseen);
+            var performed = assertInstanceOf(Result.Performed.class, repeat,
+                    () -> "the repeat is performed: " + repeat.outcome() + " " + repeat.detail());
+            assertAll(
+                    () -> assertEquals(FormsOutcome.DOCUMENT_FROZEN, edited.outcome(),
+                            "an edit is not written into the frozen entry"),
+                    () -> assertEquals(published, afterEdit, "the refused repeat pushed nothing"),
+                    () -> assertEquals("R-001", performed.key().id(), "the repeat names the entry"),
+                    () -> assertEquals(new TreeSet<>(List.of("R-001")), entries(onRemote), "one entry"),
+                    () -> assertEquals("1\n", onRemote.get(COUNTER), "one number"),
+                    () -> assertEquals(published, tip(remote.repository()), "the repeat wrote no save commit"),
+                    () -> assertTrue(String.valueOf(onRemote.get(COLLECTION + "/R-001/document.yaml"))
+                            .contains("Entry"), "the entry of the first call"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-9, GDR-FORMS-24: a repeat names its entry also after the running numbers were closed")
+    void repeatAfterTheNumbersWereClosed(@Remote LocalRemote remote) throws Exception {
+        DocumentTransitionsTest.seedMain(remote);
+        var author = TestPersons.caller("p-author");
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        try (var fixture = open(remote, "writer", new ScriptedOperations().loseAcknowledgment(branch()));
+             var rival = open(remote, "rival", new ScriptedOperations())) {
+            var draft = RunningNumbers.newKey(numbered());
+            var later = RunningNumbers.newKey(numbered());
+
+            var unseen = fixture.perform(author, ATTESTATION, draft, "submit", newEntry(draft, "Entry"));
+            var published = tip(remote.repository());
+            var closedAt = RunningNumbers.close(rival.writer(), definition, author, ATTESTATION);
+            var fetched = fixture.writer().fetch();
+            var repeat = fixture.perform(author, ATTESTATION, draft, "submit", newEntry(draft, "Entry"));
+            var refused = fixture.perform(author, ATTESTATION, later, "submit", newEntry(later, "Later"));
+
+            var onRemote = files(remote.repository(), branch());
+            assertUnseen(unseen);
+            assertEquals(FormsResult.ok(1L), closedAt, "the numbers are closed at the counter of the first call");
+            assertTrue(fetched.isOk(), "the clone knows the closing record");
+            var performed = assertInstanceOf(Result.Performed.class, repeat,
+                    () -> "the repeat is performed: " + repeat.outcome() + " " + repeat.detail());
+            assertAll(
+                    () -> assertEquals("R-001", performed.key().id(), "the repeat names the entry"),
+                    () -> assertEquals(published, performed.commitId(), "with the commit the first call published"),
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
+                            "a new entry is refused"),
+                    () -> assertEquals(new TreeSet<>(List.of("R-001")), entries(onRemote), "one entry"));
         }
     }
 

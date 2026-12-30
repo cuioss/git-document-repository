@@ -119,7 +119,7 @@ final class TransitionSave {
             return TransitionOutcomes.notPerformed(base);
         }
         // a new entry its repository allocates no number for ends here too (GDR-FORMS-24); the step asks every attempt
-        @Nullable Result unallocated = notAllocated(call.key());
+        @Nullable Result unallocated = notAllocated(call.key(), draft);
         if (unallocated != null) {
             return unallocated;
         }
@@ -137,8 +137,7 @@ final class TransitionSave {
         try (var restoreGuard = new DraftRestoreGuard(call, drafted)) {
             step = context.step(call, () -> staging.base(draft, call.key(), call.documentPath()));
             step.recordAllocationsIn(receipt, call.key());
-            saved = writer.save(call.caller(), call.commitAttestation(), call.key(),
-                    call.change().expectedBlobIds(), call.change().message(), step, receipt);
+            saved = saveWith(call, step, receipt);
             restoreGuard.returned();
         } finally {
             keepKeyOfPushedSave(receipt, call.key());
@@ -151,19 +150,45 @@ final class TransitionSave {
     }
 
     /**
+     * Saves with the step, and gives the receipt the commit of the former save when the save repeated the first save
+     * of a new entry and wrote nothing ({@link TransitionStep#published}), whether the save returned or threw: the
+     * store records the tip of the branch for a save without a commit, before its events are emitted, and that tip
+     * may be the commit of somebody else. A {@code finalize} keeps the tip, which it finalizes.
+     */
+    private SaveResult saveWith(TransitionCall call, TransitionStep step, SaveReceipt receipt) {
+        try {
+            return writer.save(call.caller(), call.commitAttestation(), call.key(),
+                    call.change().expectedBlobIds(), call.change().message(), step, receipt);
+        } finally {
+            Optional<String> recorded = receipt.commitId();
+            Optional<String> former = step.published();
+            if (recorded.isPresent() && former.isPresent() && !step.wrote(recorded.get())
+                    && call.transition().mechanism() != Mechanism.FINALIZE) {
+                receipt.recordCommit(former.get());
+            }
+        }
+    }
+
+    /**
      * Refuses a new entry its repository allocates no number for (GDR-FORMS-24) before anything is written. A clone
      * without the counter file of the repository may predate the first entry another instance saved there, which
      * needs no earlier counter any more, so such a refusal, one for an exception of the earlier counter included, is
      * decided once more after a fetch, and a fetch that fails is the result; the step of the save asks again on every
-     * attempt.
+     * attempt. A draft a former save applied without settling it may be the repeat of a first call whose entry
+     * exists (GDR-FORMS-9): it needs no number, so nothing is decided here, and the step allocates, or refuses the
+     * allocation, on the attempt that finds no entry.
      *
-     * @param key the key of the call
+     * @param key   the key of the call
+     * @param draft the full name of the draft reference
      * @return the result of a call that is not performed, or {@code null} for a repository that allocates the number
      *         and for a key that is given none
      */
-    private @Nullable Result notAllocated(DocumentKey key) {
+    private @Nullable Result notAllocated(DocumentKey key, String draft) {
         @Nullable Result refused = refusedAllocation(key);
         try {
+            if (refused != null && context.appliedBefore(key, draft)) {
+                return null;
+            }
             if (refused == null || !context.needsEarlierCounter(key)) {
                 return refused;
             }
@@ -317,9 +342,9 @@ final class TransitionSave {
             Optional<String> published = step.published();
             if (published.isPresent()) {
                 // a repeat that wrote nothing: the commit of the former save is the caller's, the tip may be another's
+                // the receipt holds that commit already
                 if (call.transition().mechanism() != Mechanism.FINALIZE) {
                     saved = published.get();
-                    receipt.recordCommit(saved);
                 }
             } else if (context.guards().mustBeRecorded(call)) {
                 return TransitionOutcomes.nothingRecorded(call, receipt);
