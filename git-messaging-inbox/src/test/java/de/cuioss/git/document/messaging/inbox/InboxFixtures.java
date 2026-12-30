@@ -375,6 +375,20 @@ final class InboxFixtures {
 
     private static StoreWriter writer(LocalRemote remote, Path temp, Signing signing, Persons persons, Clock clock,
             @Nullable Path allowedSigners) {
+        return writerAt(remote, temp.resolve(word() + ".git"), signing, persons, clock, allowedSigners);
+    }
+
+    /**
+     * Opens an instance over the remote with its clone at the given directory: a second call with the same directory
+     * opens that clone again.
+     */
+    static Instance openAt(LocalRemote remote, Path gitDir, Signing signing, Persons persons, TestClock clock) {
+        var writer = writerAt(remote, gitDir, signing, persons, clock, null);
+        return new Instance(writer, value(Inbox.open(writer, Map.of(), clock)), signing, persons, clock);
+    }
+
+    private static StoreWriter writerAt(LocalRemote remote, Path gitDir, Signing signing, Persons persons, Clock clock,
+            @Nullable Path allowedSigners) {
         Map<String, Object> tree = new LinkedHashMap<>();
         tree.put("save", Map.of("max-attempts", 5));
         tree.put("drafts", Map.of("expiry", "P30D"));
@@ -382,7 +396,7 @@ final class InboxFixtures {
         tree.put("signing", allowedSigners == null ? Map.of("key", "test-key")
                 : Map.of("key", "test-key", "allowed-signers", allowedSigners.toString()));
         return value(StoreWriter.open(new StoreRepository("persons", remote.uri().toString(), word(), null),
-                temp.resolve(word() + ".git"),
+                gitDir,
                 new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word())),
                 value(StoreConfiguration.from(tree, RemotePolicy.localOnly())), List.of(),
                 new StoreProviders(signing, persons.directory(), null),

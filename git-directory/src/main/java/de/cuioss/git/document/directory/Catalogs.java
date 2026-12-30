@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
@@ -112,8 +113,20 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
 
     private final DirectoryConfiguration configuration;
 
+    /** The detail of a stale mark for commits of main the store could not read; it names no commit. */
+    private static final String MAIN_UNREAD = MainTip.MAIN + ": new commits were not read";
+
     /** The published state, holding {@code null} until attached; a read is published whole. */
     private final AtomicReference<@Nullable Published> state = new AtomicReference<>();
+
+    /** How many reads of the tip of {@code main} began ({@link #load()}); counted under the monitor of the instance. */
+    private final AtomicLong loads = new AtomicLong();
+
+    /**
+     * The writer of the current attachment, which tells whether the clone lacks {@code main} unchecked
+     * ({@link StoreWriter#takenOut()}); holds {@code null} until attached. Read without the monitor of the instance.
+     */
+    private final AtomicReference<@Nullable StoreWriter> attachedWriter = new AtomicReference<>();
 
     /** The clone the catalogs read; {@code null} until attached. */
     private @Nullable Repository clone;
@@ -261,13 +274,14 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
                 return DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, "directory: already attached"));
             }
             this.clone = clone;
+            attachedWriter.set(writer);
         }
         // the rollback covers the subscription as well: it may deliver a commit of main queued while it started and
         // throw with the read of that commit, after it published a snapshot; a failed attachment, a failed result or a
         // propagating exception alike, leaves nothing reserved and no published state, and a read answers as an
         // unattached instance does
         try (var rollback = new AttachRollback()) {
-            var subscription = new Attachment(subscribe.apply((branch, commitId) -> refresh()));
+            var subscription = new Attachment(subscribe.apply(new MainListener()));
             rollback.subscribed(subscription);
             synchronized (this) {
                 this.attachment = subscription;
@@ -319,6 +333,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         private void release() {
             synchronized (Catalogs.this) {
                 clone = null;
+                attachedWriter.set(null);
                 state.set(null);
             }
         }
@@ -388,10 +403,14 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
      * @throws RuntimeException any other unchecked exception, which propagates unchanged
      */
     private synchronized StoreResult<CatalogSnapshot> load() {
+        loads.incrementAndGet();
         Repository repository = clone;
         if (repository == null) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
         }
+        // read before the tip: what is read while the clone lacks main stays stale once main returned, until the read
+        // of the returned main, so no reader meets the empty state as current in between
+        boolean lacking = lacksMain();
         StoreResult<MainTip> tip = MainTip.read(repository, CatalogSnapshot.scope(configuration));
         if (!tip.isOk()) {
             return new StoreResult<>(tip.outcome(), null, tip.detail());
@@ -399,7 +418,9 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         MainTip read = Objects.requireNonNull(tip.value());
         Published current = state.get();
         CatalogSnapshot previous = current == null ? null : current.snapshot();
-        if (current != null && !current.stale() && Objects.equals(current.snapshot().commitId(), read.commitId())) {
+        // not while the clone lacks main: a tip read then is read again and published stale, as the comment above says
+        if (!lacking && current != null && !current.stale()
+                && Objects.equals(current.snapshot().commitId(), read.commitId())) {
             return StoreResult.ok(current.snapshot());
         }
         CatalogSnapshot loaded;
@@ -408,7 +429,8 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         } catch (IOException e) {
             return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, WHAT + ": " + e.getClass().getSimpleName()));
         }
-        state.set(new Published(loaded, false));
+        // asked once more: a hold may have taken main out since the first answer, and the tip read is then none
+        state.set(new Published(loaded, lacking || lacksMain()));
         LOGGER.info(GitDirectoryLogMessages.INFO.CATALOGS_LOADED, configuration.repository(), loaded.commitId(),
                 loaded.catalogCount());
         return StoreResult.ok(loaded);
@@ -421,11 +443,72 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
      * @return {@link StoreOutcome#UNAVAILABLE} with {@value #NOT_ATTACHED} or {@value #STALE}, or {@code null} when the
      *         state serves its snapshot
      */
-    private static <V> @Nullable StoreResult<V> unavailable(@Nullable Published current) {
+    private <V> @Nullable StoreResult<V> unavailable(@Nullable Published current) {
         if (current == null) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
         }
-        return current.stale() ? StoreResult.of(StoreOutcome.UNAVAILABLE, STALE) : null;
+        if (current.stale()) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+        }
+        // counted before the question: a read that begins after it may be the read of the returned main
+        long begun = loads.get();
+        if (lacksMain()) {
+            // kept beyond the return of main, until the read of the returned main: a caller told that the state is
+            // not served is not answered from the state of before in between
+            markStaleUnlessRead(current, begun);
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+        }
+        return null;
+    }
+
+    /**
+     * Marks the state a reader was told is not served, unless a read of the tip began since the reader counted them
+     * and the clone holds {@code main} again: a read that began before the branch was told as lacking is none of
+     * the returned {@code main}.
+     * Under the monitor of the instance, as {@link #load()} is. The fetch that brings {@code main} back calls the
+     * listener, which reads the tip: a reader that comes before that read marks the state, also when {@code main} is
+     * back already, and the read then publishes anew; a reader that was delayed beyond the beginning of that read
+     * marks nothing, so it never marks the state of the returned {@code main}. A read that began while the clone
+     * lacked {@code main} publishes stale itself.
+     *
+     * @param checked the published state the reader was answered about
+     * @param begun   the reads that had begun before the reader asked whether the clone lacks {@code main}
+     */
+    private synchronized void markStaleUnlessRead(Published checked, long begun) {
+        if (state.get() == checked && (loads.get() == begun || lacksMain())) {
+            state.set(new Published(checked.snapshot(), true));
+        }
+    }
+
+    /**
+     * Whether the clone lacks {@code main} because no hold of the store could check it (GDR-STORE-26): the open of a
+     * writer of the clone took it out. A read of the clone then finds no {@code main}, as in a repository that has
+     * none, so the published state is not served; the fetch that checks the branch again calls the listener with its
+     * tip, which reads it.
+     */
+    private boolean lacksMain() {
+        @Nullable StoreWriter attached = attachedWriter.get();
+        return attached != null && attached.takenOut().contains(MainTip.MAIN);
+    }
+
+    /**
+     * The listener of {@code main}: a commit reads the catalogs again, also the tip of a {@code main} that returned
+     * after the clone lacked it, and commits the store could not read ({@link CommitListener#missed}) mark the
+     * catalogs stale, since a commit of {@code main} may be among them; the store hands them over once it reads them.
+     */
+    private final class MainListener implements CommitListener {
+
+        @Override
+        public void committed(String branch, String commitId) {
+            refresh();
+        }
+
+        @Override
+        public void missed(String branch) {
+            if (markStale()) {
+                LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, configuration.repository(), WHAT, MAIN_UNREAD);
+            }
+        }
     }
 
     /**
@@ -685,6 +768,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
                 if (attachment == this) {
                     attachment = null;
                     clone = null;
+                    attachedWriter.set(null);
                     state.set(null);
                 }
             }

@@ -178,7 +178,19 @@ Requirement: xref:../../doc/requirements/git-messaging-inbox.adoc#GDR-INBOX-3[GD
 
 `Inbox.markDone(caller, attestation, messageId, blobId)` resolves the pseudonym of the caller and looks into that
 person's inbox only. A message of another person is `NOT_FOUND`. A message the clone does not hold is looked for once
-more after a fetch.
+more after a fetch of that inbox.
+
+*The branches a call uses.* A call fetches with `StoreWriter.fetchFor` and names its branches: `markDone`, which
+fetches only for a message the clone does not hold, and `erase` the one inbox they use, `expire` and `carryOpen` every inbox, the target of `carryOpen` every inbox of the
+target. A fault of a branch a call does not name does not end it
+(xref:../../git-store/doc/design.adoc#GDR-STORE-26[`git-store`, GDR-STORE-26]); a fault of one it names ends a call that fetches as
+the passed-on `FAILED` with the detail of the store, which names the branch. That holds for the fetch. The index of
+the inbox lists the branches of the clone, so a file below `refs/heads/` that is no reference makes it stale
+whichever branch it names (xref:../../git-store/doc/usage.adoc#damaged-reference[Using `git-store`, A damaged
+reference file]): `find` then answers `UNAVAILABLE`, and `markDone` answers it for a message the index holds as
+done. An inbox an open took out of the clone
+is such a fault for the calls that name it, and `find` answers `UNAVAILABLE` while the clone lacks one, since its
+index is stale: no call answers such an inbox as one without messages (`InboxBranchFaultTest`).
 
 The save puts the file with the key `done` and names the blob id the caller read
 (xref:../../git-store/doc/design.adoc#GDR-STORE-5[`git-store`, GDR-STORE-5]). A file that is gone or has changed at the

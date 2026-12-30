@@ -57,6 +57,13 @@ package de.cuioss.git.document.store;
  * subscription reaches the caller to close it, and its queued commits are never delivered. On a periodic fetch the
  * exception reaches the caller's executor and ends that schedule ({@link StoreSchedules#fetchPeriodically}). The store
  * keeps no progress of a listener: what must not be lost has to be derivable from the Git state at start.
+ * <p>
+ * A listener is called with the commits of its branch whichever writer of the clone moved it: the moves of a save, a
+ * finalize, a fetch, a due check and an open reach the listeners of every open writer of the clone, each commit once
+ * per subscription. New commits the clone cannot read are not lost: the listener is told ({@link #missed}), and they
+ * are delivered once they can be read. A branch the clone lacked because no open or fetch could check it
+ * ({@link StoreWriter#takenOut()}) calls the listener with its tip when it returns, also when the listener was handed
+ * that commit before.
  *
  * @since 0.1
  */
@@ -70,6 +77,22 @@ public interface CommitListener {
      * @param commitId the full id of the new commit
      */
     void committed(String branch, String commitId);
+
+    /**
+     * Called when the new commits of the subscribed branch could not be read from the clone, as with a commit that
+     * cannot be parsed or an object file that cannot be opened (GDR-STORE-10): the listener was not called with them
+     * and may lag behind its branch. The move stays queued and is read again by the next save, finalize or fetch of
+     * any writer of the clone; once it can be read, {@link #committed} is called with its commits, and with its tip
+     * also when no commit of it is new to the listener, so a listener that marked its state as outdated here reads
+     * the branch again. The method is called once for a failure that lasts, not with every attempt. A listener that
+     * answers from a state it derived from the branch tells its callers that it cannot answer until
+     * {@link #committed} is called again. Does nothing by default.
+     *
+     * @param branch the full name of the branch, such as {@code refs/heads/main}
+     */
+    default void missed(String branch) {
+        // a listener without a state of its own has nothing to mark
+    }
 
     /**
      * The subscription of one listener to one branch; closing it ends the calls.

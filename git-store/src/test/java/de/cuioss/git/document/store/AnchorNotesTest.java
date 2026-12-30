@@ -40,6 +40,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -546,13 +548,20 @@ class AnchorNotesTest {
 
         try (var fixture = open(remote)) {
             ObjectId[] foreignTip = new ObjectId[1];
+            AtomicReference<@Nullable StoreResult<List<String>>> fetched = new AtomicReference<>();
+            // the fetch of another thread: one of the provider itself is refused (GDR-STORE-6)
+            var fetching = new Thread(() -> fetched.set(fixture.writer().fetch()), "fetch");
+            fetching.setDaemon(true);
             fixture.provider().beforeNextObtain(() -> {
                 try {
                     foreignTip[0] = note(repository, fixture.notesRef(), main, foreign);
+                    fetching.start();
+                    fetching.join(TimeUnit.SECONDS.toMillis(60));
                 } catch (IOException e) {
                     throw new IllegalStateException(e);
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
                 }
-                value(fixture.writer().fetch());
             });
 
             var moved = fixture.anchor();
@@ -566,6 +575,8 @@ class AnchorNotesTest {
             var pushes = notePushes(fixture);
             var firstNotes = parse(repository, ObjectId.fromString(pushes.getFirst().localRef()));
             assertAll(
+                    () -> assertTrue(Objects.requireNonNull(fetched.get(), "the fetch ended").isOk(),
+                            "the fetch of the other thread ran while the proof was obtained"),
                     () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(version.name(), checkpoint.name()),
                                     "INCOMPLETE: " + fixture.notesRef() + ": " + AnchorNotes.TIP_MOVED),
                             moved, "the moved tip ends the due check before any note is written"),
@@ -582,6 +593,31 @@ class AnchorNotesTest {
                             "the note is written onto that tip"),
                     () -> assertArrayEquals(foreign, AnchorNotes.decode(notes(repository, fixture.notesRef())
                             .get(main)), "the note of the other clone is kept"));
+        }
+    }
+
+    /**
+     * Finding STORE-C-1: the provider runs under the anchoring lock, and a fetch from it emitted its events there.
+     * Without the refusal the assertion "the fetch of the provider is refused" fails.
+     */
+    @Test
+    @DisplayName("GDR-STORE-6: a fetch from the anchor provider is refused at once; the due check completes")
+    void fetchFromTheProviderIsRefused(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+
+        try (var fixture = open(remote)) {
+            AtomicReference<@Nullable StoreResult<List<String>>> nested = new AtomicReference<>();
+            fixture.provider().beforeNextObtain(() -> nested.set(fixture.writer().fetch()));
+
+            var anchoring = fixture.anchor();
+
+            var checkpoint = checkpoint(repository, 1);
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED,
+                                    "fetch: refused inside a callback that holds a lock of the clone"), nested.get(),
+                            "the fetch of the provider is refused"),
+                    () -> assertEquals(List.of(checkpoint.name()), anchoring.anchored(), "the due check completes"));
         }
     }
 

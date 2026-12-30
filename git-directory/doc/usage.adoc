@@ -1003,6 +1003,27 @@ of the writer. While the person directory is stale, the store, which asks it for
 finalize, ends those with its passed-on `UNAVAILABLE`, nothing written; a fetch asks no author and delivers a commit
 another writer made.
 
+The person directory and the catalogs answer the same way in two more cases, with the same detail:
+
+* *`main` is missing from the clone because the store could not check it.* An open takes a branch it cannot check out
+  of its clone, as with a commit in the history of `main` that cannot be read
+  (xref:../../git-store/doc/usage.adoc#_fetch[Using `git-store`, Fetch]). The instance then reads no `main` and would
+  answer as a repository without persons and catalogs; it answers `UNAVAILABLE` instead, while
+  `writer.takenOut()` names `refs/heads/main`. The first fetch that can check `main` again clears it, without a new
+  open. A repository whose `main` was never pushed is empty and answers `OK`.
+* *New commits of `main` could not be read for a moment.* The store keeps them queued and tells the listener
+  (`CommitListener.missed`, `GIT_STORE-127`); the instance logs `GIT_DIRECTORY-102` and answers `UNAVAILABLE` until
+  the store delivers them, with its next save, finalize or fetch.
+
+A save, finalize or fetch through another writer open on the same clone reaches the instance like one of its own
+writer, so a role taken away through a second writer is gone from the first
+(`MainFaultTest`, `unreadableCommitInTheHistoryOfMainIsToldAndRepaired`, `repositoryWithoutMainIsEmpty` and
+`roleTakenAwayThroughASecondWriterIsGone`).
+
+A save of an entry fetches the branch it uses alone, `main`: a fault of another branch of the clone does not end it,
+and a fault of `main` ends it as the passed-on `FAILED` naming `refs/heads/main`
+(`MainFaultTest.saveOfAnEntryEndsAtTheFaultOfMainAlone`).
+
 The exceptions of each read: xref:design.adoc#failure-analysis[`git-directory` Design, Failure analysis].
 
 == Limits

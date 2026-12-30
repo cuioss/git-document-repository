@@ -442,5 +442,18 @@ public final class GitStoreLogMessages {
                 .prefix(PREFIX)
                 .identifier(126)
                 .build();
+
+        /**
+         * The new commits of a subscribed branch could not be read from the clone, so a {@link CommitListener} was
+         * not called with them (GDR-STORE-10): the repository alias, never a reference or a commit. The move stays
+         * queued and is read again by the next save, finalize or fetch; the listener was told
+         * ({@code CommitListener.missed}) and a component that answers from the branch is unavailable until the
+         * commits are delivered. Logged once per subscription for a failure that lasts.
+         */
+        public static final LogRecord LISTENER_COMMITS_UNREAD = LogRecordModel.builder()
+                .template("Could not read the new commits of a subscribed branch of repository %s; they stay queued for its listener")
+                .prefix(PREFIX)
+                .identifier(127)
+                .build();
     }
 }

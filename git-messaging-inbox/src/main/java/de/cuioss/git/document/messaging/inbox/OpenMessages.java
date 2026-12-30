@@ -83,7 +83,8 @@ final class OpenMessages {
         if (!pseudonym.isOk()) {
             return Inbox.passOn(pseudonym);
         }
-        StoreResult<List<String>> fetched = target.fetch();
+        // the call reads every inbox of the target, also one its clone lacks because the store could not check it
+        StoreResult<List<String>> fetched = target.fetchFor(Inbox::isInbox);
         if (!fetched.isOk()) {
             return Inbox.passOn(fetched);
         }
@@ -196,9 +197,15 @@ final class OpenMessages {
      *
      * @param writer the writer
      * @param branch the full name of the branch
-     * @return whether it exists, or the passed-on {@link GitOutcome#FAILED} when the references cannot be read
+     * @return whether it exists; {@link StoreOutcome#UNAVAILABLE} with the detail {@value Inbox#STALE} for a branch
+     *         the clone lacks because the store could not check it ({@link StoreWriter#takenOut()}), which is not
+     *         answered as a branch that does not exist; or the passed-on {@link GitOutcome#FAILED} when the references
+     *         cannot be read
      */
     static StoreResult<Boolean> hasBranch(StoreWriter writer, String branch) {
+        if (writer.takenOut().contains(branch)) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, Inbox.STALE);
+        }
         try {
             return StoreResult.ok(RepositoryReader.reference(writer.repository(), branch).orElse(null) != null);
         } catch (IOException e) {

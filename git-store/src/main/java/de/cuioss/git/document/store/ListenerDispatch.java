@@ -19,12 +19,16 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Queue;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
@@ -76,7 +80,8 @@ import org.jspecify.annotations.Nullable;
  * by the thread that holds it, which drains the queue before it lets go of it. Two listeners that save onto each other's
  * branch on two threads therefore never deadlock. {@link CommitListener.Subscription#close} takes the lock, so it waits
  * for a delivery in progress and no call starts after it returned; called from within a listener of another
- * subscription it does not wait, so it cannot deadlock either, and only stops the calls not yet started.
+ * subscription, a call of an index, a {@link SaveStep} or an anchor provider it does not wait, so it cannot deadlock
+ * either, and only stops the calls not yet started.
  * <p>
  * A listener is not isolated (GDR-STORE-10): an exception it throws propagates unchanged out of the dispatch to the
  * caller of the save, finalize or fetch that triggered it, or of {@code subscribe} when the subscription drains a move
@@ -123,15 +128,20 @@ import org.jspecify.annotations.Nullable;
  * a subscription the dispatch did not move, or one it resumes, is drained only while its lock is free
  * ({@code tryLock}), and the thread that holds it drains the queue before it lets go, or tries again after a deferral,
  * so the catch-up never waits for another subscription and cannot deadlock. A thread inside a call of an index, an
- * {@link IndexContributor} that saves, finalizes or fetches, holds the lock of the writer's indexes, which a listener
+ * {@link IndexContributor} that saves, finalizes or fetches, holds the index lock of the clone, which a listener
  * may wait for with an operation of its own: on that thread a delivery and a {@code close} take the lock of a
  * subscription only while it is free, as inside a listener call, and the thread that holds it delivers the queued
  * moves. A subscription whose listener throws inside
  * {@code subscribe} is closed before the exception propagates, since no handle reaches its caller: it stays registered
  * for no later move, and the commits still queued are never delivered. A walk that fails to read the clone delivers
- * nothing and keeps the delivered tips; every commit of the walk is parsed through {@link RepositoryReader}, so a
+ * nothing, keeps the delivered tips and loses no move: its new id is queued again and walked by the next dispatch of
+ * any writer of the clone, the listener is told once that it may lag ({@link CommitListener#missed},
+ * {@code GIT_STORE-127}), and the walk that reads the commits calls it with the new id also when no commit is new to
+ * it. Every commit of the walk is parsed through {@link RepositoryReader}, so a
  * malformed fetched commit, which JGit 8.0.0 reads with an unchecked exception, is such a failure
- * ({@code CorruptObjectException}) and never reaches the caller of the operation. The dispatch reads neither a
+ * ({@code CorruptObjectException}) and never reaches the caller of the operation. A branch that returns after the
+ * clone lacked it because no hold could check it ({@link StoreEvents.Update#returned()}, GDR-STORE-26) calls every
+ * listener of the branch with its tip the same way, also one that was handed that commit before. The dispatch reads neither a
  * committer time nor a tree.
  */
 final class ListenerDispatch implements StoreEvents.Observer {
@@ -152,8 +162,9 @@ final class ListenerDispatch implements StoreEvents.Observer {
     private final Predicate<String> held;
 
     /**
-     * Whether the current thread holds the lock of the writer's indexes: inside a refresh or a snapshot of an index.
-     * Never for a dispatch without events of a writer.
+     * Whether the current thread holds the index lock of the clone, inside a refresh or a snapshot of an index, or
+     * another lock of the clone, inside a {@link SaveStep} or a call of an anchor provider. Never for a dispatch
+     * without events of a writer.
      */
     private final AtomicReference<BooleanSupplier> insideIndex = new AtomicReference<>(() -> false);
 
@@ -278,7 +289,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
      */
     @Override
     public void queue(List<StoreEvents.Update> updates) {
-        forEachMove(updates, Subscription::queue);
+        forEachMove(updates, true, Subscription::queue);
     }
 
     /**
@@ -301,7 +312,9 @@ final class ListenerDispatch implements StoreEvents.Observer {
     @Override
     public void moved(List<StoreEvents.Update> updates) {
         List<Subscription> movedHere = new ArrayList<>();
-        forEachMove(updates, (subscription, newId) -> {
+        // the recall of a returned branch belongs to the queuing of its emission: set here once more, it would call
+        // the listener a second time when another dispatch delivered the queued move in between
+        forEachMove(updates, false, (subscription, newId) -> {
             // an emission queued it already; a move handed over without queue is queued here
             subscription.queue(newId);
             if (!movedHere.contains(subscription)) {
@@ -320,6 +333,22 @@ final class ListenerDispatch implements StoreEvents.Observer {
     }
 
     /**
+     * Reads again, for an operation that moved nothing, the queued moves whose commits an earlier walk could not read
+     * ({@link Subscription#walk}), so a failure of the clone that has ended delays a listener by no more than the next
+     * save, finalize or fetch of a writer of the clone, also one that moves no reference. A subscription without such a move is
+     * left to the next operation that moves one; each is drained only while its lock is free.
+     */
+    @Override
+    public void unchanged() {
+        var pass = new Pass(true);
+        for (Turn turn : turns()) {
+            if (turn.subscription().unread) {
+                turn.subscription().catchUp(pass, turn.lastFailure());
+            }
+        }
+    }
+
+    /**
      * One pass of a dispatch over the subscriptions: whether it resumes the subscriptions other dispatches deferred, and
      * the subscriptions whose lock it found taken, confined to the thread of the pass.
      */
@@ -327,6 +356,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
 
         private final boolean resumes;
         private final List<Subscription> skipped = new ArrayList<>();
+        private final List<Subscription> unread = new ArrayList<>();
 
         private Pass(boolean resumes) {
             this.resumes = resumes;
@@ -342,6 +372,18 @@ final class ListenerDispatch implements StoreEvents.Observer {
         /** Whether this pass found the lock of a subscription taken. */
         private boolean skipped(Subscription subscription) {
             return skipped.contains(subscription);
+        }
+
+        /** Records a subscription whose queued move this pass could not read: it is left to the next dispatch. */
+        private void markUnread(Subscription subscription) {
+            if (!unread.contains(subscription)) {
+                unread.add(subscription);
+            }
+        }
+
+        /** Whether this pass could not read a queued move of a subscription. */
+        private boolean unread(Subscription subscription) {
+            return unread.contains(subscription);
         }
     }
 
@@ -384,21 +426,36 @@ final class ListenerDispatch implements StoreEvents.Observer {
     /**
      * Calls the action with every subscription of a moved branch and the new id of the branch, unless the hold of the
      * writer holds the branch and the branch of the clone no longer reaches the new id.
+     *
+     * @param recalls whether a branch that returned marks its subscriptions to call the listener with its tip also
+     *                when no commit of it is new ({@link Subscription#returnedAt})
      */
-    private void forEachMove(List<StoreEvents.Update> updates, BiConsumer<Subscription, ObjectId> action) {
+    private void forEachMove(List<StoreEvents.Update> updates, boolean recalls,
+            BiConsumer<Subscription, ObjectId> action) {
         for (StoreEvents.Update update : updates) {
             @Nullable String newId = update.newId();
             if (newId == null || !update.ref().startsWith(StoreReferences.HEADS)) {
                 continue;
             }
-            ObjectId moved = ObjectId.fromString(newId);
-            boolean reached = false;
-            for (Subscription subscription : subscriptions) {
-                if (subscription.branch.equals(update.ref())
-                        && (reached || !held.test(update.ref()) || reaches(update.ref(), moved))) {
-                    reached = true;
-                    action.accept(subscription, moved);
+            forMove(update.ref(), ObjectId.fromString(newId), recalls && update.returned(), action);
+        }
+    }
+
+    /**
+     * Hands one move of a branch to its subscriptions, as {@link #forEachMove} says.
+     *
+     * @param again whether the branch returned, so the listener reads it again: a branch the clone lacked unchecked
+     *              is back
+     */
+    private void forMove(String branch, ObjectId moved, boolean again, BiConsumer<Subscription, ObjectId> action) {
+        boolean reached = false;
+        for (Subscription subscription : subscriptions) {
+            if (subscription.branch.equals(branch) && (reached || !held.test(branch) || reaches(branch, moved))) {
+                reached = true;
+                if (again) {
+                    subscription.returnedAt.add(moved);
                 }
+                action.accept(subscription, moved);
             }
         }
     }
@@ -510,12 +567,45 @@ final class ListenerDispatch implements StoreEvents.Observer {
         /** The new ids walked, none an ancestor of another; guarded by {@link #lock}. */
         private List<ObjectId> delivered = List.of();
 
+        /**
+         * Whether the next walk that reads its commits calls the listener with its new id also when no commit of it is
+         * new to the subscription: set when a walk could not read its commits ({@link #walk}), so a listener that
+         * marked its state outdated ({@link CommitListener#missed}) reads the branch again. Set by any thread, taken
+         * by the walk under {@link #lock}.
+         */
+        private final AtomicBoolean recall = new AtomicBoolean();
+
+        /**
+         * The new ids of the moves with which the branch returned after the clone lacked it unchecked
+         * ({@link StoreEvents.Update#returned()}): the walk of such an id calls the listener with it also when no
+         * commit of it is new to the subscription, so a listener that read the branch as absent reads it again. Kept
+         * by id, so the walk of another move queued before it does not take the call. Added by any thread, taken by
+         * the walk under {@link #lock}.
+         */
+        private final Set<ObjectId> returnedAt = ConcurrentHashMap.newKeySet();
+
+        /**
+         * The queued moves whose commits a drain could not read and no later drain has read: while there is one, the
+         * notice of {@link #tellUnread()} stands, also when an exception of the listener ended a drain before it
+         * reached that move. Guarded by {@link #lock}.
+         */
+        private final Set<ObjectId> unreadMoves = new HashSet<>();
+
+        /**
+         * Whether a move is queued whose commits a walk could not read; written under {@link #lock}, read by any
+         * dispatch ({@link #unchanged}).
+         */
+        private volatile boolean unread;
+
+        /** Whether the listener took the notice of the unread moves queued now; read and written under the lock. */
+        private boolean told;
+
         private volatile boolean closed;
 
         /**
          * Whether the current thread must not wait for the lock of a subscription: inside a listener call, whose own
-         * subscription another thread may wait for, and inside a call of an index, whose lock the listener that holds the
-         * subscription may wait for with an operation of its own.
+         * subscription another thread may wait for, and inside a call of an index, a {@link SaveStep} or an anchor
+         * provider, whose lock the listener that holds the subscription may wait for with an operation of its own.
          */
         private boolean neverWaits() {
             return inCallback() || insideIndex.get().getAsBoolean();
@@ -591,7 +681,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
          * @param lastFailure the number the dispatch took for this subscription
          */
         private void drainWhileFree(Pass pass, long lastFailure) {
-            while (!pending.isEmpty()) {
+            while (!pending.isEmpty() && !pass.unread(this)) {
                 if (!lock.tryLock()) {
                     pass.skip(this);
                     return;
@@ -671,16 +761,67 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 return false;
             }
             deferral.set(null);
-            for (ObjectId next = pending.poll(); next != null; next = pending.poll()) {
-                if (closed) {
-                    pending.clear();
-                    return true;
+            List<ObjectId> failed = new ArrayList<>();
+            try {
+                if (unread) {
+                    // a notice the listener did not take comes before every move queued behind it
+                    tellUnread();
                 }
-                if (!held.test(branch) || reaches(branch, next)) {
-                    walk(next);
+                for (ObjectId next = pending.poll(); next != null; next = pending.poll()) {
+                    if (closed) {
+                        pending.clear();
+                        failed.clear();
+                        unreadMoves.clear();
+                        return true;
+                    }
+                    if (!walkOrDrop(next)) {
+                        failed.add(next);
+                        unreadMoves.add(next);
+                        unread = true;
+                        tellUnread();
+                    }
                 }
+            } finally {
+                // also when an exception leaves a call of the listener: a move that was not read is not lost with it
+                requeue(pass, failed);
             }
             return true;
+        }
+
+        /**
+         * Tells that a move of this subscription could not be read, once while a queued move is unread
+         * ({@link #unreadMoves}): logs {@code GIT_STORE-127} with the alias and calls {@link CommitListener#missed}. It runs
+         * before the moves queued behind are walked, so a call of {@link CommitListener#committed} for one of them
+         * follows the notice and never precedes it. A notice the listener threw from is repeated by the next drain,
+         * before it walks a move; a closed subscription is told nothing.
+         */
+        private void tellUnread() {
+            if (told || closed) {
+                return;
+            }
+            LOGGER.warn(GitStoreLogMessages.WARN.LISTENER_COMMITS_UNREAD, alias);
+            tellMissed();
+            // only once the listener took the notice: one that threw is repeated by the next drain
+            told = true;
+        }
+
+        /**
+         * Keeps the moves whose commits a drain could not read: each is queued again and waits for the next dispatch,
+         * since this pass does not read it once more, while the moves queued behind it were walked, so a commit that
+         * stays unreadable holds back no move of another line. Once no queued move is one a drain could not read
+         * ({@link #unreadMoves}), the notice of {@link #tellUnread()} ends, so the next unread move is told again,
+         * also when an exception of the listener ended the drain; a drain that such an exception ended before it
+         * reached an unread move keeps the notice.
+         */
+        private void requeue(Pass pass, List<ObjectId> failed) {
+            if (unreadMoves.isEmpty()) {
+                unread = false;
+                told = false;
+            }
+            if (!failed.isEmpty()) {
+                failed.forEach(this::queue);
+                pass.markUnread(this);
+            }
         }
 
         /**
@@ -691,7 +832,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
          * subscription whose number is still the one its dispatch took keeps its turn, whatever another subscription
          * holds, so a subscription that is merely busy on another thread delays none. A subscription whose lock the
          * current thread holds is not counted, since no dispatch of this thread walks it, nor one whose lock this pass
-         * found taken, which this pass cannot drain. Reads the volatile numbers and the queues only; waits for no lock.
+         * found taken or whose queued move it could not read, which this pass cannot drain. Reads the volatile numbers and the queues only; waits for no lock.
          *
          * @param pass        the pass of the dispatch
          * @param lastFailure the number the dispatch took for this subscription
@@ -703,7 +844,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
             }
             for (Subscription other : subscriptions) {
                 if (other != this && other.lastFailure < own && !other.pending.isEmpty()
-                        && !other.lock.isHeldByCurrentThread() && !pass.skipped(other)) {
+                        && !other.lock.isHeldByCurrentThread() && !pass.skipped(other) && !pass.unread(other)) {
                     return true;
                 }
             }
@@ -720,19 +861,68 @@ final class ListenerDispatch implements StoreEvents.Observer {
             }
         }
 
-        /** Walks the commits up to a new id that the subscription does not have, oldest first, and calls the listener. */
-        private void walk(ObjectId newId) {
+        /**
+         * Walks a queued move, or drops one that is no longer a move of the branch: a later hold holds the branch
+         * before it. A dropped move is neither one the notice stands for nor one a returned branch is read again
+         * with; the mark of a move that is walked is taken by its walk alone ({@link #readsAgain}), so a return
+         * queued during a call of the listener keeps its own.
+         *
+         * @return {@code false} when the commits of the move could not be read
+         */
+        private boolean walkOrDrop(ObjectId next) {
+            if (held.test(branch) && !reaches(branch, next)) {
+                read(next);
+                returnedAt.remove(next);
+                return true;
+            }
+            return walk(next);
+        }
+
+        /**
+         * Takes a move out of those the notice stands for. With the last of them the notice ends at once, so a move
+         * behind it in the same drain that cannot be read is told again.
+         */
+        private void read(ObjectId id) {
+            if (unreadMoves.remove(id) && unreadMoves.isEmpty()) {
+                unread = false;
+                told = false;
+            }
+        }
+
+        /** Whether the walk of a new id calls the listener with it also when none of its commits is new. */
+        private boolean readsAgain(ObjectId newId) {
+            boolean back = returnedAt.remove(newId);
+            return recall.getAndSet(false) || back;
+        }
+
+        /**
+         * Walks the commits up to a new id that the subscription does not have, oldest first, and calls the listener.
+         * A walk that cannot read the clone loses no move (GDR-STORE-10): its drain queues the id again, for the next
+         * dispatch of any writer of the clone, and tells the listener ({@link #tellUnread()}). The next walk of
+         * the subscription that reads its commits then calls the listener with its new id also when no commit of it is
+         * new, as the walk of a branch that returned does ({@link #returnedAt}).
+         *
+         * @return whether the commits were read; {@code false} when the drain is to queue the id again
+         */
+        private boolean walk(ObjectId newId) {
             List<ObjectId> commits;
             try {
                 commits = commits(newId);
             } catch (IOException e) {
                 LOGGER.debug("The new commits of a subscribed branch in %s were not read: %s", alias,
                         e.getClass().getName());
-                return;
+                recall.set(true);
+                return false;
+            }
+            // read: no longer a move the notice stands for, also when a call of the listener below throws
+            read(newId);
+            if (readsAgain(newId) && !commits.contains(newId)) {
+                // nothing of the move is new to the subscription, but the listener is to read the branch again
+                commits.add(newId);
             }
             for (int index = 0; index < commits.size(); index++) {
                 if (closed) {
-                    return;
+                    return true;
                 }
                 boolean returned = false;
                 try {
@@ -760,6 +950,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
             if (!commits.isEmpty()) {
                 delivered = advanced(newId);
             }
+            return true;
         }
 
         private void call(ObjectId commit) {
@@ -768,6 +959,22 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 listener.committed(branch, commit.name());
             } finally {
                 leaveCallback();
+            }
+        }
+
+        /** Tells the listener that commits of its branch could not be read; a listener call like any other. */
+        private void tellMissed() {
+            enterCallback();
+            boolean returned = false;
+            try {
+                listener.missed(branch);
+                returned = true;
+            } finally {
+                leaveCallback();
+                if (!returned) {
+                    // as for a call with a commit: its subscription moves behind every one no exception left since
+                    lastFailure = failures.incrementAndGet();
+                }
             }
         }
 
@@ -814,8 +1021,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
         /**
          * Unsubscribes. Marks the subscription closed, so a delivery in progress starts no further call, then takes the
          * lock, so the call in progress ends first and no call starts afterwards; from within a listener call of
-         * another subscription, and from within a call of an index, it does not wait, and stops only the calls not
-         * yet started.
+         * another subscription, and from within a call of an index, a {@link SaveStep} or an anchor provider, it
+         * does not wait, and stops only the calls not yet started.
          */
         @Override
         public void close() {
