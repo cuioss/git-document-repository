@@ -615,7 +615,7 @@ class AnchorNotesTest {
             var checkpoint = checkpoint(repository, 1);
             assertAll(
                     () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED,
-                            "fetch: refused inside a callback that holds a lock of the clone"), nested.get(),
+                                    "fetch: refused inside a callback that holds a lock of the clone"), nested.get(),
                             "the fetch of the provider is refused"),
                     () -> assertEquals(List.of(checkpoint.name()), anchoring.anchored(), "the due check completes"));
         }

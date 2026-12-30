@@ -110,7 +110,7 @@ class TransitionBranchFaultTest {
         return fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of(new GitTreeEdit.Put(
                 DocumentTransitionsTest.numbered().documentCollection().directory() + "/" + key.id() + "/"
                         + DocumentLayout.DOCUMENT_FILE,
-                data("First", "owner", null))));
+                data("First", "owner"))));
     }
 
     private static void assertFailedNaming(String branch, Result result, String call) {

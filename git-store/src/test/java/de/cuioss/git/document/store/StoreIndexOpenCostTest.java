@@ -291,7 +291,7 @@ class StoreIndexOpenCostTest {
         try (var repository = new CountingRepository(gitDir)) {
             long started = System.nanoTime();
             try (var index = value(StoreIndex.open(word(), repository, events,
-                    Map.of(written.collection(), contributor)))) {
+                         Map.of(written.collection(), contributor)))) {
                 var read = new Read(repository.trees.get(), repository.blobs.get(), index.entriesWalked(),
                         System.nanoTime() - started);
                 assertFalse(index.isStale(), "the index is current");

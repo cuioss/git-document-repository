@@ -224,7 +224,7 @@ class NestedWriterCallTest {
             try (var afterwards = value(opening(remote, gitDir))) {
                 assertAll(
                         () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED,
-                                "open: refused inside a callback that holds a lock of the clone"), nested.get(),
+                                        "open: refused inside a callback that holds a lock of the clone"), nested.get(),
                                 "the open of the step is refused"),
                         () -> assertInstanceOf(SaveResult.Saved.class, saved, () -> "the save completes: " + saved),
                         () -> assertTrue(afterwards.takenOut().isEmpty(), "an open after the save succeeds"));
