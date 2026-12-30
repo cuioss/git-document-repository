@@ -260,8 +260,7 @@ one repository, and the active `PersonDirectory`.
 . For each kind whose workflow names a role with `notify`, it runs one document search
   (xref:../../git-forms/doc/design.adoc#GDR-FORMS-11[`git-forms`, GDR-FORMS-11]). One search reads one published
   index, so a document that moves between two states meanwhile is found in one of them.
-. It keeps the documents whose state names a role (`DocumentUnits.notify`). The state is the one the index entry
-  holds, which `git-forms` reads from the status of the document.
+. It keeps the documents whose state names a role (`Workflow.notify`).
 . It asks `PersonDirectory.find` for the holders of each role once per call, with the membership and the binding
   `PersonQuery.Binding.BOUND`. So a holder is a person who has logged in. An entry no login is bound to, such as a
   prefilled one, is none: whoever binds it later would read a request sent to it before

@@ -3332,11 +3332,9 @@ adding no plugin and no dependency:
 
 * *`module-layering`*, an execution of the root POM (phase `validate`, declared dependencies only), bans every
   dependency on an artifact `de.cuioss:git-*` except `git-testing` in scope `test`, against which every module may test.
-  It bans a declared dependency on the workflow engine `de.cuioss:workflow-core` in the same way.
   Each module lists its allowed edges in its own POM, one `<include>` per edge, appended with
   `combine.children="append"` in an execution of the same id. `git-store` lists `git-core`; `git-forms`,
-  `git-timestamp` and `git-messaging` each list `git-store`, and `git-forms` alone lists `de.cuioss:workflow-core`
-  (xref:../../git-forms/doc/design.adoc#GDR-GEN-1[`git-forms` Design, GDR-GEN-1]); `git-directory` lists `git-forms`; `git-messaging-inbox`
+  `git-timestamp` and `git-messaging` each list `git-store`; `git-directory` lists `git-forms`; `git-messaging-inbox`
   lists `git-messaging` and `git-forms`; `git-core` and `git-testing` list none. A new module adds exactly the edges the graph names.
 * *`consumer-isolation`*, an execution of `git-core` (phase `validate`, transitive), bans every artifact in scope
   `compile` or `runtime` outside the closure a consumer of `git-core` alone receives. Test and provided scope never

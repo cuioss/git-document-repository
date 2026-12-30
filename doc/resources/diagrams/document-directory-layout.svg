@@ -1,16 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Block diagram: the files of one document or numbered entry below <collection>/<id>/, the counter file of a
-  numbered kind, and what the library keeps under the reserved key gdr in document.yaml and in a part file and in
-  the status gdr/status.yaml.
+  numbered kind, and what the library keeps under the reserved key gdr in document.yaml and in a part file.
   theme-handling: A (theme-neutral)
   see pm-documents:ref-svg-diagrams/standards/theme-handling.md
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 580"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 490"
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">The directory of a document or numbered entry of git-forms</title>
-  <desc  id="desc">A document of a per-document kind and an entry of a numbered kind are stored alike, in the directory collection/id on its branch; the id is the ULID of a document or the running number of an entry. The directory holds document.yaml with the fields of the schema and the reserved key gdr; gdr/status.yaml, the status in the directory reserved to the library, which is no content; parts/property.yaml, one file per split part; narrative/name.adoc, the free-text fragments; files/ulid.ext, the attached files of any type, whose display name is data and not a path; and report.adoc, the generated output of a kind with a template. A numbered kind has the counter file collection/.counter beside the directories. In document.yaml the key gdr holds files, a mapping of the ULID of each attached file to its name, media-type and size, and kind, the id of the kind. The status gdr/status.yaml holds unit, the id and version of the workflow unit, and state, the workflow state; only the save of a transition or a stage operation writes it. In a part file the key gdr holds completion with at and by, written by complete and removed by reopen. No schema declares the key gdr. The first save of a new entry moves the directory of its draft ULID to the directory of its number.</desc>
+  <desc  id="desc">A document of a per-document kind and an entry of a numbered kind are stored alike, in the directory collection/id on its branch; the id is the ULID of a document or the running number of an entry. The directory holds document.yaml with the fields of the schema and the reserved key gdr; parts/property.yaml, one file per split part; narrative/name.adoc, the free-text fragments; files/ulid.ext, the attached files of any type, whose display name is data and not a path; and report.adoc, the generated output of a kind with a template. A numbered kind has the counter file collection/.counter beside the directories. In document.yaml the key gdr holds files, a mapping of the ULID of each attached file to its name, media-type and size, kind, the id of the kind, and state, the workflow state. In a part file the key gdr holds completion with at and by, written by complete and removed by reopen. No schema declares the key gdr. The first save of a new entry moves the directory of its draft ULID to the directory of its number.</desc>
   <defs>
     <style>
       .col-header { font-size: 15px; font-weight: 600; fill: #6e7681; text-anchor: middle; }
@@ -29,29 +28,27 @@
   <!-- the directory of one document or entry -->
   <text x="240" y="30" class="col-header">one document or entry</text>
   <text x="240" y="48" class="col-sub">&lt;collection&gt;/&lt;id&gt;/ on its branch</text>
-  <rect class="panel" x="20" y="60" width="440" height="350" rx="10"/>
+  <rect class="panel" x="20" y="60" width="440" height="300" rx="10"/>
   <text x="40" y="92" class="file">document.yaml</text>
   <text x="40" y="110" class="file-sub">the fields of the schema, and the reserved key gdr</text>
-  <text x="40" y="142" class="file">gdr/status.yaml</text>
-  <text x="40" y="160" class="file-sub">the status, in the directory reserved to the library; no content</text>
-  <text x="40" y="192" class="file">parts/&lt;property&gt;.yaml</text>
-  <text x="40" y="210" class="file-sub">one file per split part (gdr-split)</text>
-  <text x="40" y="242" class="file">narrative/&lt;name&gt;.adoc</text>
-  <text x="40" y="260" class="file-sub">free-text fragments, inserted by the template</text>
-  <text x="40" y="292" class="file">files/&lt;ulid&gt;.&lt;ext&gt;</text>
-  <text x="40" y="310" class="file-sub">attached files of any type; the display name is data, not a path</text>
-  <text x="40" y="342" class="file">report.adoc</text>
-  <text x="40" y="360" class="file-sub">generated output of a kind with a template, never merged</text>
-  <line class="sep" x1="36" y1="376" x2="444" y2="376"/>
-  <text x="40" y="396" class="file-sub">&lt;id&gt;: the ULID of a document, or the running number of an entry</text>
+  <text x="40" y="142" class="file">parts/&lt;property&gt;.yaml</text>
+  <text x="40" y="160" class="file-sub">one file per split part (gdr-split)</text>
+  <text x="40" y="192" class="file">narrative/&lt;name&gt;.adoc</text>
+  <text x="40" y="210" class="file-sub">free-text fragments, inserted by the template</text>
+  <text x="40" y="242" class="file">files/&lt;ulid&gt;.&lt;ext&gt;</text>
+  <text x="40" y="260" class="file-sub">attached files of any type; the display name is data, not a path</text>
+  <text x="40" y="292" class="file">report.adoc</text>
+  <text x="40" y="310" class="file-sub">generated output of a kind with a template, never merged</text>
+  <line class="sep" x1="36" y1="326" x2="444" y2="326"/>
+  <text x="40" y="346" class="file-sub">&lt;id&gt;: the ULID of a document, or the running number of an entry</text>
 
   <!-- the counter file of a numbered kind -->
-  <rect class="panel" x="20" y="426" width="440" height="56" rx="10"/>
-  <text x="40" y="450" class="file">&lt;collection&gt;/.counter</text>
-  <text x="40" y="468" class="file-sub">numbered kind only: the last running number, beside the directories</text>
+  <rect class="panel" x="20" y="376" width="440" height="56" rx="10"/>
+  <text x="40" y="400" class="file">&lt;collection&gt;/.counter</text>
+  <text x="40" y="418" class="file-sub">numbered kind only: the last running number, beside the directories</text>
 
   <!-- document.yaml -->
-  <rect class="stroke" x="500" y="60" width="420" height="186" rx="8"/>
+  <rect class="stroke" x="500" y="60" width="420" height="204" rx="8"/>
   <text x="710" y="84" class="col-header">document.yaml</text>
   <text x="516" y="110" class="field">title: &lt;a field of the schema&gt;</text>
   <text x="516" y="134" class="field">gdr:</text>
@@ -59,27 +56,20 @@
   <text x="548" y="170" class="field">&lt;ulid&gt;:</text>
   <text x="564" y="188" class="field">name, media-type, size</text>
   <text x="532" y="206" class="field">kind: &lt;the id of the kind&gt;</text>
-  <text x="516" y="232" class="file-sub">gdr: written by the library, declared by no schema</text>
+  <text x="532" y="224" class="field">state: &lt;the workflow state&gt;</text>
+  <text x="516" y="250" class="file-sub">gdr: written by the library, declared by no schema</text>
   <line class="link" x1="460" y1="88" x2="500" y2="88"/>
 
-  <!-- the status -->
-  <rect class="stroke" x="500" y="262" width="420" height="98" rx="8"/>
-  <text x="710" y="286" class="col-header">gdr/status.yaml</text>
-  <text x="516" y="312" class="field">unit: &lt;id&gt;@&lt;version&gt; of the workflow unit</text>
-  <text x="516" y="330" class="field">state: &lt;the workflow state&gt;</text>
-  <text x="516" y="350" class="file-sub">written by the save of a transition or a stage operation only</text>
-  <path class="link" d="M460,138 L480,138 L480,290 L500,290"/>
-
   <!-- a part file -->
-  <rect class="stroke" x="500" y="376" width="420" height="144" rx="8"/>
-  <text x="710" y="400" class="col-header">parts/&lt;property&gt;.yaml</text>
-  <text x="516" y="426" class="field">&lt;the fields of the part&gt;</text>
-  <text x="516" y="450" class="field">gdr:</text>
-  <text x="532" y="468" class="field">completion:</text>
-  <text x="548" y="486" class="field">at, by</text>
-  <text x="516" y="508" class="file-sub">completion: written by complete, removed by reopen</text>
-  <path class="link" d="M460,188 L470,188 L470,404 L500,404"/>
+  <rect class="stroke" x="500" y="288" width="420" height="144" rx="8"/>
+  <text x="710" y="312" class="col-header">parts/&lt;property&gt;.yaml</text>
+  <text x="516" y="338" class="field">&lt;the fields of the part&gt;</text>
+  <text x="516" y="362" class="field">gdr:</text>
+  <text x="532" y="380" class="field">completion:</text>
+  <text x="548" y="398" class="field">at, by</text>
+  <text x="516" y="420" class="file-sub">completion: written by complete, removed by reopen</text>
+  <path class="link" d="M460,138 L480,138 L480,316 L500,316"/>
 
-  <text x="470" y="550" class="caption">A document of a per-document kind and an entry of a numbered kind are stored alike.</text>
-  <text x="470" y="566" class="caption">The first save of a new entry moves &lt;collection&gt;/&lt;ulid&gt;/ to &lt;collection&gt;/&lt;number&gt;/.</text>
+  <text x="470" y="462" class="caption">A document of a per-document kind and an entry of a numbered kind are stored alike.</text>
+  <text x="470" y="478" class="caption">The first save of a new entry moves &lt;collection&gt;/&lt;ulid&gt;/ to &lt;collection&gt;/&lt;number&gt;/.</text>
 </svg>

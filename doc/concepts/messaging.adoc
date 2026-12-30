@@ -215,7 +215,7 @@ has returned. Only then does it call the erase operation (D20).
 A task is a document waiting for a role, computed from the workflow and never stored (D13 of
 xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014]).
 
-* *A state may declare `notify <team>/<role>`*, a clause of the workflow unit. A document in such a state is a task
+* *A state may declare `notify: <team>/<role>`*, a key of the workflow format. A document in such a state is a task
   of every holder of that role.
 * *The holders* come from `PersonDirectory.find(PersonQuery)` with a membership criterion (ADR-0010) and the bound
   entries only: a prefilled entry nobody has logged in for is no holder
@@ -249,7 +249,7 @@ the library does not retry (<<_no_retry>>), so the application reads the outcome
 === Requests to Finalize
 
 An agent asking for a document to be finalized sends a message to the holders of the role the workflow names with
-`notify <team>/<role>` (D15). The message carries the document link and the requester's comment. Rights stay opaque:
+`notify: <team>/<role>` (D15). The message carries the document link and the requester's comment. Rights stay opaque:
 the library lists the holders of a role, never those of a right.
 
 == Data Protection of Message Content

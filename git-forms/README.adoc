@@ -1,8 +1,7 @@
 = `git-forms`
 
 `git-forms` adds schema-driven documents to `git-store`, its only module dependency. A kind of document is configured
-in `kinds.yaml` with its schema, template and workflow. A workflow is a unit of the workflow engine `workflow-core` of
-`cuioss/cui-workflow`, which reads, verifies and runs it. A document is a directory of YAML data validated against a
+in `kinds.yaml` with its schema, template and workflow. A document is a directory of YAML data validated against a
 JSON Schema of Draft 2020-12, free-text fragments and attached files; the schema formats `gdr-link`, `gdr-person`
 and `gdr-tag` mark its link, person and tag fields, the keyword `gdr-title` its name field, `gdr-catalogs` the
 catalogs a link field is restricted to and `gdr-personal` the fields that hold personal data. The documents of a
@@ -14,12 +13,12 @@ image::../doc/resources/diagrams/transition-run.svg["A transition run: the curre
 == Stored layout
 
 A document and an entry of a numbered kind are one directory each, named by its ULID or its running number.
-Everything the library writes into the data lies under the reserved key `gdr`, the id of the kind among it. The
-workflow state lies in the status `gdr/status.yaml`, in the directory reserved to the library. Details: xref:doc/design.adoc#GDR-FORMS-3[Design, GDR-FORMS-3]. The main class `ListDocuments` lists
+Everything the library writes into the data lies under the reserved key `gdr`, the id of the kind and the workflow
+state among it. Details: xref:doc/design.adoc#GDR-FORMS-3[Design, GDR-FORMS-3]. The main class `ListDocuments` lists
 the documents of a repository with key, creation time, kind, state and name
 (xref:doc/usage.adoc#inspecting[Inspecting a repository by hand]).
 
-image::../doc/resources/diagrams/document-directory-layout.svg["The directory of a document or numbered entry: document.yaml with the reserved key gdr, the status gdr/status.yaml, parts, narrative, files and report.adoc below <collection>/<id>, and the counter file of a numbered kind beside the directories",align=center]
+image::../doc/resources/diagrams/document-directory-layout.svg["The directory of a document or numbered entry: document.yaml with the reserved key gdr, parts, narrative, files and report.adoc below <collection>/<id>, and the counter file of a numbered kind beside the directories",align=center]
 
 == Scope
 
@@ -42,8 +41,8 @@ exception.
 * It holds no third-party template engine and no general expression language. The template language is a strict subset
   of Mustache; the condition language has four forms.
 * It reads no configuration file apart from `kinds.yaml`, the files named on the command line of `VerifyOutput` and the
-  schema files and workflow units `ListDocuments` and `VerifyFourEyes` find through `kinds.yaml`. The application
-  passes the schema, the template, the workflow unit and the file of stages and deadlines as bytes.
+  schema and workflow files `ListDocuments` and `VerifyFourEyes` find through `kinds.yaml`. The application passes the schema, template
+  and workflow files as bytes.
 * It parses no Git object itself: the package-private `CloneReader` reads the writer's clone through `RepositoryReader`
   of `git-core`, so a malformed commit or tree is a `CorruptObjectException` that ends a transition as a result
   (xref:doc/design.adoc#failure-analysis[Failure analysis]).
@@ -76,11 +75,8 @@ xref:doc/usage.adoc#_setup[Using `git-forms`, Setup].
 |`ListDocuments` |The main class that lists the documents and entries of a repository
 |`VerifyFourEyes` |The CI main class that reports the versions whose performer the `distinct-from` rule of the
 workflow names, the tags of the name of a version that are none and the versions it could not check
-|`DocumentDialect` |The words a workflow unit may hold: the clauses of the library, and those an application adds
-|`DocumentUnits` |States and transitions of one workflow unit, with its frozen states and its state of
-`reopen-on-save`; the default unit
-|`StageSet` |Deadlines and stages of one file; the default deadlines
-|`DocumentDefinition` |Kind, schema, unit, stages and template of one kind of document, built by `of`
+|`Workflow` |States, transitions, deadlines and stages of one workflow file, with its frozen states and its state of
+`reopen-on-save`; the default workflow
 |`Transition` |One transition of a workflow, with the performers it must be distinct from (`Transition.Distinct`)
 |`Mechanism` |The store mechanism of a transition: `intermediate-save`, `save` or `finalize`
 |`Stage` |A stage within a document, over one split part
@@ -95,7 +91,7 @@ of the fields with personal data
 personal data
 |`Condition` |The one condition language
 |`DocumentTransitions` |Runs transitions and stage operations over `StoreWriter`, taking a `PersonDirectory` for the
-person fields; nests `Change` and `Result`
+person fields; nests `Definition`, built by `Definition.of`, `Change` and `Result`
 |`PossibleTransitions` |What a user may do with a document in its current state, the answer of
 `DocumentTransitions.possible`
 |`AccessCheck` |The application's decision about a right a workflow declares
