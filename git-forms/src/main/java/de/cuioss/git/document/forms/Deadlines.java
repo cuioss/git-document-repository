@@ -62,13 +62,13 @@ import org.jspecify.annotations.Nullable;
  * field is set is {@link Status#MET}, every other one {@link Status#MISSED} when its due instant is at or before the
  * instant asked about and {@link Status#OPEN} before it. The document search lists the missed ones
  * ({@link DocumentQuery#withDueAtOrBefore}, GDR-FORMS-11). The instant a document entered its
- * current state is the commit time of the oldest commit of the trailing run of commits that changed its status
- * ({@link DocumentStatus}) and whose status names that state, a version that cannot be decoded passed over, read with
+ * current state is the commit time of the oldest commit of the trailing run of commits that changed its directory
+ * and whose status ({@link DocumentStatus}) names that state, a version that cannot be decoded passed over, read with
  * {@link RepositoryReader#history(Repository, String, String, int)} of {@code git-core} from the indexed commit of the
  * source; a save of content
- * alone leaves the status as it is and is no commit of the run, and a state left and entered again starts a new one. A
- * document without a status, which no call of {@link DocumentTransitions} leaves behind, has no such commit and so no
- * due instant from a {@code within} or {@code review-interval} rule. It
+ * alone leaves the status as it is, so it does not date the state anew, and a state left and entered again starts a
+ * new run. A document without a status, which no call of {@link DocumentTransitions} leaves behind, is in the initial
+ * state since the first commit of its file. It
  * is computed on every call and read only for a state with a
  * {@code within} or {@code review-interval} rule; the walk ends
  * at the first commit whose status names another state, or that holds no file of the document, and reads the history in

@@ -404,7 +404,10 @@ declares nor migrates, is written by nothing: every transition, stage operation 
 (`TransitionGuards.UNDECLARED`), before anything is written and on every attempt, and `possible` offers nothing.
 A transition is one step of the engine inside the per-attempt step of its save: it reads the status on the tip, lets
 the engine advance it and writes it in the commit of the save. A call without edits, whose caller has no draft of the
-document, is saved from that step alone and writes no draft (`StoreWriter.saveFromStep` of `git-store`). A
+document, is saved from that step alone, after a fetch, and writes no draft (`StoreWriter.saveFromStep` of `git-store`).
+A transition that moves the state leaves `document.yaml` as it is, so it compares the blob id its caller expects of that
+file with the file on the tip of every attempt itself, and ends as `Result.Conflicting` with the path when they differ
+(package-private `ExpectedDocument`); an expected blob id that is no full object id is `MALFORMED`. A
 stage operation writes an edit of the part of its own stage as that part. A call accepts changes only to files in the directory of the document or entry it
 names: an edit or a changed draft file outside it is `MALFORMED` naming no path, checked before anything is written and on
 every attempt of a save (package-private `OwnFiles`, GDR-FORMS-22). A deadline may be `field` with `offset` and carry `met-by`, each naming a
