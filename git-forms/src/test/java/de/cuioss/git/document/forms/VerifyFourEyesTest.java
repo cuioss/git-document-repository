@@ -42,10 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -111,16 +108,10 @@ class VerifyFourEyesTest {
     private record Ran(int code, List<String> out, List<String> err) {
     }
 
+    /** What a run found, without the line of its counts and the note on signatures ({@link PlacedFixtures}). */
     private static Ran run(String... args) {
-        var out = new ByteArrayOutputStream();
-        var err = new ByteArrayOutputStream();
-        int code;
-        try (var outStream = new PrintStream(out, true, StandardCharsets.UTF_8);
-             var errStream = new PrintStream(err, true, StandardCharsets.UTF_8)) {
-            code = VerifyFourEyes.run(args, outStream, errStream);
-        }
-        return new Ran(code, out.toString(StandardCharsets.UTF_8).lines().toList(),
-                err.toString(StandardCharsets.UTF_8).lines().toList());
+        var ran = PlacedFixtures.fourEyes(args);
+        return new Ran(ran.code(), ran.out(), ran.err());
     }
 
     /**
@@ -351,8 +342,9 @@ class VerifyFourEyesTest {
         var read = run(gitDir(remote), withRule, ALIAS);
 
         assertAll(
-                () -> assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), List.of()), skipped,
-                        "the kind without the rule is left out before its schema is read"),
+                () -> assertEquals(new Ran(VerifyFourEyes.FAILED, List.of(), List.of(VerifyFourEyes.NO_VERSION)),
+                        skipped, "the kind without the rule is left out before its schema is read; the run then"
+                        + " ends on the kind with the rule, which has no version"),
                 () -> assertEquals(VerifyFourEyes.FAILED, read.code(), "a kind with the rule needs its schema"),
                 () -> assertEquals(1, read.err().size(), "one line"));
     }
@@ -482,8 +474,8 @@ class VerifyFourEyesTest {
                         run(temp.resolve("absent").toString(), ruled, ALIAS), "a directory that holds no repository"),
                 () -> assertEquals(new Ran(VerifyFourEyes.FAILED, List.of(), List.of("MALFORMED "
                         + ListDocuments.NO_KIND)), run(gitDir, ruled, "unknown"), "an alias without a kind"),
-                () -> assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), List.of()),
+                () -> assertEquals(new Ran(VerifyFourEyes.FAILED, List.of(), List.of(VerifyFourEyes.NO_VERSION)),
                         run(VerifyFourEyes.SINCE, main.name(), gitDir, ruled, ALIAS),
-                        "a repository without versions"));
+                        "a repository without versions is no passed check"));
     }
 }

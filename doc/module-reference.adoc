@@ -315,12 +315,12 @@ counts. `Attachments` with
 any type through `Binaries` of `git-store`, bounded by `store.binaries.max-size` or the lower `attachments.max-size`
 of the kind; its name, media type and size are `gdr.files.<ulid>`, and every save checks that entry and file belong
 together. Output: `DocumentTemplate`, `OutputCheck` and the main class
-`VerifyOutput [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file> <workflow-file>`,
+`+VerifyOutput [--path <path>] [--clause <place>:<keyword>]... <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file> <workflow-file>+`,
 which read the state of each document from its status. `OutputCheck` takes every
 directory that holds `document.yaml` or `report.adoc` for a document: a report without a data file, and a data file, a
 part or a fragment that is a symbolic link or a gitlink, is `MALFORMED`. `VerifyOutput` prints the number of outputs it checked (`checked: <n>`) once the
 comparison is complete, not after a failure that ends it, and exits `2` when it checked none. The main class
-`ListDocuments [--path <path>] [--names] <git-dir> <configuration-dir> <alias>` lists the documents and entries of a repository, one
+`+ListDocuments [--path <path>] [--clause <place>:<keyword>]... [--names] <git-dir> <configuration-dir> <alias>+` lists the documents and entries of a repository, one
 tab-separated line each (key, creation time in UTC, kind, state, name); it writes nothing and prints a name only with
 `--names` (GDR-FORMS-16). The main classes read their files through the package-private `LocalFiles`. In
 `kinds.yaml` a key starting with `x-` is the application's at every mapping level and every other unknown key is
@@ -375,7 +375,7 @@ answers, refuses a first entry without the earlier counter, is not closed while 
 the writer of its entry only (`StoreWriter.entry()`); each is checked before the draft of the transition is written (a
 missing counter again after a fetch) and on every attempt of its save, a directory at the path of the counter or of the
 closing record allocates and closes nothing (`MALFORMED`), and the entries a repository holds keep their saves and
-transitions. Closing the earlier repository and wiring the definitions is the application's. The main classes take the path of an alias as the option `--path <path>` (package-private `PathOption`) and read the root without it. The states and transitions of a workflow are a unit of the workflow engine `de.cuioss:workflow-core`
+transitions. Closing the earlier repository and wiring the definitions is the application's. The main classes take the path of an alias as the option `--path <path>` (package-private `PathOption`) and read the root without it; their options stand before the arguments in any order. The states and transitions of a workflow are a unit of the workflow engine `de.cuioss:workflow-core`
 (`0.1.0-SNAPSHOT`, module `de.cuioss.workflow`, required transitively; ADR 0019), which reads, verifies and runs it.
 One unit serves the library and the application (ADR 0016). `DocumentDialect` holds its words: the scope `document`,
 the relation `next`, the action `doc.perform` with the outcome `performed`, and the clauses `finalized`, `frozen`
@@ -407,17 +407,31 @@ document (GDR-FORMS-18); `Change.reviewed(commitId)` binds a call to the commit 
 performers may not perform it (`SAME_PERSON`, GDR-FORMS-20), counted since the last version and, for a transition that
 leaves a finalized state, since the version before it, a listed transition on `save` that changes nothing is
 refused (`NOTHING_RECORDED`), and the main class
-`+VerifyFourEyes [--path <path>]... [--since <commit>] <git-dir> <configuration-dir> <alias>+` reports the versions that break it, in
+`+VerifyFourEyes [--path <path>]... [--clause <place>:<keyword>]... [--since <commit>] [--allowed-signers <file>] <git-dir> <configuration-dir> <alias>+` reports the versions that break it, in
 their version commit or in a commit between two versions that names a transition with the rule, by the
 workflow as configured when it runs; it takes `--path` once per path of the alias in the repository, as after a
 rollover to a further path, and checks a version at the one path its version commit holds its document below; it also
 reports every tag of the name of a version that is none (`NOT_A_VERSION`)
 and every version whose version commit holds no file of its document at a path of the run, or holds it below several
-of them, and exits `1` for each. A tag or a branch whose reference file is no reference ends `VerifyFourEyes` and
+of them, and exits `1` for each. It passes only what it saw: a repository with a shallow boundary ends it with `2`
+(`INCOMPLETE git-dir: history is shallow`), its first line on standard output is `kinds=<n> versions=<n>` (the kinds
+with the rule and the versions of them it checks, with `--since` followed by `left-out=<n>`, the versions left out), a
+run over kinds with the rule that finds no version of any of them prints `INCOMPLETE versions: no version to check` and ends with
+`2`, or with `1` when it has a finding, and an alias without a kind with the
+rule ends with `0` and `kinds=0 versions=0`. With `--allowed-signers <file>`, a file from the trusted CI
+configuration and never from the checkout, it verifies `main` once when it has a version to check (`SignatureVerification` of `git-store`) and
+reports a version whose rule read a commit without a valid signature, the version commit included, as
+`<reference> <version commit> UNVERIFIED <transition>` with the exit code `1`; a version that breaks the rule stays
+`SAME_PERSON`. Without the option it prints on standard error that it read no signature. It reads the commits of a
+version once per bounding version (`VersionHistory.read`). A tag or a branch whose reference file is no reference ends `VerifyFourEyes` and
 `ListDocuments` with `2` (`FAILED read` or `FAILED repository not readable`, the checked listing of `git-core`), as
 does a `main` whose reference file is no reference, by the checked lookup.
 What a version is, the rule and the check read from `VersionTags` of `git-store`. The main classes read a unit in
-the standard dialect. A document whose status the unit has no place for, a unit of another id or a state it neither
+the standard dialect with the clauses of the application a run declares: `--clause <place>:<keyword>`, with the place
+`header`, `state` or `act`, once per clause, read with any value; a public `run` of each class takes a
+`DocumentDialect` instead. A unit with a clause nobody declared is `MALFORMED` and ends the run with `2`, and so does
+a value of the option that names no such place or a keyword the dialect does not take, with a line that does not
+repeat it. A document whose status the unit has no place for, a unit of another id or a state it neither
 declares nor migrates, is written by nothing: every transition, stage operation and attached file is `MALFORMED`
 (`TransitionGuards.UNDECLARED`), before anything is written and on every attempt, and `possible` offers nothing.
 A transition is one step of the engine inside the per-attempt step of its save: it reads the status on the tip, lets

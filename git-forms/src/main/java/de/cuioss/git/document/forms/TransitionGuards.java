@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 
@@ -566,14 +567,36 @@ final class TransitionGuards {
      * @throws ReadFailure for an I/O failure while reading the clone
      */
     boolean names(Transition transition, String pseudonym, List<Saved> commits, String directory) {
+        return names(transition, pseudonym, commits, saved -> changesContent(directory, saved.commitId()));
+    }
+
+    /**
+     * {@link #names(Transition, String, List, String)} for a caller that asks about the same commits several times,
+     * as a check of a whole version does: whether a commit changed content is read once per commit.
+     *
+     * @param transition     the performed transition
+     * @param pseudonym      the pseudonym of its performer
+     * @param commits        the commits of the document or entry, newest first
+     * @param directory      the directory of the document or entry
+     * @param contentChanges whether a commit changed content, by its id, for the commits asked so far; it is added to
+     * @return whether the rule names the performer
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    boolean names(Transition transition, String pseudonym, List<Saved> commits, String directory,
+            Map<String, Boolean> contentChanges) {
+        return names(transition, pseudonym, commits, saved -> contentChanges.computeIfAbsent(saved.commitId(),
+                commitId -> changesContent(directory, commitId)));
+    }
+
+    private static boolean names(Transition transition, String pseudonym, List<Saved> commits,
+            Predicate<Saved> changedContent) {
         Transition.Distinct distinct = transition.distinct();
         boolean named = commits.stream()
                 .filter(saved -> saved.transitions().stream().anyMatch(distinct.transitions()::contains)).findFirst()
                 .filter(saved -> saved.actors().contains(pseudonym)).isPresent();
         return named || distinct.editors() && commits.stream()
                 .anyMatch(saved -> saved.actors().contains(pseudonym)
-                        && (!saved.transitions().contains(transition.id())
-                        || changesContent(directory, saved.commitId())));
+                        && (!saved.transitions().contains(transition.id()) || changedContent.test(saved)));
     }
 
     /**

@@ -262,8 +262,11 @@ state draft
 keyword (`DocumentDialectTest#extensionRefused`). A clause no dialect declares, and one out of its place, refuses the
 unit (`unknownClauseRefused`).
 
-The main classes `ListDocuments`, `VerifyOutput` and `VerifyFourEyes` read a unit in the standard dialect, so they
-refuse a unit that holds a clause of an application (<<_known_gaps>>).
+The main classes `ListDocuments`, `VerifyOutput` and `VerifyFourEyes` read a unit with the clauses of the
+application in two ways: the option `--clause <place>:<keyword>` declares one for a run, read with any value, and
+`run(args, out, err, dialect)` of each class takes the dialect itself, for an application with a main class of its
+own (xref:usage.adoc#ci-clauses[Using `git-forms`, Clauses of the application in the three main classes]). A unit
+with a clause the run does not know is refused.
 
 === `RunningNumbers.Earlier`
 
@@ -443,9 +446,6 @@ These parts are fixed:
 
 [#_known_gaps]
 == Known gaps
-
-* The main classes `ListDocuments`, `VerifyOutput` and `VerifyFourEyes` take no dialect: a kind whose unit holds a
-  clause of an application cannot be listed or checked by them.
 
 * No contributor combines the library index entry and a value of the application in one entry; an application that
   needs both opens one index per value type.
