@@ -20,6 +20,8 @@ same id in its design document.
 * A module must depend only on the modules the dependency graph of the module structure allows; the build must fail
   when a module declares any other dependency on a module of the build.
 * A consumer that depends on `git-core` alone must receive no third-party dependency of the modules above it.
+* The workflow engine `de.cuioss:workflow-core` must be declared by `git-forms` alone; the build must fail when
+  another module declares it.
 * No public type of any module may carry a term of a domain (assessment, threat model, incident, risk register).
 
 image::../resources/diagrams/module-dependency-graph.svg["Module dependency graph of git-document-repository: the eight modules and their dependencies",align=center]

@@ -202,8 +202,8 @@ Reason: a finding about a finalized document needs somebody it is given to.
 
 === The dependency is approved
 
-`git-forms` is to declare `de.cuioss:workflow-core`
-(xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]); no module declares it yet. `git-directory` and
+`git-forms` declares `de.cuioss:workflow-core`
+(xref:../requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]), and no other module does. `git-directory` and
 `git-messaging-inbox` receive it through `git-forms`.
 
 * The engine declares JSpecify and `cui-java-tools` at compile scope, both declared by `git-forms` already, and Lombok
