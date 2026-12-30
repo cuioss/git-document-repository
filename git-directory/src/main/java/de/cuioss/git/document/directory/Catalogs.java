@@ -122,7 +122,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
      * The writer of the current attachment, which tells whether the clone lacks {@code main} unchecked
      * ({@link StoreWriter#takenOut()}); holds {@code null} until attached. Read without the monitor of the instance.
      */
-    private final AtomicReference<@Nullable StoreWriter> source = new AtomicReference<>();
+    private final AtomicReference<@Nullable StoreWriter> attachedWriter = new AtomicReference<>();
 
     /** The clone the catalogs read; {@code null} until attached. */
     private @Nullable Repository clone;
@@ -270,7 +270,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
                 return DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, "directory: already attached"));
             }
             this.clone = clone;
-            source.set(writer);
+            attachedWriter.set(writer);
         }
         // the rollback covers the subscription as well: it may deliver a commit of main queued while it started and
         // throw with the read of that commit, after it published a snapshot; a failed attachment, a failed result or a
@@ -329,7 +329,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         private void release() {
             synchronized (Catalogs.this) {
                 clone = null;
-                source.set(null);
+                attachedWriter.set(null);
                 state.set(null);
             }
         }
@@ -450,7 +450,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
      * tip, which reads it.
      */
     private boolean lacksMain() {
-        @Nullable StoreWriter attached = source.get();
+        @Nullable StoreWriter attached = attachedWriter.get();
         return attached != null && attached.takenOut().contains(MainTip.MAIN);
     }
 
@@ -731,7 +731,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
                 if (attachment == this) {
                     attachment = null;
                     clone = null;
-                    source.set(null);
+                    attachedWriter.set(null);
                     state.set(null);
                 }
             }

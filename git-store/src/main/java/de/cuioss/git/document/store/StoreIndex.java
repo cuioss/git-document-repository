@@ -1337,23 +1337,46 @@ public final class StoreIndex<E> implements AutoCloseable {
         return RepositoryReader.read(tree, "tree", () -> {
             try (TreeWalk walk = RepositoryReader.treeWalk(repository)) {
                 walk.addTree(tree);
-                walk.setRecursive(true);
                 if (only != null) {
-                    walk.setFilter(new DocumentPaths.Within(only));
-                } else {
-                    walk.setFilter(directories.size() == 1 ? PathFilter.create(directories.getFirst())
-                            : PathFilterGroup.createFromStrings(directories));
+                    takeDocument(walk, new DocumentPaths.Within(only), files);
+                    return files;
                 }
+                walk.setRecursive(true);
+                walk.setFilter(directories.size() == 1 ? PathFilter.create(directories.getFirst())
+                        : PathFilterGroup.createFromStrings(directories));
                 while (walk.next()) {
-                    entriesWalked.incrementAndGet();
-                    FileMode mode = walk.getFileMode(0);
-                    if (FileMode.REGULAR_FILE.equals(mode) || FileMode.EXECUTABLE_FILE.equals(mode)) {
-                        files.put(walk.getPathString(), walk.getObjectId(0));
-                    }
+                    takeFile(walk, files);
                 }
             }
             return files;
         });
+    }
+
+    /**
+     * Walks a tree for the paths of one document: the walk is not recursive (JGit 8.0.0 {@code TreeWalk}), it enters
+     * a directory only when the document lies in or below it and passes over every other entry without reading it.
+     */
+    private void takeDocument(TreeWalk walk, DocumentPaths.Within document, Map<String, ObjectId> files)
+            throws IOException {
+        while (walk.next()) {
+            if (!document.takes(walk.getPathString(), walk.isSubtree())) {
+                continue;
+            }
+            if (walk.isSubtree()) {
+                walk.enterSubtree();
+            } else {
+                takeFile(walk, files);
+            }
+        }
+    }
+
+    /** Counts an entry a walk took and keeps it when it is a regular or an executable file. */
+    private void takeFile(TreeWalk walk, Map<String, ObjectId> files) {
+        entriesWalked.incrementAndGet();
+        FileMode mode = walk.getFileMode(0);
+        if (FileMode.REGULAR_FILE.equals(mode) || FileMode.EXECUTABLE_FILE.equals(mode)) {
+            files.put(walk.getPathString(), walk.getObjectId(0));
+        }
     }
 
     private static <E> Map<DocumentCollection, Map<DocumentKey, E>> immutable(

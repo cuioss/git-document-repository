@@ -287,27 +287,12 @@ final class BranchHold {
             confined = false;
             return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null, notMoved.get());
         }
-        @Nullable String marked = null;
-        try {
-            for (String branch : new TreeSet<>(faults.keySet())) {
-                // told to the readers of every writer of the clone, before the branch goes: it is not there, and not
-                // because it is empty
-                clone.guard().takeOut(branch);
-                marked = branch;
-                if (!takenOut(branch, updates)) {
-                    clone.guard().keep(branch);
-                    confined = false;
-                    return held;
-                }
+        for (String branch : new TreeSet<>(faults.keySet())) {
+            Optional<StoreResult<Boolean>> ended = takeOut(branch, held, updates);
+            if (ended.isPresent()) {
+                confined = false;
+                return ended.get();
             }
-        }
-        // a branch that was not checked and cannot be taken out would be read unchecked: the open ends
-        catch (IOException e) {
-            if (marked != null) {
-                clone.guard().keep(marked);
-            }
-            confined = false;
-            return failed(clone.alias(), e.getClass());
         }
         return StoreResult.ok(Boolean.TRUE);
     }
@@ -328,6 +313,30 @@ final class BranchHold {
         }
         StoreResult<Boolean> fetched = fetch(updates);
         return fetched.isOk() || confined ? StoreResult.ok(Boolean.TRUE) : fetched;
+    }
+
+    /**
+     * Takes one branch with a fault out of the clone at an open and tells it to the readers of every writer of the
+     * clone before the branch goes ({@link RepositoryGuard#takeOut}): it is not there, and not because it is empty.
+     * A branch that stays is told to none.
+     *
+     * @param held what the open answers when the branch is not at the tip read
+     * @return the result that ends the open, or empty when the branch is out: a branch that was not checked and
+     *         cannot be taken out would be read unchecked
+     */
+    private Optional<StoreResult<Boolean>> takeOut(String branch, StoreResult<Boolean> held,
+            List<StoreEvents.Update> updates) {
+        clone.guard().takeOut(branch);
+        try {
+            if (takenOut(branch, updates)) {
+                return Optional.empty();
+            }
+        } catch (IOException e) {
+            clone.guard().keep(branch);
+            return Optional.of(failed(clone.alias(), e.getClass()));
+        }
+        clone.guard().keep(branch);
+        return Optional.of(held);
     }
 
     /**

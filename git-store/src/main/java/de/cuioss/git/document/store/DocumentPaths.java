@@ -26,8 +26,6 @@ import java.util.Optional;
 import java.util.Set;
 
 
-import org.eclipse.jgit.treewalk.TreeWalk;
-import org.eclipse.jgit.treewalk.filter.TreeFilter;
 
 /**
  * The document path convention of the store (GDR-STORE-2): which repository paths belong to which document or entry.
@@ -161,16 +159,15 @@ final class DocumentPaths {
     }
 
     /**
-     * The filter of a tree walk that takes the paths of one document or entry and enters only the directories on the
-     * way to them (JGit 8.0.0 {@code TreeWalk.setFilter}; a recursive walk asks the filter for every directory before
-     * it enters it). Every layout of a document names its paths by one prefix, {@code <collection>/<id>} followed by
-     * the end of the path, a slash or a dot (the class description), so the filter takes exactly the entries with
+     * What a tree walk takes of one document or entry: its paths, and the directories on the way to them, which are
+     * the only ones the walk enters. Every layout of a document names its paths by one prefix, {@code <collection>/<id>} followed by
+     * the end of the path, a slash or a dot (the class description), so it takes exactly the entries with
      * that prefix: the file {@code <collection>/<id>}, everything below {@code <collection>/<id>/} and the files
      * {@code <collection>/<id>.<suffix>}. It may take a path that belongs to no document, as the file
      * {@code <collection>/<id>.}; {@link #documents} leaves such a path out, as it does for a walk of the whole
      * collection, so the grouped result is the same as that of the whole collection for this document.
      */
-    static final class Within extends TreeFilter {
+    static final class Within {
 
         private final String document;
 
@@ -183,12 +180,15 @@ final class DocumentPaths {
             this.document = key.collection().directory() + "/" + key.id();
         }
 
-        @Override
-        public boolean include(TreeWalk walker) {
-            String path = walker.getPathString();
+        /**
+         * @param path    the repository-relative path of an entry of the walk
+         * @param subtree whether the entry is a directory
+         * @return whether the walk takes the entry: a file of the document, or a directory to enter
+         */
+        boolean takes(String path, boolean subtree) {
             if (path.length() < document.length()) {
                 // a directory on the way to the document
-                return walker.isSubtree() && document.startsWith(path + "/");
+                return subtree && document.startsWith(path + "/");
             }
             if (!path.startsWith(document)) {
                 return false;
@@ -197,19 +197,8 @@ final class DocumentPaths {
                 return true;
             }
             // the file with a suffix; a directory of that name belongs to no document
-            return path.charAt(document.length()) == '.' && !walker.isSubtree()
+            return path.charAt(document.length()) == '.' && !subtree
                     && path.indexOf('/', document.length()) < 0;
-        }
-
-        @Override
-        public boolean shouldBeRecursive() {
-            return true;
-        }
-
-        @Override
-        public TreeFilter clone() {
-            // the filter holds no state of a walk
-            return this;
         }
     }
 

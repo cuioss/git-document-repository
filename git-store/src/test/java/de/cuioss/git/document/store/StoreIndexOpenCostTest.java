@@ -15,7 +15,6 @@
  */
 package de.cuioss.git.document.store;
 
-import static org.eclipse.jgit.lib.ObjectReader.OBJ_ANY;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;

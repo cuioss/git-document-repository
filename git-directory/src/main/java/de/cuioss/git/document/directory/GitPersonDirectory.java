@@ -428,7 +428,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * The writer of the current attachment, which tells whether the clone lacks {@code main} unchecked
      * ({@link StoreWriter#takenOut()}); holds {@code null} until attached. Read without the monitor of the instance.
      */
-    private final AtomicReference<@Nullable StoreWriter> source = new AtomicReference<>();
+    private final AtomicReference<@Nullable StoreWriter> attachedWriter = new AtomicReference<>();
 
     /** The subscription of the current attachment; {@code null} until attached. */
     private @Nullable Attachment attachment;
@@ -660,7 +660,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             this.clone = clone;
             this.writer = writer;
-            source.set(writer);
+            attachedWriter.set(writer);
             this.catalogs = catalogs;
         }
         // the rollback covers the subscription as well: it may deliver a commit of main queued while it started and
@@ -720,7 +720,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             synchronized (GitPersonDirectory.this) {
                 clone = null;
                 writer = null;
-                source.set(null);
+                attachedWriter.set(null);
                 catalogs = null;
                 awaited = null;
                 state.set(null);
@@ -912,7 +912,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * tip, which reads it.
      */
     private boolean lacksMain() {
-        @Nullable StoreWriter attached = source.get();
+        @Nullable StoreWriter attached = attachedWriter.get();
         return attached != null && attached.takenOut().contains(MainTip.MAIN);
     }
 
@@ -3855,7 +3855,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                     attachment = null;
                     clone = null;
                     writer = null;
-                    source.set(null);
+                    attachedWriter.set(null);
                     catalogs = null;
                     awaited = null;
                     state.set(null);
