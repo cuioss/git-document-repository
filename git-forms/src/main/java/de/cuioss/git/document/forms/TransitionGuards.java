@@ -187,7 +187,7 @@ final class TransitionGuards {
                 return guards.clone.trailerValues(commitId, operation.key()).contains(operation.value())
                         ? Optional.empty()
                         : Optional.of(new Refused(FormsOutcome.TRANSITION_REFUSED,
-                                DocumentTransitions.NOT_IN_CURRENT_STATE));
+                        DocumentTransitions.NOT_IN_CURRENT_STATE));
             } catch (ReadFailure e) {
                 return Optional.of(readFailed(e));
             }
@@ -216,7 +216,7 @@ final class TransitionGuards {
                 boolean changed = paths.stream().anyMatch(path -> !Objects.equals(former.get(path), held.get(path)));
                 return changed
                         ? Optional.of(new Refused(
-                                new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)), ENTRY_CHANGED))
+                        new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)), ENTRY_CHANGED))
                         : Optional.empty();
             } catch (ReadFailure e) {
                 return Optional.of(readFailed(e));
