@@ -88,7 +88,7 @@ class RecursiveSchemaCostTest {
             """;
 
     private static final ValidationResult BEYOND_THE_BUDGET = new ValidationResult.Invalid(List.of(new Violation("",
-            "needs more evaluations of the schema than one check makes: 131072 and 32 for each value of the data")));
+            "needs more than 131072 evaluations of a keyword of the schema on a value it was evaluated on before")));
 
     private final SchemaValidator validator = new SchemaValidator();
 
@@ -228,7 +228,7 @@ class RecursiveSchemaCostTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-2: a long list under a plain schema stays valid, since each value adds evaluations")
+    @DisplayName("GDR-FORMS-2: a long list under a plain schema stays valid, since no keyword looks at a value twice")
     void longListStaysValid() {
         var plain = schema("""
                 {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
@@ -236,7 +236,7 @@ class RecursiveSchemaCostTest {
                    "properties": {"id": {"type": "integer", "minimum": 0}, "label": {"type": "string"}}}}}}
                 """);
         List<Object> rows = new ArrayList<>();
-        // 60,000 rows take more than 131,072 evaluations: four for a row and three for its fields
+        // 60,000 rows take 300,004 evaluations, each the first of its keyword on its value
         for (int index = 0; index < 60_000; index++) {
             Map<String, @Nullable Object> row = new LinkedHashMap<>();
             row.put("id", index);
@@ -271,23 +271,33 @@ class RecursiveSchemaCostTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-2: required counts each schema it applies to a value, so many branches on many rows are"
-            + " beyond the evaluations")
-    void requiredOfManyBranchesTakesTheBudget() {
-        var branches = new StringBuilder();
-        for (int branch = 0; branch < 1_000; branch++) {
-            branches.append(branch == 0 ? "" : ", ").append("{\"required\": [\"id\"], \"title\": \"").append(branch)
-                    .append("\"}");
-        }
-        var manyBranches = schema("""
-                {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
-                 "properties": {"rows": {"type": "array", "items": {"type": "object", "allOf": [%s]}}}}
-                """.formatted(branches));
+    @DisplayName("GDR-FORMS-2: required applies each of many branches to each of many rows once, which is no"
+            + " evaluation made again")
+    void requiredOfManyBranchesStaysValid() {
+        var manyBranches = rowsUnderManyBranches();
         List<Object> rows = new ArrayList<>();
-        // 6,000 rows under 1,000 branches are six million schemas applied; the data pays for about half a million
-        for (int index = 0; index < 6_000; index++) {
+        // 1,000 rows under 1,000 branches are a million schemas applied, each to its row once
+        for (int index = 0; index < 1_000; index++) {
             Map<String, @Nullable Object> row = new LinkedHashMap<>();
             row.put("id", index);
+            rows.add(row);
+        }
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        data.put("rows", rows);
+
+        assertInstanceOf(ValidationResult.Valid.class, validator.required(manyBranches, data));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-2: required counts a schema it applies to a row held at a further place of data built in"
+            + " memory")
+    void requiredOfSharedRowsTakesTheBudget() {
+        var manyBranches = rowsUnderManyBranches();
+        Map<String, @Nullable Object> row = new LinkedHashMap<>();
+        row.put("id", 1);
+        List<Object> rows = new ArrayList<>();
+        // the one row at 200 places: 199 of them apply each of the 1,001 schemas of a row again
+        for (int index = 0; index < 200; index++) {
             rows.add(row);
         }
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
@@ -298,6 +308,19 @@ class RecursiveSchemaCostTest {
                         "the one finding names the limit, at the document"),
                 () -> assertInstanceOf(ValidationResult.Valid.class,
                         validator.required(manyBranches, Map.of("rows", rows.subList(0, 100))),
-                        "a hundred rows are within it"));
+                        "a hundred places are within it"));
+    }
+
+    /** Rows that each stand under 1,000 branches of an {@code allOf}, every branch requiring the one field. */
+    private static FormSchema rowsUnderManyBranches() {
+        var branches = new StringBuilder();
+        for (int branch = 0; branch < 1_000; branch++) {
+            branches.append(branch == 0 ? "" : ", ").append("{\"required\": [\"id\"], \"title\": \"").append(branch)
+                    .append("\"}");
+        }
+        return schema("""
+                {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+                 "properties": {"rows": {"type": "array", "items": {"type": "object", "allOf": [%s]}}}}
+                """.formatted(branches));
     }
 }
