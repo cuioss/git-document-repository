@@ -246,6 +246,8 @@ PocSECB2Test.anUnsignedCommitNamesNoSubmitter
 Until then, say in the guide that its exit `0` counts only together with a clean `VerifySignatures` of the same branches and tags.
 At run time the setting of <<SEC-B-5,SEC-B-5>> closes it.
 
+*Fixed:* #310, `VerifyFourEyes` takes `--allowed-signers <file>`, verifies `main` once with `SignatureVerification` and reports a version whose rule read a commit without a valid signature, the version commit included, as `UNVERIFIED` with the exit code `1`; a version that breaks the rule stays `SAME_PERSON`. Without the option the run says on standard error that it read no signature. The transition at run time still reads the trailers as they are (<<SEC-B-5,SEC-B-5>>).
+
 [#SEC-B-5]
 === SEC-B-5: The application has to verify signatures itself, and no guide says so
 
@@ -409,6 +411,8 @@ PocSECB7Test.aShallowCloneAndACloneWithoutTagsAreNotChecked
 
 *Recommendation:* Exit with `2` on a shallow repository. Print the number of checked versions.
 Say in the guide that the job needs the whole history and all tags.
+
+*Fixed:* #310, `VerifyFourEyes` ends with `2` on a repository with a shallow boundary, prints `kinds=<n> versions=<n>` first, with the versions `--since` leaves out counted apart, and ends with `2` when the kinds with the rule have no version at all, as on a clone without tags, or with `1` when that run has a finding. A clone that holds only some of the tags still passes with a lower count, which the operator compares (xref:../duties.adoc#_the_repository_and_the_configuration_of_verifyfoureyes[Duties, The Repository and the Configuration of `VerifyFourEyes`]).
 
 *Related:* xref:git-store-anchoring.adoc#STORE-E-4[STORE-E-4] is the same gap of `VerifyAnchors` for a clone without tags.
 

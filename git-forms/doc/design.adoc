@@ -1251,13 +1251,13 @@ The main class `VerifyOutput` runs the check from CI, without the application an
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.VerifyOutput [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file> <workflow-file>
+java ... de.cuioss.git.document.forms.VerifyOutput [--path <path>] [--clause <place>:<keyword>]... <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file> <workflow-file>
 ----
 
 The arguments describe the one kind to check, so the class reads neither `kinds.yaml` nor the repository registry: the
 layout (`per-document` or `numbered`), the collection, and the schema, template and workflow files. The workflow
-file is the unit of the kind, read in the standard dialect: a unit with a clause of an application is refused
-(<<workflow-unit>>). It is given no id of a
+file is the unit of the kind, read in the standard dialect with the clauses of the application the run declares
+(<<ci-clauses>>). It is given no id of a
 kind, so it is the one read that does not compare the recorded kind (<<GDR-FORMS-15>>): it checks the output of
 every file of the collection against its data. These files are read from
 the file system, at most 1 MiB each and never through a symbolic link, by the package-private `LocalFiles`, which
@@ -3474,7 +3474,7 @@ without the application and without network access:
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.ListDocuments [--path <path>] [--names] <git-dir> <configuration-dir> <alias>
+java ... de.cuioss.git.document.forms.ListDocuments [--path <path>] [--clause <place>:<keyword>]... [--names] <git-dir> <configuration-dir> <alias>
 ----
 
 [cols="1,4",options="header"]
@@ -3497,9 +3497,14 @@ files are not read.
 | Prints the name of every document. Without it the column holds `-`.
 
 | `--path <path>`
-| The path of the alias inside the repository (<<GDR-FORMS-23>>), the first option when given. The directories below
+| The path of the alias inside the repository (<<GDR-FORMS-23>>). The directories below
 are then read under `<path>/`; the printed key stays `<collection>/<id>`, the directory below the path of the alias.
+
+| `--clause <place>:<keyword>`
+| A clause of the application the units may hold, once per clause (<<ci-clauses>>).
 |===
+
+The options stand before the three arguments, in any order.
 
 A kind whose collection is no name of a collection of the store, such as `main`, ends the run with the exit code 2 and
 `MALFORMED collection: not a name of a collection of the store`, which does not carry the name.
@@ -3510,8 +3515,8 @@ The class reads `kinds.yaml` without a repository registry (`KindConfiguration.f
 package-private). Every `repository` of the form `[a-z0-9-]+` then counts as a known alias and as a repository of its
 own; every other rule of <<GDR-FORMS-1>> holds. Of each kind of the alias it reads the schema and the unit of the
 workflow, through `LocalFiles`: at most 1 MiB each and never through a symbolic link below the configuration
-directory. The unit is read in the standard dialect, so a unit with a clause of an application is refused
-(<<workflow-unit>>). Of a kind that names a file of stages and deadlines it reads that file the same way, within
+directory. The unit is read in the standard dialect with the clauses of the application the run declares
+(<<ci-clauses>>). Of a kind that names a file of stages and deadlines it reads that file the same way, within
 the same bound. A template is not read.
 
 [cols="1,3",options="header"]
@@ -3996,11 +4001,60 @@ workflow names. It runs beside `VerifySignatures` of `git-store`, without the ap
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.VerifyFourEyes [--path <path>]... [--since <commit>] <git-dir> <configuration-dir> <alias>
+java ... de.cuioss.git.document.forms.VerifyFourEyes [--path <path>]... [--clause <place>:<keyword>]... [--since <commit>] [--allowed-signers <file>] <git-dir> <configuration-dir> <alias>
 ----
 
-The three arguments are those of `ListDocuments` (<<GDR-FORMS-16>>), read the same way. Of the kinds of the alias,
+The three arguments are those of `ListDocuments` (<<GDR-FORMS-16>>), read the same way, and so is `--clause`
+(<<ci-clauses>>); the options stand before them in any order. Of the kinds of the alias,
 only those whose workflow declares `distinct-from` on a transition are read.
+
+*What a run saw.* The check needs the whole history and every tag, so it passes only what it saw:
+
+* A repository with a shallow boundary ends the run with the exit code `2` and
+  `INCOMPLETE git-dir: history is shallow`, before anything is checked: the commits behind the boundary cannot be
+  read. The boundary is read from JGit 8.0.0 `ObjectDatabase.getShallowCommits()`, the commits whose parents the
+  repository lacks; `SignatureVerification` of `git-store` refuses such a repository by the same read.
+* The first line on standard output is `kinds=<n> versions=<n>`: the kinds of the alias whose workflow declares the
+  rule, and the versions of these kinds the run checks, those reported as not checked for their path included. With
+  `--since` the line ends with `left-out=<n>`, the versions the option leaves out.
+* A run over at least one kind with the rule that finds no version of any such kind, checked or left out, prints
+  `INCOMPLETE versions: no version to check` on standard error and ends with `2`: a clone made without its tags
+  gives that, and so does a repository before its first version. The count is that of the run, not of each kind: a
+  kind with the rule that has no version yet beside one that has versions does not end the run, and shows in no
+  line; the operator reads the number of versions. A finding of the same run, as a tag of the name of
+  a version that is none, keeps the exit code `1`.
+* An alias of which no kind declares the rule has nothing to check: `kinds=0 versions=0` and the exit code `0`.
+
+Tests: `VerifyFourEyesCompletenessTest#printsWhatItChecked`, `#aCloneThatDoesNotHoldEverythingDoesNotPass` (a
+shallow clone and a clone without tags of a repository whose whole clone ends `1`) and `#aFindingKeepsItsExitCode`.
+
+*The signatures.* The rule reads the trailers `Actor` and `Transition` of commits, and only a valid signature says
+that the store wrote them: a commit pushed without one may name any performer. `--allowed-signers <file>` names the
+file of the allowed signers (`AllowedSigners.read` of `git-store`). The run then verifies `refs/heads/main` once with
+`SignatureVerification.verify`, which follows every parent and every commit a version names in `Source-Commit`
+(xref:../../git-store/doc/design.adoc#GDR-STORE-26[design of GDR-STORE-26]). Every version commit lies on the
+first-parent chain of `main` (`VersionTags`), so this one read covers every commit a rule reads. For each transition
+with the rule the run then asks whether the version commit, the commit that names the transition or one of the
+commits its rule read is among the commits without a valid signature:
+
+* If so, the version is printed as `<reference> <version commit> UNVERIFIED <transition>` and the run ends with `1`.
+* A version that breaks the rule is printed as `SAME_PERSON` whatever its signatures say, and not as `UNVERIFIED`.
+* `main` is verified once per run, and only when the run has a version to check.
+* A key restricted with `paths` counts as the verification counts it: a commit that changes a path outside them has
+  no valid signature.
+* A file that cannot be read, and a verification that is not `OK`, end the run with `2` and one line
+  `<outcome> <detail>`; no detail names the path of the file, a key or a principal.
+
+The file comes from the trusted CI configuration, never from the checkout of the repository under verification: the
+class does not check where the path points, and a file from that checkout would let a pushed change add a key. The
+usage line says so. Without the option the run applies the rule to the trailers as they are and prints
+`signatures: not read, the rule is applied to commits nobody verified (--allowed-signers)` on standard error; the
+exit code does not change.
+
+Tests: `VerifyFourEyesCompletenessTest#anUnsignedCommitDecidesNoVersion` (an unsigned commit that names another
+submitter: `UNVERIFIED` and `1` with the option, `0` and the note without), `#aSignedHistoryIsJudgedByTheRule` (the
+same history signed ends `0`; a signed version that breaks the rule prints `SAME_PERSON`) and
+`#restrictedKeyAndUnreadableFile`.
 
 *The paths of a run.* `--path` names a path of the alias inside the repository and may be given several times, once
 for every path the alias has in that repository; a path given twice counts once, and without the option the run reads
@@ -4025,12 +4079,36 @@ entry between the version before and the commit the version finalized (`Source-C
 The check does not stop at the version commit. Every commit in that range that names a transition with the rule is
 checked the same way, its `Actor` against the commits before it, so a rule declared on a transition on `save` is
 checked, which no version commit names. For a transition that leaves a finalized state the range starts at the
-version before the one that state made, as when the transition is performed. A version is printed once per transition
+version before the one that state made, as when the transition is performed. The commits such a rule is held against
+are those in the history of the commit that names the transition. A version is printed once per transition
 whose rule one of its commits breaks. The commits after the highest version of a document belong to no version yet:
 they are checked by the run that finds the version holding them.
 
 Tests: `VerifyFourEyesTest#transitionOutOfAFinalizedState` and `ruleOnASave`; the rule itself on the workflow of
 ADR-0016 in `DistinctFromAfterVersionTest`.
+
+*One read of the history.* The run reads the commits of a version once per bounding version: one walk from the
+commit the version finalized (`CloneReader.walkedOutside`), which reads each commit once, lists the files of the
+directory once per commit and keeps its parents, its commit time, its trailers and whether it changed the directory
+(`VersionHistory.read`). Every rule of the version is answered from that reading. The commits in the history of a
+commit that names a transition are taken from it by a walk in memory in the order of the walk of the repository,
+newest commit time first and no commit before one of its children is reached (`VersionHistory.Reading.upTo`), so a
+merged history gives the commits a walk from that commit gives. Whether a commit changed content, which the word
+`editors` asks, is read once per commit of a version. So the walks of a version, and the commits they read, grow
+with the number of its commits, not with their square. The walks in memory are not counted: each visits the
+commits of the reading in the history of its commit and reads nothing from the repository.
+
+Two reads stay outside that reading. For a version with a version before it, each commit that changed the directory
+is asked once per commit the bounding version holds whether that commit holds it (`CloneReader.contains`, an ancestry
+question JGit answers over the commits between the two): the walk orders by commit time and can reach a commit the
+bound holds before it knows so. And the commits that bound the range of a rule, the version commit before and the
+commits its `Source-Commit` names, are not among the commits the run asks a signature of: they decide where the
+range starts and name no performer.
+
+Tests: `VerifyFourEyesCompletenessTest#readsTheHistoryOfAVersionOnce` counts the commits read for six and for twelve
+saves that each name a transition with the rule; `VersionHistoryTest#readingAnswersTheHistoryOfEachCommit` compares
+the walk in memory with a walk of the repository over a merged history, also where a parent is newer than its child,
+and `#directoryListedOncePerCommit` counts the listings.
 
 *The limit.* The check applies the workflow as it is configured when it runs, not the workflow that was in force when
 a version was finalized: the repository of the documents does not hold the workflow. A version finalized before the
@@ -4043,10 +4121,23 @@ every version is checked (the owner's decision of 2026-12-08).
 |===
 | Output | When
 
+| standard output: `kinds=<n> versions=<n>`, with `--since` followed by `left-out=<n>`
+| Always, as the first line, once the arguments, the configuration and the repository are read.
+
 | standard output: `<reference> <version commit> SAME_PERSON <transition>`
 | The performer of the version, or of a commit between the version before and it that names the transition, is a
 person the rule of the transition names. One line per transition. Kinds in the order of `kinds.yaml`,
 documents and entries in the order of their ids, versions in the order of their numbers.
+
+| standard output: `<reference> <version commit> UNVERIFIED <transition>`
+| With `--allowed-signers`: the rule of the transition is not broken, and the version commit, the commit that names
+the transition or a commit the rule read has no valid signature. One line per transition.
+
+| standard error: `signatures: not read, the rule is applied to commits nobody verified (--allowed-signers)`
+| The run was given no `--allowed-signers`.
+
+| standard error: `INCOMPLETE versions: no version to check`
+| A kind of the alias declares the rule, and the run found no version of such a kind.
 
 | standard error: `<reference> <version commit> not checked: names no transition of the workflow`
 | The version commit carries no `Transition` trailer, or one of an id the workflow does not declare: a version
@@ -4073,23 +4164,25 @@ the rule was applied to nothing behind it. The object id is that of the object t
 reference without an object.
 |===
 
-No line names a person. A version commit that names a transition without `distinct-from` is checked for nothing and
-printed nowhere. The last three lines end the run with the exit code `1`, so no run passes over a version it never
-read or a tag nobody finalized.
+No line names a person, a key, a principal or an argument that was refused. A version commit that names a transition
+without `distinct-from` is checked for nothing and printed nowhere. The last three lines end the run with the exit
+code `1`, so no run passes over a version it never read or a tag nobody finalized.
 
 [cols="1,4",options="header"]
 |===
 | Exit code | When
 
-| `0` | No checked version breaks the rule, every version holds its directory at exactly one path of the run and
-every reference of the name of a version is one. A version that names no transition of the workflow or no performer does
-not change the code.
-| `1` | At least one version breaks the rule, holds no file of its document at a path of the run or holds it below
-several of them, or a reference of the name of a version is none.
-| `2` | A usage error; an argument that is no valid path; a configuration the module refuses; an alias without a kind;
+| `0` | No checked version breaks the rule, every version holds its directory at exactly one path of the run,
+every reference of the name of a version is one and, with `--allowed-signers`, no rule read a commit without a valid
+signature. A version that names no transition of the workflow or no performer does not change the code.
+| `1` | At least one version breaks the rule, was decided by a commit without a valid signature, holds no file of its
+document at a path of the run or holds it below several of them, or a reference of the name of a version is none.
+| `2` | A usage error, a `--clause` the run cannot declare included; an argument that is no valid path; a
+configuration the module refuses; an alias without a kind;
 a `--since` that is not the full id of a commit the repository holds (`MALFORMED since: not the full id of a commit of
-the repository`); a repository that cannot be opened; a read failure, of the history included
-(`FAILED read: <exception class>`).
+the repository`); a repository that cannot be opened; a repository with a shallow boundary; a run over a kind with
+the rule that found no version and has no finding; a file of allowed signers that cannot be read and signatures that
+cannot be verified; a read failure, of the history included (`FAILED read: <exception class>`).
 |===
 
 The class writes no reference, no object and no file, and logs nothing of its own. It reads the repository through
@@ -4102,7 +4195,8 @@ a workflow without the key, the refusals of the file. `VerifyFourEyesTest` for t
 and a numbered kind finalized under a workflow without the rule and judged by one with it, `--since`, a workflow
 without the rule, content in the commit of the transition itself, a kind without the rule whose schema is missing,
 version commits that are not checked, the usage errors and the exit codes, and the files of the
-repository unchanged by a run. `ForeignVersionTagTest` for a version tag pushed onto the submit commit, of a document
+repository unchanged by a run. `VerifyFourEyesCompletenessTest` for what a run saw, the signatures and the one read
+of the history. `ForeignVersionTagTest` for a version tag pushed onto the submit commit, of a document
 and of a numbered entry on an alias with a path: the tag is `NOT_A_VERSION`, and stays the only line after the
 reviewer's approval. `VersionRulesTest#versionsOfAnotherPathAreReported` for an alias with a path that holds a
 version breaking the rule: a run without `--path` and one with another path print the version as not checked and
@@ -4324,8 +4418,9 @@ The refusal is `kinds.yaml: kinds[<n>].collection: a collection another kind of 
 or path than the kind's with an `IllegalArgumentException`, `key: not of the collection of the kind`: such a key is a
 programming error.
 
-The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` load the kinds without a registry. Their first
-option `--path <path>` names the path of the alias inside the repository they read (package-private `PathOption`);
+The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` load the kinds without a registry. Their
+option `--path <path>` names the path of the alias inside the repository they read (package-private `PathOption`,
+which reads the options of all three, in any order before the arguments);
 without it they read the alias at the root. A value that is no path of a registry entry ends the run with the exit
 code 2 and the line `MALFORMED path: not a path of a registry entry`, which does not carry the value. A run without
 the option on an alias that has a path finds no document: the caller names the path of the entry. `ListDocuments`
@@ -4338,6 +4433,34 @@ run with no path or a wrong one never passes as clean (<<GDR-FORMS-20>>,
 
 Tests: `AliasRolloverTest.layoutBelowThePath`, `KindConfigurationTest` (`twoAliasesTwoCollectionsLoad`,
 `twoAliasesOneCollectionRefused`).
+
+[#ci-clauses]
+=== The Clauses of the Application in the Main Classes
+
+An application puts clauses of its own into a workflow unit (ADR-0016, <<workflow-unit>>), and the unit of such a
+kind is read only in a dialect that declares them. `ListDocuments`, `VerifyOutput` and `VerifyFourEyes` take them in
+two ways, the same for all three:
+
+* *The option `--clause <place>:<keyword>`*, once per clause, in any order with the other options. `<place>` is
+  `header` for a clause of the unit, `state` for a clause of a state or `act` for a clause of a transition; a keyword
+  given for two places is declared at both. The run reads such a clause with any value and never interprets it:
+  `PathOption` declares it as a `ClauseSpec` whose check finds nothing and adds it to the dialect with
+  `DocumentDialect.extendedBy`.
+* *A dialect.* `run(String[], PrintStream, PrintStream, DocumentDialect)` of each class takes the dialect of an
+  application that has a main class of its own, so its clauses are read with their checks. A `--clause` is added to
+  that dialect.
+
+A unit that holds a clause the run did not declare is refused: `MALFORMED` and the exit code `2`. So a
+misspelled keyword is found also beside declared ones, and the option switches the refusal off for no other word. A
+value that is not `<place>:<keyword>` with one of the three places ends the run with the exit code `2` and
+`MALFORMED clause: not <place>:<keyword> with the place header, state or act`; a keyword the dialect does not take,
+as one of the library or one that is no word of the text format, ends it with
+`MALFORMED clause: not a keyword the dialect takes`. Neither line repeats the value.
+
+Tests: `CiChecksApplicationClausesTest`, for each of the three classes on an alias with one kind whose unit holds a
+clause of the application in the header, on a state and on a transition: with the options the run answers as for the
+unit without these clauses; without them, and with a misspelled keyword beside a declared one, it ends with `2`; the
+refused values; the dialect of an application; the options in any order.
 
 [#GDR-FORMS-24]
 == GDR-FORMS-24: Kinds across a Rollover
@@ -4750,9 +4873,13 @@ branches, as that `IOException` (`ListDocumentsTest#branchThatIsNoReference`). E
 
 | `VerifyFourEyes.run`, the reads of the repository
 | A reference, a commit or a tree cannot be read (`CloneReader.ReadFailure`, the wrapper of an `IOException`, a
-`CorruptObjectException` of `RepositoryReader` included); an argument is no path (`InvalidPathException`).
-| The `ReadFailure` ends the run with exit code `2` and `FAILED read: <class name>`, the `InvalidPathException` with
-`MALFORMED arguments: not a valid path`. The tags of the versions are listed through `VersionTags` of `git-store`,
+`CorruptObjectException` of `RepositoryReader` included); the shallow boundary cannot be read (`IOException` of JGit
+8.0.0 `ObjectDatabase.getShallowCommits()`); an argument, the value of `--allowed-signers` included, is no path
+(`InvalidPathException`).
+| The `ReadFailure` and the `IOException` end the run with exit code `2` and `FAILED read: <class name>`, the
+`InvalidPathException` with `MALFORMED arguments: not a valid path`. The file of the allowed signers and the
+signatures are read through `AllowedSigners.read` and `SignatureVerification.verify` of `git-store`, which return
+every expected failure as a result; a result that is not `OK` ends the run with `2` and its outcome and detail. The tags of the versions are listed through `VersionTags` of `git-store`,
 on the checked listing of `git-core` (xref:../../git-core/doc/design.adoc#GDR-CORE-23[GDR-CORE-23]): a tag whose
 reference file is no reference is such a `ReadFailure` (`VerifyFourEyesTest#versionTagThatIsNoReference`). The history
 of a version is read through `CloneReader` too, and a version

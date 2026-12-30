@@ -20,6 +20,7 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.defined;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.schema;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.template;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -30,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -91,9 +93,24 @@ final class PlacedFixtures {
                 err.toString(StandardCharsets.UTF_8).lines().toList());
     }
 
-    /** Runs {@link VerifyFourEyes}. */
+    /**
+     * Runs {@link VerifyFourEyes} and returns what it found: its findings without the line of its counts, and its
+     * diagnostics without the note of a run that read no signature. A run that got as far as its counts printed both,
+     * which is asserted here; {@link VerifyFourEyesCompletenessTest} holds the two lines themselves.
+     */
     static Ran fourEyes(String... args) {
-        return run((out, err) -> VerifyFourEyes.run(args, out, err));
+        return findings(run((out, err) -> VerifyFourEyes.run(args, out, err)));
+    }
+
+    /** What a run of {@link VerifyFourEyes} found, without the line of its counts and the note on signatures. */
+    static Ran findings(Ran ran) {
+        if (ran.out().isEmpty() || !ran.out().getFirst().matches("kinds=\\d+ versions=\\d+( left-out=\\d+)?")) {
+            return ran;
+        }
+        List<String> diagnostics = new ArrayList<>(ran.err());
+        assertTrue(diagnostics.remove(VerifyFourEyes.SIGNATURES_NOT_READ),
+                () -> "a run without allowed signers says that it read no signature: " + ran.err());
+        return new Ran(ran.code(), ran.out().subList(1, ran.out().size()), List.copyOf(diagnostics));
     }
 
     /** The kind of the fixtures of {@link DocumentTransitionsTest}, numbered or per document, below {@link #PATH}. */

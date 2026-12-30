@@ -25,6 +25,7 @@ import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -37,16 +38,19 @@ import org.jspecify.annotations.Nullable;
  * The main class of the check of the generated output (GDR-FORMS-4), runnable from CI without the application:
  *
  * <pre>
- * java ... de.cuioss.git.document.forms.VerifyOutput &lt;git-dir&gt; &lt;revision&gt; per-document|numbered &lt;collection&gt; &lt;schema-file&gt; &lt;template-file&gt; &lt;workflow-file&gt;
+ * java ... de.cuioss.git.document.forms.VerifyOutput [--path &lt;path&gt;] [--clause &lt;place&gt;:&lt;keyword&gt;]... &lt;git-dir&gt; &lt;revision&gt; per-document|numbered &lt;collection&gt; &lt;schema-file&gt; &lt;template-file&gt; &lt;workflow-file&gt;
  * </pre>
  *
  * It describes the kind to check by its arguments, so it needs neither the configuration of the kinds nor the
  * repository registry: the layout ({@code per-document} or {@code numbered}), the collection, and the schema, the
- * template and the workflow unit files (the unit names the state of a document, which a template may print), read from
+ * template and the workflow unit files (the unit names the state of a document, which a template may print; it is read
+ * in the dialect of the library, {@link DocumentDialect#standard()}, with the clauses of the application the run
+ * declares), read from
  * the file system, never through a symbolic link in any component of the path as given, the
  * parent directories included, and bounded at {@value DocumentTemplate#MAX_TEMPLATE_BYTES} bytes each (the
  * package-private {@code LocalFiles}). It opens the repository at {@code <git-dir>} on a {@link RefusingFS},
- * runs {@link OutputCheck} on the commit of {@code <revision>}, prints one line per mismatching output path to
+ * runs {@link OutputCheck} on the commit of {@code <revision>}, below the path of the alias the option
+ * {@value PathOption#NAME} names, prints one line per mismatching output path to
  * standard output and, once the outputs are compared, the number of outputs it checked to standard error, as
  * {@code checked: <n>}. A run that checked no output is no passed check: a collection the commit holds no document
  * of, a mistyped or renamed one included, ends it with {@code 2} and the line {@value #NOTHING_CHECKED}, also for a
@@ -59,6 +63,14 @@ import org.jspecify.annotations.Nullable;
  * name segment, a repository that cannot be opened, or any other non-success, printed to standard error as
  * {@code <outcome> <detail>}.</li>
  * </ul>
+ * The option {@value PathOption#CLAUSE} declares a clause of the application, as {@code <place>:<keyword>} with the
+ * place {@value PathOption#HEADER}, {@value PathOption#STATE} or {@value PathOption#ACT}, once per clause and in any
+ * order with {@value PathOption#NAME} (ADR-0016): the clause is read with any value and never interpreted. A unit
+ * with a clause the run does not declare is refused, so a misspelled keyword is found; a value that names no such
+ * place, or a keyword the dialect does not take, is a usage error that does not repeat the value. An application
+ * with a main class of its own passes its dialect instead
+ * ({@link #run(String[], PrintStream, PrintStream, DocumentDialect)}).
+ * <p>
  * It needs no network. Nothing printed names data, a pseudonym or a secret: a mismatch names the output path, a
  * refusal names the argument or a path of the commit and the problem; data nested deeper than the nesting limit of the
  * data model is such a refusal, {@code MALFORMED} naming the limit. Every printed line is one line: a backslash of a path
@@ -92,8 +104,8 @@ public final class VerifyOutput {
     public static final String NUMBERED = "numbered";
 
     /** The usage line printed for a usage error. */
-    static final String USAGE = "usage: VerifyOutput [--path <path>] <git-dir> <revision> per-document|numbered <collection>"
-            + " <schema-file> <template-file> <workflow-file>";
+    static final String USAGE = "usage: VerifyOutput [--path <path>] [--clause <place>:<keyword>]... <git-dir> <revision>"
+            + " per-document|numbered <collection> <schema-file> <template-file> <workflow-file>";
 
     /** The diagnostic of an argument that is no valid path; it names neither the argument nor the path. */
     static final String INVALID_PATH = "MALFORMED arguments: not a valid path";
@@ -102,6 +114,8 @@ public final class VerifyOutput {
     static final String NOT_A_REPOSITORY = GitOutcome.NOT_A_REPOSITORY + " git-dir: not a repository";
 
     private static final int ARGUMENTS = 7;
+
+    private static final PathOption.Shape OPTIONS = new PathOption.Shape(USAGE, false, Set.of(), Set.of());
 
     /** The name of the schema file argument, named in a refusal. */
     private static final String SCHEMA_FILE = "schema-file";
@@ -121,8 +135,8 @@ public final class VerifyOutput {
     /**
      * Runs the check and exits the virtual machine with its exit code.
      *
-     * @param args {@code [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file>
-     *             <template-file> <workflow-file>}
+     * @param args {@code [--path <path>] [--clause <place>:<keyword>]... <git-dir> <revision> per-document|numbered
+     *             <collection> <schema-file> <template-file> <workflow-file>}
      */
     public static void main(String[] args) {
         int code;
@@ -136,8 +150,8 @@ public final class VerifyOutput {
     /**
      * Runs the check.
      *
-     * @param args {@code [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file>
-     *             <template-file> <workflow-file>}
+     * @param args {@code [--path <path>] [--clause <place>:<keyword>]... <git-dir> <revision> per-document|numbered
+     *             <collection> <schema-file> <template-file> <workflow-file>}
      * @param out  where the mismatching output paths are printed
      * @param err  where the number of checked outputs, a usage error or a non-success is printed
      * @return {@value #MATCHING} when at least one output was checked and all match, {@value #MISMATCHING} when one
@@ -145,10 +159,26 @@ public final class VerifyOutput {
      * @throws NullPointerException if an argument is {@code null}
      */
     public static int run(String[] args, PrintStream out, PrintStream err) {
-        return PathOption.run(args, out, err, VerifyOutput::compare);
+        return run(args, out, err, DocumentDialect.standard());
     }
 
-    /** Runs the check on the arguments after the option {@value PathOption#NAME}. */
+    /**
+     * Runs the check with the dialect of an application, for an application with a main class of its own: the
+     * workflow unit file is read in that dialect, so its clauses are read with their checks. A clause the option
+     * {@value PathOption#CLAUSE} declares is added to it.
+     *
+     * @param args    the arguments of {@link #run(String[], PrintStream, PrintStream)}
+     * @param out     where the mismatching output paths are printed
+     * @param err     where the number of checked outputs, a usage error or a non-success is printed
+     * @param dialect the dialect the unit is read in
+     * @return the exit code of {@link #run(String[], PrintStream, PrintStream)}
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public static int run(String[] args, PrintStream out, PrintStream err, DocumentDialect dialect) {
+        return PathOption.run(args, new PathOption.Streams(out, err), dialect, OPTIONS, VerifyOutput::compare);
+    }
+
+    /** Runs the check on the arguments after the options. */
     private static int compare(PathOption placed, PrintStream out, PrintStream err) {
         String[] args = placed.arguments();
         if (args.length != ARGUMENTS || !(PER_DOCUMENT.equals(args[2]) || NUMBERED.equals(args[2]))) {
@@ -194,7 +224,7 @@ public final class VerifyOutput {
             return failed(err, workflowContent);
         }
         FormsResult<DocumentUnits> workflow = DocumentUnits.parse(WORKFLOW_FILE,
-                Objects.requireNonNull(workflowContent.value()));
+                Objects.requireNonNull(workflowContent.value()), placed.dialect());
         if (!workflow.isOk()) {
             return failed(err, workflow);
         }

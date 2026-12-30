@@ -44,9 +44,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -610,23 +607,16 @@ class ReservedDirectoryTest {
             Files.writeString(configuration.resolve("schemas/item.schema.json"), DocumentTransitionsTest.SCHEMA);
             Files.writeString(configuration.resolve("workflows/approval.yaml"),
                     TestWorkflow.text(FourEyesTest.DISTINCT));
-            var out = new ByteArrayOutputStream();
-            var err = new ByteArrayOutputStream();
-            int code;
-            try (var outStream = new PrintStream(out, true, StandardCharsets.UTF_8);
-                 var errStream = new PrintStream(err, true, StandardCharsets.UTF_8)) {
-                code = VerifyFourEyes.run(new String[]{remote.repository().getDirectory().toString(),
-                        configuration.toString(), "register"}, outStream, errStream);
-            }
+            var ran = PlacedFixtures.fourEyes(remote.repository().getDirectory().toString(),
+                    configuration.toString(), "register");
 
-            var lines = out.toString(StandardCharsets.UTF_8).lines().toList();
             var reference = StoreReferences.version(other, 1);
             assertAll(
-                    () -> assertEquals(VerifyFourEyes.SAME_PERSON, code, "the control breaks the rule"),
+                    () -> assertEquals(VerifyFourEyes.SAME_PERSON, ran.code(), "the control breaks the rule"),
                     () -> assertEquals(List.of(reference + " "
                             + Objects.requireNonNull(tip(remote.repository(), reference)).name()
-                            + " SAME_PERSON release"), lines, "only the version whose finalizer wrote content"),
-                    () -> assertEquals("", err.toString(StandardCharsets.UTF_8), "no failure"));
+                            + " SAME_PERSON release"), ran.out(), "only the version whose finalizer wrote content"),
+                    () -> assertEquals(List.of(), ran.err(), "no failure"));
         }
     }
 
