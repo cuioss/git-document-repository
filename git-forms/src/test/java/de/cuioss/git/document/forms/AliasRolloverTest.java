@@ -47,6 +47,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -74,6 +75,7 @@ import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.git.document.store.TechnicalUser;
 import de.cuioss.git.document.store.TypedLink;
+import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.juli.LogAsserts;
@@ -1215,6 +1217,47 @@ class AliasRolloverTest {
             CatalogResolver catalogs = (_, _) -> StoreResult.ok(Boolean.FALSE);
 
             assertThrows(IllegalArgumentException.class, () -> new LinkTargets(kinds, documents, catalogs));
+        }
+    }
+
+    /**
+     * A first entry that the later repository refuses for its earlier counter fetches before it answers. Without the
+     * fetch for named branches that fetch ended at the fault of a branch the entry never reads.
+     */
+    @Test
+    @DisplayName("GDR-STORE-26: the fetch before a refused first entry ends at a fault of the branches of the entry, "
+            + "naming it, and at no fault of another branch")
+    void fetchForTheEarlierCounterEndsAtItsOwnBranches(@Remote LocalRemote earlier, @Remote LocalRemote later)
+            throws Exception {
+        var rolled = Rolled.of(earlier, later, "");
+        try (var old = site(rolled.start(), NUMBERED, "earlier");
+             var current = site(rolled.next(), NUMBERED, "later")) {
+            var links = links(rolled.registry(), NUMBERED, old, current);
+            var currentTransitions = transitions(current, links, RunningNumbers.earlier(old.bare(), old.kind()));
+            performed(submit(old, transitions(old, links, null), null));
+            var heads = current.writer().repository().getDirectory().toPath().resolve("refs/fetched/heads");
+            var other = "x" + Ulid.next().toLowerCase(Locale.ROOT);
+            var without = submit(current, currentTransitions, null);
+            Files.createDirectories(heads);
+            Files.writeString(heads.resolve(other), "");
+
+            var fetched = current.writer().fetch();
+            var besideTheFault = submit(current, currentTransitions, null);
+            Files.writeString(heads.resolve("entries"), "");
+            var atTheFault = submit(current, currentTransitions, null);
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), without.outcome(),
+                            () -> "the control: the earlier repository is not closed: " + without.detail()),
+                    () -> assertTrue(String.valueOf(fetched.detail()).startsWith("refs/heads/" + other + ": "),
+                            () -> "the control: the fetch of every branch ends at the other branch: " + fetched),
+                    () -> assertEquals(List.of(without.outcome(), without.detail()),
+                            List.of(besideTheFault.outcome(), besideTheFault.detail()),
+                            "the entry ends as without the fault"),
+                    () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
+                            atTheFault.outcome(), () -> "a fault of the collection branch ends it: " + atTheFault),
+                    () -> assertTrue(atTheFault.detail().orElse("").startsWith(ENTRIES + ": "),
+                            () -> "naming the branch: " + atTheFault.detail()));
         }
     }
 }

@@ -492,7 +492,7 @@ final class PersonSave {
      */
     private static Unchanged onFetchedTip(StoreWriter writer, Repository clone, Attestation attestation,
             List<GitTreeEdit> edits, @Nullable PersonIndex index, Check check) throws IOException {
-        StoreResult<?> fetched = writer.fetch();
+        StoreResult<?> fetched = writer.fetchFor(MainTip.MAIN::equals);
         if (!fetched.isOk()) {
             return new Unchanged(new Failed(fetched), edits);
         }

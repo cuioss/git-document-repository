@@ -26,6 +26,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 
 
 import de.cuioss.git.document.core.RepositoryOperations;
@@ -57,6 +58,12 @@ final class CloneSchedules {
 
     /** The schedule of the periodic fetch, as {@code GIT_STORE-116} names it. */
     static final String FETCH_SCHEDULE = "fetch";
+
+    /**
+     * The detail of a fetch from a thread that holds a lock of the clone: a save step or an anchor provider call that
+     * called {@link StoreWriter#fetch()} inside the operation that called it.
+     */
+    static final String FETCH_IN_CALLBACK = "fetch: refused inside a callback that holds a lock of the clone";
 
     /** The schedule of the periodic anchoring, as {@code GIT_STORE-116} names it. */
     static final String ANCHORING = "anchoring";
@@ -128,16 +135,36 @@ final class CloneSchedules {
      * references to the events; see {@link StoreWriter#fetch}.
      */
     StoreResult<List<String>> fetch() {
+        return fetch(null);
+    }
+
+    /**
+     * Fetches as {@link #fetch()} does; see {@link StoreWriter#fetchFor(Predicate)}. A fetch from a thread that holds a
+     * lock of the clone ({@link RepositoryGuard#insideCallback()}), inside a save step or an anchor provider call, is
+     * refused before anything is fetched: its emission would wait for the lock of an index or a subscription under
+     * the transport lock of the operation that called it, whose holder may wait for the transport lock.
+     *
+     * @param uses whether the caller uses a branch, by its full name; {@code null} for a caller that uses them all
+     * @return the result of the fetch, or {@link StoreOutcome#REFUSED} with {@value #FETCH_IN_CALLBACK}
+     */
+    StoreResult<List<String>> fetch(@Nullable Predicate<String> uses) {
         List<StoreEvents.Update> updates = new ArrayList<>();
         RepositoryGuard guard = clone.guard();
+        if (guard.insideCallback()) {
+            return StoreResult.of(StoreOutcome.REFUSED, FETCH_IN_CALLBACK);
+        }
         // read under the transport lock, with the fetch it tells of: a later fetch of another thread sets it anew
         var atBranches = new AtomicBoolean();
-        StoreResult<List<String>> result = guard.shared(() -> guard.transport(() -> {
-            StoreResult<List<String>> mirrored = mirror(updates);
-            atBranches.set(hold.endedAtBranches());
-            return mirrored;
-        }));
-        events.emit(updates);
+        StoreResult<List<String>> result;
+        // emitted once the locks are released, also when the predicate of the caller throws: what the fetch moved
+        // by then reaches the indexes and the listeners
+        try (var _ = events.emission(updates)) {
+            result = guard.shared(() -> guard.transport(() -> {
+                StoreResult<List<String>> mirrored = mirror(updates, uses);
+                atBranches.set(hold.endedAtBranches());
+                return mirrored;
+            }));
+        }
         // a fetch that ended at the faults of branches alone fetched every other branch: the versions are still due
         if (result.isOk() || atBranches.get()) {
             triggerDueCheck();
@@ -148,12 +175,12 @@ final class CloneSchedules {
     /**
      * Fetches through the hold of the clone, which moves every branch to its checked tip (GDR-STORE-26).
      */
-    private StoreResult<List<String>> mirror(List<StoreEvents.Update> updates) {
-        StoreResult<Boolean> fetched = hold.fetch(updates);
+    private StoreResult<List<String>> mirror(List<StoreEvents.Update> updates, @Nullable Predicate<String> uses) {
+        StoreResult<Boolean> fetched = uses == null ? hold.fetch(updates) : hold.fetchFor(updates, uses);
         if (!fetched.isOk()) {
             return new StoreResult<>(fetched.outcome(), null, fetched.detail());
         }
-        return StoreResult.ok(updates.stream().map(StoreEvents.Update::ref).sorted().toList());
+        return StoreResult.ok(updates.stream().map(StoreEvents.Update::ref).sorted().distinct().toList());
     }
 
     /** Schedules the fetch on the caller's executor; see {@link StoreSchedules#fetchPeriodically}. */

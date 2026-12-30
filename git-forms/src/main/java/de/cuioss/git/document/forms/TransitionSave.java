@@ -256,7 +256,7 @@ final class TransitionSave {
         } catch (ReadFailure e) {
             return TransitionOutcomes.readFailed(e);
         }
-        StoreResult<List<String>> fetched = writer.fetch();
+        StoreResult<List<String>> fetched = writer.fetchFor(TransitionRunner.branchesOf(key));
         if (!fetched.isOk()) {
             return TransitionOutcomes.passOn(fetched);
         }

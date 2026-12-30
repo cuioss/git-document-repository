@@ -164,7 +164,9 @@ read, a reference file in the clone that is no reference, a fetch of its own tha
 recorded as a fault (`StoreWriter.branchFaults()`, WARN `GIT_STORE-126` with their number), takes no save and no
 finalize, with `main` no finalize at all, and lets no checkpoint be made, while the other branches are fetched, held
 and written and a writer opens, after its open took every branch it could not check out of the clone (the next hold
-that can check it brings it back) and unless the move of a branch was lost; `fetch()` then ends as `FAILED` naming the
+that can check it brings it back; until then `StoreWriter.takenOut()` names it for every writer of the clone and an
+index that reads it is stale) and unless the move of a branch was lost; `fetchFor(uses)` ends at the fault of a
+branch its caller names and at no other; `fetch()` then ends as `FAILED` naming the
 first such branch, and while the file of a fetched tip is damaged the fetch goes branch by branch and leaves it
 unwritten. A fetch of every
 reference that ends as `FAILED`, as at a branch tip JGit cannot parse, is made again branch by branch, and a missing
@@ -239,7 +241,13 @@ emits an operation's updates however it ends. A callback exception still propaga
 even when a contributor or listener throws; an index holds a contributor failure, of `contribute` or of `reads`, to
 its document, skips that document while its files and the commit of its source are unchanged (WARN `GIT_STORE-117`)
 and retries it once with every new commit of the source, also when an earlier refresh ended at another document; a thread that holds the lock of the indexes never waits for the lock of a
-subscription, so a contributor and a listener that both call the writer cannot deadlock; a listener left
+subscription, so a contributor and a listener that both call the writer cannot deadlock; a `fetch`, `fetchFor`,
+`save` or `finalizeVersion` from a `SaveStep` or the provider of an anchoring is `REFUSED` before anything is written
+(`fetch: refused inside a callback that holds a lock of the clone`,
+`write: refused inside a callback that holds a lock of the clone`); the moves of an operation reach the indexes and
+the listeners of every writer open on the clone, each commit once per subscription, the indexes of a clone sharing
+one lock; a move whose commits could not be read stays queued, is delivered with the next save, finalize or fetch,
+also one that moves nothing, and is told once (WARN `GIT_STORE-127`, `CommitListener.missed`); a listener left
 uncalled receives the commit with a later save, finalize or fetch that moves a reference, also one made from within
 another listener's call, each other listener whose call an exception leaves and each newly failing document delaying it by at
 most one such operation, and neither a listener nor a document that keeps failing keeps it from its commits: an
@@ -511,7 +519,11 @@ commits only its own changes. Both are built by `from` from the shared configura
 `DirectoryConfiguration`) and attached to a writer, the person directory with the `Catalogs` it reads the
 communication types from. They answer from memory and reread
 on every new commit of `main`. A reread that fails, as a result or by an unchecked exception, marks them stale (fail
-closed): every read answers `UNAVAILABLE` until the next commit of `main` is read. Every read of a commit, tree or
+closed): every read answers `UNAVAILABLE` until the next commit of `main` is read. They answer `UNAVAILABLE` as well
+while `main` is missing from the clone because the open could not check it (`StoreWriter.takenOut()`), until the fetch
+that brings it back, and after the store told them that new commits of `main` could not be read
+(`CommitListener.missed`); a repository whose `main` was never pushed is empty. A save of an entry fetches `main`
+alone (`StoreWriter.fetchFor`), so a fault of another branch does not end it. Every read of a commit, tree or
 blob goes through `RepositoryReader` of `git-core`; the module keeps no conversion of its own. An entry holds the
 `SubjectHash` (SHA-256), never authority or subject. `GitPersonDirectory` is provided to `ServiceLoader`. Details: xref:../git-directory/README.adoc[`git-directory/README.adoc`].
 
@@ -550,7 +562,7 @@ which starts empty; the collection `inbox` is of the kind `PER_KEY`. Every write
 `InboxWrites`, which gives it a draft of its own under a new ULID and discards it unless the save succeeded, so no write
 carries what a failed one left. A delivery saves with a `SaveReceipt`: when a listener or an index contributor throws
 after the save, the `Inbox` records the delivery as made and the `SendReceipt` of the send reports it. `Inbox` is the `Finder` of messages over `InboxQuery` (recipient, status, received after
-and before), oldest first, from a `StoreIndex` it owns: a stale index, or one a refresh changed while the search asked, is `UNAVAILABLE`, as it is while the reference file of an inbox is no reference, a file that is no message fails
+and before), oldest first, from a `StoreIndex` it owns: a stale index, or one a refresh changed while the search asked, is `UNAVAILABLE`, as it is while the reference file of an inbox is no reference and while an inbox is missing from the clone because the open could not check it (`StoreWriter.takenOut()`), which no call answers as an inbox without messages; each call fetches the branches it uses alone (`markDone` and `erase` one inbox, `expire` and `carryOpen` every inbox, those missing included) and ends as `FAILED` at a fault of one of them only, a file that is no message fails
 the searches of its recipient as `MALFORMED` naming its id. `markDone` takes the blob id the caller read, serves the
 caller's own inbox only, and is `OK` without a write for a message already done. `expire(caller, attestation, now)`
 (`messaging.inbox.retention`, default `P90D`, counted from done; one save per inbox, open messages and unreadable files

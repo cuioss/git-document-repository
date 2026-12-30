@@ -106,6 +106,15 @@ final class StoreClone {
     }
 
     /**
+     * Returns the branches the clone lacks because no hold could check them (GDR-STORE-26), sorted.
+     *
+     * @return the full names of the branches, possibly none
+     */
+    List<String> takenOut() {
+        return clone.guard().takenOut().stream().sorted().toList();
+    }
+
+    /**
      * Returns the entry of the registry the clone was opened for.
      *
      * @return the entry

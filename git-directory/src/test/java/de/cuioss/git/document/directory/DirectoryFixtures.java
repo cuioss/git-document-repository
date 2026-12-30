@@ -658,12 +658,29 @@ final class DirectoryFixtures {
      */
     static Opened openPersons(LocalRemote remote, String alias, Map<String, Object> tree, Path temp,
             PersonDirectory persons, SigningKeySource signing) {
+        return openPersonsAt(remote, alias, tree, temp.resolve(alias + "-" + word() + ".git"), persons, signing);
+    }
+
+    /**
+     * Opens the writer of the persons' repository over a local remote as {@link #openPersons(LocalRemote, String, Map,
+     * Path, PersonDirectory, SigningKeySource)} does, with the bare clone at the given directory: a second call with
+     * the same directory opens the clone again, or a second writer over it while the first is open.
+     *
+     * @param remote  the local remote
+     * @param alias   the alias of the persons' repository
+     * @param tree    the shared configuration map, whose {@code directory.persons.provider} is {@code git}
+     * @param gitDir  the directory of the bare clone
+     * @param persons the person directory to select
+     * @param signing the signing key source of the writer
+     * @return the writer and the repository of its clone
+     */
+    static Opened openPersonsAt(LocalRemote remote, String alias, Map<String, Object> tree, Path gitDir,
+            PersonDirectory persons, SigningKeySource signing) {
         StoreConfiguration configuration = value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
         StoreProviders providers = value(StoreProviders.select(configuration, List.of(signing), List.of(),
                 List.of(persons)));
         var storeRepository = new StoreRepository(alias, remote.uri().toString(), word(), null);
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
-        Path gitDir = temp.resolve(alias + "-" + word() + ".git");
         var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration,
                 List.of(PersonSave.PERSONS), providers, new JGitRepositoryOperations(RemotePolicy.localOnly()),
                 Clock.systemUTC()));
