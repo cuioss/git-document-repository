@@ -83,7 +83,8 @@ import org.jspecify.annotations.Nullable;
  * close a cycle. A save, finalize or fetch a contributor makes through the writer of its index never waits for a
  * {@link CommitListener} of that writer: a move it brings is handed to a listener whose subscription is free, and is
  * left to the thread that holds the subscription otherwise, since that listener may wait for the lock of the index
- * with an operation of its own. That covers the lock of the indexes of this writer only: an operation a contributor
+ * with an operation of its own. That covers the index lock of this clone, which the indexes of every writer open on
+ * it share: an operation a contributor
  * makes through a writer of another clone waits for a subscription of that writer like an operation of any other
  * thread, so a listener of that writer must not wait for this index in turn.
  *

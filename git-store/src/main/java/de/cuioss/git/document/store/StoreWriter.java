@@ -474,7 +474,9 @@ public final class StoreWriter implements AutoCloseable {
      *         subject as the message, a message with a line that starts with {@code ---} (detail
      *         {@code message: a line starts with ---}, never the message) or a draft that holds a gitlink (a submodule entry, mode {@code 160000}) among its
      *         changed paths (detail {@code draft: a gitlink path cannot be saved}, nothing written or pushed, the draft
-     *         kept), {@link StoreOutcome#REFUSED} for a
+     *         kept), {@link StoreOutcome#REFUSED} with the detail
+     *         {@code write: refused inside a callback that holds a lock of the clone} for a call from a
+     *         {@link SaveStep} or an anchor provider, nothing read or written, {@link StoreOutcome#REFUSED} for a
      *         signing key source that refuses or a key of another type than Ed25519, or with the detail
      *         {@code <target>: held before <commit id>} for a target branch held after the fetch of an attempt
      *         ({@link #heldBranches()}, GDR-STORE-26), or with the detail
@@ -539,7 +541,8 @@ public final class StoreWriter implements AutoCloseable {
      * changed replacing the draft's edit. A draft without changes writes no commit and calls no step, except one
      * a former save applied as a whole and could not settle, whose step runs over the tip alone. The step runs
      * under the locks of the save, so every other operation of the clone waits for it: it is expected to return within
-     * milliseconds, and one that calls {@link #expireDrafts} gets {@link StoreOutcome#REFUSED} instead of a deadlock.
+     * milliseconds, and one that calls {@link #expireDrafts}, a save, a finalize or a fetch of this clone gets
+     * {@link StoreOutcome#REFUSED} instead of a deadlock.
      * <p>
      * An exception of the step other than an {@link java.io.UncheckedIOException} is not caught: it propagates
      * unchanged to the caller with nothing pushed, the draft and the remote target branch unchanged and the locks of the
@@ -738,6 +741,8 @@ public final class StoreWriter implements AutoCloseable {
      *         required trailer (detail {@code attestation: required trailer <n>: missing}), content without versions,
      *         a pseudonym outside {@code [A-Za-z0-9-]+} or a gitlink among the paths the finalize would write (detail
      *         {@code entry: a gitlink path cannot be finalized}); {@link StoreOutcome#REFUSED} with the detail
+     *         {@code write: refused inside a callback that holds a lock of the clone} for a call from a
+     *         {@link SaveStep} or an anchor provider, nothing read or written; {@link StoreOutcome#REFUSED} with the detail
      *         {@code version: the highest version number 999999999 is reached} when the next version would exceed
      *         {@link StoreReferences#MAX_VERSION_NUMBER}, nothing written or pushed; {@link StoreOutcome#REFUSED} with
      *         the detail {@code <branch>: held before <commit id>} when the working or collection branch or
@@ -962,7 +967,10 @@ public final class StoreWriter implements AutoCloseable {
      *         {@link de.cuioss.git.document.core.GitOutcome#CREDENTIALS_INVALID}, or
      *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} for a clone the hold cannot read, or with the
      *         detail {@code <branch>: hold: <class name>} or {@code <branch>: the held tip was not moved} for a branch
-     *         the hold could not read or move, the other branches having moved all the same
+     *         the hold could not read or move, the other branches having moved all the same; or
+     *         {@link StoreOutcome#REFUSED} with the detail
+     *         {@code fetch: refused inside a callback that holds a lock of the clone} for a call from a
+     *         {@link SaveStep} or an anchor provider, nothing fetched
      */
     public StoreResult<List<String>> fetch() {
         return binaries.storeClone().schedules().fetch();
@@ -1095,9 +1103,11 @@ public final class StoreWriter implements AutoCloseable {
 
     /**
      * Subscribes an in-process listener to the new commits of a branch (GDR-STORE-10). The listener is called with each
-     * new commit of the branch, oldest first, after every save or finalize this writer pushed onto it and after every
-     * fetch of this writer that moved it, on the thread of that operation, once it released every lock of the store
-     * and every index over this writer was called. When an {@link IndexContributor} threw, an index may not hold the
+     * new commit of the branch, oldest first, after every save or finalize a writer open on the clone pushed onto it
+     * and after every fetch of such a writer that moved it, this writer or another one, on the thread of that
+     * operation, once it released every lock of the store and every index over its writer was called. A move whose
+     * commits the store could not read stays queued and is delivered with the next save, finalize or fetch, also one
+     * that moves nothing; the listener is told once that it may lag ({@link CommitListener#missed}). When an {@link IndexContributor} threw, an index may not hold the
      * commit when the listener is called: an index whose refresh threw keeps its previous state until a later save,
      * finalize or fetch refreshes it, and the document the contributor threw on keeps its previous entry until its
      * content changes or a retry completes, the contributor being called for it again, once, with every new commit of

@@ -155,8 +155,9 @@ import org.jspecify.annotations.Nullable;
  * indexes of a writer wait for each other's lock. A move reported from there, a contributor that fetches, is deferred
  * the same way: the running refresh publishes its own result but stays stale, and the next save, finalize or fetch of the writer, also
  * one that moves nothing, refreshes from the latest references. A snapshot calls the contributors under the same lock, so no
- * contributor of any index of the writer is called by two threads at once; the refreshes, retries and snapshots of the
- * indexes of one writer are serialised by that one lock.
+ * contributor of any index of the clone is called by two threads at once; the refreshes, retries and snapshots of the
+ * indexes of every writer open on a clone are serialised by that one lock, the index lock of the clone, since the
+ * moves of one writer reach the indexes of the others.
  * <p>
  * {@link #snapshot(String)} builds a separate index of one version or commit, for reporting, without changing the
  * current one.
@@ -188,7 +189,7 @@ public final class StoreIndex<E> implements AutoCloseable {
     private final StoreEvents events;
     private final Map<String, DocumentCollection> collections;
     private final Map<DocumentCollection, IndexContributor<? extends E>> contributors;
-    /** The one lock of the writer's indexes, owned by its events and shared by every index of the writer. */
+    /** The index lock of the clone, handed out by the events and shared by the indexes of every writer on it. */
     private final ReentrantLock lock;
     private final RepositoryReader reader = new RepositoryReader();
     private final StoreEvents.Observer observer = new StoreEvents.Observer() {

@@ -64,6 +64,15 @@ import de.cuioss.git.document.core.GitOutcome;
  * taken first, before the shared side of the maintenance lock and the transport lock, and a save, a finalize or a fetch
  * never takes it, so no cycle arises and a slow anchor provider holds no lock those operations need.
  * <p>
+ * One reentrant index lock ({@link #indexLock()}) serialises the refreshes, retries and snapshots of the indexes of
+ * every writer open on the clone. It comes last: a thread takes it, and the lock of a subscription of a commit
+ * listener, only while it holds none of the locks above, since an operation emits after it released them and a save,
+ * a finalize or a fetch from a thread that holds one is refused ({@link #insideCallback()}). A thread that holds the
+ * lock of a subscription may wait for the index lock; one that holds the index lock never waits for a subscription.
+ * <p>
+ * The guard also keeps the branches an open took out of the clone because it could not check them
+ * ({@link #takenOut()}), so that every writer of the clone tells them, and the events of the writers open on it.
+ * <p>
  * The guard does not close the check-then-act window between reading a draft reference and moving it: that window is
  * closed by the lock-held expected-id comparison of {@link de.cuioss.git.document.core.ReferenceUpdater}, which also
  * protects against a writer outside this process.

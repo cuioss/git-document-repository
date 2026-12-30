@@ -92,8 +92,10 @@ import org.jspecify.annotations.Nullable;
  * locks are free: an observer derives its state from the Git state the event points at, never from the old id of an
  * update, which a concurrent operation may already have moved past.
  * <p>
- * The events also own the one reentrant lock of the writer's indexes ({@link #indexLock()}): every index of the writer
- * serialises its refreshes and snapshots on it, so no two indexes of a writer can wait for each other's lock. A thread
+ * The events hand out the one reentrant index lock of the clone ({@link #indexLock()}, kept by the
+ * {@link RepositoryGuard}): every index of every writer open on the clone serialises its refreshes and snapshots on
+ * it, so no two indexes can wait for each other's lock, also when the moves of one writer reach the indexes of
+ * another ({@link #handOver}). A thread
  * that holds it, a contributor that saves, finalizes or fetches, emits like every other one, and the listener dispatch
  * does not wait for a subscription on that thread ({@link Observer#attached}), so the lock of the indexes and the lock
  * of a subscription are never waited for in both orders.

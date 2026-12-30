@@ -124,7 +124,7 @@ import org.jspecify.annotations.Nullable;
  * a subscription the dispatch did not move, or one it resumes, is drained only while its lock is free
  * ({@code tryLock}), and the thread that holds it drains the queue before it lets go, or tries again after a deferral,
  * so the catch-up never waits for another subscription and cannot deadlock. A thread inside a call of an index, an
- * {@link IndexContributor} that saves, finalizes or fetches, holds the lock of the writer's indexes, which a listener
+ * {@link IndexContributor} that saves, finalizes or fetches, holds the index lock of the clone, which a listener
  * may wait for with an operation of its own: on that thread a delivery and a {@code close} take the lock of a
  * subscription only while it is free, as inside a listener call, and the thread that holds it delivers the queued
  * moves. A subscription whose listener throws inside
@@ -158,7 +158,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
     private final Predicate<String> held;
 
     /**
-     * Whether the current thread holds the lock of the writer's indexes: inside a refresh or a snapshot of an index.
+     * Whether the current thread holds the index lock of the clone: inside a refresh or a snapshot of an index.
      * Never for a dispatch without events of a writer.
      */
     private final AtomicReference<BooleanSupplier> insideIndex = new AtomicReference<>(() -> false);

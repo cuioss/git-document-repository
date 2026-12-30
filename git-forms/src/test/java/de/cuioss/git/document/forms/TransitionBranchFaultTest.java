@@ -19,6 +19,7 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.defined;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
 import static de.cuioss.git.document.forms.IntegrityFixtures.REVIEWER;
@@ -26,6 +27,7 @@ import static de.cuioss.git.document.forms.IntegrityFixtures.perform;
 import static de.cuioss.git.document.forms.IntegrityFixtures.performed;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -90,10 +92,14 @@ class TransitionBranchFaultTest {
 
     /** Makes the fetched reference of a branch of the clone a file that is no reference. */
     private static void damage(Fixture fixture, String branch) throws IOException {
-        Path file = fixture.bareClone().getDirectory().toPath().resolve("refs/fetched/heads")
-                .resolve(branch.substring("refs/heads/".length()));
+        Path file = fetched(fixture, branch);
         Files.createDirectories(file.getParent());
         Files.writeString(file, "");
+    }
+
+    private static Path fetched(Fixture fixture, String branch) {
+        return fixture.bareClone().getDirectory().toPath().resolve("refs/fetched/heads")
+                .resolve(branch.substring("refs/heads/".length()));
     }
 
     private static String otherBranch() {
@@ -146,30 +152,36 @@ class TransitionBranchFaultTest {
     }
 
     /**
-     * A finalize fetches before it locates its version. Without the fetch for named branches that fetch ended at the
-     * fault of a branch the finalize never reads.
+     * A finalize whose state was saved and whose version is missing is resumed by the next call, which fetches
+     * before it locates the version. Without the fetch for named branches that fetch ended at the fault of a branch
+     * the finalize never reads.
      */
     @Test
-    @DisplayName("GDR-STORE-26: a finalize ends at a fault of main and at none of another branch")
-    void finalizeOfAnEntry(@Remote LocalRemote remote) throws Exception {
+    @DisplayName("GDR-STORE-26: a resumed finalize ends at a fault of main and at none of another branch")
+    void resumedFinalizeOfAnEntry(@Remote LocalRemote remote) throws Exception {
         var other = otherBranch();
         try (var fixture = numbered(remote)) {
-            var first = performed(submit(fixture, RunningNumbers.newKey(DocumentTransitionsTest.numbered()))).key();
-            var second = performed(submit(fixture, RunningNumbers.newKey(DocumentTransitionsTest.numbered())))
-                    .key();
-            damage(fixture, other);
-
-            var fetched = fixture.writer().fetch();
-            var besideTheFault = perform(fixture, REVIEWER, first, "approve");
+            var key = performed(submit(fixture, RunningNumbers.newKey(DocumentTransitionsTest.numbered()))).key();
+            var submitted = tip(remote.repository(), StoreReferences.target(key));
             damage(fixture, StoreReferences.MAIN);
-            var atTheFault = perform(fixture, REVIEWER, second, "approve");
+            var interrupted = perform(fixture, REVIEWER, key, "approve");
+            var approved = tip(remote.repository(), StoreReferences.target(key));
+
+            var atTheFault = perform(fixture, REVIEWER, key, "approve");
+            Files.delete(fetched(fixture, StoreReferences.MAIN));
+            damage(fixture, other);
+            var fetched = fixture.writer().fetch();
+            var besideTheFault = perform(fixture, REVIEWER, key, "approve");
 
             assertAll(
+                    () -> assertFailedNaming(StoreReferences.MAIN, interrupted, "the finalize that is interrupted"),
+                    () -> assertNotEquals(submitted, approved, "which saved its state, so the next call resumes it"),
+                    () -> assertFailedNaming(StoreReferences.MAIN, atTheFault, "the resumed finalize at main"),
                     () -> assertTrue(String.valueOf(fetched.detail()).startsWith(other + ": "),
                             () -> "the control: the fetch of every branch ends at the other branch: " + fetched),
                     () -> assertEquals(1, Objects.requireNonNull(performed(besideTheFault).version()).number(),
-                            "the finalize beside the fault writes the first version"),
-                    () -> assertFailedNaming(StoreReferences.MAIN, atTheFault, "a fault of main"));
+                            () -> "the resumed finalize beside the fault writes the first version: "
+                                    + besideTheFault));
         }
     }
 }
