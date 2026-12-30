@@ -36,7 +36,8 @@ grouped by their shared cause; a low one is fixed only where a plan rewrites the
 | PLAN-56-damaged-reference-stops-its-own | shipped | #297, landings/PLAN-56.md; the majors of PLAN-55; NEW-STORE-D-1 |
 | PLAN-57-schema-budget-holds | shipped | #298, landings/PLAN-57.md; the majors of PLAN-52; the rest of FORMS-B-3 |
 | PLAN-60-faults-are-visible | running | the majors of PLAN-56; STORE-C-1, STORE-C-3, STORE-C-4; the cost of opening an index |
-| PLAN-61-lost-answer-repeats-nothing | running | STORE-A-1, NEW-STORE-A-1, STORE-A-5, STORE-A-9; a signature verified by commit id |
+| PLAN-61-lost-answer-repeats-nothing | shipped | #305, landings/PLAN-61.md; STORE-A-1, NEW-STORE-A-1, STORE-A-5, STORE-A-9; a signature verified by commit id |
+| PLAN-62-ci-checks-read-what-they-judge | staged | the major of PLAN-59; SEC-B-4, SEC-B-8; m1 of PLAN-49, m1 of PLAN-58 |
 
 ## Sequencing and Surface Notes
 
