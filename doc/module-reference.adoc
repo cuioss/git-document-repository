@@ -378,16 +378,19 @@ engine (`MALFORMED` with the detail `dialect:` and the rules of the engine for a
 reads a unit text of at most 1 MiB (`MAX_FILE_BYTES`) in the standard or in a given dialect, and `defaultUnits()` is
 the default unit; a text the parser, the verifier of the engine or a rule of the library (`document.*`) refuses is
 `MALFORMED`, each finding as `<file>:<line>:<column>: <rule>`, at most five. A transition has an id of at most 255
-characters, unique in the unit (one starting with `gdr-` is refused), `start` names the initial state, `step-up yes`
+characters, unique in the unit (one starting with `gdr-` is refused; the id `save` is reserved for the transition
+that saves the content of its state, a self-loop on `save`, once in each state, `DocumentUnits.save(state)`), `start` names the initial state, `step-up yes`
 requires identity verification, a transition without `mechanism` is a `finalize` into a state marked `finalized` and a
 `save` otherwise, and a state may carry `notify <team>/<role>` (`DocumentUnits.notify`, never interpreted; team and
 role each a name or a catalog reference). `StageSet.parse` reads the stages and deadlines of a workflow from a YAML
 file of at most 1 MiB with the keys `deadlines` and `stages` (`defaultStages()`, `none()`); a key starting with `x-`
-is the application's and every other unknown key is `MALFORMED`. A `right` on a transition, a stage operation or a
-state is a name the application's `AccessCheck` decides, asked before the verifier and before anything is written
-(`ACCESS_DENIED`; `UNAVAILABLE` passed on; a workflow with a right is refused without a check); the right of a state
-is asked for a call that changes the content, with its edits or from the caller's draft, and by `Attachments.attach`
-and `detach`. Rules for every writer, each off unless declared and checked on every attempt of a save: a state marked
+is the application's and every other unknown key is `MALFORMED`. A `right` on a transition or a stage operation
+is a name the application's `AccessCheck` decides, asked before the verifier and before anything is written
+(`ACCESS_DENIED`; `UNAVAILABLE` passed on; a workflow with a right is refused without a check; a `right` on a state
+is refused on loading). The right of the transition `save` of the current state is asked as well for a call of
+another transition or of a stage operation that changes the content, with its edits or from the caller's draft, and
+by `Attachments.attach` and `detach`; in a state without that transition these are `TRANSITION_REFUSED`
+(`content: the current state offers no save`), nothing written. Rules for every writer, each off unless declared and checked on every attempt of a save: a state marked
 `frozen` refuses every transition, stage operation and attached file (`DOCUMENT_FROZEN`, GDR-FORMS-17);
 `reopen-on-save <state>` adds the transition `gdr-reopen` (`DocumentUnits.REOPEN_ID`) for the first save of a finalized
 document (GDR-FORMS-18); `Change.reviewed(commitId)` binds a call to the commit its reviewer saw
@@ -430,8 +433,10 @@ collection branch nor on `main`, is refused as the passed-on `NOT_FOUND` before 
 stage operation over `StoreWriter`, on a `DocumentDefinition` built by `DocumentDefinition.of(kind, schema, units,
 stages, template)`, which returns a deadline whose state the unit does not have and a stage that does not
 match the schema or the template as `MALFORMED`, as it does a `when` of a stage or a deadline that can never hold, since it needs a field the
-structure of the schema rules out (`Condition.canHold`, `SchemaFields.reaches`; an object that permits further properties rules out none of its own); its `possible(caller, key)` answers the transitions of the current
-state with whether the caller holds their rights (`PossibleTransitions`), and its save and version commits carry the
+structure of the schema rules out (`Condition.canHold`, `SchemaFields.reaches`; an object that permits further properties rules out none of its own); its `possible(caller, key)` answers the transitions the engine offers from the current
+state, each `granted` as `YES`, `NO` or `UNKNOWN` with the `reason` when not (`RIGHT_DENIED`, `CHECK_UNDECIDED`,
+`PERFORMER_EXCLUDED`), and `editable` as what it says of the transition `save` (`PossibleTransitions`); a check that
+cannot decide a right fails nothing and a document that cannot be read does; and its save and version commits carry the
 trailer `Transition: <id>` or `Stage: <stage> complete|reopen` after `Actor`, both keys reserved by `git-store`.
 `OutputCheck.check` of a kind with a template refuses a document that records another kind (`MALFORMED`); a kind
 without a template is checked for nothing, and `VerifyOutput` is the one read that does not compare the kind. Every save checks a newly entered field of the format `gdr-person` for a current member of the

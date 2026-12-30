@@ -1313,6 +1313,10 @@ scope document
 start draft
 
 state draft
+    link next save [noop] ()
+        mechanism save
+        do doc.perform
+            performed -> draft
     link next edit [noop] ()
         mechanism intermediate-save
         do doc.perform
@@ -1322,6 +1326,10 @@ state draft
             performed -> review
 
 state review
+    link next save [noop] ()
+        mechanism save
+        do doc.perform
+            performed -> review
     link next approve [noop] ()
         do doc.perform
             performed -> approved
@@ -1342,7 +1350,8 @@ state superseded terminal superseded success
     finalized
 ----
 
-The example is the default workflow. `revise` starts the next version on the working branch while `main` keeps the
+The example is the default workflow. `save` saves the content of a document in `draft` and in `review`; `approved`
+has none, so `revise` and `supersede` take no changed content (<<rights>>). `revise` starts the next version on the working branch while `main` keeps the
 last version until the next `approve`. `supersede` withdraws an approved document, for example one another document
 replaces, by a last finalize that records the state; the earlier versions stay. Transition ids are free: a
 transition such as `approve` or `publish` finalizes because the state it enters is marked `finalized`. The workflow
@@ -1396,11 +1405,6 @@ its outcome `performed` are the only ones the dialect has; the action changes no
 |a state
 |The holders of a role in a team a document in that state is brought to, `DocumentUnits.notify(state)`.
 
-|`right <right>`
-|a state
-|The right a caller needs to change the content of a document in that state (<<rights>>),
-`DocumentUnits.right(state)`.
-
 |`mechanism <mechanism>`
 |a transition
 |`intermediate-save`, `save` or `finalize`; `release` is no mechanism.
@@ -1411,7 +1415,8 @@ its outcome `performed` are the only ones the dialect has; the action changes no
 
 |`right <right>`
 |a transition
-|The right a caller needs to perform it (<<rights>>).
+|The right a caller needs to perform it (<<rights>>). On a state the clause is refused by the parser, as every
+clause at a place it does not stand at.
 
 |`distinct-from <ids>`
 |a transition
@@ -1430,8 +1435,18 @@ transition into a state marked `finalized` is on `finalize` and every other on `
 (`Transition.defaultMechanism`); `intermediate-save` is only ever declared. `DocumentUnits.transitions(state)`
 returns the transitions that leave a state.
 
-*Ids.* The id of a transition is unique within the unit, also across states: `DocumentUnits.transition(id)` finds it
-by id alone. It is written into the commits of the transition (<<operation-trailer>>) and is at most 255 characters.
+*Ids.* The id of a transition is unique within the unit, also across states, except the id `save`
+(`DocumentUnits.SAVE_ID`): `DocumentUnits.transition(id)` finds a transition by id alone, and the first of the unit
+for `save`. The engine itself asks for an id that is unique within its state only (`GraphCheck.ids` of the engine);
+the rule across states is `document.transition-id` of the dialect.
+
+*The transition `save`.* The id `save` is reserved for the transition that saves the content of its state: it leads
+back to its own state by the mechanism `save`, which it declares, and stands at most once in each state
+(`document.save`). `DocumentUnits.save(state)` returns it. Its right is the right a caller needs to change the
+content of a document in that state, and a state without it takes no changed content (<<rights>>). It takes every
+other clause of a transition.
+
+An id is written into the commits of the transition (<<operation-trailer>>) and is at most 255 characters.
 The text format admits as the id of a state or a transition a word in lower case: it starts with a letter and holds
 ASCII letters, digits, `_` and `-`, and is no reserved word of the format (`Lexer.kindOf` and `NameReader.name` of
 the engine). The id of a state may join several such words with a dot (`NameReader.dottedName`). An id that starts
@@ -1443,8 +1458,8 @@ with `gdr-` is reserved for the transitions the library defines itself and is re
 value of the application on a state or a transition is a clause of its own:
 `DocumentDialect.standard().extendedBy(ClauseSpec...)` returns the dialect with those clauses, each with the places
 it stands at and its own check. `DocumentUnits.parse(path, content, dialect)` reads a unit in it, and
-`stateClauses(state)` and `transitionClauses(id)` return every clause of a state or a transition, the application's
-included, as the `Clause` of the engine. The library interprets none of them. A clause no dialect declares is refused
+`stateClauses(state)`, `transitionClauses(id)` and, for a transition `save`, `transitionClauses(state, id)` return
+every clause of a state or a transition, the application's included, as the `Clause` of the engine. The library interprets none of them. A clause no dialect declares is refused
 by the parser of the engine, and so is an extension that declares a keyword of the dialect or of the text format
 (`MALFORMED`, the detail `dialect:` with the rules of the engine that were broken).
 
@@ -1481,7 +1496,10 @@ the engine and held against the rules of its `Verifier` and of the dialect. The 
 |a unit that declares an entry, an exit or an input, or a transition that leads to no state of the unit
 
 |`document.transition-id`
-|an id another transition has, with the reserved prefix or too long
+|an id another transition has, unless it is `save`, with the reserved prefix or too long
+
+|`document.save`
+|a transition `save` that leads to another state or is on another mechanism than `save`
 
 |`document.frozen`
 |a frozen state that is not finalized, is the start state, is left, or is entered on another mechanism than
@@ -1496,8 +1514,8 @@ declares `distinct-from`
 (<<GDR-FORMS-20>>)
 
 |`document.reopen-on-save`
-|a clause that names no state or a finalized one, and with it a transition on `save` from a finalized state into a
-finalized one (<<GDR-FORMS-18>>)
+|a clause that names no state, a finalized one or one without the transition `save`, and with it a transition on
+`save` from a finalized state into a finalized one (<<GDR-FORMS-18>>)
 |===
 
 The unit is verified with the transition `gdr-reopen` in place, so a state that only this transition enters counts
@@ -1661,7 +1679,7 @@ status it is the initial state. A call runs in this order, each step ending it w
 . where required, the identity verification (<<GDR-FORMS-7>>);
 . the mechanism.
 
-The rules of the second and fourth step, and the right of the state for changed content, are applied again to every
+The rules of the second and fourth step, and the rule on content the call was not asked a right for, are applied again to every
 attempt of the save, against the tip that attempt commits on, by the package-private `TransitionGuards`: what was true
 of the clone before the call need not be true of the commit the call writes. Every save and
 version commit it writes carries the attestation, marked as verified when the transition was verified, and the trailer
@@ -1684,7 +1702,7 @@ that names the transition (<<operation-trailer>>).
    `Runtime.advance` with the act of the transition and the time of the call). A stage operation is no transition
    and leaves the status as it is;
 ** writes `document.yaml` by the merge rule below, and the advanced status as `gdr/status.yaml` beside it;
-** applies the rules of the attempt to the merged files: content the call was not asked the right of the state for
+** applies the rules of the attempt to the merged files: content the call was not asked a right for
    (<<rights>>), the reviewed commit (<<GDR-FORMS-19>>) and the persons the performer must differ from
    (<<GDR-FORMS-20>>);
 ** validates the data (<<GDR-FORMS-2>>), checks the attached files (<<attached-files>>) and applies the stage checks
@@ -1834,7 +1852,7 @@ draft, also over a change another writer saved meanwhile. Its inputs:
 * BASE: the file at the commit the changes of the draft count from (`CloneReader.startCommit`), in the bare clone, read
   on every attempt, within the save. The save holds the lock of the draft, so no other save of the same draft applies
   changes between the read and the merge, and a value it applied is no change of this one
-  (`StateRightOnDraftContentTest#overlappingSaveOfTheSameDraft`). The store counts the changes a save applies the same way
+  (`SaveRightOnDraftContentTest#overlappingSaveOfTheSameDraft`). The store counts the changes a save applies the same way
   (xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]):
 ** the newest draft commit a former save applied, of those the draft descends from, as `AppliedDrafts` of `git-store`
    reads it from what the saves recorded. A save keeps a draft its author wrote again meanwhile; what that save applied is no change any more, and a
@@ -1844,7 +1862,7 @@ draft, also over a change another writer saved meanwhile. Its inputs:
 ** without a draft yet, the branch the draft's copy is read from, so the draft has changed nothing;
 ** for a draft without a common commit, nothing. Such a draft was written in a repository without `main` before the
    branch was fetched, or the history of the branch was replaced on the remote. Every key it holds is a change, and it
-   deletes no key of the branch (`StateRightOnDraftContentTest#draftWithoutACommonCommit`): a key its author removed
+   deletes no key of the branch (`SaveRightOnDraftContentTest#draftWithoutACommonCommit`): a key its author removed
    stays and is removed with a further save.
 
 A top-level key the draft changed is one whose value in DRAFT differs from BASE, compared deeply, or one DRAFT added or
@@ -1922,7 +1940,7 @@ A status can name what the unit of its kind has no place for (`DocumentUnits.cur
   the status names;
 * an open call, which no unit of the dialect makes.
 
-The unit then says nothing about that document, neither a transition nor a `frozen` mark nor a `right`, so the
+The unit then says nothing about that document, neither a transition nor a `frozen` mark, so the
 library writes nothing to it (`TransitionGuards.notWritableIn`):
 
 * `perform`, `complete`, `reopen`, `Attachments.attach` and `detach` (one check, `Attachments.denied`, made once
@@ -1931,19 +1949,20 @@ library writes nothing to it (`TransitionGuards.notWritableIn`):
   (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The refusal comes where a frozen state is refused:
   after the state is read, before a right is asked, before the verifier is called and before a draft is written, and
   again on every attempt of a save for the state on the tip the attempt commits on;
-* `possible` answers `OK` with no transition, `editable()` and `frozen()` both `false`, and asks no right;
+* `possible` answers `OK` with no transition, `editable()` `NO` and `frozen()` `false`, and asks no right;
 * reading, `ListDocuments`, the index and the search still answer the document (`DocumentStatus.state`). They show a
   state the unit does not declare: the state the status names, or that name behind `?` where the unit declares a
   state of the same name, since the document is not in that state of the unit.
 
 The document is written again once the unit has a place for its status: the state is added back, the unit declares a
 migration for it, or the status is moved by a writer outside `DocumentTransitions`. A state that was frozen under its
-former name thus stays unwritable, and one that carried a right is not opened to everybody by the rename.
+former name thus stays unwritable, and one whose transitions carried rights is not opened to everybody by the
+rename.
 
 A status that cannot be decoded is refused the same way on every write, with the detail of the decoding
 (<<status>>). Reading such a document ends with that refusal too.
 
-Tests: `UndeclaredStateTest#renamedFrozenStateWithARight` and `undeclaredStateOnTheAttempt`.
+Tests: `UndeclaredStateTest#renamedFrozenState` and `undeclaredStateOnTheAttempt`.
 
 [#rights]
 === Rights and the Access Check
@@ -1951,14 +1970,22 @@ Tests: `UndeclaredStateTest#renamedFrozenStateWithARight` and `undeclaredStateOn
 [source]
 ----
 state draft
-    right edit
+    link next save [noop] ()
+        mechanism save
+        right edit
+        do doc.perform
+            performed -> draft
     link next submit [noop] ()
         right edit
         do doc.perform
             performed -> review
 
 state review
-    right review
+    link next save [noop] ()
+        mechanism save
+        right review
+        do doc.perform
+            performed -> review
     link next approve [noop] ()
         right approve
         do doc.perform
@@ -1979,8 +2006,9 @@ stages:
 
 The first block is the states of a unit, the second its file of stages (<<GDR-FORMS-5>>).
 
-A right is a name the workflow declares on a transition, on the operation `complete` or `reopen` of a stage, or on a
-state. The library never decides one: it records the name and asks the application
+A right is a name the workflow declares on a transition or on the operation `complete` or `reopen` of a stage. A
+state declares none: the right to change the content of a document in a state is the right of its transition
+`save` (<<workflow-unit>>). The library never decides one: it records the name and asks the application
 (xref:../../doc/adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009],
 xref:../../doc/adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016]).
 What a right means, which role in which team holds it for example, is the application's.
@@ -1991,8 +2019,9 @@ through `StoreWriter.pseudonym(caller)`, the `DocumentKey` the caller passed and
 The enum `AccessResult` decides:
 
 * `GRANTED` lets the call go on;
-* `DENIED` ends it as `NotPerformed` with the outcome `ACCESS_DENIED`, the detail `access: denied` for the right of a
-  transition or stage operation and `access: denied in the current state` for the right of a state;
+* `DENIED` ends it as `NotPerformed` with the outcome `ACCESS_DENIED`, the detail `access: denied` for the right of
+  the transition or stage operation of the call and `access: denied for changed content` for the right of the
+  transition `save` that another call needs;
 * `UNAVAILABLE`, a check that could not decide, ends it with the store's passed-on `UNAVAILABLE` and the detail
   `access: the check could not decide`. It is never read as denied.
 
@@ -2008,8 +2037,15 @@ verifier (<<GDR-FORMS-7>>) and before anything is written, outside every lock of
 service. A user without the right is therefore never asked to verify their identity. A call asks:
 
 . the right of its transition or stage operation, when it declares one;
-. the right of the current state, when the state declares one and the call changes the content of the document in
-  that state. When both rights are the same name, the check is asked once.
+. the right of the transition `save` of the current state, when the call is another transition or a stage operation,
+  changes the content of the document in that state and that transition declares a right. When both rights are the
+  same name, the check is asked once.
+
+A call of another transition or of a stage operation that changes the content in a state without the transition
+`save` ends as `TRANSITION_REFUSED` with the detail `content: the current state offers no save`, before a right is
+asked, before the verifier and before any write (`TransitionRunner.contentRight`). The transition `save`
+itself needs its own right only, with edits, with changed content from the draft and without either. In a finalized
+state of a workflow with `reopen-on-save`, the transition `gdr-reopen` stands for it (<<GDR-FORMS-18>>).
 
 A call changes the content when it carries edits of the caller, and when it carries none but would save changed
 content from the draft of the caller. A transition on `save` or `finalize`, `complete` and `reopen` save that draft
@@ -2038,49 +2074,55 @@ or more in `document.yaml` than the kind.
 
 A call that saves no changed content asks only the right of its operation: a transition that only moves the state, a
 `complete` of a part as the branch holds it, a call of a caller without a draft. A transition on `intermediate-save`
-without edits writes nothing and asks nothing of the state. A resumed finalize saves nothing and asks only the right
+without edits writes nothing and asks nothing further. A resumed finalize saves nothing and asks only the right
 of its transition.
 
-A transition, an operation or a state without a right asks nothing and stays open to every caller. The call of a
+A transition or an operation without a right asks nothing and stays open to every caller. The call of a
 transition or a stage the workflow does not have ends as `TRANSITION_REFUSED` before the check. So does the call of
 a transition the current state does not allow, unless it is a finalize transition that leads to the current state:
 the resume rule asks the right of that transition before it decides whether a finalize is left to resume
 (<<GDR-FORMS-5>>).
 
 *Attached files.* `Attachments.attach` and `detach` change the content of a document, so each asks the right of the
-document's current state on every call, before the content is read and before anything is written (<<attached-files>>).
-`Attachments` takes the `DocumentUnits` and the `AccessCheck` for it. A document whose state cannot be read is the
-`MALFORMED` of that read, before the check is asked, and a document in a frozen state is `DOCUMENT_FROZEN` before it
-(<<GDR-FORMS-17>>).
+transition `save` of the document's current state on every call, before the content is read and before anything is
+written (<<attached-files>>). In a state without that transition each ends as `TRANSITION_REFUSED` with the detail
+`content: the current state offers no save`, nothing asked, read or written. `Attachments` takes the `DocumentUnits`
+and the `AccessCheck` for it. A document whose state cannot be read is the `MALFORMED` of that read, before the
+check is asked; a document in a frozen state is `DOCUMENT_FROZEN` and one in a state the unit does not declare
+`MALFORMED`, both before it (<<GDR-FORMS-17>>, <<undeclared-state>>).
 
 *The time of the decision.* A right is decided once per call, against the state the local target holds when the call
 reads it. A call that writes into the caller's draft and saves nothing, an `intermediate-save`, an `attach` or a
 `detach`, is decided then and not again: a later attempt of the same call asks nothing, and a document that another
 caller moves to another state afterwards leaves the draft as it was accepted. That draft reaches the document only
-with a transition or a stage operation of its author, and that call asks the right of the state the document holds
-then, because the draft holds changed content. So content accepted into a draft in one state is saved in another
-only by a caller who holds the right of that other state.
+with a transition or a stage operation of its author, and that call asks the right of the transition `save` of the
+state the document holds then, because the draft holds changed content. So content accepted into a draft in one
+state is saved in another only by a caller who holds the right to save content there, and not at all where that
+state offers no transition `save`.
 
-The answer holds for the content the call saves. A call that was not asked for the right of the state, because it
+The answer holds for the content the call saves. A call that was not asked for the right of the transition `save`,
+because it
 carried no edits and its draft held no changed content, must not save changed content after all: a write into the
 draft between the check and the save, by another request of the same user for example, would otherwise be saved
 under an answer that was never given. Such a call is marked (`TransitionCall.contentUnchecked`), and every attempt of
 its save compares the files it would commit with those of the tip (`ContentChange.of`). An attempt that would write
 changed content is refused as the passed-on `CONFLICT` with the detail `draft: content written during the call`,
-nothing saved; the draft stays, and the next call finds the content and asks. The mark is not set when the operation
-declares the same right as the state, which was asked then.
+nothing saved; the draft stays, and the next call finds the content and asks. The mark is not set when the call is
+the transition `save` itself, when that transition declares no right, or when the operation declares the same right,
+which was asked then.
 
 *Fail-closed construction.* The constructor of `DocumentTransitions` refuses a `null` check with an
-`IllegalArgumentException` when a transition, a stage operation or a state of the workflow declares a right, naming
-which. The constructor of `Attachments` refuses it when a state declares one. So a declared right is never skipped
+`IllegalArgumentException` when a transition or a stage operation of the workflow declares a right, naming
+which. The constructor of `Attachments` refuses it when the transition `save` of a state declares one. So a declared right is never skipped
 for want of a check.
 
 Tests: `AccessCheckTest` (a denied transition before the verifier and with nothing written, the order with the
-verifier, `UNAVAILABLE` and no result, a throwing check, the right of the state with and without edits, the resumed
-finalize, the stage operations, the construction), `StateRightOnDraftContentTest` (a `save` transition, a `finalize`
-transition and `complete` without edits over a draft with changed content, the same calls without it, a draft
-written after the check, and a newer draft a save kept, which repeats the saved content or takes it back) and
-`AttachmentsAccessTest`.
+verifier, `UNAVAILABLE` and no result, a throwing check, the right of the transition `save` with and without edits,
+the resumed finalize, the stage operations, the construction), `ActSaveTest` (the reserved id, the transition `save`
+with its own right, another transition with edits in a state with and without it, `gdr-reopen`),
+`SaveRightOnDraftContentTest` (a `save` transition, a `finalize` transition and `complete` without edits over a
+draft with changed content, the same calls without it, a draft written after the check, and a newer draft a save
+kept, which repeats the saved content or takes it back) and `AttachmentsAccessTest`.
 
 [#possible-transitions]
 === Possible Transitions
@@ -2090,33 +2132,58 @@ without doing it, so that an application shows the actions of a document from th
 It returns a `FormsResult` of the record `PossibleTransitions(state, editable, frozen, transitions)`:
 
 * `state`: the current state, read as `perform` reads it;
-* `editable`: whether the user may change the content in that state, `false` in a frozen state, else `true` for a
-  state without a right and the decision of the check about the right of the state;
+* `transitions`: the transitions the engine offers from the current state (`Runtime.offer`), in file order, with
+  `gdr-reopen` where the workflow gives the state one (<<GDR-FORMS-18>>), each an `Entry` (`id`, `to`, `right`,
+  `stepUp`, `finalizes`, `granted`, `reason`). `finalizes` is `true` for the mechanism `finalize`. A frozen state
+  lists none;
+* `editable`: whether the user may change the content in that state: `granted` of the transition `save` of the
+  state, of `gdr-reopen` where that stands for it, and `NO` in a state without one and in a frozen state;
 * `frozen`: whether the state is frozen (<<GDR-FORMS-17>>), so the application can tell a document nobody may change
-  from one this user may not change;
-* `transitions`: every transition whose `from` is the current state, in file order, then `gdr-reopen` where the
-  workflow gives the state one (<<GDR-FORMS-18>>), each an `Entry` (`id`, `to`, `right`, `stepUp`, `finalizes`,
-  `granted`, `samePerson`). `finalizes` is `true` for the mechanism `finalize`. `granted` is `true`
-  for a transition without a right, else the decision of the check. A transition whose right is denied is listed with
-  `granted` `false`, so the application can show it with its reason. `samePerson` is `true` when the transition
-  declares `distinct-from` and the rule names the user on the tip of the clone (<<GDR-FORMS-20>>): such a transition
-  ends as `SAME_PERSON` whatever its right. A frozen state lists none.
+  from one this user may not change.
 
-The query resolves the caller's pseudonym, reads the state and asks the check once per distinct right, first the
-right of the state, then the rights of the transitions in file order. It writes nothing, fetches nothing, calls no
-verifier and logs nothing. `granted` covers the right of the transition only. A transition that changes the content,
-by its edits or from the user's draft, also needs the right of the state, which `editable` answers, so a granted
-transition of a state that is not editable is denied when its call saves changed content. `granted` says nothing about the state of the data either: a granted transition
-can still be refused for a missing mandatory field or an open stage when it is performed. A finalize left incomplete
-(<<GDR-FORMS-5>>, the resume rule) is not listed, since its `from` is no longer the current state.
+`granted` is the enum `Granted`: `YES`, `NO` or `UNKNOWN`. A transition that is not granted carries its `reason`, of
+the closed enum `Reason`; a granted one carries none.
+
+[cols="1,1,3"]
+|===
+|`reason` |`granted` |When
+
+|`RIGHT_DENIED`
+|`NO`
+|The check denied the right of the transition.
+
+|`CHECK_UNDECIDED`
+|`UNKNOWN`
+|The check answered `UNAVAILABLE` for the right of the transition.
+
+|`PERFORMER_EXCLUDED`
+|`NO`
+|The right is granted or absent, and the transition declares `distinct-from` and the rule names the user on the tip
+of the clone (<<GDR-FORMS-20>>): its call ends as `SAME_PERSON`.
+|===
+
+The first reason that applies is the one reported, in the order of the table, which is the order `perform` decides
+in: the rule on the performer is read only for a transition whose right is granted. The record refuses an entry
+whose `granted` is not the one of its reason.
+
+The query resolves the caller's pseudonym, reads the state and asks the check once per distinct right, in the order
+of the transitions. It writes nothing, fetches nothing, calls no verifier and logs nothing. A check that cannot
+decide one right does not end the query: the transitions of that right are `UNKNOWN` and every other is decided.
+`granted` covers the right and the performer of the transition only. Another transition that changes the content,
+by its edits or from the user's draft, also needs what `editable` answers, so a granted transition of a state that
+is not editable is denied or refused when its call saves changed content (<<rights>>). `granted` says nothing about
+the state of the data either: a granted transition can still be refused for a missing mandatory field or an open
+stage when it is performed. A finalize left incomplete (<<GDR-FORMS-5>>, the resume rule) is not listed, since its
+`from` is no longer the current state.
 
 A non-success ends the query without a list: the directory's outcome for a caller without a pseudonym, the failure of
-the state read, the passed-on `UNAVAILABLE` of a check that could not decide for one of the rights and the passed-on
-`FAILED` of one that returned `null`. A denied right is no non-success. The query is not a `Finder` of `git-store`: it
-answers for one document and one user.
+the state read or of the read for the rule on the performer, and the passed-on `FAILED` of a check that returned
+`null`. A denied or undecided right is no non-success. The query is not a `Finder` of `git-store`: it answers for
+one document and one user.
 
-Tests: `PossibleTransitionsTest`; `FrozenStateTest`, `ReopenOnSaveTest` and `FourEyesTest` for `frozen`,
-`gdr-reopen` and `samePerson`.
+Tests: `PossibleTransitionsTest` (one transition for each reason, a check undecided for one of two rights, the offer
+held against the call of each transition); `FrozenStateTest`, `ReopenOnSaveTest` and `FourEyesTest` for `frozen`,
+`gdr-reopen` and the rule on the performer.
 
 [#operation-trailer]
 === The Trailer of the Operation
@@ -2310,8 +2377,9 @@ pseudonym (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 . refuses a stage the workflow does not have with `TRANSITION_REFUSED` and the detail `stage: not in the workflow`;
 . refuses a document in a state the workflow does not declare as `MALFORMED` (<<undeclared-state>>) and one in a
   frozen state with `DOCUMENT_FROZEN` (<<GDR-FORMS-17>>);
-. asks the access check for the right the stage declares for the operation and, for a call that changes the content,
-  the right of the state (<<rights>>);
+. refuses a call that changes the content in a state without the transition `save`, and asks the access check for
+  the right the stage declares for the operation and, for a call that changes the content, the right of that
+  transition (<<rights>>);
 . refuses a draft that changes a file outside that directory (<<GDR-FORMS-22>>);
 . calls the verifier once, before anything is written, when the stage declares `step-up` for the operation
   (<<GDR-FORMS-7>>);
@@ -3695,9 +3763,8 @@ document:
 * `complete` and `reopen` end the same way after the stage was found, before a right is asked;
 * a state that was renamed or removed in the unit is not marked frozen by it, and a document in it is
   refused all the same, as `MALFORMED` (<<undeclared-state>>);
-* `Attachments.attach` and `detach` end the same way before the right of the state is asked and before the content
-  is read. `Attachments` reads the state when the workflow has a frozen state, also when no state declares a right;
-* `possible` answers `frozen` `true`, `editable` `false` and no transition (<<possible-transitions>>).
+* `Attachments.attach` and `detach` end the same way before a right is asked and before the content is read;
+* `possible` answers `frozen` `true`, `editable` `NO` and no transition (<<possible-transitions>>).
 
 *The race.* These checks read the clone, which may be behind the remote. So every attempt of every save checks the
 state on the tip it commits on first (`TransitionStep.check`): a tip in a frozen state refuses the attempt as
@@ -3776,8 +3843,11 @@ Source: `ReopenOnSaveTest#firstSaveReopens`.
   the trailer names no declared transition, and `DocumentTransitions` writes it for this one only. It is no proof that
   the library wrote the commit: the store reserves the key against the attestation of a caller, but a caller of
   `StoreWriter` can pass the same id through `Attestation.operation`.
-* *The right.* The transition needs the right of the state it leaves, the right to change the content of a document in
-  that state (<<rights>>), and no identity verification. A state without a right leaves it open to every caller.
+* *The right.* The transition needs the right of the transition `save` of the state it reopens to, the right to
+  change the content of a document there (<<rights>>), and no identity verification. Without a right on that
+  transition it is open to every caller. `DocumentUnits.parse` refuses a clause that names a state without the
+  transition `save` (rule `document.reopen-on-save`). `DocumentUnits.save(state)` returns `gdr-reopen` for a
+  finalized state of such a workflow, so attaching and detaching a file there ask the same right.
 * *The next version.* The document is then in a state that is not finalized, where the declared transitions apply. Its
   next finalize writes the next version, `v<n+1>`: the store numbers the versions of a key
   (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]).
@@ -3962,7 +4032,7 @@ another call added meanwhile counts; and, for a resumed finalize, on the fetched
 refusal is `SAME_PERSON` with the detail `distinct-from: the performer wrote a commit the transition names`; it names
 no person, no commit and no transition
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). `possible` answers the rule per transition as
-`samePerson` (<<possible-transitions>>).
+the reason `PERFORMER_EXCLUDED` (<<possible-transitions>>).
 
 *The unit.* `DocumentUnits.parse` refuses a `distinct-from` without a word (rule `document.clause`). With the rule
 `document.distinct-from` it refuses an entry that names no transition of the unit (`gdr-reopen` counts in a unit

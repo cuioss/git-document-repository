@@ -232,6 +232,10 @@ scope document
 start draft
 
 state draft
+    link next save [noop] ()
+        mechanism save
+        do doc.perform
+            performed -> draft
     link next edit [noop] ()
         mechanism intermediate-save
         do doc.perform
@@ -241,6 +245,10 @@ state draft
             performed -> review
 
 state review
+    link next save [noop] ()
+        mechanism save
+        do doc.perform
+            performed -> review
     link next approve [noop] ()
         do doc.perform
             performed -> approved
@@ -291,12 +299,22 @@ scope document
 start draft
 
 state draft
+    link next save [noop] ()
+        mechanism save
+        right edit
+        do doc.perform
+            performed -> draft
     link next submit [noop] ()
         right edit
         do doc.perform
             performed -> in-review
 
 state in-review
+    link next save [noop] ()
+        mechanism save
+        right amend
+        do doc.perform
+            performed -> in-review
     link next release [noop] ()
         step-up yes
         right approve
@@ -307,7 +325,9 @@ state released terminal done success
 ----
 
 Source: the test resource `test-note-workflow.cwf`, read by `WorkflowApplicationFileTest`. No state of this unit is
-marked `finalized`, so both transitions are on `save` and `release` creates no version. To create one, write the
+marked `finalized`, so every transition is on `save` and `release` creates no version. The transition `save` of a
+state saves its content: a user with the right `edit` changes a note in `draft`, one with `amend` in `in-review`,
+and nobody in `released`, which has no such transition. To create one, write the
 clause `finalized` below the state `released`, or the clause `mechanism finalize` on the transition.
 
 The lines of a unit, in their order:
@@ -343,19 +363,20 @@ place:
 <<rules-for-every-writer>>
 |state |`notify <team>/<role>` |the holders of the role a document in the state is brought to. `git-forms` gives it
 as `DocumentUnits.notify(state)` and does nothing else with it
-|state |`right <right>` |the right a caller needs to change the content of a document in the state
 |transition |`mechanism <mechanism>` |`intermediate-save`, `save` or `finalize`; without it `finalize` into a
 finalized state, else `save`
 |transition |`step-up yes`, `step-up no` |whether the transition requires identity verification; without it only a
 `finalize` does
-|transition |`right <right>` |the right a caller needs to perform the transition
+|transition |`right <right>` |the right a caller needs to perform the transition. A state takes no right: the right
+to change the content of a document in a state is the right of its transition `save`
 |transition |`distinct-from <ids>` |ids of transitions and the word `editors`, separated by blanks: who may not
 perform the transition, see <<rules-for-every-writer>>. Not on `intermediate-save`
 |===
 
 The id of a state or a transition is a word in lower case of ASCII letters, digits, `_` and `-` that starts with a
 letter and is no word of the text format. The id of a transition is unique in the unit, at most 255 characters and
-does not start with `gdr-`. A value of `right` and of `notify` is written without a blank.
+does not start with `gdr-`. The one id that may stand in several states, once in each, is `save`: it is reserved for
+the transition that saves the content of its state, which leads back to that state and declares `mechanism save`. A value of `right` and of `notify` is written without a blank.
 
 Every other word is refused when the unit is loaded, as the passed-on `MALFORMED` naming the file, the line, the
 column and the rule (`workflows/approval.cwf:12:5: document.frozen`), at most five findings. The rules are listed in
@@ -384,16 +405,21 @@ the rule (`workflows/approval.yaml: deadlines[0]: unknown key`). Source: `StageS
 
 A right is a name `git-forms` passes to the application's `AccessCheck` and never interprets
 (xref:extending.adoc#_the_access_check[Extending `git-forms`, The access check]). The check is asked for the right
-of a transition or stage operation on every call of it, and for the right of the current state on a call that
-changes the content and on every `attach` and `detach`. A call changes the content when it carries edits, and when it
-carries none but would save changed content from the caller's draft: a transition on `save` or `finalize`, `complete`
-and `reopen` save the draft of their caller. A denial is `ACCESS_DENIED` with nothing written.
+of a transition or stage operation on every call of it. The transition `save` of a state saves its content, so its
+right is the right to change the content there: another transition or a stage operation whose call changes the
+content asks its own right and the right of that transition, and every `attach` and `detach` asks the right of that
+transition. A call changes the content when it carries edits, and when it carries none but would save changed
+content from the caller's draft: a transition on `save` or `finalize`, `complete` and `reopen` save the draft of
+their caller. A denial is `ACCESS_DENIED` with nothing written. In a state without the transition `save`, such a
+call, `attach` and `detach` are `TRANSITION_REFUSED` (`content: the current state offers no save`) with nothing
+written: in the default workflow `revise` and `supersede` take no edits, and the content of the next version
+changes in `draft`.
 
-So a user without the right of a state cannot bring content onto the branch by writing a draft through
-`StoreWriter.draft` and performing a transition without edits. The right is decided for the content the call found:
+So a user without the right of the transition `save` cannot bring content onto the branch by writing a draft through
+`StoreWriter.draft` and performing another transition without edits. The right is decided for the content the call found:
 a draft written between that decision and the save refuses the save as the passed-on `CONFLICT`
 (`draft: content written during the call`), and performing again asks the right
-(`StateRightOnDraftContentTest#draftWrittenAfterTheCheckDoesNotSlipPast`). A call that saves no changed content asks
+(`SaveRightOnDraftContentTest#draftWrittenAfterTheCheckDoesNotSlipPast`). A call that saves no changed content asks
 the right of its transition or stage operation only.
 
 === List the transitions a user may perform
@@ -402,26 +428,30 @@ the right of its transition or stage operation only.
 ----
 FormsResult<PossibleTransitions> possible = transitions.possible(caller, key);
 PossibleTransitions actions = Objects.requireNonNull(possible.value());
-boolean mayEdit = actions.editable();
+boolean mayEdit = actions.editable() == PossibleTransitions.Granted.YES;
 for (PossibleTransitions.Entry entry : actions.transitions()) {
-    // entry.id(), entry.to(), entry.right(), entry.stepUp(), entry.finalizes(), entry.granted(), entry.samePerson()
+    // entry.id(), entry.to(), entry.right(), entry.stepUp(), entry.finalizes(), entry.granted(), entry.reason()
 }
 ----
 
 Source: `PossibleTransitionsTest#initialState`. The answer holds the current state, whether the user may change the
-content, and every transition the workflow has from that state, in the order of the unit. A transition whose right the check
-denied is listed with `granted()` `false`, so a user interface shows it disabled with its reason. The call writes
-nothing. It asks the access check once per distinct right; a check that cannot decide ends it as the passed-on
-`UNAVAILABLE`. `granted()` covers the right of the transition only: a call that changes the content also needs
-`editable()`, and a transition can still be refused for the data when it is performed.
+content, and every transition the workflow offers from that state, in the order of the unit. The call writes and
+fetches nothing and asks the access check once per distinct right.
 
-* `frozen()` is `true` for a document in a frozen state: `editable()` is then `false` and the list is empty.
-* `samePerson()` is `true` for a transition whose `distinct-from` names the user, as the clone shows it: performing it
-  is `SAME_PERSON`.
+* `granted()` is `YES`, `NO` or `UNKNOWN`. A transition that is not granted is listed with its `reason()`, so a user
+  interface shows it disabled and says why: `RIGHT_DENIED` (`NO`), `CHECK_UNDECIDED` (`UNKNOWN`: the check answered
+  `UNAVAILABLE` for that right; the other transitions are decided all the same) or `PERFORMER_EXCLUDED` (`NO`: its
+  `distinct-from` names the user, as the clone shows it, and performing it is `SAME_PERSON`).
+* `editable()` is what the answer says about the transition `save` of the state, and `NO` in a state without one.
+  `granted()` covers the right and the performer of a transition only: another transition whose call changes the
+  content also needs `editable()`, and a transition can still be refused for the data when it is performed.
+* `frozen()` is `true` for a document in a frozen state: `editable()` is then `NO` and the list is empty.
 * In a workflow with `reopen-on-save`, the list of a finalized state that is not frozen ends with `gdr-reopen`
-  (`DocumentUnits.REOPEN_ID`), whose right is the right of that state.
+  (`DocumentUnits.REOPEN_ID`), whose right is the right of the transition `save` of the state it reopens to.
+* A document that cannot be read, and a check that returns `null`, end the call without a list.
 
-Source: `FrozenStateTest#possibleOfFrozenDocument`, `FourEyesTest#submitterDoesNotApprove`,
+Source: `PossibleTransitionsTest#oneTransitionForEachReason` and `undecidedContent`,
+`FrozenStateTest#possibleOfFrozenDocument`, `FourEyesTest#submitterDoesNotApprove`,
 `ReopenOnSaveTest#firstSaveReopens`.
 
 === Perform a transition
@@ -491,13 +521,17 @@ Four rules hold whatever the application's user interface allows. Three are decl
 unless declared: a frozen state, reopen on save and distinct performers. The fourth, the reviewed commit, is declared
 nowhere: the application passes it with the call. `DocumentTransitions` checks them before it writes anything and on
 every attempt of a save; `Attachments`, which writes a draft and saves nothing, checks the frozen state and the right of
-the state once, before it writes the draft.
+the transition `save` once, before it writes the draft.
 
 [source]
 ----
 start draft
 
 state draft
+    link next save [noop] ()
+        mechanism save
+        do doc.perform
+            performed -> draft
     link next edit [noop] ()
         mechanism intermediate-save
         do doc.perform
@@ -507,6 +541,10 @@ state draft
             performed -> review
 
 state review
+    link next save [noop] ()
+        mechanism save
+        do doc.perform
+            performed -> review
     link next note [noop] ()
         do doc.perform
             performed -> review
@@ -552,7 +590,7 @@ transitions.perform(caller, attestation, key, DocumentUnits.REOPEN_ID, Change.of
 
 Source: `ReopenOnSaveTest#firstSaveReopens`. The one save commit holds the edits and the state `draft` and carries the
 trailer `Transition: gdr-reopen`; the next `approve` creates version 2. The transition needs the right of the
-finalized state and no identity verification. A transition the unit declares from a finalized state, `revise` here,
+transition `save` of the state it reopens to, which that state must have, and no identity verification. A transition the unit declares from a finalized state, `revise` here,
 stays valid beside it. No other save keeps the document finalized: `complete` and `reopen` of a stage on a finalized
 document are `TRANSITION_REFUSED` (`stage: a finalized document is reopened by its first save`) until `gdr-reopen`
 was performed, and a workflow with the option cannot declare a transition on `save` from a finalized state into a
@@ -901,9 +939,10 @@ Source: `AttachmentsTest#attachThenSave`; `content` is an `InputStream` of `size
 
 * `attach` writes the file and its entry `gdr.files.<ulid>` into the caller's draft; the next save of the caller, a
   transition, saves both. `detach(caller, key, attachment, message)` removes both.
-* Both change the content of the document, so each asks the access check for the right of the document's current
-  state, when the state declares one: a denial is `ACCESS_DENIED`, with nothing read or written
-  (`AttachmentsAccessTest`). `access` may be `null` only when no state of the workflow declares a right.
+* Both change the content of the document, so each asks the access check for the right of the transition `save` of
+  the document's current state, when it declares one: a denial is `ACCESS_DENIED`, with nothing read or written. In
+  a state without that transition both are `TRANSITION_REFUSED`, with nothing read or written
+  (`AttachmentsAccessTest`). `access` may be `null` only when no transition `save` of the workflow declares a right.
 * The path holds a new ULID and the lower-cased extension of the display name, never the name. The name, the media
   type and the size are data of `document.yaml`: `Attachment.list(data)` reads them.
 * The largest file is `store.binaries.max-size` of the store (default 16 MiB), lowered by `attachments.max-size` of
@@ -1471,13 +1510,14 @@ on every finalize and on `complete`.
 |Nothing written; the detail names the output paths only. The output was written outside a save of `git-forms`, or
 under another template or schema than the check's. A save through `DocumentTransitions` regenerates the output from
 the data of the attempt.
-|`TRANSITION_REFUSED` |The workflow has no such transition or stage, the current state does not allow it, or a stage
-does not apply, is already completed or is not completed.
+|`TRANSITION_REFUSED` |The workflow has no such transition or stage, the current state does not allow it, a stage
+does not apply, is already completed or is not completed, or the call changes content in a state without the
+transition `save` (`content: the current state offers no save`).
 |Nothing saved. The same call is refused again until the state or the stage status changes; read the current state and
 choose a transition or stage operation it allows.
 |`ACCESS_DENIED` |The `AccessCheck` returned `DENIED` for the right of the transition or stage operation (detail
-`access: denied`), or for the right of the current state on a call that changes content, with its edits or from the
-caller's draft (`access: denied in the current state`).
+`access: denied`), or for the right of the transition `save` of the current state on another call that changes content, with its
+edits or from the caller's draft (`access: denied for changed content`).
 |Nothing written, and the verifier was not called. The same call is denied again until the application's check
 answers otherwise; `possible` tells beforehand.
 |`DOCUMENT_FROZEN` |The document is in a state marked `frozen`, on the clone or on the tip a save commits on.
@@ -1490,7 +1530,7 @@ finalize that failed after its save is the exception: it passes the commit first
 with `editors` an author of a save, since the last version, or since the version before it for a transition that
 leaves a finalized state.
 |Nothing saved, and the verifier was not called on a first call. Another person performs the transition; `possible`
-answers `samePerson()`.
+answers the reason `PERFORMER_EXCLUDED`.
 |`NOTHING_RECORDED` |A `distinct-from` lists the transition, and its save changed nothing, so no commit would name its
 performer.
 |Nothing saved. The draft held nothing the branch lacks and is settled, as after every save that changes nothing. Perform
@@ -1532,7 +1572,7 @@ left it: a later draft write of the author changed every path the call wrote, th
 written again after a save deleted it. Either way, read the draft before performing again.
 * *Draft write that lost every attempt*: `Result.NotPerformed`, `CONFLICT`. Read again, perform again.
 * *Draft content written during the call*: `Result.NotPerformed`, `CONFLICT` with the detail
-  `draft: content written during the call`. The call asked no right of the state because it found no changed content,
+  `draft: content written during the call`. The call asked no right for changed content because it found none,
   and the draft held some when it was saved. Nothing saved; perform again, which asks the right.
 * *Finalize conflict*: `Result.NotPerformed`, `CONFLICT`; the saved state stays on the branch. See the retry below.
 * *`UNREACHABLE`, or `FAILED` of a push*: `Result.NotPerformed`. The save or the finalize may be published. Perform

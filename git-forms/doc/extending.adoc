@@ -49,8 +49,7 @@ transitions; never `git-store`
 
 * the pseudonym of the user behind the call;
 * the `DocumentKey` the caller passed;
-* the right, the name the workflow declares on a transition, on `complete` or `reopen` of a stage, or on a
-  state.
+* the right, the name the workflow declares on a transition or on `complete` or `reopen` of a stage.
 
 `GRANTED` lets the call go on; `DENIED` ends it as `ACCESS_DENIED`. `UNAVAILABLE`, the check cannot decide, ends it
 as the passed-on `UNAVAILABLE` and is never read as denied. `git-forms` interprets no right: which user holds which
@@ -61,15 +60,16 @@ The check is asked:
 
 * for the right of a transition or stage operation, on every `perform`, `complete` and `reopen` of it, a resumed
   finalize included;
-* for the right of the current state, on every such call that changes the content and on every `attach` and
-  `detach`. A call changes the content when it carries edits, and when it carries none but would save changed content
-  from the caller's draft;
-* for both, on `possible`, which reports the decisions and refuses nothing.
+* for the right of the transition `save` of the current state, on every call of another transition or of a stage
+  operation that changes the content, and on every `attach` and `detach`. A call changes the content when it carries
+  edits, and when it carries none but would save changed content from the caller's draft;
+* for the right of every transition of the current state, on `possible`, which reports the decisions and refuses
+  nothing. There `UNAVAILABLE` is reported for the transitions of that right as `UNKNOWN` and ends nothing.
 
 A call asks once per distinct right, after the transition or the stage was found and the paths of the edits were checked
 (xref:design.adoc#GDR-FORMS-22[Design, GDR-FORMS-22]), and before the `IdentityVerifier`.
-The check is called outside every lock of the store, so it may ask a service. It is never called for a transition,
-an operation or a state without a right.
+The check is called outside every lock of the store, so it may ask a service. It is never called for a transition or
+an operation without a right.
 
 *How to implement.* A lambda or a class. The check of the tests answers per right:
 

@@ -97,8 +97,8 @@ personal data
 |`Condition` |The one condition language
 |`DocumentTransitions` |Runs transitions and stage operations over `StoreWriter`, taking a `PersonDirectory` for the
 person fields; nests `Change` and `Result`
-|`PossibleTransitions` |What a user may do with a document in its current state, the answer of
-`DocumentTransitions.possible`
+|`PossibleTransitions` |What a user may do with a document in its current state, each transition granted, not
+granted or unknown with its reason, the answer of `DocumentTransitions.possible`
 |`AccessCheck` |The application's decision about a right a workflow declares
 |`AccessRequest` |What the access check decides on: pseudonym, document and right
 |`AccessResult` |`GRANTED`, `DENIED` or `UNAVAILABLE`

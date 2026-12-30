@@ -111,7 +111,9 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
 * A workflow must declare its states, under its own names, and the allowed transitions, as a unit of the shared
   workflow engine. The unit must name its start state, which is the initial state of a document.
 * One unit must serve the library and the application: every transition must be identified by an `id` that is unique
-  within the unit. A value of the application on a state or a transition must be a clause that an extension of the
+  within the unit, except the id `save`. That id is reserved for the transition that saves the content of its state:
+  it must lead back to its own state by the mechanism `save`, and may stand once in each state. A unit that declares
+  it otherwise must be refused on loading. A value of the application on a state or a transition must be a clause that an extension of the
   dialect declares; every other unknown word must be refused on loading. An id that starts with `gdr-` is reserved
   for the library and must be refused on loading.
 * Stages and deadlines must be declared in a file of their own. There a key that starts with `x-` must be kept for
@@ -138,12 +140,17 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
   refused the same way. Reading, listing and searching a document whose status can be decoded must stay possible.
 * A state may name the holders of a role in a team that a document in that state is brought to. The library must make
   the declaration available and must not interpret it.
-* A transition, a stage operation and a state may each declare a right, a name the library never interprets. The
-  library must ask the application's access check for a declared right: for the right of a transition or stage
-  operation on every call of it, and for the right of the current state on every such call that changes the content
-  of the document and on every attaching and detaching of a file. It must ask before the identity verification
-  (<<GDR-FORMS-7>>) and before any write. A denial must end the call with the outcome access denied; an undecided
-  check must never count as a denial. A workflow that declares a right must not be usable without an access check.
+* A transition and a stage operation may each declare a right, a name the library never interprets. A state must
+  declare none: a unit with the clause on a state must be refused on loading. The library must ask the application's
+  access check for a declared right on every call of the transition or stage operation. It must ask before the
+  identity verification (<<GDR-FORMS-7>>) and before any write. A denial must end the call with the outcome access
+  denied; an undecided check must never count as a denial. A workflow that declares a right must not be usable
+  without an access check.
+* The right to change the content of a document in a state must be the right of the transition `save` of that state.
+  Another transition or a stage operation whose call changes the content must ask its own right and the right of
+  that transition, and every attaching and detaching of a file must ask the right of that transition. In a state
+  that offers no transition `save`, such a call and every attaching and detaching of a file must be refused with the
+  outcome transition refused, before a right is asked and before any write.
 * A call changes the content when it carries edits of the caller, and when it carries none but would save changed
   content from the draft of the caller, whoever wrote that draft and however. A call that saves no changed content
   must ask only the right of its operation, and a resumed finalize only the right of its transition. The answer must
@@ -158,11 +165,16 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
   that entered the state. A completed finalize must not be performed again: after a save within the finalized state, a
   stage operation or a transition that stays there, the same transition must be refused with the outcome transition
   refused and no version written. A finalize that failed must stay resumable.
-* The library must answer, for a document and a user, the transitions the workflow allows from the document's current
+* The library must answer, for a document and a user, the transitions the engine offers from the document's current
   state, each with its id, the state it enters, its right, whether it requires identity verification, whether it
-  finalizes, whether the user holds its right and whether a rule on its performer excludes the user
-  (<<GDR-FORMS-20>>), and for the document whether the user may change the content and whether it is frozen
-  (<<GDR-FORMS-17>>). The answer must be computed from the rules that decide the transition and must write nothing.
+  finalizes, and whether the user may perform it: yes, no or unknown. A transition that is not granted must carry
+  its reason, one of a closed set: the right is denied, the access check could not decide, or a rule on its
+  performer excludes the user (<<GDR-FORMS-20>>). An access check that cannot decide a right must not fail the
+  answer: the transitions of that right must be unknown and every other decided. A document that cannot be read
+  must fail it. The answer must say for the document whether the user may change the content, which is what it says
+  about the transition `save` of the state, and whether the document is frozen (<<GDR-FORMS-17>>). It must be
+  computed from the rules that decide the transition, ask the access check once for each distinct right, and write
+  and fetch nothing.
 * Every save and version commit of a transition must carry the id of the transition, and every save commit of a stage
   operation the stage and the operation, as a trailer (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
 * A workflow of a per-document kind may declare stages within a document, each bound to one split part, with
@@ -181,8 +193,9 @@ Source: the format, the rights and the query are the features of the application
 xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016];
 the unit of the engine, the status file and the file of the stages and deadlines are
 xref:../adr/0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019];
-the state's right asked for a change of content, also of content from the draft, the transition of a resumed finalize
-and the trailer keys are the owner's decisions of 2026-12-23.
+the content right asked also for content from the draft, the transition of a resumed finalize and the trailer keys are
+the owner's decisions of 2026-12-23; the reserved id `save`, and a transition with changed content asking its own
+right and the right of the transition `save`, are the owner's decisions of 2026-12-30.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[GDR-FORMS-5].
 
@@ -445,6 +458,8 @@ the reserved prefix `gdr-` and the next version number are the owner's decisions
 * In such a workflow the first save of a document in a finalized state that is not frozen must move it to that state
   in the same commit as the saved content.
 * That commit must carry the transition id `gdr-reopen`, which no workflow may declare (<<GDR-FORMS-5>>).
+* That save must ask the right of the transition `save` of the state the document returns to. A workflow whose
+  clause names a state without that transition must be refused on loading.
 * No other save may leave such a document finalized: a stage operation on it must be refused until it is reopened,
   and a workflow that declares a save from a finalized state into a finalized state must be refused on loading.
 * The next finalize of the document must give the next version.

@@ -32,8 +32,7 @@ as one of them, and its plan asks for behaviour that differs from what is built 
 take, and when does each requirement change?
 
 *The decision (owner, 2026-12-28):* `git-forms` moves onto the engine. The owner decided each point at which built
-behaviour, a requirement or the public API changes; the sections below record the answer with its reason. Nothing of it
-is built. The move is cut into five steps (<<_the_steps>>), and a requirement, a design document and a guide change
+behaviour, a requirement or the public API changes; the sections below record the answer with its reason. The move is cut into five steps (<<_the_steps>>), and a requirement, a design document and a guide change
 with the step that builds the new behaviour, not before. *Until a step has landed, the behaviour its row names is
 that of today*, as the requirements and the two earlier ADRs describe it. Step 2 changes how a workflow is written
 and nothing else: what a later step replaces is carried through it unchanged (<<_the_steps>>).
@@ -222,9 +221,10 @@ Reason: the engine exists to be depended on by its clients, and it brings no lib
 Each step is a plan of its own and leaves `git-forms` working. It rewrites the requirements, the design documents, the
 guides and the concept pages its row names.
 
-Step 2 replaces the workflow file. The right of a state, the frozen state, `reopen-on-save`, the reviewed commit and
-`distinct-from` are replaced by later steps. Step 2 carries each of them with unchanged behaviour, as a clause of the
-dialect or as the check it is today, until its step has landed.
+Steps 1 to 3 are built. Step 2 replaces the workflow file, and step 3 the right of a state: a unit that declares one
+is refused. The frozen state, `reopen-on-save`, the reviewed commit and `distinct-from` are replaced by later steps
+and carried with unchanged behaviour, as a clause of the dialect or as the check each is today, until its step has
+landed. Until then `gdr-reopen` asks the right of the act `save` of the state it reopens to.
 
 [cols="1,4,3",options="header"]
 |===
