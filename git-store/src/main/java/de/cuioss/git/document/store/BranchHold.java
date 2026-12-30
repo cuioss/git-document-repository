@@ -835,13 +835,13 @@ final class BranchHold {
      * @param updates  the updates of the operation
      * @param failures the details of the branches that failed before the hold, by branch, which are left as they are;
      *                 those that fail here are added
-     * @param fetched  whether a fetch came before the hold, so every branch of the remote was fetched or failed; an
+     * @param afterFetch whether a fetch came before the hold, so every branch of the remote was fetched or failed; an
      *                 open without one keeps the branches an earlier hold of the clone told as lacking and that it
      *                 does not visit, as one whose first fetch failed and of which the clone holds no reference
      * @return {@link StoreOutcome#OK}, or the failure of the first branch by name
      */
     private StoreResult<Boolean> holdAll(List<StoreEvents.Update> updates, SortedMap<String, String> failures,
-            boolean fetched) {
+            boolean afterFetch) {
         @Nullable AllowedSigners allowed = null;
         if (configuration.signing().allowedSigners() != null) {
             var read = AllowedSigners.from(configuration);
@@ -882,7 +882,7 @@ final class BranchHold {
             }
             // every branch was visited: what the clone lacks unchecked is what failed here and is not there
             Set<String> lacking = lacking(failures.keySet());
-            if (!fetched) {
+            if (!afterFetch) {
                 // and what an earlier hold told and this one, without a fetch, could not visit
                 for (String told : clone.guard().takenOut()) {
                     if (!branches.contains(told) && !failures.containsKey(told)) {
