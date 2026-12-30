@@ -413,7 +413,7 @@ final class TransitionStep implements SaveStep {
         Set<String> numbers = new TreeSet<>();
         for (String path : former.get().paths()) {
             int end = path.indexOf('/', collection.length());
-            if (path.startsWith(collection) && end > 0) {
+            if (path.startsWith(collection) && end != -1) {
                 String name = path.substring(collection.length(), end);
                 if (RunningNumbers.isNumber(numbering.numbering(), name)) {
                     numbers.add(name);
