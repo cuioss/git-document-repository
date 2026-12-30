@@ -88,14 +88,16 @@ Design: xref:../../git-messaging-inbox/doc/design.adoc#GDR-INBOX-5[GDR-INBOX-5].
 == GDR-INBOX-6: Tasks from Workflows
 
 * A task must be computed from the workflow and must never be stored.
-* A document in a state that declares `notify: <team>/<role>` must be a task of every holder of that role, found
-  through `PersonDirectory`.
+* A document in a state that declares the clause `notify <team>/<role>` must be a task of every holder of that role,
+  found through `PersonDirectory`. The state must be the one the status of the document names, or the one a migration
+  of the workflow leads to from it (xref:git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3],
+  xref:git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]).
 * A holder must be a person who has logged in: an entry no login is bound to, such as a prefilled one, must be no
   holder. A document whose role only such entries hold must be a task without holders, and must be a task of the
   person with the first search after the binding, while the bound entry still names the role.
 * Leaving the state must end the task.
 * A due deadline and a stage must create no task.
-* The holders of the role a workflow names with `notify: <team>/<role>` must be available as recipients of a request to
+* The holders of the role a workflow names with `notify <team>/<role>` must be available as recipients of a request to
   finalize a document. Holders of a right must not be listed.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
@@ -108,7 +110,8 @@ Design: xref:../../git-messaging-inbox/doc/design.adoc#GDR-INBOX-6[GDR-INBOX-6].
 
 * The module must send no deadline message on its own.
 * For a window `since` to `until`, the module must return the deadlines that became due after `since` and no later than
-  `until`, computed from the history.
+  `until`, computed from the history. The state of each version must be read from the status of the document
+  (xref:git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3]).
 * The search must cover the deadlines of a document's current state that are not met, a review interval at its latest
   occurrence.
 * A deadline whose due instant had passed when the document received it must count as due from the save that gave it.

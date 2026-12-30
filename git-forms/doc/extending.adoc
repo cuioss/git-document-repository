@@ -13,8 +13,9 @@ Every extension point is application code passed as an argument; `git-forms` has
 `ServiceLoader`. The application implements the functional interfaces `AccessCheck`, `IdentityVerifier` and
 `CatalogResolver`, passes
 the `PersonDirectory` of `git-store` its writer uses, and registers or calls the `git-store` interfaces `git-forms`
-implements. Most changes are configuration, not code: kinds,
-schemas, workflows, stages, deadlines and templates are files.
+implements. It declares clauses of its own for a workflow unit as `ClauseSpec` of the workflow engine. Most changes
+are configuration, not code: kinds,
+schemas, workflow units, stages, deadlines and templates are files.
 
 == Extension points
 
@@ -31,7 +32,9 @@ per tag, and once more per retired check
 |`PersonDirectory` (`git-store`) |the constructor of `DocumentTransitions` |the per-attempt step of every save, once per
 newly entered person field
 |`CatalogResolver` |the constructor of `DocumentIndex` |every search with tag criteria, once or twice per criterion
-|`RunningNumbers.Earlier` |`Definition.continuing` |the per-attempt step of a save that creates an entry of a
+|`ClauseSpec` (`workflow-core`) |`DocumentDialect.extendedBy` |the parser of the engine, once per clause of that
+keyword in a unit text
+|`RunningNumbers.Earlier` |`DocumentDefinition.continuing` |the per-attempt step of a save that creates an entry of a
 numbered kind, while the repository holds no counter file
 |`IndexContributor` of a kind |`StoreIndex.open`, by the application |every refresh and snapshot of
 the index, once per document read
@@ -46,7 +49,7 @@ transitions; never `git-store`
 
 * the pseudonym of the user behind the call;
 * the `DocumentKey` the caller passed;
-* the right, the name the workflow file declares on a transition, on `complete` or `reopen` of a stage, or on a
+* the right, the name the workflow declares on a transition, on `complete` or `reopen` of a stage, or on a
   state.
 
 `GRANTED` lets the call go on; `DENIED` ends it as `ACCESS_DENIED`. `UNAVAILABLE`, the check cannot decide, ends it
@@ -137,8 +140,10 @@ application with its own `Attestation` type reads its values back from `request.
 `new DocumentTransitions(writer, clone, definition, links, persons, verifier)`, and of the constructor that takes an
 `AccessCheck` after it. When the workflow requires verification, the constructor refuses `null` with an
 `IllegalArgumentException` naming the transition or stage. Verification is required by default on every transition
-on `finalize`, otherwise where `step-up: true` is declared on a transition or on `complete` or `reopen` of a stage.
-To verify nothing, declare `step-up: false` everywhere or pass a verifier that returns `VERIFIED`.
+on `finalize`, otherwise where `step-up yes` is declared on a transition, or `step-up: true` on `complete` or `reopen`
+of a stage.
+To verify nothing, declare `step-up no` on every transition on `finalize`, and `step-up yes` on no transition and
+`step-up: true` on no stage operation, or pass a verifier that returns `VERIFIED`.
 
 *Failure behaviour.*
 
@@ -206,6 +211,59 @@ with all three methods.
 * Every other exception propagates to the caller of the `DocumentTransitions` operation, with nothing pushed
   (xref:design.adoc#failure-analysis[`git-forms` Design, Failure analysis]).
 
+=== Clauses of a workflow unit
+
+A value of the application on a state or a transition of a workflow unit is a clause of its own. The application
+declares it as a `ClauseSpec` of the workflow engine (`de.cuioss.workflow.spi.ClauseSpec`, checked in the sources of
+`cuioss/cui-workflow` at commit `8822cc0`):
+
+[source,java]
+----
+record Free(String keyword, Set<Place> places) implements ClauseSpec {
+
+    @Override
+    public List<Finding> check(Clause clause) {
+        return List.of();
+    }
+}
+
+FormsResult<DocumentDialect> extended = DocumentDialect.standard().extendedBy(
+        new Free("x-colour", Set.of(Place.STATE)), new Free("x-label", Set.of(Place.ACT)));
+FormsResult<DocumentUnits> units = DocumentUnits.parse(path, content, Objects.requireNonNull(extended.value()));
+----
+
+Source: `DocumentDialectTest.Free`, `extended` and `extendedByApplicationClauses`. A unit of that dialect then holds:
+
+[source]
+----
+state draft
+    x-colour grey
+    link next finish [noop] ()
+        x-label Finish now
+        do doc.perform
+            performed -> done
+----
+
+*Contract.*
+
+* `keyword()` is one word in lower case of the text format, no keyword of the format and no clause of
+  `DocumentDialect`. The prefix `x-` is a convention of the example and is not required.
+* `places()` says where the clause stands: `Place.STATE` for a state, `Place.ACT` for a transition, `Place.HEADER`
+  for the header of the unit.
+* `check(clause)` returns what is wrong with the tokens of a clause, as findings of the engine, or nothing. A finding
+  refuses the unit as `MALFORMED`, with its place and its rule.
+* An implementation holds no state: the dialect has one instance, called from several threads.
+
+*What `git-forms` does with it.* It reads the clause and never interprets it. `DocumentUnits.stateClauses(state)` and
+`transitionClauses(id)` return the clauses of a state and a transition, those of `DocumentDialect` among them, as
+`Clause` of the engine: the application reads `keyword()` and `tokens()`. `extendedBy` returns the passed-on
+`MALFORMED` for a keyword the engine does not take, with the detail `dialect:` and the rules of the engine, never the
+keyword (`DocumentDialectTest#extensionRefused`). A clause no dialect declares, and one out of its place, refuses the
+unit (`unknownClauseRefused`).
+
+The main classes `ListDocuments`, `VerifyOutput` and `VerifyFourEyes` read a unit in the standard dialect, so they
+refuse a unit that holds a clause of an application (<<_known_gaps>>).
+
 === `RunningNumbers.Earlier`
 
 *Contract.* `FormsResult<Long> counter()` answers the counter an earlier repository of the alias of a numbered kind
@@ -224,12 +282,12 @@ itself, and `RunningNumbers.highest(readings)` joins the readings of several ear
 
 [source,java]
 ----
-Definition later = definition.continuing(() -> FormsResult.ok(41L));
+DocumentDefinition later = definition.continuing(() -> FormsResult.ok(41L));
 ----
 
 Source: `AliasRolloverTest#unreadableEarlierCounter`, whose first entry is then `R-042`.
 
-*Registration.* `Definition.continuing(earlier)` returns the definition to build the `DocumentTransitions` of the later
+*Registration.* `DocumentDefinition.continuing(earlier)` returns the definition to build the `DocumentTransitions` of the later
 repository on.
 
 *Failure behaviour.* Any result but a success with a number that is not negative refuses the save with the outcome of
@@ -364,12 +422,15 @@ These parts are fixed:
   enum. An application's own transition id, such as `approve` or `publish`, binds to one of them.
 * *The rights.* A right is a name: `git-forms` has no roles, no mapping of a right to its holders and no rule that
   combines rights. The decision is the `AccessCheck`'s alone.
-* *The keys of a workflow file.* A key that starts with `x-` is kept for the application and never read; no other
-  key can be added, and `git-forms` gives an application no access to the values of its `x-` keys: the application
-  reads its own file for them.
+* *The words of a workflow unit.* The relation `next`, the action `doc.perform` and its outcome `performed` are the
+  only ones of the dialect: an application adds clauses (<<_clauses_of_a_workflow_unit>>), and no action, no condition
+  of a transition and no parameter.
+* *The keys of a file of stages and deadlines.* A key that starts with `x-` is kept for the application and never
+  read; no other key can be added, and `git-forms` gives an application no access to the values of its `x-` keys: the
+  application reads its own file for them.
 * *The data layout and the deadline rules.* The paths of `DocumentLayout` and the reserved key `gdr` are fixed;
   `Deadline.Rule` is sealed over `within`, `review-interval`, `field` and `field` with `offset`.
-* *The rules for every writer.* A frozen state, reopen on save and `distinct-from` are declared in the workflow file;
+* *The rules for every writer.* A frozen state, reopen on save and `distinct-from` are declared in the workflow unit;
   the reviewed commit is passed with a call (`Change.reviewed`). The library enforces them; no code of the application
   takes part in them, and none can relax them.
 * *Attached files.* `Attachments` stores a file as uploaded: no check of its content, no conversion and no naming rule
@@ -377,10 +438,13 @@ These parts are fixed:
 * *The transitions.* `DocumentTransitions` and its per-attempt step are final and package-private in their parts. A
   further check per save goes into the schema or the workflow. An `IdentityVerifier` check runs only for a transition or
   stage operation that requires verification: never on `intermediate-save`, and on `save` only where
-  `step-up: true` is declared.
+  `step-up yes` is declared, for a stage operation `step-up: true`.
 
 [#_known_gaps]
 == Known gaps
+
+* The main classes `ListDocuments`, `VerifyOutput` and `VerifyFourEyes` take no dialect: a kind whose unit holds a
+  clause of an application cannot be listed or checked by them.
 
 * No contributor combines the library index entry and a value of the application in one entry; an application that
   needs both opens one index per value type.

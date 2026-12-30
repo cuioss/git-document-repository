@@ -283,7 +283,8 @@ Kinds and data: `KindConfiguration` (reads `kinds.yaml`), `FormSchema`, `SchemaV
 directory `gdr/` of a document or entry is reserved to the library (`DocumentLayout.RESERVED_DIRECTORY`, `reserved`,
 the one rule `isReserved`; GDR-FORMS-3, ADR 0019) and holds the status `gdr/status.yaml`: no call writes below it
 (`MALFORMED` naming no path, at the three points of `OwnFiles`), a file below it is no content (for the right of a
-state, a reviewed commit of a numbered entry, `distinct-from editors` and `VerifyFourEyes`), the index reads the
+state, a reviewed commit of a numbered entry, `distinct-from editors` and `VerifyFourEyes`; the history these two read
+counts the commit of a transition, which changes the status), the index reads the
 status alone there, and a new entry takes it along to its number. The status (package-private `DocumentStatus`, at
 most 4,096 bytes) names the unit of the workflow as `<id>@<version>` and the state; the per-attempt step of a
 transition or a stage operation alone writes it, every reader of the state reads it, and a document without one is in

@@ -13,7 +13,8 @@ toc::[]
 `git-forms` is used per kind of document, on top of one `StoreWriter` per repository. The
 xref:../README.adoc#_public_types[README] lists every top-level public type.
 
-* *Configuration*: the kinds, and per kind a `DocumentTransitions.Definition` of schema, workflow and template.
+* *Configuration*: the kinds, and per kind a `DocumentDefinition` of schema, workflow unit, stages and deadlines, and
+  template.
 * *Transitions*: `DocumentTransitions` runs transitions and the stage operations `complete` and `reopen`. Every save
   validates, checks links, allocates running numbers and regenerates the output.
 * *Read side*: the document search `DocumentIndex` over the library index entry, and the building blocks such as `SchemaValidator`,
@@ -53,6 +54,9 @@ requires de.cuioss.git.document.forms;
 `Attestation`, `DocumentKey` and JGit's `Repository` appear in the public API; `git-core` and JGit come through it
 |`de.cuioss:cui-java-tools` |`compile`, declared in the POM; logging through `CuiLogger`; its module is read through
 the transitive requirement of `git-store`
+|`de.cuioss:workflow-core` `0.1.0-SNAPSHOT` |`compile`; `requires transitive de.cuioss.workflow`: the workflow
+engine of `cuioss/cui-workflow`, which reads, verifies and runs the unit of a workflow. Its types `ClauseSpec`,
+`Dialect`, `Unit` and `Clause` appear in the public API (xref:design.adoc#GDR-GEN-1[Design, GDR-GEN-1])
 |`org.snakeyaml:snakeyaml-engine` 3.2 |`compile`, `requires org.snakeyaml.engine`; reads every YAML file within the
 JSON data model; no type of it appears in the public API
 |`dev.harrel:json-schema` 1.9.1 |`compile`, `requires dev.harrel.jsonschema`, an automatic module; validates the data
@@ -61,7 +65,7 @@ against the schema; no type of it appears in the public API, and none of its opt
 |Lombok |`provided`, `requires static`
 |===
 
-The test scope adds `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger` and ArchUnit. A consumer
+The test scope adds the test jar of `workflow-core`, `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, EasyMock and ArchUnit. A consumer
 receives none of them.
 
 === Configuration files
@@ -74,7 +78,8 @@ keeps in a configuration directory or repository of its choice:
 |File |Content
 
 |`kinds.yaml` |The kinds: `id`, `repository` (an alias of the repository registry), `collection`, `schema`, `template`
-(required for a per-document kind), `workflow`, the optional `numbering` with `prefix` and `digits` and the optional
+(required for a per-document kind), `workflow` (the unit), the optional `stages` (the stages and deadlines), the
+optional `numbering` with `prefix` and `digits` and the optional
 `attachments` with `max-size`, the largest attached file of the kind in bytes. A key starting with `x-` is the
 application's, at the root, in a kind, in `numbering` and in `attachments`: accepted with any value and never read.
 Every other unknown key is `MALFORMED` (`kinds.yaml: kinds[0]: unknown key`). Read by `KindConfiguration` from a
@@ -82,8 +87,9 @@ directory or a commit, at most 1 MiB, never through a symbolic link
 |The schema of a kind |A JSON Schema of Draft 2020-12. `"gdr-split": true` on a top-level object property stores it as
 a part of its own; `"gdr-title": true` on a top-level string property marks the name field; `"format": "gdr-link"`
 marks a link field, `"format": "gdr-person"` a person field. The prefix `gdr-` is reserved for these names
-|The workflow of a kind |`states`, `transitions`, the optional `deadlines`, `stages` and `reopen-on-save`, at most
-1 MiB
+|The workflow unit of a kind |The states and transitions, a text of the workflow engine with the suffix `.cwf`, at
+most 1 MiB (<<_write_a_workflow_unit>>)
+|The stages and deadlines of a kind |A YAML file with the optional keys `deadlines` and `stages`, at most 1 MiB
 |The template of a kind |The own template language, at most 1 MiB
 |===
 
@@ -98,7 +104,7 @@ checks `isOk()` first. Defined elsewhere:
   through `StoreWriter.pseudonym(caller)` before anything is written, so a caller the person directory does not know
   ends the call with the directory's outcome, nothing written.
 * `configurationDirectory`: the directory holding `kinds.yaml`.
-* `schemaBytes`, `workflowBytes`, `templateBytes`: the contents of the files the kind names.
+* `schemaBytes`, `unitBytes`, `stagesBytes`, `templateBytes`: the contents of the files the kind names.
 * `catalogs`, `verifier` and `access`: the application's code (xref:extending.adoc[Extending `git-forms`]).
 * `persons`: the `PersonDirectory` of `git-store` the writer uses, by default `GitPersonDirectory` of `git-directory`
   attached to the writer (xref:../../git-directory/doc/usage.adoc[Using `git-directory`]).
@@ -124,34 +130,39 @@ kinds:
     collection: assessments          # per-document: working branches refs/heads/assessments/<id>
     schema: schemas/assessment.schema.json
     template: templates/assessment.adoc.tpl
-    workflow: workflows/approval.yaml
+    workflow: workflows/approval.cwf       # the unit of its states and transitions
+    stages: workflows/approval.yaml        # optional: its stages and deadlines
   - id: risk                         # links: register/risk/R-042
     repository: register
     collection: risks                # numbered: one collection branch refs/heads/risks
     schema: schemas/risk.schema.json
-    workflow: workflows/approval.yaml
+    workflow: workflows/approval.cwf
     numbering: { prefix: R-, digits: 3 }   # optional, see GDR-FORMS-9
 ----
 +
 Source: `KindConfigurationTest.EXAMPLE`.
-. Parse the schema, the workflow and the template of the kind, and combine them into its definition:
+. Parse the schema, the unit, the stages and deadlines and the template of the kind, and combine them into its
+  definition:
 +
 [source,java]
 ----
 FormSchema schema = Objects.requireNonNull(FormSchema.parse(kind.schema(), schemaBytes).value());
-Workflow workflow = Objects.requireNonNull(Workflow.parse(kind.workflow(), workflowBytes).value());
+DocumentUnits units = Objects.requireNonNull(DocumentUnits.parse(kind.workflow(), unitBytes).value());
+StageSet stages = kind.stages() == null ? StageSet.none()
+        : Objects.requireNonNull(StageSet.parse(kind.stages(), stagesBytes).value());
 DocumentTemplate template = Objects.requireNonNull(
         DocumentTemplate.parse(Objects.requireNonNull(kind.template()), templateBytes).value());
-FormsResult<DocumentTransitions.Definition> defined =
-        DocumentTransitions.Definition.of(kind, schema, workflow, template);
-DocumentTransitions.Definition definition = Objects.requireNonNull(defined.value());
+FormsResult<DocumentDefinition> defined = DocumentDefinition.of(kind, schema, units, stages, template);
+DocumentDefinition definition = Objects.requireNonNull(defined.value());
 ----
 +
-Source: `DocumentTransitionsTest.schema`, `DocumentTransitionsTest.template` and
-`DocumentTransitionsTest.defined`. An application checks `defined.isOk()` first. A file the loader refuses is the passed-on `MALFORMED` naming the
-file, the key path and the rule. `Definition.of` returns the passed-on `MALFORMED` for stages that do not match the
-kind, the schema or the template, with one of the details:
+Source: `DocumentTransitionsTest.schema`, `DocumentTransitionsTest.template` and `TestWorkflow.definition`. An
+application checks `defined.isOk()` first. A file the loader refuses is the passed-on `MALFORMED`. For a unit it
+names the file, the line, the column and the rule; for every other file the file, the key path and the rule.
+`DocumentDefinition.of` returns the passed-on `MALFORMED` for a deadline whose state the unit does not have and for
+stages that do not match the kind, the schema or the template, with one of the details:
 +
+* `deadlines[<n>].state: names no state of the workflow`;
 * `stages: a numbered kind has no stages`;
 * `stages[<n>].part: not a split object property of the schema`;
 * `stages[<n>].narrative[<m>]: a fragment the template does not insert`.
@@ -209,90 +220,167 @@ for such a workflow (`IdentityVerificationTest`). A `null` where the workflow ne
 
 === Use the default workflow
 
-`Workflow.defaultWorkflow()` returns this workflow:
+`DocumentUnits.defaultUnits()` returns this unit:
+
+[source]
+----
+---
+type: document
+---
+workflow default version 1 format 1
+scope document
+start draft
+
+state draft
+    link next edit [noop] ()
+        mechanism intermediate-save
+        do doc.perform
+            performed -> draft
+    link next submit [noop] ()
+        do doc.perform
+            performed -> review
+
+state review
+    link next approve [noop] ()
+        do doc.perform
+            performed -> approved
+    link next rework [noop] ()
+        do doc.perform
+            performed -> draft
+
+state approved
+    finalized
+    link next revise [noop] ()
+        do doc.perform
+            performed -> draft
+    link next supersede [noop] ()
+        do doc.perform
+            performed -> superseded
+
+state superseded terminal superseded success
+    finalized
+----
+
+`StageSet.defaultStages()` returns its deadlines:
 
 [source,yaml]
 ----
-states:
-  - draft
-  - review
-  - { name: approved,   finalized: true }
-  - { name: superseded, finalized: true }
-transitions:
-  - { id: edit,      from: draft,    to: draft,      mechanism: intermediate-save }
-  - { id: submit,    from: draft,    to: review }
-  - { id: approve,   from: review,   to: approved }
-  - { id: rework,    from: review,   to: draft }
-  - { id: revise,    from: approved, to: draft }
-  - { id: supersede, from: approved, to: superseded }
 deadlines:
   - { state: review,   within: P14D }
   - { state: approved, review-interval: P1Y }
 ----
 
-Source: `Workflow.DEFAULT_TEXT`. `approve` and `supersede` enter a state marked `finalized`, so they are on the
-mechanism `finalize`; the others without a `mechanism` are on `save`. By default a transition on `finalize` requires
-identity verification and no other mechanism does; `step-up` on a transition overrides it. The ids of the transitions
-are free: a transition such as `approve` or `publish` finalizes because of the state it enters.
+Source: `DocumentUnits.DEFAULT_TEXT` and `StageSet.DEFAULT_TEXT`. `approve` and `supersede` enter a state marked
+`finalized`, so they are on the mechanism `finalize`; the others without a `mechanism` are on `save`. By default a
+transition on `finalize` requires identity verification and no other mechanism does; the clause `step-up` on a
+transition overrides it. The ids of the transitions are free: a transition such as `approve` or `publish` finalizes
+because of the state it enters.
 
-=== Write a workflow file
+=== Write a workflow unit
 
-One file serves the library and the application. This is the workflow file of an application's user interface:
+The states and transitions of a workflow are a unit of the workflow engine, a text file with the suffix `.cwf`. One
+unit serves the library and the application. This is the unit of an application's user interface:
 
-[source,yaml]
+[source]
 ----
-initial: draft
-states: [draft, in-review, released]
-transitions:
-  - id: test-note.submit
-    from: draft
-    to: in-review
-    right: edit
-  - id: test-note.release
-    from: in-review
-    to: released
-    right: approve
-    step-up: true
+---
+type: document
+---
+workflow default version 1 format 1
+scope document
+start draft
+
+state draft
+    link next submit [noop] ()
+        right edit
+        do doc.perform
+            performed -> in-review
+
+state in-review
+    link next release [noop] ()
+        step-up yes
+        right approve
+        do doc.perform
+            performed -> released
+
+state released terminal done success
 ----
 
-Source: the test resource `test-note-workflow.yaml`, parsed unchanged by `WorkflowApplicationFileTest`, which names
-where the file was copied from. No state of this file is
-marked `finalized`, so both transitions are on `save` and `test-note.release` creates no version. To create one,
-write the state as `- { name: released, finalized: true }`, or declare `mechanism: finalize` on the transition.
+Source: the test resource `test-note-workflow.cwf`, read by `WorkflowApplicationFileTest`. No state of this unit is
+marked `finalized`, so both transitions are on `save` and `release` creates no version. To create one, write the
+clause `finalized` below the state `released`, or the clause `mechanism finalize` on the transition.
+
+The lines of a unit, in their order:
+
+[cols="1,4",options="header"]
+|===
+|Line |Meaning
+
+|`---`, `type: document`, `---` |the frontmatter; required
+|`workflow <id> version <n> format 1` |the id and the version of the unit, which the status of a document names;
+required
+|`scope document` |required
+|`reopen-on-save <state>` |optional; a state that is not finalized: the workflow gets the transition `gdr-reopen`, see
+<<rules-for-every-writer>>
+|`start <state>` |the initial state of a document; required
+|`migrate <state> -> <state>` |optional; where a document moves whose state the unit does not have, see <<_limits>>
+|`state <id>` |a state with transitions, followed by its clauses and its transitions
+|`state <id> terminal <outcome> <class>` |a state without a transition, followed by its clauses. `<outcome>` is a
+name of the unit's own, `<class>` a class of the engine such as `success`
+|`link next <id> [noop] ()` |a transition of the state above it, followed by its clauses
+|`do doc.perform` and `performed -> <state>` |the end of a transition: the state it enters; required
+|===
+
+Every state must be reached from the start state. The clauses, each on a line of its own and at most once at its
+place:
+
+[cols="1,1,4",options="header"]
+|===
+|Where |Clause |Meaning
+
+|state |`finalized` |a transition into the state without a `mechanism` is a `finalize`
+|state |`frozen` |on a finalized state only: a document in the state is changed by nothing, see
+<<rules-for-every-writer>>
+|state |`notify <team>/<role>` |the holders of the role a document in the state is brought to. `git-forms` gives it
+as `DocumentUnits.notify(state)` and does nothing else with it
+|state |`right <right>` |the right a caller needs to change the content of a document in the state
+|transition |`mechanism <mechanism>` |`intermediate-save`, `save` or `finalize`; without it `finalize` into a
+finalized state, else `save`
+|transition |`step-up yes`, `step-up no` |whether the transition requires identity verification; without it only a
+`finalize` does
+|transition |`right <right>` |the right a caller needs to perform the transition
+|transition |`distinct-from <ids>` |ids of transitions and the word `editors`, separated by blanks: who may not
+perform the transition, see <<rules-for-every-writer>>. Not on `intermediate-save`
+|===
+
+The id of a state or a transition is a word in lower case of ASCII letters, digits, `_` and `-` that starts with a
+letter and is no word of the text format. The id of a transition is unique in the unit, at most 255 characters and
+does not start with `gdr-`. A value of `right` and of `notify` is written without a blank.
+
+Every other word is refused when the unit is loaded, as the passed-on `MALFORMED` naming the file, the line, the
+column and the rule (`workflows/approval.cwf:12:5: document.frozen`), at most five findings. The rules are listed in
+xref:design.adoc#workflow-unit[Design, The Unit]. Source: `DocumentUnitsTest`.
+
+A value of the application on a state or a transition is a clause of its own, which its extension of the dialect
+declares (xref:extending.adoc#_clauses_of_a_workflow_unit[Extending `git-forms`, Clauses of a workflow unit]).
+
+=== Write the stages and deadlines of a workflow
+
+The stages and the deadlines of a workflow are a YAML file of their own, which the kind names with `stages`:
 
 [cols="1,1,4",options="header"]
 |===
 |Where |Key |Meaning
 
-|root |`states` |the states, each a name or a mapping with `name`; required, not empty
-|root |`initial` |the initial state; without it the first state
-|root |`transitions` |the transitions; required
-|root |`deadlines`, `stages` |optional, see the tasks below
-|root |`reopen-on-save` |a state that is not finalized: the workflow gets the transition `gdr-reopen`, see
-<<rules-for-every-writer>>
-|state |`finalized` |`true`: a transition into the state without a `mechanism` is a `finalize`
-|state |`frozen` |`true`, on a finalized state only: a document in the state is changed by nothing, see
-<<rules-for-every-writer>>
-|state |`notify` |`<team>/<role>`: the holders of the role a document in the state is brought to. `git-forms` gives it
-as `Workflow.notify(state)` and does nothing else with it
-|state |`right` |the right a caller needs to change the content of a document in the state
-|transition |`id` |required, unique in the workflow: at most 255 characters without whitespace or a control
-character, not starting with `gdr-`
-|transition |`from`, `to` |required, each a state
-|transition |`mechanism` |`intermediate-save`, `save` or `finalize`; without it `finalize` into a finalized state,
-else `save`
-|transition |`step-up` |a boolean: the transition requires identity verification; without it `true` on `finalize`
-only
-|transition |`right` |the right a caller needs to perform the transition
-|transition |`distinct-from` |a list of transition ids and the word `editors`: who may not perform the transition,
-see <<rules-for-every-writer>>. Not on `intermediate-save`
-|stage |`complete`, `reopen` |each a mapping with the optional `step-up` (default `false`) and `right`
-|root, state, transition, deadline, stage, stage operation |`x-…` |a key of the application: accepted with any
-value and never read. A condition (`when`) takes none
+|root |`deadlines` |optional, see <<_list_the_documents_with_a_deadline_due>>. The state of a deadline must be a state of the unit
+|root |`stages` |optional, see <<_complete_and_reopen_a_stage>>
+|stage |`complete`, `reopen` |each a mapping with the optional `step-up` (a boolean, default `false`) and `right`
+|root, deadline, stage, stage operation |`x-…` |a key of the application: accepted with any value and never read. A
+condition (`when`) takes none
 |===
 
 Every other key is refused when the file is loaded, as the passed-on `MALFORMED` naming the file, the key path and
-the rule (`workflows/approval.yaml: transitions[0]: unknown key`). Source: `WorkflowFormatTest` and `WorkflowTest`.
+the rule (`workflows/approval.yaml: deadlines[0]: unknown key`). Source: `StageSetTest`.
 
 A right is a name `git-forms` passes to the application's `AccessCheck` and never interprets
 (xref:extending.adoc#_the_access_check[Extending `git-forms`, The access check]). The check is asked for the right
@@ -321,7 +409,7 @@ for (PossibleTransitions.Entry entry : actions.transitions()) {
 ----
 
 Source: `PossibleTransitionsTest#initialState`. The answer holds the current state, whether the user may change the
-content, and every transition the workflow has from that state, in file order. A transition whose right the check
+content, and every transition the workflow has from that state, in the order of the unit. A transition whose right the check
 denied is listed with `granted()` `false`, so a user interface shows it disabled with its reason. The call writes
 nothing. It asks the access check once per distinct right; a check that cannot decide ends it as the passed-on
 `UNAVAILABLE`. `granted()` covers the right of the transition only: a call that changes the content also needs
@@ -331,7 +419,7 @@ nothing. It asks the access check once per distinct right; a check that cannot d
 * `samePerson()` is `true` for a transition whose `distinct-from` names the user, as the clone shows it: performing it
   is `SAME_PERSON`.
 * In a workflow with `reopen-on-save`, the list of a finalized state that is not frozen ends with `gdr-reopen`
-  (`Workflow.REOPEN_ID`), whose right is the right of that state.
+  (`DocumentUnits.REOPEN_ID`), whose right is the right of that state.
 
 Source: `FrozenStateTest#possibleOfFrozenDocument`, `FourEyesTest#submitterDoesNotApprove`,
 `ReopenOnSaveTest#firstSaveReopens`.
@@ -365,6 +453,10 @@ The transitions `edit`, `submit`, `rework`, `submit`, `approve` of the default w
 . save and finalize `approved` as version 1.
 
 Source: `DocumentTransitionsTest#defaultWorkflowApprove`. The result is one of the variants listed in <<_outcomes>>.
+
+Each save writes the state into the status `gdr/status.yaml` of the document, in its own commit; no draft holds the
+state. A call without edits whose caller has no draft of the document writes no draft either: its transition is
+saved from the tip of the target branch (xref:design.adoc#saves-from-the-step[Design, Saves from the Step Alone]).
 Every save and version commit of a transition carries the trailer `Transition: <id>` directly after `Actor`, so the
 history names the transition of each commit (`OperationTrailerTest`); a draft commit carries none.
 `approve` performed on a document in `draft` returns `NotPerformed` with `TRANSITION_REFUSED` and the detail
@@ -387,38 +479,63 @@ Source: `LoadedFileEditTest#withTheLoadedBlobId`; `loadedBlobId` is the blob id 
 was shown, as `RepositoryReader.snapshot` of `git-core` returns it per file. The call is then
 `Conflicting` with the path when the file changed since, and nothing is saved onto the branch; the draft of the
 caller keeps the edits of the call. Show the user the current revision.
-A call without edits needs none (xref:design.adoc#GDR-FORMS-5[Design, GDR-FORMS-5, The Merge Rule]).
+A call without edits needs none (xref:design.adoc#GDR-FORMS-5[Design, GDR-FORMS-5, The Merge Rule]). When it
+passes one for `document.yaml` and its transition moves the state, the blob id is compared all the same: a user who
+submits the revision on screen gets `Conflicting` when another person saved the file since
+(`LoadedFileEditTest#stateAloneWithTheLoadedBlobId`).
 
 [#rules-for-every-writer]
 === Declare the rules that hold for every writer
 
-Four rules hold whatever the application's user interface allows. Three are declared in the workflow file, each off
+Four rules hold whatever the application's user interface allows. Three are declared in the workflow unit, each off
 unless declared: a frozen state, reopen on save and distinct performers. The fourth, the reviewed commit, is declared
 nowhere: the application passes it with the call. `DocumentTransitions` checks them before it writes anything and on
 every attempt of a save; `Attachments`, which writes a draft and saves nothing, checks the frozen state and the right of
 the state once, before it writes the draft.
 
-[source,yaml]
+[source]
 ----
-initial: draft
-states:
-  - draft
-  - review
-  - { name: approved, finalized: true }
-  - { name: released, finalized: true, frozen: true }
-transitions:
-  - { id: edit,    from: draft,    to: draft, mechanism: intermediate-save }
-  - { id: submit,  from: draft,    to: review }
-  - { id: note,    from: review,   to: review }
-  - { id: rework,  from: review,   to: draft }
-  - { id: approve, from: review,   to: approved, step-up: false }
-  - { id: release, from: review,   to: released, step-up: false }
-  - { id: revise,  from: approved, to: draft }
+start draft
+
+state draft
+    link next edit [noop] ()
+        mechanism intermediate-save
+        do doc.perform
+            performed -> draft
+    link next submit [noop] ()
+        do doc.perform
+            performed -> review
+
+state review
+    link next note [noop] ()
+        do doc.perform
+            performed -> review
+    link next rework [noop] ()
+        do doc.perform
+            performed -> draft
+    link next approve [noop] ()
+        step-up no
+        do doc.perform
+            performed -> approved
+    link next release [noop] ()
+        step-up no
+        do doc.perform
+            performed -> released
+
+state approved
+    finalized
+    link next revise [noop] ()
+        do doc.perform
+            performed -> draft
+
+state released terminal done success
+    finalized
+    frozen
 ----
 
-Source: `IntegrityFixtures.WORKFLOW`, the workflow of `FrozenStateTest`. `ReopenOnSaveTest` puts the line
-`reopen-on-save: draft` before it; `FourEyesTest` adds `distinct-from: [submit]` to `approve` and
-`distinct-from: [editors]` to `release`.
+Source: `IntegrityFixtures.WORKFLOW`, the unit of `FrozenStateTest` below its frontmatter, header and scope.
+`ReopenOnSaveTest` puts the line `reopen-on-save draft` before it; `FourEyesTest` sets the clauses of
+`approve` to `distinct-from submit` and those of `release` to `step-up no` and `distinct-from editors`.
 
 *A frozen state.* Once `release` has finalized a document into `released`, every transition, stage operation and
 intermediate save and every `attach` and `detach` is `DOCUMENT_FROZEN`, nothing written. A save that was started
@@ -430,12 +547,12 @@ state, and it is entered on `finalize` only (xref:design.adoc#GDR-FORMS-17[Desig
 
 [source,java]
 ----
-transitions.perform(caller, attestation, key, Workflow.REOPEN_ID, Change.of(edits, "Start the next version"));
+transitions.perform(caller, attestation, key, DocumentUnits.REOPEN_ID, Change.of(edits, "Start the next version"));
 ----
 
 Source: `ReopenOnSaveTest#firstSaveReopens`. The one save commit holds the edits and the state `draft` and carries the
 trailer `Transition: gdr-reopen`; the next `approve` creates version 2. The transition needs the right of the
-finalized state and no identity verification. A transition the file declares from a finalized state, `revise` here,
+finalized state and no identity verification. A transition the unit declares from a finalized state, `revise` here,
 stays valid beside it. No other save keeps the document finalized: `complete` and `reopen` of a stage on a finalized
 document are `TRANSITION_REFUSED` (`stage: a finalized document is reopened by its first save`) until `gdr-reopen`
 was performed, and a workflow with the option cannot declare a transition on `save` from a finalized state into a
@@ -461,11 +578,11 @@ a call without `reviewed` finalizes the tip its save finds (xref:design.adoc#GDR
 them since the last version may not perform it. `editors` in the list stands for every author of a save since the
 last version, whatever wrote the save: an edit, a stage operation or another transition. For a transition that leaves
 a finalized state, both count from the version before the one that state made, so the rule covers the people behind
-the version the document is in. `publish` from `approved` with `distinct-from: [submit]` is refused for the person who
+the version the document is in. `publish` from `approved` with `distinct-from submit` is refused for the person who
 submitted the approved version (`VerifyFourEyesTest#transitionOutOfAFinalizedState` reads such a history); with
-`[editors]` it is refused for everyone who saved since the version before, the
+`distinct-from editors` it is refused for everyone who saved since the version before, the
 approver included, whose approval saved the commit that entered `approved`
-(`DistinctFromAfterVersionTest`). With the two keys above,
+(`DistinctFromAfterVersionTest`). With the two clauses above,
 `approve` is refused for the person who submitted, `release` for everyone who saved the document since its last
 version, each as
 `SAME_PERSON`, before the identity verification and nothing saved. A call on a transition with `editors` carries no
@@ -485,7 +602,7 @@ The rules hold for the writes of `DocumentTransitions` and `Attachments`. A save
 
 === Complete and reopen a stage
 
-A workflow of a per-document kind may declare stages over the split parts of its schema:
+The file of the stages and deadlines of a per-document kind may declare stages over the split parts of its schema:
 
 [source,yaml]
 ----
@@ -545,7 +662,7 @@ try (StoreIndex<DocumentEntry> documentIndex = Objects.requireNonNull(
 }
 ----
 
-Source: `CatalogFieldCheckTest#taggedDocumentIsFound`; `definition` is the `Definition` of the kind `item` of that
+Source: `CatalogFieldCheckTest#taggedDocumentIsFound`; `definition` is the `DocumentDefinition` of the kind `item` of that
 test, and `catalogs` is the `CatalogResolver` of the link targets. A query for a kind that is not among
 `definitions` is `MALFORMED`. The index stays open as long as the search is used: a closed index is stale, and the
 examples below run inside this `try` block. The
@@ -577,7 +694,7 @@ What a search answers instead of a list:
   (`tags.allOf[0]: no entry of its tag catalog`): an unknown kind, state, stage or tag is never an empty list;
 * `MALFORMED` for a document that cannot be read as one of its kind, naming its key: a file or a part that cannot be
   decoded, a part whose property `document.yaml` holds as well, data nested too deep, a file whose reserved key `gdr` is
-  no mapping or holds a state that is no string, and one that records another kind. The search fails as a whole and
+  no mapping or holds a state, a status that cannot be decoded, and a file that records another kind. The search fails as a whole and
   returns no partial list.
 
 A document whose data can be decoded but no longer match its schema, after a value left an enumeration for example, is
@@ -597,9 +714,10 @@ StoreResult<List<DocumentIndex.Hit>> due = documents.find(DocumentQuery.all().wi
 Source: `DueSearch.due`, which `DeadlinesTest.OverTheIndex#withinOverTheIndex` asks. Each match names in `due()` every
 deadline of the current state that is due at or before `at` and not met, as a `DocumentIndex.Due` (deadline, due
 instant), earliest first. The matches are ordered by their earliest due instant, then by key.
-Nothing is stored: the entry into a state is read from the history on every call.
+Nothing is stored: the entry into a state is read on every call from the history of the document, by the status
+`gdr/status.yaml` of each commit, so a save of content alone does not move it.
 
-A deadline is declared per state, by one of four rules:
+A deadline is declared per state in the file of the stages and deadlines, by one of four rules:
 
 * `within: P14D`: due that long after the document entered the state;
 * `review-interval: P1Y`: due again every such interval after it entered the state;
@@ -618,10 +736,10 @@ Source: `DeadlineRulesTest.WORKFLOW`; the first two rules are in the default wor
 * `field` and `met-by` name a top-level property, or with a JSON Pointer a field at any depth, in a split part too:
   `field: /triage/aware-at` reads `aware-at` of the part `triage`
   (`DeadlineRulesTest#pointerIntoAPart`). A text that starts with `/` and is no JSON Pointer is `MALFORMED` when the
-  workflow is read.
+  file is read.
 * `field` with `offset` is due at the value of the field plus the offset. The schema must declare the field
   with `"format": "date-time"`, or with `"format": "date"` for an offset of whole days (`P3D`), which counts from the
-  start of that day in UTC. Any other combination is `MALFORMED` when `Definition.of` builds the definition.
+  start of that day in UTC. Any other combination is `MALFORMED` when `DocumentDefinition.of` builds the definition.
 * `met-by` names the field whose value ends the deadline: once the document holds a value there, the
   deadline is met.
 * `new Deadlines(definition).statuses(index, clone, at)` returns every deadline of the current states with its
@@ -743,15 +861,17 @@ xref:design.adoc#GDR-FORMS-23[Design, GDR-FORMS-23]). `DocumentLayout` gives its
 |===
 |Member |Path below `<collection>/<id>/` |Holds
 
-|`document(id)` |`document.yaml` |the fields, and the reserved key `gdr` with the kind, the state and the attached files
+|`document(id)` |`document.yaml` |the fields, and the reserved key `gdr` with the kind and the attached files
 |`part(id, property)` |`parts/<property>.yaml` |a split part
 |`narrative(id, name)` |`narrative/<name>.adoc` |a free-text fragment
 |`file(id, attachment, extension)` |`files/<ulid>.<ext>` |an attached file
 |`output(id)` |`report.adoc` |the generated output, for a kind with a template
-|`reserved(id)` |`gdr` |the directory reserved to the library; it holds no file
+|`reserved(id)` |`gdr` |the directory reserved to the library; it holds the status `status.yaml`
 |===
 
-The directory `gdr/` is the library's (xref:design.adoc#reserved-directory[design, The Reserved Directory]). A call
+The directory `gdr/` is the library's (xref:design.adoc#reserved-directory[design, The Reserved Directory]). Its
+file `gdr/status.yaml` names the unit of the workflow, with its version, and the state of the document
+(xref:design.adoc#status[Design, The Status]); only the save of a transition or a stage operation writes it. A call
 whose edits or whose caller's draft write below it is the passed-on `MALFORMED`, as for a path outside the document
 (xref:design.adoc#GDR-FORMS-22[Design, GDR-FORMS-22]), and a file there is no content of the document.
 
@@ -841,7 +961,9 @@ Source: `DocumentTransitionsTest.TEMPLATE`.
 |`{{! ...}}` |nothing: a comment
 |===
 
-`DocumentTemplate.render(data, fragments)` returns the output; a transition renders it on every save.
+`DocumentTemplate.render(data, fragments)` returns the output; a transition renders it on every save. `gdr.state`
+is the state the status of the document names: `git-forms` puts it into the data the template receives, and
+`document.yaml` does not hold it.
 
 A value and a fragment are inserted as they are: the template escapes nothing, since the output is AsciiDoc source
 and no text of one fixed context. A value that holds a line feed can therefore start a line of its own in the
@@ -971,7 +1093,7 @@ itself, its schema marks the field:
 Source: `DocumentSearchTest.MARKED_SCHEMA`, shortened. The mark may stand at any depth and covers everything below it.
 `FormSchema.personalLocations()` answers where a schema marks personal data. The name field may be marked: the name is
 then in no listing and no index entry, and the application reads it from the document. A mark on the `field` of a
-deadline or on a tag field is `MALFORMED` when `Definition.of` builds the definition, because the index holds the values
+deadline or on a tag field is `MALFORMED` when `DocumentDefinition.of` builds the definition, because the index holds the values
 of both (`PersonalDataTest#markOnAFieldTheIndexHolds`).
 
 To answer an erasure request, find the documents that hold personal data:
@@ -1048,9 +1170,9 @@ later definition is given its counter:
 [source,java]
 ----
 Kind earlierKind = kind.at(earlierEntry.path());
-Definition earlier = earlierDefinition.within(registry, earlierEntry);
+DocumentDefinition earlier = earlierDefinition.within(registry, earlierEntry);
 long closedAt = value(RunningNumbers.close(earlierWriter, earlier, caller, attestation));
-Definition later = laterDefinition.within(registry, laterEntry)
+DocumentDefinition later = laterDefinition.within(registry, laterEntry)
         .continuing(RunningNumbers.earlier(earlierClone, earlierKind));
 ----
 
@@ -1149,10 +1271,11 @@ xref:design.adoc#transition-receipt[`git-forms` Design, The Receipt of a Transit
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.VerifyOutput [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file>
+java ... de.cuioss.git.document.forms.VerifyOutput [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file> <workflow-file>
 ----
 
-Source: the Javadoc of `VerifyOutput` (xref:design.adoc#GDR-FORMS-4[`git-forms` Design, GDR-FORMS-4]). The run
+Source: `VerifyOutput.USAGE` (xref:design.adoc#GDR-FORMS-4[`git-forms` Design, GDR-FORMS-4]). `<workflow-file>` is
+the unit of the kind: the check reads the state a template prints from the status of each document. The run
 prints the number of outputs it checked on standard error, as `checked: <n>`, once the comparison is complete; a
 failure that ends the comparison ends the run without that line. Exit codes:
 
@@ -1168,7 +1291,7 @@ too: add it with the first document. A report whose `document.yaml` is missing, 
 a fragment that is a symbolic link end the run with `2` and `MALFORMED` naming the path
 (`OutputCheckForgedReportTest`).
 
-In code, `new OutputCheck(kind, schema, template).check(repository, revision)` returns the checked paths or `MISMATCH`
+In code, `new OutputCheck(kind, schema, units, template).check(repository, revision)` returns the checked paths or `MISMATCH`
 (`OutputCheckTest.check`). For a kind with a template it refuses a document whose `gdr.kind` records another kind than `kind` as the passed-on
 `MALFORMED`, naming neither kind (`OutputCheckTest.otherKindRecorded`). The main class is given a collection and no
 kind, so it does not compare the recorded kind.
@@ -1233,23 +1356,25 @@ removed since is `not checked`.
 The directory of a document carries its ULID, so a tree listing shows neither kind, state nor name. Two views show
 them without the application.
 
-*The `grep` view.* Every saved `document.yaml` records its kind and its state under the key `gdr`, indented by two
-spaces. `git grep` reads them from a commit, also in a bare clone:
+*The `grep` view.* Every saved `document.yaml` records its kind under the key `gdr`, indented by two spaces, and
+the status `gdr/status.yaml` beside it names the state. `git grep` reads them from a commit, also in a bare clone:
 
 [source,text]
 ----
-$ git grep -E '^  (kind|state):' main -- '*/document.yaml'
+$ git grep -E '^  kind:' main -- '*/document.yaml'
 main:assessments/01ARZ3NDEKTSV4RRFFQ69G5FAV/document.yaml:  kind: assessment
-main:assessments/01ARZ3NDEKTSV4RRFFQ69G5FAV/document.yaml:  state: review
 main:risks/R-001/document.yaml:  kind: risk
-main:risks/R-001/document.yaml:  state: closed
+$ git grep -E '^state:' main -- '*/gdr/status.yaml'
+main:assessments/01ARZ3NDEKTSV4RRFFQ69G5FAV/gdr/status.yaml:state: review
+main:risks/R-001/gdr/status.yaml:state: closed
 ----
 
-Source: a run of Git 2.56.1 on a repository with these two files
+Source: a run of Git 2.56.1 on a repository with these four files
 (link:https://git-scm.com/docs/git-grep[git-grep(1)]). `main` holds the finalized state. A document that is saved and
 not finalized lies on its working branch `<collection>/<id>`, an entry on the collection branch: name that branch
-instead of `main`, or every branch with `$(git for-each-ref --format='%(refname)' refs/heads)`. The pattern also
-matches a field `kind` or `state` nested one level below another top-level key; the listing tool reads the key itself.
+instead of `main`, or every branch with `$(git for-each-ref --format='%(refname)' refs/heads)`. The first pattern
+also matches a field `kind` nested one level below another top-level key; the listing tool reads the key itself. A
+document without a status is in the initial state of its workflow.
 
 *The listing tool.* `ListDocuments` prints one line per document and per numbered entry:
 
@@ -1264,14 +1389,16 @@ assessments/01ARZ3NDEKTSV4RRFFQ69G5FAV	2016-07-30T23:54:10Z	assessment	review	-
 risks/R-001	2026-03-04T05:06:07Z	risk	closed	-
 ----
 
-Source: `ListDocumentsTest.listsBothKinds`, two of its four lines. `<configuration-dir>` holds `kinds.yaml` with its schema and workflow files,
-and `<alias>` is the `repository` of the kinds the repository holds. The columns, separated by a tabulator:
+Source: `ListDocumentsTest.listsBothKinds`, two of its four lines. `<configuration-dir>` holds `kinds.yaml` with
+its schema files, workflow units and files of stages and deadlines, and `<alias>` is the `repository` of the kinds the repository holds. The columns, separated by a tabulator:
 
 . the key, `<collection>/<id>`: the directory below the path of the alias, so `<path>/<collection>/<id>/` in a
   repository read with `--path` and the directory itself at the root;
 . the creation time in UTC, from the ULID of a document and from the first commit of an entry;
 . the id of the kind;
-. the state;
+. the state the status names, the initial state without a status. Where the unit declares a migration out of the
+  state the status names, the column shows the state the migration leads to, and `grep` over the status shows the
+  stored name (`ListDocumentsTest#stateTheUnitMigrates`);
 . the name, the value of the field the schema marks with `gdr-title`.
 
 The name is printed only with `--names`; otherwise the column holds `-`, as it does for a kind without a name field. A
@@ -1431,7 +1558,8 @@ written again after a save deleted it. Either way, read the draft before perform
 * *`FAILED` of the access check or of the verifier*: draft and branches unchanged.
 * *`FAILED` of a catalog resolver*: ends the save; the draft is handled as after any unsuccessful save.
 * *`MALFORMED`*: refused again with the same input. With the detail `state: not declared by the workflow`, the
-  workflow file no longer declares the state the document is in: declare it again (<<_limits>>). With the detail `edits: a path outside the directory of the
+  unit has no place for the status of the document: declare the state again, or a migration out of it
+  (<<_limits>>). With the detail `edits: a path outside the directory of the
   document`, pass only paths of the document or entry the call names. With `draft: a changed file outside the directory
   of the document`, put that file back through `StoreWriter.draft`, or discard the draft. The details
   `edits: a path below the reserved directory of the document` and
@@ -1471,8 +1599,12 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 
 == Limits
 
-* `kinds.yaml`, a workflow file and a template: at most 1 MiB each (`KindConfiguration.MAX_FILE_BYTES`,
-  `Workflow.MAX_FILE_BYTES`, `DocumentTemplate.MAX_TEMPLATE_BYTES`).
+* `kinds.yaml`, a workflow unit, a file of stages and deadlines and a template: at most 1 MiB each
+  (`KindConfiguration.MAX_FILE_BYTES`, `DocumentUnits.MAX_FILE_BYTES`, `StageSet.MAX_FILE_BYTES`,
+  `DocumentTemplate.MAX_TEMPLATE_BYTES`).
+* The status `gdr/status.yaml` of a document: at most 4,096 bytes. `git-forms` writes it; a larger one is
+  `MALFORMED`.
+* A refusal of a workflow unit names at most five findings.
 * YAML and data: at most 128 nested levels, a number of at most 1,000 digits and an exponent of at most 1,000 in
   magnitude.
 * Patterns: a text matched against a `pattern`, and a property name matched against a key of `patternProperties`, of at
@@ -1513,9 +1645,11 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 * Running numbers: `digits` from 1 to 19, a counter of type `long`.
 * Attached files: `store.binaries.max-size` of the store each (default 16 MiB), or the lower `attachments.max-size`
   of the kind; a display name and a media type of at most 255 characters each.
-* The listing tool: a `document.yaml` of at most 16 MiB, a schema and a workflow file of at most 1 MiB each. For a
+* The listing tool: a `document.yaml` of at most 16 MiB, a schema, a workflow unit and a file of stages and deadlines of at most 1 MiB each. For a
   numbered kind it walks the whole history once per tip its entries are read from: the collection branch, and `main`
   for an entry only `main` holds.
+* The main classes `ListDocuments`, `VerifyOutput` and `VerifyFourEyes` read a workflow unit in the standard dialect:
+  a unit with a clause of an application is refused as `MALFORMED`, and the run ends with the exit code `2`.
 * The id of a kind: keep the `id` of a kind as it is once a document is saved under it; the library keeps no former
   id. A kind whose `id` changes in `kinds.yaml` no longer matches the documents saved under the earlier id, which are
   `MALFORMED`. Rewriting `gdr.kind` in the current files does not repair them in full: the deadlines of a state then
@@ -1528,7 +1662,7 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   an index and the transitions for each repository of the alias, and ask each
   (xref:design.adoc#GDR-FORMS-24[Design, GDR-FORMS-24]).
 * The running numbers across a rollover: the library refuses a number in a repository that is closed
-  (`RunningNumbers.close`) or, for a definition given the registry (`Definition.within`), is not the current one.
+  (`RunningNumbers.close`) or, for a definition given the registry (`DocumentDefinition.within`), is not the current one.
   Closing the earlier repository and wiring the definitions is the application's: before the closing, an instance
   without the registry goes on allocating in the earlier repository, and the later one allocates nothing. A draft of
   a new entry left in the earlier repository is refused there; the application creates it again in the later one.
@@ -1559,12 +1693,14 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   people behind the first: declare the rule on the transition into each of them. Where a finalized state is entered
   on `save`, or its finalize was left unfinished, the rule counts the commits of the version before as well and
   refuses more people than it needs to.
-* A state that is renamed or removed in a workflow file leaves the documents that are in it without a declared
-  state. Such a document is read, listed and found as before, and written by nothing: every transition, stage
+* A state that is renamed or removed in a workflow unit leaves the documents that are in it without a declared
+  state, and so does a unit of another id. Such a document is read, listed and found with the state its status names,
+  behind `?` where the unit declares a state of that name, and written by nothing: every transition, stage
   operation, attaching and detaching of a file is `MALFORMED` with the detail `state: not declared by the workflow`,
-  and `possible` offers no transition and no change of the content (`UndeclaredStateTest`). So keep the former state
-  in the file, with a transition into the new one, until no document is in it; a frozen state stays unwritable
-  either way (xref:design.adoc#undeclared-state[Design, A State the Workflow Does Not Declare]).
+  and `possible` offers no transition and no change of the content (`UndeclaredStateTest`). So declare a migration
+  `migrate <former state> -> <state>` in the unit, or keep the former state with a transition into the new one, until
+  no document is in it; keep the id of the unit. A frozen state stays unwritable without a migration
+  (xref:design.adoc#undeclared-state[Design, A State the Workflow Does Not Declare]).
 * A template inserts a value and a fragment as they are and escapes nothing: a value with a line feed, and every
   fragment, can add headings, directives and passthroughs to the output. Restrict a one-line field with a `pattern`,
   render the output without includes and sanitise what the renderer returns (<<_write_a_template>>).

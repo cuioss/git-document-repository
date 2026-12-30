@@ -75,15 +75,17 @@ every other field: a diff of `document.yaml` shows it, as it shows the fields. T
 refused for its file name, and the layout can gain a file without breaking a schema.
 
 |3. Reserved key
-|The workflow state, the completion of a stage, the attached files and the kind (<<identity-and-name>>) are kept under
-the one top-level key `gdr`. A
+|The completion of a stage, the attached files and the kind (<<identity-and-name>>) are kept under
+the one top-level key `gdr`. The workflow state lies in the status file `gdr/status.yaml` of the reserved directory;
+a template and a condition are given it as `gdr.state`
+(xref:0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019]). A
 schema that declares a property `gdr`, of the document or of a split part, itself or in a schema it applies to the
 same value, is `MALFORMED` when it is loaded.
 |A schema no longer has to accept keys it does not own, and the library can add a key without taking another name
 from every schema: one reserved name instead of a growing list. The directory of a document holds a directory of the
 same name, `gdr/`, for what the library keeps beside the data
 (xref:0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019]):
-a file below it is no content of the document, no caller writes there and the index does not read it.
+a file below it is no content of the document, no caller writes there and the index reads the status file alone.
 
 |4. Numbered entry
 |A numbered entry is the directory `<collection>/<number>/` with the same files as a document. Its draft is
@@ -99,8 +101,9 @@ The owner's answers to the two open questions (2026-12-08):
   (xref:0015-Binary_content_is_streamed_never_held_in_memory.adoc[ADR-0015]), so nothing holds a file in memory.
 * The display name is at most 255 characters without a control character, otherwise free text. `<ext>` is its last
   extension, lower-cased, when that matches `[a-z0-9]{1,10}`; otherwise the file is `files/<ulid>`.
-* *To point 3, the form of the key.* One mapping `gdr` with the keys `state` and `completion`, not one reserved name
-  per key. `files` of point 1 is a third key of it, `kind` (<<identity-and-name>>) a fourth.
+* *To point 3, the form of the key.* One mapping `gdr`, not one reserved name per key: `completion` in a split part,
+  `files` of point 1 and `kind` (<<identity-and-name>>) in `document.yaml`. The state is no key of it: the status
+  file holds it (xref:0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019]).
 
 The file form `<collection>/<id>.<suffix>` stays in `git-store` for the person entries of `git-directory`
 (`persons/<pseudonym>.yaml`). A removed attached file stays in the history like every other content
@@ -127,7 +130,8 @@ answer that, and no file moves:
 `kinds.yaml`. A file whose recorded kind differs from the kind of its collection is `MALFORMED`.
 
 |Which state?
-|`gdr.state`, the workflow state.
+|The state the status file `gdr/status.yaml` of the document names; without one, the initial state of the workflow
+(xref:0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019]).
 
 |Which name?
 |A schema marks one top-level string property with `"gdr-title": true`. Its value is the name of the document. The
@@ -222,7 +226,8 @@ NOTE: Corrected on 2026-12-04: no writer keeps line breaks in a block scalar, as
 
 * A new kind of document needs no new code.
 * A property of a schema may carry any name but `gdr`; `state`, `completion`, `kind` and `document` are ordinary names.
-* A repository is readable by hand: `grep` over the `document.yaml` files shows kind and state, and `ListDocuments`
+* A repository is readable by hand: `grep` over the `document.yaml` files shows the kind, `grep` over the
+  `gdr/status.yaml` files the state, and `ListDocuments`
   lists every document with its creation time (xref:../../git-forms/doc/usage.adoc#inspecting[Using `git-forms`,
   Inspecting a repository by hand]).
 * The schema is standard JSON Schema, usable by an outside validator supporting its dialect, though such a validator
