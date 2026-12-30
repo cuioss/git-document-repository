@@ -170,7 +170,7 @@ final class TransitionSave {
         } catch (ReadFailure e) {
             return TransitionOutcomes.readFailed(e);
         }
-        StoreResult<List<String>> fetched = writer.fetch();
+        StoreResult<List<String>> fetched = writer.fetchFor(TransitionRunner.branchesOf(key));
         return fetched.isOk() ? refusedAllocation(key) : TransitionOutcomes.passOn(fetched);
     }
 

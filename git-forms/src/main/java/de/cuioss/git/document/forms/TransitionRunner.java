@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -162,6 +163,18 @@ final class TransitionRunner {
     }
 
     /**
+     * The branches a call for a key reads and writes: {@code main} and the working or collection branch of the key.
+     * A fetch for them ends at a fault of one of them and at none of another branch (GDR-STORE-26).
+     *
+     * @param key the key of the call
+     * @return whether a branch, by its full name, is one of the two
+     */
+    static Predicate<String> branchesOf(DocumentKey key) {
+        String target = StoreReferences.target(key);
+        return branch -> StoreReferences.MAIN.equals(branch) || target.equals(branch);
+    }
+
+    /**
      * Refuses a key of a numbered kind that names no entry (GDR-FORMS-9) before anything is written. The clone may be
      * behind the remote, where another instance saved the entry, so a key the clone does not know is looked up once
      * more after a fetch; the step of the save asks again on every attempt.
@@ -175,7 +188,7 @@ final class TransitionRunner {
             if (context.unknownEntry(key).isEmpty()) {
                 return null;
             }
-            StoreResult<List<String>> fetched = writer.fetch();
+            StoreResult<List<String>> fetched = writer.fetchFor(branchesOf(key));
             if (!fetched.isOk()) {
                 return TransitionOutcomes.passOn(fetched);
             }
@@ -588,7 +601,7 @@ final class TransitionRunner {
             }
             verified = true;
         }
-        StoreResult<List<String>> fetched = writer.fetch();
+        StoreResult<List<String>> fetched = writer.fetchFor(branchesOf(caller.key()));
         if (!fetched.isOk()) {
             return new Ended(TransitionOutcomes.passOn(fetched));
         }
