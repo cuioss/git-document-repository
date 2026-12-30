@@ -63,18 +63,6 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("Transitions: a fault ends the calls that use its branch")
 class TransitionBranchFaultTest {
 
-    /** A workflow of a numbered kind whose finalize asks for no step-up. */
-    private static final String WORKFLOW = """
-            initial: draft
-            states:
-              - draft
-              - review
-              - { name: approved, finalized: true }
-            transitions:
-              - { id: submit,  from: draft,  to: review }
-              - { id: approve, from: review, to: approved, step-up: false }
-            """;
-
     private static final FormsResult.Outcome FAILED = new FormsResult.PassedOn(
             new StoreResult.PassedOn(GitOutcome.FAILED));
 
@@ -84,7 +72,7 @@ class TransitionBranchFaultTest {
     private Fixture numbered(LocalRemote remote) {
         seedMain(remote);
         var fixture = DocumentTransitionsTest.open(temp, remote, defined(DocumentTransitionsTest.numbered(),
-                StageOperationsTest.schema(), IntegrityFixtures.workflow(WORKFLOW), null),
+                StageOperationsTest.schema(), IntegrityFixtures.workflow(IntegrityFixtures.WORKFLOW), null),
                 new TestSigning(Integer.MAX_VALUE));
         value(fixture.writer().fetch());
         return fixture;
