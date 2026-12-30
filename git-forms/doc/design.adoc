@@ -1906,7 +1906,8 @@ from the branch as the remote holds it (`StatusOnSaveTest#rivalMovedTheStateBefo
 not verified again.
 
 When nothing differs, as for a self-loop such as `approved` to `approved` with identical content, the commit stands
-and the transition continues with it. A transition on `save` that a `distinct-from` lists is not performed this way:
+and the transition continues with it; a finalize of a commit that is the newest version returns that version and
+writes no second one (xref:../../git-store/doc/design.adoc#GDR-STORE-6[design of GDR-STORE-6]). A transition on `save` that a `distinct-from` lists is not performed this way:
 without a commit it is `NOTHING_RECORDED` (<<GDR-FORMS-20>>).
 
 [#undeclared-state]
@@ -2868,6 +2869,59 @@ the entry of the number does not hold it, and a save under the ULID key would al
 application therefore makes no draft write of a new entry while its first save runs, and after it writes under the
 key of the number, which the receipt of the save holds.
 
+*A repeat after a lost answer.* The first save of a new entry can be published while its answer is lost: the call
+ends as the passed-on `UNREACHABLE` or `FAILED` without a number, the draft of the ULID key is kept, and the caller
+performs the transition again under that key. The store tells the step of the repeat the former save and the paths
+it wrote (xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3], _A repeat after a lost answer_).
+The step takes the one directory of a running number among them for the entry, and then:
+
+* allocates no number and leaves the counter as it is;
+* reads the operation the commit of the former save recorded in its trailer `Transition` or `Stage`. A call of
+  another operation is no repeat and is `TRANSITION_REFUSED`: two transitions may lead from one state to another, and
+  the commit of the one is never answered for the other;
+* ends as the passed-on `MALFORMED` and writes nothing when somebody deleted the `document.yaml` of the entry since:
+  the draft never receives a second number;
+* checks the attempt as that entry, its files shown under the ULID key with the draft's on top
+  (`EntryUnderDraft`). The entry is expected in the `to` state of the transition; an entry in another state ends
+  the call as described below. The rights are those of the `from` state, as for the first call;
+* writes what the draft changed since into `<collection>/<number>/`: the merged `document.yaml`, the output and the
+  moved files, and deletes there a file the draft deleted since.
+* writes no status: the former save advanced the status of the entry by the transition, and the repeat leaves it.
+
+Two rules keep the repeat from writing what the first call could not have written:
+
+* A file of the entry that the repeat would write or delete, and that the tip holds with another content than the
+  commit of the former save, ends the call as the passed-on `CONFLICT`: somebody changed it since. The blob ids are
+  compared, and no file is read. The expected blob
+  ids of the call name paths of the draft, which the branch never holds, so the store compares nothing here. The
+  fields of `document.yaml` are merged as for every save (_The Merge Rule_).
+* A `to` state that is frozen takes no change of the draft: a repeat whose draft changes a file since is
+  `DOCUMENT_FROZEN`. The repeat without a change writes nothing into the entry, a regenerated output included, and
+  its `finalize` finalizes the entry as the former save wrote it.
+
+The entry is compared with the commit of the newest former save. After two lost answers in a row, a change somebody
+made between them is part of that commit's tree and is not told from the caller's own.
+
+The check that a repository allocates the number, made before the draft is written
+(xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-24[GDR-FORMS-24]), is left to the step when a former save
+applied the draft: a repeat needs no number, also after the running numbers were closed. The clone holds the commit of
+a save without an answer only after a fetch, so a refusal of the allocation for a new entry that has a draft is
+decided after a fetch.
+
+The result is `Performed` with the key of the number. A repeat that changes nothing writes no commit and names the
+commit of the former save, also when the tip is a later commit of somebody else; a `finalize` finalizes the tip. The
+store answers a former save of this draft only, so an entry of another creator is never taken
+(`LostAnswerNumberingTest`).
+
+An entry that somebody moved to another state since is not in the `to` state. A repeat on `save` whose draft
+changes nothing is then still `Performed` with the key and the commit of the former save, so the caller learns the
+number. A repeat that would write into the entry, and every repeat on `finalize`, is `TRANSITION_REFUSED`; the
+caller reads the entry under its number, which the collection lists.
+
+Without the record of the clone the step learns nothing and allocates a second number: through another clone, after
+the clone was made anew, and after the draft was discarded or expired
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]).
+
 Validation, link check and `required` apply to those data as to every save. All of it is the one save commit, pushed
 with the collection branch's compare-and-swap lease
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]). Of two creators reading counter `N` on the same
@@ -2931,10 +2985,12 @@ unchanged. The receipt holds the commit, the version and the key also when the c
 * *Key.* The store records the key of the call. The step of the first save of a new numbered entry records the key of
   the call on every attempt and replaces it with the key of the number it allocates (`TransitionStep`), before the
   store commits and pushes. So the receipt holds the key of the attempt the store pushed, under which the caller finds
-  the entry and performs the transition again. A save that pushes nothing, because every attempt lost its lease, the
+  the entry and performs the transition again. A save that is not saved, because every attempt lost its lease, the
   push was rejected or unreachable, the signature failed or a later attempt ended before the step, records no commit,
   and once it returned or threw the transition puts the key of the call back (`TransitionSave`), so the receipt never
-  names a number this call wrote nothing under.
+  names a number this call is not known to have written under. An unreachable push may be published all the same: the
+  caller performs again under the key of the call, and the repeat records the key of the entry and, when it writes
+  nothing, the commit of the former save (<<GDR-FORMS-9>>).
 * *Commit.* The save that ran the transition step records the commit it pushed, before its events are emitted. A save
   that changed nothing writes no commit and records the tip of the target branch; when the output on that tip is stale,
   the second save that rewrites it (`UnchangedSave`) replaces that commit with its own, recorded before its events are

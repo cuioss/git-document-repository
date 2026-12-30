@@ -333,6 +333,17 @@ class SignatureVerificationOversizedTest {
             assertEquals(expected, result.value(),
                     "the oversized commit is one finding, and the commit behind it is verified");
         }
+        try (Repository repository = FileRepositoryBuilder.create(directory.toFile())) {
+            var signersFile = Files.writeString(temp.resolve(word()), "# no signer\n");
+            var noSigners = Objects.requireNonNull(AllowedSigners.read(signersFile).value(), "a valid list");
+
+            var byCommit = SignatureVerification.verifyCommit(repository, oversized.name(), noSigners);
+
+            assertTrue(byCommit.isOk(), () -> "the verification by commit id ends with a report: " + byCommit.detail());
+            assertEquals(List.of(new UnverifiedCommit(oversized.name(), Reason.MALFORMED),
+                            new UnverifiedCommit(root.name(), Reason.UNSIGNED)), byCommit.value(),
+                    "named by its id, the oversized commit is the same finding");
+        }
     }
 
     /** The raw oversized commit with its object header: it declares {@link #DECLARED_SIZE} bytes and holds fewer. */

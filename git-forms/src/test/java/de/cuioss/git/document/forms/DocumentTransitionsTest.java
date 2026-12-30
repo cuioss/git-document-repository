@@ -1296,7 +1296,7 @@ class DocumentTransitionsTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: an unchanged self-loop finalize of a valid document finalizes once, writing no commit")
+    @DisplayName("GDR-FORMS-5, GDR-STORE-6: an unchanged self-loop finalize of a valid document returns the version the state is, writing no commit")
     void selfLoopFinalizeOfValidDocument(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
@@ -1310,7 +1310,8 @@ class DocumentTransitionsTest {
 
             var versionCommit = ObjectId.fromString(republished.commitId());
             assertAll(
-                    () -> assertEquals(2, Objects.requireNonNull(republished.version()).number(), "v2"),
+                    () -> assertEquals(1, Objects.requireNonNull(republished.version()).number(),
+                            "the state is v1 already, and no second version of it is written"),
                     () -> assertEquals(saved, tip(remote.repository(), target), "no commit before the finalize"),
                     () -> assertEquals(saved, parents(remote.repository(), versionCommit).get(1),
                             "the saved commit finalized"));

@@ -61,7 +61,7 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
     private final List<FetchInput> fetches = new ArrayList<>();
     private int unchangedFetches;
     private int failedAfterRunning;
-    private int lostAcknowledgments;
+    private final Deque<GitOutcome> lostAcknowledgments = new ArrayDeque<>();
     private final List<PushInput> pushes = new ArrayList<>();
 
     /**
@@ -131,7 +131,19 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
      * @return this double
      */
     synchronized ScriptedRepositoryOperations loseNextAcknowledgment() {
-        lostAcknowledgments++;
+        return loseNextAcknowledgment(GitOutcome.UNREACHABLE);
+    }
+
+    /**
+     * Scripts the next push to reach the remote and to end as the given outcome all the same, as one whose
+     * acknowledgment was lost does: {@link GitOutcome#UNREACHABLE}, or {@link GitOutcome#FAILED} for a transport that
+     * broke after the remote took the update.
+     *
+     * @param outcome the outcome the push ends as, a non-success
+     * @return this double
+     */
+    synchronized ScriptedRepositoryOperations loseNextAcknowledgment(GitOutcome outcome) {
+        lostAcknowledgments.add(outcome);
         return this;
     }
 
@@ -257,7 +269,7 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
     @Override
     public GitResult<RefUpdate> push(PushInput input) {
         GitOutcome scripted;
-        boolean lost = false;
+        @Nullable GitOutcome lost = null;
         @Nullable Runnable action = null;
         @Nullable Consumer<PushInput> refAction = null;
         synchronized (this) {
@@ -268,10 +280,7 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
                 Deque<Consumer<PushInput>> actions = beforePushByRef.get(input.remoteRef());
                 refAction = actions == null ? null : actions.poll();
                 action = refAction == null ? beforePush.poll() : null;
-                lost = lostAcknowledgments > 0;
-                if (lost) {
-                    lostAcknowledgments--;
-                }
+                lost = lostAcknowledgments.poll();
             }
         }
         if (scripted != null) {
@@ -284,7 +293,7 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
             action.run();
         }
         GitResult<RefUpdate> pushed = delegate.push(input);
-        return lost && pushed.isOk() ? GitResult.of(GitOutcome.UNREACHABLE, SCRIPTED) : pushed;
+        return lost != null && pushed.isOk() ? GitResult.of(lost, SCRIPTED) : pushed;
     }
 
     @Override

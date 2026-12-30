@@ -1706,8 +1706,8 @@ class FinalizeVersionTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-6: two concurrent finalizes of one document through two clones count v1 and v2")
-        void concurrentFinalizesCountVersions(@Remote LocalRemote remote) {
+        @DisplayName("GDR-STORE-6: two concurrent finalizes of one state through two clones both return v1; main holds one version commit")
+        void concurrentFinalizesOfOneStateShareTheVersion(@Remote LocalRemote remote) {
             var key = document();
             fork(remote.repository(), key);
             var author = Author.of(pseudonym());
@@ -1726,15 +1726,14 @@ class FinalizeVersionTest {
                         .filter(push -> StoreReferences.MAIN.equals(push.remoteRef())).count();
                 assertAll(
                         () -> assertEquals(1, second.number(), "the writer that pushed first finalized v1"),
-                        () -> assertEquals(2, first.number(), "the paused writer retried and finalized v2"),
-                        () -> assertEquals(2, mainPushes, "its first push of main lost the lease, the retry won"),
-                        () -> {
-                            for (Version version : List.of(first, second)) {
-                                assertEquals(ObjectId.fromString(version.commitId()),
-                                        tip(remote.repository(), version.reference()), "the reference on its commit");
-                            }
-                        },
-                        () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 3)), "no v3"));
+                        () -> assertEquals(second, first,
+                                "the paused writer retried, found its state as v1 and returns that version"),
+                        () -> assertEquals(1, mainPushes, "its one push of main lost the lease; the retry pushed none"),
+                        () -> assertEquals(ObjectId.fromString(second.commitId()),
+                                tip(remote.repository(), second.reference()), "the reference on its commit"),
+                        () -> assertEquals(ObjectId.fromString(second.commitId()),
+                                tip(remote.repository(), StoreReferences.MAIN), "main holds the one version commit"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 2)), "no v2"));
             }
         }
     }

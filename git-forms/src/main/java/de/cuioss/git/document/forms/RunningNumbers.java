@@ -71,6 +71,16 @@ public final class RunningNumbers {
 
     private static final CounterCodec COUNTER = new CounterCodec();
 
+    /**
+     * The content of a counter file ({@link CounterCodec#encode}).
+     *
+     * @param counter the counter
+     * @return the content of the file
+     */
+    static byte[] counterFile(long counter) {
+        return COUNTER.encode(counter);
+    }
+
     /** The detail of an earlier repository whose running numbers are not closed. */
     static final String NOT_CLOSED = "counter: the earlier repository is not closed";
 
@@ -175,7 +185,17 @@ public final class RunningNumbers {
         if (numbering == null) {
             throw new IllegalArgumentException(NOT_NUMBERED);
         }
-        String id = key.id();
+        return isNumber(numbering, key.id());
+    }
+
+    /**
+     * Tells whether a text is a running number of a numbering: its prefix followed by exactly its digits.
+     *
+     * @param numbering the numbering
+     * @param id        the text, the id of a key or the name of a directory
+     * @return whether the text is a running number
+     */
+    static boolean isNumber(Numbering numbering, String id) {
         if (id.length() != numbering.prefix().length() + numbering.digits() || !id.startsWith(numbering.prefix())) {
             return false;
         }

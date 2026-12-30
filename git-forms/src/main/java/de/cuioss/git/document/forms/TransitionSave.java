@@ -121,7 +121,7 @@ final class TransitionSave {
             return TransitionOutcomes.notPerformed(base);
         }
         // a new entry its repository allocates no number for ends here too (GDR-FORMS-24); the step asks every attempt
-        @Nullable Result unallocated = notAllocated(call.key());
+        @Nullable Result unallocated = notAllocated(call.key(), draft);
         if (unallocated != null) {
             return unallocated;
         }
@@ -153,8 +153,7 @@ final class TransitionSave {
         try (var restoreGuard = new DraftRestoreGuard(call, drafted)) {
             step = context.step(call, () -> staging.base(draft, call.key(), call.documentPath()));
             step.recordAllocationsIn(receipt, call.key());
-            saved = writer.save(call.caller(), call.commitAttestation(), call.key(),
-                    call.change().expectedBlobIds(), call.change().message(), expected.comparing(step), receipt);
+            saved = saveWith(call, expected.comparing(step), step, receipt);
             restoreGuard.returned();
         } finally {
             keepKeyOfPushedSave(receipt, call.key());
@@ -168,6 +167,26 @@ final class TransitionSave {
                         conflict == null ? TransitionOutcomes.refused(step, notSaved) : conflict);
             }
         };
+    }
+
+    /**
+     * Saves with the step as the save compares it ({@link ExpectedDocument#comparing}), and gives the receipt the commit of the former save when the save repeated the first save
+     * of a new entry and wrote nothing ({@link TransitionStep#published}), whether the save returned or threw: the
+     * store records the tip of the branch for a save without a commit, before its events are emitted, and that tip
+     * may be the commit of somebody else. A {@code finalize} keeps the tip, which it finalizes.
+     */
+    private SaveResult saveWith(TransitionCall call, SaveStep compared, TransitionStep step, SaveReceipt receipt) {
+        try {
+            return writer.save(call.caller(), call.commitAttestation(), call.key(),
+                    call.change().expectedBlobIds(), call.change().message(), compared, receipt);
+        } finally {
+            Optional<String> recorded = receipt.commitId();
+            Optional<String> former = step.published();
+            if (recorded.isPresent() && former.isPresent() && !step.wrote(recorded.get())
+                    && call.transition().mechanism() != Mechanism.FINALIZE) {
+                receipt.recordCommit(former.get());
+            }
+        }
     }
 
     /**
@@ -211,23 +230,41 @@ final class TransitionSave {
      * without the counter file of the repository may predate the first entry another instance saved there, which
      * needs no earlier counter any more, so such a refusal, one for an exception of the earlier counter included, is
      * decided once more after a fetch, and a fetch that fails is the result; the step of the save asks again on every
-     * attempt.
+     * attempt. A draft a former save applied without settling it may be the repeat of a first call whose entry
+     * exists (GDR-FORMS-9): it needs no number, so a refusal is not returned for it, and the step allocates, or
+     * refuses the allocation, on the attempt that finds no entry. The clone holds the commit of such a save only
+     * after a fetch, since a push without an answer leaves the fetched branch as it was; so a refusal for a new
+     * entry that has a draft is decided after a fetch as well.
      *
-     * @param key the key of the call
+     * @param key   the key of the call
+     * @param draft the full name of the draft reference
      * @return the result of a call that is not performed, or {@code null} for a repository that allocates the number
      *         and for a key that is given none
      */
-    private @Nullable Result notAllocated(DocumentKey key) {
+    private @Nullable Result notAllocated(DocumentKey key, String draft) {
         @Nullable Result refused = refusedAllocation(key);
+        if (refused == null) {
+            return null;
+        }
         try {
-            if (refused == null || !context.needsEarlierCounter(key)) {
+            if (context.appliedBefore(key, draft)) {
+                return null;
+            }
+            if (!context.draftedEntry(key, draft) && !context.needsEarlierCounter(key)) {
                 return refused;
             }
         } catch (ReadFailure e) {
             return TransitionOutcomes.readFailed(e);
         }
         StoreResult<List<String>> fetched = writer.fetch();
-        return fetched.isOk() ? refusedAllocation(key) : TransitionOutcomes.passOn(fetched);
+        if (!fetched.isOk()) {
+            return TransitionOutcomes.passOn(fetched);
+        }
+        try {
+            return context.appliedBefore(key, draft) ? null : refusedAllocation(key);
+        } catch (ReadFailure e) {
+            return TransitionOutcomes.readFailed(e);
+        }
     }
 
     /**
@@ -253,7 +290,9 @@ final class TransitionSave {
      * pushed nothing, and the key of a running number its step allocated on an attempt names nothing this call wrote
      * (GDR-FORMS-9). The step records the key of an allocated number on an attempt whose edits it returns, and a save
      * that is {@link SaveResult.Saved} on such an attempt writes and pushes a commit, since its tree holds the new entry
-     * file the tip lacks; so a receipt with a commit keeps the key of the number pushed. A receipt without a key, as
+     * file the tip lacks; so a receipt with a commit keeps the key of the number pushed. A repeat after a lost answer
+     * records the key of the entry the former save created and can be {@link SaveResult.Saved} without a commit;
+     * {@link #afterSave} then records that key again, with the commit of the former save. A receipt without a key, as
      * after a person directory that answered no pseudonym, stays without one.
      *
      * @param receipt the receipt of the call
@@ -353,6 +392,11 @@ final class TransitionSave {
      * finalize that failed or created no version of the saved state, under which the caller performs the transition
      * again. A transition a {@code distinct-from} lists is refused when its save wrote no commit
      * ({@link TransitionGuards#mustBeRecorded}), whether the save ran no step or its tree equalled the tip.
+     * <p>
+     * A save that repeats the first save of a new entry after a lost answer ({@link TransitionStep#published}) continues
+     * with the key of the entry that save created, as one that allocated the number. When it wrote nothing, the
+     * transition on {@code save} is performed with the commit of that former save, which recorded it; the tip may be
+     * the commit of somebody else. A {@code finalize} finalizes the tip, which holds the entry.
      */
     private Result afterSave(TransitionCall call, TransitionStep step, String commitId, SaveReceipt receipt) {
         String saved = commitId;
@@ -362,11 +406,23 @@ final class TransitionSave {
                 return verified;
             }
             saved = performed.commitId();
-        } else if (!step.wrote(commitId) && context.guards().mustBeRecorded(call)) {
-            return TransitionOutcomes.nothingRecorded(call, receipt);
+        } else if (!step.wrote(commitId)) {
+            Optional<String> published = step.published();
+            if (published.isPresent()) {
+                // a repeat that wrote nothing: the commit of the former save is the caller's, the tip may be another's
+                // the receipt holds that commit already
+                if (call.transition().mechanism() != Mechanism.FINALIZE) {
+                    saved = published.get();
+                }
+            } else if (context.guards().mustBeRecorded(call)) {
+                return TransitionOutcomes.nothingRecorded(call, receipt);
+            }
         }
         @Nullable DocumentKey allocated = step.allocated()
                 .map(number -> new DocumentKey(call.key().collection(), number)).orElse(null);
+        if (allocated != null) {
+            receipt.recordKey(allocated);
+        }
         DocumentKey key = allocated == null ? call.key() : allocated;
         return call.transition().mechanism() == Mechanism.FINALIZE
                 ? finalizeVersion(call, key, saved, allocated, receipt)

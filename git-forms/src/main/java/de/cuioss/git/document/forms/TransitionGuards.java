@@ -15,7 +15,9 @@
  */
 package de.cuioss.git.document.forms;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -30,6 +32,7 @@ import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.Trailer;
 import de.cuioss.git.document.store.Ulid;
 import org.jspecify.annotations.Nullable;
 
@@ -74,6 +77,9 @@ final class TransitionGuards {
 
     /** The detail of a transition distinct from the editors that would save content of its own. */
     static final String EDITOR_CONTENT = "distinct-from: the call saves content of its own";
+
+    /** The detail of a repeat after a lost answer whose entry holds a file somebody changed since. */
+    static final String ENTRY_CHANGED = "entry: a file the repeat writes was changed since the first call";
 
     /** The detail of a call whose draft received content after the right of the state was left unasked. */
     static final String DRAFT_CONTENT = "draft: content written during the call";
@@ -168,16 +174,22 @@ final class TransitionGuards {
         }
 
         /**
+         * The refusal of a call whose transition does not start in the state a document is in.
+         *
+         * @return {@link FormsOutcome#TRANSITION_REFUSED} with {@link DocumentTransitions#NOT_IN_CURRENT_STATE}
+         */
+        Refused elsewhere() {
+            return new Refused(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NOT_IN_CURRENT_STATE);
+        }
+
+        /**
          * Refuses a call whose transition does not leave the state a document is in.
          *
          * @param state the state on the tip of an attempt
-         * @return {@link FormsOutcome#TRANSITION_REFUSED} with {@link DocumentTransitions#NOT_IN_CURRENT_STATE}, or
-         *         empty when the transition leaves that state
+         * @return {@link #elsewhere()}, or empty when the transition leaves that state
          */
         Optional<Refused> notIn(String state) {
-            return transition().from().equals(state) ? Optional.empty()
-                    : Optional.of(new Refused(FormsOutcome.TRANSITION_REFUSED,
-                    DocumentTransitions.NOT_IN_CURRENT_STATE));
+            return transition().from().equals(state) ? Optional.empty() : Optional.of(elsewhere());
         }
 
         /**
@@ -199,6 +211,56 @@ final class TransitionGuards {
         /** {@link TransitionGuards#notWritableIn(String)} for the state on the tip of an attempt. */
         Optional<Refused> notWritableIn(String state) {
             return guards.notWritableIn(state);
+        }
+
+        /**
+         * Refuses the repeat of a call whose former save recorded another operation (GDR-FORMS-9): the commit of
+         * that save names its operation in a trailer ({@link TransitionCall#operationTrailer()}), and a call of
+         * another transition or stage operation is no repeat of it.
+         *
+         * @param commitId the full id of the commit of the former save
+         * @return the refusal, since the entry is not in the state the transition starts in, that of a clone that
+         *         cannot be read, or empty for the operation of the call
+         */
+        Optional<Refused> notRepeated(String commitId) {
+            Trailer operation = call.operationTrailer();
+            try {
+                return guards.clone.trailerValues(commitId, operation.key()).contains(operation.value())
+                        ? Optional.empty()
+                        : Optional.of(elsewhere());
+            } catch (ReadFailure e) {
+                return Optional.of(readFailed(e));
+            }
+        }
+
+        /**
+         * Refuses a repeat that would write or delete a file of its entry which somebody changed since the former
+         * save (GDR-FORMS-9): the expected blob ids of the call name the paths of the draft, which the branch never
+         * holds, so the store compares nothing for the entry.
+         *
+         * @param commitId  the full id of the commit of the former save
+         * @param attempt   the attempt of the save
+         * @param directory the directory of the entry
+         * @param paths     the paths of the entry the repeat writes or deletes
+         * @return the passed-on {@link GitOutcome#CONFLICT} when the tip of the attempt holds one of the paths with
+         *         another blob than that commit, or with none; the refusal of a clone that cannot be read; else
+         *         empty. The blob ids are compared, and no file is read.
+         * @throws java.io.UncheckedIOException if the store's view cannot read a tree of the tip, which ends the
+         *                                      save as the passed-on {@link GitOutcome#FAILED}
+         */
+        Optional<Refused> changedSince(String commitId, SaveStep.Attempt attempt, String directory,
+                Collection<String> paths) {
+            try {
+                Map<String, String> former = guards.clone.savedCommit(commitId).blobIds(directory);
+                Map<String, String> held = attempt.tipBlobIds(directory);
+                boolean changed = paths.stream().anyMatch(path -> !Objects.equals(former.get(path), held.get(path)));
+                return changed
+                        ? Optional.of(new Refused(
+                        new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)), ENTRY_CHANGED))
+                        : Optional.empty();
+            } catch (ReadFailure e) {
+                return Optional.of(readFailed(e));
+            }
         }
 
         /** {@link TransitionGuards#attempt(TransitionCall, SaveStep.Attempt, String, byte[])} for the call. */

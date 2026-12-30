@@ -186,6 +186,62 @@ public interface SaveStep {
          * @throws java.io.UncheckedIOException if the store's view cannot read a tree of the tip
          */
         Map<String, GitTreeEdit.Mode> modes(String directory);
+
+        /**
+         * The paths below a directory that the draft's changes delete, at any depth, whether the tip holds a file
+         * there or not. {@link #paths(String)} does not tell a deleted file from one that never was, and a step that
+         * writes the files of a directory to another place needs the difference: a file deleted here is deleted there.
+         *
+         * @param directory the repository-relative directory; the empty string for the whole tree
+         * @return the deleted paths, sorted and distinct, possibly none
+         * @throws NullPointerException if {@code directory} is {@code null}
+         */
+        default List<String> deleted(String directory) {
+            Objects.requireNonNull(directory, "directory");
+            return List.of();
+        }
+
+        /**
+         * The former save of the draft that the target branch holds although the save could not settle the draft: the
+         * remote took its push and the answer was lost, so the caller got
+         * {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE} or
+         * {@link de.cuioss.git.document.core.GitOutcome#FAILED} and calls again, or the push was answered and the
+         * draft could not be deleted. With it a step tells such a repeat from the first save of a draft: what the
+         * former save wrote, a number it allocated for example, is on the tip already and is not made a second time.
+         * The store reads it from what it recorded in the clone before that push and from the fetched target branch,
+         * never from a time or from equal content: a commit of another draft or of another person is never answered. A
+         * repeat through another clone, or after the clone was made anew, has no record and learns nothing.
+         *
+         * @return the save commit and the paths it wrote; empty for the first save of a draft, for a draft whose
+         *         former save was settled or published nothing, and for a save from the step alone
+         */
+        default Optional<FormerSave> formerSave() {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * A former save of a draft that the target branch holds and that did not settle the draft
+     * ({@link Attempt#formerSave()}).
+     *
+     * @param commitId the full id of the save commit, a commit in the history of the tip of the attempt
+     * @param paths    the repository-relative paths the save commit changed against its parent, added, changed and
+     *                 deleted ones, sorted
+     * @since 0.1
+     */
+    record FormerSave(String commitId, List<String> paths) {
+
+        /**
+         * Copies the paths.
+         *
+         * @param commitId the full id of the save commit
+         * @param paths    the paths the save commit changed
+         * @throws NullPointerException if {@code commitId}, {@code paths} or one of the paths is {@code null}
+         */
+        public FormerSave {
+            Objects.requireNonNull(commitId, "commitId");
+            paths = List.copyOf(Objects.requireNonNull(paths, "paths"));
+        }
     }
 
     /**
