@@ -246,12 +246,18 @@ final class SaveAttempt {
                     return Optional.of(passedOn(changes));
                 }
                 List<PathChange> changed = Objects.requireNonNull(changes.value());
-                if (changed.isEmpty() && !onlyTheStep(request, draft, records, applied, base)) {
-                    return Optional.of(unchanged(request, drafted, base));
+                // the caller's own commits the branch holds unseen: no conflict of a repeat, and told to its step
+                List<RevCommit> own = new ArrayList<>();
+                for (ObjectId save : AppliedDrafts.published(repository, draftCommit, baseCommit, records)) {
+                    own.add(RepositoryReader.parseCommit(walk, save));
                 }
-                List<String> conflicts = SaveTrees.conflicts(repository, changed, request.expected(), baseCommit);
+                List<String> conflicts = SaveTrees.conflicts(repository, changed, request.expected(), baseCommit,
+                        own);
                 if (!conflicts.isEmpty()) {
                     return Optional.of(new SaveResult.Conflicting(conflicts));
+                }
+                if (changed.isEmpty() && !onlyTheStep(request, draft, records, applied, base)) {
+                    return Optional.of(unchanged(request, drafted, base));
                 }
                 var edited = SaveTrees.edits(repository, changed, draftCommit.getTree());
                 if (!edited.isOk()) {
@@ -262,7 +268,15 @@ final class SaveAttempt {
                 if (step == null) {
                     return apply(request, drafted, base, edits, SaveBinaries.Puts.NONE);
                 }
-                var stepped = step(request, step, new SaveTrees.View(repository, baseCommit, edits));
+                SaveStep.@Nullable FormerSave former = null;
+                if (!own.isEmpty()) {
+                    var read = SaveTrees.former(repository, own.getLast());
+                    if (!read.isOk()) {
+                        return Optional.of(passedOn(read));
+                    }
+                    former = read.value();
+                }
+                var stepped = step(request, step, new SaveTrees.View(repository, baseCommit, edits, former));
                 SaveResult.@Nullable NotSaved ended = stepped.ended();
                 if (ended != null) {
                     return Optional.of(ended);

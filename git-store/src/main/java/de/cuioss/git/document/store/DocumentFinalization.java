@@ -418,6 +418,15 @@ final class DocumentFinalization {
                 boolean newerSaveExists = movedOn(repository, merged, request.key(), compared);
                 return Optional.of(referenceAndPush(request, merged, reference, number, newerSaveExists));
             }
+            // the state asked for is the newest version already: a repeat after a lost answer, or a second call
+            VersionTags.@Nullable VersionTag newest = versions.latest();
+            if (newest != null && isNewestVersion(repository, newest.commit(), request, source)) {
+                LOGGER.debug("A finalize in %s finds its state as the newest version; nothing written",
+                        clone.alias());
+                request.receipt().recordCommit(newest.commit().name());
+                return Optional.of(StoreResult.ok(
+                        new Version(newest.reference(), newest.commit().name(), newest.number(), false)));
+            }
             @Nullable ObjectId baseline = main == null ? versions.previous()
                     : baseline(repository, main, versions.previous(), request.key(), source);
             return checkedAndWritten(request,
@@ -546,9 +555,14 @@ final class DocumentFinalization {
             request.updates().add(StoreEvents.Update.pushed(reference, ObjectId.zeroId().name(), commit.name()));
             return StoreResult.ok(new Version(reference, commit.name(), number, newerSaveExists));
         }
-        boolean refused = pushed.outcome() == GitOutcome.LEASE_REFUSED || pushed.outcome() == GitOutcome.REJECTED;
-        if (refused && remoteReferenceAt(request, reference, commit)) {
-            LOGGER.debug("A version reference in %s was refused because the remote holds it at the version commit",
+        // a refusal can mean that the remote holds the reference already, and a transport failure can have lost the
+        // answer of a push the remote took (GDR-CORE-7): the remote is asked, never assumed
+        boolean asked = switch (pushed.outcome()) {
+            case LEASE_REFUSED, REJECTED, UNREACHABLE, FAILED -> true;
+            default -> false;
+        };
+        if (asked && remoteReferenceAt(request, reference, commit)) {
+            LOGGER.debug("A version reference in %s was not acknowledged, and the remote holds it at the version commit",
                     clone.alias());
             return StoreResult.ok(new Version(reference, commit.name(), number, newerSaveExists));
         }
@@ -926,6 +940,76 @@ final class DocumentFinalization {
     }
 
     /**
+     * Whether the state a finalize asks for is the newest version of the document already, so the finalize returns
+     * that version and writes none: the version commit has the shape a finalize writes ({@link #versionShaped}) and
+     * holds the state. The state is the pinned commit, or without a pin the fetched tip of the branch. For a
+     * per-document collection the version holds it when it merged that very commit. For a numbered collection, whose
+     * version commit has only {@code main} as its parent, the version holds it when every path of the entry is the
+     * same in both and no commit from the source commit the version names ({@link #namedSource}) to the state
+     * changed one, so an entry that was changed and changed back is a new state; a save of another entry of the
+     * collection changes none.
+     *
+     * @param version the commit of the newest version, a version commit on {@code main} ({@link VersionTags})
+     * @param source  the fetched tip of the working or collection branch
+     */
+    private static boolean isNewestVersion(Repository repository, ObjectId version, Request request, ObjectId source)
+            throws IOException {
+        DocumentKey key = request.key();
+        @Nullable ObjectId pinned = request.pinned();
+        ObjectId state = pinned == null ? source : pinned;
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            RevCommit commit = RepositoryReader.parseCommit(walk, version);
+            if (!versionShaped(repository, commit, key, source)) {
+                return false;
+            }
+            if (key.collection().kind() != DocumentCollection.Kind.NUMBERED) {
+                return !movedOn(repository, version, key, state);
+            }
+            walk.parseBody(commit);
+            @Nullable ObjectId named = namedSource(repository, commit);
+            return named != null && heldCommitTree(repository, state) != null
+                    && entryKept(repository, commit.getTree(), key, named, state);
+        }
+    }
+
+    /**
+     * The source commit a version commit names in its trailer {@value IdentityTrailers#SOURCE_COMMIT}, which the store
+     * writes last ({@link #metadata}); {@code null} when the commit names none, several or a text that is no full
+     * commit id, or one the clone does not hold as a commit. The commit is a version commit on {@code main} already,
+     * so its trailer is the store's own; it decides nothing about whether a commit is a version.
+     */
+    private static @Nullable ObjectId namedSource(Repository repository, RevCommit version) throws IOException {
+        List<String> named = RepositoryReader.read(version, "commit",
+                () -> version.getFooterLines(IdentityTrailers.SOURCE_COMMIT).stream().distinct().toList());
+        if (named.size() != 1 || !FULL_COMMIT_ID.matcher(named.getFirst()).matches()) {
+            return null;
+        }
+        ObjectId source = ObjectId.fromString(named.getFirst());
+        return heldCommitTree(repository, source) == null ? null : source;
+    }
+
+    /**
+     * Whether every commit on the first-parent chain from a state back to the source commit of a version holds the
+     * paths of the entry as the version does. A chain that does not reach the source commit proves nothing.
+     */
+    private static boolean entryKept(Repository repository, ObjectId versionTree, DocumentKey key, ObjectId source,
+            ObjectId state) throws IOException {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            RevCommit commit = RepositoryReader.parseCommit(walk, state);
+            while (commit != null) {
+                if (!onlyEntryUnchanged(repository, versionTree, commit.getTree(), key)) {
+                    return false;
+                }
+                if (commit.equals(source)) {
+                    return true;
+                }
+                commit = commit.getParentCount() == 0 ? null : RepositoryReader.parseCommit(walk, commit.getParent(0));
+            }
+            return false;
+        }
+    }
+
+    /**
      * Whether a commit, the fetched tip of the working or collection branch or, for a pinned finalize, the pinned
      * commit, is newer than a merged version whose reference is missing: for a per-document collection, it is not the
      * parent the version commit merged (or, onto an absent {@code main}, its only parent); for a numbered collection, a
@@ -1020,7 +1104,7 @@ final class DocumentFinalization {
     private static Versions versions(Repository repository, DocumentKey key) throws IOException {
         VersionTags tags = VersionTags.of(repository, key);
         VersionTags.@Nullable VersionTag latest = tags.latest();
-        return new Versions(tags.nextNumber(), latest == null ? null : latest.commit());
+        return new Versions(tags.nextNumber(), latest == null ? null : latest.commit(), latest);
     }
 
     /** The message of a version commit, composed by the store. */
@@ -1176,7 +1260,8 @@ final class DocumentFinalization {
      *
      * @param next     the number of this version
      * @param previous the commit of the latest version; {@code null} for the first version
+     * @param latest   the latest version; {@code null} for the first version
      */
-    private record Versions(long next, @Nullable ObjectId previous) {
+    private record Versions(long next, @Nullable ObjectId previous, VersionTags.@Nullable VersionTag latest) {
     }
 }

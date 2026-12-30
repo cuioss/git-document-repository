@@ -279,6 +279,41 @@ public final class AppliedDrafts {
         return newest;
     }
 
+    /**
+     * The save commits of the former saves of a draft that the target branch holds although they did not settle the
+     * draft: of the records written before a push, those whose save commit the clone holds in the history of the
+     * base and whose draft commit the draft descends from. They are the caller's own commits, read from what the
+     * store recorded and from the fetched branch, never from a time or from equal content; the commit of another
+     * draft or of another person is never among them.
+     *
+     * @param repository the clone
+     * @param draft      the draft commit
+     * @param base       the tip of the target branch; {@code null} for none
+     * @param records    what the saves of the draft recorded
+     * @return the save commits, each before the ones that descend from it; empty when the branch holds none
+     * @throws IOException if a commit cannot be read
+     */
+    static List<ObjectId> published(Repository repository, ObjectId draft, @Nullable ObjectId base, Records records)
+            throws IOException {
+        List<ObjectId> published = new ArrayList<>();
+        if (base == null) {
+            return published;
+        }
+        for (Map.Entry<ObjectId, ObjectId> save : records.applying().entrySet()) {
+            ObjectId commit = save.getKey();
+            if (repository.getObjectDatabase().has(commit) && descends(repository, base, commit)
+                    && repository.getObjectDatabase().has(save.getValue())
+                    && descends(repository, draft, save.getValue())) {
+                int index = 0;
+                while (index < published.size() && descends(repository, commit, published.get(index))) {
+                    index++;
+                }
+                published.add(index, commit);
+            }
+        }
+        return published;
+    }
+
     private static @Nullable ObjectId tip(Repository repository, String name) throws IOException {
         @Nullable Ref ref = RepositoryReader.reference(repository, name).orElse(null);
         return ref == null ? null : ref.getObjectId();

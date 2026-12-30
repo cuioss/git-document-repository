@@ -151,6 +151,9 @@ public final class SignatureVerification {
     /** The detail, after the reference, of a history that reaches a shallow boundary. */
     static final String SHALLOW = "history is shallow";
 
+    /** The detail of a verification by commit id whose text is no full commit id; it does not repeat the text. */
+    static final String NO_FULL_COMMIT_ID = "commitId: not a full commit id";
+
     /** The detail, after the reference, of a shallow boundary that changed while the walk ran. */
     static final String SHALLOW_CHANGED = "shallow boundary changed";
 
@@ -248,58 +251,115 @@ public final class SignatureVerification {
         Objects.requireNonNull(allowedSigners, "allowedSigners");
         try {
             @Nullable Ref ref = RepositoryReader.reference(repository, reference).orElse(null);
-            if (ref == null || ref.getObjectId() == null) {
-                return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), null,
-                        reference + ": not found");
-            }
-            Set<ObjectId> shallow = Set.copyOf(repository.getObjectDatabase().getShallowCommits());
-            // in the order found; a source several commits name is listed once
-            Set<UnverifiedCommit> unverified = new LinkedHashSet<>();
-            int commits = 0;
-            try (RevWalk walk = walk(repository)) {
-                ObjectReader reader = walk.getObjectReader();
-                PriorityQueue<Walked> queue = new PriorityQueue<>(NEWEST_FIRST);
-                Set<ObjectId> seen = new HashSet<>();
-                ObjectId start = start(reader, walk, ref.getObjectId());
-                long sequence = 0;
-                seen.add(start);
-                queue.add(new Walked(check(walk, start, allowedSigners), sequence++));
-                while (!queue.isEmpty()) {
-                    Walked commit = queue.poll();
-                    if (shallow.contains(commit.id())) {
-                        // the parents of a shallow commit are absent, so the commits beyond it cannot be checked
-                        return StoreResult.of(StoreOutcome.INCOMPLETE, reference + ": " + SHALLOW);
-                    }
-                    commits++;
-                    @Nullable Reason reason = commit.reason();
-                    if (reason != null) {
-                        unverified.add(new UnverifiedCommit(commit.id().name(), reason));
-                    }
-                    List<ObjectId> behind = new ArrayList<>(commit.parents());
-                    behind.addAll(sourceCommits(walk, commit.id(), unverified));
-                    for (ObjectId parent : behind) {
-                        if (seen.add(parent)) {
-                            queue.add(new Walked(check(walk, parent, allowedSigners), sequence++));
-                        }
-                    }
-                }
-            }
-            // the walk stops at the shallow boundary read before it; a boundary that changed in between may have let it
-            // read parents a fetch has removed or skip ones it has added, so the verification fails closed
-            if (!shallow.equals(Set.copyOf(repository.getObjectDatabase().getShallowCommits()))) {
-                return StoreResult.of(StoreOutcome.INCOMPLETE, reference + ": " + SHALLOW_CHANGED);
-            }
-            LOGGER.info(GitStoreLogMessages.INFO.SIGNATURES_VERIFIED, commits, unverified.size());
-            return StoreResult.ok(List.copyOf(unverified));
+            @Nullable ObjectId target = ref == null ? null : ref.getObjectId();
+            return target == null ? notFound(reference) : walked(repository, reference, target, allowedSigners);
         }
         // a repository that cannot be read ends the verification as a result, naming the class of the failure only
         // (GDR-STORE-14, GDR-NFR-3): an IOException of a read, a malformed commit or tree and an object too large to
         // load included (every read goes through RepositoryReader, which converts JGit 8.0.0's unchecked parse
         // failures and its LargeObjectException into a CorruptObjectException); every other exception propagates
         catch (IOException e) {
-            return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
-                    reference + ": " + e.getClass().getSimpleName());
+            return unreadable(reference, e);
         }
+    }
+
+    /**
+     * Verifies the signature of every commit reachable from a commit against trusted keys: the walk, the findings and
+     * the limits of {@link #verify(Repository, String, AllowedSigners)}, started at the commit the caller names and
+     * not at what a reference points to when the verification runs. A caller that verifies before it finalizes reads
+     * the tip of the branch, verifies that commit and finalizes pinned to it
+     * ({@link StoreWriter#finalizeVersion(Caller, Attestation, DocumentKey, String)}): the verification is then one of
+     * the commit the finalize takes, whatever the branch does in between. No setting makes a finalize refuse a commit
+     * that was not verified.
+     *
+     * @param repository     the repository, read only
+     * @param commitId       the full id of the commit, 40 lower-case hexadecimal digits
+     * @param allowedSigners the trusted keys
+     * @return the results of {@link #verify(Repository, String, AllowedSigners)}, each detail naming the commit id in
+     *         the place of the reference; {@link StoreOutcome#MALFORMED} with {@value #NO_FULL_COMMIT_ID} for a text
+     *         that is no full commit id, which the detail does not repeat; the passed-on
+     *         {@link GitOutcome#NOT_FOUND} with {@code <commit id>: not found} for an id the repository holds no
+     *         commit under: an object it lacks, and a tree, a blob or an annotated tag
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public static StoreResult<List<UnverifiedCommit>> verifyCommit(Repository repository, String commitId,
+            AllowedSigners allowedSigners) {
+        Objects.requireNonNull(repository, "repository");
+        Objects.requireNonNull(commitId, "commitId");
+        Objects.requireNonNull(allowedSigners, "allowedSigners");
+        if (!FULL_ID.matcher(commitId).matches()) {
+            return StoreResult.of(StoreOutcome.MALFORMED, NO_FULL_COMMIT_ID);
+        }
+        try {
+            @Nullable ObjectId commit;
+            try (ObjectReader reader = repository.newObjectReader()) {
+                commit = sourceCommit(reader, commitId);
+            }
+            return commit == null ? notFound(commitId) : walked(repository, commitId, commit, allowedSigners);
+        } catch (IOException e) {
+            // as for a reference: the class of the failure only
+            return unreadable(commitId, e);
+        }
+    }
+
+    /** The result for a reference or a commit id that names no commit of the repository. */
+    private static StoreResult<List<UnverifiedCommit>> notFound(String named) {
+        return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), null, named + ": not found");
+    }
+
+    /** The result for a repository that cannot be read, naming the class of the failure only. */
+    private static StoreResult<List<UnverifiedCommit>> unreadable(String named, IOException e) {
+        return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                named + ": " + e.getClass().getSimpleName());
+    }
+
+    /**
+     * The walk of a verification from an object: the target of a reference, annotated tags followed, or a commit.
+     *
+     * @param named  the reference or the commit id the details name
+     * @param target the object the walk starts at
+     */
+    private static StoreResult<List<UnverifiedCommit>> walked(Repository repository, String named, ObjectId target,
+            AllowedSigners allowedSigners) throws IOException {
+        Set<ObjectId> shallow = Set.copyOf(repository.getObjectDatabase().getShallowCommits());
+        // in the order found; a source several commits name is listed once
+        Set<UnverifiedCommit> unverified = new LinkedHashSet<>();
+        int commits = 0;
+        try (RevWalk walk = walk(repository)) {
+            ObjectReader reader = walk.getObjectReader();
+            PriorityQueue<Walked> queue = new PriorityQueue<>(NEWEST_FIRST);
+            Set<ObjectId> seen = new HashSet<>();
+            ObjectId start = start(reader, walk, target);
+            long sequence = 0;
+            seen.add(start);
+            queue.add(new Walked(check(walk, start, allowedSigners), sequence++));
+            while (!queue.isEmpty()) {
+                Walked commit = queue.poll();
+                if (shallow.contains(commit.id())) {
+                    // the parents of a shallow commit are absent, so the commits beyond it cannot be checked
+                    return StoreResult.of(StoreOutcome.INCOMPLETE, named + ": " + SHALLOW);
+                }
+                commits++;
+                @Nullable Reason reason = commit.reason();
+                if (reason != null) {
+                    unverified.add(new UnverifiedCommit(commit.id().name(), reason));
+                }
+                List<ObjectId> behind = new ArrayList<>(commit.parents());
+                behind.addAll(sourceCommits(walk, commit.id(), unverified));
+                for (ObjectId parent : behind) {
+                    if (seen.add(parent)) {
+                        queue.add(new Walked(check(walk, parent, allowedSigners), sequence++));
+                    }
+                }
+            }
+        }
+        // the walk stops at the shallow boundary read before it; a boundary that changed in between may have let it
+        // read parents a fetch has removed or skip ones it has added, so the verification fails closed
+        if (!shallow.equals(Set.copyOf(repository.getObjectDatabase().getShallowCommits()))) {
+            return StoreResult.of(StoreOutcome.INCOMPLETE, named + ": " + SHALLOW_CHANGED);
+        }
+        LOGGER.info(GitStoreLogMessages.INFO.SIGNATURES_VERIFIED, commits, unverified.size());
+        return StoreResult.ok(List.copyOf(unverified));
     }
 
     /** The order of the walk: the newest commit time first, then the order in which the commits were reached. */
