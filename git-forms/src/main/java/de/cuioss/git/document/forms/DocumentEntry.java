@@ -36,7 +36,8 @@ import org.jspecify.annotations.Nullable;
  * out, so an entry that reaches a log message or a detail carries none of them (GDR-NFR-3).
  *
  * @param state          the current state; {@code null} for a document that cannot be read: a file or part that
- *                       cannot be decoded, a {@code gdr.state} that is no string, or a file that records another kind
+ *                       cannot be decoded, a file that holds a state, a status that cannot be decoded, or a file that
+ *                       records another kind
  *                       than the kind of its collection (GDR-FORMS-15)
  * @param name           the value of the name field of the kind (GDR-FORMS-14); {@code null} for a kind without a name
  *                       field or whose name field is marked as personal data (GDR-FORMS-21), a document that holds
@@ -44,9 +45,9 @@ import org.jspecify.annotations.Nullable;
  * @param stages         the status per stage name, in the order of the workflow (GDR-FORMS-5)
  * @param deadlineFields the string value of every field a {@code field} rule of the workflow names that the
  *                       document holds as a string (GDR-FORMS-6)
- * @param notHolding     the positions in {@link Workflow#deadlines()}, counted from 0, of the deadlines whose condition
+ * @param notHolding     the positions in {@link StageSet#deadlines()}, counted from 0, of the deadlines whose condition
  *                       does not hold for the document, which give it no deadline
- * @param met            the positions in {@link Workflow#deadlines()}, counted from 0, of the deadlines whose
+ * @param met            the positions in {@link StageSet#deadlines()}, counted from 0, of the deadlines whose
  *                       {@code met-by} field the document holds with a value other than an empty string
  * @param tags           the values of the tag fields of the document (GDR-FORMS-10), in the order of its data, as
  *                       stored and not checked again; the fields are found from the structure of the schema, so also

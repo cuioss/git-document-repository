@@ -23,8 +23,6 @@ import java.util.Map;
 import java.util.Objects;
 
 
-import de.cuioss.git.document.forms.DocumentTransitions.Definition;
-
 /**
  * The stages of one kind of document (GDR-FORMS-5): the status of every {@link Stage} of its workflow, derived from the
  * data of a document joined with its parts and never stored apart from them.
@@ -51,7 +49,7 @@ public final class Stages {
      */
     public static final String COMPLETION = "completion";
 
-    private final Definition definition;
+    private final DocumentDefinition definition;
 
     /**
      * Creates the stages of a kind.
@@ -59,7 +57,7 @@ public final class Stages {
      * @param definition the kind, its schema, its workflow and its template
      * @throws NullPointerException if {@code definition} is {@code null}
      */
-    public Stages(Definition definition) {
+    public Stages(DocumentDefinition definition) {
         this.definition = Objects.requireNonNull(definition, "definition");
     }
 
@@ -73,7 +71,7 @@ public final class Stages {
     public Map<String, StageStatus> status(Map<String, ?> data) {
         Objects.requireNonNull(data, "data");
         Map<String, StageStatus> status = new LinkedHashMap<>();
-        for (Stage stage : definition.workflow().stages()) {
+        for (Stage stage : definition.stages().stages()) {
             status.put(stage.name(), status(stage, data));
         }
         return Collections.unmodifiableMap(status);
@@ -107,7 +105,7 @@ public final class Stages {
      * @throws NullPointerException if {@code data} is {@code null}
      */
     public List<String> openStages(Map<String, ?> data) {
-        return openStages(definition.workflow().stages(), data);
+        return openStages(definition.stages().stages(), data);
     }
 
     /** The names of the open stages among {@code stages} on the data, in the order given; shared with {@link StageChecks}. */
@@ -132,7 +130,7 @@ public final class Stages {
      * @throws NullPointerException if an argument is {@code null}
      */
     public List<String> openPredecessors(Stage stage, Map<String, ?> data) {
-        return openPredecessors(definition.workflow().stages(), stage, data);
+        return openPredecessors(definition.stages().stages(), stage, data);
     }
 
     /** The names of the open predecessors of {@code stage} among {@code stages}; shared with {@link StageChecks}. */

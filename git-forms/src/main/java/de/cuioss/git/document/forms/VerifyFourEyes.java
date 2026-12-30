@@ -59,7 +59,8 @@ import org.jspecify.annotations.Nullable;
  * below none of them, or below several, is reported as not checked. {@code <git-dir>}
  * is the git directory of the repository, a bare clone included, opened on a {@link RefusingFS}, which runs no hook
  * and no external program. {@code <configuration-dir>} holds the file {@value KindConfiguration#FILE} and the schema
- * and workflow files its kinds reference, and {@code <alias>} is the value of {@code repository} of the kinds the
+ * files and the workflow units its kinds reference, read in the dialect of the library
+ * ({@link DocumentDialect#standard()}), and {@code <alias>} is the value of {@code repository} of the kinds the
  * repository holds, read as {@link ListDocuments} reads them. Nothing is written: no reference, no object and no
  * index file.
  * <p>
@@ -338,8 +339,9 @@ public final class VerifyFourEyes {
         private Placed placed(Configured configured, String path) {
             Kind kind = configured.kind().at(path);
             var layout = new DocumentLayout(kind, configured.schema());
-            return new Placed(layout, new TransitionGuards(configured.workflow(), source.history(), source.files(),
-                    layout, kind.isNumbered(), kind.template() != null));
+            // the rule of the commits reads no part of a stage
+            return new Placed(layout, new TransitionGuards(configured.workflow(), List.of(), source.history(),
+                    source.files(), layout, kind.isNumbered(), kind.template() != null));
         }
 
         /**
@@ -395,7 +397,7 @@ public final class VerifyFourEyes {
          *
          * @throws ReadFailure for an I/O failure while reading the repository
          */
-        private void check(Placed placement, Workflow workflow, Version version) {
+        private void check(Placed placement, DocumentUnits workflow, Version version) {
             CloneReader clone = source.files();
             String directory = placement.directory(version);
             Set<String> broken = new LinkedHashSet<>();
@@ -431,7 +433,7 @@ public final class VerifyFourEyes {
         }
 
         /** The transitions of a workflow that ids name, in the order of the ids. */
-        private static List<Transition> declared(Workflow workflow, List<String> ids) {
+        private static List<Transition> declared(DocumentUnits workflow, List<String> ids) {
             return ids.stream()
                     .flatMap(id -> workflow.transitions().stream().filter(declared -> declared.id().equals(id)))
                     .toList();

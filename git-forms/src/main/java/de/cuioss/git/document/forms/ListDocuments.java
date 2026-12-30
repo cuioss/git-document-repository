@@ -71,8 +71,9 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * It is called as {@code ListDocuments [--path <path>] [--names] <git-dir> <configuration-dir> <alias>}. {@code <git-dir>} is the git
  * directory of the repository, a bare clone included, opened on a {@link RefusingFS}, which runs no hook and no
- * external program. {@code <configuration-dir>} holds the file {@value KindConfiguration#FILE} and the schema and
- * workflow files its kinds reference, and {@code <alias>} is the value of {@code repository} of the kinds the
+ * external program. {@code <configuration-dir>} holds the file {@value KindConfiguration#FILE} and the schema files and
+ * the workflow units its kinds reference, a unit read in the dialect of the library
+ * ({@link DocumentDialect#standard()}), and {@code <alias>} is the value of {@code repository} of the kinds the
  * repository holds; the kinds of every other alias are not listed and their files not read. {@code <path>} is the path
  * of the alias inside the repository ({@code StoreRepository.path()}); without the option the alias is read at the
  * root, and a value that is no such path is a usage error. The configuration is read
@@ -84,7 +85,8 @@ import org.jspecify.annotations.Nullable;
  * {@code refs/heads/main}; the entries of a numbered kind those at the tip of the collection branch
  * {@code refs/heads/<collection>} or of {@code refs/heads/main}. Each is read from its branch, and from {@code main}
  * only when the branch does not hold it; a draft, which no branch holds, is not listed. Of a document only
- * {@value DocumentLayout#DOCUMENT_FILE} is read, bounded at {@value OutputCheck#MAX_FILE_BYTES} bytes, through
+ * {@value DocumentLayout#DOCUMENT_FILE}, bounded at {@value OutputCheck#MAX_FILE_BYTES} bytes, and its status, the
+ * file {@code status.yaml} of its reserved directory, bounded at 4096 bytes, are read, through
  * {@link RepositoryReader} of {@code git-core}. Nothing is written: no reference, no object and no index file.
  * <p>
  * A line holds five columns, separated by one tabulator, kinds in the order of the configuration, documents and
@@ -97,7 +99,8 @@ import org.jspecify.annotations.Nullable;
  * encodes, of an entry the commit time of the oldest commit that changed its file; {@code -} for an id that is no
  * ULID;</li>
  * <li>the id of the kind;</li>
- * <li>the state, {@code gdr.state}, the initial state of the workflow for a file without one;</li>
+ * <li>the state the status of the document or entry names, the initial state of the workflow for one without a
+ * status;</li>
  * <li>the name, the value of the name field of the kind ({@link FormSchema#titleProperty()}), printed only with
  * {@value #NAMES}; {@code -} without the option, for a kind without a name field, for a document without a name and for
  * a name field the schema marks as personal data ({@value FormSchema#PERSONAL}, GDR-FORMS-21), whose value is never
@@ -108,8 +111,11 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A document or entry that cannot be read is left out and reported on standard error as
  * {@code MALFORMED <path>: <problem>}, never with a value of its file: a file above the bound, one that is no regular
- * file, one that cannot be decoded, one that records another kind than the kind of its collection (GDR-FORMS-15), and
- * one whose state is no string. The exit code is {@value #LISTED} when every document and entry found is listed,
+ * file, one that cannot be decoded, one that records another kind than the kind of its collection (GDR-FORMS-15), one
+ * that holds a state of its own under the reserved key, and one whose status is no regular file, is above its bound
+ * or cannot be decoded. A status the unit of the kind has no place for is listed with the state it names, behind
+ * {@value DocumentStatus#ELSEWHERE} where the unit declares a state of that name. The exit code is {@value #LISTED}
+ * when every document and entry found is listed,
  * {@value #UNREADABLE} when one was left out, and {@value #FAILED} for a usage error, a configuration the library does
  * not accept, an alias without a kind, a directory that holds no repository and a read failure, each with one line on
  * standard error. Every printed line is one line: a backslash is printed as {@code \\}, a control character, a line or
@@ -224,7 +230,7 @@ public final class ListDocuments {
     }
 
     /** A kind of a repository with what a main class reads of its configuration. */
-    record Configured(Kind kind, FormSchema schema, Workflow workflow) {
+    record Configured(Kind kind, FormSchema schema, DocumentUnits workflow) {
     }
 
     /**
@@ -250,7 +256,7 @@ public final class ListDocuments {
             if (!schema.isOk()) {
                 return passOn(schema);
             }
-            FormsResult<Workflow> workflow = workflow(configuration, kind);
+            FormsResult<DocumentUnits> workflow = workflow(configuration, kind);
             return workflow.isOk() ? FormsResult.ok(Optional.of(new Configured(kind,
                     Objects.requireNonNull(schema.value()), Objects.requireNonNull(workflow.value()))))
                     : passOn(workflow);
@@ -268,9 +274,9 @@ public final class ListDocuments {
      *         workflow or the schema of a wanted kind the library does not accept
      */
     static FormsResult<List<Configured>> kindsWith(Path configuration, String alias, String path,
-            Predicate<Workflow> wanted) {
+            Predicate<DocumentUnits> wanted) {
         return kinds(configuration, alias, path, kind -> {
-            FormsResult<Workflow> workflow = workflow(configuration, kind);
+            FormsResult<DocumentUnits> workflow = workflow(configuration, kind);
             if (!workflow.isOk()) {
                 return passOn(workflow);
             }
@@ -314,9 +320,9 @@ public final class ListDocuments {
         return FormsResult.ok(kinds);
     }
 
-    private static FormsResult<Workflow> workflow(Path configuration, Kind kind) {
-        FormsResult<byte[]> content = LocalFiles.read(configuration, kind.workflow(), Workflow.MAX_FILE_BYTES);
-        return content.isOk() ? Workflow.parse(kind.workflow(), Objects.requireNonNull(content.value()))
+    private static FormsResult<DocumentUnits> workflow(Path configuration, Kind kind) {
+        FormsResult<byte[]> content = LocalFiles.read(configuration, kind.workflow(), DocumentUnits.MAX_FILE_BYTES);
+        return content.isOk() ? DocumentUnits.parse(kind.workflow(), Objects.requireNonNull(content.value()))
                 : passOn(content);
     }
 
@@ -468,8 +474,11 @@ public final class ListDocuments {
                 return malformed(path, String.valueOf(decoded.detail()));
             }
             Map<String, @Nullable Object> data = Objects.requireNonNull(decoded.value());
-            FormsResult<String> state = TransitionStep.stateOf(data, path, configured.kind().id(),
-                    configured.workflow().initialState());
+            Optional<String> refused = DocumentStatus.refusal(data, configured.kind().id());
+            if (refused.isPresent()) {
+                return malformed(path, refused.get());
+            }
+            FormsResult<String> state = state(configured, source);
             if (!state.isOk()) {
                 return state;
             }
@@ -481,6 +490,31 @@ public final class ListDocuments {
                     configured.kind().id(),
                     VerifyOutput.printable(Objects.requireNonNull(state.value())),
                     name == null || name.isEmpty() ? NONE : VerifyOutput.printable(name)));
+        }
+
+        /**
+         * The state of a document or entry, from its status at the tip its file is read from
+         * ({@link DocumentStatus#stated}): the initial state of the unit without a status.
+         *
+         * @return the state, or the passed-on {@link StoreOutcome#MALFORMED} for a status that is no regular file,
+         *         is larger than the bound of a status or cannot be decoded, its detail naming the path and the
+         *         problem
+         */
+        private FormsResult<String> state(Configured configured, Source source) throws IOException {
+            String statusPath = DocumentStatus.path(source.path());
+            RevCommit commit = RepositoryReader.parseCommit(walk, source.commit());
+            Optional<RepositoryReader.PathEntry> entry = RepositoryReader.findEntry(walk.getObjectReader(),
+                    statusPath, commit.getTree());
+            if (entry.isEmpty()) {
+                return DocumentStatus.stated(Optional.empty(), statusPath, configured.workflow());
+            }
+            if ((entry.get().rawMode() & FileMode.TYPE_MASK) != FileMode.TYPE_FILE) {
+                return malformed(statusPath, NOT_A_FILE);
+            }
+            Optional<byte[]> content = RepositoryReader.readBlob(walk.getObjectReader(), entry.get().objectId(),
+                    DocumentStatus.MAX_BYTES);
+            return content.isEmpty() ? malformed(statusPath, DocumentStatus.TOO_LARGE)
+                    : DocumentStatus.stated(content, statusPath, configured.workflow());
         }
 
         /**

@@ -37,7 +37,6 @@ import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
-import de.cuioss.git.document.forms.DocumentTransitions.Definition;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreIndex;
@@ -57,18 +56,23 @@ import org.jspecify.annotations.Nullable;
  * whose {@code when} does not hold for the document joined with its parts and the positions of the deadlines whose
  * {@code met-by} field is set. {@link #statuses(StoreIndex, Repository, Instant)}
  * then reads, per document, the current state from the indexed target branch of its key, else from {@code main}, as
- * {@link DocumentTransitions} does, and evaluates the deadlines of that state ({@link Workflow#deadlines(String)}),
+ * {@link DocumentTransitions} does, and evaluates the deadlines of that state ({@link StageSet#deadlines(String)}),
  * without those whose condition does not hold and those whose rule gives no due instant, by the rules of
  * {@link Deadline}: a deadline whose {@code met-by}
  * field is set is {@link Status#MET}, every other one {@link Status#MISSED} when its due instant is at or before the
  * instant asked about and {@link Status#OPEN} before it. The document search lists the missed ones
  * ({@link DocumentQuery#withDueAtOrBefore}, GDR-FORMS-11). The instant a document entered its
- * current state is the commit time of the oldest commit of the trailing run of commits that changed its file and whose
- * file holds that state, a version that cannot be decoded passed over, read with
- * {@link RepositoryReader#history(Repository, String, String, int)} of {@code git-core} from the indexed commit of the source; a save that keeps the state continues the run, and a state
- * left and entered again starts a new one. It is computed on every call and read only for a state with a
+ * current state is the commit time of the oldest commit of the trailing run of commits that changed its status
+ * ({@link DocumentStatus}) and whose status names that state, a version that cannot be decoded passed over, read with
+ * {@link RepositoryReader#history(Repository, String, String, int)} of {@code git-core} from the indexed commit of the
+ * source; a save of content
+ * alone leaves the status as it is and is no commit of the run, and a state left and entered again starts a new one. A
+ * document without a status, which no call of {@link DocumentTransitions} leaves behind, has no such commit and so no
+ * due instant from a {@code within} or {@code review-interval} rule. It
+ * is computed on every call and read only for a state with a
  * {@code within} or {@code review-interval} rule; the walk ends
- * at the first commit whose file holds another state, or no file, and reads the history in pages of
+ * at the first commit whose status names another state, or that holds no file of the document, and reads the history in
+ * pages of
  * {@value #FIRST_PAGE} commits that double while the run goes on.
  * <p>
  * Nothing is stored and nothing is written: no file, reference or object. {@code statuses} answers from an index
@@ -85,7 +89,7 @@ public final class Deadlines {
     /** The commits of the first page of a history walk; each further page doubles it. */
     static final int FIRST_PAGE = 16;
 
-    private final Definition definition;
+    private final DocumentDefinition definition;
     private final DocumentCollection collection;
     private final DocumentLayout layout;
     private final YamlDocumentCodec codec;
@@ -98,7 +102,7 @@ public final class Deadlines {
      * @throws NullPointerException     if {@code definition} is {@code null}
      * @throws IllegalArgumentException if the collection or the layout of the kind cannot be created
      */
-    public Deadlines(Definition definition) {
+    public Deadlines(DocumentDefinition definition) {
         this.definition = Objects.requireNonNull(definition, "definition");
         Kind kind = definition.kind();
         this.collection = DocumentEntries.collection(kind);
@@ -163,7 +167,7 @@ public final class Deadlines {
         if (state == null) {
             return malformed(key, "the file cannot be read");
         }
-        List<Deadline> declared = definition.workflow().deadlines();
+        List<Deadline> declared = definition.stages().deadlines();
         List<Applicable> deadlines = new ArrayList<>();
         for (int position = 0; position < declared.size(); position++) {
             Deadline deadline = declared.get(position);
@@ -206,17 +210,20 @@ public final class Deadlines {
 
     /**
      * The instant a document entered its current state: the commit time of the oldest commit of the trailing run of
-     * commits that changed its file and whose file holds the state. Empty when no commit of the source holds the file.
-     * The run ends at a commit without the file or whose file holds another state. A version of the file that cannot
-     * be decoded, that records another kind or whose {@code gdr.state} is no string says nothing about the state, so it
-     * neither ends the run nor dates it; one Git cannot read ends the call with the passed-on failure.
+     * commits that changed its status ({@link DocumentStatus}) and whose status names the state, so a save of content
+     * alone, which leaves the status as it is, does not date it. Empty when no commit of the source changed the
+     * status, as for a document that has made no transition. The run ends at a commit without the file of the
+     * document or whose status names another state. A version whose file of the document cannot be decoded or
+     * records another kind, or whose status cannot be decoded, says nothing about the state, so it neither ends the
+     * run nor dates it; one Git cannot read ends the call with the passed-on failure.
      */
     private FormsResult<Optional<Instant>> entered(Repository clone, CloneReader files, DocumentKey key,
             String commitId, String state) {
         String path = documentPath(key);
+        String statusPath = DocumentStatus.path(path);
         int limit = FIRST_PAGE;
         while (true) {
-            GitResult<List<GitCommitInfo>> history = reader.history(clone, commitId, path, limit);
+            GitResult<List<GitCommitInfo>> history = reader.history(clone, commitId, statusPath, limit);
             if (!history.isOk()) {
                 return FormsResult.passOn(StoreResult.passOn(history));
             }
@@ -238,13 +245,13 @@ public final class Deadlines {
     /**
      * The trailing run of commits that hold the state, as far as the commits tell.
      *
-     * @param commits the commits that changed the file, the newest first
+     * @param commits the commits that changed the status, the newest first
      * @throws ReadFailure for a file of a commit that Git cannot read
      */
     private Run run(CloneReader files, List<GitCommitInfo> commits, String path, String state) {
         @Nullable Instant entered = null;
         for (GitCommitInfo changed : commits) {
-            Version version = version(files.readAt(changed.id(), path), path, state);
+            Version version = version(files, changed.id(), path, state);
             if (version == Version.ELSEWHERE) {
                 return new Run(entered, true);
             }
@@ -273,16 +280,16 @@ public final class Deadlines {
         /** The commit has no file, or its file holds another state. */
         ELSEWHERE,
 
-        /** The file cannot be read as one of the kind ({@link TransitionStep#readState}), so it says nothing. */
+        /** The file or its status cannot be read as one of the kind ({@link DocumentStatus#state}), so it says nothing. */
         UNREADABLE
     }
 
-    private Version version(Optional<byte[]> content, String path, String state) {
-        if (content.isEmpty()) {
+    private Version version(CloneReader files, String commitId, String path, String state) {
+        if (files.readAt(commitId, path).isEmpty()) {
             return Version.ELSEWHERE;
         }
-        FormsResult<String> read = TransitionStep.readState(codec, content, path, definition.kind().id(),
-                definition.workflow().initialState());
+        FormsResult<String> read = DocumentStatus.state(codec, file -> files.readAt(commitId, file), path,
+                definition.kind().id(), definition.units());
         if (!read.isOk()) {
             return Version.UNREADABLE;
         }

@@ -478,7 +478,7 @@ public final class FormSchema {
     }
 
     /**
-     * The first tag field the schema marks as personal data, which {@link DocumentTransitions.Definition#of} refuses.
+     * The first tag field the schema marks as personal data, which {@link DocumentDefinition#of} refuses.
      *
      * @return the JSON Pointer within the schema file of the schema object that declares the format, or empty
      */
