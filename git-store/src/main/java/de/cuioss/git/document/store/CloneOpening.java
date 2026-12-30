@@ -172,6 +172,12 @@ final class CloneOpening {
         return open(arguments, new Providers(providers.signing(), providers.anchor(), providers.persons()));
     }
 
+    /**
+     * The detail of an open from a thread that holds a lock of the clone it opens: a save step or an anchor provider
+     * call of another writer of that clone.
+     */
+    static final String OPEN_IN_CALLBACK = "open: refused inside a callback that holds a lock of the clone";
+
     private static StoreResult<StoreClone> open(Arguments arguments, Providers providers) {
         StoreRepository storeRepository = Objects.requireNonNull(arguments.storeRepository(), "storeRepository");
         Path gitDir = Objects.requireNonNull(arguments.gitDir(), "gitDir");
@@ -227,6 +233,13 @@ final class CloneOpening {
             return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.NOT_A_REPOSITORY), null,
                     storeRepository.alias() + ": " + StoreWriter.FOREIGN_CLONE);
         }
+        var guard = RepositoryGuard.of(gitDirectory);
+        if (guard.insideCallback()) {
+            // an open nested in a save step or an anchor provider call would hand the moves of its hold to the
+            // listeners of the other writers under the lock of the outer operation
+            repository.close();
+            return StoreResult.of(StoreOutcome.REFUSED, OPEN_IN_CALLBACK);
+        }
         boolean bounded = false;
         try {
             // per clone, never process-wide: the push and the collection of this clone read it (Uploads); an
@@ -245,7 +258,6 @@ final class CloneOpening {
         var identities = new CommitIdentities(configuration.commit(), user);
         var updater = new ReferenceUpdater(new InCoreWriter());
         int attempts = configuration.save().maxAttempts();
-        var guard = RepositoryGuard.of(gitDirectory);
         // before the hold moves a branch: a lock file found by the first writer of the clone in the JVM is a leftover
         guard.atFirstOpen(() -> LeftoverLocks.remove(storeRepository.alias(), gitDirectory));
         // one closed flag per clone: the close sets it, the schedules, a save and a finalize read it

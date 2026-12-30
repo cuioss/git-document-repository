@@ -798,6 +798,9 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (repository == null) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
         }
+        // read before the tip: what is read while the clone lacks main stays stale once main returned, until the read
+        // of the returned main, so no reader meets the empty state as current in between
+        boolean lacking = lacksMain();
         StoreResult<MainTip> tip = MainTip.read(repository, PersonIndex.SCOPE);
         if (!tip.isOk()) {
             return new StoreResult<>(tip.outcome(), null, tip.detail());
@@ -824,7 +827,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (!behind) {
             awaited = null;
         }
-        state.set(new Published(loaded, behind));
+        state.set(new Published(loaded, behind || lacking));
         heldInMemory.keySet().removeIf(loaded::holdsSubjectHash);
         LOGGER.info(GitDirectoryLogMessages.INFO.PERSONS_LOADED, personsRepository(), loaded.commitId(),
                 loaded.entryCount(), loaded.erasedCount());

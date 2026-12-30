@@ -905,6 +905,43 @@ class CommitListenerTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-10: the notice of an unread move precedes the commits of the moves behind it")
+    void unreadMoveIsToldBeforeTheMovesBehindIt(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var mainTip = commit(repository, StoreReferences.MAIN, files());
+        var branch = branch();
+        var first = commit(repository, branch, files(), mainTip);
+        var dispatch = new ListenerDispatch(word(), repository);
+        List<String> calls = Collections.synchronizedList(new ArrayList<>());
+        CommitListener listener = new CommitListener() {
+
+            @Override
+            public void committed(String moved, String commitId) {
+                calls.add(commitId);
+            }
+
+            @Override
+            public void missed(String moved) {
+                calls.add("missed");
+            }
+        };
+
+        try (var _ = dispatch.subscribe(branch, listener)) {
+            var unreadable = commit(repository, SCRATCH, files(), first);
+            Files.move(objectFile(repository, unreadable), temp.resolve(word()));
+            var other = commit(repository, branch, files(), first);
+
+            // one emission with both moves: one drain walks the unreadable one first
+            dispatch.moved(List.of(new StoreEvents.Update(branch, first.name(), unreadable.name()),
+                    new StoreEvents.Update(branch, unreadable.name(), other.name())));
+
+            assertEquals(List.of("missed", other.name()), List.copyOf(calls),
+                    "the listener is told first and then handed the commit of the readable move, so a state it"
+                            + " derives ends current");
+        }
+    }
+
+    @Test
     @DisplayName("GDR-STORE-10: a branch that returned calls the listener with its tip, also one it read before")
     void returnedBranchRecallsTheListener(@Remote LocalRemote remote) {
         var repository = remote.repository();

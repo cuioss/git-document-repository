@@ -60,10 +60,11 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * A fetch, a save and a finalize from a thread that holds a lock of the clone, inside a save step, are refused as a
  * result before anything is read or written (GDR-STORE-6, finding STORE-C-1), through {@link StoreWriter} against a
- * {@code git-testing} local remote. A step runs under the transport lock of its save. A nested fetch emitted its
- * events there and waited for the lock of the indexes or of a subscription, whose holder, a contributor or a listener
- * that fetches, waited for the transport lock: both threads waited for good. The two tests of two threads reproduce
- * that: without the refusal their assertion "both threads end within the deadline" fails.
+ * {@code git-testing} local remote. A step runs under the transport lock of its save. A nested fetch would emit its
+ * events there and wait for the lock of the indexes or of a subscription, whose holder, a contributor or a listener
+ * that fetches, waits for the transport lock: both threads would wait for good. The two tests of two threads
+ * reproduce that: without the refusal their assertion "both threads end within the deadline" fails. An open of the
+ * clone from a step is refused for the same reason, and a step that closes a subscription does not wait for it.
  * <p>
  * Every test that runs another thread has one deadline from which every wait takes what is left; its threads are
  * daemons, and the writer is closed only when they ended. Names, ids and contents are generated; the details of the
@@ -142,13 +143,16 @@ class NestedWriterCallTest {
     }
 
     private StoreWriter open(LocalRemote remote) {
+        return value(opening(remote, temp.resolve(word() + ".git")));
+    }
+
+    private StoreResult<StoreWriter> opening(LocalRemote remote, Path gitDir) {
         var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
-        return value(StoreWriter.open(new StoreRepository(word(), remote.uri().toString(), word(), null),
-                temp.resolve(word() + ".git"),
+        return StoreWriter.open(new StoreRepository(word(), remote.uri().toString(), word(), null), gitDir,
                 new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word())),
                 BranchHoldTest.configuration(null), List.of(),
                 new StoreProviders(Keys.generate().writer(), persons, null),
-                new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(now, ZoneOffset.UTC)));
+                new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(now, ZoneOffset.UTC));
     }
 
     private Caller draft(StoreWriter writer, Layout layout) {
@@ -199,6 +203,91 @@ class NestedWriterCallTest {
                     () -> assertEquals(FETCH_REFUSED, nestedNamed.get(), "and so is its fetch for a named branch"),
                     () -> assertInstanceOf(SaveResult.Saved.class, saved, () -> "the save completes: " + saved),
                     () -> assertTrue(afterwards.isOk(), () -> "a fetch after the save runs: " + afterwards.detail()));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-6: an open of the clone from a save step is refused")
+    void openFromAStepIsRefused(@Remote LocalRemote remote) throws Exception {
+        var layout = layout(remote.repository());
+        var gitDir = temp.resolve(word() + ".git");
+
+        try (var writer = value(opening(remote, gitDir))) {
+            var author = draft(writer, layout);
+            AtomicReference<@Nullable StoreResult<StoreWriter>> nested = new AtomicReference<>();
+
+            var saved = writer.save(author, ATTESTATION, layout.key(), Map.of(), word(), attempt -> {
+                nested.set(opening(remote, gitDir));
+                return new SaveStep.Edits(List.of());
+            });
+
+            try (var afterwards = value(opening(remote, gitDir))) {
+                assertAll(
+                        () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED,
+                                "open: refused inside a callback that holds a lock of the clone"), nested.get(),
+                                "the open of the step is refused"),
+                        () -> assertInstanceOf(SaveResult.Saved.class, saved, () -> "the save completes: " + saved),
+                        () -> assertTrue(afterwards.takenOut().isEmpty(), "an open after the save succeeds"));
+            }
+        }
+    }
+
+    /**
+     * A listener is inside its call and holds its subscription, and the step of another save closes that
+     * subscription under the transport lock. A close that waited for the subscription there would wait for a
+     * listener that may wait for the transport lock.
+     */
+    @Test
+    @DisplayName("GDR-STORE-10: a close of a subscription from a save step does not wait for a call in progress")
+    void closeFromAStepDoesNotWait(@Remote LocalRemote remote) throws Exception {
+        var layout = layout(remote.repository());
+        var deadline = Deadline.in(TIMEOUT_SECONDS);
+        var inside = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+
+        try (var writer = open(remote)) {
+            var author = draft(writer, layout);
+            var other = persons.caller(word());
+            value(writer.draft(other, layout.key(), List.of(new GitTreeEdit.Put(
+                    layout.key().collection().name() + "/" + layout.key().id() + "/" + word(),
+                    word().getBytes(StandardCharsets.UTF_8))), word()));
+            var subscription = writer.subscribe(layout.target(), (branch, commitId) -> {
+                inside.countDown();
+                deadline.await(release);
+            });
+            var closed = new AtomicBoolean();
+            var first = daemon("save whose listener blocks",
+                    () -> writer.save(author, ATTESTATION, layout.key(), Map.of(), word()), failures);
+            AtomicReference<@Nullable SaveResult> second = new AtomicReference<>();
+            var closing = daemon("save whose step closes",
+                    () -> second.set(writer.save(other, ATTESTATION, layout.key(), Map.of(), word(), attempt -> {
+                        subscription.close();
+                        closed.set(true);
+                        return new SaveStep.Edits(List.of());
+                    })), failures);
+            boolean entered;
+            boolean closingEnded;
+            boolean listenerStillInside;
+            try {
+                first.start();
+                entered = deadline.await(inside);
+                closing.start();
+                closingEnded = deadline.ended(closing);
+                listenerStillInside = first.isAlive();
+            } finally {
+                release.countDown();
+            }
+            boolean firstEnded = deadline.ended(first);
+
+            assertAll(
+                    () -> assertTrue(entered, "the listener is inside its call, its subscription held"),
+                    () -> assertTrue(closed.get(), "the step closed the subscription"),
+                    () -> assertTrue(closingEnded && listenerStillInside,
+                            "and its save ended while the listener was still inside its call"),
+                    () -> assertInstanceOf(SaveResult.Saved.class, second.get(), () -> "that save: " + second.get()),
+                    () -> assertTrue(firstEnded, "the first save ends once its listener returned"),
+                    () -> assertEquals(List.of(), List.copyOf(failures), "no thread failed"));
         }
     }
 

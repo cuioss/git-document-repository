@@ -160,7 +160,9 @@ final class StoreEvents {
         this.indexLock = indexLock;
         this.writers = writers;
         this.takenOut = takenOut;
-        listeners.attached(indexLock::isHeldByCurrentThread);
+        // a thread that holds a lock of the clone, a save step that closes a subscription, waits for no subscription
+        // either: the listener that holds it may wait for that lock
+        listeners.attached(() -> indexLock.isHeldByCurrentThread() || insideClone.getAsBoolean());
     }
 
     /**
@@ -235,9 +237,10 @@ final class StoreEvents {
 
         /**
          * Called once on the listener dispatch when the events are created, with the probe of whether the calling
-         * thread holds the {@linkplain StoreEvents#indexLock() lock of the indexes}: inside a refresh or a snapshot of
-         * an index, where an {@link IndexContributor} runs. The dispatch never waits for the lock of a subscription
-         * there, since the listener that holds the subscription may wait for the lock of the indexes. Does nothing by
+         * thread holds the {@linkplain StoreEvents#indexLock() lock of the indexes}, inside a refresh or a snapshot of
+         * an index, where an {@link IndexContributor} runs, or a lock of the clone, inside a {@link SaveStep} or an
+         * anchor provider call. The dispatch never waits for the lock of a subscription
+         * there, since the listener that holds the subscription may wait for one of those locks. Does nothing by
          * default.
          *
          * @param insideIndex the probe, read from the calling thread's own hold count only, so it never waits
@@ -402,8 +405,13 @@ final class StoreEvents {
     void emit(List<Update> updates) {
         if (updates.isEmpty()) {
             // the listener dispatch reads again the moves it could not read, once the observers were told
-            try (var _ = (Rest) listeners::unchanged) {
-                callEach(observers.iterator(), Observer::unchanged);
+            // then the dispatches of the other writers of the clone, whose unread moves this operation retries too
+            List<StoreEvents> beside = new ArrayList<>(writers.get());
+            beside.remove(this);
+            try (var _ = (Rest) () -> callEach(beside.iterator(), other -> other.listeners.unchanged())) {
+                try (var _ = (Rest) listeners::unchanged) {
+                    callEach(observers.iterator(), Observer::unchanged);
+                }
             }
             return;
         }

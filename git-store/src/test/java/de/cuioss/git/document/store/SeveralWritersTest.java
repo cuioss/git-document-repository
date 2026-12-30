@@ -24,7 +24,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -34,6 +36,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -167,8 +170,12 @@ class SeveralWritersTest {
              })) {
             var author = draft(second, layout);
 
+            var key = layout.key();
+            Map<String, String> expected = Map.of();
+            var message = word();
+
             var thrown = assertThrows(IllegalStateException.class,
-                    () -> second.save(author, ATTESTATION, layout.key(), Map.of(), word()));
+                    () -> second.save(author, ATTESTATION, key, expected, message));
 
             var tip = Objects.requireNonNull(BranchHoldTest.tip(first.repository(), layout.target())).name();
             assertAll(
@@ -177,6 +184,69 @@ class SeveralWritersTest {
                     () -> assertEquals(Optional.of(tip), index.commitId(layout.target()),
                             "and its index reads the saved commit"),
                     () -> assertFalse(index.isStale(), "and is current"));
+        }
+    }
+
+    /** The file of a loose object of a clone. */
+    private static Path objectFile(Path gitDir, String id) {
+        return gitDir.resolve("objects").resolve(id.substring(0, 2)).resolve(id.substring(2));
+    }
+
+    /**
+     * The commit of a save cannot be read when the store walks it for a listener of the other writer, here because a
+     * listener called before it moves the object aside. The move stays queued for that listener, and an operation of
+     * the saving writer that moves nothing delivers it.
+     */
+    @Test
+    @DisplayName("GDR-STORE-10: a move a listener of one writer could not read is delivered by an operation of another"
+            + " writer that moves nothing")
+    void unreadMoveIsRetriedByAnotherWriter(@Remote LocalRemote remote) throws Exception {
+        var layout = layout(remote.repository());
+        var gitDir = temp.resolve(word() + ".git");
+        var aside = temp.resolve(word());
+        var armed = new AtomicBoolean();
+        List<String> calls = new CopyOnWriteArrayList<>();
+        CommitListener recording = new CommitListener() {
+
+            @Override
+            public void committed(String branch, String commitId) {
+                calls.add(commitId);
+            }
+
+            @Override
+            public void missed(String branch) {
+                calls.add("missed");
+            }
+        };
+
+        try (var first = open(remote, gitDir);
+             // subscribed before the recording listener, so it is called before it
+             var _ = first.subscribe(layout.target(), (branch, commitId) -> {
+                 if (armed.getAndSet(false)) {
+                     try {
+                         Files.move(objectFile(gitDir, commitId), aside);
+                     } catch (IOException e) {
+                         throw new UncheckedIOException(e);
+                     }
+                 }
+             });
+             var _ = first.subscribe(layout.target(), recording);
+             var second = open(remote, gitDir)) {
+            var author = draft(second, layout);
+            armed.set(true);
+
+            var saved = assertInstanceOf(SaveResult.Saved.class,
+                    second.save(author, ATTESTATION, layout.key(), Map.of(), word()));
+            var whileUnread = List.copyOf(calls);
+            Files.move(aside, objectFile(gitDir, saved.commitId()));
+            var fetched = second.fetch();
+
+            assertAll(
+                    () -> assertEquals(List.of("missed"), whileUnread,
+                            "the listener of the first writer is told that it may lag and handed nothing"),
+                    () -> assertEquals(StoreResult.ok(List.of()), fetched, "the fetch of the second writer moves nothing"),
+                    () -> assertEquals(List.of("missed", saved.commitId()), calls,
+                            "and delivers the commit to the listener of the first"));
         }
     }
 }

@@ -1522,7 +1522,7 @@ is the current state (`Workflow.transition(id)` finds it by id alone):
 . The writer fetches the branches the finalize uses, `main` and the branch of the key (`StoreWriter.fetchFor`, a
   failed fetch passed on): a fault of another branch does not end the finalize
   (xref:../../git-store/doc/design.adoc#GDR-STORE-26[`git-store`, GDR-STORE-26];
-  `TransitionBranchFaultTest.finalizeOfAnEntry`). The clone then mirrors the remote's branches and
+  `TransitionBranchFaultTest.resumedFinalizeOfAnEntry`). The clone then mirrors the remote's branches and
   versions and holds no local version reference of a failed finalize attempt the remote never accepted.
 . The transition is resumed when its saved state entered through that transition and the clone shows its finalize
   not complete: no version holds the tip, and no version holds the commit that entered the state

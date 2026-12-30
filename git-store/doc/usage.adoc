@@ -755,9 +755,11 @@ A component that uses some branches only fetches with `writer.fetchFor(uses)`, `
 names: it ends as `FAILED` only at the fault of a branch it names, so a fault of another branch does not end its
 call. Name every branch the call reads or writes; a call that reads every branch of a kind names the kind.
 
-`fetch()`, `fetchFor`, `save` and `finalizeVersion` are refused inside a `SaveStep` and inside the provider of an
-anchoring, as `REFUSED` with the detail `fetch: refused inside a callback that holds a lock of the clone` or
-`write: refused inside a callback that holds a lock of the clone`, before anything is written. Call them after the
+`fetch()`, `fetchFor`, `save`, `finalizeVersion` and an open of the same clone are refused inside a `SaveStep` and
+inside the provider of an anchoring, as `REFUSED` with the detail
+`fetch: refused inside a callback that holds a lock of the clone`,
+`write: refused inside a callback that holds a lock of the clone` or
+`open: refused inside a callback that holds a lock of the clone`, before anything is written. Call them after the
 callback returned. An `IndexContributor` and a `CommitListener` may call them.
 
 The moves of every writer open on a clone reach the indexes and the listeners of all of them, each commit once per

@@ -169,16 +169,6 @@ final class RepositoryGuard {
     }
 
     /**
-     * Returns a guard no clone path names, for events that belong to no opened clone: the tests of an index or a
-     * dispatch over a plain repository.
-     *
-     * @return a new guard, shared with nothing
-     */
-    static RepositoryGuard unshared() {
-        return new RepositoryGuard();
-    }
-
-    /**
      * Runs an action at the opening of the first writer of the clone in this JVM, and at no later opening, whether
      * the first one succeeds or not: the removal of the lock files a process that ended left ({@link LeftoverLocks}).
      * An opening that runs at the same time waits until the action has ended, so it never reads or moves a reference

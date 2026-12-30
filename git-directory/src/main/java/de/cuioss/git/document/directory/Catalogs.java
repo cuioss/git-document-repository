@@ -403,6 +403,9 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         if (repository == null) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
         }
+        // read before the tip: what is read while the clone lacks main stays stale once main returned, until the read
+        // of the returned main, so no reader meets the empty state as current in between
+        boolean lacking = lacksMain();
         StoreResult<MainTip> tip = MainTip.read(repository, CatalogSnapshot.scope(configuration));
         if (!tip.isOk()) {
             return new StoreResult<>(tip.outcome(), null, tip.detail());
@@ -419,7 +422,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         } catch (IOException e) {
             return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, WHAT + ": " + e.getClass().getSimpleName()));
         }
-        state.set(new Published(loaded, false));
+        state.set(new Published(loaded, lacking));
         LOGGER.info(GitDirectoryLogMessages.INFO.CATALOGS_LOADED, configuration.repository(), loaded.commitId(),
                 loaded.catalogCount());
         return StoreResult.ok(loaded);

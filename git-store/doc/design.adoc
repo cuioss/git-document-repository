@@ -764,6 +764,11 @@ remote service. A step that calls back into the writer meets locks its own threa
   calling thread alone. The refusal holds for the provider of an anchoring too, which runs under the anchoring lock
   (<<GDR-STORE-16>>). An `IndexContributor` and a `CommitListener` run after the operation released the locks of the
   clone and are not refused (`NestedWriterCallTest`, `AnchorNotesTest.fetchFromTheProviderIsRefused`).
+* An open of the same clone is refused the same way, `REFUSED` with the detail
+  `open: refused inside a callback that holds a lock of the clone`: its hold would hand the branches it moves to the
+  listeners of the other writers under the lock of the outer operation (`NestedWriterCallTest.openFromAStepIsRefused`).
+* A close of a subscription does not wait for a call of its listener in progress, as from within a call of an index
+  (<<GDR-STORE-10>>): that listener may wait for the transport lock (`NestedWriterCallTest.closeFromAStepDoesNotWait`).
 * The draft expiry needs the exclusive maintenance side, which a thread holding the shared side cannot get. It is
   refused instead of waiting for itself: `REFUSED`, detail
   `maintenance: re-entered from a callback that holds the shared lock` (<<GDR-STORE-7>>). The check reads the calling
@@ -1526,7 +1531,8 @@ with the later ones suppressed (`SeveralWritersTest`).
 (`RepositoryGuard.takenOut()`, <<GDR-STORE-26>>), whichever writer was opened: it would otherwise answer the
 documents of that branch as absent. It is the whole index that is stale, not the entries of the branch, so a finder
 answers `UNAVAILABLE`. The fetch that checks the branch again emits it as returned, and the index refreshes
-(`TakenOutBranchTest`).
+(`TakenOutBranchTest`). An index that was built while the branch was out keeps its own stale mark until that refresh
+has read the branch, so no reader meets it as current between the return of the branch and the refresh.
 
 *Stale index.* A refresh that fails to read the clone, or a source, keeps the previous index, or that source's entries,
 and marks it stale. A save, finalize or fetch that moved nothing, such as a fetch that found the clone current, tells the index so
@@ -1664,10 +1670,13 @@ delivered tips.
 *A move that cannot be read.* A walk that fails with an `IOException` (a missing commit) delivers nothing then, and
 the move is kept: the dispatch goes on with the moves queued behind it, so it holds back no other line of the branch,
 puts the failed move back and retries it with every later save, finalize or fetch of a writer of the clone, also one
-that moves no reference (`StoreEvents.Observer.unchanged`). With the first failure of a subscription it logs
-`GIT_STORE-127` at WARN, with the alias and no reference, and calls `CommitListener.missed(branch)` once, so a
+that moves no reference (`StoreEvents.Observer.unchanged`, told to the dispatch of every writer open on the clone).
+With the first failure of a subscription it logs
+`GIT_STORE-127` at WARN, with the alias and no reference, and calls `CommitListener.missed(branch)` once, before it
+walks the moves queued behind, so a call of `committed` for one of them follows the notice and a
 component that derives state from the branch can answer `UNAVAILABLE` until its next commit arrives
-(`CommitListenerTest`, `unreadMoveIsDeliveredByTheNextOperation` and `unreadMoveHoldsBackNoOtherLine`). A branch
+(`CommitListenerTest`, `unreadMoveIsDeliveredByTheNextOperation`, `unreadMoveHoldsBackNoOtherLine` and
+`unreadMoveIsToldBeforeTheMovesBehindIt`; `SeveralWritersTest.unreadMoveIsRetriedByAnotherWriter`). A branch
 that returns after an open took it out is delivered as a move from the tip the subscription read before, also when
 that tip is the one it returns at (`returnedBranchRecallsTheListener`).
 

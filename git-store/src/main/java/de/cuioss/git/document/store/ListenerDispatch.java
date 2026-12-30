@@ -328,8 +328,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
     /**
      * Reads again, for an operation that moved nothing, the queued moves whose commits an earlier walk could not read
      * ({@link Subscription#walk}), so a failure of the clone that has ended delays a listener by no more than the next
-     * save, finalize or fetch of the writer, also one that moves no reference. A subscription without such a move is
-     * left to the next operation that moves one, as before; each is drained only while its lock is free.
+     * save, finalize or fetch of a writer of the clone, also one that moves no reference. A subscription without such a move is
+     * left to the next operation that moves one; each is drained only while its lock is free.
      */
     @Override
     public void unchanged() {
@@ -726,38 +726,53 @@ final class ListenerDispatch implements StoreEvents.Observer {
             }
             deferral.set(null);
             List<ObjectId> failed = new ArrayList<>();
-            for (ObjectId next = pending.poll(); next != null; next = pending.poll()) {
-                if (closed) {
-                    pending.clear();
-                    return true;
+            try {
+                for (ObjectId next = pending.poll(); next != null; next = pending.poll()) {
+                    if (closed) {
+                        pending.clear();
+                        failed.clear();
+                        return true;
+                    }
+                    if ((!held.test(branch) || reaches(branch, next)) && !walk(next)) {
+                        failed.add(next);
+                        tellUnread();
+                    }
                 }
-                if ((!held.test(branch) || reaches(branch, next)) && !walk(next)) {
-                    failed.add(next);
-                }
+            } finally {
+                // also when an exception leaves a call of the listener: a move that was not read is not lost with it
+                requeue(pass, failed);
             }
-            unread(pass, failed);
             return true;
+        }
+
+        /**
+         * Tells that a move of this subscription could not be read, with the first such move since a drain that read
+         * every move: logs {@code GIT_STORE-127} with the alias and calls {@link CommitListener#missed}. It runs
+         * before the moves queued behind are walked, so a call of {@link CommitListener#committed} for one of them
+         * follows the notice and never precedes it.
+         */
+        private void tellUnread() {
+            if (unread) {
+                return;
+            }
+            unread = true;
+            LOGGER.warn(GitStoreLogMessages.WARN.LISTENER_COMMITS_UNREAD, alias);
+            tellMissed();
         }
 
         /**
          * Keeps the moves whose commits a drain could not read: each is queued again and waits for the next dispatch,
          * since this pass does not read it once more, while the moves queued behind it were walked, so a commit that
-         * stays unreadable holds back no move of another line. The first drain that leaves such a move logs
-         * {@code GIT_STORE-127} with the alias and tells the listener once ({@link CommitListener#missed}); the next
-         * one does so again only after a drain that read every move.
+         * stays unreadable holds back no move of another line. A drain that read every move ends the notice of
+         * {@link #tellUnread()}, so the next unread move is told again.
          */
-        private void unread(Pass pass, List<ObjectId> failed) {
-            boolean before = unread;
-            unread = !failed.isEmpty();
+        private void requeue(Pass pass, List<ObjectId> failed) {
             if (failed.isEmpty()) {
+                unread = false;
                 return;
             }
             failed.forEach(this::queue);
             pass.markUnread(this);
-            if (!before) {
-                LOGGER.warn(GitStoreLogMessages.WARN.LISTENER_COMMITS_UNREAD, alias);
-                tellMissed();
-            }
         }
 
         /**
@@ -800,7 +815,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
         /**
          * Walks the commits up to a new id that the subscription does not have, oldest first, and calls the listener.
          * A walk that cannot read the clone loses no move (GDR-STORE-10): its drain queues the id again, for the next
-         * dispatch of any writer of the clone, and tells the listener ({@link #unread(Pass, List)}). The next walk of
+         * dispatch of any writer of the clone, and tells the listener ({@link #tellUnread()}). The next walk of
          * the subscription that reads its commits then calls the listener with its new id also when no commit of it is
          * new, as the walk of a branch that returned does ({@link #recall}).
          *

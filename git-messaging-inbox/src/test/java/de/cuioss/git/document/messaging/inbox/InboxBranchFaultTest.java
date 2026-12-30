@@ -171,8 +171,8 @@ class InboxBranchFaultTest {
     }
 
     /**
-     * Without the fix the reopened instance answered the recipient as one without messages: {@code find} an empty
-     * list, {@code erase} zero removed files.
+     * Without the list of the branches an open took out, the reopened instance answers the recipient as one without
+     * messages: {@code find} an empty list, {@code erase} zero removed files.
      */
     @Test
     @DisplayName("GDR-STORE-26: an inbox an open took out is told by every call and returns with one fetch")

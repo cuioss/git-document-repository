@@ -860,19 +860,11 @@ final class BranchHold {
                 failures.putIfAbsent(branchOf(damaged), branchOf(damaged) + HOLD + DAMAGED);
             }
             branches.removeAll(failures.keySet());
-            RepositoryGuard guard = clone.guard();
             for (String branch : branches) {
-                boolean out = guard.takenOut(branch);
-                int from = updates.size();
-                Optional<String> failure = holdOrFail(branch, judged, updates);
-                if (failure.isPresent()) {
-                    failures.put(branch, failure.get());
-                } else if (out) {
-                    returned(branch, updates, from);
-                }
+                holdListed(branch, judged, updates, failures);
             }
             // every branch was visited: what the clone lacks unchecked is what failed here and is not there
-            guard.takenOut(lacking(failures.keySet()));
+            clone.guard().takenOut(lacking(failures.keySet()));
         }
         // the branches of an unreadable clone cannot be listed; every other exception propagates
         catch (IOException e) {
@@ -891,6 +883,22 @@ final class BranchHold {
         }
         return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
                 failures.firstEntry().getValue());
+    }
+
+    /**
+     * Holds one listed branch and records its fault, or, for a branch an open took out of the clone that could be
+     * checked again, its return ({@link #returned}).
+     */
+    private void holdListed(String branch, @Nullable HoldStates judged, List<StoreEvents.Update> updates,
+            SortedMap<String, String> failures) {
+        boolean out = clone.guard().takenOut(branch);
+        int from = updates.size();
+        Optional<String> failure = holdOrFail(branch, judged, updates);
+        if (failure.isPresent()) {
+            failures.put(branch, failure.get());
+        } else if (out) {
+            returned(branch, updates, from);
+        }
     }
 
     /**

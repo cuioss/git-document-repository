@@ -138,13 +138,16 @@ call too, unless its listener handles it
 not check `main` took it out of its clone (xref:../../git-store/doc/design.adoc#GDR-STORE-26[`git-store`,
 GDR-STORE-26]), and a read would find no `main` and answer as an empty repository. The answer is decided with every
 read, from the list of the store, so it holds for every writer of the clone and ends with the fetch that brings
-`main` back, which also delivers `main` to the listener. A repository whose `main` was never pushed is in no such
+`main` back, which also delivers `main` to the listener. What is read while `main` is out is published stale, so the
+answer stays `UNAVAILABLE` between the return of `main` and the read of the returned `main`. A repository whose `main` was never pushed is in no such
 list and is read as empty.
 
 *Commits that could not be read.* The listener of both is a `CommitListener` with `missed`: when the store could not
 read the new commits of `main` and keeps them queued, it marks the instance stale and logs `GIT_DIRECTORY-102` with
 `refs/heads/main: new commits were not read`. The delivery of those commits, with the next save, finalize or fetch
-of a writer of the clone, clears the mark as every successful read does (`MainFaultTest`).
+of a writer of the clone, clears the mark as every successful read does: the store tells `missed` before it hands
+over a commit, so the read of a delivered commit comes last
+(`MainFaultTest.roleTakenAwayByACommitThatCannotBeReadIsNotAnswered`).
 
 *A save the clone does not show.* The store reports a save once the remote accepted it, even when the clone's `main`
 could not be moved to it (xref:../../git-store/doc/design.adoc#GDR-STORE-3[`git-store`, Explicit Save]). When the

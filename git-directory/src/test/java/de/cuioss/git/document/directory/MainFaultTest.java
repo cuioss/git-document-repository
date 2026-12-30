@@ -33,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -40,8 +41,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.IndexContributor;
 import de.cuioss.git.document.store.Membership;
@@ -56,6 +60,7 @@ import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -119,7 +124,8 @@ class MainFaultTest {
     }
 
     /**
-     * Without the fix the open takes {@code main} out and every reader answers as for a repository without entries:
+     * Without the list of the branches an open took out, the open takes {@code main} out and every reader answers as
+     * for a repository without entries:
      * the directory {@code REFUSED} for a pair that has an entry, the catalogs an unknown catalog, the index current.
      */
     @Test
@@ -256,6 +262,65 @@ class MainFaultTest {
         }
     }
 
+    /**
+     * Finding STORE-C-4: the commit that takes a role away cannot be read when the store walks it for the directory,
+     * here because a listener called before the directory moves its object aside. Without the notice of the store
+     * ({@code CommitListener.missed}) the directory goes on answering the role as held.
+     */
+    @Test
+    @DisplayName("GDR-DIR-8: while the commit that takes a role away cannot be read the directory is UNAVAILABLE, and "
+            + "the next fetch delivers it")
+    void roleTakenAwayByACommitThatCannotBeReadIsNotAnswered(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var signing = signing();
+        var tree = tree(directory(alias), GitPersonDirectory.PROVIDER_ID);
+        var gitDir = temp.resolve(word() + ".git");
+        var membership = new Membership(word(), word());
+        var name = word();
+        var firstDirectory = directoryOf(tree);
+        var secondDirectory = directoryOf(tree);
+        var aside = temp.resolve(word());
+        var armed = new AtomicBoolean();
+        var movedAside = new AtomicReference<@Nullable Path>();
+
+        try (var first = openPersonsAt(remote, alias, tree, gitDir, firstDirectory, signing);
+             var second = openPersonsAt(remote, alias, tree, gitDir, secondDirectory, signing);
+             // subscribed before the directory, so it is called before it
+             var _ = first.writer().subscribe(MainTip.MAIN, (branch, commitId) -> {
+                 if (armed.getAndSet(false)) {
+                     Path file = objectFile(gitDir, ObjectId.fromString(commitId));
+                     try {
+                         Files.move(file, aside);
+                     } catch (IOException e) {
+                         throw new UncheckedIOException(e);
+                     }
+                     movedAside.set(file);
+                 }
+             })) {
+            value(firstDirectory.attach(first.writer(), first.repository(), catalogs(first)));
+            value(secondDirectory.attach(second.writer(), second.repository(), catalogs(second)));
+            var holder = bound(secondDirectory, name, membership);
+            var pseudonym = value(secondDirectory.pseudonym(holder.authority(), holder.subject()));
+            var heldBefore = holdersOf(firstDirectory, membership.team(), membership.role());
+            armed.set(true);
+
+            secondDirectory.saveNameAndMemberships(holder, attestation(), pseudonym, name,
+                    Set.of(new Membership(word(), word())));
+            var whileUnread = holdersOf(firstDirectory, membership.team(), membership.role());
+            Files.move(aside, Objects.requireNonNull(movedAside.get(), "the commit was moved aside"));
+            var fetched = first.writer().fetch();
+            var afterwards = holdersOf(firstDirectory, membership.team(), membership.role());
+
+            assertAll(
+                    () -> assertEquals(List.of(pseudonym), value(heldBefore), "the role is held at first"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, whileUnread.outcome(),
+                            () -> "the directory does not answer the role as held: " + whileUnread),
+                    () -> assertTrue(fetched.isOk(), () -> "the fetch after the repair: " + fetched.detail()),
+                    () -> assertEquals(List.of(), value(afterwards), "and the role is gone after that fetch"));
+        }
+    }
+
     /** Makes the fetched reference of a branch of a clone a file that is no reference. */
     private static void damage(Path gitDir, String branch) throws IOException {
         Path file = gitDir.resolve("refs/fetched/heads").resolve(branch.substring("refs/heads/".length()));
@@ -302,8 +367,8 @@ class MainFaultTest {
                     () -> assertFalse(atTheFault.isOk(), "a fault of main ends the save"),
                     () -> assertTrue(String.valueOf(atTheFault.detail()).startsWith(MainTip.MAIN + ": "),
                             () -> "naming main: " + atTheFault.detail()),
-                    () -> assertTrue(String.valueOf(atTheFault.outcome()).contains("FAILED"),
-                            () -> "as the passed-on failure of the fetch: " + atTheFault.outcome()));
+                    () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
+                            atTheFault.outcome(), "as the passed-on failure of the fetch"));
         }
     }
 }

@@ -860,6 +860,9 @@ public final class StoreIndex<E> implements AutoCloseable {
             movedDuringRefresh = false;
             endedByRecorded = false;
             accepted.clear();
+            // read before the references: an index built while the clone lacks a branch it reads stays stale once
+            // the branch returned, until the refresh that reads it, so no reader meets it as current in between
+            boolean lacking = readsTakenOut();
             Map<String, Source<E>> before = current.get();
             Map<String, Source<E>> next = new HashMap<>();
             List<PresentSource> present = new ArrayList<>();
@@ -886,7 +889,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             accepted.forEach((source, keys) -> keys.forEach(key -> forget(source, key)));
             settle(unread);
             holdsFailedDocument = !failures.isEmpty();
-            stale = !unread.isEmpty() || movedDuringRefresh;
+            stale = !unread.isEmpty() || movedDuringRefresh || lacking;
             published = true;
         } finally {
             accepted.clear();

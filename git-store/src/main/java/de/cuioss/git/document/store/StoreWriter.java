@@ -194,8 +194,10 @@ public final class StoreWriter implements AutoCloseable {
      *         with the detail {@code <alias>: clone: remote does not match the registry} for an existing clone whose
      *         remote is not the registered one; the non-success of reading a configured
      *         {@code signing.allowed-signers}, or the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} of a clone whose branches
-     *         cannot be checked, the clone released; no detail names a URL, a credential, a key reference, a collection or
-     *         a path
+     *         cannot be checked, the clone released; {@link StoreOutcome#REFUSED} with the detail
+     *         {@code open: refused inside a callback that holds a lock of the clone} for an open of a clone from a
+     *         {@link SaveStep} or an anchor provider of another writer of that clone; no detail names a URL, a
+     *         credential, a key reference, a collection or a path
      * @throws NullPointerException if an argument or a collection is {@code null}
      */
     // operator-selected: AaIOFP3oAtdQWIZKzKJt: public API decided by the operator (collections argument)
