@@ -26,6 +26,7 @@ Pause and ask the user only for a real problem:
 
 - a "Done when" you cannot meet as written;
 - a rule that would have to bend;
+- a standing rule that contradicts `AGENTS.md`: stop and report it, do not choose;
 - a decision that is the user's: a new dependency, a version or release setting the spec does not approve, dismissing a
   Sonar finding;
 - a required review you cannot obtain;
@@ -109,9 +110,9 @@ command again.
 - Pass no `--execution-mode`: the default sends the build to the build server when it is `ready`, else runs it
   in-process. Only if `build-routing` answers `in_process`, pass `--execution-mode in_process`.
 - Pass no `--timeout`, except for the two commands named below. The build then runs under the bound the project has
-  learned for that command (the measured duration with a margin, kept for all worktrees in the run configuration of the
-  main checkout). An explicit `--timeout` replaces the learned bound, also with a lower one: the one number `resolve`
-  gives is below the duration of `verify -Ppre-commit` and ends it as `timeout`.
+  learned for that command (twice the measured duration, at most 1800 s, kept for all worktrees in the run configuration
+  of the main checkout). An explicit `--timeout` replaces the learned bound, also with a lower one: the one number
+  `resolve` gives is below the duration of `verify -Ppre-commit` and ends it as `timeout`.
 - `running` or `queued` with a `job_id` is the normal answer for a build longer than 300 s, not a failure: the call is a
   bounded wait. Re-attach with `plan-marshall:build-server-client:build_server wait --job-id <id> --bound 540`, again
   until `job_status` is terminal. Never background a routed build and never start it a second time.
@@ -123,15 +124,19 @@ command again.
   builds load the machine, as a second session does: the bound comes from a measured duration, which a loaded machine
   exceeds. Run it once more with an explicit higher `--timeout`; the end of the log says whether a test had failed by
   then: a failed test is a failure to fix before the retry, never one a green retry passes over. Never blindly retry a
-  `killed` one.
+  `killed` one: its `message` says why it ended. `daemon_shutdown` (the build server was stopped) and `not_taken_over`
+  (a new build server did not take it over, and it never ran) are no result of the change: start it once more when
+  `preflight` answers `ready`.
 - One wait per Bash call: a build, a `build_server wait`, a `ci checks wait` or a `wait-for-queue-settle` is the only
   waiting command of its call. Two of them in one call run past the Bash timeout of 600000, and the call goes to the
   background.
 - Every full build can wait in the queue behind builds of other sessions: ten of them waited up to 15 minutes each in
   one run, over an hour together. So make each one count: collect the fixes you already know of into one commit before
-  you submit it, and use the tests of one module (below) in between. The client has no verb to cancel a build, queued or
-  running. Do not edit the worktree while one runs: its result would belong to no commit, and the gate's rewrites would
-  mix with your edits. Reading, and a reviewing agent that edits nothing, can go on beside it.
+  you submit it, and use the tests of one module (below) in between. End a build of your own, queued or running, with
+  `plan-marshall:build-server-client:build_server cancel --job-id <id>`: it ends as `killed` with the reason
+  `cancelled`, and nothing builds it instead. Never pass `--force`, and never cancel a build of another session. Do not
+  edit the worktree while one runs: its result would belong to no commit, and the gate's rewrites would mix with your
+  edits. Reading, and a reviewing agent that edits nothing, can go on beside it.
 - `timeout_source: floor` in a result says that the measured duration was short and the least bound applied, 300 s for
   Maven: a `verify -Ppre-commit` measured at 80 s ended there at a load of 58. An in-process retry with a bound above
   540 runs as a background command of Bash, because the Bash timeout of 600000 ends it in the foreground; a routed build
@@ -143,15 +148,21 @@ command again.
   read `plan-marshall:build-server-client:build_server queue`. It lists every build with its `state`, `waiting_reason`
   and `waiting_on`, its `eta` and its expected and latest end (`expected_end_at`, `latest_end_at`); `no_parallel_state`
   says whether a build that runs alone runs or goes next. The answer of a build call, of `submit` and of a `wait` that
-  returns `running` or `queued` holds the same fields for your own build. `n/a` means that nothing is known, never zero.
-  A build started outside `maven run`, by hand or by a script, takes no part in that order: start every build through
-  it. Never stop a build you did not start.
+  returns `running` or `queued` holds the same fields for your own build. `waiting_reason: memory` says that the machine
+  is short of memory: the build starts when there is room again, so wait and change nothing. `n/a` means that nothing is
+  known, never zero. A build started outside `maven run`, by hand or by a script, takes no part in that order: start
+  every build through it. Never stop a build you did not start.
 - Pass `--no-parallel` to `maven run` for every native-image build: it then starts only when no other build runs, and no
   other build starts while it runs, over all repositories and both routes. Parallel heavy builds have exhausted the
   memory of the machine, and the kernel then killed one. While it waits it holds no slot, and the wait does not count
   against `--timeout`; in process it waits at most 30 minutes and then reports `run_alone_wait_expired`. Its result
   reads `no_parallel: true` when the flag applied. In process, run such a build as a background command of Bash, since
   its wait and its build pass the Bash timeout of 600000; a routed one returns within its bound.
+- A routed build does not take the environment of the call: a result with `env_not_applied` names the variables
+  (`MAVEN_OPTS`, `MAVEN_ARGS`, `QUARKUS_*`) the build ran without. Give such variables to `maven run` with `--env`,
+  quoted inside the option (`--env "MAVEN_OPTS=-Xmx1g QUARKUS_NATIVE_NATIVE_IMAGE_XMX=4g"`), never in front of the call.
+  A build with `--env` always runs in process: pass `--no-parallel` for a heavy one and `--timeout` where the command
+  has no learned duration, and run it as a background command of Bash.
 - A run of the tests of one module takes a `--timeout` from the start too:
   `"test -pl <module> -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=<pattern>" --timeout 900`. Without `-am` the
   modules below come from `~/.m2`, stale or missing, and the build does not compile; with it, the surefire flag lets
@@ -173,6 +184,10 @@ command again.
   only that the wait worked: the result of the build is `job_status`. Wait for a build by its job id and take the log
   from its own answer, not the newest log of the directory: while a build is queued, that one belongs to the build
   before it, and was taken for the result twice.
+- `status: indeterminate` with `submit_not_confirmed` means that a build server may have the build: do not start it
+  again, since a second submit is a second build. Find the first one in `build_server queue` (`queue_view: listed`) or
+  in `plan-marshall:manage-build-server:manage_build_server logs --root <worktree>`, and take its result with
+  `build_server wait --job-id <id>`.
 - Indent a wrapped line of Java as the gate does, 8 columns from the start of its statement and no deeper. The two lines
   it moved in one run stood deeper: the `:` of a wrapped conditional, and a chained call inside an argument. Each cost a
   commit of its own and a gate run whose result belonged to the commit before.
