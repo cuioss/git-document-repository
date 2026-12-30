@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.store.StoreOutcome;
@@ -46,7 +47,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * The dialect of the documents (GDR-FORMS-5) under the conformance kit of the workflow engine: the default unit and
@@ -123,8 +124,14 @@ class DocumentDialectTest {
                         unit.states().stream().map(State::id).toList(), "its states"));
     }
 
+    /** The states of the default unit that have a transition. */
+    static Stream<String> statesWithTransitions() {
+        var units = DocumentUnits.defaultUnits();
+        return units.states().stream().filter(state -> !units.transitions(state).isEmpty());
+    }
+
     @ParameterizedTest(name = "in the state {0}")
-    @ValueSource(strings = {"draft", "review", "approved"})
+    @MethodSource("statesWithTransitions")
     @DisplayName("GDR-FORMS-5: the runtime of the default unit answers a repeated call alike and offers the"
             + " transitions it checks")
     void offersWhatItChecks(String state) {

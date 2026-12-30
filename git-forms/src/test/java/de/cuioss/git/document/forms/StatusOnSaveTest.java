@@ -233,8 +233,8 @@ class StatusOnSaveTest {
         private static final Caller PLAIN = TestPersons.caller("p-plain");
 
         @Test
-        @DisplayName("GDR-FORMS-5: a refused transition leaves a draft with the edits of the call, a draft written"
-                + " before as it was, and none for a caller without one; no draft holds the new status")
+        @DisplayName("GDR-FORMS-5: a transition refused before its save writes no draft, also for a call with edits, and"
+                + " leaves a draft written before as it was; no draft holds the new status")
         void refusedCall(@Remote LocalRemote remote) {
             seedMain(remote);
             var key = document();
@@ -262,6 +262,8 @@ class StatusOnSaveTest {
                         () -> assertNotEquals("draft", state(fixture.bareClone(), draftOf("p-drafted", key),
                                 documentPath(key)), "no status of the call in a draft"),
                         () -> assertEquals(Optional.empty(), receipt.commitId(), "the receipt names no commit"),
+                        () -> assertNull(tip(fixture.bareClone(), draftOf("p-editing", key)),
+                                "none for the edits of a call that was refused before its save"),
                         () -> assertEquals(ObjectId.fromString(inReview), tip(remote.repository(), target),
                                 "nothing saved"));
             }

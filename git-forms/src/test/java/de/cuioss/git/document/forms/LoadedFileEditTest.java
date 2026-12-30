@@ -28,9 +28,11 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.state;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
+import static de.cuioss.git.document.forms.IntegrityFixtures.submitted;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
@@ -153,20 +155,32 @@ class LoadedFileEditTest {
     @DisplayName("GDR-FORMS-5: a transition that edits another file, with the blob id the file was loaded at, is a"
             + " conflict")
     void otherFileWithTheLoadedBlobId(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
         try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.WORKFLOW)) {
-            var key = loadedThenChanged(remote, fixture);
-            var before = tip(remote.repository(), StoreReferences.target(key));
+            // written by the library, so the file holds its kind and the draft of another file leaves it as it is
+            submitted(fixture, key);
+            Map<String, String> loaded = files(remote.repository(), target);
+            Map<String, byte[]> changed = new LinkedHashMap<>();
+            loaded.forEach((path, content) -> changed.put(path, bytes(content)));
+            changed.put(documentPath(key),
+                    bytes(loaded.get(documentPath(key)).replace("First", "Title of the other writer")));
+            var before = commit(remote.repository(), target, changed, tip(remote.repository(), target));
+            value(fixture.writer().fetch());
             var summary = directory(key) + "narrative/summary.adoc";
             var edits = List.<GitTreeEdit>of(new GitTreeEdit.Put(summary, bytes("Another summary.\n")));
 
-            var result = fixture.transitions().perform(AUTHOR, ATTESTATION, key, "submit",
-                    new Change(edits, Map.of(documentPath(key), blobId(LOADED)), "Transition submit"));
+            var result = fixture.transitions().perform(AUTHOR, ATTESTATION, key, "rework", new Change(edits,
+                    Map.of(documentPath(key), blobId(bytes(loaded.get(documentPath(key))))), "Transition rework"));
 
             assertAll(
+                    () -> assertNotEquals(loaded.get(documentPath(key)),
+                            files(remote.repository(), target).get(documentPath(key)),
+                            "the other writer changed the file"),
                     () -> assertEquals(new Result.Conflicting(List.of(documentPath(key))), result,
                             "the file changed since the user loaded it, though the draft does not change it"),
-                    () -> assertEquals(before, tip(remote.repository(), StoreReferences.target(key)),
-                            "nothing saved"),
+                    () -> assertEquals(before, tip(remote.repository(), target), "nothing saved"),
                     () -> assertEquals("Another summary.\n",
                             files(fixture.bareClone(), value(StoreReferences.draft("p-author", key))).get(summary),
                             "the draft of the caller keeps the edit of the call"));
