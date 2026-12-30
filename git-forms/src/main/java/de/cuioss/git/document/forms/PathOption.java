@@ -277,7 +277,8 @@ List<String> rest) {
      * @param option the option
      * @return its value, or {@code null} when it is not given
      */
-    @Nullable String value(String option) {
+    @Nullable
+    String value(String option) {
         return values.get(option);
     }
 

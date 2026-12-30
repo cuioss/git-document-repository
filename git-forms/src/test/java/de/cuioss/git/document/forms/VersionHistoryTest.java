@@ -130,7 +130,7 @@ class VersionHistoryTest {
                 () -> assertEquals(ids(history.since(List.of(), DIRECTORY, tip.name())), ids(whole.commits()),
                         "the commits of the reading are those of the walk from the tip"),
                 () -> assertEquals(List.of(named.name(), sideOfTheNewer.name(), newerBranch.name(),
-                        sideOfTheOlder.name(), olderBranch.name(), root.name()), ids(ofTheNamed.orElseThrow()),
+                                sideOfTheOlder.name(), olderBranch.name(), root.name()), ids(ofTheNamed.orElseThrow()),
                         "the walk from the commit: its newer parent first, and no commit before its child"),
                 () -> assertEquals(ids(history.since(List.of(), DIRECTORY, named.name())), ids(ofTheNamed.orElseThrow()),
                         "as a walk of the repository from that commit lists them"),
