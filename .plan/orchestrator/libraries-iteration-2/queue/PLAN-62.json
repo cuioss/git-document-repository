@@ -1,11 +1,11 @@
 {
-  "id": "PLAN-61",
-  "slug": "lost-answer-repeats-nothing",
+  "id": "PLAN-62",
+  "slug": "ci-checks-read-what-they-judge",
   "workstream": "WS-08",
   "status": "staged",
-  "lane": "plan-marshall",
+  "lane": "runbook",
   "plan_marshall_plan_id": "",
   "pr": "",
   "landing": "",
-  "seq": 61
+  "seq": 62
 }

@@ -3409,3 +3409,20 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
 - **PLAN-56 runs since 2026-12-29** (operator; WS-08; 5 deliverables; `git-core`, `git-store`): a damaged reference stops its own branch or draft and no save of another user; with NEW-STORE-D-1, m2 of landings/PLAN-48.md and the minors of PLAN-55.
 - **PLAN-57 runs since 2026-12-29** (operator; WS-08; 5 deliverables; `git-forms`): the bound of a schema check, the majors of PLAN-52.
 - PLAN-56 and PLAN-57 share `doc/duties.adoc`, the module reference and documents of `git-forms`: whoever lands second takes `main` in.
+
+## Queue annotations settled up to the landings of PLAN-59 and PLAN-61 (2026-12-30)
+
+- **PLAN-56 shipped 2026-12-30** (#297 `5fb18937`, landings/PLAN-56.md): no blocker, two majors (Open Defects). NEW-STORE-D-1 is closed, and the plans that waited for it are free.
+- **PLAN-57 shipped 2026-12-30** (#298 `ef119372`, landings/PLAN-57.md): no blocker, no major. The majors of PLAN-52 and FORMS-B-3 are closed.
+- #300 `de07bbb9` (operator, outside the epic) moves `.plan/marshal.json` to plan-marshall 0.1.2367. No setting changes.
+- **PLAN-60 and PLAN-61 run since 2026-12-30** (operator: "Visible faults + lost answer"; WS-08). PLAN-60 (6 deliverables): the majors of PLAN-56, STORE-C-1, C-3, C-4, the cost of `StoreIndex.open`. PLAN-61 (5): STORE-A-1, NEW-STORE-A-1, STORE-A-5, STORE-A-9, the verification of a signature by commit id. They share `StoreWriter`, `ExplicitSave` and documents of
+  `git-store`; both touch files of `git-forms` that PLAN-59 rewrites (`TransitionRunner`, `TransitionSave`, `TransitionStep`) and do that part last.
+- **PLAN-59 runs since 2026-12-29** (operator: engine step 2; WS-09; 6 deliverables; `git-forms`, two readers of `git-messaging-inbox`): step 2 of ADR-0019. Its branch has two commits and has taken in #297 and #298 (read 2026-12-30); no pull request yet.
+
+## PLAN-61 closed the verification by commit id (#305)
+
+- **No signature can be verified by commit id** (landings/PLAN-53.md, the open question of SEC-B-5): `SignatureVerification.verify` takes a reference and does not tell
+  which commit it walked from, so a verification before a finalize is no proof; `doc/duties.adoc` says so. Either such a call or a setting that refuses a finalize
+  over an unverified commit is the owner's. No plan.
+  [decided 2026-12-29, handle-open (3), operator: a verification by commit id, no setting; staged 2026-12-30 as deliverable 4 of PLAN-61]
+  [keep: open_item — retire with its landing]

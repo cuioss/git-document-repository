@@ -2,10 +2,10 @@
   "id": "PLAN-59",
   "slug": "document-workflow-on-the-engine",
   "workstream": "WS-09",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "rb-59-document-workflow-on-the-engine",
-  "pr": "",
-  "landing": "",
+  "pr": "#302",
+  "landing": "landings/PLAN-59.md",
   "seq": 59
 }
