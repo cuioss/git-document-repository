@@ -602,7 +602,12 @@ class DeadlinesTest {
 
         /** The due deadlines of the remote's documents at each instant, read over a fresh writer and its index. */
         private List<StoreResult<List<DueSearch.Due>>> dueAt(LocalRemote remote, Instant... instants) {
-            var definition = definition();
+            return dueAt(definition(), remote, instants);
+        }
+
+        /** As {@link #dueAt(LocalRemote, Instant...)}, for the documents of a given definition. */
+        private List<StoreResult<List<DueSearch.Due>>> dueAt(DocumentDefinition definition, LocalRemote remote,
+                Instant... instants) {
             try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                          new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
                 value(fixture.writer().fetch());
@@ -692,6 +697,37 @@ class DeadlinesTest {
                     () -> assertEquals(StoreResult.ok(List.of()), results.get(1), "not due one millisecond before"),
                     () -> assertEquals(StoreResult.ok(List.of(review(key, due))), results.getLast(),
                             "entered at the commit that wrote the document again"));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-6: a document without a status is in the initial state since the first commit of its file")
+        void withoutAStatus(@Remote LocalRemote remote) {
+            var draftDue = TestWorkflow.of(WORKFLOW, """
+                    deadlines:
+                      - { state: draft, within: P14D }
+                    """);
+            var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(),
+                    DocumentTransitionsTest.schema(), draftDue, DocumentTransitionsTest.template());
+            var main = DocumentTransitionsTest.seedMain(remote);
+            var key = document();
+            String path = directory(key) + DocumentLayout.DOCUMENT_FILE;
+            String target = StoreReferences.target(key);
+            var first = DeadlineBoundariesTest.commitAt(remote.repository(), target,
+                    DocumentTransitionsTest.stored(path, "a", "owner", null), T, main);
+            DeadlineBoundariesTest.commitAt(remote.repository(), target,
+                    DocumentTransitionsTest.stored(path, "changed content", "owner", null), T.plus(Duration.ofDays(5)),
+                    first);
+            var due = T.plus(Duration.ofDays(14));
+            var expected = new DueSearch.Due(key, "draft", draftDue.stages().deadlines("draft").getFirst(), due);
+
+            var results = dueAt(definition, remote, due.minusMillis(1), due, T.plus(Duration.ofDays(19)));
+
+            assertAll(
+                    () -> assertEquals(StoreResult.ok(List.of()), results.getFirst(), "not due one millisecond before"),
+                    () -> assertEquals(StoreResult.ok(List.of(expected)), results.get(1),
+                            "due 14 days after the first commit of the file, which holds no status"),
+                    () -> assertEquals(StoreResult.ok(List.of(expected)), results.getLast(),
+                            "the save of content five days later moved nothing"));
         }
 
         @Test
