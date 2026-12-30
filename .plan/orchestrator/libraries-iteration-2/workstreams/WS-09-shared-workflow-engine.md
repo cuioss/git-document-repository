@@ -21,10 +21,11 @@ work on 2026-12-28.
 | Plan | Status | Notes |
 |------|--------|-------|
 | PLAN-54-workflow-engine-comparison | shipped | #291, landings/PLAN-54.md; ADR-0019, five steps |
-| PLAN-58-reserved-directory-and-step-save | staged | step 1 of ADR-0019: the reserved directory, a save from the step alone |
+| PLAN-58-reserved-directory-and-step-save | shipped | #295, landings/PLAN-58.md; step 1 of ADR-0019: the reserved directory, a save from the step alone |
+| PLAN-59-document-workflow-on-the-engine | staged | step 2 of ADR-0019: the engine, the dialect, the status file, every reader of the state |
 
 ## Sequencing and Surface Notes
 
 - The steps 2 to 5 of ADR-0019 follow one after the other, each staged on the operator's word. Their drafts are P-B to P-E in `inbox/archive/rb-54-workflow-engine-comparison/`.
-- Step 2 needs a snapshot of `workflow-core` that this build can resolve (not checked yet), and an answer to: a transition without edits by a caller whose draft has changes, does it apply that draft as today? P-B does not name the save of step 1 as its way to write.
+- Step 2 is PLAN-59; the snapshot `workflow-core` `0.1.0-SNAPSHOT` resolves through the parent POM (read 2026-12-29, no build run with it). A draft of the caller goes with a transition as today.
 - Step 4: what the binding of a commit leaves out (m2 of landings/PLAN-54.md). Step 5: a finalize resumed after a task write.

@@ -30,8 +30,9 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The data of the tip are read once per attempt, and only when a check asks: a save none of whose fields needs the
  * comparison never reads them. A value of the tip is held only where the tip holds it in a field of the same format;
- * a tip the schema no longer accepts has no annotations, so there every string of the tip counts
- * ({@link LinkFields#strings}). An instance serves one attempt on the saving thread.
+ * a tip the schema no longer accepts has no annotations, and neither has one whose check was not decided within a
+ * bound ({@link MatchBudget}), so there every string of the tip counts ({@link LinkFields#strings}): what a stored
+ * document holds may stay, whatever the schema says of it now. An instance serves one attempt on the saving thread.
  */
 final class HeldFields {
 
@@ -85,16 +86,14 @@ final class HeldFields {
     }
 
     /**
-     * The values of the tip that count as held: the fields of the format of a tip the schema accepts; every string of
-     * a tip the schema no longer accepts, which has no annotations; and none of a tip whose check was not decided
-     * within its budget ({@link MatchBudget}), since nothing tells then which field held what, so every value of the
-     * attempt is checked as newly entered.
+     * The values of the tip that count as held: the fields of the format of a tip the schema accepts; and every
+     * string of a tip the schema no longer accepts or whose check was not decided within a bound
+     * ({@link MatchBudget}), neither of which has annotations. No save makes a document beyond a bound, so such a tip
+     * was written under another schema or by another writer than the library, and reading its strings needs no
+     * evaluation.
      */
     private static List<LinkFields.Field> held(SchemaValidator.Evaluation evaluation,
             Map<String, @Nullable Object> before, String format) {
-        if (!evaluation.decided()) {
-            return List.of();
-        }
         return evaluation.validation() instanceof ValidationResult.Valid
                 ? LinkFields.collect(before, evaluation.formats(), format) : LinkFields.strings(before);
     }

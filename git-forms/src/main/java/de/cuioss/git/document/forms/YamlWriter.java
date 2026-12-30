@@ -21,7 +21,9 @@ import java.math.BigInteger;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.function.IntConsumer;
 import java.util.regex.Pattern;
 
 
@@ -59,6 +61,24 @@ final class YamlWriter {
     /** The longest implicit key, in code points, that a reader must accept under YAML 1.2. */
     private static final int MAX_IMPLICIT_KEY = 1024;
 
+    /** Told the code points of every part the writer appends to a text. */
+    private final IntConsumer appended;
+
+    /** Creates a writer. */
+    YamlWriter() {
+        this(_ -> {
+        });
+    }
+
+    /**
+     * Creates a writer that tells what it writes, so that a caller can count the work of a call.
+     *
+     * @param appended told the number of code points of every part appended to a text, as it is appended
+     */
+    YamlWriter(IntConsumer appended) {
+        this.appended = Objects.requireNonNull(appended, "appended");
+    }
+
     /**
      * Writes a value of the JSON data model.
      *
@@ -84,7 +104,7 @@ final class YamlWriter {
      *                                  valid Unicode, as far as the writer came
      */
     Optional<String> write(@Nullable Object value, int limit) {
-        var text = new Text(limit);
+        var text = new Text(limit, appended);
         try {
             switch (value) {
                 case Map<?, ?> map when !map.isEmpty() -> mapping(text, map, 0, "");
@@ -238,10 +258,12 @@ final class YamlWriter {
 
         private final StringBuilder written = new StringBuilder();
         private final int limit;
+        private final IntConsumer appended;
         private int codePoints;
 
-        Text(int limit) {
+        Text(int limit, IntConsumer appended) {
             this.limit = limit;
+            this.appended = appended;
         }
 
         /**
@@ -256,6 +278,7 @@ final class YamlWriter {
             }
             codePoints += added;
             written.append(part);
+            appended.accept(added);
             return this;
         }
 

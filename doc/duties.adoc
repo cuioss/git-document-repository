@@ -482,6 +482,14 @@ ends.
 |An entry can be deleted, or a catalog become unreadable.
 |xref:../git-directory/doc/usage.adoc#_check_catalog_saves[Using `git-directory`, Check catalog saves]
 
+|Size the heap for the schema checks that run at the same time: the memory of one check grows with the size of the
+schema times the size of the data, 150 MB kept and 1,158 MB allocated as measured for the largest data file under a
+schema that annotates each value, beside the nodes of the data.
+|operator
+|A check within the limit of the evaluations ends the process with an `OutOfMemoryError`, which the library does not
+catch.
+|xref:../git-forms/doc/usage.adoc#_limits[Using `git-forms`, Limits]
+
 |Restrict a one-line field of a template with a `pattern`, render the generated output without includes, and pass the
 rendered output through a sanitiser.
 |application
