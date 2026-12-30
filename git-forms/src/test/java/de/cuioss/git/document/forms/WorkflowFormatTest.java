@@ -39,8 +39,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 /**
  * The one workflow format of the library and the application (GDR-FORMS-5): a unit of the workflow engine with the
  * clauses of {@link DocumentDialect}. A transition is identified by its id, the unit names its start state, a state
- * declares {@code finalized}, {@code notify} and {@code right}, the mechanism is derived from the state a transition
- * enters, a transition declares {@code right}, and the id prefix {@code gdr-} is reserved. The stages and deadlines
+ * declares {@code finalized} and {@code notify}, the mechanism is derived from the state a transition enters, a
+ * transition declares {@code right}, and the id prefix {@code gdr-} is reserved. The stages and deadlines
  * lie in a file of their own, in which a key that starts with {@code x-} is kept for the application.
  * <p>
  * The units and the ids of the rules are literals, being the rows of the specification.
@@ -74,7 +74,6 @@ class WorkflowFormatTest {
             state released
                 finalized
                 notify quality/reviewer
-                right read-released
                 link next note-reissue [noop] ()
                     mechanism finalize
                     step-up no
@@ -149,7 +148,7 @@ class WorkflowFormatTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: a state declares finalized, notify and right; a plain state declares none")
+    @DisplayName("GDR-FORMS-5: a state declares finalized and notify; a plain state declares none")
     void stateDeclarations() {
         var units = DocumentUnitsTest.units(FORMAT);
         var unknown = DocumentUnitsTest.name();
@@ -161,10 +160,7 @@ class WorkflowFormatTest {
                 () -> assertEquals(Optional.of(new Membership("quality", "reviewer")), units.notify("released"),
                         "the team and the role of notify, parsed and not interpreted"),
                 () -> assertEquals(Optional.empty(), units.notify("review"), "no notify"),
-                () -> assertEquals(Optional.empty(), units.notify(unknown), "no state of the workflow"),
-                () -> assertEquals(Optional.of("read-released"), units.right("released"), "the right of a state"),
-                () -> assertEquals(Optional.empty(), units.right("draft"), "a state without a right"),
-                () -> assertEquals(Optional.empty(), units.right(unknown), "no state of the workflow"));
+                () -> assertEquals(Optional.empty(), units.notify(unknown), "no state of the workflow"));
     }
 
     @Test
@@ -234,7 +230,7 @@ class WorkflowFormatTest {
                         null),
                 Arguments.of(state("colour red"), "colour red", "dsl.structure"),
                 Arguments.of(state("finalized true"), "finalized true", "document.clause"),
-                Arguments.of(state("right"), "    right", "document.clause"),
+                Arguments.of(state("right edit"), "    right", "dsl.clause-place"),
                 Arguments.of(state("notify quality"), "notify", "document.clause"),
                 Arguments.of(state("notify quality/"), "notify", "document.clause"),
                 Arguments.of(state("notify catalogs/reviewer"), "notify", "document.clause"),

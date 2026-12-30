@@ -6,12 +6,22 @@ scope document
 start draft
 
 state draft
+    link next save [noop] ()
+        mechanism save
+        right edit
+        do doc.perform
+            performed -> draft
     link next submit [noop] ()
         right edit
         do doc.perform
             performed -> in-review
 
 state in-review
+    link next save [noop] ()
+        mechanism save
+        right amend
+        do doc.perform
+            performed -> in-review
     link next release [noop] ()
         step-up yes
         right approve

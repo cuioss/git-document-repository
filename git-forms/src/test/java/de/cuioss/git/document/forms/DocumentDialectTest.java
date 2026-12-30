@@ -184,7 +184,7 @@ class DocumentDialectTest {
         String every = TestWorkflow.text("reopen-on-save draft\n" + IntegrityFixtures.withClauses(
                 IntegrityFixtures.WORKFLOW, "approve", "mechanism finalize", "step-up no", "right approve",
                 "distinct-from submit editors").replace("state approved\n    finalized\n",
-                "state approved\n    finalized\n    notify quality/reviewer\n    right read-approved\n"));
+                "state approved\n    finalized\n    notify quality/reviewer\n"));
         String application = new String(WorkflowApplicationFileTest.applicationFile(), StandardCharsets.UTF_8);
 
         String printed = kit.printsStable(TestWorkflow.UNIT_PATH, every);
@@ -201,7 +201,7 @@ class DocumentDialectTest {
                         "the printed unit declares the transitions of the written one"),
                 () -> assertEquals(Optional.of("draft"), Objects.requireNonNull(units.value()).reopenOnSave(),
                         "with its header clause"),
-                () -> assertEquals(7, read.states().stream().mapToInt(state -> DocumentRules.acts(state).size())
+                () -> assertEquals(9, read.states().stream().mapToInt(state -> DocumentRules.acts(state).size())
                         .sum(), "the transitions the unit declares, without the one the header clause adds"));
     }
 

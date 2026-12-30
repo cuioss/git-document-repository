@@ -96,12 +96,20 @@ class StoredBeyondTheBoundTest {
             start draft
 
             state draft
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
                 link next submit [noop] ()
                     mechanism save
                     do doc.perform
                         performed -> review
 
             state review
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
                 link next rework [noop] ()
                     mechanism save
                     do doc.perform

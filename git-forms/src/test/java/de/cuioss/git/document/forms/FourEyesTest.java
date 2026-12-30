@@ -111,7 +111,8 @@ class FourEyesTest {
     private static Map<String, Boolean> samePerson(Fixture fixture, Caller caller, DocumentKey key) {
         Map<String, Boolean> reported = new LinkedHashMap<>();
         Objects.requireNonNull(fixture.transitions().possible(caller, key).value()).transitions()
-                .forEach(entry -> reported.put(entry.id(), entry.samePerson()));
+                .forEach(entry -> reported.put(entry.id(),
+                        entry.reason() == PossibleTransitions.Reason.PERFORMER_EXCLUDED));
         return reported;
     }
 
@@ -137,10 +138,10 @@ class FourEyesTest {
                     () -> assertEquals(0, asked, "the verifier is not called for a refused call"),
                     () -> assertEquals(draftBefore, tip(fixture.bareClone(),
                             value(StoreReferences.draft("p-author", key))), "no draft written"),
-                    () -> assertEquals(Map.of("note", false, "rework", false, "approve", true, "release", true),
-                            reportedToAuthor, "reported to the submitter, who also saved"),
-                    () -> assertEquals(Map.of("note", false, "rework", false, "approve", false, "release", false),
-                            reportedToReviewer, "not reported to another person"),
+                    () -> assertEquals(Map.of("save", false, "note", false, "rework", false, "approve", true,
+                                    "release", true), reportedToAuthor, "reported to the submitter, who also saved"),
+                    () -> assertEquals(Map.of("save", false, "note", false, "rework", false, "approve", false,
+                                    "release", false), reportedToReviewer, "not reported to another person"),
                     () -> assertEquals(1, Objects.requireNonNull(other.version()).number(),
                             "another person approves"),
                     () -> assertEquals(1, verifications.get(), "and is verified"),
@@ -420,9 +421,9 @@ class FourEyesTest {
 
         assertAll(
                 () -> assertEquals(new Transition.Distinct(List.of("submit"), false),
-                        workflow.transitions().get(4).distinct(), "a listed transition"),
-                () -> assertEquals(new Transition.Distinct(List.of(), true), workflow.transitions().get(5).distinct(),
-                        "editors"),
+                        workflow.transition("approve").orElseThrow().distinct(), "a listed transition"),
+                () -> assertEquals(new Transition.Distinct(List.of(), true),
+                        workflow.transition("release").orElseThrow().distinct(), "editors"),
                 () -> assertRefused("document.distinct-from",
                         DISTINCT.replace("distinct-from submit", "distinct-from sign-off"), "an unknown transition"),
                 () -> assertRefused("document.distinct-from",

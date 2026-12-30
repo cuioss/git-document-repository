@@ -64,12 +64,15 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The start state of the unit is the initial state of a document. A transition is an act of a state; its id is unique
  * in the unit and is written into the commit of the transition (GDR-FORMS-5), so it is at most
- * {@value #MAX_NAME_LENGTH} characters. An id that starts with {@value #RESERVED_ID_PREFIX} is reserved for the
- * transitions the library defines itself. With the clause {@value DocumentDialect#REOPEN_ON_SAVE} the unit has the
- * transition {@value #REOPEN_ID} from every state marked {@value DocumentDialect#FINALIZED} and not
+ * {@value #MAX_NAME_LENGTH} characters. The one id that may stand in several states, once in each, is
+ * {@value #SAVE_ID}: the transition that saves the content of a document in its state. It stays in that state on the
+ * mechanism {@code save}, and its right is the right a caller needs to change the content there ({@link #save}). A
+ * right stands on a transition only; a state carries none. An id that starts with {@value #RESERVED_ID_PREFIX} is
+ * reserved for the transitions the library defines itself. With the clause {@value DocumentDialect#REOPEN_ON_SAVE}
+ * the unit has the transition {@value #REOPEN_ID} from every state marked {@value DocumentDialect#FINALIZED} and not
  * {@value DocumentDialect#FROZEN} into the state the clause names, on {@code save}, without identity verification and
- * with the right of the state it leaves; no text declares it. {@link #defaultUnits()} is the default workflow of
- * GDR-FORMS-5.
+ * with the right of the transition {@value #SAVE_ID} of the state it enters; no text declares it.
+ * {@link #defaultUnits()} is the default workflow of GDR-FORMS-5.
  * <p>
  * The text is read by the parser of the engine and held against the rules of its verifier and of the dialect, with
  * the transition of {@value DocumentDialect#REOPEN_ON_SAVE} in place, so a state that only this transition enters is
@@ -83,13 +86,15 @@ import org.jspecify.annotations.Nullable;
  * with a condition; {@code document.route-target}: an entry, an exit or an input of the unit, or a transition that
  * leads to no state of it;
  * {@code document.transition-id}: an id another transition has, with the reserved prefix or too long;
+ * {@code document.save}: a transition {@value #SAVE_ID} that leaves its state or is on another mechanism than
+ * {@code save};
  * {@code document.frozen}: a frozen state that is not finalized, is the start state, is left, or is entered on
  * another mechanism than {@code finalize}; {@code document.intermediate-save}: a transition on
  * {@code intermediate-save} that changes the state, requires identity verification or declares
  * {@value DocumentDialect#DISTINCT_FROM}; {@code document.distinct-from}: an entry that names no transition of the
  * unit, the transition itself or one on {@code intermediate-save}; {@code document.reopen-on-save}: a clause that
- * names no state or a finalized one, and with it a transition on {@code save} from a finalized state into a finalized
- * one). The detail names the file, the line and the column of each finding and its rule
+ * names no state, a finalized one or one without the transition {@value #SAVE_ID}, and with it a transition on
+ * {@code save} from a finalized state into a finalized one). The detail names the file, the line and the column of each finding and its rule
  * ({@code workflows/approval.cwf:12:5: document.frozen}), never a word of the text (GDR-NFR-3). The units are
  * immutable and may serve every thread.
  *
@@ -112,6 +117,12 @@ public final class DocumentUnits {
      */
     public static final String REOPEN_ID = RESERVED_ID_PREFIX + "reopen";
 
+    /**
+     * The id of the transition that saves the content of a document in its state (GDR-FORMS-5): an act that stays in
+     * its state on the mechanism {@code save}. It may stand once in each state.
+     */
+    public static final String SAVE_ID = "save";
+
     /** The longest id of a transition, in characters. */
     public static final int MAX_NAME_LENGTH = 255;
 
@@ -131,6 +142,10 @@ public final class DocumentUnits {
             start draft
 
             state draft
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
                 link next edit [noop] ()
                     mechanism intermediate-save
                     do doc.perform
@@ -140,6 +155,10 @@ public final class DocumentUnits {
                         performed -> review
 
             state review
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
                 link next approve [noop] ()
                     do doc.perform
                         performed -> approved
@@ -171,8 +190,9 @@ public final class DocumentUnits {
     private final Runtime<Object, Object> runtime;
     private final Map<String, Marks> statesByName;
     private final @Nullable String reopenState;
-    private final Map<String, Transition> transitionsById;
-    private final Map<String, List<Clause>> transitionClauses;
+    private final @Nullable String reopenRight;
+    private final List<Transition> declaredTransitions;
+    private final Map<Place, List<Clause>> transitionClauses;
 
     private DocumentUnits(Unit declared, Unit effective, Runtime<Object, Object> runtime) {
         this.declared = declared;
@@ -183,13 +203,13 @@ public final class DocumentUnits {
             states.put(state.id(), new Marks(DocumentRules.isMarked(state, DocumentDialect.FINALIZED),
                     DocumentRules.isMarked(state, DocumentDialect.FROZEN),
                     DocumentRules.value(state.clauses(), DocumentDialect.NOTIFIED).map(DocumentUnits::membership)
-                            .orElse(null),
-                    DocumentRules.value(state.clauses(), DocumentDialect.RIGHT).orElse(null), state.clauses()));
+                            .orElse(null), state.clauses()));
         }
         this.statesByName = states;
         this.reopenState = DocumentRules.value(declared.header(), DocumentDialect.REOPEN_ON_SAVE).orElse(null);
-        Map<String, Transition> transitions = new LinkedHashMap<>();
-        Map<String, List<Clause>> clauses = new LinkedHashMap<>();
+        this.reopenRight = reopenRight(declared).map(DocumentDialect::text).orElse(null);
+        List<Transition> transitions = new ArrayList<>();
+        Map<Place, List<Clause>> clauses = new LinkedHashMap<>();
         for (State state : declared.states()) {
             for (Act act : DocumentRules.acts(state)) {
                 String target = DocumentRules.target(act, state);
@@ -200,21 +220,22 @@ public final class DocumentUnits {
                         listed.stream().filter(id -> !Transition.Distinct.EVERY_EDITOR.equals(id)).distinct()
                                 .toList(),
                         listed.contains(Transition.Distinct.EVERY_EDITOR));
-                transitions.put(act.id(), new Transition(act.id(), state.id(), target, mechanism,
+                transitions.add(new Transition(act.id(), state.id(), target, mechanism,
                         DocumentRules.stepUp(act, mechanism),
                         DocumentRules.value(act.clauses(), DocumentDialect.RIGHT).orElse(null), distinct));
-                clauses.put(act.id(), act.clauses());
+                clauses.put(new Place(state.id(), act.id()), act.clauses());
             }
         }
-        this.transitionsById = transitions;
+        this.declaredTransitions = List.copyOf(transitions);
         this.transitionClauses = clauses;
     }
 
     /**
      * The default workflow (GDR-FORMS-5): {@code draft}, {@code review}, {@code approved} and {@code superseded},
-     * the last two marked {@value DocumentDialect#FINALIZED}, with the transitions {@code edit} (an
-     * {@code intermediate-save} in {@code draft}), {@code submit}, {@code approve}, {@code rework}, {@code revise}
-     * and {@code supersede}.
+     * the last two marked {@value DocumentDialect#FINALIZED}, with the transitions {@value #SAVE_ID} (in
+     * {@code draft} and in {@code review}), {@code edit} (an {@code intermediate-save} in {@code draft}),
+     * {@code submit}, {@code approve}, {@code rework}, {@code revise} and {@code supersede}. No transition declares a
+     * right.
      *
      * @return the default unit
      */
@@ -287,7 +308,8 @@ public final class DocumentUnits {
     /**
      * The unit with the transition {@value #REOPEN_ID} in every state marked {@value DocumentDialect#FINALIZED} and
      * not {@value DocumentDialect#FROZEN}, for a unit with the clause {@value DocumentDialect#REOPEN_ON_SAVE}; the
-     * unit itself without it. The added act stands at the place of the clause.
+     * unit itself without it. The added act stands at the place of the clause and carries the right of the transition
+     * {@value #SAVE_ID} of the state the clause names.
      */
     private static Unit reopening(Unit unit) {
         Optional<Clause> clause = DocumentRules.clause(unit.header(), DocumentDialect.REOPEN_ON_SAVE);
@@ -309,7 +331,7 @@ public final class DocumentUnits {
             clauses.add(new Clause(DocumentDialect.MECHANISM,
                     List.of(new Token(Mechanism.SAVE.fileName(), place)), place));
             clauses.add(new Clause(DocumentDialect.STEP_UP, List.of(new Token(DocumentDialect.NO, place)), place));
-            DocumentRules.clause(state.clauses(), DocumentDialect.RIGHT).ifPresent(clauses::add);
+            reopenRight(unit).ifPresent(clauses::add);
             List<Act> acts = new ArrayList<>(DocumentRules.acts(state));
             acts.add(new Act(DocumentDialect.RELATION, Form.NOOP, REOPEN_ID, List.of(), null,
                     new ActionCall(DocumentDialect.ACTION, Map.of(), place),
@@ -320,6 +342,19 @@ public final class DocumentUnits {
         return new Unit(unit.ref(), unit.format(), unit.headerLine(), unit.verbatim(), unit.scope(), unit.type(),
                 unit.frontmatter(), unit.header(), unit.inputs(), unit.entries(), unit.exits(), unit.start(), states,
                 unit.migrations(), unit.location());
+    }
+
+    /**
+     * The clause {@value DocumentDialect#RIGHT} of the transition {@value #SAVE_ID} of the state a unit reopens into.
+     *
+     * @return the clause, or empty for a unit without {@value DocumentDialect#REOPEN_ON_SAVE}, for a state the unit
+     *         does not have or that offers no such transition, and for a transition without a right
+     */
+    private static Optional<Clause> reopenRight(Unit unit) {
+        Optional<String> target = DocumentRules.value(unit.header(), DocumentDialect.REOPEN_ON_SAVE);
+        return unit.states().stream().filter(state -> target.filter(state.id()::equals).isPresent()).findFirst()
+                .flatMap(DocumentRules::saveOf)
+                .flatMap(save -> DocumentRules.clause(save.clauses(), DocumentDialect.RIGHT));
     }
 
     /** The team and the role of a clause {@value DocumentDialect#NOTIFIED}, the role alone when it has no other form. */
@@ -445,16 +480,19 @@ public final class DocumentUnits {
     }
 
     /**
-     * The right a caller needs to change the content of a document in a state (GDR-FORMS-5).
+     * The transition that saves the content of a document in a state (GDR-FORMS-5): the transition
+     * {@value #SAVE_ID} of the state, or the transition {@value #REOPEN_ID} of a finalized state the unit reopens.
+     * Its right is the right a caller needs to change the content of a document in the state, by any call; a state
+     * without such a transition takes no changed content.
      *
      * @param state the name of a state
-     * @return the right of the clause {@value DocumentDialect#RIGHT}, or empty for a state without it and for a name
-     *         the unit does not have
+     * @return the transition, or empty for a state that offers none and for a name the unit does not have
      * @throws NullPointerException if {@code state} is {@code null}
      */
-    public Optional<String> right(String state) {
-        Marks marks = statesByName.get(Objects.requireNonNull(state, STATE));
-        return Optional.ofNullable(marks == null ? null : marks.right());
+    public Optional<Transition> save(String state) {
+        return transitions(state).stream()
+                .filter(transition -> SAVE_ID.equals(transition.id()) || REOPEN_ID.equals(transition.id()))
+                .findFirst();
     }
 
     /**
@@ -474,11 +512,28 @@ public final class DocumentUnits {
      *
      * @param id the id of a transition
      * @return the clauses, each a {@code Clause} of the engine (workflow-core), none for an id the text does not
-     *         declare
+     *         declare; for {@value #SAVE_ID} those of the first state that declares it
+     *         ({@link #transitionClauses(String, String)} answers for one state)
      * @throws NullPointerException if {@code id} is {@code null}
      */
     public List<Clause> transitionClauses(String id) {
-        return transitionClauses.getOrDefault(Objects.requireNonNull(id, "id"), List.of());
+        Objects.requireNonNull(id, "id");
+        return transitionClauses.entrySet().stream().filter(entry -> entry.getKey().id().equals(id))
+                .map(Map.Entry::getValue).findFirst().orElse(List.of());
+    }
+
+    /**
+     * The clauses of a transition of a state, those of an application included, in the order of the text.
+     *
+     * @param state the name of the state the transition leaves
+     * @param id    the id of the transition
+     * @return the clauses, each a {@code Clause} of the engine (workflow-core), none for a transition the text does
+     *         not declare in the state
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public List<Clause> transitionClauses(String state, String id) {
+        return transitionClauses.getOrDefault(
+                new Place(Objects.requireNonNull(state, STATE), Objects.requireNonNull(id, "id")), List.of());
     }
 
     /**
@@ -487,7 +542,7 @@ public final class DocumentUnits {
      * @return the transitions
      */
     public List<Transition> transitions() {
-        return List.copyOf(transitionsById.values());
+        return declaredTransitions;
     }
 
     /**
@@ -500,7 +555,7 @@ public final class DocumentUnits {
     public List<Transition> transitions(String state) {
         Objects.requireNonNull(state, STATE);
         List<Transition> leaving = new ArrayList<>(
-                transitionsById.values().stream().filter(transition -> transition.from().equals(state)).toList());
+                declaredTransitions.stream().filter(transition -> transition.from().equals(state)).toList());
         reopening(state).ifPresent(leaving::add);
         return List.copyOf(leaving);
     }
@@ -511,7 +566,7 @@ public final class DocumentUnits {
         if (target == null || marks == null || !marks.finalized() || marks.frozen()) {
             return Optional.empty();
         }
-        return Optional.of(new Transition(REOPEN_ID, state, target, Mechanism.SAVE, false, marks.right()));
+        return Optional.of(new Transition(REOPEN_ID, state, target, Mechanism.SAVE, false, reopenRight));
     }
 
     /**
@@ -530,25 +585,27 @@ public final class DocumentUnits {
             return reopening(currentState).map(FormsResult::ok).orElseGet(
                     () -> FormsResult.of(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NOT_IN_CURRENT_STATE));
         }
-        Transition transition = transitionsById.get(id);
-        if (transition == null) {
+        List<Transition> named = declaredTransitions.stream().filter(transition -> transition.id().equals(id))
+                .toList();
+        if (named.isEmpty()) {
             return FormsResult.of(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NOT_IN_WORKFLOW);
         }
-        if (!transition.from().equals(currentState)) {
-            return FormsResult.of(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NOT_IN_CURRENT_STATE);
-        }
-        return FormsResult.ok(transition);
+        return named.stream().filter(transition -> transition.from().equals(currentState)).findFirst()
+                .map(FormsResult::ok).orElseGet(() -> FormsResult.of(FormsOutcome.TRANSITION_REFUSED,
+                        DocumentTransitions.NOT_IN_CURRENT_STATE));
     }
 
     /**
      * Looks a declared transition up by its id.
      *
      * @param id the id of the transition
-     * @return the transition, or empty for an id the text does not declare
+     * @return the transition, or empty for an id the text does not declare; for {@value #SAVE_ID} that of the first
+     *         state that declares it ({@link #save(String)} answers for one state)
      * @throws NullPointerException if {@code id} is {@code null}
      */
     public Optional<Transition> transition(String id) {
-        return Optional.ofNullable(transitionsById.get(Objects.requireNonNull(id, "id")));
+        Objects.requireNonNull(id, "id");
+        return declaredTransitions.stream().filter(transition -> transition.id().equals(id)).findFirst();
     }
 
     /**
@@ -645,7 +702,10 @@ public final class DocumentUnits {
     }
 
     /** What the clauses of a state declare. */
-    private record Marks(boolean finalized, boolean frozen, @Nullable Membership notified, @Nullable String right,
-    List<Clause> clauses) {
+    private record Marks(boolean finalized, boolean frozen, @Nullable Membership notified, List<Clause> clauses) {
+    }
+
+    /** A transition by the state it leaves and its id. */
+    private record Place(String state, String id) {
     }
 }

@@ -377,7 +377,7 @@ class ActSaveTest {
                 var without = fixture.perform(AUTHOR, ATTESTATION, key, "release", List.of());
 
                 Result noSave = refused(FormsOutcome.TRANSITION_REFUSED,
-                        "content: the current state offers no act save");
+                        "content: the current state offers no save");
                 assertAll(
                         () -> assertEquals(noSave, withEdits, "with edits"),
                         () -> assertEquals(List.of(), asked, "no right is asked"),

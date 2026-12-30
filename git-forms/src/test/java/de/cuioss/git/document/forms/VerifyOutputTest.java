@@ -63,11 +63,19 @@ class VerifyOutputTest {
             start draft
 
             state draft
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
                 link next submit [noop] ()
                     do doc.perform
                         performed -> review
 
             state review
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
                 link next approve [noop] ()
                     do doc.perform
                         performed -> approved

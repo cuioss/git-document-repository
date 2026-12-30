@@ -87,6 +87,10 @@ class FrozenStateTest {
             start draft
 
             state draft
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
                 link next edit [noop] ()
                     mechanism intermediate-save
                     do doc.perform
@@ -97,6 +101,10 @@ class FrozenStateTest {
                         performed -> review
 
             state review
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
                 link next release [noop] ()
                     mechanism finalize
                     step-up no
@@ -113,6 +121,10 @@ class FrozenStateTest {
             start draft
 
             state draft
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
                 link next edit [noop] ()
                     mechanism intermediate-save
                     do doc.perform
@@ -122,6 +134,10 @@ class FrozenStateTest {
                         performed -> review
 
             state review
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
                 link next release [noop] ()
                     step-up no
                     right release
@@ -296,10 +312,13 @@ class FrozenStateTest {
             var possible = fixture.transitions().possible(AUTHOR, key);
 
             assertAll(
-                    () -> assertEquals(FormsResult.ok(new PossibleTransitions("released", false, true, List.of())),
-                            possible, "frozen, not editable and no transition"),
-                    () -> assertEquals(List.of(false, true), List.of(Objects.requireNonNull(inReview.value()).frozen(),
-                            Objects.requireNonNull(inReview.value()).editable()), "a state that is not frozen"));
+                    () -> assertEquals(FormsResult.ok(new PossibleTransitions("released",
+                                    PossibleTransitions.Granted.NO, true, List.of())), possible,
+                            "frozen, not editable and no transition"),
+                    () -> assertEquals(false, Objects.requireNonNull(inReview.value()).frozen(),
+                            "a state that is not frozen"),
+                    () -> assertEquals(PossibleTransitions.Granted.YES,
+                            Objects.requireNonNull(inReview.value()).editable(), "and takes content"));
         }
     }
 

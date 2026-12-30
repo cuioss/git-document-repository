@@ -71,11 +71,11 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * The rights of a workflow (GDR-FORMS-5, ADR-0016) against a {@code git-testing} local remote: the application's
  * {@link AccessCheck} is asked for the right of a transition and of a stage operation, a resumed finalize included,
- * and for the right of the current state when the call carries edits, before the {@link IdentityVerifier} and before
+ * and for the right of the transition {@code save} of the current state when the call carries edits, before the {@link IdentityVerifier} and before
  * anything is written; only {@link AccessResult#GRANTED} lets the call go on, {@link AccessResult#DENIED} is
  * {@link FormsOutcome#ACCESS_DENIED}, {@link AccessResult#UNAVAILABLE} the passed-on
  * {@link StoreOutcome#UNAVAILABLE}, a check that returns {@code null} the passed-on {@link GitOutcome#FAILED}, and an
- * exception of the check propagates unchanged; a transition, an operation and a state without a right ask nothing; and
+ * exception of the check propagates unchanged; a transition and an operation without a right ask nothing; and
  * a workflow that declares a right is refused without a check.
  * <p>
  * The workflows, the rights, the outcomes and the details are the contract and kept as literals; ULIDs are generated.
@@ -87,14 +87,19 @@ class AccessCheckTest {
     private static final Caller AUTHOR = TestPersons.caller("p-author");
 
     /**
-     * A workflow with rights: the state {@code draft} needs {@code edit} for a change of the content, {@code amend}
-     * needs the same right, {@code submit} and {@code approve} each their own, and {@code edit} none.
+     * A workflow with rights: the transition {@code save} of {@code draft} needs {@code edit}, which every other call
+     * needs too that changes the content there; {@code amend} needs the same right, {@code submit} and {@code approve}
+     * each their own, and {@code edit} none. The transition {@code save} of {@code review} declares no right.
      */
     static final String RIGHTS = """
             start draft
 
             state draft
-                right edit
+                link next save [noop] ()
+                    mechanism save
+                    right edit
+                    do doc.perform
+                        performed -> draft
                 link next edit [noop] ()
                     mechanism intermediate-save
                     do doc.perform
@@ -111,6 +116,10 @@ class AccessCheckTest {
 
             state review
                 notify quality/reviewer
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
                 link next approve [noop] ()
                     right approve
                     do doc.perform
@@ -311,8 +320,8 @@ class AccessCheckTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: the right of the state is asked for a call with edits only, and once for the same right")
-    void stateRightForEdits(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-5: the right of the transition save is asked for a call with edits only, and once for the same right")
+    void rightOfSaveForEdits(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
         var check = new Recording(Map.of());
@@ -325,9 +334,9 @@ class AccessCheckTest {
 
             assertAll(
                     () -> assertEquals(List.of("edit"), afterEdit,
-                            "a transition without a right, with edits: the right of the state"),
+                            "a transition without a right, with edits: the right of the transition save"),
                     () -> assertEquals(List.of("edit", "edit"), afterAmend,
-                            "the transition and the state declare the same right: asked once"),
+                            "the transition and the transition save declare the same right: asked once"),
                     () -> assertEquals(List.of("edit", "edit", "submit"), check.rights(),
                             "a transition without edits: its own right only"),
                     () -> assertTrue(check.requests.stream().allMatch(request -> request.key().equals(key)
@@ -336,8 +345,8 @@ class AccessCheckTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: a denied right of the state refuses a call with edits, nothing written")
-    void deniedStateRight(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-5: a denied right of the transition save refuses another call with edits, nothing written")
+    void deniedRightOfSave(@Remote LocalRemote remote) {
         var main = seedMain(remote);
         var key = document();
         var check = new Recording(Map.of("edit", AccessResult.DENIED));
@@ -346,12 +355,12 @@ class AccessCheckTest {
             var submitted = fixture.perform(AUTHOR, ATTESTATION, key, "submit", complete(key));
 
             var denied = new DocumentTransitions.Result.NotPerformed(FormsOutcome.ACCESS_DENIED,
-                    "access: denied in the current state");
+                    "access: denied for changed content");
             assertAll(
                     () -> assertEquals(denied, edited, "an intermediate-save with edits"),
                     () -> assertEquals(denied, submitted, "a save with edits, whose own right is granted"),
                     () -> assertEquals(List.of("edit", "submit", "edit"), check.rights(),
-                            "the right of the transition first, then the right of the state"),
+                            "the right of the transition first, then the right of the transition save"),
                     () -> assertNull(draft(fixture, key), "no draft written"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "no working branch"),
                     () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"));
@@ -456,17 +465,6 @@ class AccessCheckTest {
     @DisplayName("GDR-FORMS-5: a workflow that declares a right is refused without a check, one without is not")
     void missingCheckRefusedAtConstruction(@Remote LocalRemote remote) {
         seedMain(remote);
-        var onState = TestWorkflow.of("""
-                start draft
-
-                state draft
-                    right edit
-                    link next submit [noop] ()
-                        do doc.perform
-                            performed -> review
-
-                state review terminal done success
-                """);
         var onTransition = TestWorkflow.of("""
                 start draft
 
@@ -484,20 +482,19 @@ class AccessCheckTest {
             var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index());
             var writer = fixture.writer();
             var bareClone = fixture.bareClone();
-            var stateDefinition = perDocumentDefinition(onState);
             var transitionDefinition = perDocumentDefinition(onTransition);
             var stageDefinition = StageOperationsTest.definition(stageRights());
 
-            var state = assertThrows(IllegalArgumentException.class, () -> new DocumentTransitions(writer, bareClone,
-                    stateDefinition, links, TestPersons.DIRECTORY, null));
+            var withoutCheck = assertThrows(IllegalArgumentException.class, () -> new DocumentTransitions(writer,
+                    bareClone, transitionDefinition, links, TestPersons.DIRECTORY, null));
             var transition = assertThrows(IllegalArgumentException.class, () -> new DocumentTransitions(writer,
                     bareClone, transitionDefinition, links, TestPersons.DIRECTORY, null, null));
             var stage = assertThrows(IllegalArgumentException.class, () -> new DocumentTransitions(writer, bareClone,
                     stageDefinition, links, TestPersons.DIRECTORY, null, null));
 
             assertAll(
-                    () -> assertEquals("access: the state draft declares a right and no access check was passed",
-                            state.getMessage(), "the state is named"),
+                    () -> assertEquals(transition.getMessage(), withoutCheck.getMessage(),
+                            "the constructor without a check refuses as well"),
                     () -> assertEquals("access: the transition submit declares a right and no access check was passed",
                             transition.getMessage(), "the transition is named"),
                     () -> assertEquals("access: the stage triage declares a right and no access check was passed",

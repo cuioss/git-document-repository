@@ -510,6 +510,10 @@ class TypedLinkCheckTest {
             start draft
 
             state draft
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
                 link next edit [noop] ()
                     mechanism intermediate-save
                     do doc.perform
@@ -520,6 +524,10 @@ class TypedLinkCheckTest {
                         performed -> review
 
             state review
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
                 link next keep [noop] ()
                     mechanism save
                     do doc.perform

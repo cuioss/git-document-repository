@@ -72,12 +72,13 @@ import org.jspecify.annotations.Nullable;
  * file leaves a file without an entry, which the next save refuses.
  * <p>
  * {@link #attach} and {@link #detach} change the content of a document in its current state, so they need the right
- * that state declares in the workflow (GDR-FORMS-5): the current state is read as {@link DocumentTransitions} reads
- * it, from the file on the target branch of the key (else {@code main}; a missing file is the initial state), and the
- * {@link AccessCheck} of the application is asked for the right of that state, after the pseudonym of the caller was
- * resolved and before anything is uploaded or written. {@link AccessResult#DENIED} is
+ * of the transition {@code save} of that state ({@link DocumentUnits#save}, GDR-FORMS-5): the current state is read as
+ * {@link DocumentTransitions} reads it, from the file on the target branch of the key (else {@code main}; a missing
+ * file is the initial state), and the {@link AccessCheck} of the application is asked for that right, after the
+ * pseudonym of the caller was resolved and before anything is uploaded or written. {@link AccessResult#DENIED} is
  * {@link FormsOutcome#ACCESS_DENIED}, {@link AccessResult#UNAVAILABLE} the passed-on {@link StoreOutcome#UNAVAILABLE};
- * a state without a right stays open to every caller. Every call reads the state: a document or entry whose
+ * a transition {@code save} without a right stays open to every caller, and a state that offers no such transition
+ * takes no attached file and loses none: {@link FormsOutcome#TRANSITION_REFUSED}. Every call reads the state: a document or entry whose
  * state the workflow does not declare takes no attached file and loses none, the passed-on
  * {@link StoreOutcome#MALFORMED} with {@value TransitionGuards#UNDECLARED}. The state is read once, before the draft
  * is written; the save of a transition checks it again on every attempt. A document or entry whose state is marked
@@ -112,14 +113,14 @@ public final class Attachments {
      * @param writer   the write path of the repository of the kind
      * @param kind     the kind of document
      * @param schema   the schema of the kind
-     * @param workflow the unit of the kind, whose states declare the right {@link #attach} and {@link #detach}
-     *                 need (GDR-FORMS-5)
+     * @param workflow the unit of the kind, whose transitions {@code save} declare the right {@link #attach} and
+     *                 {@link #detach} need (GDR-FORMS-5)
      * @param access   the check of that right, decided by the application; {@code null} only for a workflow none of
-     *                 whose states declares a right
+     *                 whose transitions {@code save} declares a right
      * @throws NullPointerException     if an argument other than {@code access} is {@code null}
-     * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout}), or if a
-     *                                  state of the workflow declares a right and no access check was passed; the
-     *                                  detail names the state
+     * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout}), or if
+     *                                  the transition {@code save} of a state declares a right and no access check
+     *                                  was passed; the detail names the state
      */
     public Attachments(StoreWriter writer, Kind kind, FormSchema schema, DocumentUnits workflow,
             @Nullable AccessCheck access) {
@@ -129,10 +130,10 @@ public final class Attachments {
         this.codec = new YamlDocumentCodec(schema);
         this.clone = new CloneReader(writer.repository());
         this.workflow = Objects.requireNonNull(workflow, "workflow");
-        Optional<String> declaring = workflow.states().stream().filter(state -> workflow.right(state).isPresent())
-                .findFirst();
+        Optional<String> declaring = workflow.states().stream()
+                .filter(state -> workflow.save(state).map(Transition::right).isPresent()).findFirst();
         if (access == null && declaring.isPresent()) {
-            throw new IllegalArgumentException("access: the state " + declaring.get()
+            throw new IllegalArgumentException("access: the transition save of the state " + declaring.get()
                     + " declares a right and no access check was passed");
         }
         this.gate = new AccessGate(access);
@@ -151,7 +152,8 @@ public final class Attachments {
      * @return {@link FormsOutcome#OK} with the attached file, whose id is a new ULID; {@link FormsOutcome#INVALID} for a
      *         name, a media type or a size outside its form, the detail naming the argument, nothing read;
      *         {@link FormsOutcome#DOCUMENT_FROZEN} for a document or entry in a frozen state;
-     *         {@link FormsOutcome#ACCESS_DENIED} when the access check denied the right of the current state, the
+     *         {@link FormsOutcome#TRANSITION_REFUSED} for a state that offers no transition {@code save};
+     *         {@link FormsOutcome#ACCESS_DENIED} when the access check denied the right of that transition, the
      *         passed-on {@link StoreOutcome#UNAVAILABLE} when it could not decide and the passed-on
      *         {@link GitOutcome#FAILED} when it returned no result, nothing read or written; the
      *         passed-on {@link GitOutcome#REFUSED_BY_POLICY} of the upload for a size above the limit or a content
@@ -272,16 +274,17 @@ public final class Attachments {
 
     /**
      * Refuses a change of the attached files of a document or entry in a state the workflow does not declare, as one
-     * whose status names a state the unit of the kind does not have, and in a frozen state (GDR-FORMS-17), and asks
-     * for the right of
-     * its current state (GDR-FORMS-5), which such a change needs.
+     * whose status names a state the unit of the kind does not have, in a frozen state (GDR-FORMS-17) and in a state
+     * that offers no transition {@code save}, and asks for the right of the transition {@code save} of its current
+     * state (GDR-FORMS-5), which such a change needs.
      *
      * @param pseudonym the pseudonym of the caller
      * @param key       the document or entry
-     * @return empty when the workflow declares the state, the state is not frozen and declares no right or the check
-     *         granted it; otherwise the non-success that ends the call: the passed-on {@link StoreOutcome#MALFORMED}
-     *         for a state the workflow does not declare, with a detail that names no state,
-     *         {@link FormsOutcome#DOCUMENT_FROZEN}, {@link FormsOutcome#ACCESS_DENIED}, the non-success of the check,
+     * @return empty when the workflow declares the state, the state is not frozen and its transition {@code save}
+     *         declares no right or the check granted it; otherwise the non-success that ends the call: the passed-on
+     *         {@link StoreOutcome#MALFORMED} for a state the workflow does not declare, with a detail that names no
+     *         state, {@link FormsOutcome#DOCUMENT_FROZEN}, {@link FormsOutcome#TRANSITION_REFUSED} for a state
+     *         without the transition, {@link FormsOutcome#ACCESS_DENIED}, the non-success of the check,
      *         the passed-on {@link StoreOutcome#MALFORMED} for a file whose state cannot be read, or the passed-on
      *         {@link GitOutcome#FAILED} for an I/O failure while reading the clone
      */
@@ -304,7 +307,11 @@ public final class Attachments {
         if (workflow.isFrozen(current)) {
             return Optional.of(FormsResult.of(FormsOutcome.DOCUMENT_FROZEN, TransitionGuards.FROZEN));
         }
-        return gate.refusal(pseudonym, key, null, workflow.right(current).orElse(null));
+        Optional<Transition> save = workflow.save(current);
+        if (save.isEmpty()) {
+            return Optional.of(FormsResult.of(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NO_SAVE));
+        }
+        return gate.refusal(pseudonym, key, null, save.get().right());
     }
 
     /**

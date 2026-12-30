@@ -60,7 +60,10 @@ final class DocumentRules {
     /** A unit that declares an entry, an exit or an input, or a transition that leads to no state of the unit. */
     static final String ROUTE_TARGET = "document.route-target";
 
-    /** A transition id that another transition of the unit has, with the reserved prefix or longer than allowed. */
+    /**
+     * A transition id that another transition of the unit has, with the reserved prefix or longer than allowed. The id
+     * {@value DocumentUnits#SAVE_ID} may stand in several states.
+     */
     static final String TRANSITION_ID = "document.transition-id";
 
     /** A frozen state that is not finalized, is the start state, is left, or is entered on another mechanism. */
@@ -72,8 +75,14 @@ final class DocumentRules {
     /** A {@code distinct-from} that names no transition, its own or one on intermediate-save. */
     static final String DISTINCT = "document.distinct-from";
 
-    /** A {@code reopen-on-save} that names no state or a finalized one, or a save that stays finalized with it. */
+    /**
+     * A {@code reopen-on-save} that names no state, a finalized one or one without the transition
+     * {@value DocumentUnits#SAVE_ID}, or a save that stays finalized with it.
+     */
     static final String REOPEN = "document.reopen-on-save";
+
+    /** A transition {@value DocumentUnits#SAVE_ID} that leaves its state or is on another mechanism than save. */
+    static final String SAVE_ACT = "document.save";
 
     private DocumentRules() {
     }
@@ -86,7 +95,7 @@ final class DocumentRules {
     static List<Check> all() {
         return List.of(rule(CLAUSE_ONCE, DocumentRules::clauseOnce), rule(STATE_BODY, DocumentRules::stateBody),
                 rule(TRANSITION_FORM, DocumentRules::transitionForm), rule(ROUTE_TARGET, DocumentRules::routeTarget),
-                rule(TRANSITION_ID, DocumentRules::transitionId),
+                rule(TRANSITION_ID, DocumentRules::transitionId), rule(SAVE_ACT, DocumentRules::saveAct),
                 rule(FROZEN_STATE, DocumentRules::frozen), rule(INTERMEDIATE_SAVE, DocumentRules::intermediateSave),
                 rule(DISTINCT, DocumentRules::distinct), rule(REOPEN, DocumentRules::reopen));
     }
@@ -307,11 +316,34 @@ final class DocumentRules {
                 if (act.id().length() > DocumentUnits.MAX_NAME_LENGTH) {
                     found.at(act.location(), "The id of a transition is too long");
                 }
-                if (!seen.add(act.id())) {
+                if (!DocumentUnits.SAVE_ID.equals(act.id()) && !seen.add(act.id())) {
                     found.at(act.location(), "The id of a transition is unique in the unit");
                 }
             }
         }
+    }
+
+    private static void saveAct(Unit unit, Found found) {
+        Map<String, State> states = statesById(unit);
+        for (State state : unit.states()) {
+            for (Act act : acts(state)) {
+                String target = target(act, state);
+                if (DocumentUnits.SAVE_ID.equals(act.id()) && (!target.equals(state.id())
+                        || mechanism(act, isFinalized(states, target)) != Mechanism.SAVE)) {
+                    found.at(act.location(), "The transition save stays in its state on the mechanism save");
+                }
+            }
+        }
+    }
+
+    /**
+     * The transition {@value DocumentUnits#SAVE_ID} of a state, which saves the content of a document in it.
+     *
+     * @param state a state
+     * @return the act, or empty for a state that offers none
+     */
+    static Optional<Act> saveOf(State state) {
+        return acts(state).stream().filter(act -> DocumentUnits.SAVE_ID.equals(act.id())).findFirst();
     }
 
     private static void frozen(Unit unit, Found found) {
@@ -405,6 +437,8 @@ final class DocumentRules {
             found.at(clause.location(), "The clause names a state of the unit");
         } else if (isFinalized(states, target)) {
             found.at(clause.location(), "The clause names a state that is not finalized");
+        } else if (saveOf(states.get(target)).isEmpty()) {
+            found.at(clause.location(), "The clause names a state that offers the transition save");
         }
         for (State state : unit.states()) {
             for (Act act : acts(state)) {

@@ -108,6 +108,10 @@ class LostAnswerNumberingTest {
                 start draft
 
                 state draft
+                    link next save [noop] ()
+                        mechanism save
+                        do doc.perform
+                            performed -> draft
                     link next edit [noop] ()
                         mechanism intermediate-save
                         do doc.perform
@@ -130,6 +134,10 @@ class LostAnswerNumberingTest {
                             performed -> sealed
 
                 state review
+                    link next save [noop] ()
+                        mechanism save
+                        do doc.perform
+                            performed -> review
                     link next amend [noop] ()
                         mechanism save
                         do doc.perform
@@ -140,6 +148,10 @@ class LostAnswerNumberingTest {
                             performed -> draft
 
                 state approved
+                    link next save [noop] ()
+                        mechanism save
+                        do doc.perform
+                            performed -> approved
                     link next republish [noop] ()
                         mechanism finalize
                         do doc.perform

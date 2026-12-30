@@ -53,18 +53,19 @@ import org.jspecify.annotations.Nullable;
  * not the current state, is {@link FormsOutcome#TRANSITION_REFUSED}, except the resumption of a finalize described
  * below. Then the rights the workflow declares are asked through the {@link AccessCheck} of the application
  * (GDR-FORMS-5, ADR-0016), before the identity verification and before anything is written: the {@code right} of the
- * transition, and the {@code right} of the current state when the call changes the content of the document in that
- * state: when it carries edits of the caller, and when it carries none but would save changed content from the draft
+ * transition, and the {@code right} of the transition {@code save} of the current state ({@link DocumentUnits#save})
+ * when another call changes the content of the document in that state: when it carries edits of the caller, and when it carries none but would save changed content from the draft
  * of the caller, whoever wrote that draft. Content is changed when a file of the directory of the document or entry
  * in the draft differs from the commit the draft started from, apart from what the library writes itself:
  * {@code gdr.kind}, the files of the reserved directory, the status among them, the {@code gdr.completion} of a part
  * and the generated output of a kind with a template. A call that
  * saves no changed content asks only the right of its operation, and a resumed finalize, which saves nothing, only
- * the right of its transition. The answer holds for the content the call saves: a save that was not asked for the
- * right of the state refuses, on every attempt, a commit that would hold changed content after all, as a draft
+ * the right of its transition. A call that changes the content in a state that offers no transition {@code save} is
+ * {@link FormsOutcome#TRANSITION_REFUSED} with the detail {@value #NO_SAVE}, before a right is asked. The answer holds
+ * for the content the call saves: a save that was found to hold no changed content refuses, on every attempt, a commit that would hold changed content after all, as a draft
  * written since the check would give it (the passed-on {@link GitOutcome#CONFLICT} with the detail
- * {@value TransitionGuards#DRAFT_CONTENT}, nothing saved), and the next call asks. A transition or a state without
- * a right stays open to every caller. Only
+ * {@value TransitionGuards#DRAFT_CONTENT}, nothing saved), and the next call asks. A transition without a right
+ * stays open to every caller. Only
  * {@link AccessResult#GRANTED} lets the call go on; {@link AccessResult#DENIED} is
  * {@link FormsOutcome#ACCESS_DENIED}, {@link AccessResult#UNAVAILABLE} the passed-on
  * {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} and a check that returns {@code null} the passed-on
@@ -146,8 +147,8 @@ import org.jspecify.annotations.Nullable;
  * {@value DocumentUnits#REOPEN_ID} on {@code save} (GDR-FORMS-18), which the application performs for the first save of
  * a finalized document: its one commit holds the edits and the status in the state the clause names and carries the
  * trailer
- * {@code Transition: gdr-reopen}, and the next finalize gives the next version. It needs the right of the state it
- * leaves and no identity verification. In such a workflow no other save keeps a finalized document finalized:
+ * {@code Transition: gdr-reopen}, and the next finalize gives the next version. It needs the right of the transition
+ * {@code save} of the state it enters and no identity verification. In such a workflow no other save keeps a finalized document finalized:
  * {@link #complete} and {@link #reopen} on a document in a finalized state are
  * {@link FormsOutcome#TRANSITION_REFUSED} with the detail {@value TransitionOutcomes#STAGE_AFTER_REOPENING}, and the
  * workflow declares no transition on {@code save} from a finalized state into a finalized state.
@@ -265,8 +266,11 @@ public final class DocumentTransitions {
     /** The detail of a call whose transition or stage operation declares a right the access check denied. */
     static final String ACCESS_DENIED_DETAIL = AccessGate.DENIED_DETAIL;
 
-    /** The detail of a call with edits in a state whose right the access check denied. */
-    static final String STATE_ACCESS_DENIED_DETAIL = AccessGate.STATE_DENIED_DETAIL;
+    /** The detail of a call with changed content whose right to save it in the current state the check denied. */
+    static final String CONTENT_ACCESS_DENIED_DETAIL = AccessGate.CONTENT_DENIED_DETAIL;
+
+    /** The detail of a call with changed content in a state that offers no transition {@code save}. */
+    static final String NO_SAVE = "content: the current state offers no save";
 
     /** The detail of a transition whose identity verification the verifier refused. */
     static final String IDENTITY_NOT_VERIFIED_DETAIL = "identity: not verified";
@@ -315,7 +319,7 @@ public final class DocumentTransitions {
      * A workflow with a transition whose {@link Transition#stepUp()} is {@code true}, as the default workflow's
      * transitions on {@code finalize} are, or with a stage whose {@code complete} or {@code reopen} requires identity
      * verification, needs a verifier; a workflow without either may be given none. A workflow that declares a
-     * {@code right}, on a transition, on a stage operation or on a state, needs an access check; a workflow that
+     * {@code right}, on a transition or on a stage operation, needs an access check; a workflow that
      * declares none may be given none.
      *
      * @param writer     the write path of the repository of the kind
@@ -338,9 +342,9 @@ public final class DocumentTransitions {
      *                                  writer was opened for
      *                                  ({@link DocumentDefinition#within(RepositoryRegistry, StoreRepository)}), if a
      *                                  transition or a stage operation of the workflow requires identity verification
-     *                                  and no verifier was passed, or if a transition, a stage operation or a state
-     *                                  of the workflow declares a right and no access check was passed; the detail
-     *                                  names the transition, the stage or the state
+     *                                  and no verifier was passed, or if a transition or a stage operation of the
+     *                                  workflow declares a right and no access check was passed; the detail names
+     *                                  the transition or the stage
      */
     public DocumentTransitions(StoreWriter writer, Repository repository, DocumentDefinition definition, LinkTargets links,
             PersonDirectory persons, @Nullable IdentityVerifier verifier, @Nullable AccessCheck access) {
@@ -380,9 +384,8 @@ public final class DocumentTransitions {
      *
      * @param workflow the unit of the kind
      * @param stages   the stages of the kind
-     * @return {@code the transition <id>}, {@code the stage <name>} or {@code the state <name>} of the first
-     *         declaration, transitions before stages before states, each in file order; empty for a workflow that
-     *         declares no right
+     * @return {@code the transition <id>} or {@code the stage <name>} of the first declaration, transitions before
+     *         stages, each in file order; empty for a workflow that declares no right
      */
     static Optional<String> undecidedRight(DocumentUnits workflow, StageSet stages) {
         Optional<String> transition = workflow.transitions().stream().filter(declared -> declared.right() != null)
@@ -390,14 +393,9 @@ public final class DocumentTransitions {
         if (transition.isPresent()) {
             return transition;
         }
-        Optional<String> stage = stages.stages().stream()
+        return stages.stages().stream()
                 .filter(declared -> declared.complete().right() != null || declared.reopen().right() != null)
                 .map(declared -> "the stage " + declared.name()).findFirst();
-        if (stage.isPresent()) {
-            return stage;
-        }
-        return workflow.states().stream().filter(state -> workflow.right(state).isPresent())
-                .map(state -> "the state " + state).findFirst();
     }
 
     /**
@@ -445,7 +443,8 @@ public final class DocumentTransitions {
      *         {@link Result.Conflicting} with the conflicting paths; or {@link Result.NotPerformed} with
      *         {@link FormsOutcome#TRANSITION_REFUSED}, {@link FormsOutcome#ACCESS_DENIED} when the access check
      *         denied the right of the transition (detail {@value #ACCESS_DENIED_DETAIL}) or, for a call that changes
-     *         the content, the right of the current state (detail {@value #STATE_ACCESS_DENIED_DETAIL}),
+     *         the content, the right of the transition {@code save} of the current state (detail
+     *         {@value #CONTENT_ACCESS_DENIED_DETAIL}),
      *         {@link FormsOutcome#DOCUMENT_FROZEN} for a document or entry in a frozen state,
      *         {@link FormsOutcome#CHANGED_SINCE_REVIEW} for a call that names a reviewed commit the branch moved on
      *         from, {@link FormsOutcome#SAME_PERSON} for a performer the rule {@code distinct-from} names,
@@ -520,8 +519,9 @@ public final class DocumentTransitions {
      * The current state is read as {@link #perform} reads it. A stage the workflow does not have is
      * {@link FormsOutcome#TRANSITION_REFUSED} with the detail {@value TransitionOutcomes#STAGE_NOT_IN_WORKFLOW}. When
      * the stage declares {@code complete.right}, and when the call changes the content, by its edits or by changed
-     * content of the caller's draft, and the current state declares a right, the {@link AccessCheck} is asked as for
-     * {@link #perform}, before the verifier. A document in a state the workflow does not declare is the passed-on
+     * content of the caller's draft, and the transition {@code save} of the current state declares a right, the
+     * {@link AccessCheck} is asked as for {@link #perform}, before the verifier; such a call in a state that offers
+     * no transition {@code save} is {@link FormsOutcome#TRANSITION_REFUSED}. A document in a state the workflow does not declare is the passed-on
      * {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED}, and one in a frozen state is
      * {@link FormsOutcome#DOCUMENT_FROZEN}. When
      * the stage declares {@code complete.step-up}, the {@link IdentityVerifier} is called once, with a
@@ -652,27 +652,31 @@ public final class DocumentTransitions {
 
     /**
      * Answers what a user may do with a document or entry in its current state (GDR-FORMS-5), without doing it: the
-     * transitions whose {@code from} is the current state, in the order of the unit, each with its id, the
-     * state it enters, its right, whether it requires identity verification, whether it finalizes and whether the user
-     * holds its right; and whether the user may change the content in that state, which is the right of the state.
+     * offer. It names the transitions the workflow engine offers a document in the current state, in the order of the
+     * unit, each with its id, the state it enters, its right, whether it requires identity verification, whether it
+     * finalizes, whether the user may perform it ({@link PossibleTransitions.Granted}) and the reason when not
+     * ({@link PossibleTransitions.Reason}); and whether the user may change the content in that state, which is what
+     * the offer says about the transition {@code save} of the state.
      * <p>
      * The pseudonym of the caller is resolved through {@link StoreWriter#pseudonym(Caller)} and the current state read
      * as {@link #perform} reads it, from the clone as it is, without a fetch. The {@link AccessCheck} is asked once
-     * per distinct right, first for the right of the state, then for the rights of the transitions in their order; a
-     * transition or a state without a right is granted without a call. A denied right is no refusal of the query: the
-     * transition is listed with {@code granted} {@code false}. The answer is a statement about the moment of the call:
-     * {@link #perform} asks the check again. A finalize that a retry would resume is not listed, since its
-     * {@code from} is not the current state. For a state the workflow does not declare the answer holds no transition
-     * and {@code editable} {@code false}, and no right is asked. Nothing is written and nothing is logged.
+     * per distinct right, in the order of the transitions; a transition without a right is granted without a call. A
+     * denied right is no refusal of the query: the transition is listed with {@link PossibleTransitions.Granted#NO}.
+     * A check that could not decide is none either: every transition of that right is listed with
+     * {@link PossibleTransitions.Granted#UNKNOWN}, and the others are decided. The rule {@code distinct-from} of a
+     * transition the access check granted is read on the tip of the clone. What the offer grants, {@link #perform}
+     * does not refuse for one of these reasons while nothing moved; it asks the check again. A finalize that a retry
+     * would resume is not listed, since its {@code from} is not the current state. For a state the workflow does not
+     * declare the answer holds no transition and no change of the content, and no right is asked. Nothing is written,
+     * fetched or logged.
      *
      * @param caller the caller, whose pseudonym the access check is asked for
      * @param key    the document or entry, of the collection of the kind
-     * @return {@link FormsOutcome#OK} with the current state, whether the caller may edit and the transitions; the
-     *         non-success of the person directory that resolves the pseudonym, passed on; the passed-on
-     *         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a file whose state cannot be read; the
-     *         passed-on {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} when the access check could not
-     *         decide about a right; the passed-on {@link GitOutcome#FAILED} when it returned no result, and for an
-     *         I/O failure while reading the clone
+     * @return {@link FormsOutcome#OK} with the current state, whether the caller may change the content and the
+     *         transitions; the non-success of the person directory that resolves the pseudonym, passed on; the
+     *         passed-on {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a file whose state cannot be
+     *         read; the passed-on {@link GitOutcome#FAILED} when the access check returned no result, and for an I/O
+     *         failure while reading the clone
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */

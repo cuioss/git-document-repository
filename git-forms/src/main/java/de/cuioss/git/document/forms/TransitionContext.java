@@ -365,14 +365,14 @@ final class TransitionContext {
 
 
     /**
-     * The right the workflow declares for the changes of the content of a document in a state (GDR-FORMS-5).
+     * The transition that saves the content of a document in a state (GDR-FORMS-5), whose right every call needs
+     * that changes the content there.
      *
      * @param state a state
-     * @return the right, or {@code null} for a state that stays open to every caller
+     * @return the transition ({@link DocumentUnits#save}), or empty for a state that takes no changed content
      */
-    @Nullable
-    String stateRight(String state) {
-        return definition.units().right(state).orElse(null);
+    Optional<Transition> saveOf(String state) {
+        return definition.units().save(state);
     }
 
     /**

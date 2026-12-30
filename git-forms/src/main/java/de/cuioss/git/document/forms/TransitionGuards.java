@@ -39,7 +39,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * The rules of a workflow that hold for the commit a call saves, whoever else writes meanwhile: the frozen state
  * (GDR-FORMS-17), the reviewed commit (GDR-FORMS-19), the persons a performer must differ from (GDR-FORMS-20) and the
- * right of the state for changed content (GDR-FORMS-5). {@link TransitionRunner} applies them to the clone before
+ * right to save changed content (GDR-FORMS-5). {@link TransitionRunner} applies them to the clone before
  * anything is written, so a call that saves and breaks one is refused before the verifier is called (a resumed
  * finalize, which saves nothing, is verified and fetched first), and {@link TransitionStep} applies them again to every attempt of the save, against the tip the attempt commits on: a document another writer
  * froze, a branch that moved on, a commit another call added or a draft written since the first check refuses the
@@ -81,7 +81,7 @@ final class TransitionGuards {
     /** The detail of a repeat after a lost answer whose entry holds a file somebody changed since. */
     static final String ENTRY_CHANGED = "entry: a file the repeat writes was changed since the first call";
 
-    /** The detail of a call whose draft received content after the right of the state was left unasked. */
+    /** The detail of a call whose draft received content after the call was found to save none. */
     static final String DRAFT_CONTENT = "draft: content written during the call";
 
     /** The detail of a key of a numbered kind that is no draft of a new entry and names no entry. */
