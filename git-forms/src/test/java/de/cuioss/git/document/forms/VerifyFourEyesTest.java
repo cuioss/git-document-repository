@@ -17,15 +17,19 @@ package de.cuioss.git.document.forms;
 
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.COLLECTION;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.defined;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.numbered;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.savedBy;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.schema;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.stored;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
 import static de.cuioss.git.document.forms.IntegrityFixtures.REVIEWER;
 import static de.cuioss.git.document.forms.IntegrityFixtures.THIRD;
@@ -45,13 +49,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
+import de.cuioss.git.document.forms.DocumentTransitionsTest.Performed;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
@@ -277,6 +284,44 @@ class VerifyFourEyesTest {
                         line(remote, releasedWithContent, "SAME_PERSON release")), List.of()), ran,
                 "the save of the release carries its id and the content of its performer; a release that only"
                         + " moved the state is none of an editor");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a commit of the transition itself that changed only the completion of a stage is no"
+            + " content of an editor")
+    void completionOfAStageIsNoContent(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        String part = directory(key) + "parts/triage.yaml";
+        try (var fixture = withoutRule(remote)) {
+            submitted(fixture, key);
+            Map<String, byte[]> files = new LinkedHashMap<>();
+            files(remote.repository(), target).forEach((path, content) -> files.put(path, bytes(content)));
+            files.put(part, bytes("relevant: true\n"));
+            var opened = savedBy(remote.repository(), target, new Performed("p-author", "note"), files,
+                    Objects.requireNonNull(tip(remote.repository(), target)));
+            files.put(part, bytes("relevant: true\ngdr:\n  completion:\n    at: \"2026-12-01T09:00:00Z\"\n"
+                    + "    by: p-third\n"));
+            savedBy(remote.repository(), target, new Performed("p-third", "release"), files, opened);
+            value(fixture.writer().fetch());
+            performed(perform(fixture, THIRD, key, "release"));
+        }
+        String staged = configuration("staged", PER_DOCUMENT + "    stages: workflows/stages.yaml\n",
+                FourEyesTest.DISTINCT);
+        Files.writeString(Path.of(staged, "workflows/stages.yaml"), "stages:\n  - { name: triage, part: triage }\n");
+        String unstaged = configuration("unstaged", PER_DOCUMENT, FourEyesTest.DISTINCT);
+
+        var ran = run(gitDir(remote), staged, ALIAS);
+        var withoutStages = run(gitDir(remote), unstaged, ALIAS);
+
+        assertAll(
+                () -> assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), List.of()), ran,
+                        "the completion of a stage is written by the library, so its commit is a save of the"
+                                + " release itself"),
+                () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON,
+                                List.of(line(remote, key, "SAME_PERSON release")), List.of()), withoutStages,
+                        "for a kind without the stage the part is content like any other"));
     }
 
     @Test

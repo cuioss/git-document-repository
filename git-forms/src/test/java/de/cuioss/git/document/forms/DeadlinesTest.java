@@ -668,6 +668,33 @@ class DeadlinesTest {
         }
 
         @Test
+        @DisplayName("GDR-FORMS-6: a commit without the file of the document ends the run, also when the status outlived it")
+        void documentRemovedBesideItsStatus(@Remote LocalRemote remote) {
+            var main = DocumentTransitionsTest.seedMain(remote);
+            var key = document();
+            String path = directory(key) + DocumentLayout.DOCUMENT_FILE;
+            String target = StoreReferences.target(key);
+            Map<String, byte[]> whole = DocumentTransitionsTest.stored(path, "a", "owner", "review");
+            Map<String, byte[]> statusAlone = new LinkedHashMap<>(whole);
+            statusAlone.remove(path);
+            var first = DeadlineBoundariesTest.commitAt(remote.repository(), target, whole,
+                    T.minus(Duration.ofDays(10)), main);
+            var removed = DeadlineBoundariesTest.commitAt(remote.repository(), target, statusAlone,
+                    T.minus(Duration.ofDays(5)), first);
+            DeadlineBoundariesTest.commitAt(remote.repository(), target, whole, T, removed);
+            var due = T.plus(Duration.ofDays(14));
+
+            var results = dueAt(remote, T.plus(Duration.ofDays(4)), due.minusMillis(1), due);
+
+            assertAll(
+                    () -> assertEquals(StoreResult.ok(List.of()), results.getFirst(),
+                            "not due 14 days after the commit before the document was removed"),
+                    () -> assertEquals(StoreResult.ok(List.of()), results.get(1), "not due one millisecond before"),
+                    () -> assertEquals(StoreResult.ok(List.of(review(key, due))), results.getLast(),
+                            "entered at the commit that wrote the document again"));
+        }
+
+        @Test
         @DisplayName("GDR-FORMS-6: a state held over more commits than the first pages of the walk is entered at its first")
         void enteringInstantBeyondFirstPages(@Remote LocalRemote remote) {
             var main = DocumentTransitionsTest.seedMain(remote);

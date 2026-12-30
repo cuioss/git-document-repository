@@ -22,8 +22,6 @@ import java.util.Objects;
 import java.util.Optional;
 
 
-import de.cuioss.git.document.core.GitOutcome;
-import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.DocumentKey;
@@ -150,20 +148,25 @@ final class TransitionSave {
             return notSaved(call, drafted, refused);
         }
         TransitionStep step;
+        var expected = new ExpectedDocument(call);
         SaveResult saved;
         try (var restoreGuard = new DraftRestoreGuard(call, drafted)) {
             step = context.step(call, () -> staging.base(draft, call.key(), call.documentPath()));
             step.recordAllocationsIn(receipt, call.key());
             saved = writer.save(call.caller(), call.commitAttestation(), call.key(),
-                    call.change().expectedBlobIds(), call.change().message(), step, receipt);
+                    call.change().expectedBlobIds(), call.change().message(), expected.comparing(step), receipt);
             restoreGuard.returned();
         } finally {
             keepKeyOfPushedSave(receipt, call.key());
         }
         return switch (saved) {
-            case SaveResult.Saved(String commitId) -> afterSave(call, step, commitId, receipt, null);
+            case SaveResult.Saved(String commitId) -> afterSave(call, step, commitId, receipt);
             case SaveResult.Conflicting(List<String> paths) -> notSaved(call, drafted, new Result.Conflicting(paths));
-            case SaveResult.NotSaved notSaved -> notSaved(call, drafted, TransitionOutcomes.refused(step, notSaved));
+            case SaveResult.NotSaved notSaved -> {
+                @Nullable Result conflict = expected.conflict();
+                yield notSaved(call, drafted,
+                        conflict == null ? TransitionOutcomes.refused(step, notSaved) : conflict);
+            }
         };
     }
 
@@ -183,24 +186,19 @@ final class TransitionSave {
     }
 
     /**
-     * The transition of a caller who staged nothing: the tip of the target branch is what a save without a change
-     * returns, so the transition continues as after such a save ({@link #afterSave}), and its status is written from
-     * the step alone ({@link UnchangedSave#verifySaved}). No draft is written, and none is read or settled.
+     * The transition of a caller who staged nothing: its status is written from the step alone
+     * ({@link UnchangedSave#fromStep}), a save that fetches and applies the step to the tip of every attempt, as the
+     * save of a draft does, and that returns the tip when the tip holds what the step writes. The transition is then
+     * finalized for {@code finalize}. No draft is written, and none is read or settled.
      */
     private Result fromTip(TransitionCall call, SaveReceipt receipt, UnchangedSave.DraftWatch watch) {
-        @Nullable String tip;
-        try {
-            tip = context.reader().tip(StoreReferences.target(call.key())).orElse(null);
-        } catch (ReadFailure e) {
-            return TransitionOutcomes.readFailed(e);
-        }
-        if (tip == null) {
-            return TransitionOutcomes.passOn(
-                    StoreResult.<String>passOn(GitResult.of(GitOutcome.NOT_FOUND, "step: no target branch")));
-        }
         receipt.clear();
         receipt.recordKey(call.key());
-        Result result = afterSave(call, context.step(call, () -> FormsResult.ok(Map.of())), tip, receipt, watch);
+        Result saved = unchanged.fromStep(call, receipt, watch);
+        Result result = saved instanceof Result.Performed written
+                && call.transition().mechanism() == Mechanism.FINALIZE
+                        ? finalizeVersion(call, call.key(), written.commitId(), null, receipt)
+                        : saved;
         // a call that wrote nothing because the tip holds what it would write is performed at that tip
         if (result instanceof Result.Performed performed && receipt.commitId().isEmpty()) {
             receipt.recordCommit(performed.commitId());
@@ -356,11 +354,10 @@ final class TransitionSave {
      * again. A transition a {@code distinct-from} lists is refused when its save wrote no commit
      * ({@link TransitionGuards#mustBeRecorded}), whether the save ran no step or its tree equalled the tip.
      */
-    private Result afterSave(TransitionCall call, TransitionStep step, String commitId, SaveReceipt receipt,
-            UnchangedSave.@Nullable DraftWatch watch) {
+    private Result afterSave(TransitionCall call, TransitionStep step, String commitId, SaveReceipt receipt) {
         String saved = commitId;
         if (!step.ran()) {
-            Result verified = unchanged.verifySaved(call, commitId, receipt, watch);
+            Result verified = unchanged.verifySaved(call, commitId, receipt);
             if (!(verified instanceof Result.Performed performed)) {
                 return verified;
             }

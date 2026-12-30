@@ -24,11 +24,8 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 
-import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.DocumentKey;
-import de.cuioss.git.document.store.PersonDirectory;
-import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -62,12 +59,12 @@ import org.jspecify.annotations.Nullable;
  * the save ends with that result and never with a failure of the step.
  * <p>
  * After the link fields the step checks every person field of the valid data (GDR-FORMS-13), a value at a location a
- * schema declares {@code "format": "gdr-person"}, through the {@link PersonDirectory}. A value the data of the attempt's
+ * schema declares {@code "format": "gdr-person"}, through the person directory ({@link PersonMembers}). A value the data of the attempt's
  * tip holds in the same field, as {@link LinkFields#entered} counts it (the list indices of a field left open, and no
  * more often than the tip holds it), is held, not newly entered, and is not checked, so a person who left or was erased
  * does not block the next save of a document that names them. A newly entered value passes when the
- * directory answers {@link StoreOutcome#OK} with a {@link PersonEntry.Member}; a {@link PersonEntry.FormerMember}, a
- * {@link StoreOutcome#MALFORMED} pseudonym and the passed-on {@link GitOutcome#NOT_FOUND} of a pseudonym without entry
+ * directory answers {@link StoreOutcome#OK} with a current member; a former member, a
+ * {@link StoreOutcome#MALFORMED} pseudonym and the passed-on {@code NOT_FOUND} of a pseudonym without entry
  * refuse the attempt as {@link ValidationResult.Invalid} with a {@link Violation} at the pointer of the field and the
  * message {@value #NOT_A_CURRENT_MEMBER}, which never carries the value; every other non-success, among them the
  * {@link StoreOutcome#UNAVAILABLE} of a directory that is not attached or is stale, refuses the attempt with its outcome
@@ -133,9 +130,6 @@ final class TransitionStep implements SaveStep {
     /** The detail of a refusal a catalog resolver passed on without one. */
     private static final String NO_DETAIL = "catalog: the resolver gave no detail";
 
-    /** The outcome the directory passes on for a pseudonym without entry. */
-    private static final StoreResult.Outcome NO_ENTRY = new StoreResult.PassedOn(GitOutcome.NOT_FOUND);
-
     private final Transition transition;
     private final DocumentDefinition definition;
     private final FormSchema schema;
@@ -143,7 +137,7 @@ final class TransitionStep implements SaveStep {
     private final YamlDocumentCodec codec;
     private final OutputCheck output;
     private final CatalogReferences references;
-    private final PersonDirectory persons;
+    private final PersonMembers persons;
     private final String unit;
     private final String documentPath;
     private final Supplier<FormsResult<Map<String, @Nullable Object>>> base;
@@ -182,7 +176,7 @@ final class TransitionStep implements SaveStep {
     // them would only move the parameter list
     @SuppressWarnings("java:S107")
     TransitionStep(TransitionGuards.OfCall guarded, DocumentDefinition definition, OutputCheck output,
-            LinkTargets links, PersonDirectory persons, String unit, String documentPath,
+            LinkTargets links, PersonMembers persons, String unit, String documentPath,
             Supplier<FormsResult<Map<String, @Nullable Object>>> base, @Nullable Allocation allocation, @Nullable StageChecks stageChecks) {
         this.guarded = guarded;
         this.transition = guarded.transition();
@@ -738,25 +732,11 @@ final class TransitionStep implements SaveStep {
         if (!entered.isOk()) {
             return Optional.of(refuse(entered.outcome(), Objects.requireNonNull(entered.detail()), null));
         }
-        List<Violation> violations = new ArrayList<>();
-        for (LinkFields.Field field : Objects.requireNonNull(entered.value())) {
-            StoreResult<PersonEntry> entry = persons.entry(field.text());
-            boolean member = entry.isOk() && entry.value() instanceof PersonEntry.Member;
-            if (member) {
-                continue;
-            }
-            if (!entry.isOk() && !notAMember(entry.outcome())) {
-                FormsResult<Void> passed = FormsResult.passOn(entry);
-                return Optional.of(refuse(passed.outcome(), Objects.requireNonNull(passed.detail()), null));
-            }
-            violations.add(new Violation(field.pointer(), NOT_A_CURRENT_MEMBER));
+        FormsResult<List<Violation>> checked = persons.check(Objects.requireNonNull(entered.value()));
+        if (!checked.isOk()) {
+            return Optional.of(refuse(checked.outcome(), Objects.requireNonNull(checked.detail()), null));
         }
-        return invalid(violations, values);
-    }
-
-    /** Whether a non-success of the directory says that a pseudonym names no current member. */
-    private static boolean notAMember(StoreResult.Outcome outcome) {
-        return outcome == StoreOutcome.MALFORMED || NO_ENTRY.equals(outcome);
+        return invalid(Objects.requireNonNull(checked.value()), values);
     }
 
     /** Whether the transition checks {@code required}: it leaves the initial state, or it finalizes (GDR-FORMS-2). */

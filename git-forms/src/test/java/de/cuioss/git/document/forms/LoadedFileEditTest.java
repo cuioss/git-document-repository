@@ -24,6 +24,7 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.state;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
@@ -42,6 +43,7 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitions.Change;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -126,6 +128,86 @@ class LoadedFileEditTest {
                     () -> assertTrue(saved.contains("title: Loaded title"),
                             "the title the user loaded, not the one saved meanwhile"),
                     () -> assertTrue(saved.contains("owner: new owner"), "the change of the call"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a transition without content, with the blob id the file was loaded at, is a conflict")
+    void stateAloneWithTheLoadedBlobId(@Remote LocalRemote remote) {
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.WORKFLOW)) {
+            var key = loadedThenChanged(remote, fixture);
+            var before = tip(remote.repository(), StoreReferences.target(key));
+
+            var result = fixture.transitions().perform(AUTHOR, ATTESTATION, key, "submit",
+                    new Change(List.of(), Map.of(documentPath(key), blobId(LOADED)), "Transition submit"));
+
+            assertAll(
+                    () -> assertEquals(new Result.Conflicting(List.of(documentPath(key))), result,
+                            "the file changed since the user loaded it, though the transition leaves it as it is"),
+                    () -> assertEquals(before, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a transition that edits another file, with the blob id the file was loaded at, is a"
+            + " conflict")
+    void otherFileWithTheLoadedBlobId(@Remote LocalRemote remote) {
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.WORKFLOW)) {
+            var key = loadedThenChanged(remote, fixture);
+            var before = tip(remote.repository(), StoreReferences.target(key));
+            var summary = directory(key) + "narrative/summary.adoc";
+            var edits = List.<GitTreeEdit>of(new GitTreeEdit.Put(summary, bytes("Another summary.\n")));
+
+            var result = fixture.transitions().perform(AUTHOR, ATTESTATION, key, "submit",
+                    new Change(edits, Map.of(documentPath(key), blobId(LOADED)), "Transition submit"));
+
+            assertAll(
+                    () -> assertEquals(new Result.Conflicting(List.of(documentPath(key))), result,
+                            "the file changed since the user loaded it, though the draft does not change it"),
+                    () -> assertEquals(before, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"),
+                    () -> assertEquals("Another summary.\n",
+                            files(fixture.bareClone(), value(StoreReferences.draft("p-author", key))).get(summary),
+                            "the draft of the caller keeps the edit of the call"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a transition without content, with the blob id of the file on the branch, is performed")
+    void stateAloneWithTheBlobIdOfTheBranch(@Remote LocalRemote remote) {
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.WORKFLOW)) {
+            var key = loadedThenChanged(remote, fixture);
+            var current = blobId(data("Title of the other writer", "owner"));
+
+            var result = fixture.transitions().perform(AUTHOR, ATTESTATION, key, "submit",
+                    new Change(List.of(), Map.of(documentPath(key), current), "Transition submit"));
+
+            assertAll(
+                    () -> assertInstanceOf(Result.Performed.class, result,
+                            () -> "performed: " + result.outcome() + " " + result.detail()),
+                    () -> assertEquals("review",
+                            state(remote.repository(), StoreReferences.target(key), documentPath(key)),
+                            "the status of the transition"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-4: a transition without content whose expected blob id is no full object id ends MALFORMED")
+    void stateAloneWithNoFullId(@Remote LocalRemote remote) {
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.WORKFLOW)) {
+            var key = loadedThenChanged(remote, fixture);
+            var before = tip(remote.repository(), StoreReferences.target(key));
+
+            var result = fixture.transitions().perform(AUTHOR, ATTESTATION, key, "submit",
+                    new Change(List.of(), Map.of(documentPath(key), "abc"), "Transition submit"));
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
+                                    "expectedBlobIds: not a full object id"), result,
+                            "the detail names the rule, never the value"),
+                    () -> assertEquals(before, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
         }
     }
 }

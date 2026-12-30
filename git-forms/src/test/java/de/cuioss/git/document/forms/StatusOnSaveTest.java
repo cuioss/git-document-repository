@@ -169,6 +169,27 @@ class StatusOnSaveTest {
         }
 
         @Test
+        @DisplayName("GDR-FORMS-5: a transition that keeps the state and brings no content is decided after a fetch, by"
+                + " the status another writer left")
+        void rivalMovedTheStateBeforeASelfLoop(@Remote LocalRemote remote) {
+            seedMain(remote);
+            var key = document();
+            var target = StoreReferences.target(key);
+            try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW)) {
+                submitted(fixture, key);
+                // the clone does not hold it yet: another writer reworks the document on the remote
+                var moved = rival(remote, key, "rework", "draft", null);
+
+                var result = perform(fixture, REVIEWER, key, "note");
+
+                assertAll(
+                        () -> assertEquals(NOT_IN_STATE, result, "the status of the fetched tip decides"),
+                        () -> assertEquals(moved, tip(remote.repository(), target),
+                                "the branch as the other writer left it"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-FORMS-5: a transition whose push is lost to a save of content derives its status from the new"
                 + " tip and keeps that content")
         void rivalSavedContent(@Remote LocalRemote remote) {

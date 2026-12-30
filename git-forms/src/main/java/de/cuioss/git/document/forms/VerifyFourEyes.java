@@ -339,9 +339,8 @@ public final class VerifyFourEyes {
         private Placed placed(Configured configured, String path) {
             Kind kind = configured.kind().at(path);
             var layout = new DocumentLayout(kind, configured.schema());
-            // the rule of the commits reads no part of a stage
-            return new Placed(layout, new TransitionGuards(configured.workflow(), List.of(), source.history(),
-                    source.files(), layout, kind.isNumbered(), kind.template() != null));
+            return new Placed(layout, new TransitionGuards(configured.workflow(), configured.stages().stages(),
+                    source.history(), source.files(), layout, kind.isNumbered(), kind.template() != null));
         }
 
         /**

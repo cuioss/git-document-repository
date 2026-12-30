@@ -210,20 +210,19 @@ public final class Deadlines {
 
     /**
      * The instant a document entered its current state: the commit time of the oldest commit of the trailing run of
-     * commits that changed its status ({@link DocumentStatus}) and whose status names the state, so a save of content
-     * alone, which leaves the status as it is, does not date it. Empty when no commit of the source changed the
-     * status, as for a document that has made no transition. The run ends at a commit without the file of the
-     * document or whose status names another state. A version whose file of the document cannot be decoded or
+     * commits that changed its directory and whose status ({@link DocumentStatus}) names the state, so a save of
+     * content alone, which leaves the status as it is, does not date it anew. The run ends at a commit without the
+     * file of the document, also when the status file outlived it, or whose status names another state. A version whose file of the document cannot be decoded or
      * records another kind, or whose status cannot be decoded, says nothing about the state, so it neither ends the
      * run nor dates it; one Git cannot read ends the call with the passed-on failure.
      */
     private FormsResult<Optional<Instant>> entered(Repository clone, CloneReader files, DocumentKey key,
             String commitId, String state) {
         String path = documentPath(key);
-        String statusPath = DocumentStatus.path(path);
+        String directory = path.substring(0, path.length() - DocumentLayout.DOCUMENT_FILE.length() - 1);
         int limit = FIRST_PAGE;
         while (true) {
-            GitResult<List<GitCommitInfo>> history = reader.history(clone, commitId, statusPath, limit);
+            GitResult<List<GitCommitInfo>> history = reader.history(clone, commitId, directory, limit);
             if (!history.isOk()) {
                 return FormsResult.passOn(StoreResult.passOn(history));
             }
@@ -245,7 +244,7 @@ public final class Deadlines {
     /**
      * The trailing run of commits that hold the state, as far as the commits tell.
      *
-     * @param commits the commits that changed the status, the newest first
+     * @param commits the commits that changed the directory of the document, the newest first
      * @throws ReadFailure for a file of a commit that Git cannot read
      */
     private Run run(CloneReader files, List<GitCommitInfo> commits, String path, String state) {

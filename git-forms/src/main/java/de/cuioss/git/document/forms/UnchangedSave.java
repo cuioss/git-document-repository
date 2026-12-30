@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.BooleanSupplier;
 
 
@@ -79,12 +80,9 @@ final class UnchangedSave {
      * @param call     the transition
      * @param commitId the full id of the saved commit
      * @param receipt  the receipt of the call, into which what the second save recorded is carried over
-     * @param watch    for a call that found no draft of its caller, what tells whether one arrived: the save from the
-     *                 step then refuses an attempt that finds it ({@link DraftWatch#watching}); {@code null}
-     *                 for a call that saved its draft
      * @return {@link Result.Performed} with the commit the transition continues with, or the result that ends it
      */
-    Result verifySaved(TransitionCall call, String commitId, SaveReceipt receipt, @Nullable DraftWatch watch) {
+    Result verifySaved(TransitionCall call, String commitId, SaveReceipt receipt) {
         SaveStep.Attempt view = context.reader().savedCommit(commitId);
         var check = context.step(call, () -> FormsResult.ok(Map.of()));
         SaveStep.Outcome outcome;
@@ -110,7 +108,24 @@ final class UnchangedSave {
             }
             return new Result.Performed(commitId, call.key(), null);
         }
-        return rewrite(call, receipt, watch);
+        return rewrite(call, receipt, null);
+    }
+
+    /**
+     * Saves the transition of a call that found no draft of its caller from the step alone: the save fetches and
+     * applies the step to the tip of every attempt, so the checks of the step see what another call pushed meanwhile,
+     * and it returns the tip when the tip holds what the step writes. An expected blob id that is no full object id
+     * ends the call first, as the save of a draft does ({@link ExpectedDocument#malformed}).
+     *
+     * @param call    the transition
+     * @param receipt the receipt of the call, into which what the save recorded is carried over
+     * @param watch   what tells whether a draft of the caller arrived: the save refuses an attempt that finds it
+     *                ({@link DraftWatch#watching})
+     * @return {@link Result.Performed} with the commit the transition continues with, or the result that ends it
+     */
+    Result fromStep(TransitionCall call, SaveReceipt receipt, DraftWatch watch) {
+        Optional<Result> malformed = ExpectedDocument.malformed(call);
+        return malformed.isPresent() ? malformed.get() : rewrite(call, receipt, watch);
     }
 
     /**
@@ -163,13 +178,16 @@ final class UnchangedSave {
     }
 
     /**
-     * Writes what is stale on a saved commit through a save from a fresh step alone, which makes the edits again on
-     * every attempt, from the tip it commits on; its commit is carried over into the receipt
-     * ({@link TransitionSave#takeOver}).
+     * Writes what a transition writes through a save from a fresh step alone, which makes the edits again on every
+     * attempt, from the tip it commits on; its commit is carried over into the receipt
+     * ({@link TransitionSave#takeOver}). The file the caller expects is compared on every attempt
+     * ({@link ExpectedDocument}).
      */
     private Result rewrite(TransitionCall call, SaveReceipt receipt, @Nullable DraftWatch watch) {
         var step = context.step(call, () -> FormsResult.ok(Map.of()));
-        SaveStep applied = watch == null ? step : watch.watching(step);
+        var expected = new ExpectedDocument(call);
+        SaveStep compared = expected.comparing(step);
+        SaveStep applied = watch == null ? compared : watch.watching(compared);
         var rewriteReceipt = new SaveReceipt();
         SaveResult result;
         try {
@@ -184,6 +202,10 @@ final class UnchangedSave {
         if (watch != null && watch.arrived) {
             return new Result.NotPerformed(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)),
                     TransitionGuards.DRAFT_CONTENT);
+        }
+        @Nullable Result conflict = expected.conflict();
+        if (conflict != null) {
+            return conflict;
         }
         return switch (result) {
             case SaveResult.Saved(String commitId) -> !step.wrote(commitId) && context.guards().mustBeRecorded(call)

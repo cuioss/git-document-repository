@@ -230,7 +230,7 @@ public final class ListDocuments {
     }
 
     /** A kind of a repository with what a main class reads of its configuration. */
-    record Configured(Kind kind, FormSchema schema, DocumentUnits workflow) {
+    record Configured(Kind kind, FormSchema schema, DocumentUnits workflow, StageSet stages) {
     }
 
     /**
@@ -257,9 +257,13 @@ public final class ListDocuments {
                 return passOn(schema);
             }
             FormsResult<DocumentUnits> workflow = workflow(configuration, kind);
-            return workflow.isOk() ? FormsResult.ok(Optional.of(new Configured(kind,
-                    Objects.requireNonNull(schema.value()), Objects.requireNonNull(workflow.value()))))
-                    : passOn(workflow);
+            if (!workflow.isOk()) {
+                return passOn(workflow);
+            }
+            FormsResult<StageSet> stages = stages(configuration, kind);
+            return stages.isOk() ? FormsResult.ok(Optional.of(new Configured(kind,
+                    Objects.requireNonNull(schema.value()), Objects.requireNonNull(workflow.value()),
+                    Objects.requireNonNull(stages.value())))) : passOn(stages);
         });
     }
 
@@ -284,8 +288,13 @@ public final class ListDocuments {
                 return FormsResult.ok(Optional.empty());
             }
             FormsResult<FormSchema> schema = schema(configuration, kind);
-            return schema.isOk() ? FormsResult.ok(Optional.of(new Configured(kind,
-                    Objects.requireNonNull(schema.value()), workflow.value()))) : passOn(schema);
+            if (!schema.isOk()) {
+                return passOn(schema);
+            }
+            FormsResult<StageSet> stages = stages(configuration, kind);
+            return stages.isOk() ? FormsResult.ok(Optional.of(new Configured(kind,
+                    Objects.requireNonNull(schema.value()), workflow.value(),
+                    Objects.requireNonNull(stages.value())))) : passOn(stages);
         });
     }
 
@@ -323,6 +332,17 @@ public final class ListDocuments {
     private static FormsResult<DocumentUnits> workflow(Path configuration, Kind kind) {
         FormsResult<byte[]> content = LocalFiles.read(configuration, kind.workflow(), DocumentUnits.MAX_FILE_BYTES);
         return content.isOk() ? DocumentUnits.parse(kind.workflow(), Objects.requireNonNull(content.value()))
+                : passOn(content);
+    }
+
+    /** The stages and deadlines of a kind, none for a kind that names no file of them. */
+    private static FormsResult<StageSet> stages(Path configuration, Kind kind) {
+        @Nullable String reference = kind.stages();
+        if (reference == null) {
+            return FormsResult.ok(StageSet.none());
+        }
+        FormsResult<byte[]> content = LocalFiles.read(configuration, reference, StageSet.MAX_FILE_BYTES);
+        return content.isOk() ? StageSet.parse(reference, Objects.requireNonNull(content.value()))
                 : passOn(content);
     }
 

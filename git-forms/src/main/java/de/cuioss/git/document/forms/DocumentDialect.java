@@ -16,10 +16,12 @@
 package de.cuioss.git.document.forms;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 
 import de.cuioss.git.document.store.StoreOutcome;
@@ -192,8 +194,8 @@ public final class DocumentDialect {
                 .clause(new Value(RIGHT, Set.of(Place.STATE, Place.ACT)))
                 .clause(new OneWord(REOPEN_ON_SAVE, Set.of(Place.HEADER), Set.of()))
                 .clause(new OneWord(MECHANISM, Set.of(Place.ACT),
-                        Set.of(Mechanism.INTERMEDIATE_SAVE.fileName(), Mechanism.SAVE.fileName(),
-                                Mechanism.FINALIZE.fileName())))
+                        Arrays.stream(Mechanism.values()).map(Mechanism::fileName)
+                                .collect(Collectors.toUnmodifiableSet())))
                 .clause(new OneWord(STEP_UP, Set.of(Place.ACT), Set.of(YES, NO)))
                 .clause(new Listed(DISTINCT_FROM))
                 .action(new Perform())
