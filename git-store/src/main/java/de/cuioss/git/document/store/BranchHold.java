@@ -363,6 +363,17 @@ final class BranchHold {
         return true;
     }
 
+    /** The branches an earlier hold of the clone told as lacking and that are neither held nor failed now. */
+    private Set<String> toldBefore(Set<String> held, Set<String> failed) {
+        Set<String> kept = new TreeSet<>();
+        for (String told : clone.guard().takenOut()) {
+            if (!held.contains(told) && !failed.contains(told)) {
+                kept.add(told);
+            }
+        }
+        return kept;
+    }
+
     /**
      * The branches among those with a fault that the clone does not answer: a reader would take each for a branch
      * that does not exist, while the remote may hold it. One whose reference cannot be read counts, since the checked
@@ -888,11 +899,7 @@ final class BranchHold {
             lacking.addAll(untold);
             if (!afterFetch) {
                 // and what an earlier hold told and this one, without a fetch, could not visit
-                for (String told : clone.guard().takenOut()) {
-                    if (!branches.contains(told) && !failures.containsKey(told)) {
-                        lacking.add(told);
-                    }
-                }
+                lacking.addAll(toldBefore(branches, failures.keySet()));
             }
             clone.guard().takenOut(lacking);
         }

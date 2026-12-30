@@ -427,7 +427,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
      * writer holds the branch and the branch of the clone no longer reaches the new id.
      *
      * @param recalls whether a branch that returned marks its subscriptions to call the listener with its tip also
-     *                when no commit of it is new ({@link Subscription#returned})
+     *                when no commit of it is new ({@link Subscription#returnedAt})
      */
     private void forEachMove(List<StoreEvents.Update> updates, boolean recalls,
             BiConsumer<Subscription, ObjectId> action) {
@@ -436,18 +436,25 @@ final class ListenerDispatch implements StoreEvents.Observer {
             if (newId == null || !update.ref().startsWith(StoreReferences.HEADS)) {
                 continue;
             }
-            ObjectId moved = ObjectId.fromString(newId);
-            boolean reached = false;
-            for (Subscription subscription : subscriptions) {
-                if (subscription.branch.equals(update.ref())
-                        && (reached || !held.test(update.ref()) || reaches(update.ref(), moved))) {
-                    reached = true;
-                    if (recalls && update.returned()) {
-                        // a branch the clone lacked unchecked is back: the listener reads it again
-                        subscription.returned.add(moved);
-                    }
-                    action.accept(subscription, moved);
+            forMove(update.ref(), ObjectId.fromString(newId), recalls && update.returned(), action);
+        }
+    }
+
+    /**
+     * Hands one move of a branch to its subscriptions, as {@link #forEachMove} says.
+     *
+     * @param again whether the branch returned, so the listener reads it again: a branch the clone lacked unchecked
+     *              is back
+     */
+    private void forMove(String branch, ObjectId moved, boolean again, BiConsumer<Subscription, ObjectId> action) {
+        boolean reached = false;
+        for (Subscription subscription : subscriptions) {
+            if (subscription.branch.equals(branch) && (reached || !held.test(branch) || reaches(branch, moved))) {
+                reached = true;
+                if (again) {
+                    subscription.returnedAt.add(moved);
                 }
+                action.accept(subscription, moved);
             }
         }
     }
@@ -574,7 +581,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
          * by id, so the walk of another move queued before it does not take the call. Added by any thread, taken by
          * the walk under {@link #lock}.
          */
-        private final Set<ObjectId> returned = ConcurrentHashMap.newKeySet();
+        private final Set<ObjectId> returnedAt = ConcurrentHashMap.newKeySet();
 
         /**
          * Whether a move is queued whose commits a walk could not read; written under {@link #lock}, read by any
@@ -847,12 +854,18 @@ final class ListenerDispatch implements StoreEvents.Observer {
             }
         }
 
+        /** Whether the walk of a new id calls the listener with it also when none of its commits is new. */
+        private boolean readsAgain(ObjectId newId) {
+            boolean back = returnedAt.remove(newId);
+            return recall.getAndSet(false) || back;
+        }
+
         /**
          * Walks the commits up to a new id that the subscription does not have, oldest first, and calls the listener.
          * A walk that cannot read the clone loses no move (GDR-STORE-10): its drain queues the id again, for the next
          * dispatch of any writer of the clone, and tells the listener ({@link #tellUnread()}). The next walk of
          * the subscription that reads its commits then calls the listener with its new id also when no commit of it is
-         * new, as the walk of a branch that returned does ({@link #returned}).
+         * new, as the walk of a branch that returned does ({@link #returnedAt}).
          *
          * @return whether the commits were read; {@code false} when the drain is to queue the id again
          */
@@ -866,8 +879,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 recall.set(true);
                 return false;
             }
-            boolean again = returned.remove(newId);
-            if ((recall.getAndSet(false) || again) && !commits.contains(newId)) {
+            if (readsAgain(newId) && !commits.contains(newId)) {
                 // nothing of the move is new to the subscription, but the listener is to read the branch again
                 commits.add(newId);
             }

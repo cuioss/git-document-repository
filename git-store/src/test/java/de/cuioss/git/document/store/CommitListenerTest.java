@@ -1191,12 +1191,13 @@ class CommitListenerTest {
             var next = commit(repository, healthy, files(), healthyStart);
             var later = commit(repository, healthy, files(), next);
 
-            assertThrows(IllegalStateException.class, () -> dispatch.moved(List.of(
-                    new StoreEvents.Update(faulty, faultyStart.name(), unreadable.name()),
-                    new StoreEvents.Update(healthy, healthyStart.name(), next.name()))));
+            var first = List.of(new StoreEvents.Update(faulty, faultyStart.name(), unreadable.name()),
+                    new StoreEvents.Update(healthy, healthyStart.name(), next.name()));
+            var second = List.of(new StoreEvents.Update(healthy, next.name(), later.name()));
+
+            assertThrows(IllegalStateException.class, () -> dispatch.moved(first));
             var afterTheFirst = recording.commits();
-            assertThrows(IllegalStateException.class, () -> dispatch.moved(List.of(
-                    new StoreEvents.Update(healthy, next.name(), later.name()))));
+            assertThrows(IllegalStateException.class, () -> dispatch.moved(second));
 
             assertAll(
                     () -> assertEquals(List.of(), afterTheFirst,
