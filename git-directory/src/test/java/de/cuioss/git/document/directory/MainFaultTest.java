@@ -165,9 +165,9 @@ class MainFaultTest {
         try (var opened = openPersonsAt(remote, alias, tree, gitDir, persons, signing)) {
             var catalogs = catalogs(opened);
             try (var _ = opened.writer().subscribe(MainTip.MAIN, (branch, commitId) -> {
-                answeredAtTheReturn.add(persons.pseudonym(AUTHORITY, subject).outcome());
-                answeredAtTheReturn.add(catalogs.resolve(word(), word()).outcome());
-            });
+                     answeredAtTheReturn.add(persons.pseudonym(AUTHORITY, subject).outcome());
+                     answeredAtTheReturn.add(catalogs.resolve(word(), word()).outcome());
+                 });
                  var index = value(StoreIndex.open(opened.writer(), Map.of(PersonSave.PERSONS, contributor())))) {
                 value(catalogs.attach(opened.writer(), opened.repository()));
                 value(persons.attach(opened.writer(), opened.repository(), catalogs));

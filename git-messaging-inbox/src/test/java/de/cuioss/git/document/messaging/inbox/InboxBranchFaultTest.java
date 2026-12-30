@@ -15,21 +15,8 @@
  */
 package de.cuioss.git.document.messaging.inbox;
 
-import static de.cuioss.git.document.messaging.inbox.InboxFixtures.START;
-import static de.cuioss.git.document.messaging.inbox.InboxFixtures.attestation;
-import static de.cuioss.git.document.messaging.inbox.InboxFixtures.branch;
-import static de.cuioss.git.document.messaging.inbox.InboxFixtures.bytes;
-import static de.cuioss.git.document.messaging.inbox.InboxFixtures.caller;
-import static de.cuioss.git.document.messaging.inbox.InboxFixtures.commit;
-import static de.cuioss.git.document.messaging.inbox.InboxFixtures.delivered;
-import static de.cuioss.git.document.messaging.inbox.InboxFixtures.open;
-import static de.cuioss.git.document.messaging.inbox.InboxFixtures.openAt;
-import static de.cuioss.git.document.messaging.inbox.InboxFixtures.pseudonym;
-import static de.cuioss.git.document.messaging.inbox.InboxFixtures.value;
-import static de.cuioss.git.document.messaging.inbox.InboxFixtures.word;
-import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static de.cuioss.git.document.messaging.inbox.InboxFixtures.*;
+import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -109,7 +96,8 @@ class InboxBranchFaultTest {
         var erased = pseudonym();
         var operator = pseudonym();
 
-        try (var from = open(old, temp); var to = open(rotated, temp)) {
+        try (var from = open(old, temp);
+             var to = open(rotated, temp)) {
             var message = delivered(from.inbox(), recipient);
             delivered(from.inbox(), erased);
             damage(from.writer(), other);
@@ -144,7 +132,8 @@ class InboxBranchFaultTest {
         var operator = pseudonym();
         var faulty = branch(recipient);
 
-        try (var from = open(old, temp); var to = open(rotated, temp)) {
+        try (var from = open(old, temp);
+             var to = open(rotated, temp)) {
             var message = delivered(from.inbox(), recipient);
             delivered(from.inbox(), untouched);
             value(from.inbox().carryOpen(caller(operator), attestation(), to.writer()));
@@ -193,7 +182,8 @@ class InboxBranchFaultTest {
         }
         var damaged = damage(gitDir, out);
 
-        try (var instance = openAt(remote, gitDir, signing, persons, clock); var to = open(rotated, temp)) {
+        try (var instance = openAt(remote, gitDir, signing, persons, clock);
+             var to = open(rotated, temp)) {
             var takenOut = instance.writer().takenOut();
             var found = instance.inbox().find(InboxQuery.of(recipient));
             var foundBeside = instance.inbox().find(InboxQuery.of(beside));

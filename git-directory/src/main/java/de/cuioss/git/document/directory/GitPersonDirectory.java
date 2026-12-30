@@ -418,8 +418,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     private final Map<String, BindHold> heldForBind = new ConcurrentHashMap<>();
 
-    /** The detail, behind the branch, of a stale mark for commits the store could not read; it names no commit. */
-    private static final String UNREAD = ": new commits were not read";
+    /** The detail of a stale mark for commits of main the store could not read; it names no commit. */
+    private static final String MAIN_UNREAD = MainTip.MAIN + ": new commits were not read";
 
     /** The published state, holding {@code null} until attached; a read is published whole. */
     private final AtomicReference<@Nullable Published> state = new AtomicReference<>();
@@ -932,7 +932,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         @Override
         public void missed(String branch) {
             if (markStale()) {
-                LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, personsRepository(), WHAT, MainTip.MAIN + UNREAD);
+                LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, personsRepository(), WHAT, MAIN_UNREAD);
             }
         }
     }
