@@ -36,6 +36,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -424,6 +425,9 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The published state, holding {@code null} until attached; a read is published whole. */
     private final AtomicReference<@Nullable Published> state = new AtomicReference<>();
 
+    /** How many reads of the tip of {@code main} began ({@link #load()}); counted under the monitor of the instance. */
+    private final AtomicLong loads = new AtomicLong();
+
     /**
      * The writer of the current attachment, which tells whether the clone lacks {@code main} unchecked
      * ({@link StoreWriter#takenOut()}); holds {@code null} until attached. Read without the monitor of the instance.
@@ -794,6 +798,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @throws RuntimeException any other unchecked exception, which propagates unchanged
      */
     private synchronized StoreResult<PersonIndex> load() {
+        loads.incrementAndGet();
         Repository repository = clone;
         if (repository == null) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
@@ -905,25 +910,29 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (current.stale()) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
         }
+        // counted before the question: a read that begins after it may be the read of the returned main
+        long begun = loads.get();
         if (lacksMain()) {
             // kept beyond the return of main, until the read of the returned main: a caller told that the state is
             // not served is not answered from the state of before in between
-            markStaleWhileOut(current);
+            markStaleUnlessRead(current, begun);
             return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
         }
         return null;
     }
 
     /**
-     * Marks the state a reader was told is not served, while the clone still lacks {@code main}. Under the monitor of
-     * the instance, as {@link #load()} is: a reader that was delayed until the returned {@code main} was read finds
-     * {@code main} back, or another state published, and marks nothing, so it never marks the state of the returned
-     * {@code main}; a mark set before that read makes the read publish anew.
+     * Marks the state a reader was told is not served, unless a read of the tip began since the reader counted them.
+     * Under the monitor of the instance, as {@link #load()} is. The fetch that brings {@code main} back calls the
+     * listener, which reads the tip: a reader that comes before that read marks the state, also when {@code main} is
+     * back already, and the read then publishes anew; a reader that was delayed beyond the beginning of that read
+     * marks nothing, so it never marks the state of the returned {@code main}.
      *
      * @param checked the published state the reader was answered about
+     * @param begun   the reads that had begun before the reader asked whether the clone lacks {@code main}
      */
-    private synchronized void markStaleWhileOut(Published checked) {
-        if (state.get() == checked && lacksMain()) {
+    private synchronized void markStaleUnlessRead(Published checked, long begun) {
+        if (state.get() == checked && loads.get() == begun) {
             state.set(new Published(checked.index(), true));
         }
     }
