@@ -469,11 +469,16 @@ class LostAnswerNumberingTest {
             without.remove(COLLECTION + "/R-001/document.yaml");
             DocumentTransitionsTest.commit(remote.repository(), branch(), without,
                     ObjectId.fromString(tip(remote.repository())));
-            fixture.perform(author, ATTESTATION, draft, "submit", newEntry(draft, "Edited since"));
+            var deleted = tip(remote.repository());
+            var repeat = fixture.perform(author, ATTESTATION, draft, "submit", newEntry(draft, "Edited since"));
 
             var onRemote = files(remote.repository(), branch());
             assertUnseen(unseen);
             assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), repeat.outcome(),
+                            "the repeat is refused"),
+                    () -> assertEquals(deleted, tip(remote.repository()), "and writes nothing"),
+                    () -> assertNull(onRemote.get(COLLECTION + "/R-001/document.yaml"), "the file stays deleted"),
                     () -> assertEquals("1\n", onRemote.get(COUNTER), "one number"),
                     () -> assertTrue(onRemote.keySet().stream().noneMatch(path -> path.startsWith(COLLECTION + "/R-002/")),
                             "no second entry"));

@@ -39,7 +39,7 @@ record FormerEntry(String number, String directory, String commitId) {
      * of the collection. The store answers a save of this draft only, so an entry somebody else created is never
      * taken. A former save that wrote into no directory of a running number or into several names none. An entry
      * whose file the tip lacks is still the entry of the draft: the draft never receives a second number, and the
-     * step decides from the status the tip holds for it.
+     * step refuses the repeat.
      *
      * @param attempt        the attempt
      * @param numbering      the layout and the numbering of the kind

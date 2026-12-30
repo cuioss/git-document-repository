@@ -114,8 +114,6 @@ final class TransitionStep implements SaveStep {
     /** The message of the violation of a newly entered person field that names no current member (GDR-FORMS-13). */
     static final String NOT_A_CURRENT_MEMBER = "person: not a current member";
 
-    private static final CounterCodec COUNTER = new CounterCodec();
-
     /** The rule of an allocation in a repository that is not the one its alias writes new documents to. */
     static final String NOT_CURRENT = ": the alias takes its new entries in another repository";
 
@@ -352,7 +350,7 @@ final class TransitionStep implements SaveStep {
         String draftDirectory = directory();
         List<GitTreeEdit> further = new ArrayList<>();
         further.add(new GitTreeEdit.Delete(documentPath));
-        further.add(new GitTreeEdit.Put(counterPath, COUNTER.encode(next)));
+        further.add(new GitTreeEdit.Put(counterPath, RunningNumbers.counterFile(next)));
         Map<String, String> moves = relocated(attempt, draftDirectory, directory, further);
         Outcome outcome = checkedEdits(attempt, new Overlay(attempt, documentPath, content, null), content,
                 new Destination(unit, documentPath, assigned, directory + "/" + DocumentLayout.DOCUMENT_FILE, further,
@@ -391,7 +389,9 @@ final class TransitionStep implements SaveStep {
     /**
      * Ends the attempt of a repeat that cannot continue into the entry (GDR-FORMS-9). A former save that recorded
      * another operation than the one of this call is no first call of it: the call is refused, since the entry is
-     * not in the state the transition starts in. An entry in another state than the former save gave it ends as
+     * not in the state the transition starts in. An entry whose file somebody deleted since is refused as the
+     * passed-on {@link StoreOutcome#MALFORMED}, and nothing is written. An entry in another state than the former
+     * save gave it ends as
      * {@link #movedOn} says. An entry in a state no call writes in, as the frozen target of a {@code finalize},
      * takes no change of the draft: such a repeat is refused with the refusal of that state. One without a change
      * writes nothing, a regenerated output included, and is answered with the entry as the former save wrote it.
@@ -406,6 +406,10 @@ final class TransitionStep implements SaveStep {
         Optional<TransitionGuards.Refused> another = guarded.notRepeated(entry.commitId());
         if (another.isPresent()) {
             return refuse(another.get().outcome(), another.get().detail(), null);
+        }
+        String entryFile = entry.directory() + "/" + DocumentLayout.DOCUMENT_FILE;
+        if (saved.tipContent(entryFile).isEmpty()) {
+            return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED), entryFile + ": missing file", null);
         }
         if (!transition.to().equals(current)) {
             return movedOn(saved, entry);
@@ -437,7 +441,8 @@ final class TransitionStep implements SaveStep {
      */
     private Outcome movedOn(Attempt saved, FormerEntry entry) {
         if (guarded.finalizes() || changesSince(saved)) {
-            return refuse(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NOT_IN_CURRENT_STATE, null);
+            TransitionGuards.Refused elsewhere = guarded.elsewhere();
+            return refuse(elsewhere.outcome(), elsewhere.detail(), null);
         }
         answerWith(entry);
         return new Edits(List.of());

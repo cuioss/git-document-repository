@@ -2596,8 +2596,9 @@ key of the number, which the receipt of the save holds.
 ends as the passed-on `UNREACHABLE` or `FAILED` without a number, the draft of the ULID key is kept, and the caller
 performs the transition again under that key. The store tells the step of the repeat the former save and the paths
 it wrote (xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3], _A repeat after a lost answer_).
-The step takes the one directory of a running number among them for the entry, also when somebody deleted its
-`document.yaml` since, so the draft never receives a second number, and then:
+The step takes the one directory of a running number among them for the entry. When somebody deleted its
+`document.yaml` since, the repeat is the passed-on `MALFORMED` and writes nothing: the draft never receives a second
+number. Else the step:
 
 * allocates no number and leaves the counter as it is;
 * reads the operation the commit of the former save recorded in its trailer `Transition` or `Stage`. A call of

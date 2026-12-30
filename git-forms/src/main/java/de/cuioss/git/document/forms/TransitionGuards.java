@@ -174,16 +174,22 @@ final class TransitionGuards {
         }
 
         /**
+         * The refusal of a call whose transition does not start in the state a document is in.
+         *
+         * @return {@link FormsOutcome#TRANSITION_REFUSED} with {@link DocumentTransitions#NOT_IN_CURRENT_STATE}
+         */
+        Refused elsewhere() {
+            return new Refused(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NOT_IN_CURRENT_STATE);
+        }
+
+        /**
          * Refuses a call whose transition does not leave the state a document is in.
          *
          * @param state the state on the tip of an attempt
-         * @return {@link FormsOutcome#TRANSITION_REFUSED} with {@link DocumentTransitions#NOT_IN_CURRENT_STATE}, or
-         *         empty when the transition leaves that state
+         * @return {@link #elsewhere()}, or empty when the transition leaves that state
          */
         Optional<Refused> notIn(String state) {
-            return transition().from().equals(state) ? Optional.empty()
-                    : Optional.of(new Refused(FormsOutcome.TRANSITION_REFUSED,
-                    DocumentTransitions.NOT_IN_CURRENT_STATE));
+            return transition().from().equals(state) ? Optional.empty() : Optional.of(elsewhere());
         }
 
         /**
@@ -221,8 +227,7 @@ final class TransitionGuards {
             try {
                 return guards.clone.trailerValues(commitId, operation.key()).contains(operation.value())
                         ? Optional.empty()
-                        : Optional.of(new Refused(FormsOutcome.TRANSITION_REFUSED,
-                        DocumentTransitions.NOT_IN_CURRENT_STATE));
+                        : Optional.of(elsewhere());
             } catch (ReadFailure e) {
                 return Optional.of(readFailed(e));
             }

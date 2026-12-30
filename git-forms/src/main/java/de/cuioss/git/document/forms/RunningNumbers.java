@@ -71,6 +71,16 @@ public final class RunningNumbers {
 
     private static final CounterCodec COUNTER = new CounterCodec();
 
+    /**
+     * The content of a counter file ({@link CounterCodec#encode}).
+     *
+     * @param counter the counter
+     * @return the content of the file
+     */
+    static byte[] counterFile(long counter) {
+        return COUNTER.encode(counter);
+    }
+
     /** The detail of an earlier repository whose running numbers are not closed. */
     static final String NOT_CLOSED = "counter: the earlier repository is not closed";
 
