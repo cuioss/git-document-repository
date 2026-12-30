@@ -517,7 +517,7 @@ final class ExplicitSave {
         Repository repository = clone.repository();
         SaveAttempt.Drafted drafted;
         try {
-            Ref draftTip = repository.exactRef(draftRef);
+            @Nullable Ref draftTip = RepositoryReader.reference(repository, draftRef).orElse(null);
             @Nullable ObjectId draft = draftTip == null ? null : draftTip.getObjectId();
             if (draft == null) {
                 return SaveAttempt.notSaved(GitOutcome.NOT_FOUND, DRAFT_NOT_FOUND);

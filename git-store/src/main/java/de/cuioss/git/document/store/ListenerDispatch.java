@@ -406,7 +406,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
     /** Whether the branch of the clone reaches a commit, its tip included; {@code true} when it cannot be read. */
     private boolean reaches(String branch, ObjectId commit) {
         try (RevWalk walk = RepositoryReader.walk(repository)) {
-            Ref ref = repository.exactRef(branch);
+            @Nullable Ref ref = RepositoryReader.reference(repository, branch).orElse(null);
             @Nullable ObjectId tip = ref == null ? null : ref.getObjectId();
             boolean reached = tip != null && RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, commit),
                     RepositoryReader.parseCommit(walk, tip));
@@ -454,7 +454,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
      */
     private @Nullable ObjectId tipOf(String branch) {
         try {
-            Ref ref = repository.exactRef(branch);
+            @Nullable Ref ref = RepositoryReader.reference(repository, branch).orElse(null);
             return ref == null ? null : ref.getObjectId();
         } catch (IOException e) {
             LOGGER.debug("The tip of a subscribed branch was not read: %s", e.getClass().getName());

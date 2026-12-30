@@ -539,7 +539,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
                 createdBranchId = start;
                 return Optional.empty();
             }
-            if (main.exactRef(branchRef) != null) {
+            if (RepositoryReader.reference(main, branchRef).orElse(null) != null) {
                 return Optional.of(GitResult.of(GitOutcome.ALREADY_EXISTS, BRANCH + ": already exists"));
             }
             return Optional.of(GitResult.of(GitOutcome.FAILED, "branch creation: " + result));
@@ -620,7 +620,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
          * created it at is left behind, which is raised so the rollback reports it rather than leaving it silently.
          */
         private void confirmNotLeft(String branchRef, ObjectId id, Result result) throws IOException {
-            Ref current = main.exactRef(branchRef);
+            @Nullable Ref current = RepositoryReader.reference(main, branchRef).orElse(null);
             if (current != null && id.equals(current.getObjectId())) {
                 throw new IOException("branch deletion incomplete: " + result);
             }
@@ -706,7 +706,8 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         if (GitIdentity.isAmbiguous(lookup.resolution())) {
             return StartPoint.refused(GitOutcome.AMBIGUOUS, candidates(BRANCH, lookup));
         }
-        Ref existing = lookup.resolution() == GitIdentity.Resolution.REF ? main.exactRef(branchRef) : null;
+        @Nullable Ref existing = lookup.resolution() == GitIdentity.Resolution.REF
+                ? RepositoryReader.reference(main, branchRef).orElse(null) : null;
         ObjectId existingId = existing == null ? null : existing.getObjectId();
         if (existingId == null) {
             return StartPoint.refused(GitOutcome.NOT_FOUND, BRANCH + NOT_FOUND_SUFFIX);
@@ -733,7 +734,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             return StartPoint.refused(GitOutcome.IDENTITY_MISMATCH,
                     "the pin " + input.startPoint() + " reached " + start.name());
         }
-        if (branchRef != null && main.exactRef(branchRef) != null) {
+        if (branchRef != null && RepositoryReader.reference(main, branchRef).orElse(null) != null) {
             return StartPoint.refused(GitOutcome.ALREADY_EXISTS, BRANCH + ": already exists");
         }
         return StartPoint.of(start);
@@ -838,7 +839,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         String target = lookup.target().orElseThrow();
         ObjectId selected;
         if (lookup.resolution() == GitIdentity.Resolution.REF) {
-            Ref ref = repository.exactRef(target);
+            @Nullable Ref ref = RepositoryReader.reference(repository, target).orElse(null);
             @Nullable ObjectId tip = ref == null ? null : ref.getObjectId();
             if (tip == null) {
                 return Optional.empty();

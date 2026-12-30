@@ -972,8 +972,10 @@ class StoreIndexTest {
             var otherBranch = StoreReferences.target(other);
             var older = commit(repository, otherBranch,
                     merged(layout.main(), Map.of(path(other, ".json"), content())), layout.mainTip());
-            Files.writeString(repository.getDirectory().toPath().resolve("packed-refs"),
-                    older.name() + " " + otherBranch + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            var packedRefs = repository.getDirectory().toPath().resolve("packed-refs");
+            String header = Files.exists(packedRefs) ? "" : "# pack-refs with: peeled fully-peeled sorted \n";
+            Files.writeString(packedRefs, header + older.name() + " " + otherBranch + "\n",
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
             var newer = commit(repository, otherBranch,
                     merged(layout.main(), Map.of(path(other, ".json"), content())), older);
             var recorder = new Recorder();

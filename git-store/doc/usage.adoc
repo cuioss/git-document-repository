@@ -535,7 +535,7 @@ later run. Tests: `DraftExpiryTest`, `DraftExpiryFaultsTest` and `DraftExpiryRee
 |the drafts of `deleted()`, at least one. With `COLLECTION` in `undone()` their objects may still be in the clone; with
 `UPLOADS` a stale upload stayed; with `unreadable()` above 0 a draft was kept
 |call again later; for an unreadable draft see below. `COLLECTION` stays in `undone()` at every run while a kept
-draft is the cause (`GIT_STORE-125`)
+draft is the cause, which `GIT_STORE-125` names as possible
 
 |`REFUSED`, `maintenance: re-entered from a callback that holds the shared lock`
 |nothing
@@ -563,10 +563,11 @@ expiry destroys nothing while its first listing cannot see every reference
 |no draft; stale uploads are deleted and the garbage is collected
 |see below. This ending means that JGit parses the commit of every kept draft
 
-|passed-on `FAILED`, `gc: <exception class>, refs/drafts/: <n> unreadable, kept`
+|passed-on `FAILED`, `gc: <exception class>, refs/drafts/: <n> unreadable, kept, a possible cause`
 |no draft; stale uploads are deleted, no garbage is collected
-|a kept draft whose commit cannot be parsed or is missing ends the collection, at every run, until a person removes
-it (`GIT_STORE-125`): see below
+|a kept draft whose commit cannot be parsed or is missing ends the collection, at every run, until its user discards
+it or an operator removes it. The detail and `GIT_STORE-125` name the kept drafts as a possible cause, since the
+collection may have failed for another reason: see below
 
 |passed-on `CONFLICT`, `gc: skipped, another collection holds gc.pid`
 |no draft; stale uploads are deleted
@@ -594,7 +595,8 @@ log record names a draft: its reference holds the pseudonym of its user. The rep
 
 *An unreadable draft.* A draft whose commit cannot be read keeps no other draft, record or upload from its delete: it
 is kept and counted, logged as `GIT_STORE-121` with the number only. The expiry never removes it, so it stays, and is
-counted by every expiry, until a person removes it. A run that ends at a later step for another reason, a listing or
+counted by every expiry, until its user discards it (`writer.discardDraft`) or an operator removes its reference. A
+run that ends at a later step for another reason, a listing or
 a delete that fails, logs `GIT_STORE-121` too and names the steps it left in `undone()`.
 
 A draft is a root of the garbage collection. While a kept draft's commit cannot be parsed or is missing, the
@@ -637,9 +639,11 @@ link:https://git-scm.com/docs/git-update-ref[`git update-ref`].
 
 A reference file that is empty, cut off or without an object id, or that cannot be read, or a directory below
 `refs/` that cannot be listed, ends every expiry at its first listing as `refs/: ReferenceListingException` and
-deletes nothing. The same fault makes the index stale and
-ends the draft search, the hold and the due check of the anchoring (<<_limits>>). No detail and no log record names
-the file. The commands below find it; they were run with Git 2.56.1 and are those of
+deletes nothing. Beside that it stops what it names and what lists the directory it lies in, and nothing else
+(<<_limits>>): a damaged draft refuses the writes of that draft, a damaged branch file takes its branch out of saves
+and finalizes, and the saves, finalizes and snapshots of every other user go on. A `packed-refs` file that is empty
+or cut off stops every read of a reference. No detail and no log record names the file; `writer.branchFaults()` names
+a branch whose file is damaged. The commands below find it; they were run with Git 2.56.1 and are those of
 link:https://git-scm.com/docs/git-cat-file[`git cat-file`], link:https://git-scm.com/docs/git-fsck[`git fsck`],
 link:https://git-scm.com/docs/git-log[`git log`] and link:https://git-scm.com/docs/git-update-ref[`git update-ref`].
 Stop every writer of the clone first.
@@ -697,6 +701,17 @@ and an upload exist in the clone only.
 * Give the draft up and write nothing. The next expiry collects its commits. When `packed-refs` holds an entry of the
   reference, that entry is its value again; remove it with `git update-ref -d <reference>` as well.
 
+The user of a damaged draft can give it up without an operator: `writer.discardDraft(caller, key)` removes the file
+of a draft that is no reference, with the records of its saves, and is `OK`
+(`BranchFaultTest.damagedDraftFileRefusesItsWrites`). It removes only a file it can read and that holds no reference;
+a file without read permission stays for the operator. Until then every write of that draft, as `draft`,
+`restoreDraft` and a save from it, is the passed-on `FAILED` and writes nothing, and after the id is written back the
+draft opens with its content. The library repairs no reference and removes none on its own.
+
+A `packed-refs` file that is damaged is written back from a backup or rebuilt: every branch, tag and notes reference
+comes back with a fetch once the file holds its header line again, and a draft that was packed is lost with it
+unless one of the sources above names its commit.
+
 [#_build_and_read_the_index]
 === Build and read the index
 
@@ -724,7 +739,15 @@ List<String> moved = value(writer.fetch());
 Source: `CommitListenerTest.fetchDeliversOldestFirst`. The value is the sorted list of the references the fetch
 moved. A branch held before a commit outside the paths of its key does not move past it
 (<<_restrict_a_signing_key_to_paths>>), nor does one held before a tree above the bound (<<_trees_above_the_bound>>).
-A branch that cannot be read ends the fetch as `FAILED` naming it, after every other branch was moved.
+A branch that cannot be checked ends the fetch as `FAILED` naming it, after every other branch was moved: one with a
+commit that cannot be read, one whose reference file in the clone is damaged, and one whose own fetch fails, as at a
+tip JGit cannot parse. `writer.branchFaults()` lists these branches with the detail of each
+(`<branch>: hold: <class>`, `<branch>: fetch: <detail of the fetch>`); the store logs their number as `GIT_STORE-126`.
+Such a branch takes no save and no finalize, `main` in that state refuses every finalize and the first save of a
+new document, and no checkpoint is created; the saves and finalizes of the other branches go on, and so does the opening of a writer, unless a branch
+could not be moved back before a commit it is held before. A writer that opens beside such a branch does not hold
+it in its clone: its indexes and listeners read the branch again after the first fetch that can check it
+(xref:design.adoc#GDR-STORE-26[Design, GDR-STORE-26]).
 
 `writer.schedules().fetchPeriodically(executor)` fetches every `fetch.interval` on the caller's `ScheduledExecutorService` and
 returns a `FetchSchedule` to cancel. A non-success is logged and the schedule goes on. A run that throws, for example
@@ -1082,8 +1105,8 @@ was anchored. The store logs `GIT_STORE-120` when a fetch removes or moves one.
 |Only the technical user pushes; nobody force-pushes or deletes.
 |`VerifyAnchors`: `NO_PROOF` for a subject whose note is gone, `PROOF_REJECTED` for a proof that no longer verifies
 in its chain, `PROVEN_AGAIN` for a commit whose note was removed and that a due check proved again. The store logs
-`GIT_STORE-120` when a fetch that succeeds removes the notes or sets them back; a fetch that ends as a failure logs
-none, so the verification stays the check.
+`GIT_STORE-120` when a fetch removes the notes or sets them back, also a fetch that ends as a failure after it moved
+them.
 
 |The working, collection and per-key branches `refs/heads/<collection>...`
 |Only the technical user pushes; nobody force-pushes.
@@ -1337,10 +1360,13 @@ configuration report the finding again; the stored proof is the operator's to ex
   `gc.log.lock`, `config.lock`, `HEAD.lock`, `shallow.lock` and the temporary files below `objects/`; a lock file that
   appears while the process runs stays until its restart. A second process that writes to the same clone would lose a
   lock it holds, so run none (xref:design.adoc#GDR-STORE-26[Design, GDR-STORE-26]).
-* *A reference file that is no reference stops what decides from the references.* Every module lists references with
-  the checked listing of `git-core` (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23]).
-  While a directory below `refs/` cannot be listed, or a reference file in the listed directory is damaged, none of
-  the following names the file; find and repair it as in <<damaged-reference>>:
+* *A reference file that is no reference stops what it names and what lists its directory.* Every module lists
+  references with the checked listing of `git-core` and asks for one reference with its checked lookup
+  (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23]). A question about one name ends
+  at the damaged file of that name only: a save, a finalize, `snapshot` and every other read of a commit or a branch
+  go on beside the damaged draft or branch of another user (`BranchFaultTest.damagedDraftOfOneUserStopsNoOther`).
+  What decides from a list ends while a directory in it cannot be listed or a reference file in it is damaged; none
+  of the following names the file; find and repair it as in <<damaged-reference>>:
   ** `expireDrafts` deletes and collects nothing (<<_expire_drafts>>);
   ** an index is stale and its finders answer `UNAVAILABLE`, `StoreIndex.open` is the passed-on `FAILED`, and
      `AliasDocuments.documents()` is `UNAVAILABLE`. An index lists the branches also after a save, finalize or fetch
@@ -1348,9 +1374,21 @@ configuration report the finding again; the stored proof is the operator's to ex
      `refs/heads/` per such operation and index (`StoreIndexTest.damagedReferenceMarksStaleWithoutAMove`);
   ** `subscribe` to a branch that does not exist yet throws `UncheckedIOException` (<<_listen_to_new_commits>>);
   ** the draft search is `UNAVAILABLE`, `drafts: ReferenceListingException`;
-  ** an open and a fetch end as the passed-on `FAILED` of the hold, and a due check of the anchoring makes no
-     checkpoint;
+  ** a damaged file of a branch, below `refs/heads/` or `refs/fetched/heads/`, stops that branch: no save onto it
+     and no finalize from it, every finalize while it is `main`, a `fetch()` that ends as `FAILED` naming it, and no
+     checkpoint; the other branches are fetched, saved and finalized, and a writer opens (<<_fetch>>);
+  ** a damaged draft file refuses the writes of that draft until it is repaired or discarded;
+  ** a directory of the branches that cannot be listed, and a `packed-refs` file that is empty, cut off or without
+     its header line, end an open, every fetch, save and finalize as the passed-on `FAILED`, naming the alias, or
+     the target branch for a save that ends at the lookup of its draft;
   ** a finalize allocates no version number, and `VerifyAnchors` exits `2`.
+* *A commit JGit cannot parse stops its branch, and a tag or notes reference at one stops every fetch.* A commit with
+  a line after its `tree` line that starts with `p` and holds no object id is read by JGit 8.0.0 as a parent and
+  refused. At the tip of a branch it is a fault of that branch (<<_fetch>>), at the cost of one fetch per moved
+  branch on every fetch; at a Git tag or a notes reference it ends every fetch, save and finalize as `FAILED`.
+  Let the remote check what it receives: with
+  link:https://git-scm.com/docs/git-config#Documentation/git-config.txt-receivefsckObjects[`receive.fsckObjects`]
+  Git checks every pushed object and refuses the push of one that fails the check.
 * *Callbacks run under locks.* A `SaveStep` runs under the locks of its save, a contributor under the lock of the
   index; both return within milliseconds and call no remote service. A call back into the writer that would wait for
   a lock its own thread holds is refused: `expireDrafts`, `anchor()`, `StoreIndex.snapshot` and `StoreIndex.open`

@@ -168,7 +168,8 @@ final class SaveAttempt {
         Repository repository = clone.repository();
         SaveStep step = Objects.requireNonNull(request.step(), "step");
         try {
-            var fetched = hold.fetch(request.updates());
+            // as in run: the fault of another branch does not end the save
+            var fetched = hold.fetchFor(request.updates(), request.target());
             if (!fetched.isOk()) {
                 return Optional.of(SaveResult.NotSaved.of(fetched));
             }
@@ -212,13 +213,18 @@ final class SaveAttempt {
     Optional<SaveResult> run(SaveRequest request, Drafted drafted) {
         Repository repository = clone.repository();
         try {
-            var fetched = hold.fetch(request.updates());
+            // the fault of another branch does not end the save: every other branch was fetched and held
+            var fetched = hold.fetchFor(request.updates(), request.target());
             if (!fetched.isOk()) {
                 return Optional.of(SaveResult.NotSaved.of(fetched));
             }
             Optional<String> held = hold.held(request.target()).map(BranchHold::refusal);
             if (held.isPresent()) {
                 return Optional.of(new SaveResult.NotSaved(StoreOutcome.REFUSED, held.get()));
+            }
+            Optional<String> startFault = startFault(repository, request);
+            if (startFault.isPresent()) {
+                return Optional.of(notSaved(GitOutcome.FAILED, startFault.get()));
             }
             Base base = base(repository, request);
             try (RevWalk walk = RepositoryReader.walk(repository)) {
@@ -581,15 +587,29 @@ final class SaveAttempt {
      * none for a branch that starts empty) with the zero-id lease, else nothing with the zero-id lease. The fetch before has pruned a target branch the remote deleted.
      */
     private static Base base(Repository repository, SaveRequest request) throws IOException {
-        Ref targetRef = repository.exactRef(request.target());
-        @Nullable ObjectId tip = targetRef == null ? null : targetRef.getObjectId();
+        @Nullable ObjectId tip = tip(repository, request.target());
         if (tip != null) {
             return new Base(tip, tip, tip);
         }
         @Nullable String startBranch = StoreReferences.start(request.key()).orElse(null);
-        @Nullable Ref startRef = startBranch == null ? null : repository.exactRef(startBranch);
-        @Nullable ObjectId start = startRef == null ? null : startRef.getObjectId();
+        @Nullable ObjectId start = startBranch == null ? null : tip(repository, startBranch);
         return new Base(start, ObjectId.zeroId(), ObjectId.zeroId());
+    }
+
+    /** The commit a reference stands at, by the checked lookup: a file that is no reference ends it, never "none". */
+    private static @Nullable ObjectId tip(Repository repository, String ref) throws IOException {
+        return RepositoryReader.reference(repository, ref).map(Ref::getObjectId).orElse(null);
+    }
+
+    /**
+     * The fault of the branch a target branch without a tip starts at: a branch the hold could not check is no base
+     * of a new branch.
+     */
+    private Optional<String> startFault(Repository repository, SaveRequest request) throws IOException {
+        if (tip(repository, request.target()) != null) {
+            return Optional.empty();
+        }
+        return StoreReferences.start(request.key()).flatMap(hold::fault);
     }
 
     /**
@@ -689,7 +709,7 @@ final class SaveAttempt {
     private void delete(String ref) {
         Repository repository = clone.repository();
         try {
-            if (repository.exactRef(ref) == null) {
+            if (RepositoryReader.reference(repository, ref).orElse(null) == null) {
                 return;
             }
             RefUpdate update = repository.updateRef(ref);

@@ -378,7 +378,8 @@ final class DocumentFinalization {
     private Optional<StoreResult<Version>> attempt(Request request, CommitSignatures.Lazy lazySigning) {
         Repository repository = clone.repository();
         try {
-            var fetched = hold.fetch(request.updates());
+            // the fault of another branch does not end the finalize; one of the source or of main does
+            var fetched = hold.fetchFor(request.updates(), request.source(), StoreReferences.MAIN);
             if (!fetched.isOk()) {
                 return Optional.of(new StoreResult<>(fetched.outcome(), null, fetched.detail()));
             }
@@ -1091,7 +1092,7 @@ final class DocumentFinalization {
     }
 
     private static @Nullable ObjectId tip(Repository repository, String ref) throws IOException {
-        Ref found = repository.exactRef(ref);
+        @Nullable Ref found = RepositoryReader.reference(repository, ref).orElse(null);
         return found == null ? null : found.getObjectId();
     }
 

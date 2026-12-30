@@ -280,7 +280,7 @@ public final class AppliedDrafts {
     }
 
     private static @Nullable ObjectId tip(Repository repository, String name) throws IOException {
-        @Nullable Ref ref = repository.exactRef(name);
+        @Nullable Ref ref = RepositoryReader.reference(repository, name).orElse(null);
         return ref == null ? null : ref.getObjectId();
     }
 

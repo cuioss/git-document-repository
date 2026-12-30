@@ -1283,11 +1283,12 @@ Exit codes:
 
 * `0`: every document and entry found is listed;
 * `1`: one was left out as unreadable and named on standard error as `MALFORMED <path>: <problem>`;
-* `2`: every other failure. A branch of a document whose reference file is no reference is one, with the line
-  `FAILED repository not readable: ReferenceListingException` on standard error, the answer of the snapshot of
-  `git-core`, which resolves its reference name over the checked listing: the run never lists a repository without
-  that document (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23];
-  `ListDocumentsTest#branchThatIsNoReference`).
+* `2`: every other failure. A branch of a document whose reference file is no reference is one, and so is a `main`
+  whose reference file is none, each with the line
+  `FAILED read: de.cuioss.git.document.core.ReferenceListingException` on standard error, from the checked listing
+  of the branches and the checked lookup of `main`: the run never lists a repository without that document or
+  without the documents of `main` (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23];
+  `ListDocumentsTest#branchThatIsNoReference`, `#mainThatIsNoReference`).
 
 The creation time of an entry of a numbered kind is read from the history of the commit its file is read at: the tool
 compares the collection of every commit of that history with its parents. While that history holds a commit whose

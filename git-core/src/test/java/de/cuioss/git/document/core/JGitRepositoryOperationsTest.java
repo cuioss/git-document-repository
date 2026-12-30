@@ -2084,13 +2084,13 @@ class JGitRepositoryOperationsTest {
     class FailedLookup {
 
         /** The detail of {@link GitIdentity#lookup} for an unreadable reference database: the part and the class. */
-        private static final String UNREADABLE = "repository not readable: IOException";
+        private static final String UNREADABLE = "repository not readable: ReferenceListingException";
 
         /**
-         * Damages the reference database on disk: a {@code packed-refs} line without the space between id and name,
-         * which JGit 8.0.0 {@code RefDirectory.parsePackedRefs} reads as an {@link java.io.IOException}
-         * ({@code packedRefsCorruptionDetected}) on every read of all references. Opening the repository reads no
-         * reference, so the damage strikes first at the lookup.
+         * Damages the reference database on disk: a {@code packed-refs} file without its header line, with a line
+         * without the space between id and name. The checked lookup of {@link RepositoryReader} ends at the missing
+         * header before JGit reads the file. Opening the repository reads no reference, so the damage strikes first
+         * at the lookup.
          *
          * @return the line written, so a test can check it never reaches a result
          */

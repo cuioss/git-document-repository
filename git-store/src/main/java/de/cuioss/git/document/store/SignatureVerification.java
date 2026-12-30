@@ -247,7 +247,7 @@ public final class SignatureVerification {
         Objects.requireNonNull(reference, "reference");
         Objects.requireNonNull(allowedSigners, "allowedSigners");
         try {
-            Ref ref = repository.exactRef(reference);
+            @Nullable Ref ref = RepositoryReader.reference(repository, reference).orElse(null);
             if (ref == null || ref.getObjectId() == null) {
                 return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), null,
                         reference + ": not found");

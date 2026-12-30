@@ -37,7 +37,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * Moves a reference by compare-and-swap (GDR-CORE-5; checked against JGit 8.0.0).
  * <p>
- * An attempt reads the reference exactly ({@code Repository.exactRef(String)}), hands the tree of its commit to the
+ * An attempt reads the reference exactly ({@link RepositoryReader#reference(Repository, String)}), hands the tree of
+ * its commit to the
  * {@link GitTreeOperation}, writes the next commit through the {@link InCoreWriter} with the reference's commit as the
  * only parent (none for a reference that does not exist yet), and moves the reference through a {@link RefUpdate} that
  * expects the id it read ({@code setExpectedOldObjectId}, {@link ObjectId#zeroId()} for a reference that must not
@@ -269,7 +270,7 @@ public final class ReferenceUpdater {
      * @throws IOException if the reference or its object cannot be read
      */
     private static GitResult<AttemptStart> attemptStart(Repository repository, String refName) throws IOException {
-        Ref current = repository.exactRef(refName);
+        @Nullable Ref current = RepositoryReader.reference(repository, refName).orElse(null);
         if (current == null && isNameConflicting(repository, refName)) {
             return nameConflict();
         }
@@ -307,7 +308,8 @@ public final class ReferenceUpdater {
      * the force flag ({@code setForceUpdate(true)}: JGit 8.0.0 rejects a delete without it) and writes no reflog
      * ({@code disableRefLog()}). JGit compares the expected id with the reference's id while it holds the reference's
      * lock; a mismatch, like a lock held by another writer, ends the attempt in {@link RefUpdate.Result#LOCK_FAILURE}.
-     * The updater then re-reads the reference ({@code Repository.exactRef(String)}) only to tell the two apart: a
+     * The updater then re-reads the reference ({@link RepositoryReader#reference(Repository, String)}) only to tell
+     * the two apart: a
      * reference still at the expected id is retried with that same expected id, so the lock-held comparison decides
      * again, and a reference that moved or is gone ends the call at once; the id it moved to is never adopted.
      * <p>
@@ -369,7 +371,7 @@ public final class ReferenceUpdater {
                         return GitResult.ok(expected.name());
                     }
                     case LOCK_FAILURE -> {
-                        Ref current = repository.exactRef(refName);
+                        @Nullable Ref current = RepositoryReader.reference(repository, refName).orElse(null);
                         if (current == null && isNameConflicting(repository, refName)) {
                             return nameConflict();
                         }

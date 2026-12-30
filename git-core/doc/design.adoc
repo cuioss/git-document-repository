@@ -259,6 +259,15 @@ directory holding anything else is `NOT_A_REPOSITORY`, and one of another accoun
 (`REFUSED_BY_POLICY` without contact), a bare repository is initialised, and its remote `origin` is configured and
 fetched.
 
+With `CloneInput.unfetched`, the call returns after the remote is configured: the clone holds its remote and no
+reference, and stays (`AdvertisedReferencesTest.cloneWithoutFetchThenBranchByBranch`). Its configuration holds the
+value `gdr.unfetched = true`, written in the staging directory, so no such clone appears without it; the caller
+removes it once it fetched. It is for a caller whose clone
+ended as `FAILED` at one reference, as at a commit JGit cannot parse: `advertised(FetchInput)` (<<GDR-CORE-7>>) names
+the references, and the caller fetches them one by one, as `git-store` does
+(xref:../../git-store/doc/design.adoc#GDR-STORE-26[`git-store` Design, GDR-STORE-26]). An existing clone is opened as
+without the option.
+
 The fetch refspecs are `+refs/heads/*:refs/heads/*`, `+refs/tags/*:refs/tags/*` and `+refs/notes/*:refs/notes/*`; their
 only source is the public unmodifiable list `JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS`. A caller that prunes a
 clone passes that list to `fetch`, so the prune of <<GDR-CORE-7>> deletes only references below the mirrored namespaces,
@@ -806,6 +815,14 @@ Credentials are a `@Nullable org.eclipse.jgit.transport.CredentialsProvider` per
   JGit's `PushProcess` runs it after reading the remote's advertisement and before sending any update
   (link:{jgit-src}/transport/PushProcess.java[`PushProcess.execute`]), so the remote was contacted but received no
   update and no object.
+
+`advertised(FetchInput)` lists the references the remote advertises that a fetch of the input would ask for: the
+object id of each reference the source of one of its reference specifications matches, by its full name. It reads the
+advertisement with JGit's `LsRemoteCommand` under the rules of `fetch` (remote policy, credentials of the call,
+certificate, smart protocol), fetches no object and writes nothing. The deadline of a transfer ends it over HTTP;
+`LsRemoteCommand` of JGit 8.0.0 takes no progress monitor (`api/LsRemoteCommand.java`), so over another transport the timeout per read alone bounds it. An input without a reference
+specification stands for those the remote is configured with, a reference a negative specification matches is left
+out, and so is a name that is no valid reference name (`AdvertisedReferencesTest.listsWhatAFetchWouldAskFor`).
 
 A remote that cannot lock a leased reference answers with a message, not a status. JGit's `ReceivePack` updates the
 reference against the advertised id and answers its `LOCK_FAILURE` with `ng <ref> failed to lock`
@@ -2880,6 +2897,8 @@ Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-23[GDR-CORE-23].
 references of every module. They answer what JGit's `RefDatabase.getRefsByPrefix` and `getRefs` answer, in its order,
 and end with a `ReferenceListingException`, an `IOException`, where JGit would leave a reference out. The
 package-private `CheckedReferences` holds the check.
+`RepositoryReader.reference(Repository, String name)` is the one lookup of a reference by its full name, with the same
+check on the file of that name alone (<<_the_lookup_of_one_reference>>).
 
 === What JGit Leaves Out
 
@@ -2959,9 +2978,19 @@ as when one below its name was created (`referenceReplacedByADirectoryBetweenThe
 |A loose reference file that cannot be read, is empty, is shorter than an object id or holds no object id, also above
 an entry of `packed-refs`, and one that cannot be read while JGit answers it from its memory. Message:
 `refs/: a loose reference file is no reference`.
+|Yes
+|A `packed-refs` file that is there and is empty, does not begin with its header line or does not end with a line
+end, or cannot be read (<<_the_file_packed_refs>>). Message:
+`packed-refs: the file is empty, cut off or without its header`, or
+`packed-refs: the file cannot be read: <exception class>`.
 |No
 |A file or a directory whose name ends with `.lock`, skipped as `LockFile.FILTER` skips it, also one that cannot be
 opened.
+|No
+|A file whose name can be no reference name (`Repository.isValidRefName`), as `.DS_Store`: a foreign file, which
+JGit lists as no reference either (`foreignFileIsNoFault`).
+|No
+|A repository without `packed-refs`, and one whose `packed-refs` holds its header and no reference.
 |No
 |A packed reference, and a reference deleted, created or packed between the two reads.
 |No
@@ -2974,6 +3003,72 @@ vanishes during the walk, also below a directory a reference took the place of.
 The message names the rule and, for a failed walk, the class of its exception: never a reference, a directory or a
 path. The exception carries no cause, whose message would name one
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+
+=== The File `packed-refs`
+
+JGit 8.0.0 reads an empty `packed-refs` as no packed reference and a file cut off inside a line as the lines before it,
+without an error (link:{jgit-src}/internal/storage/file/RefDirectory.java[`RefDirectory.parsePackedRefs`], lines
+1110-1177). A reference that was packed is then missing from the list, as a damaged loose file is. JGit and Git write the
+file with the header line `# pack-refs with: ...` first and a line end after every line
+(link:{jgit-src}/internal/storage/file/PackedRefsWriter.java[`PackedRefsWriter`], lines 145-177), and a deletion of
+the last packed reference keeps the file with its header (`RefDirectory.delete`, lines 703-760). So the listing and the
+lookup read the first bytes and the last byte of the file before they ask JGit: a file that is there must begin with
+`# pack-refs with:` and end with a line end. A repository that never packed a reference has no such file and is
+healthy (`healthyPackedRefs`). A file cut off exactly after a line end is not told from a
+complete one.
+
+=== The Lookup of One Reference
+
+`RepositoryReader.reference` answers the reference of a full name, or none. JGit 8.0.0 `RefDirectory.exactRef` (lines
+347-353, `readRef` lines 1223-1257) answers the value of `packed-refs`, or none, for a loose file that is empty or
+shorter than an object id, and throws for one it cannot read or that holds no object id. `CheckedReferences.exact`
+therefore asks JGit and then looks at the file of that name:
+
+. No file of that name: the answer of JGit stands, a packed reference or none.
+. A file that JGit answers as a loose reference and that may be read (`Files.isReadable`): the answer stands.
+. A file that is there and not answered so is looked at a second time, since it may have been written, deleted or
+  packed in between. Still there and no loose reference, it ends the lookup with a `ReferenceListingException`.
+. A failure of JGit while the file is there ends the lookup the same way, without a second look. Without a file of
+  the name, the failure is of another part of the reference database and is passed on.
+
+A damaged `packed-refs` ends it before JGit is asked. No other reference file is read, so the damaged file of one
+reference ends the lookup of no other (`damagedFileEndsItsOwnLookup`, `identityLookupReadsNoOtherReference`). A name outside `refs/`, as `HEAD`, a name
+that is no valid reference name, a repository without a directory and one in the `reftable` format keep the answer of
+JGit.
+
+Every question about one name in the main sources of all modules is this lookup: `Repository.exactRef` and
+`RefDatabase.exactRef` are called by `CheckedReferences`, and for `HEAD` by `JGitRepositoryOperations` and
+`JGitWorktreeOperations`, which the lookup would pass to JGit unchanged. `ReferenceUpdater` reads the reference it
+compares with through it, so a compare-and-swap or compare-and-delete onto a damaged file is `FAILED` and not a
+creation.
+
+`GitIdentity` resolves a name with it. JGit's `Repository.shortenRefName` takes away `refs/heads/`, `refs/tags/` and
+`refs/remotes/` (link:{jgit-src}/lib/Repository.java[`Repository`], lines 1648-1656), so a name can stand for
+itself, when it is `HEAD` or starts with `refs/`, and for the reference of that name below each of the three
+prefixes: `lookup`, `resolution` and `candidates` ask for those names and list nothing. A full commit id is an
+identity by its form and is asked for under the three prefixes as every other name, which keeps a reference of its
+name ambiguous. The answers are those of a listing, the ambiguous name included
+(`GitIdentityTest`). So a damaged file ends the resolution of the names that can mean it, as `FAILED`,
+`repository not readable: ReferenceListingException`, and of no other name: `snapshot`, `history`, `changes`,
+`mergeBase`, `blame`, `log` and the push of a save go on beside the damaged draft of another user.
+
+=== The Names of the Damaged Files
+
+`RepositoryReader.listing(Repository, String prefix)` answers a `ReferenceListing`: the references JGit answers and,
+beside them, the sorted names of the loose files that are no reference. It is for a caller that holds each reference
+for itself, as the hold of `git-store` holds a branch
+(xref:../../git-store/doc/design.adoc#GDR-STORE-26[`git-store` Design, GDR-STORE-26]). Every other fault ends it as
+it ends `references`: a directory that cannot be listed names no reference, and a damaged `packed-refs` may lack any.
+`references` is this listing with a failure for a list of damaged names that is not empty. The names stay inside
+the library and its callers; the exception names none.
+
+`RepositoryReader.deleteDamaged(Repository, String name)` removes the loose file of a name that is no reference, for
+a caller a person asked to give that reference up, as `StoreWriter.discardDraft`. JGit cannot delete such a file:
+`RefDirectory.newUpdate` reads the reference first, which throws for a file without an object id, and takes an empty
+file for no reference, whose deletion `RefDirectoryUpdate.doDelete` then skips. The file is removed under the lock
+file JGit takes for the reference (`<file>.lock`, created exclusively), and only when it is still no reference then.
+A file that cannot be read is left, since it may hold a reference, and an entry of `packed-refs` of that name stays
+and is answered afterwards (`removesOnlyAFileThatIsNoReference`).
 
 === Scope
 
@@ -2989,9 +3084,6 @@ A prefix with a segment `.` or `..`, which is no part of a reference name, is an
 walk never leaves `refs/` (`refusesAPrefixThatLeavesTheReferences`).
 
 `getRefsByPrefix` and `getRefs` are called by `CheckedReferences` alone in the main sources of all modules.
-`GitIdentity` resolves a name over the checked listing too, over every reference: while a file below `refs/` is no
-reference, `lookup`, `resolution` and `candidates`, and with them every operation that resolves a name, as
-`snapshot`, end as `FAILED`, `repository not readable: ReferenceListingException`.
 
 === Cost
 
@@ -3022,11 +3114,18 @@ listing looks at such a file twice before it ends.
 * the two repositories that keep the answer of JGit (`inMemoryKeepsTheAnswerOfJGit`, `reftableKeepsTheAnswerOfJGit`),
   and the one with the extension alone that is checked (`reftableExtensionWithoutItsFormatVersionIsChecked`).
 
+`RepositoryReaderReferenceTest` shows the lookup: each damaged file ending the lookup of its name, also above an entry
+of `packed-refs`, and of no other name; a missing, a packed and a symbolic reference answered as JGit answers them;
+an emptied and a cut-off `packed-refs` ending lookup and listing; the repositories without packed references and
+the foreign file; the names of the damaged files in a listing (`listingNamesWhatIsDamaged`); and the removal
+(`removesOnlyAFileThatIsNoReference`).
+
 === Decisions
 
-* *One check, in `git-core`.* A module keeps no walk of `refs/` of its own. What a failed listing means is the
+* *One check, in `git-core`.* A module keeps no walk of `refs/` of its own and no lookup of its own. What a failed listing means is the
   caller's: each caller maps the `IOException` as it maps every other failed read of its references.
-* *No repair.* The listing removes and rewrites nothing. A person decides what becomes of a damaged file
+* *No repair.* The listing and the lookup remove and rewrite nothing, and `deleteDamaged` runs only where a person
+  asked to give the reference up. A person decides what becomes of a damaged file
   (xref:../../git-store/doc/usage.adoc#damaged-reference[Using `git-store`, A Damaged Reference File]).
 * *A fault that begins after the listing is not covered.* The listing tells what the files held when it read them.
 

@@ -4306,10 +4306,13 @@ problem, and no repository for the two of the builder, which the main classes pr
 | A reference or a blob cannot be read (`IOException`, a `CorruptObjectException` of `RepositoryReader` included); an
 argument is no path (`InvalidPathException`).
 | The `IOException` ends the run with exit code `2` and `FAILED read: <class name>`, the `InvalidPathException` with
-`MALFORMED arguments: not a valid path`. A `ReferenceListingException` of the checked listing
-(xref:../../git-core/doc/design.adoc#GDR-CORE-23[GDR-CORE-23]) is such an `IOException`. A snapshot that fails is a result of `RepositoryReader` and is printed as its
-outcome; a snapshot resolves its reference name over the checked listing, so a reference file that is no reference
-ends the run there, with exit code `2` and `FAILED repository not readable: ReferenceListingException`. Every other exception propagates.
+`MALFORMED arguments: not a valid path`. A `ReferenceListingException` of the checked listing or of the checked lookup
+(xref:../../git-core/doc/design.adoc#GDR-CORE-23[GDR-CORE-23]) is such an `IOException`: `main` is asked for by its
+name with the lookup, so a `main` whose reference file is no reference ends the run so, and is not taken for a
+repository without `main` (`ListDocumentsTest#mainThatIsNoReference`). A snapshot that fails is a result of
+`RepositoryReader` and is printed as its
+outcome; a branch of a document whose reference file is no reference ends the run at the checked listing of the
+branches, as that `IOException` (`ListDocumentsTest#branchThatIsNoReference`). Every other exception propagates.
 
 | `VerifyFourEyes.run`, the reads of the repository
 | A reference, a commit or a tree cannot be read (`CloneReader.ReadFailure`, the wrapper of an `IOException`, a

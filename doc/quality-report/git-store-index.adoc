@@ -208,6 +208,8 @@ The method table of the design leaves out `isStale()`, `view()`, `snapshot()` an
 
 *Severity:* low. *Category:* correctness. *Verified:* reproduced.
 
+*Fixed:* #293, `StoreWriter.subscribe` to a branch the clone does not answer lists the branches with the checked listing of `git-core` and, while they cannot be listed in full, throws `UncheckedIOException` (cause `ReferenceListingException`) and registers no listener, so no subscription starts without a boundary.
+
 *Where:* `store/ListenerDispatch.java:416-435`, `460-467`.
 
 *Claimed:* "nothing older than the subscription is delivered" (`store/StoreWriter.java:848-849`).

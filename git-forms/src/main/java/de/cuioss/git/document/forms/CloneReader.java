@@ -107,7 +107,7 @@ final class CloneReader {
      */
     boolean exists(String ref) {
         try {
-            Ref found = repository.exactRef(ref);
+            @Nullable Ref found = RepositoryReader.reference(repository, ref).orElse(null);
             return found != null && found.getObjectId() != null;
         } catch (IOException e) {
             throw new ReadFailure(e);
@@ -123,7 +123,7 @@ final class CloneReader {
      */
     Optional<String> tip(String ref) {
         try {
-            Ref found = repository.exactRef(ref);
+            @Nullable Ref found = RepositoryReader.reference(repository, ref).orElse(null);
             ObjectId id = found == null ? null : found.getObjectId();
             return id == null ? Optional.empty() : Optional.of(id.name());
         } catch (IOException e) {
@@ -401,7 +401,7 @@ final class CloneReader {
      */
     private @Nullable ObjectId commitOf(String ref) {
         try {
-            Ref found = repository.exactRef(ref);
+            @Nullable Ref found = RepositoryReader.reference(repository, ref).orElse(null);
             return found == null ? null : found.getObjectId();
         } catch (IOException e) {
             throw new ReadFailure(e);
@@ -698,7 +698,7 @@ final class CloneReader {
      */
     private @Nullable ObjectId mergeBase(ObjectId commit, String branch) {
         try (ObjectReader reader = repository.newObjectReader()) {
-            Ref ref = repository.exactRef(branch);
+            @Nullable Ref ref = RepositoryReader.reference(repository, branch).orElse(null);
             @Nullable ObjectId tip = ref == null ? null : ref.getObjectId();
             if (tip == null) {
                 return null;

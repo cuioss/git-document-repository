@@ -74,7 +74,8 @@ text, the binding and the date of the last confirmation
 |`TagCatalog` |The declaration of a tag catalog: its name, what its tags apply to (`Carrier`) and its `Cardinality`
 |`StoreWriter` |The write path of one repository: drafts, save, finalize, expiry, fetch, anchoring, listeners. Its
 binary content is reached through `binaries()`. Also `repository()`, the bare clone it opened, and `heldBranches()` with
-its record `StoreWriter.HeldBranch`; its periodic fetch and due check are reached through `schedules()`
+its record `StoreWriter.HeldBranch`, and `branchFaults()` with `StoreWriter.BranchFault` for the branches the last
+hold could not check; its periodic fetch and due check are reached through `schedules()`
 |`Binaries` |The binary content of one writer: `upload` of content of a declared length, `draft` and `newDraft` with
 binaries, and `open` of a file as a stream
 |`StoreSchedules` |The periodic work of a writer on the caller's executor: `fetchPeriodically` and `anchorPeriodically`

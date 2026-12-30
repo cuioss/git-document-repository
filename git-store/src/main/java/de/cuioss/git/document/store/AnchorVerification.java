@@ -570,7 +570,7 @@ public final class AnchorVerification {
      */
     private static List<StoredNote> storedProofs(Repository repository, ObjectReader reader, RevWalk walk,
             String notesRef, Set<ObjectId> subjects, List<Finding> findings) throws IOException {
-        Ref ref = repository.exactRef(notesRef);
+        @Nullable Ref ref = RepositoryReader.reference(repository, notesRef).orElse(null);
         @Nullable ObjectId tipId = ref == null ? null : ref.getObjectId();
         @Nullable RevCommit tip = tipId == null ? null : RepositoryReader.parseCommit(walk, tipId);
         Map<ObjectId, ObjectId> before = Map.of();
@@ -757,7 +757,7 @@ public final class AnchorVerification {
         }
         ObjectId listed = ObjectId.fromString(line.substring(0, space));
         String name = line.substring(space + 1);
-        Ref ref = repository.exactRef(name);
+        @Nullable Ref ref = RepositoryReader.reference(repository, name).orElse(null);
         @Nullable ObjectId now = ref == null ? null : ref.getObjectId();
         if (name.startsWith(StoreReferences.GIT_TAGS)) {
             if (!listed.equals(now)) {

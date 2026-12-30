@@ -108,7 +108,8 @@ public final class GitNotes {
     /**
      * Reads the note of a commit.
      * <p>
-     * The notes reference is read exactly ({@code Repository.exactRef(String)}), a symbolic one resolved to the commit
+     * The notes reference is read exactly ({@link RepositoryReader#reference(Repository, String)}), a symbolic one
+     * resolved to the commit
      * it points at, and the note map of that commit is searched for the commit.
      * <p>
      * The outcomes:
@@ -149,7 +150,7 @@ public final class GitNotes {
             if (commit.isEmpty()) {
                 return GitResult.of(GitOutcome.NOT_FOUND, COMMIT + NOT_FOUND_REASON);
             }
-            Ref ref = repository.exactRef(notesRef);
+            @Nullable Ref ref = RepositoryReader.reference(repository, notesRef).orElse(null);
             @Nullable ObjectId notesCommit = ref == null ? null : ref.getObjectId();
             if (notesCommit == null) {
                 return GitResult.of(GitOutcome.NOT_FOUND, NOTES_REF + NOT_FOUND_REASON);
