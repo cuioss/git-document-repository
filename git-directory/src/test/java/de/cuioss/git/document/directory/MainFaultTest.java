@@ -332,6 +332,62 @@ class MainFaultTest {
         }
     }
 
+    /**
+     * The directory is attached while {@code main} is healthy, and the open of a second writer of the clone then
+     * takes {@code main} out. Without the mark a reader sets when it is told that the state is not served, the entries
+     * of before are answered as current between the return of {@code main} and its read.
+     */
+    @Test
+    @DisplayName("GDR-STORE-26: a directory told that main is out stays UNAVAILABLE until the returned main is read")
+    void attachedDirectoryStaysUnavailableUntilTheReturnedMainIsRead(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var signing = signing();
+        var tree = configuration(alias, signing);
+        var gitDir = temp.resolve(word() + ".git");
+        var persons = directoryOf(tree);
+        var armed = new AtomicBoolean();
+        var subject = new AtomicReference<@Nullable String>();
+        List<StoreResult.Outcome> answeredAtTheReturn = new CopyOnWriteArrayList<>();
+        var aside = temp.resolve(word());
+
+        try (var first = openPersonsAt(remote, alias, tree, gitDir, persons, signing);
+             // subscribed before the directory, so it is called before it
+             var _ = first.writer().subscribe(MainTip.MAIN, (branch, commitId) -> {
+                 if (armed.get()) {
+                     answeredAtTheReturn.add(persons.pseudonym(AUTHORITY,
+                             Objects.requireNonNull(subject.get())).outcome());
+                 }
+             })) {
+            value(persons.attach(first.writer(), first.repository(), catalogs(first)));
+            subject.set(bound(persons, word(), new Membership(word(), word())).subject());
+            var older = main(first.repository());
+            bound(persons, word(), new Membership(word(), word()));
+            var whileHealthy = persons.pseudonym(AUTHORITY, Objects.requireNonNull(subject.get()));
+            Files.move(objectFile(gitDir, older), aside);
+
+            try (var second = openPersonsAt(remote, alias, tree, gitDir, directoryOf(tree), signing)) {
+                var out = second.writer().takenOut();
+                var whileOut = persons.pseudonym(AUTHORITY, Objects.requireNonNull(subject.get()));
+                Files.move(aside, objectFile(gitDir, older));
+                armed.set(true);
+                var fetched = first.writer().fetch();
+                var afterwards = persons.pseudonym(AUTHORITY, Objects.requireNonNull(subject.get()));
+
+                assertAll(
+                        () -> assertTrue(whileHealthy.isOk(), "the directory answers while main is healthy"),
+                        () -> assertEquals(List.of(MainTip.MAIN), out, "the second open takes main out"),
+                        () -> assertEquals(StoreOutcome.UNAVAILABLE, whileOut.outcome(),
+                                "and the directory of the first writer tells"),
+                        () -> assertTrue(fetched.isOk(), () -> "the fetch after the repair: " + fetched.detail()),
+                        () -> assertEquals(List.of(StoreOutcome.UNAVAILABLE), List.copyOf(answeredAtTheReturn),
+                                "a reader asked before the returned main is read is not answered the entries of"
+                                        + " before"),
+                        () -> assertTrue(afterwards.isOk(), "and the directory answers again after that read"));
+            }
+        }
+    }
+
     /** Makes the fetched reference of a branch of a clone a file that is no reference. */
     private static void damage(Path gitDir, String branch) throws IOException {
         Path file = gitDir.resolve("refs/fetched/heads").resolve(branch.substring("refs/heads/".length()));

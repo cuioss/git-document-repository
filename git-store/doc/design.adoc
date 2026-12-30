@@ -1553,7 +1553,7 @@ under different load):
 
 [cols="2,1,1,1,1"]
 |===
-|Layout and number of documents |Entries taken, every file of a branch |Entries taken, scoped |Time, every file of a branch |Time, scoped
+|Layout and number of documents |Files listed, every file of a branch |Files listed, scoped |Time, every file of a branch |Time, scoped
 
 |a directory per document, 1,000 |1,001,000 |2,000 |1.8 s |0.5 to 1.1 s
 |a directory per document, 3,000 |9,003,000 |6,000 |18.1 s |4.4 to 4.6 s
@@ -1703,7 +1703,12 @@ With the first failure of a subscription it logs
 walks the moves queued behind, so a call of `committed` for one of them follows the notice and a
 component that derives state from the branch can answer `UNAVAILABLE` until its next commit arrives
 (`CommitListenerTest`, `unreadMoveIsDeliveredByTheNextOperation`, `unreadMoveHoldsBackNoOtherLine` and
-`unreadMoveIsToldBeforeTheMovesBehindIt`; `SeveralWritersTest.unreadMoveIsRetriedByAnotherWriter`). A branch
+`unreadMoveIsToldBeforeTheMovesBehindIt`; `SeveralWritersTest.unreadMoveIsRetriedByAnotherWriter`). A notice the
+listener threw from is repeated by the next operation, before the moves queued behind it, and its subscription then
+comes behind those no exception left, as after an exception of `committed`
+(`noticeThatThrewIsRepeated`, `noticeThatThrewComesBeforeTheMovesBehindIt`,
+`noticeThatKeepsThrowingHoldsBackNoOtherSubscription`); an exception of `committed` ends neither the notice nor the
+retry (`listenerExceptionKeepsTheUnreadMoveForTheRetry`). A branch
 that returns after an open took it out is delivered as a move from the tip the subscription read before, also when
 that tip is the one it returns at (`returnedBranchRecallsTheListener`).
 
@@ -3205,7 +3210,12 @@ What a fault stops:
   from it. The first fetch whose hold can check the branch again removes the name and emits the branch as returned,
   so the indexes refresh and the listeners are called also when the branch returns at the tip they read before
   (<<GDR-STORE-10>>). A branch the remote never held is in no such list and is read as absent
-  (`TakenOutBranchTest`).
+  (`TakenOutBranchTest`). A branch whose first fetch failed is told as well, although the clone holds no reference
+  of it. The open of a further writer, which fetches nothing and so does not visit that branch, keeps the name
+  (`branchNeverFetchedStaysToldAfterAnotherOpen`). The names are kept in the process: after a restart such a branch
+  is told again with the first fetch, which meets its fault again.
+* A fetch emits what it moved also when it ends by an exception, such as one of the predicate of `fetchFor`
+  (`TakenOutBranchTest.movesOfAFetchAreEmittedWhenThePredicateThrows`).
 * A branch whose fault a fetch found, in a clone that was opened without it, stays at the tip that was checked last:
   its readers go on with that tip, and its index is not stale for it.
 * `StoreWriter.fetch` ends as the passed-on `FAILED` with the detail of the first fault by branch name, after the

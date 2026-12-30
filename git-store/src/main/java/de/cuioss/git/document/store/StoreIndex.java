@@ -334,8 +334,11 @@ public final class StoreIndex<E> implements AutoCloseable {
     };
     private final AtomicReference<Map<String, Source<E>>> current = new AtomicReference<>(Map.of());
 
-    /** The entries the tree walks of this index stood at ({@link #files}); the measure of what its reads cost. */
-    private final AtomicLong entriesWalked = new AtomicLong();
+    /**
+     * The files the tree walks of this index listed ({@link #files}); the entries of a directory a walk passed over
+     * without taking them are not counted.
+     */
+    private final AtomicLong filesListed = new AtomicLong();
 
     /**
      * The documents whose contributor threw during a refresh: by source reference and key, the blob id of each file of
@@ -428,13 +431,14 @@ public final class StoreIndex<E> implements AutoCloseable {
     }
 
     /**
-     * Returns how many entries the tree walks of this index stood at since it was opened: the measure of what its
-     * reads cost, for the test of the growth of an open with the number of documents (GDR-STORE-9).
+     * Returns how many files the tree walks of this index listed since it was opened, for the test of the growth of
+     * an open with the number of documents (GDR-STORE-9). The entries of a collection directory that the walk of one
+     * document passes over are not among them.
      *
-     * @return the number of files the walks of the refreshes and the snapshots stood at
+     * @return the number of files the walks of the refreshes and the snapshots listed
      */
-    long entriesWalked() {
-        return entriesWalked.get();
+    long filesListed() {
+        return filesListed.get();
     }
 
     /**
@@ -1370,9 +1374,9 @@ public final class StoreIndex<E> implements AutoCloseable {
         }
     }
 
-    /** Counts an entry a walk took and keeps it when it is a regular or an executable file. */
+    /** Counts an entry a walk listed and keeps it when it is a regular or an executable file. */
     private void takeFile(TreeWalk walk, Map<String, ObjectId> files) {
-        entriesWalked.incrementAndGet();
+        filesListed.incrementAndGet();
         FileMode mode = walk.getFileMode(0);
         if (FileMode.REGULAR_FILE.equals(mode) || FileMode.EXECUTABLE_FILE.equals(mode)) {
             files.put(walk.getPathString(), walk.getObjectId(0));

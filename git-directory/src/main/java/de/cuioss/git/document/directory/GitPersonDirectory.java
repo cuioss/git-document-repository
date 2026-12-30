@@ -902,7 +902,16 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (current == null) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
         }
-        return current.stale() || lacksMain() ? StoreResult.of(StoreOutcome.UNAVAILABLE, STALE) : null;
+        if (current.stale()) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+        }
+        if (lacksMain()) {
+            // kept beyond the return of main, until the read of the returned main: a caller told that the state is
+            // not served is not answered from the state of before in between
+            markStale();
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+        }
+        return null;
     }
 
     /**

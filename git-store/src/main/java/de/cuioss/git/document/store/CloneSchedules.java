@@ -155,12 +155,16 @@ final class CloneSchedules {
         }
         // read under the transport lock, with the fetch it tells of: a later fetch of another thread sets it anew
         var atBranches = new AtomicBoolean();
-        StoreResult<List<String>> result = guard.shared(() -> guard.transport(() -> {
-            StoreResult<List<String>> mirrored = mirror(updates, uses);
-            atBranches.set(hold.endedAtBranches());
-            return mirrored;
-        }));
-        events.emit(updates);
+        StoreResult<List<String>> result;
+        // emitted once the locks are released, also when the predicate of the caller throws: what the fetch moved
+        // by then reaches the indexes and the listeners
+        try (var _ = events.emission(updates)) {
+            result = guard.shared(() -> guard.transport(() -> {
+                StoreResult<List<String>> mirrored = mirror(updates, uses);
+                atBranches.set(hold.endedAtBranches());
+                return mirrored;
+            }));
+        }
         // a fetch that ended at the faults of branches alone fetched every other branch: the versions are still due
         if (result.isOk() || atBranches.get()) {
             triggerDueCheck();

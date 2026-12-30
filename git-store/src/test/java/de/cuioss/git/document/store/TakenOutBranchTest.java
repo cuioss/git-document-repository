@@ -19,6 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -285,6 +287,71 @@ class TakenOutBranchTest {
                     () -> assertEquals(FAILED, forBranch.outcome(), "a caller that uses the branch ends at its fault"),
                     () -> assertTrue(String.valueOf(forBranch.detail()).startsWith(branch + ": fetch: "),
                             () -> "naming the branch and its fetch: " + forBranch.detail()));
+        }
+    }
+
+    /**
+     * The clone holds no reference of a branch whose first fetch failed, so an open that fetches nothing does not
+     * visit it. Without keeping what an earlier hold told, the second open forgets the branch, and an index opened
+     * then is current without it.
+     */
+    @Test
+    @DisplayName("GDR-STORE-26: a branch that was never fetched stays told when another writer of the clone opens")
+    void branchNeverFetchedStaysToldAfterAnotherOpen(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var key = documentKey();
+        var branch = StoreReferences.target(key);
+        var main = BranchHoldTest.commit(repository, StoreReferences.MAIN, null, document(key));
+        ObjectId unparsable;
+        try (RevWalk walk = new RevWalk(repository)) {
+            unparsable = MalformedObjects.parentLikeLineCommit(repository, walk.parseCommit(main).getTree());
+        }
+        var gitDir = temp.resolve(word() + ".git");
+
+        try (var first = value(open(remote, gitDir, new UnparsableBranchRemote(branch, unparsable)));
+             var second = value(open(remote, gitDir, new UnparsableBranchRemote(branch, unparsable)));
+             var index = value(StoreIndex.open(second, contributors(key)))) {
+            assertAll(
+                    () -> assertEquals(List.of(branch), first.takenOut(), "the first writer tells the branch"),
+                    () -> assertEquals(List.of(branch), second.takenOut(), "and so does the one opened after it"),
+                    () -> assertTrue(index.isStale(), "whose index is stale, since it reads the working branch too"));
+        }
+    }
+
+    /**
+     * A fetch for named branches asks its caller only at a fault, after it moved the other branches. Without the
+     * emission that is closed however the fetch ends, a predicate that throws left those moves with no index and no
+     * listener.
+     */
+    @Test
+    @DisplayName("GDR-STORE-10: what a fetch moved reaches index and listener also when the predicate of its caller"
+            + " throws")
+    void movesOfAFetchAreEmittedWhenThePredicateThrows(@Remote LocalRemote remote) throws Exception {
+        var key = documentKey();
+        var branch = StoreReferences.target(key);
+        var fetchedBranch = StoreReferences.FETCHED_HEADS + branch.substring(StoreReferences.HEADS.length());
+        var main = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, null, document(key));
+        BranchHoldTest.commit(remote.repository(), branch, null, document(key), main);
+        var gitDir = temp.resolve(word() + ".git");
+        var failure = new IllegalStateException(word());
+        List<String> delivered = new CopyOnWriteArrayList<>();
+
+        try (var writer = value(open(remote, gitDir));
+             var index = value(StoreIndex.open(writer, contributors(key)));
+             var _ = writer.subscribe(StoreReferences.MAIN, (moved, commitId) -> delivered.add(commitId))) {
+            damage(gitDir, fetchedBranch);
+            var next = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, null, document(key), main);
+
+            var thrown = assertThrows(IllegalStateException.class, () -> writer.fetchFor(_ -> {
+                throw failure;
+            }));
+
+            assertAll(
+                    () -> assertSame(failure, thrown, "the exception of the predicate propagates"),
+                    () -> assertEquals(Optional.of(next.name()), index.commitId(StoreReferences.MAIN),
+                            "the index reads the commit the fetch moved main to"),
+                    () -> assertFalse(index.isStale(), "and is current"),
+                    () -> assertEquals(List.of(next.name()), List.copyOf(delivered), "and the listener is handed it"));
         }
     }
 }

@@ -286,7 +286,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
      */
     @Override
     public void queue(List<StoreEvents.Update> updates) {
-        forEachMove(updates, Subscription::queue);
+        forEachMove(updates, true, Subscription::queue);
     }
 
     /**
@@ -309,7 +309,9 @@ final class ListenerDispatch implements StoreEvents.Observer {
     @Override
     public void moved(List<StoreEvents.Update> updates) {
         List<Subscription> movedHere = new ArrayList<>();
-        forEachMove(updates, (subscription, newId) -> {
+        // the recall of a returned branch belongs to the queuing of its emission: set here once more, it would call
+        // the listener a second time when another dispatch delivered the queued move in between
+        forEachMove(updates, false, (subscription, newId) -> {
             // an emission queued it already; a move handed over without queue is queued here
             subscription.queue(newId);
             if (!movedHere.contains(subscription)) {
@@ -421,8 +423,12 @@ final class ListenerDispatch implements StoreEvents.Observer {
     /**
      * Calls the action with every subscription of a moved branch and the new id of the branch, unless the hold of the
      * writer holds the branch and the branch of the clone no longer reaches the new id.
+     *
+     * @param recalls whether a branch that returned marks its subscriptions to call the listener with its tip also
+     *                when no commit of it is new ({@link Subscription#recall})
      */
-    private void forEachMove(List<StoreEvents.Update> updates, BiConsumer<Subscription, ObjectId> action) {
+    private void forEachMove(List<StoreEvents.Update> updates, boolean recalls,
+            BiConsumer<Subscription, ObjectId> action) {
         for (StoreEvents.Update update : updates) {
             @Nullable String newId = update.newId();
             if (newId == null || !update.ref().startsWith(StoreReferences.HEADS)) {
@@ -434,7 +440,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 if (subscription.branch.equals(update.ref())
                         && (reached || !held.test(update.ref()) || reaches(update.ref(), moved))) {
                     reached = true;
-                    if (update.returned()) {
+                    if (recalls && update.returned()) {
                         // a branch the clone lacked unchecked is back: the listener reads it again
                         subscription.recall.set(true);
                     }
@@ -733,6 +739,10 @@ final class ListenerDispatch implements StoreEvents.Observer {
             List<ObjectId> failed = new ArrayList<>();
             boolean walkedAll = false;
             try {
+                if (unread) {
+                    // a notice the listener did not take comes before every move queued behind it
+                    tellUnread();
+                }
                 for (ObjectId next = pending.poll(); next != null; next = pending.poll()) {
                     if (closed) {
                         pending.clear();
@@ -895,10 +905,16 @@ final class ListenerDispatch implements StoreEvents.Observer {
         /** Tells the listener that commits of its branch could not be read; a listener call like any other. */
         private void tellMissed() {
             enterCallback();
+            boolean returned = false;
             try {
                 listener.missed(branch);
+                returned = true;
             } finally {
                 leaveCallback();
+                if (!returned) {
+                    // as for a call with a commit: its subscription moves behind every one no exception left since
+                    lastFailure = failures.incrementAndGet();
+                }
             }
         }
 
