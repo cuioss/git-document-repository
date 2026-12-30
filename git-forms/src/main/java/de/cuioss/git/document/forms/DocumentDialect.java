@@ -172,7 +172,7 @@ public final class DocumentDialect {
      *
      * @return the dialect
      */
-    public Dialect<?, ?> dialect() {
+    public Dialect<Object, Object> dialect() {
         return dialect;
     }
 

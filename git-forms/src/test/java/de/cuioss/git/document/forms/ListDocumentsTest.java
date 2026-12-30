@@ -423,6 +423,57 @@ class ListDocumentsTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-5, GDR-FORMS-16: an entry whose status names a state the unit declares a migration for is"
+            + " listed with the state the migration leads to")
+    void stateTheUnitMigrates(@LocalRepository Repository repository) throws Exception {
+        String migrating = TestWorkflow.text("""
+                start open
+                migrate pending -> open
+
+                state open
+                    link next close [noop] ()
+                        mechanism save
+                        do doc.perform
+                            performed -> closed
+
+                state closed terminal done success
+                """);
+        commit(repository, RISKS, at(FIRST_ENTRY), Map.of(
+                "risks/.counter", bytes("1\n"),
+                "risks/R-001/document.yaml", bytes("gdr:\n  kind: risk\n"),
+                status("risks/R-001/document.yaml"), TestWorkflow.status("pending")));
+
+        var ran = run(repository.getDirectory().toString(),
+                configuration("migrating", ASSESSMENT_SCHEMA, migrating).toString(), ALIAS);
+
+        assertAll(
+                () -> assertEquals(List.of(line("risks/R-001", "2026-03-04T05:06:07Z", "risk", "open", "-")),
+                        ran.lines(), "listed with the state the migration leads to"),
+                () -> assertEquals(List.of(), ran.diagnostics(), "no diagnostic"),
+                () -> assertEquals(ListDocuments.LISTED, ran.code(), "the exit code"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5, GDR-FORMS-16: a document whose status is above its bound is reported by the path of"
+            + " the status and left out")
+    void statusAboveItsBound(@LocalRepository Repository repository) throws Exception {
+        byte[] large = new byte[DocumentStatus.MAX_BYTES + 1];
+        Arrays.fill(large, (byte) ' ');
+        commit(repository, StoreReferences.MAIN, Map.of(
+                FIRST_PATH, bytes("gdr:\n  kind: assessment\n"),
+                status(FIRST_PATH), large));
+
+        var ran = list(repository);
+
+        assertAll(
+                () -> assertEquals(List.of(), ran.lines(), "not listed"),
+                () -> assertEquals(List.of("MALFORMED " + status(FIRST_PATH) + ": too large, more than "
+                        + DocumentStatus.MAX_BYTES + " bytes"), ran.diagnostics(),
+                        "the path of the status and its bound"),
+                () -> assertEquals(ListDocuments.UNREADABLE, ran.code(), "the exit code"));
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-15, GDR-FORMS-16: a document that cannot be read is reported and left out, the others listed")
     void unreadableDocumentsAreReported(@LocalRepository Repository repository) throws Exception {
         var name = GitGenerators.distinctTexts().next();

@@ -135,7 +135,8 @@ class DocumentStatusTest {
 
         static Stream<Arguments> undecodable() {
             return Stream.of(
-                    Arguments.of("no mapping", "- " + MARKER + "\n", null),
+                    Arguments.of("no mapping", "- " + MARKER + "\n",
+                            STATUS + ": line 1, column 1: a status that is not a mapping"),
                     Arguments.of("an unknown key", "unit: default@1\nstate: review\nnote: " + MARKER + "\n",
                             STATUS + ": unknown key"),
                     Arguments.of("no unit", "state: review\n", STATUS + ": unit: not <id>@<version>"),
@@ -146,6 +147,10 @@ class DocumentStatusTest {
                     Arguments.of("a version that is no number", "unit: default@" + MARKER + "\nstate: review\n",
                             STATUS + ": unit: not <id>@<version>"),
                     Arguments.of("a version below 1", "unit: default@0\nstate: review\n",
+                            STATUS + ": unit: not <id>@<version>"),
+                    Arguments.of("a version with a leading zero", "unit: default@01\nstate: review\n",
+                            STATUS + ": unit: not <id>@<version>"),
+                    Arguments.of("a version with leading zeros", "unit: default@001\nstate: review\n",
                             STATUS + ": unit: not <id>@<version>"),
                     Arguments.of("a version beyond the range", "unit: default@12345678901\nstate: review\n",
                             STATUS + ": unit: not <id>@<version>"),
@@ -164,7 +169,7 @@ class DocumentStatusTest {
 
         @ParameterizedTest(name = "GDR-FORMS-5: a status with {0} is MALFORMED, naming the file and the rule")
         @MethodSource("undecodable")
-        void undecodableRefused(String description, String content, @Nullable String detail) {
+        void undecodableRefused(String description, String content, String detail) {
             var decoded = DocumentStatus.decode(bytes(content), STATUS);
 
             assertAll(
@@ -173,7 +178,7 @@ class DocumentStatusTest {
                             "the detail names the file"),
                     () -> assertFalse(Objects.requireNonNull(decoded.detail()).contains(MARKER),
                             "the detail names no value (GDR-NFR-3)"),
-                    () -> assertEquals(detail == null ? decoded.detail() : detail, decoded.detail(), "the rule"));
+                    () -> assertEquals(detail, decoded.detail(), "the rule"));
         }
 
         @Test

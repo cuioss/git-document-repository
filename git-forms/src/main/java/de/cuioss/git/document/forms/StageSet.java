@@ -575,7 +575,7 @@ public final class StageSet {
     }
 
     /**
-     * The id of a transition or the name of a stage: a non-blank string of at most {@value #MAX_NAME_LENGTH}
+     * The name of a stage: a non-blank string of at most {@value #MAX_NAME_LENGTH}
      * characters without whitespace, a control character or a bidirectional formatting character, so the trailer of a
      * commit holds it on one line as it is (GDR-FORMS-5).
      */

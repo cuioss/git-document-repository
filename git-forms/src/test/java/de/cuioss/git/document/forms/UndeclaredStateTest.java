@@ -352,6 +352,56 @@ class UndeclaredStateTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-5: a state the next version of the unit declares a migration for lets a file be attached")
+    void declaredMigrationForAnAttachedFile(@Remote LocalRemote remote) {
+        var key = document();
+        var content = bytes("an offer");
+        var seeded = seed(remote, key, files -> files.put(statusPath(key), TestWorkflow.status("released")));
+        var check = new Recording(Map.of());
+        try (var fixture = open(remote, check, migrating())) {
+            var attachments = new Attachments(fixture.writer(), DocumentTransitionsTest.perDocument(),
+                    StageOperationsTest.schema(), migrating().units(), check);
+
+            var attached = attachments.attach(AUTHOR, key, "offer.txt", "text/plain",
+                    new ByteArrayInputStream(content), content.length, "Attach");
+
+            assertAll(
+                    () -> assertTrue(attached.isOk(), () -> "attached in the state the migration leads to: "
+                            + attached.detail()),
+                    () -> assertEquals("offer.txt", Objects.requireNonNull(attached.value()).name(),
+                            "the attached file"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "a draft write, nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: on a document without a status a stage operation runs and a file is attached, in the"
+            + " initial state of the unit")
+    void noStatusForAStageOperationAndAnAttachedFile(@Remote LocalRemote remote) {
+        var key = document();
+        var content = bytes("an offer");
+        seed(remote, key, files -> files.remove(statusPath(key)));
+        var check = new Recording(Map.of());
+        try (var fixture = open(remote, check)) {
+            var attachments = new Attachments(fixture.writer(), DocumentTransitionsTest.perDocument(),
+                    StageOperationsTest.schema(), StageOperationsTest.workflow(RENAMED, false).units(), check);
+
+            var reopened = performed(fixture.transitions().reopen(AUTHOR, ATTESTATION, key, "triage",
+                    DocumentTransitions.Change.of(List.of(), "Reopen")));
+            var attached = attachments.attach(AUTHOR, key, "offer.txt", "text/plain",
+                    new ByteArrayInputStream(content), content.length, "Attach");
+            var possible = Objects.requireNonNull(fixture.transitions().possible(AUTHOR, key).value());
+
+            assertAll(
+                    () -> assertEquals(reopened.commitId(), Objects.requireNonNull(tip(remote.repository(),
+                            StoreReferences.target(key))).name(), "the stage operation saved"),
+                    () -> assertTrue(attached.isOk(), () -> "attached: " + attached.detail()),
+                    () -> assertEquals("draft", possible.state(), "the document stays in the initial state"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: the state a listing reads from a status: the initial state without one, the state a"
             + " migration leads to, a name the unit does not declare for a status it has no place for, MALFORMED for"
             + " one that cannot be decoded")

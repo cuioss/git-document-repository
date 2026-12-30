@@ -192,6 +192,38 @@ class StagesTest {
                 () -> assertEquals(Map.of("title", "A title"), stored, "the data of the file are not changed"));
     }
 
+    @Test
+    @DisplayName("GDR-FORMS-5: a stage whose when asks for the state applies by the state of the status, through the"
+            + " definition of the kind and the index")
+    void stageWhenOnTheStateOfTheStatus() {
+        DocumentKey key = document();
+        String schema = WorkflowStagesTest.SCHEMA.replace("\"notes\": {\"type\": \"object\"}",
+                "\"notes-part\": {\"type\": \"object\", \"gdr-split\": true}");
+        var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(),
+                Objects.requireNonNull(FormSchema.parse("schemas/staged.schema.json", bytes(schema)).value()),
+                WorkflowStagesTest.workflow("""
+                        stages:
+                          - { name: triage, part: triage, when: { field: /gdr/state, equals: review } }
+                        """), WorkflowStagesTest.template());
+        String documentPath = directory(key) + DocumentLayout.DOCUMENT_FILE;
+
+        var inReview = DocumentIndex.contributor(definition).contribute(indexed(key,
+                DocumentTransitionsTest.stored(documentPath, "T", "o", "review")));
+        var inDraft = DocumentIndex.contributor(definition).contribute(indexed(key,
+                DocumentTransitionsTest.stored(documentPath, "T", "o", "draft")));
+        var withoutStatus = DocumentIndex.contributor(definition).contribute(indexed(key,
+                DocumentTransitionsTest.stored(documentPath, "T", "o", null)));
+
+        assertAll(
+                () -> assertEquals(Map.of("triage", StageStatus.OPEN), Objects.requireNonNull(inReview).stages(),
+                        "the state the condition asks for"),
+                () -> assertEquals(Map.of("triage", StageStatus.NOT_APPLICABLE),
+                        Objects.requireNonNull(inDraft).stages(), "another state"),
+                () -> assertEquals(Map.of("triage", StageStatus.NOT_APPLICABLE),
+                        Objects.requireNonNull(withoutStatus).stages(), "the initial state of a document without a"
+                                + " status"));
+    }
+
     private static IndexContributor.Document indexed(DocumentKey key, Map<String, byte[]> files) {
         return new IndexContributor.Document(key, StoreReferences.target(key), files);
     }

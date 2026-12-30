@@ -35,6 +35,7 @@ import de.cuioss.workflow.conformance.Run;
 import de.cuioss.workflow.model.Clause;
 import de.cuioss.workflow.model.Event;
 import de.cuioss.workflow.model.Instance;
+import de.cuioss.workflow.model.State;
 import de.cuioss.workflow.model.Unit;
 import de.cuioss.workflow.runtime.Invocation;
 import de.cuioss.workflow.runtime.Refusal;
@@ -119,7 +120,7 @@ class DocumentDialectTest {
                 () -> assertEquals(DocumentUnits.defaultUnits().unit().ref(), unit.ref(), "the unit the library ships"),
                 () -> assertEquals(DocumentDialect.SCOPE, unit.scope(), "the scope of the dialect"),
                 () -> assertEquals(DocumentUnits.defaultUnits().states(),
-                        unit.states().stream().map(state -> state.id()).toList(), "its states"));
+                        unit.states().stream().map(State::id).toList(), "its states"));
     }
 
     @ParameterizedTest(name = "in the state {0}")
@@ -132,7 +133,7 @@ class DocumentDialectTest {
         Run<Object, Object> run = kit.runs(kit.verifies(List.of(unit))).repeating();
         var instance = new Instance(unit.ref(), state, List.of());
 
-        run.offersWhatAdvanceChecks(instance, INVOCATION, act -> Map.of());
+        run.offersWhatAdvanceChecks(instance, INVOCATION, _ -> Map.of());
 
         assertEquals(DocumentUnits.defaultUnits().transitions(state).stream().map(Transition::id).toList(),
                 run.offer(instance, INVOCATION).acts().stream().map(offered -> offered.act().id()).toList(),
@@ -279,12 +280,11 @@ class DocumentDialectTest {
     void nullArguments() {
         ClauseSpec[] nullClauses = nullValue();
         ClauseSpec nullClause = nullValue();
+        var standard = DocumentDialect.standard();
 
         assertAll(
-                () -> assertThrows(NullPointerException.class,
-                        () -> DocumentDialect.standard().extendedBy(nullClauses)),
-                () -> assertThrows(NullPointerException.class,
-                        () -> DocumentDialect.standard().extendedBy(nullClause)));
+                () -> assertThrows(NullPointerException.class, () -> standard.extendedBy(nullClauses)),
+                () -> assertThrows(NullPointerException.class, () -> standard.extendedBy(nullClause)));
     }
 
     /** Passes {@code null} where the signature forbids it, to exercise the null checks. */

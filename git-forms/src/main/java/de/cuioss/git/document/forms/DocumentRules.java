@@ -31,10 +31,12 @@ import de.cuioss.workflow.model.Form;
 import de.cuioss.workflow.model.Location;
 import de.cuioss.workflow.model.State;
 import de.cuioss.workflow.model.StateBody;
+import de.cuioss.workflow.model.Token;
 import de.cuioss.workflow.model.Unit;
 import de.cuioss.workflow.spi.Check;
 import de.cuioss.workflow.spi.Finding;
 import de.cuioss.workflow.spi.UnitLookup;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The rules of {@link DocumentDialect} that the verifier of the engine holds a unit against, beside its own
@@ -54,6 +56,9 @@ final class DocumentRules {
 
     /** A transition with parameters, of another form than {@code noop}, or with a condition. */
     static final String TRANSITION_FORM = "document.transition-form";
+
+    /** A unit that declares an entry, an exit or an input, or a transition that leads to no state of the unit. */
+    static final String ROUTE_TARGET = "document.route-target";
 
     /** A transition id that another transition of the unit has, with the reserved prefix or longer than allowed. */
     static final String TRANSITION_ID = "document.transition-id";
@@ -80,7 +85,8 @@ final class DocumentRules {
      */
     static List<Check> all() {
         return List.of(rule(CLAUSE_ONCE, DocumentRules::clauseOnce), rule(STATE_BODY, DocumentRules::stateBody),
-                rule(TRANSITION_FORM, DocumentRules::transitionForm), rule(TRANSITION_ID, DocumentRules::transitionId),
+                rule(TRANSITION_FORM, DocumentRules::transitionForm), rule(ROUTE_TARGET, DocumentRules::routeTarget),
+                rule(TRANSITION_ID, DocumentRules::transitionId),
                 rule(FROZEN_STATE, DocumentRules::frozen), rule(INTERMEDIATE_SAVE, DocumentRules::intermediateSave),
                 rule(DISTINCT, DocumentRules::distinct), rule(REOPEN, DocumentRules::reopen));
     }
@@ -206,7 +212,7 @@ final class DocumentRules {
      */
     static List<String> distinctFrom(Act act) {
         return clause(act.clauses(), DocumentDialect.DISTINCT_FROM)
-                .map(clause -> clause.tokens().stream().map(token -> token.text()).toList()).orElse(List.of());
+                .map(clause -> clause.tokens().stream().map(Token::text).toList()).orElse(List.of());
     }
 
     /**
@@ -269,6 +275,20 @@ final class DocumentRules {
                 boolean guarded = act.guard() != null || act.routes().stream().anyMatch(route -> route.guard() != null);
                 if (act.form() != Form.NOOP || !act.parameters().isEmpty() || guarded) {
                     found.at(act.location(), "A transition takes no parameters and has no condition");
+                }
+            }
+        }
+    }
+
+    private static void routeTarget(Unit unit, Found found) {
+        if (!unit.entries().isEmpty() || !unit.exits().isEmpty() || !unit.inputs().isEmpty()) {
+            found.at(unit.location(), "A unit of a document declares no entry, no exit and no input");
+        }
+        Map<String, State> states = statesById(unit);
+        for (State state : unit.states()) {
+            for (Act act : acts(state)) {
+                if (!states.containsKey(target(act, state))) {
+                    found.at(act.location(), "A transition leads to a state of the unit");
                 }
             }
         }
@@ -338,6 +358,20 @@ final class DocumentRules {
     }
 
     private static void distinct(Unit unit, Found found) {
+        Map<String, Mechanism> mechanisms = mechanismsById(unit);
+        boolean reopens = clause(unit.header(), DocumentDialect.REOPEN_ON_SAVE).isPresent();
+        for (State state : unit.states()) {
+            for (Act act : acts(state)) {
+                distinctFrom(act).stream()
+                        .filter(id -> !Transition.Distinct.EVERY_EDITOR.equals(id))
+                        .filter(id -> !(reopens && DocumentUnits.REOPEN_ID.equals(id)))
+                        .forEach(id -> listed(act, id, mechanisms.get(id), found));
+            }
+        }
+    }
+
+    /** The mechanism of every transition of a unit by its id, of the first one for an id that stands twice. */
+    private static Map<String, Mechanism> mechanismsById(Unit unit) {
         Map<String, State> states = statesById(unit);
         Map<String, Mechanism> mechanisms = new HashMap<>();
         for (State state : unit.states()) {
@@ -345,23 +379,17 @@ final class DocumentRules {
                 mechanisms.putIfAbsent(act.id(), mechanism(act, isFinalized(states, target(act, state))));
             }
         }
-        boolean reopens = clause(unit.header(), DocumentDialect.REOPEN_ON_SAVE).isPresent();
-        for (State state : unit.states()) {
-            for (Act act : acts(state)) {
-                for (String id : distinctFrom(act)) {
-                    if (Transition.Distinct.EVERY_EDITOR.equals(id) || reopens && DocumentUnits.REOPEN_ID.equals(id)) {
-                        continue;
-                    }
-                    Mechanism listed = mechanisms.get(id);
-                    if (listed == null) {
-                        found.at(act.location(), "A distinct-from names a transition of the unit");
-                    } else if (id.equals(act.id())) {
-                        found.at(act.location(), "A distinct-from names another transition");
-                    } else if (listed == Mechanism.INTERMEDIATE_SAVE) {
-                        found.at(act.location(), "A distinct-from names a transition that a commit records");
-                    }
-                }
-            }
+        return mechanisms;
+    }
+
+    /** Holds one id a {@code distinct-from} lists against the transitions of the unit. */
+    private static void listed(Act act, String id, @Nullable Mechanism listed, Found found) {
+        if (listed == null) {
+            found.at(act.location(), "A distinct-from names a transition of the unit");
+        } else if (id.equals(act.id())) {
+            found.at(act.location(), "A distinct-from names another transition");
+        } else if (listed == Mechanism.INTERMEDIATE_SAVE) {
+            found.at(act.location(), "A distinct-from names a transition that a commit records");
         }
     }
 

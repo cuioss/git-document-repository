@@ -77,21 +77,10 @@ final class UnchangedSave {
      * @param call     the transition
      * @param commitId the full id of the saved commit
      * @param receipt  the receipt of the call, into which what the second save recorded is carried over
+     * @param watch    for a call that found no draft of its caller, what tells whether one arrived: the save from the
+     *                 step then refuses an attempt that finds it ({@link TransitionStep#refusingWhen}); {@code null}
+     *                 for a call that saved its draft
      * @return {@link Result.Performed} with the commit the transition continues with, or the result that ends it
-     */
-    Result verifySaved(TransitionCall call, String commitId, SaveReceipt receipt) {
-        return verifySaved(call, commitId, receipt, null);
-    }
-
-    /**
-     * Verifies as {@link #verifySaved(TransitionCall, String, SaveReceipt)} for a call that found no draft of its
-     * caller: the save from the step refuses an attempt that finds one ({@link TransitionStep#refusingWhen}).
-     *
-     * @param call     the call
-     * @param commitId the full id of the commit the tip of the target branch points at
-     * @param receipt  the receipt of the call
-     * @param watch    what tells whether the draft of the caller arrived, {@code null} for a call that saved its draft
-     * @return as {@link #verifySaved(TransitionCall, String, SaveReceipt)}
      */
     Result verifySaved(TransitionCall call, String commitId, SaveReceipt receipt, @Nullable DraftWatch watch) {
         SaveStep.Attempt view = context.reader().savedCommit(commitId);

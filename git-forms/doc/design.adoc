@@ -1473,7 +1473,10 @@ the engine and held against the rules of its `Verifier` and of the dialect. The 
 |a state that neither waits for transitions nor is terminal
 
 |`document.transition-form`
-|a transition with parameters or a condition
+|a transition with parameters, of another form than `noop`, or with a condition
+
+|`document.route-target`
+|a unit that declares an entry, an exit or an input, or a transition that leads to no state of the unit
 
 |`document.transition-id`
 |an id another transition has, with the reserved prefix or too long

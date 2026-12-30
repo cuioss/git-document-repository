@@ -513,7 +513,7 @@ public final class ListDocuments {
             }
             Optional<byte[]> content = RepositoryReader.readBlob(walk.getObjectReader(), entry.get().objectId(),
                     DocumentStatus.MAX_BYTES);
-            return content.isEmpty() ? malformed(statusPath, TOO_LARGE)
+            return content.isEmpty() ? malformed(statusPath, DocumentStatus.TOO_LARGE)
                     : DocumentStatus.stated(content, statusPath, configured.workflow());
         }
 

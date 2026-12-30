@@ -388,7 +388,21 @@ class DocumentUnitsTest {
                     Arguments.of("a distinct-from that names an intermediate-save", TestWorkflow.text(loop.formatted(
                             a, b, t, u, "step-up no").replace("link next " + u + " [noop] ()\n",
                             "link next " + u + " [noop] ()\n        distinct-from " + t + "\n")), "link next " + u,
-                            "document.distinct-from"));
+                            "document.distinct-from"),
+                    Arguments.of("a transition that leads to an exit of the unit, no state", """
+                            ---
+                            type: document
+                            exit: done
+                            ---
+                            workflow default version 1 format 1
+                            scope document
+                            start %1$s
+
+                            state %1$s
+                                link next %2$s [noop] ()
+                                    do doc.perform
+                                        performed -> done
+                            """.formatted(a, t), null, "document.route-target"));
         }
 
         @ParameterizedTest(name = "{0}")

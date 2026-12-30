@@ -65,6 +65,9 @@ final class DocumentStatus {
     /** The largest status file that is read, in bytes. */
     static final int MAX_BYTES = 4096;
 
+    /** The rule of a status file above its bound, after its path in the detail of a refusal. */
+    static final String TOO_LARGE = "too large, more than " + MAX_BYTES + " bytes";
+
     /** The problem of a file of a document whose reserved key is no mapping or holds a state of its own. */
     static final String NO_STATE = Reserved.KEY + ": no mapping, or it holds " + Reserved.STATE_KEY
             + ", which lies in the status";
@@ -128,7 +131,7 @@ final class DocumentStatus {
      */
     static FormsResult<Instance> decode(byte[] content, String path) {
         if (content.length > MAX_BYTES) {
-            return malformed(path + ": too large, more than " + MAX_BYTES + " bytes");
+            return malformed(path + ": " + TOO_LARGE);
         }
         String text = YamlReader.decodeUtf8(content);
         if (text == null) {
@@ -162,11 +165,12 @@ final class DocumentStatus {
             return null;
         }
         String digits = text.substring(at + 1);
-        if (digits.length() > 9 || !digits.chars().allMatch(character -> character >= '0' && character <= '9')) {
+        // the one spelling of a version: digits without a leading zero, few enough for an int
+        if (digits.length() > 9 || digits.charAt(0) == '0'
+                || !digits.chars().allMatch(character -> character >= '0' && character <= '9')) {
             return null;
         }
-        int version = Integer.parseInt(digits);
-        return version < 1 ? null : new UnitRef(text.substring(0, at), version);
+        return new UnitRef(text.substring(0, at), Integer.parseInt(digits));
     }
 
     /**
@@ -185,19 +189,22 @@ final class DocumentStatus {
      */
     static FormsResult<Instance> read(YamlDocumentCodec codec, Function<String, Optional<byte[]>> files,
             String documentPath, String kind, DocumentUnits units) {
-        Optional<byte[]> document = files.apply(documentPath);
-        if (document.isPresent()) {
-            StoreResult<Map<String, @Nullable Object>> decoded = codec.decode(document.get());
-            if (!decoded.isOk()) {
-                return malformed(documentPath + ": " + decoded.detail());
-            }
-            Optional<String> refused = refusal(Objects.requireNonNull(decoded.value()), kind);
-            if (refused.isPresent()) {
-                return malformed(documentPath + ": " + refused.get());
-            }
+        Optional<String> refused = refusedDocument(codec, files.apply(documentPath), kind);
+        if (refused.isPresent()) {
+            return malformed(documentPath + ": " + refused.get());
         }
         String statusPath = path(documentPath);
         return of(files.apply(statusPath), statusPath, units);
+    }
+
+    /** What refuses the content of the file of a document or entry as one of its kind, nothing for no file. */
+    private static Optional<String> refusedDocument(YamlDocumentCodec codec, Optional<byte[]> document, String kind) {
+        if (document.isEmpty()) {
+            return Optional.empty();
+        }
+        StoreResult<Map<String, @Nullable Object>> decoded = codec.decode(document.get());
+        return decoded.isOk() ? refusal(Objects.requireNonNull(decoded.value()), kind)
+                : Optional.of(String.valueOf(decoded.detail()));
     }
 
     /**
@@ -248,16 +255,9 @@ final class DocumentStatus {
      */
     static FormsResult<String> state(YamlDocumentCodec codec, Function<String, Optional<byte[]>> files,
             String documentPath, String kind, DocumentUnits units) {
-        Optional<byte[]> document = files.apply(documentPath);
-        if (document.isPresent()) {
-            StoreResult<Map<String, @Nullable Object>> decoded = codec.decode(document.get());
-            if (!decoded.isOk()) {
-                return malformed(documentPath + ": " + decoded.detail());
-            }
-            Optional<String> refused = refusal(Objects.requireNonNull(decoded.value()), kind);
-            if (refused.isPresent()) {
-                return malformed(documentPath + ": " + refused.get());
-            }
+        Optional<String> refused = refusedDocument(codec, files.apply(documentPath), kind);
+        if (refused.isPresent()) {
+            return malformed(documentPath + ": " + refused.get());
         }
         String statusPath = path(documentPath);
         return stated(files.apply(statusPath), statusPath, units);

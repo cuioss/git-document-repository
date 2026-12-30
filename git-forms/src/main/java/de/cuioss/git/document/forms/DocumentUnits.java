@@ -79,7 +79,9 @@ import org.jspecify.annotations.Nullable;
  * reached or without a body, a route to a state the unit does not have, an outcome that is not routed) and a unit
  * that breaks a rule of the dialect ({@code document.clause}: a clause whose words are not of its form;
  * {@code document.clause-once}; {@code document.state-body}: a state that neither waits for transitions nor is
- * terminal; {@code document.transition-form}: a transition with parameters or a condition;
+ * terminal; {@code document.transition-form}: a transition with parameters, of another form than {@code noop} or
+ * with a condition; {@code document.route-target}: an entry, an exit or an input of the unit, or a transition that
+ * leads to no state of it;
  * {@code document.transition-id}: an id another transition has, with the reserved prefix or too long;
  * {@code document.frozen}: a frozen state that is not finalized, is the start state, is left, or is entered on
  * another mechanism than {@code finalize}; {@code document.intermediate-save}: a transition on
@@ -459,7 +461,7 @@ public final class DocumentUnits {
      * The clauses of a state, those of an application included, in the order of the text.
      *
      * @param state the name of a state
-     * @return the clauses, none for a name the unit does not have
+     * @return the clauses, each a {@code Clause} of the engine (workflow-core), none for a name the unit does not have
      * @throws NullPointerException if {@code state} is {@code null}
      */
     public List<Clause> stateClauses(String state) {
@@ -471,7 +473,8 @@ public final class DocumentUnits {
      * The clauses of a transition, those of an application included, in the order of the text.
      *
      * @param id the id of a transition
-     * @return the clauses, none for an id the text does not declare
+     * @return the clauses, each a {@code Clause} of the engine (workflow-core), none for an id the text does not
+     *         declare
      * @throws NullPointerException if {@code id} is {@code null}
      */
     public List<Clause> transitionClauses(String id) {

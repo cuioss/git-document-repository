@@ -45,11 +45,12 @@ import org.jspecify.annotations.Nullable;
  * ({@link DocumentStatus#read}: without a status it is in the initial state of the workflow) and refuses the attempt
  * when its state is not the {@code from} of the transition. It then advances the status by the transition, one step of
  * the workflow engine ({@link DocumentUnits#advance}), and returns the new status with its other edits; the status is
- * derived on every attempt from the tip of that attempt and never merged. Before that it refuses an attempt that
+ * derived on every attempt from the tip of that attempt and never merged. A stage operation moves no state: the step
+ * writes the status it read, as the unit sees it, so a document without a status gets the one of the initial state. Before that it refuses an attempt that
  * changes a file outside the directory
  * of the document or entry ({@link OwnFiles}, GDR-FORMS-22). It writes the file of the document as the merge of {@link StateMerge}: the file on the tip,
  * with the value of the draft for every top-level key the draft changed against the file it started from, the base read
- * on every attempt,; so a transition that changes only
+ * on every attempt; so a transition that changes only
  * the state writes the tip's content and never restores an untouched field from the draft's copy.
  * The merge is computed per attempt, so a re-applied attempt on a new tip merges again. The step then joins the data
  * with its parts, validates them without {@code required}, checks every link field of the data through {@link LinkTargets}

@@ -94,7 +94,7 @@ final class TransitionSave {
             return drafted.isOk() ? new Result.Performed(Objects.requireNonNull(drafted.value()), call.key(), null)
                     : TransitionOutcomes.passOn(drafted);
         }
-        return save(call, receipt);
+        return save(call, receipt, false);
     }
 
     /**
@@ -106,7 +106,7 @@ final class TransitionSave {
      * finalize record what they wrote before their events are emitted: the save in the receipt of the transition, the
      * other two in receipts of their own, which {@link #takeOver} carries over.
      */
-    private Result save(TransitionCall call, SaveReceipt receipt) {
+    private Result save(TransitionCall call, SaveReceipt receipt, boolean overtaken) {
         StoreResult<String> draftRef = StoreReferences.draft(call.pseudonym(), call.key());
         if (!draftRef.isOk()) {
             return TransitionOutcomes.passOn(draftRef);
@@ -136,8 +136,9 @@ final class TransitionSave {
         if (!staged) {
             var watch = new UnchangedSave.DraftWatch(() -> context.reader().exists(draft));
             Result fromTip = fromTip(call, receipt, watch);
-            // a draft written during the call is saved as one that was there from the start
-            return watch.arrived() ? save(call, receipt) : fromTip;
+            // a draft written during the call is saved as one that was there from the start; one that is gone again
+            // by then ends the call with the refusal of the attempt that met it
+            return watch.arrived() && !overtaken ? save(call, receipt, true) : fromTip;
         }
         DraftStaging.Drafted drafted = staging.draftOf(call, draft);
         @Nullable Result ended = drafted.ended();
@@ -199,8 +200,12 @@ final class TransitionSave {
         }
         receipt.clear();
         receipt.recordKey(call.key());
-        receipt.recordCommit(tip);
-        return afterSave(call, context.step(call, () -> FormsResult.ok(Map.of())), tip, receipt, watch);
+        Result result = afterSave(call, context.step(call, () -> FormsResult.ok(Map.of())), tip, receipt, watch);
+        // a call that wrote nothing because the tip holds what it would write is performed at that tip
+        if (result instanceof Result.Performed performed && receipt.commitId().isEmpty()) {
+            receipt.recordCommit(performed.commitId());
+        }
+        return result;
     }
 
     /**

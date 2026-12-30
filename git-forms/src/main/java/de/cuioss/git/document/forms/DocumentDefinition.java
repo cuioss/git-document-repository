@@ -236,7 +236,7 @@ public final class DocumentDefinition {
         List<Deadline> deadlines = stageSet.deadlines();
         for (int index = 0; index < deadlines.size(); index++) {
             if (!units.states().contains(deadlines.get(index).state())) {
-                return Optional.of("deadlines[" + index + "].state: names no state of the workflow");
+                return Optional.of(deadline(index) + ".state: names no state of the workflow");
             }
         }
         return Optional.empty();
@@ -281,7 +281,7 @@ public final class DocumentDefinition {
         List<Deadline> deadlines = stageSet.deadlines();
         for (int index = 0; index < deadlines.size(); index++) {
             if (namesUnreachable(schema, deadlines.get(index).when())) {
-                return Optional.of("deadlines[" + index + "].when: " + UNREACHABLE);
+                return Optional.of(deadline(index) + ".when: " + UNREACHABLE);
             }
         }
         return Optional.empty();
@@ -302,7 +302,7 @@ public final class DocumentDefinition {
             if (deadlines.get(index).rule() instanceof Deadline.FieldOffset(String field, var offset)) {
                 Set<@Nullable Object> formats = formats(schema, field);
                 if (!formats.contains("date-time") && !(formats.contains("date") && offset instanceof Period)) {
-                    return Optional.of("deadlines[" + index + "].offset: the field is not declared with the "
+                    return Optional.of(deadline(index) + ".offset: the field is not declared with the "
                             + "format date-time, or with the format date for an offset of whole days");
                 }
             }
@@ -324,7 +324,7 @@ public final class DocumentDefinition {
                 case Deadline.Within _, Deadline.ReviewInterval _ -> null;
             };
             if (field != null && schema.marksField(field)) {
-                return Optional.of("deadlines[" + index + "].field: " + MARKED);
+                return Optional.of(deadline(index) + ".field: " + MARKED);
             }
         }
         return schema.markedTagField()
@@ -436,5 +436,10 @@ public final class DocumentDefinition {
      */
     public @Nullable DocumentTemplate template() {
         return template;
+    }
+
+    /** The key path of a deadline of the stages file, for the detail of a refusal. */
+    private static String deadline(int index) {
+        return "deadlines[" + index + "]";
     }
 }

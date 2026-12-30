@@ -104,7 +104,7 @@ checks `isOk()` first. Defined elsewhere:
   through `StoreWriter.pseudonym(caller)` before anything is written, so a caller the person directory does not know
   ends the call with the directory's outcome, nothing written.
 * `configurationDirectory`: the directory holding `kinds.yaml`.
-* `schemaBytes`, `workflowBytes`, `templateBytes`: the contents of the files the kind names.
+* `schemaBytes`, `unitBytes`, `stagesBytes`, `templateBytes`: the contents of the files the kind names.
 * `catalogs`, `verifier` and `access`: the application's code (xref:extending.adoc[Extending `git-forms`]).
 * `persons`: the `PersonDirectory` of `git-store` the writer uses, by default `GitPersonDirectory` of `git-directory`
   attached to the writer (xref:../../git-directory/doc/usage.adoc[Using `git-directory`]).

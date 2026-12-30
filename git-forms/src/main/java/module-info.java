@@ -18,7 +18,10 @@
  * <p>
  * The module requires {@code de.cuioss.git.document.store} transitively, because its public result
  * {@code FormsResult} exposes the outcome type {@code StoreResult.Outcome} of that module when it passes on a
- * non-success of the store, and its {@code KindConfiguration} reads a JGit {@code Repository}. The YAML library is
+ * non-success of the store, and its {@code KindConfiguration} reads a JGit {@code Repository}. It requires the
+ * workflow engine {@code de.cuioss.workflow} (workflow-core 0.1.0-SNAPSHOT) transitively, because
+ * {@code DocumentDialect} and {@code DocumentUnits} show types of it: {@code ClauseSpec}, {@code Dialect},
+ * {@code Unit} and {@code Clause}. The YAML library is
  * the module {@code org.snakeyaml.engine} (named by the {@code module-info.class} of snakeyaml-engine 3.2); no type of
  * it appears in the public API. The JSON Schema validator is the automatic module {@code dev.harrel.jsonschema} (named
  * by the manifest of json-schema 1.9.1); no type of it appears in the public API either.
