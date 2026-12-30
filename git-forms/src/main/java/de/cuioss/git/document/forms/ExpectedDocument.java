@@ -18,6 +18,7 @@ package de.cuioss.git.document.forms;
 import java.util.List;
 import java.util.Optional;
 
+
 import de.cuioss.git.document.core.GitIdentity;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.SaveStep;
@@ -96,7 +97,8 @@ final class ExpectedDocument {
      * @return {@link Result.Conflicting} with the path of the file, or {@code null} when the last attempt compared
      *         equal or compared nothing
      */
-    @Nullable Result conflict() {
+    @Nullable
+    Result conflict() {
         return differs ? new Result.Conflicting(List.of(path)) : null;
     }
 }

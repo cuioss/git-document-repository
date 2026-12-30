@@ -197,8 +197,8 @@ final class TransitionSave {
         Result saved = unchanged.fromStep(call, receipt, watch);
         Result result = saved instanceof Result.Performed written
                 && call.transition().mechanism() == Mechanism.FINALIZE
-                        ? finalizeVersion(call, call.key(), written.commitId(), null, receipt)
-                        : saved;
+                ? finalizeVersion(call, call.key(), written.commitId(), null, receipt)
+                : saved;
         // a call that wrote nothing because the tip holds what it would write is performed at that tip
         if (result instanceof Result.Performed performed && receipt.commitId().isEmpty()) {
             receipt.recordCommit(performed.commitId());
