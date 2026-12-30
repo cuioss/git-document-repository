@@ -592,7 +592,7 @@ public final class DocumentUnits {
         }
         return named.stream().filter(transition -> transition.from().equals(currentState)).findFirst()
                 .map(FormsResult::ok).orElseGet(() -> FormsResult.of(FormsOutcome.TRANSITION_REFUSED,
-                        DocumentTransitions.NOT_IN_CURRENT_STATE));
+                DocumentTransitions.NOT_IN_CURRENT_STATE));
     }
 
     /**

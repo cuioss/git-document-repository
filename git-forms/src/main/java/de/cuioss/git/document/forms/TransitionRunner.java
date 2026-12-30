@@ -329,7 +329,7 @@ final class TransitionRunner {
         Optional<String> saving = context.saveOf(state).map(Transition::id);
         PossibleTransitions.Granted editable = frozen ? PossibleTransitions.Granted.NO
                 : entries.stream().filter(entry -> saving.filter(entry.id()::equals).isPresent()).findFirst()
-                        .map(PossibleTransitions.Entry::granted).orElse(PossibleTransitions.Granted.NO);
+                .map(PossibleTransitions.Entry::granted).orElse(PossibleTransitions.Granted.NO);
         return FormsResult.ok(new PossibleTransitions(state, editable, frozen, entries));
     }
 

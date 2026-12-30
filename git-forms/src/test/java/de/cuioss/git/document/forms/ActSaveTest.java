@@ -411,8 +411,8 @@ class ActSaveTest {
                         finalized
                     """;
             try (var fixture = DocumentTransitionsTest.openChecked(temp, remote,
-                    perDocumentDefinition(TestWorkflow.of(reopening)), new TestSigning(Integer.MAX_VALUE),
-                    DocumentTransitionsTest.VERIFY_EVERY, check)) {
+                         perDocumentDefinition(TestWorkflow.of(reopening)), new TestSigning(Integer.MAX_VALUE),
+                         DocumentTransitionsTest.VERIFY_EVERY, check)) {
                 value(fixture.writer().fetch());
 
                 var denied = fixture.perform(AUTHOR, ATTESTATION, key, DocumentUnits.REOPEN_ID, retitled(key));
@@ -478,7 +478,7 @@ class ActSaveTest {
                                 () -> "without changed content: " + without.detail()),
                         () -> assertEquals("First", title(remote, key), "the content as it was"),
                         () -> assertEquals("review", DocumentTransitionsTest.state(remote.repository(),
-                                StoreReferences.target(key), directory(key) + DocumentLayout.DOCUMENT_FILE),
+                                        StoreReferences.target(key), directory(key) + DocumentLayout.DOCUMENT_FILE),
                                 "the state entered"));
             }
         }
