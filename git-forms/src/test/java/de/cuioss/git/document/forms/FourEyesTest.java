@@ -409,8 +409,8 @@ class FourEyesTest {
 
             assertAll(
                     () -> assertEquals(1, Objects.requireNonNull(approved.version()).number(), "performed"),
-                    () -> assertEquals(Transition.Distinct.NONE,
-                            IntegrityFixtures.workflow(WORKFLOW).units().transitions().get(4).distinct(), "no rule declared"));
+                    () -> assertEquals(Transition.Distinct.NONE, IntegrityFixtures.workflow(WORKFLOW).units()
+                            .transition("approve").orElseThrow().distinct(), "no rule declared"));
         }
     }
 

@@ -88,9 +88,10 @@ user enters the memberships of that entry alone at the first login and changes t
 
 *Registration.* The last argument of
 `new DocumentTransitions(writer, clone, definition, links, persons, verifier, access)` and of
-`new Attachments(writer, kind, schema, workflow, access)`. When the workflow declares a right, on a transition, a
-stage operation or a state, the constructor of `DocumentTransitions` refuses `null` with an
-`IllegalArgumentException` naming where; the constructor of `Attachments` refuses it when a state declares one. A
+`new Attachments(writer, kind, schema, workflow, access)`. When the workflow declares a right, on a transition or a
+stage operation, the constructor of `DocumentTransitions` refuses `null` with an
+`IllegalArgumentException` naming where; the constructor of `Attachments` refuses it when the transition `save` of
+a state declares one. A
 workflow without a right takes `null`.
 
 *Failure behaviour.*
