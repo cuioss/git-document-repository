@@ -635,8 +635,7 @@ final class TransitionContext {
      * @return a fresh step
      */
     TransitionStep step(TransitionCall call, Supplier<FormsResult<Map<String, @Nullable Object>>> base) {
-        return new TransitionStep(guards.of(call), definition, output, new CatalogReferences(links),
-                new PersonMembers(persons),
+        return new TransitionStep(guards.of(call), definition, output, new CatalogReferences(links), persons,
                 call.key().id(),
                 call.documentPath(), base, allocation(call.key()), stageChecks(call));
     }

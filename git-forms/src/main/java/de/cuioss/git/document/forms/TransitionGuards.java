@@ -162,6 +162,11 @@ final class TransitionGuards {
             return call.transition();
         }
 
+        /** {@link OwnFiles#attempt} for an attempt of the save: a change outside the directory is refused. */
+        Optional<Refused> foreign(SaveStep.Attempt attempt, String directory) {
+            return OwnFiles.attempt(attempt, directory);
+        }
+
         /**
          * Refuses a call whose transition does not leave the state a document is in.
          *
