@@ -924,7 +924,9 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Marks the state a reader was told is not served, unless a read of the tip began since the reader counted them.
+     * Marks the state a reader was told is not served, unless a read of the tip began since the reader counted them
+     * and the clone holds {@code main} again: a read that began before the branch was told as lacking is none of
+     * the returned {@code main}.
      * Under the monitor of the instance, as {@link #load()} is. The fetch that brings {@code main} back calls the
      * listener, which reads the tip: a reader that comes before that read marks the state, also when {@code main} is
      * back already, and the read then publishes anew; a reader that was delayed beyond the beginning of that read
@@ -935,7 +937,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @param begun   the reads that had begun before the reader asked whether the clone lacks {@code main}
      */
     private synchronized void markStaleUnlessRead(Published checked, long begun) {
-        if (state.get() == checked && loads.get() == begun) {
+        if (state.get() == checked && (loads.get() == begun || lacksMain())) {
             state.set(new Published(checked.index(), true));
         }
     }
