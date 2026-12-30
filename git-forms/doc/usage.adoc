@@ -140,7 +140,7 @@ kinds:
     numbering: { prefix: R-, digits: 3 }   # optional, see GDR-FORMS-9
 ----
 +
-Source: `KindConfigurationTest.EXAMPLE`, with the suffix of a unit and the key `stages`.
+Source: `KindConfigurationTest.EXAMPLE`.
 . Parse the schema, the unit, the stages and deadlines and the template of the kind, and combine them into its
   definition:
 +
@@ -1396,7 +1396,9 @@ its schema files, workflow units and files of stages and deadlines, and `<alias>
   repository read with `--path` and the directory itself at the root;
 . the creation time in UTC, from the ULID of a document and from the first commit of an entry;
 . the id of the kind;
-. the state the status names, the initial state without a status;
+. the state the status names, the initial state without a status. Where the unit declares a migration out of the
+  state the status names, the column shows the state the migration leads to, and `grep` over the status shows the
+  stored name (`ListDocumentsTest#stateTheUnitMigrates`);
 . the name, the value of the field the schema marks with `gdr-title`.
 
 The name is printed only with `--names`; otherwise the column holds `-`, as it does for a kind without a name field. A

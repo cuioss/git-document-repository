@@ -893,8 +893,10 @@ else of the directory (`CloneReader.changedContentOutside`), so its author is no
 `VerifyFourEyes` (<<GDR-FORMS-20>>). `TransitionContext.versionHolds` passes over such a commit when it looks for the
 newest commit of an entry, in one walk that ends at the commit that decides (`CloneReader.newestContentChange`;
 `ReservedDirectoryTest.versionHoldsAcrossIt`, `versionReadStopsAtTheContentChange`,
-`versionReadKeepsBothSidesOfAMerge`). The status is such a file: the commit of a transition that changes nothing
-else of the directory is passed over by each of these reads.
+`versionReadKeepsBothSidesOfAMerge`). The status is the one file of the directory these two reads of the history
+count (`DocumentLayout.recorded`): the commit of a transition that changes the status alone is a commit of the
+history, so its performer is read for the rule. The comparison with a reviewed commit leaves the status out, as every
+other file of the reserved directory (`DocumentLayout.content`).
 
 |The index reads the status and nothing else of it.
 |`DocumentLayout.isRead` is `true` for `gdr/status.yaml` and `false` for every other path of the directory, so

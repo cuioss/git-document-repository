@@ -89,8 +89,9 @@ Design: xref:../../git-messaging-inbox/doc/design.adoc#GDR-INBOX-5[GDR-INBOX-5].
 
 * A task must be computed from the workflow and must never be stored.
 * A document in a state that declares the clause `notify <team>/<role>` must be a task of every holder of that role,
-  found through `PersonDirectory`. The state must be the one the status of the document names
-  (xref:git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3]).
+  found through `PersonDirectory`. The state must be the one the status of the document names, or the one a migration
+  of the workflow leads to from it (xref:git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3],
+  xref:git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]).
 * A holder must be a person who has logged in: an entry no login is bound to, such as a prefilled one, must be no
   holder. A document whose role only such entries hold must be a task without holders, and must be a task of the
   person with the first search after the binding, while the bound entry still names the role.

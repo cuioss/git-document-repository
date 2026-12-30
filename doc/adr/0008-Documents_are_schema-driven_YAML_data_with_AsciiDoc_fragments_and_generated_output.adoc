@@ -226,7 +226,8 @@ NOTE: Corrected on 2026-12-04: no writer keeps line breaks in a block scalar, as
 
 * A new kind of document needs no new code.
 * A property of a schema may carry any name but `gdr`; `state`, `completion`, `kind` and `document` are ordinary names.
-* A repository is readable by hand: `grep` over the `document.yaml` files shows kind and state, and `ListDocuments`
+* A repository is readable by hand: `grep` over the `document.yaml` files shows the kind, `grep` over the
+  `gdr/status.yaml` files the state, and `ListDocuments`
   lists every document with its creation time (xref:../../git-forms/doc/usage.adoc#inspecting[Using `git-forms`,
   Inspecting a repository by hand]).
 * The schema is standard JSON Schema, usable by an outside validator supporting its dialect, though such a validator

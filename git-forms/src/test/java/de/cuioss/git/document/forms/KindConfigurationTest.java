@@ -108,25 +108,28 @@ class KindConfigurationTest {
     /** The example of GDR-FORMS-1 in {@code git-forms/doc/design.adoc}, verbatim. */
     private static final String EXAMPLE = """
             kinds:
-              - id: assessment                   # kind id, used in links: <alias>:assessment/<id>
-                repository: register             # alias from the repository registry
+              - id: assessment                   # kind id, used in links: <alias>/assessment/<id>
+                repository: register             # logical alias of the repository registry (GDR-FORMS-23)
                 collection: assessments          # per-document: working branches refs/heads/assessments/<id>
                 schema: schemas/assessment.schema.json
                 template: templates/assessment.adoc.tpl
-                workflow: workflows/approval.yaml
+                workflow: workflows/approval.cwf       # the unit of its states and transitions (GDR-FORMS-5)
+                stages: workflows/approval.yaml        # optional: its stages and deadlines (GDR-FORMS-5)
+                attachments: { max-size: 4194304 }     # optional: the largest attached file of this kind, in bytes
               - id: risk                         # links: register/risk/R-042
                 repository: register
                 collection: risks                # numbered: one collection branch refs/heads/risks
                 schema: schemas/risk.schema.json
-                workflow: workflows/approval.yaml
+                workflow: workflows/approval.cwf
                 numbering: { prefix: R-, digits: 3 }   # optional, see GDR-FORMS-9
             """;
 
     /** The kinds of the example. */
     private static final List<Kind> EXAMPLE_KINDS = List.of(
             new Kind("assessment", EXAMPLE_ALIAS, "assessments", "schemas/assessment.schema.json",
-                    "templates/assessment.adoc.tpl", "workflows/approval.yaml", null),
-            new Kind("risk", EXAMPLE_ALIAS, "risks", "schemas/risk.schema.json", null, "workflows/approval.yaml",
+                    "templates/assessment.adoc.tpl", "workflows/approval.cwf", "workflows/approval.yaml", null,
+                    4_194_304L, ""),
+            new Kind("risk", EXAMPLE_ALIAS, "risks", "schemas/risk.schema.json", null, "workflows/approval.cwf",
                     new Numbering("R-", 3)));
 
     /** Names: lower-case letters only, unique within the run. */

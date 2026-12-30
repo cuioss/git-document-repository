@@ -142,7 +142,8 @@ application with its own `Attestation` type reads its values back from `request.
 `IllegalArgumentException` naming the transition or stage. Verification is required by default on every transition
 on `finalize`, otherwise where `step-up yes` is declared on a transition, or `step-up: true` on `complete` or `reopen`
 of a stage.
-To verify nothing, declare `step-up no` on every transition on `finalize` or pass a verifier that returns `VERIFIED`.
+To verify nothing, declare `step-up no` on every transition on `finalize`, and `step-up yes` on no transition and
+`step-up: true` on no stage operation, or pass a verifier that returns `VERIFIED`.
 
 *Failure behaviour.*
 
