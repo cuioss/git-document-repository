@@ -418,10 +418,10 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
 - **After an open that could not check `main`, the library answers "there is nothing" as a success** (landings/PLAN-56.md M1, major): the open takes the branch out of the clone, and the person directory, the catalogs, the index and an inbox then read as
   empty; only `StoreWriter.branchFaults()` tells. Decided by the operator on 2026-12-30: the deletion stays and becomes visible, see Decisions.
   PLAN-60, deliverable 1.
-  [keep: live_plan_not_carrying]
+  [keep: open_item — retire with the landing of PLAN-60]
 - **Calls above `git-store` end at the fault of another branch** (landings/PLAN-56.md M2, major): `TransitionRunner`, `TransitionSave`, `PersonSave`, `Inbox` and `OpenMessages` call `writer.fetch()`, which fails while any branch has a fault. GDR-STORE-26 promises otherwise.
   PLAN-60, deliverable 2.
-  [keep: live_plan_not_carrying]
+  [keep: open_item — retire with the landing of PLAN-60]
 - **18 medium findings of the report carry no `*Fixed:*` line at `de07bbb9`, and no high one is open** (counted 2026-12-30 over
   `doc/quality-report/`; operator, 2026-12-25: after the high ones). Six have a plan: STORE-C-1, C-3, C-4 in PLAN-60, STORE-A-1, NEW-STORE-A-1, STORE-A-5 in PLAN-61.
   [decided 2026-12-25, handle-open (5): stays; the next group is staged on the operator's word when a slot is free; see Decisions]
