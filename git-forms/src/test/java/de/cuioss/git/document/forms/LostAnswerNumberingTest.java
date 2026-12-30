@@ -432,7 +432,7 @@ class LostAnswerNumberingTest {
         Map<String, String> afterFirst;
         Result unseen;
         try (var fixture = openTemplated(remote, kind, "= {{title}}\n",
-                new ScriptedOperations().loseAcknowledgment(branch()))) {
+                     new ScriptedOperations().loseAcknowledgment(branch()))) {
             unseen = fixture.perform(author, ATTESTATION, draft, "seal", newEntry(draft, "Entry"));
             published = tip(remote.repository());
             afterFirst = files(remote.repository(), branch());
