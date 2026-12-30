@@ -26,7 +26,6 @@ import java.util.Optional;
 import java.util.Set;
 
 
-
 /**
  * The document path convention of the store (GDR-STORE-2): which repository paths belong to which document or entry.
  * <p>
