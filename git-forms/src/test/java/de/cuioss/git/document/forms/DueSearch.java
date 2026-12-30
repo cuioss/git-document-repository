@@ -24,7 +24,6 @@ import java.util.Objects;
 import java.util.Set;
 
 
-import de.cuioss.git.document.forms.DocumentTransitions.Definition;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreIndex;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -54,7 +53,7 @@ final class DueSearch {
      * @param at         the instant
      * @return the result of the search, a success flattened to its due deadlines
      */
-    static StoreResult<List<Due>> due(Definition definition, StoreIndex<DocumentEntry> index, Repository clone,
+    static StoreResult<List<Due>> due(DocumentDefinition definition, StoreIndex<DocumentEntry> index, Repository clone,
             Instant at) {
         var found = new DocumentIndex(List.of(definition), index, clone, NO_CATALOGS)
                 .find(DocumentQuery.all().withDueAtOrBefore(at));

@@ -16,10 +16,10 @@
 package de.cuioss.git.document.forms;
 
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.commit;
-import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.stored;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
@@ -32,7 +32,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
-import java.util.Map;
 import java.util.Objects;
 
 
@@ -61,15 +60,29 @@ class FinalizeResumeByTransitionTest {
 
     /** Two finalize transitions lead from {@code review} to {@code approved}; only {@code approve} needs its right. */
     private static final String TWO_FINALIZES = """
-            states:
-              - draft
-              - review
-              - { name: approved, finalized: true }
-            transitions:
-              - { id: edit,       from: draft,  to: draft, mechanism: intermediate-save }
-              - { id: submit,     from: draft,  to: review }
-              - { id: approve,    from: review, to: approved, step-up: false }
-              - { id: fast-track, from: review, to: approved, step-up: false }
+            start draft
+
+            state draft
+                link next edit [noop] ()
+                    mechanism intermediate-save
+                    do doc.perform
+                        performed -> draft
+                link next submit [noop] ()
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next approve [noop] ()
+                    step-up no
+                    do doc.perform
+                        performed -> approved
+                link next fast-track [noop] ()
+                    step-up no
+                    do doc.perform
+                        performed -> approved
+
+            state approved terminal done success
+                finalized
             """;
 
     @TempDir
@@ -82,8 +95,8 @@ class FinalizeResumeByTransitionTest {
         var main = seedMain(remote);
         var key = document();
         var target = StoreReferences.target(key);
-        commit(remote.repository(), target, Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                data("First", "owner", "review")), main);
+        commit(remote.repository(), target,
+                stored(directory(key) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "review"), main);
         // the save of approve is signed, its version commit is not
         var signing = new TestSigning(1);
         try (var fixture = IntegrityFixtures.open(temp, remote, TWO_FINALIZES, signing)) {
@@ -118,8 +131,8 @@ class FinalizeResumeByTransitionTest {
         var key = document();
         var target = StoreReferences.target(key);
         var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
-        var inReview = commit(remote.repository(), target, Map.of(document, data("First", "owner", "review")), main);
-        var approved = commit(remote.repository(), target, Map.of(document, data("First", "owner", "approved")),
+        var inReview = commit(remote.repository(), target, stored(document, "First", "owner", "review"), main);
+        var approved = commit(remote.repository(), target, stored(document, "First", "owner", "approved"),
                 inReview);
         try (var fixture = IntegrityFixtures.open(temp, remote, TWO_FINALIZES)) {
             value(fixture.writer().fetch());

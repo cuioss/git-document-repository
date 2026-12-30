@@ -23,6 +23,7 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.perDocumentDefinition;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.state;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -70,7 +71,7 @@ class RecordedKindTest {
     Path temp;
 
     private Fixture open(LocalRemote remote) {
-        return DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()),
+        return DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(TestWorkflow.defaults()),
                 new TestSigning(Integer.MAX_VALUE));
     }
 
@@ -84,20 +85,26 @@ class RecordedKindTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-15: every save writes the id of the kind as gdr.kind, beside the state")
+    @DisplayName("GDR-FORMS-15: every save writes the id of the kind as gdr.kind; the state lies in the status")
     void everySaveWritesTheKind(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
+        var target = StoreReferences.target(key);
+        var path = directory(key) + DocumentLayout.DOCUMENT_FILE;
         try (var fixture = open(remote)) {
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of(put(key, FIELDS))));
-            var submitted = decoded(remote, StoreReferences.target(key), key).get("gdr");
+            var submitted = decoded(remote, target, key).get("gdr");
+            var submittedState = state(remote.repository(), target, path);
 
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "rework", List.of()));
 
-            var reworked = decoded(remote, StoreReferences.target(key), key).get("gdr");
+            var reworked = decoded(remote, target, key).get("gdr");
             assertAll(
-                    () -> assertEquals(Map.of("kind", "item", "state", "review"), submitted, "the first save"),
-                    () -> assertEquals(Map.of("kind", "item", "state", "draft"), reworked, "the next save keeps it"));
+                    () -> assertEquals(Map.of("kind", "item"), submitted, "the first save"),
+                    () -> assertEquals("review", submittedState, "the state of the first save"),
+                    () -> assertEquals(Map.of("kind", "item"), reworked, "the next save keeps it"),
+                    () -> assertEquals("draft", state(remote.repository(), target, path),
+                            "the state of the next save"));
         }
     }
 
@@ -107,14 +114,17 @@ class RecordedKindTest {
         var main = seedMain(remote);
         var key = document();
         commit(remote.repository(), StoreReferences.target(key),
-                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, bytes(FIELDS + "gdr:\n  state: draft\n")), main);
+                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, bytes(FIELDS)), main);
         try (var fixture = open(remote)) {
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit",
-                    List.of(put(key, FIELDS + "gdr:\n  kind: forged\n  state: draft\n"))));
+                    List.of(put(key, FIELDS + "gdr:\n  kind: forged\n"))));
 
-            assertEquals(Map.of("kind", "item", "state", "review"),
-                    decoded(remote, StoreReferences.target(key), key).get("gdr"),
-                    "the kind of the collection, not the one the draft names");
+            assertAll(
+                    () -> assertEquals(Map.of("kind", "item"),
+                            decoded(remote, StoreReferences.target(key), key).get("gdr"),
+                            "the kind of the collection, not the one the draft names"),
+                    () -> assertEquals("review", state(remote.repository(), StoreReferences.target(key),
+                            directory(key) + DocumentLayout.DOCUMENT_FILE), "the transition is performed"));
         }
     }
 
@@ -125,7 +135,7 @@ class RecordedKindTest {
         var key = document();
         var path = directory(key) + DocumentLayout.DOCUMENT_FILE;
         var seeded = commit(remote.repository(), StoreReferences.target(key),
-                Map.of(path, bytes(FIELDS + "gdr:\n  kind: invoice\n  state: draft\n")), main);
+                Map.of(path, bytes(FIELDS + "gdr:\n  kind: invoice\n")), main);
         try (var fixture = open(remote)) {
             var result = fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of());
 
@@ -145,7 +155,7 @@ class RecordedKindTest {
         var key = document();
         var path = directory(key) + DocumentLayout.DOCUMENT_FILE;
         var seeded = commit(remote.repository(), StoreReferences.target(key),
-                Map.of(path, bytes(FIELDS + "gdr:\n  kind: 7\n  state: draft\n")), main);
+                Map.of(path, bytes(FIELDS + "gdr:\n  kind: 7\n")), main);
         try (var fixture = open(remote)) {
             var result = fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of());
 
@@ -161,12 +171,12 @@ class RecordedKindTest {
     @DisplayName("GDR-FORMS-15: the index contributor keeps a file that records another kind as unreadable")
     void contributorKeepsAnotherKindAsUnreadable() {
         var key = document();
-        var definition = perDocumentDefinition(Workflow.defaultWorkflow());
+        var definition = perDocumentDefinition(TestWorkflow.defaults());
         var path = directory(key) + DocumentLayout.DOCUMENT_FILE;
         var own = new IndexContributor.Document(key, StoreReferences.target(key),
-                Map.of(path, bytes(FIELDS + "gdr:\n  kind: item\n  state: review\n")));
+                TestWorkflow.stored(path, bytes(FIELDS + "gdr:\n  kind: item\n"), "review"));
         var other = new IndexContributor.Document(key, StoreReferences.target(key),
-                Map.of(path, bytes(FIELDS + "gdr:\n  kind: invoice\n  state: review\n")));
+                TestWorkflow.stored(path, bytes(FIELDS + "gdr:\n  kind: invoice\n"), "review"));
 
         var contributor = DocumentIndex.contributor(definition);
 

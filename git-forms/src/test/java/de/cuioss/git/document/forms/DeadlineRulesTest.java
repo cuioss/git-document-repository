@@ -79,13 +79,31 @@ class DeadlineRulesTest {
                             "note": {"type": "string"}}}
             """;
 
+    /** The unit of the tests: {@code draft}, {@code review} and {@code approved}. */
+    private static final String UNIT = """
+            start draft
+
+            state draft
+                link next edit [noop] ()
+                    mechanism intermediate-save
+                    do doc.perform
+                        performed -> draft
+                link next submit [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next approve [noop] ()
+                    mechanism finalize
+                    do doc.perform
+                        performed -> approved
+
+            state approved terminal done success
+            """;
+
     /** A report is due 72 hours after the incident became known, an answer three days after the day of receipt. */
     private static final String WORKFLOW = """
-            states: [draft, review, approved]
-            transitions:
-              - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
-              - { id: submit,  from: draft,  to: review,   mechanism: save }
-              - { id: approve, from: review, to: approved, mechanism: finalize }
             deadlines:
               - { state: review, field: aware-at, offset: PT72H, met-by: reported-at }
               - { state: review, field: received-on, offset: P3D }
@@ -98,18 +116,19 @@ class DeadlineRulesTest {
         return Objects.requireNonNull(FormSchema.parse("schemas/incident.schema.json", bytes(SCHEMA)).value());
     }
 
-    private static FormsResult<Workflow> parse(String text) {
-        return Workflow.parse("workflows/w.yaml", bytes(text));
+    private static FormsResult<StageSet> parse(String text) {
+        return StageSet.parse("workflows/w.yaml", bytes(text));
     }
 
-    private static FormsResult<DocumentTransitions.Definition> define(String workflow) {
+    private static FormsResult<DocumentDefinition> define(String workflow) {
         return define(SCHEMA, workflow);
     }
 
-    private static FormsResult<DocumentTransitions.Definition> define(String schema, String workflow) {
-        return DocumentTransitions.Definition.of(DocumentTransitionsTest.perDocument(),
+    private static FormsResult<DocumentDefinition> define(String schema, String workflow) {
+        return DocumentDefinition.of(DocumentTransitionsTest.perDocument(),
                 Objects.requireNonNull(FormSchema.parse("schemas/incident.schema.json", bytes(schema)).value()),
-                Objects.requireNonNull(parse(workflow).value()), DocumentTransitionsTest.template());
+                TestWorkflow.of(UNIT).units(), Objects.requireNonNull(parse(workflow).value()),
+                DocumentTransitionsTest.template());
     }
 
     /** The file of a document in {@code review} with the given fields, {@code null} values left out. */
@@ -127,8 +146,8 @@ class DeadlineRulesTest {
         if (receivedOn != null) {
             data.put("received-on", receivedOn);
         }
-        data.put("gdr", Map.of("state", "review"));
-        return Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, new YamlDocumentCodec(schema()).encode(data));
+        return TestWorkflow.stored(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                new YamlDocumentCodec(schema()).encode(data), "review");
     }
 
     @Test
@@ -177,7 +196,7 @@ class DeadlineRulesTest {
     @Test
     @DisplayName("GDR-FORMS-6: an offset on a field the schema does not declare as a date is MALFORMED at load")
     void offsetNeedsADateField() {
-        var mismatch = new FormsResult<DocumentTransitions.Definition>(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
+        var mismatch = new FormsResult<DocumentDefinition>(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
                 null, "deadlines[1].offset: the field is not declared with the format date-time, or with the format"
                 + " date for an offset of whole days");
 
@@ -218,8 +237,8 @@ class DeadlineRulesTest {
                 incident(reportedUnaware, null, "2026-03-11T09:00:00Z", null), AWARE, main);
         var definition = Objects.requireNonNull(define(WORKFLOW).value());
         var deadlines = new Deadlines(definition);
-        var report = definition.workflow().deadlines().getFirst();
-        var answer = definition.workflow().deadlines().get(1);
+        var report = definition.stages().deadlines().getFirst();
+        var answer = definition.stages().deadlines().get(1);
         var reportDue = Instant.parse("2026-03-13T08:30:00Z");
         var answerDue = Instant.parse("2026-03-13T00:00:00Z");
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
@@ -274,7 +293,7 @@ class DeadlineRulesTest {
                 incident(open, "2026-03-10T08:30:00Z", null, null), AWARE, main);
         DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(reported), withPart, AWARE, main);
         var deadlines = new Deadlines(definition);
-        var report = definition.workflow().deadlines().getFirst();
+        var report = definition.stages().deadlines().getFirst();
         var reportDue = Instant.parse("2026-03-13T08:30:00Z");
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
@@ -308,14 +327,14 @@ class DeadlineRulesTest {
     /** The files of a document in {@code review}, its part {@code triage} inline or split. */
     private static Map<String, byte[]> triaged(DocumentKey key, boolean split, String... lines) {
         Map<String, byte[]> files = new LinkedHashMap<>();
-        String document = "title: An incident\ngdr:\n  state: review\n";
+        String document = "title: An incident\n";
         if (split) {
             files.put(directory(key) + DocumentLayout.PARTS_DIRECTORY + "/triage.yaml",
                     bytes(String.join("\n", lines) + "\n"));
         } else {
             document += "triage:\n  " + String.join("\n  ", lines) + "\n";
         }
-        files.put(directory(key) + DocumentLayout.DOCUMENT_FILE, bytes(document));
+        files.putAll(TestWorkflow.stored(directory(key) + DocumentLayout.DOCUMENT_FILE, bytes(document), "review"));
         return files;
     }
 
@@ -338,7 +357,7 @@ class DeadlineRulesTest {
                 unaware, triaged(unaware, true, "note: nothing yet")).forEach((key, files) -> DeadlineBoundariesTest
                 .commitAt(remote.repository(), StoreReferences.target(key), files, AWARE, main));
         var definition = Objects.requireNonNull(define(PART_SCHEMA, PART_WORKFLOW).value());
-        var report = definition.workflow().deadlines().getFirst();
+        var report = definition.stages().deadlines().getFirst();
         var due = Instant.parse("2026-03-13T08:30:00Z");
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
@@ -417,7 +436,7 @@ class DeadlineRulesTest {
                 "\"triage\": {\"$ref\": \"#/$defs/part\"}, \"other\": {\"type\": \"object\",")
                 .replace("\"$defs\": {", "\"$defs\": {\"part\": {\"type\": \"object\", \"properties\": "
                         + "{\"aware-at\": {\"$ref\": \"#/$defs/moment\"}}}, \"moment\": {\"format\": \"date-time\"}, ");
-        var mismatch = new FormsResult<DocumentTransitions.Definition>(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
+        var mismatch = new FormsResult<DocumentDefinition>(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
                 null, "deadlines[1].offset: the field is not declared with the format date-time, or with the format"
                 + " date for an offset of whole days");
         assertAll(
