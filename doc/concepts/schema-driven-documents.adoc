@@ -19,7 +19,7 @@ Deadlines, links and evaluations run across the whole pipeline. A *kind of docum
 
 * a *schema*,
 * a *template*, optional for a numbered kind (a register),
-* a *workflow*,
+* a *workflow*, with its stages and deadlines where it has them,
 * a *repository* from the registry
   (xref:data-protection.adoc#_repositories_per_confidentiality_and_retention_class[Data Protection]).
 
@@ -58,8 +58,10 @@ A kind whose schema declares a split (keyword `gdr-split`) stores those fields i
 edited part, below `parts/`
 (xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[`git-forms`, Data Layout and Serialisation]).
 
-* *The library's own keys stay out of the schema.* The id of the kind, the workflow state, the completion of a stage
-  and the attached files lie under the one reserved key `gdr`; a schema declares only its own fields.
+* *The library's own keys stay out of the schema.* The id of the kind, the completion of a stage and the attached
+  files lie under the one reserved key `gdr`; a schema declares only its own fields.
+* *The workflow state lies beside the data.* The status file `gdr/status.yaml` of a document names the workflow and
+  the state; only the save of a transition or a stage operation writes it.
 * *An attached file is evidence.* It is stored as uploaded, bounded in size, under a ULID. Its name is a field of
   `document.yaml`, never a path, so it shows in no tree listing or log.
 
@@ -113,9 +115,13 @@ approval
 |===
 
 A transition of the application's own, such as `approve` or `publish`, binds to the mechanism `finalize`: it declares
-that mechanism, or it declares none and enters a state the workflow marks as finalized, which selects `finalize`. One workflow file serves the library and the application, which adds its own
-keys under `x-`
-(xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016]).
+that mechanism, or it declares none and enters a state the workflow marks as finalized, which selects `finalize`.
+
+The states and transitions of a workflow are a unit of the shared workflow engine, `workflow-core` of
+`cuioss/cui-workflow`, which reads, verifies and runs it (xref:../adr/0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019]). One unit serves the library and the
+application, which adds its own clauses
+(xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016]). The stages
+and the deadlines of a workflow are a YAML file of their own.
 
 *Rights* are names the workflow declares on a transition, a stage operation or a state. The library asks the
 application's access check for each before anything is written and never decides one itself; it also answers which
@@ -132,7 +138,7 @@ limits a duty to the documents it concerns. A deadline may run from a date field
 `offset`) and name the field whose value meets it (`met-by`); its status, open, met or missed, is computed and never
 stored (xref:../requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6]).
 
-*Rules for every writer* are declared in the workflow file and enforced by the library on every write it makes,
+*Rules for every writer* are declared in the workflow unit and enforced by the library on every write it makes,
 whatever a user interface allows: a state marked `frozen` ends every change of a document
 (xref:../requirements/git-forms.adoc#GDR-FORMS-17[GDR-FORMS-17]); `reopen-on-save` makes the first save of a finalized
 document the start of its next version (xref:../requirements/git-forms.adoc#GDR-FORMS-18[GDR-FORMS-18]); a finalize
@@ -140,8 +146,8 @@ may name the commit its reviewer saw and is refused when the branch has moved on
 (xref:../requirements/git-forms.adoc#GDR-FORMS-19[GDR-FORMS-19]); and `distinct-from` keeps a transition from the
 person who performed an earlier one or edited the document since the last version, and a transition out of a
 finalized state from the people behind the version that state made
-(xref:../requirements/git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20]). A document whose state the workflow no longer
-declares is written by nothing (xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]).
+(xref:../requirements/git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20]). A document whose state the workflow does not
+declare is written by nothing (xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]).
 
 == Stages Within a Document
 
@@ -246,9 +252,9 @@ re-reads the counter and takes the next number (xref:../requirements/git-forms.a
 
 After a rollover of the alias the counter of the later repository starts after the last number of the earlier one when
 the application closes the earlier repository (`RunningNumbers.close`) and gives the later repository the earlier
-counter (`Definition.continuing(earlier)`); a number then names one entry of the alias and a link needs no
+counter (`DocumentDefinition.continuing(earlier)`); a number then names one entry of the alias and a link needs no
 repository. A closed repository allocates no further number, and a definition that was given the registry
-(`Definition.within`) allocates only in the repository that takes the new content. Without the registry and the
+(`DocumentDefinition.within`) allocates only in the repository that takes the new content. Without the registry and the
 earlier counter a repository without a counter file starts at 1
 (xref:../requirements/git-forms.adoc#GDR-FORMS-24[GDR-FORMS-24],
 xref:../../git-forms/doc/usage.adoc[Using `git-forms`]).

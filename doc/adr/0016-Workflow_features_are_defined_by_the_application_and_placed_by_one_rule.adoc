@@ -41,10 +41,11 @@ the planning, places each:
 |Presentation and its domain, expressed as configuration where the library offers a mechanism.
 |===
 
-xref:0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019] moves the document workflows onto the shared workflow engine. It replaces the workflow file of
-states and transitions, the right of a state, `reopen-on-save`, the reviewed commit and `distinct-from`, and amends the
-frozen state, the request to finalize and the assignment to a person, each with the step it names. Until that step has
-landed, each holds as it stands here. The placement rule itself stays.
+xref:0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019] moves the document workflows onto the shared workflow engine. The states and transitions of a workflow are a unit
+of that engine (<<_one_workflow_file>>). The same decision replaces the right of a state, `reopen-on-save`, the
+reviewed commit and `distinct-from`, and amends the frozen state, the request to finalize and the assignment to a
+person, each with the step it names. Until that step has landed, each holds as it stands here. The placement rule
+itself stays.
 
 === The placement
 
@@ -55,7 +56,7 @@ and its REST and use-case documents), as the placement of 2026-12-08 names it.
 |===
 |Feature of the user interface |Lives in |Requirement or state
 
-|States, transitions, the workflow file
+|States, transitions, the workflow unit
 |the library (`git-forms`), one format both use
 |xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]
 
@@ -131,41 +132,61 @@ operation
 
 === One workflow file
 
-The library and the application read the same file (owner, 2026-12-08). The library reads its keys; the application
-adds its own under `x-`.
+The library and the application read the same file (owner, 2026-12-08). The states and transitions are a unit of the
+workflow engine, in the dialect of documents; the stages and the deadlines are a YAML file of their own
+(xref:0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019], step 2). The library reads its clauses; the application declares its own as an extension of the dialect.
 
-[source,yaml]
+[source]
 ----
-initial: draft
-states:
-  - draft
-  - { name: in-review, notify: quality/approver }
-  - { name: approved, finalized: true }
-transitions:
-  - { id: submit,  from: draft,     to: in-review, right: edit }
-  - { id: approve, from: in-review, to: approved,  right: approve, step-up: true, x-label: Approve }
+---
+type: document
+---
+workflow approval version 1 format 1
+scope document
+start draft
+
+state draft
+    link next submit [noop] ()
+        right edit
+        do doc.perform
+            performed -> in-review
+
+state in-review
+    notify quality/approver
+    link next approve [noop] ()
+        step-up yes
+        right approve
+        x-label Approve
+        do doc.perform
+            performed -> approved
+
+state approved terminal approved success
+    finalized
 ----
 
-* A transition is identified by `id`, unique within the workflow. An id that starts with `gdr-` is reserved for the
+* A transition is identified by its id, unique within the workflow. An id that starts with `gdr-` is reserved for the
   library. A prefix an application gives its ids is its own convention.
-* `initial` names the initial state; without it the first state is the initial one.
+* `start` names the initial state.
 * `step-up` on a transition and on the stage operations `complete` and `reopen` says that the user proves their
   identity again (xref:0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
-* `mechanism` is optional: a transition into a state marked `finalized: true` is a `finalize`, every other a `save`.
+* `mechanism` is optional: a transition into a state marked `finalized` is a `finalize`, every other a `save`.
   The mark is `finalized`, the domain term of
   xref:0011-Git_terms_name_Git_objects_in_git-core_and_domain_terms_name_everything_above_it.adoc[ADR-0011]; a user
-  interface may label the step differently. A state with a declaration is a mapping with the key `name` (owner,
-  2026-12-23).
-* `notify: <team>/<role>` on a state names the holders of a role a document in that state is brought to. `git-forms`
+  interface may label the step differently.
+* `notify <team>/<role>` on a state names the holders of a role a document in that state is brought to. `git-forms`
   exposes it and never interprets it; the module that sends messages reads it
   (xref:0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014]).
-* A key that starts with `x-` is the application's, in the root and in the mapping of a state, a transition, a
-  deadline, a stage and a stage operation; the library reads none. Every other unknown key is refused when the file
-  is loaded. A condition (`when`) is of the library's condition language and takes no such key.
+* A clause of the application, `x-label` above, is declared by its extension of the dialect; the library reads none.
+  Every other unknown word is refused when the unit is loaded.
+* In the file of the stages and deadlines, a key that starts with `x-` is the application's, in the root and in the
+  mapping of a deadline, a stage and a stage operation. Every other unknown key is refused when the file is loaded. A
+  condition (`when`) is of the library's condition language and takes no such key.
+
+Design: xref:../../git-forms/doc/design.adoc#workflow-unit[`git-forms` Design, The Unit].
 
 === Rights are declared and asked, never decided
 
-`right: <name>` on a transition, a stage operation or a state is an opaque name. The library asks the application's
+A right, declared with `right` on a transition, a stage operation or a state, is an opaque name. The library asks the application's
 `AccessCheck` with the user's pseudonym, the document and the name, before the identity verification and before
 anything is written.
 
@@ -190,31 +211,46 @@ commit of one finalize name one transition (owner, 2026-12-23).
 
 === Rules that hold for every writer
 
-Four features of the placement must hold whoever writes and however many writers there are. Three are keys of the
-workflow file; the fourth, the reviewed commit, is passed with the call and declared nowhere. `DocumentTransitions`
+Four features of the placement must hold whoever writes and however many writers there are. Three are clauses of the
+workflow unit; the fourth, the reviewed commit, is passed with the call and declared nowhere. `DocumentTransitions`
 checks each before anything is written and again on every attempt of a save, against the tip that attempt commits on, so
 a writer that races another is refused and nothing is saved. `Attachments` writes into the draft of the caller and saves
 nothing: it checks the frozen state and the right of the state once, before it writes the draft.
 
-[source,yaml]
+[source]
 ----
-reopen-on-save: draft
-states:
-  - draft
-  - in-review
-  - { name: approved, finalized: true }
-  - { name: published, finalized: true, frozen: true }
-transitions:
-  - { id: submit,  from: draft,     to: in-review }
-  - { id: approve, from: in-review, to: approved, distinct-from: [submit] }
-  - { id: publish, from: approved,  to: published, distinct-from: [editors] }
+scope document
+reopen-on-save draft
+start draft
+
+state draft
+    link next submit [noop] ()
+        do doc.perform
+            performed -> in-review
+
+state in-review
+    link next approve [noop] ()
+        distinct-from submit
+        do doc.perform
+            performed -> approved
+
+state approved
+    finalized
+    link next publish [noop] ()
+        distinct-from editors
+        do doc.perform
+            performed -> published
+
+state published terminal published success
+    finalized
+    frozen
 ----
 
-* *Frozen.* `frozen: true` on a finalized state: a document in it is changed by nothing, the outcome
+* *Frozen.* `frozen` on a finalized state: a document in it is changed by nothing, the outcome
   `DOCUMENT_FROZEN` (the name is the owner's decision of 2026-12-08). No transition leaves such a state.
-* *Reopen on save.* `reopen-on-save: <state>` gives every finalized state that is not frozen the transition
+* *Reopen on save.* `reopen-on-save <state>` gives every finalized state that is not frozen the transition
   `gdr-reopen` into that state. The application performs it for the first save of a finalized document; its one commit
-  holds the saved content and the state, and the next finalize gives the next version. No workflow file
+  holds the saved content and the state, and the next finalize gives the next version. No workflow unit
   declares an id with the prefix `gdr-`, so the trailer names no declared transition. It is no proof that the library
   wrote the commit: a caller of `StoreWriter` can pass the same id through `Attestation.operation`.
 * *The reviewed commit.* A transition may be given the id of the commit its reviewer saw. It is performed only while
@@ -228,7 +264,7 @@ transitions:
   2026-12-08). For a transition that leaves a finalized state, as `publish` above, the commits count from the version
   before the one that state made, so the rule covers the people behind the approved version (owner, 2026-12-27): in
   the example the person who wrote or submitted it does not publish it, and neither does the person who approved it,
-  whose approval saved the commit that entered `approved`. With `distinct-from: [submit]` only the submitter is kept
+  whose approval saved the commit that entered `approved`. With `distinct-from submit` only the submitter is kept
   from it. The bound reaches one version back, so behind a chain of finalized states each transition declares the
   rule itself. A commit that changes nothing of a document but files below its reserved directory `gdr/` is the save
   of no editor. It is off unless a transition declares it. A listed transition on `save` that changes nothing is refused
