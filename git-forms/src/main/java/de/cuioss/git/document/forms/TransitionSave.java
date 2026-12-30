@@ -231,8 +231,10 @@ final class TransitionSave {
      * needs no earlier counter any more, so such a refusal, one for an exception of the earlier counter included, is
      * decided once more after a fetch, and a fetch that fails is the result; the step of the save asks again on every
      * attempt. A draft a former save applied without settling it may be the repeat of a first call whose entry
-     * exists (GDR-FORMS-9): it needs no number, so nothing is decided here, and the step allocates, or refuses the
-     * allocation, on the attempt that finds no entry.
+     * exists (GDR-FORMS-9): it needs no number, so a refusal is not returned for it, and the step allocates, or
+     * refuses the allocation, on the attempt that finds no entry. The clone holds the commit of such a save only
+     * after a fetch, since a push without an answer leaves the fetched branch as it was; so a refusal for a new
+     * entry that has a draft is decided after a fetch as well.
      *
      * @param key   the key of the call
      * @param draft the full name of the draft reference
@@ -240,23 +242,29 @@ final class TransitionSave {
      *         and for a key that is given none
      */
     private @Nullable Result notAllocated(DocumentKey key, String draft) {
+        @Nullable Result refused = refusedAllocation(key);
+        if (refused == null) {
+            return null;
+        }
         try {
             if (context.appliedBefore(key, draft)) {
                 return null;
             }
-        } catch (ReadFailure e) {
-            return TransitionOutcomes.readFailed(e);
-        }
-        @Nullable Result refused = refusedAllocation(key);
-        try {
-            if (refused == null || !context.needsEarlierCounter(key)) {
+            if (!context.draftedEntry(key, draft) && !context.needsEarlierCounter(key)) {
                 return refused;
             }
         } catch (ReadFailure e) {
             return TransitionOutcomes.readFailed(e);
         }
         StoreResult<List<String>> fetched = writer.fetch();
-        return fetched.isOk() ? refusedAllocation(key) : TransitionOutcomes.passOn(fetched);
+        if (!fetched.isOk()) {
+            return TransitionOutcomes.passOn(fetched);
+        }
+        try {
+            return context.appliedBefore(key, draft) ? null : refusedAllocation(key);
+        } catch (ReadFailure e) {
+            return TransitionOutcomes.readFailed(e);
+        }
     }
 
     /**

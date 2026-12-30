@@ -36,9 +36,10 @@ record FormerEntry(String number, String directory, String commitId) {
     /**
      * Finds the entry of an attempt: the store tells the step the former save of the draft and the paths it wrote
      * ({@link SaveStep.Attempt#formerSave()}), and the entry is the one directory of a running number among them
-     * whose file the tip holds. The store answers a save of this draft only, so an entry somebody else created is
-     * never taken. A former save that wrote into no directory of a running number or into several, and an entry
-     * whose file the tip lacks, name none.
+     * of the collection. The store answers a save of this draft only, so an entry somebody else created is never
+     * taken. A former save that wrote into no directory of a running number or into several names none. An entry
+     * whose file the tip lacks is still the entry of the draft: the draft never receives a second number, and the
+     * step decides from the status the tip holds for it.
      *
      * @param attempt        the attempt
      * @param numbering      the layout and the numbering of the kind
@@ -68,10 +69,7 @@ record FormerEntry(String number, String directory, String commitId) {
         }
         String number = numbers.iterator().next();
         @Nullable String directory = numbering.layout().directory(number).value();
-        if (directory == null || attempt.tipContent(directory + "/" + DocumentLayout.DOCUMENT_FILE).isEmpty()) {
-            return null;
-        }
-        return new FormerEntry(number, directory, former.get().commitId());
+        return directory == null ? null : new FormerEntry(number, directory, former.get().commitId());
     }
 
     /**

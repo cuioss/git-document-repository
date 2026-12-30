@@ -251,7 +251,8 @@ final class SaveTrees {
         } else {
             var read = READER.changes(repository, save.getParent(0).name(), save.name());
             if (!read.isOk()) {
-                return GitResult.of(read.outcome(), Objects.requireNonNullElse(read.detail(), save.name()));
+                @Nullable String detail = read.detail();
+                return GitResult.of(read.outcome(), detail == null ? save.name() : detail);
             }
             changes = Objects.requireNonNull(read.value());
         }

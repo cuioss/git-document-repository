@@ -1410,8 +1410,10 @@ written again after a save deleted it. Either way, read the draft before perform
 * *Finalize conflict*: `Result.NotPerformed`, `CONFLICT`; the saved state stays on the branch. See the retry below.
 * *`UNREACHABLE`, or `FAILED` of a push*: `Result.NotPerformed`. The save or the finalize may be published. Perform
   the same transition again with the same key and edits: nothing is applied twice and no second version is written.
-  ** A new numbered entry whose result carries `allocatedKey()` is performed again under that key: its save was
-     answered and settled the draft, and only the finalize is open. The ULID key would create a second entry.
+  ** A new numbered entry whose result carries `allocatedKey()` is performed again under that key and without
+     edits: its save was answered, applied the edits and settled the draft, and only the finalize is open. The ULID
+     key would create a second entry, and edits that name paths of the ULID key are `MALFORMED` under the key of
+     the number.
   ** A new numbered entry without `allocatedKey()` keeps the ULID key of the draft. The repeat is `Performed` and
      names the entry the first call created, with no second number (`LostAnswerNumberingTest`). Repeat the same
      transition: another one from the same state is `TRANSITION_REFUSED`. A file of the entry that somebody changed

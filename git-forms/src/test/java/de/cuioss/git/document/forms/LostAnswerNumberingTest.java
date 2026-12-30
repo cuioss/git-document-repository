@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 
@@ -50,6 +51,7 @@ import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -65,6 +67,8 @@ import org.junit.jupiter.api.io.TempDir;
 class LostAnswerNumberingTest {
 
     private static final String COUNTER = COLLECTION + "/" + DocumentLayout.COUNTER_FILE;
+
+    private static final String TEMPLATE = "templates/item.adoc.tpl";
 
     @TempDir
     Path temp;
@@ -151,6 +155,15 @@ class LostAnswerNumberingTest {
             ScriptedOperations operations) throws IOException {
         var definition = DocumentTransitionsTest.defined(numbered(), schema(), branching(), null);
         return DocumentTransitionsTest.open(Files.createDirectories(temp.resolve(name)), remote, definition,
+                new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY,
+                operations);
+    }
+
+    private DocumentTransitionsTest.Fixture openTemplated(LocalRemote remote, Kind kind, String template,
+            ScriptedOperations operations) throws IOException {
+        var parsed = Objects.requireNonNull(DocumentTemplate.parse(TEMPLATE, text(template)).value(), "a template");
+        var definition = DocumentTransitionsTest.defined(kind, schema(), branching(), parsed);
+        return DocumentTransitionsTest.open(Files.createDirectories(temp.resolve("templated")), remote, definition,
                 new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY,
                 operations);
     }
@@ -404,6 +417,66 @@ class LostAnswerNumberingTest {
                     () -> assertEquals(published, tip(remote.repository()), "the repeat wrote no save commit"),
                     () -> assertTrue(String.valueOf(onRemote.get(COLLECTION + "/R-001/document.yaml"))
                             .contains("Entry"), "the entry of the first call"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-9, GDR-FORMS-17: the repeat of a finalize into a frozen state does not write an output generated anew")
+    void repeatIntoAFrozenStateKeepsItsOutput(@Remote LocalRemote remote) throws Exception {
+        DocumentTransitionsTest.seedMain(remote);
+        var author = TestPersons.caller("p-author");
+        var kind = new Kind("entry", "register", COLLECTION, "schemas/item.schema.json", TEMPLATE, "workflows/approval.yaml",
+                new Numbering("R-", 3));
+        var draft = RunningNumbers.newKey(kind);
+        String published;
+        Map<String, String> afterFirst;
+        Result unseen;
+        try (var fixture = openTemplated(remote, kind, "= {{title}}\n",
+                new ScriptedOperations().loseAcknowledgment(branch()))) {
+            unseen = fixture.perform(author, ATTESTATION, draft, "seal", newEntry(draft, "Entry"));
+            published = tip(remote.repository());
+            afterFirst = files(remote.repository(), branch());
+        }
+        try (var fixture = openTemplated(remote, kind, "= {{title}}\nGenerated anew.\n", new ScriptedOperations())) {
+
+            var repeat = fixture.perform(author, ATTESTATION, draft, "seal", newEntry(draft, "Entry"));
+
+            var onRemote = files(remote.repository(), branch());
+            var output = COLLECTION + "/R-001/" + DocumentLayout.OUTPUT_FILE;
+            assertUnseen(unseen);
+            var performed = assertInstanceOf(Result.Performed.class, repeat,
+                    () -> "the repeat is performed: " + repeat.outcome() + " " + repeat.detail());
+            assertAll(
+                    () -> assertEquals("R-001", performed.key().id(), "the repeat names the entry"),
+                    () -> assertNotNull(performed.version(), "and finalized it"),
+                    () -> assertEquals("= Entry\n", afterFirst.get(output), "the output of the first call"),
+                    () -> assertEquals(published, tip(remote.repository()), "the repeat wrote no save commit"),
+                    () -> assertEquals(afterFirst, onRemote, "and the entry is as the first call wrote it"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-9: a draft whose entry lost its file since the first call receives no second number")
+    void repeatAfterTheEntryFileWasDeleted(@Remote LocalRemote remote) throws Exception {
+        DocumentTransitionsTest.seedMain(remote);
+        var author = TestPersons.caller("p-author");
+        try (var fixture = open(remote, "writer", new ScriptedOperations().loseAcknowledgment(branch()))) {
+            var draft = RunningNumbers.newKey(numbered());
+
+            var unseen = fixture.perform(author, ATTESTATION, draft, "submit", newEntry(draft, "Entry"));
+            Map<String, byte[]> without = new TreeMap<>();
+            files(remote.repository(), branch()).forEach((path, content) -> without.put(path, text(content)));
+            without.remove(COLLECTION + "/R-001/document.yaml");
+            DocumentTransitionsTest.commit(remote.repository(), branch(), without,
+                    ObjectId.fromString(tip(remote.repository())));
+            fixture.perform(author, ATTESTATION, draft, "submit", newEntry(draft, "Edited since"));
+
+            var onRemote = files(remote.repository(), branch());
+            assertUnseen(unseen);
+            assertAll(
+                    () -> assertEquals("1\n", onRemote.get(COUNTER), "one number"),
+                    () -> assertTrue(onRemote.keySet().stream().noneMatch(path -> path.startsWith(COLLECTION + "/R-002/")),
+                            "no second entry"));
         }
     }
 

@@ -225,6 +225,19 @@ final class TransitionContext {
     }
 
     /**
+     * Tells whether the draft of a new entry exists, on the clone as it is: only such a call can be the repeat of a
+     * first call (GDR-FORMS-9).
+     *
+     * @param key   the document or entry
+     * @param draft the full name of the draft reference
+     * @return whether the key is that of a new entry and its draft exists
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
+     */
+    boolean draftedEntry(DocumentKey key, String draft) {
+        return allocation(key) != null && clone.exists(draft);
+    }
+
+    /**
      * Tells whether a new entry needs the counter of the earlier repository, on the clone as it is (GDR-FORMS-24): its
      * repository takes new entries and holds no counter file. A refusal of {@link #noAllocation} then rests on a
      * counter the repository may no longer need, because another instance saved its first entry since the clone was
@@ -649,7 +662,8 @@ final class TransitionContext {
      * @return a fresh step
      */
     TransitionStep step(TransitionCall call, Supplier<FormsResult<Map<String, @Nullable Object>>> base) {
-        return new TransitionStep(guards.of(call), definition, output, new CatalogReferences(links), persons,
+        return new TransitionStep(guards.of(call), definition, output, new CatalogReferences(links),
+                new PersonFields(persons),
                 call.key().id(),
                 call.documentPath(), base, allocation(call.key()), stageChecks(call));
     }

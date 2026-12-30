@@ -2596,8 +2596,8 @@ key of the number, which the receipt of the save holds.
 ends as the passed-on `UNREACHABLE` or `FAILED` without a number, the draft of the ULID key is kept, and the caller
 performs the transition again under that key. The store tells the step of the repeat the former save and the paths
 it wrote (xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3], _A repeat after a lost answer_).
-The step takes the one directory of a running number among them whose `document.yaml` the tip holds for the entry,
-and then:
+The step takes the one directory of a running number among them for the entry, also when somebody deleted its
+`document.yaml` since, so the draft never receives a second number, and then:
 
 * allocates no number and leaves the counter as it is;
 * reads the operation the commit of the former save recorded in its trailer `Transition` or `Stage`. A call of
@@ -2618,7 +2618,8 @@ Two rules keep the repeat from writing what the first call could not have writte
   ids of the call name paths of the draft, which the branch never holds, so the store compares nothing here. The
   fields of `document.yaml` are merged as for every save (_The Merge Rule_).
 * A `to` state that is frozen takes no change of the draft: a repeat whose draft changes a file since is
-  `DOCUMENT_FROZEN`. The repeat without a change continues, and its `finalize` finalizes the entry.
+  `DOCUMENT_FROZEN`. The repeat without a change writes nothing into the entry, a regenerated output included, and
+  its `finalize` finalizes the entry as the former save wrote it.
 
 The entry is compared with the commit of the newest former save. After two lost answers in a row, a change somebody
 made between them is part of that commit's tree and is not told from the caller's own.
