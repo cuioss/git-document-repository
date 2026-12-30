@@ -61,7 +61,7 @@ import org.jspecify.annotations.Nullable;
  * The clauses carry what a state and a transition declare:
  * <ul>
  * <li>on a state {@value #FINALIZED} (a transition into the state finalizes), {@value #FROZEN} (a document finalized
- * into the state is never written again, GDR-FORMS-17), {@value #NOTIFY} with {@code <team>/<role>} and
+ * into the state is never written again, GDR-FORMS-17), {@value #NOTIFIED} with {@code <team>/<role>} and
  * {@value #RIGHT} with the right a caller needs to change the content of a document in the state;</li>
  * <li>in the header {@value #REOPEN_ON_SAVE} with a state that is not marked {@value #FINALIZED} (GDR-FORMS-18);</li>
  * <li>on a transition {@value #MECHANISM} with {@code intermediate-save}, {@code save} or {@code finalize} (without
@@ -71,7 +71,7 @@ import org.jspecify.annotations.Nullable;
  * {@value #DISTINCT_FROM} with ids of transitions of the unit and the word
  * {@value Transition.Distinct#EVERY_EDITOR} (GDR-FORMS-20).</li>
  * </ul>
- * A clause stands at most once at its place. A value of {@value #RIGHT} and of {@value #NOTIFY} is written without a
+ * A clause stands at most once at its place. A value of {@value #RIGHT} and of {@value #NOTIFIED} is written without a
  * blank, in the characters the text format of the engine takes in a clause.
  * <p>
  * An application declares clauses of its own with {@link #extendedBy(ClauseSpec...)}; the library never interprets
@@ -101,7 +101,7 @@ public final class DocumentDialect {
     public static final String FROZEN = "frozen";
 
     /** The clause of a state that names the holders of a role in a team a document in the state is brought to. */
-    public static final String NOTIFY = "notify";
+    public static final String NOTIFIED = "notify";
 
     /** The clause of a state and of a transition that names a right. */
     public static final String RIGHT = "right";
@@ -160,10 +160,11 @@ public final class DocumentDialect {
             builder.clause(Objects.requireNonNull(clause, "clause"));
         }
         return switch (builder.build()) {
-            case Built.Ready<Object, Object> ready -> FormsResult.ok(new DocumentDialect(ready.dialect()));
-            case Built.Refused<Object, Object> refused -> FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
-                    "dialect: " + String.join(", ", refused.findings().stream().map(Finding::rule).distinct()
-                            .toList())));
+            case Built.Ready<Object, Object>(Dialect<Object, Object> built) -> FormsResult.ok(
+                    new DocumentDialect(built));
+            case Built.Refused<Object, Object>(List<Finding> findings) -> FormsResult.passOn(StoreResult.of(
+                    StoreOutcome.MALFORMED,
+                    "dialect: " + String.join(", ", findings.stream().map(Finding::rule).distinct().toList())));
         };
     }
 
@@ -261,7 +262,7 @@ public final class DocumentDialect {
 
         @Override
         public String keyword() {
-            return NOTIFY;
+            return NOTIFIED;
         }
 
         @Override

@@ -182,7 +182,7 @@ public final class DocumentUnits {
         for (State state : declared.states()) {
             states.put(state.id(), new Marks(DocumentRules.isMarked(state, DocumentDialect.FINALIZED),
                     DocumentRules.isMarked(state, DocumentDialect.FROZEN),
-                    DocumentRules.value(state.clauses(), DocumentDialect.NOTIFY).map(DocumentUnits::membership)
+                    DocumentRules.value(state.clauses(), DocumentDialect.NOTIFIED).map(DocumentUnits::membership)
                             .orElse(null),
                     DocumentRules.value(state.clauses(), DocumentDialect.RIGHT).orElse(null), state.clauses()));
         }
@@ -322,7 +322,7 @@ public final class DocumentUnits {
                 unit.migrations(), unit.location());
     }
 
-    /** The team and the role of a clause {@value DocumentDialect#NOTIFY}, the role alone when it has no other form. */
+    /** The team and the role of a clause {@value DocumentDialect#NOTIFIED}, the role alone when it has no other form. */
     private static @Nullable Membership membership(String text) {
         String[] segments = text.split("/", -1);
         int team = nameLength(segments, 0);
@@ -335,7 +335,7 @@ public final class DocumentUnits {
                 String.join("/", Arrays.copyOfRange(segments, team, team + role)));
     }
 
-    /** Whether a text is of the form {@code <team>/<role>} of the clause {@value DocumentDialect#NOTIFY}. */
+    /** Whether a text is of the form {@code <team>/<role>} of the clause {@value DocumentDialect#NOTIFIED}. */
     static boolean isMembership(String text) {
         return membership(text) != null;
     }
@@ -435,7 +435,7 @@ public final class DocumentUnits {
      * The holders of a role in a team a document in a state is brought to; the library never interprets them.
      *
      * @param state the name of a state
-     * @return the team and the role of the clause {@value DocumentDialect#NOTIFY}, or empty for a state without it
+     * @return the team and the role of the clause {@value DocumentDialect#NOTIFIED}, or empty for a state without it
      *         and for a name the unit does not have
      * @throws NullPointerException if {@code state} is {@code null}
      */

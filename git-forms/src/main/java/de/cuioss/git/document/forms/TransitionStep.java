@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 
@@ -34,7 +33,6 @@ import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
-import de.cuioss.workflow.model.Instance;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -139,8 +137,7 @@ final class TransitionStep implements SaveStep {
     private static final StoreResult.Outcome NO_ENTRY = new StoreResult.PassedOn(GitOutcome.NOT_FOUND);
 
     private final Transition transition;
-    private final String kind;
-    private final DocumentUnits units;
+    private final DocumentDefinition definition;
     private final FormSchema schema;
     private final SchemaValidator validator;
     private final YamlDocumentCodec codec;
@@ -160,8 +157,6 @@ final class TransitionStep implements SaveStep {
     private @Nullable String lastTip;
     private @Nullable SaveReceipt receipt;
     private @Nullable DocumentKey receiptKey;
-    private @Nullable BooleanSupplier draftArrived;
-    private boolean overtaken;
 
     /**
      * Creates the step of one save.
@@ -191,8 +186,7 @@ final class TransitionStep implements SaveStep {
             Supplier<FormsResult<Map<String, @Nullable Object>>> base, @Nullable Allocation allocation, @Nullable StageChecks stageChecks) {
         this.guarded = guarded;
         this.transition = guarded.transition();
-        this.kind = definition.kind().id();
-        this.units = definition.units();
+        this.definition = definition;
         this.schema = definition.schema();
         this.validator = new SchemaValidator();
         this.codec = new YamlDocumentCodec(schema);
@@ -206,51 +200,10 @@ final class TransitionStep implements SaveStep {
         this.stageChecks = stageChecks;
     }
 
-    /**
-     * Makes the step of a save from the step alone ask on every attempt whether the caller has a draft by now. Such a
-     * save reads no draft, so a draft written after the call found none would stay unsaved beside a performed
-     * transition; the step refuses the attempt instead and {@link #overtaken()} tells the caller, which saves through
-     * the draft as for a draft that was there from the start.
-     *
-     * @param arrived whether the draft of the caller exists; it may throw {@link CloneReader.ReadFailure}
-     */
-    void refusingWhen(BooleanSupplier arrived) {
-        this.draftArrived = arrived;
-    }
-
-    /** Whether an attempt was refused because the draft of the caller arrived during the call. */
-    boolean overtaken() {
-        return overtaken;
-    }
-
-    /** Whether the draft of the caller arrived; a failed read is the failure the rules of an attempt answer. */
-    private Optional<Refusal> arrivedDraft() {
-        BooleanSupplier arrived = draftArrived;
-        if (arrived == null) {
-            return Optional.empty();
-        }
-        try {
-            if (!arrived.getAsBoolean()) {
-                return Optional.empty();
-            }
-        } catch (CloneReader.ReadFailure e) {
-            TransitionGuards.Refused failed = TransitionGuards.readFailed(e);
-            return Optional.of(refuse(failed.outcome(), failed.detail(), null));
-        }
-        overtaken = true;
-        return Optional.of(refuse(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)),
-                TransitionGuards.DRAFT_CONTENT, null));
-    }
-
     @Override
     public Outcome apply(Attempt attempt) {
         ran = true;
         lastTip = attempt.tip();
-        startAttempt();
-        Optional<Refusal> arrived = arrivedDraft();
-        if (arrived.isPresent()) {
-            return arrived.get();
-        }
         // the edits of the attempt are the draft's alone here: the edits of this step are its result
         Optional<TransitionGuards.Refused> foreign = OwnFiles.attempt(attempt, directory());
         if (foreign.isPresent()) {
@@ -282,19 +235,21 @@ final class TransitionStep implements SaveStep {
     Outcome check(Attempt attempt) {
         startAttempt();
         Optional<byte[]> tipContent = attempt.tipContent(documentPath);
-        FormsResult<Instance> current = DocumentStatus.read(codec, attempt::tipContent, documentPath, kind, units);
+        FormsResult<AttemptWrite> current = AttemptWrite.read(codec, attempt::tipContent, documentPath, definition);
         if (!current.isOk()) {
             return refuse(current.outcome(), Objects.requireNonNull(current.detail()), null);
         }
-        Instance instance = Objects.requireNonNull(current.value());
-        Optional<TransitionGuards.Refused> notWritable = guarded.notWritableIn(instance.state());
+        AttemptWrite content = Objects.requireNonNull(current.value());
+        Optional<TransitionGuards.Refused> notWritable = guarded.notWritableIn(content.state());
         if (notWritable.isPresent()) {
             return refuse(notWritable.get().outcome(), notWritable.get().detail(), null);
         }
-        if (!transition.from().equals(instance.state())) {
+        if (!transition.from().equals(content.state())) {
             return refuse(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NOT_IN_CURRENT_STATE, null);
         }
-        FormsResult<Instance> advanced = advance(instance);
+        TransitionCall call = guarded.call();
+        FormsResult<AttemptWrite> advanced = content.advance(
+                call.stageOperation() != null ? null : transition.id(), call.at());
         if (!advanced.isOk()) {
             return refuse(advanced.outcome(), Objects.requireNonNull(advanced.detail()), null);
         }
@@ -302,8 +257,7 @@ final class TransitionStep implements SaveStep {
         if (!written.isOk()) {
             return refuse(written.outcome(), Objects.requireNonNull(written.detail()), null);
         }
-        Written content = new Written(Objects.requireNonNull(written.value()),
-                DocumentStatus.encode(Objects.requireNonNull(advanced.value())));
+        content.document(Objects.requireNonNull(written.value()));
         Optional<TransitionGuards.Refused> guard = guarded.attempt(attempt, directory(), content.document());
         if (guard.isPresent()) {
             return refuse(guard.get().outcome(), guard.get().detail(), null);
@@ -321,22 +275,11 @@ final class TransitionStep implements SaveStep {
     }
 
     /**
-     * The status the attempt writes: the instance on the tip advanced by the transition, one step of the engine, and
-     * the instance as it is for a stage operation, which is no transition. The time of the step is that of the call,
-     * fixed before the first attempt.
-     */
-    private FormsResult<Instance> advance(Instance instance) {
-        TransitionCall call = guarded.call();
-        return call.stageOperation() != null ? FormsResult.ok(instance)
-                : units.advance(instance, transition.id(), call.at());
-    }
-
-    /**
      * Continues an attempt of a document of a kind with stages (GDR-FORMS-5): reads the data of the tip, writes the part
      * of the stage of a {@code complete} or {@code reopen} as the attempt holds it, and checks the attempt against the
      * tip with the stage checks before the data are validated.
      */
-    private Outcome staged(Attempt attempt, StageChecks checks, Written content) {
+    private Outcome staged(Attempt attempt, StageChecks checks, AttemptWrite content) {
         FormsResult<Map<String, @Nullable Object>> tip = checks.tipData(attempt);
         if (!tip.isOk()) {
             return refuse(tip.outcome(), Objects.requireNonNull(tip.detail()), null);
@@ -373,7 +316,7 @@ final class TransitionStep implements SaveStep {
         if (content.isEmpty()) {
             return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED), documentPath + ": missing file", null);
         }
-        Written saved = new Written(content.get(), null);
+        AttemptWrite saved = AttemptWrite.ofSaved(content.get());
         return checkedEdits(attempt, new Overlay(attempt, documentPath, saved, null), saved,
                 Destination.inPlace(unit, documentPath, List.of()), null);
     }
@@ -387,7 +330,7 @@ final class TransitionStep implements SaveStep {
      * re-applied attempt reads the counter of its new tip again. An attempt in a repository that takes no new entry of
      * its alias allocates nothing ({@link #reached}).
      */
-    private Outcome allocate(Attempt attempt, Allocation numbering, Written content) {
+    private Outcome allocate(Attempt attempt, Allocation numbering, AttemptWrite content) {
         String counterPath = numbering.layout().counter();
         FormsResult<Long> reached = reached(RunningNumbers.Tip.of(attempt), numbering);
         @Nullable Long read = reached.value();
@@ -586,7 +529,7 @@ final class TransitionStep implements SaveStep {
             return new FormsResult<>(started.outcome(), null, started.detail());
         }
         return codec.encode(StateMerge.merge(tip, Objects.requireNonNull(draft.value()),
-                Objects.requireNonNull(started.value()), kind), documentPath);
+                Objects.requireNonNull(started.value()), definition.kind().id()), documentPath);
     }
 
     /** The base of the merge; an I/O failure while reading the clone is the failure the rules of an attempt answer. */
@@ -608,7 +551,7 @@ final class TransitionStep implements SaveStep {
      * @param staged      the stage checks of the attempt against its tip, applied before the validation; {@code null}
      *                    for a kind without stages and for the checks of a saved commit
      */
-    private Outcome checkedEdits(Attempt attempt, OutputCheck.DocumentFiles files, Written written,
+    private Outcome checkedEdits(Attempt attempt, OutputCheck.DocumentFiles files, AttemptWrite written,
             Destination destination, @Nullable StagePass staged) {
         String name = destination.unit();
         String path = destination.path();
@@ -715,12 +658,12 @@ final class TransitionStep implements SaveStep {
      * The edits of a checked attempt: the file, the regenerated output when the kind generates one, and the further
      * edits; a refusal when the output cannot be generated.
      */
-    private Outcome edits(OutputCheck.DocumentFiles files, Written written, Destination destination) {
+    private Outcome edits(OutputCheck.DocumentFiles files, AttemptWrite written, Destination destination) {
         List<GitTreeEdit> edits = new ArrayList<>();
         edits.add(new GitTreeEdit.Put(destination.writtenPath(), written.document()));
         byte @Nullable [] status = written.status();
         if (status != null) {
-            edits.add(new GitTreeEdit.Put(DocumentStatus.path(destination.writtenPath()), status));
+            edits.add(new GitTreeEdit.Put(AttemptWrite.statusPath(destination.writtenPath()), status));
         }
         if (output.generates()) {
             FormsResult<byte[]> generated = output.generate(files, destination.unit());
@@ -818,7 +761,7 @@ final class TransitionStep implements SaveStep {
 
     /** Whether the transition checks {@code required}: it leaves the initial state, or it finalizes (GDR-FORMS-2). */
     private boolean checksRequired() {
-        String initialState = units.initialState();
+        String initialState = AttemptWrite.initialState(definition);
         boolean leavesInitial = transition.from().equals(initialState) && !transition.to().equals(initialState);
         return leavesInitial || transition.mechanism() == Mechanism.FINALIZE;
     }
@@ -830,30 +773,6 @@ final class TransitionStep implements SaveStep {
 
     private static <T> FormsResult<T> malformed(String detail) {
         return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, detail));
-    }
-
-    /**
-     * What an attempt writes of a document or entry beside its parts and its output: the content of
-     * {@value DocumentLayout#DOCUMENT_FILE} and the content of the status file ({@link DocumentStatus}), which the
-     * checks of a saved commit, which write nothing, leave out.
-     */
-    private static final class Written {
-
-        private final byte[] document;
-        private final byte @Nullable [] status;
-
-        Written(byte[] document, byte @Nullable [] status) {
-            this.document = document;
-            this.status = status;
-        }
-
-        byte[] document() {
-            return document;
-        }
-
-        byte @Nullable [] status() {
-            return status;
-        }
     }
 
     /**
@@ -919,10 +838,10 @@ final class TransitionStep implements SaveStep {
 
         private final Attempt attempt;
         private final String path;
-        private final Written content;
+        private final AttemptWrite content;
         private final GitTreeEdit.@Nullable Put part;
 
-        Overlay(Attempt attempt, String path, Written content, GitTreeEdit.@Nullable Put part) {
+        Overlay(Attempt attempt, String path, AttemptWrite content, GitTreeEdit.@Nullable Put part) {
             this.attempt = attempt;
             this.path = path;
             this.content = content;
@@ -935,7 +854,7 @@ final class TransitionStep implements SaveStep {
                 return Optional.of(content.document().clone());
             }
             byte @Nullable [] status = content.status();
-            if (status != null && DocumentStatus.path(path).equals(requested)) {
+            if (status != null && AttemptWrite.statusPath(path).equals(requested)) {
                 return Optional.of(status.clone());
             }
             GitTreeEdit.@Nullable Put written = part;

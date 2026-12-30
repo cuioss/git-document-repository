@@ -300,7 +300,7 @@ public final class OutputCheck {
      */
     private List<String> units(Collection<String> files, Collection<String> others) {
         String prefix = layout.collectionDirectory() + "/";
-        TreeSet<String> units = new TreeSet<>();
+        TreeSet<String> names = new TreeSet<>();
         for (String name : List.of(DocumentLayout.DOCUMENT_FILE, DocumentLayout.OUTPUT_FILE)) {
             String suffix = "/" + name;
             Stream.concat(files.stream(), others.stream())
@@ -308,9 +308,9 @@ public final class OutputCheck {
                             && path.endsWith(suffix))
                     .map(path -> path.substring(prefix.length(), path.length() - suffix.length()))
                     .filter(unit -> !unit.isEmpty() && unit.indexOf('/') < 0 && unit.charAt(0) != '.')
-                    .forEach(units::add);
+                    .forEach(names::add);
         }
-        return List.copyOf(units);
+        return List.copyOf(names);
     }
 
     /**
