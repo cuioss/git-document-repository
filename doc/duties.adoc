@@ -341,7 +341,8 @@ reference it stops every fetch, save and finalize of the repository.
 |Every draft expiry ends as `FAILED` and deletes nothing (`GIT_STORE-122`). The file stops what it names: a damaged
 draft takes no write, and a damaged branch file takes its branch out of saves and finalizes, ends `fetch()` as
 `FAILED`, keeps the index stale and lets no checkpoint be made (`GIT_STORE-126`); with `main` no document is
-finalized. The saves, finalizes and snapshots of the other users go on. A damaged `packed-refs` stops every save,
+finalized. A writer opened beside such a branch reads it as missing and tells so: searches, the person directory, the
+catalogs and the inboxes that read it answer `UNAVAILABLE` until the file is repaired and one fetch has run. The saves, finalizes and snapshots of the other users go on. A damaged `packed-refs` stops every save,
 fetch and opening. No log line names the file.
 |xref:../git-store/doc/usage.adoc#damaged-reference[Using `git-store`, A damaged reference file]
 |===

@@ -84,6 +84,8 @@ Statements about JGit were checked against the source of version 8.0.0.
 
 *Severity:* medium. *Category:* concurrency. *Verified:* reproduced.
 
+*Fixed:* #308, a `fetch`, a `save` and a `finalizeVersion` from a thread that holds a lock of the clone, inside a `SaveStep` or the provider of an anchoring, are `REFUSED` before anything is read or written (`fetch: refused inside a callback that holds a lock of the clone`, `write: refused inside a callback that holds a lock of the clone`), so no call ends under the transport lock of another and waits there for the lock of an index or a subscription. An `IndexContributor` and a `CommitListener` run after those locks were released and go on calling the writer; the indexes of all writers of a clone share one lock (`NestedWriterCallTest`).
+
 *Where:* `store/CloneSchedules.java:130-139`; `store/ExplicitSave.java:432-434`; `store/StoreIndex.java:212`, `234`, `256`; `store/ListenerDispatch.java:526-528`.
 
 *Claimed:* "The draft write, save, finalize and fetch take only locks the thread may take again." (`git-store/doc/design.adoc:622`, on a step that calls the writer) and "no thread waits for the index lock while holding a clone lock" (`design.adoc:1197`).
@@ -147,6 +149,8 @@ A comparison with `exactRef` alone is not enough: it answers `null` when the dir
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
+*Fixed:* #308, every operation hands its moves to the events of every other writer open on the clone (`StoreEvents.handOver`), so their indexes refresh and their listeners are called, each commit once per subscription; an exception of one writer's observer keeps no other writer from the move (`SeveralWritersTest`).
+
 *Where:* `store/CloneOpening.java:307-333`; `store/BranchHold.java:510-519`; `store/StoreIndex.java:256-262`.
 
 *Claimed:* "an index follows its clone, and a clone is as current as its last fetch" (`store/StoreIndex.java:523-524`).
@@ -168,6 +172,8 @@ The design (2600-2606), the guide itself (883-888) and `BranchHoldTest` treat se
 === STORE-C-4: One failed read drops a queued move; the person directory then goes on answering a revoked role
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Fixed:* #308, a move whose walk failed is put back and delivered with the next save, finalize or fetch of a writer of the clone, also one that moves nothing, and holds back no move behind it; the first failure logs `GIT_STORE-127` at WARN with the alias and calls `CommitListener.missed`, on which the person directory and the catalogs answer `UNAVAILABLE` until their next refresh (`CommitListenerTest.unreadMoveIsDeliveredByTheNextOperation`, `MainFaultTest.roleTakenAwayThroughASecondWriterIsGone`).
 
 *Where:* `store/ListenerDispatch.java:646-653`, `696-704`.
 

@@ -158,6 +158,50 @@ final class DocumentPaths {
     }
 
     /**
+     * What a tree walk takes of one document or entry: its paths, and the directories on the way to them, which are
+     * the only ones the walk enters. Every layout of a document names its paths by one prefix, {@code <collection>/<id>} followed by
+     * the end of the path, a slash or a dot (the class description), so it takes exactly the entries with
+     * that prefix: the file {@code <collection>/<id>}, everything below {@code <collection>/<id>/} and the files
+     * {@code <collection>/<id>.<suffix>}. It may take a path that belongs to no document, as the file
+     * {@code <collection>/<id>.}; {@link #documents} leaves such a path out, as it does for a walk of the whole
+     * collection, so the grouped result is the same as that of the whole collection for this document.
+     */
+    static final class Within {
+
+        private final String document;
+
+        /**
+         * @param key the document or entry whose paths the walk takes
+         * @throws NullPointerException if {@code key} is {@code null}
+         */
+        Within(DocumentKey key) {
+            Objects.requireNonNull(key, "key");
+            this.document = key.collection().directory() + "/" + key.id();
+        }
+
+        /**
+         * @param path    the repository-relative path of an entry of the walk
+         * @param subtree whether the entry is a directory
+         * @return whether the walk takes the entry: a file of the document, or a directory to enter
+         */
+        boolean takes(String path, boolean subtree) {
+            if (path.length() < document.length()) {
+                // a directory on the way to the document
+                return subtree && document.startsWith(path + "/");
+            }
+            if (!path.startsWith(document)) {
+                return false;
+            }
+            if (path.length() == document.length() || path.charAt(document.length()) == '/') {
+                return true;
+            }
+            // the file with a suffix; a directory of that name belongs to no document
+            return path.charAt(document.length()) == '.' && !subtree
+                    && path.indexOf('/', document.length()) < 0;
+        }
+    }
+
+    /**
      * The key of a path among the collections: that of the first collection whose directory holds a document the
      * path belongs to. The directories of the collections of one repository do not lie in one another, since their
      * names differ and the paths of two aliases of one repository do not overlap.

@@ -400,8 +400,8 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         }
         DocumentKey key = value(named);
         if (held(key).isEmpty()) {
-            // another instance may have delivered it since the last fetch
-            StoreResult<List<String>> fetched = writer.fetch();
+            // another instance may have delivered it since the last fetch; the call uses the inbox of the caller alone
+            StoreResult<List<String>> fetched = writer.fetchFor(StoreReferences.target(key)::equals);
             if (!fetched.isOk()) {
                 return passOn(fetched);
             }
@@ -486,7 +486,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
     public StoreResult<Integer> expire(Caller caller, Attestation attestation, Instant now) {
         Objects.requireNonNull(attestation, ATTESTATION);
         Objects.requireNonNull(now, "now");
-        StoreResult<Caller> started = start(caller);
+        StoreResult<Caller> started = start(caller, Inbox::isInbox);
         if (!started.isOk()) {
             return passOn(started);
         }
@@ -589,7 +589,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         if (!branch.isOk()) {
             return StoreResult.of(StoreOutcome.MALFORMED, INVALID_RECIPIENT);
         }
-        StoreResult<Caller> started = start(caller);
+        StoreResult<Caller> started = start(caller, value(branch)::equals);
         if (!started.isOk()) {
             return passOn(started);
         }
@@ -648,7 +648,8 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         if (target == writer || OpenMessages.sharesRemote(writer, target)) {
             return StoreResult.of(StoreOutcome.MALFORMED, SAME_REPOSITORY);
         }
-        StoreResult<List<String>> fetched = writer.fetch();
+        // the call reads every inbox, also one the clone lacks because the store could not check it
+        StoreResult<List<String>> fetched = writer.fetchFor(Inbox::isInbox);
         if (!fetched.isOk()) {
             return passOn(fetched);
         }
@@ -687,13 +688,17 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         return StoreResult.ok(open);
     }
 
-    /** Resolves the caller of an operation of several steps, held to its pseudonym, and fetches the branches. */
-    private StoreResult<Caller> start(Caller caller) {
+    /**
+     * Resolves the caller of an operation of several steps, held to its pseudonym, and fetches the branches. The
+     * operation names the inboxes it reads or writes, so the fault of another branch of the repository does not end it
+     * ({@link StoreWriter#fetchFor}), and the fault of one of its own does, also of one the clone lacks.
+     */
+    private StoreResult<Caller> start(Caller caller, Predicate<String> uses) {
         StoreResult<String> pseudonym = writer.pseudonym(caller);
         if (!pseudonym.isOk()) {
             return passOn(pseudonym);
         }
-        StoreResult<List<String>> fetched = writer.fetch();
+        StoreResult<List<String>> fetched = writer.fetchFor(uses);
         return fetched.isOk() ? StoreResult.ok(caller.expecting(value(pseudonym))) : passOn(fetched);
     }
 

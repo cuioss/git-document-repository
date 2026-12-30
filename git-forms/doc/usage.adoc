@@ -688,7 +688,9 @@ Source: `DocumentSearchTest#tagsDueDeadlineAndOpenStage`.
 
 What a search answers instead of a list:
 
-* `UNAVAILABLE` while the index is stale or when a refresh changed it as the search began, while a tag catalog a
+* `UNAVAILABLE` while the index is stale, which includes a branch it reads that is missing from the clone because the
+  store could not check it (xref:../../git-store/doc/usage.adoc#_fetch[Using `git-store`, Fetch]), or when a refresh
+  changed it as the search began, while a tag catalog a
   criterion names cannot be read, and for a due search when the state history of a document cannot be read;
 * `MALFORMED` for a criterion that is malformed or unknown, naming its position and never its value
   (`tags.allOf[0]: no entry of its tag catalog`): an unknown kind, state, stage or tag is never an empty list;
