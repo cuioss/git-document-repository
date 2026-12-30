@@ -38,6 +38,10 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-1[GDR-FORMS-1].
 * The work of one check of data against a schema must be bounded, whatever the depth of the data and the shape of the
   schema. A check beyond the bound must be a validation failure that names the limit, never a passed check. The bound
   must count work and must not depend on time.
+* The bound must hold whatever the data carry: no value of the data may raise it. Every schema must count, a boolean
+  schema included. Data that a schema looks at once for each value must stay within the bound, whatever their size.
+* A document stored beyond a bound of the check must be saved by an edit that brings it within the bound, and what it
+  holds must count as held (<<GDR-FORMS-10>>, <<GDR-FORMS-12>>, <<GDR-FORMS-13>>).
 * The check of mandatory fields must apply a schema to a value once, however many branches lead to it.
 * The check of `uniqueItems` must look at each item once.
 * A schema object that names another dialect than the one of the file must be refused as malformed when the schema is

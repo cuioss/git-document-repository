@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.SortedMap;
 
 
 import lombok.Builder;
@@ -176,6 +177,27 @@ public interface RepositoryOperations {
      *         {@link GitOutcome#NOT_A_REPOSITORY} or {@link GitOutcome#FAILED} for any other failure
      */
     GitResult<List<RefUpdate>> fetch(FetchInput input);
+
+    /**
+     * Lists the references a configured remote advertises that a fetch of the input would ask for: those the source
+     * of one of its reference specifications matches. Nothing is fetched and nothing is written. A caller whose fetch
+     * of several references failed learns their names from it and fetches them one by one, so the reference whose
+     * fetch fails is named.
+     * <p>
+     * The remote is reached as {@link #fetch(FetchInput)} reaches it: under the remote policy, with the credentials
+     * of the call only, verifying the certificate of an HTTPS server and over the smart protocol only. The deadline
+     * of a transfer ends an advertisement over HTTP; over another transport, as to a local path, JGit 8.0.0
+     * {@code LsRemoteCommand} takes no progress monitor, and the timeout per read alone bounds the call. An input
+     * without a reference specification stands for those the remote is configured with, as for a fetch, and a
+     * reference a negative specification matches is left out, as a fetch leaves it out. A name that is no valid
+     * reference name is left out; {@code prune} of the input has no meaning here.
+     *
+     * @param input the input
+     * @return {@link GitOutcome#OK} with the object id of every such reference by its full name, sorted by name;
+     *         otherwise the outcomes of {@link #fetch(FetchInput)} for a remote that is refused, unknown, unreachable
+     *         or refuses the credentials, and {@link GitOutcome#FAILED} for any other failure
+     */
+    GitResult<SortedMap<String, String>> advertised(FetchInput input);
 
     /**
      * Pushes one reference to a configured remote, optionally bound to the expected remote head (lease). The local
@@ -663,10 +685,22 @@ public interface RepositoryOperations {
      *                     {@code credentials} only
      * @param pushRefSpecs the push reference specifications of remote {@code origin}; empty for none
      * @param credentials  the credentials of this call; {@code null} when none
+     * @param unfetched    whether a clone that is created fetches nothing: it then holds its remote and no reference,
+     *                     the remote is not contacted, and its caller fetches; its configuration holds the value
+     *                     {@code gdr.unfetched = true} ({@link #UNFETCHED_SECTION}, {@link #UNFETCHED_KEY}) from
+     *                     before the clone appears at {@code gitDir}, for the caller to remove once it fetched, so a
+     *                     caller that ends before its fetch leaves a clone that tells so; {@code false} by default
      * @since 0.1
      */
     @Builder
-    record CloneInput(Path gitDir, String url, List<String> pushRefSpecs, @Nullable CredentialsProvider credentials) {
+    record CloneInput(Path gitDir, String url, List<String> pushRefSpecs, @Nullable CredentialsProvider credentials,
+    boolean unfetched) {
+
+        /** The configuration section of the value a clone created without its fetch holds. */
+        public static final String UNFETCHED_SECTION = "gdr";
+
+        /** The configuration key of the value a clone created without its fetch holds. */
+        public static final String UNFETCHED_KEY = "unfetched";
 
         /**
          * Requires the git directory, the URL and the push reference specifications, and copies the latter.
@@ -675,6 +709,7 @@ public interface RepositoryOperations {
          * @param url          the URL
          * @param pushRefSpecs the push reference specifications
          * @param credentials  the credentials
+         * @param unfetched    whether a created clone fetches nothing
          * @throws NullPointerException if {@code gitDir}, {@code url} or {@code pushRefSpecs} is {@code null}
          */
         public CloneInput {
@@ -690,7 +725,8 @@ public interface RepositoryOperations {
          */
         @Override
         public String toString() {
-            return "CloneInput[gitDir=" + gitDir + ", pushRefSpecs=" + pushRefSpecs + "]";
+            return "CloneInput[gitDir=" + gitDir + ", pushRefSpecs=" + pushRefSpecs + ", unfetched=" + unfetched
+                    + "]";
         }
 
         /**

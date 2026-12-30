@@ -70,10 +70,15 @@ final class EvaluatedLocations {
     private static final String IF = "if";
 
     /** The keywords whose list of sub-schemas is applied in place. */
-    private static final List<String> IN_PLACE_LISTS = List.of("allOf", "anyOf", "oneOf");
+    private static final String ALL_OF = "allOf";
+
+    /** The keywords whose list of sub-schemas is applied in place. */
+    private static final List<String> IN_PLACE_LISTS = List.of(ALL_OF, "anyOf", "oneOf");
 
     private final FormSchema schema;
     private final Map<Object, Map<Object, MatchBudget.Apart<Boolean>>> satisfied = new IdentityHashMap<>();
+    /** Whether the schema file holds a {@code $dynamicRef}; {@code null} until it is asked. */
+    private @Nullable Boolean placed;
 
     /**
      * Creates the evaluation of one check.
@@ -209,11 +214,57 @@ final class EvaluatedLocations {
         Map<Object, MatchBudget.Apart<Boolean>> byValue = satisfied.computeIfAbsent(subSchema,
                 _ -> new IdentityHashMap<>());
         MatchBudget budget = MatchBudget.current();
-        // IdentityHashMap admits the null value as a key; the validation never calls back into this method
-        MatchBudget.Apart<Boolean> answer = byValue.computeIfAbsent(value.value(), key -> budget.apart(
-                () -> prepared.validator().validate(applied.get(), DataNode.root(key)).isValid()));
+        // IdentityHashMap admits the null value as a key
+        MatchBudget.@Nullable Apart<Boolean> answer = byValue.get(value.value());
+        if (answer == null) {
+            answer = budget.apart(
+                    () -> prepared.validator().validate(applied.get(), DataNode.root(value.value())).isValid());
+            byValue.put(value.value(), answer);
+            imply(map, value.value(), answer.result());
+        }
         budget.refuseBelow(value.pointer(), answer.refused());
         return answer.result();
+    }
+
+    /**
+     * Keeps the answers that the answer of a sub-schema for a value settles, so that no validation is made for them:
+     * a value that satisfies a schema satisfies each member of its {@code allOf} and the target of its {@code $ref},
+     * and a value that does not satisfy a schema holding a {@code $ref} alone does not satisfy the target. A schema
+     * that includes another one through {@code allOf} and {@code $ref} is so validated once, and not once more for
+     * each schema it includes. The matches refused in the validation are recorded with its own answer.
+     * <p>
+     * Nothing is settled for a schema file that holds a {@code $dynamicRef}: its target depends on the schema
+     * resources entered before it, which differ between a schema applied within another one and applied alone.
+     */
+    private void imply(Map<?, ?> subSchema, @Nullable Object value, boolean holds) {
+        if (placed()) {
+            return;
+        }
+        List<Map<?, ?>> settled = new ArrayList<>();
+        if (holds && subSchema.get(ALL_OF) instanceof List<?> members) {
+            members.forEach(member -> FormSchema.addSchema(settled, member));
+        }
+        if (holds || subSchema.size() == 1) {
+            settled.addAll(schema.referencedSchemas(subSchema));
+        }
+        for (Map<?, ?> included : settled) {
+            Map<Object, MatchBudget.Apart<Boolean>> byValue = satisfied.computeIfAbsent(included,
+                    _ -> new IdentityHashMap<>());
+            if (byValue.putIfAbsent(value, new MatchBudget.Apart<>(holds, List.of())) == null) {
+                imply(included, value, holds);
+            }
+        }
+    }
+
+    /** Whether the schema file holds a {@code $dynamicRef}, so that what a schema answers depends on its place. */
+    private boolean placed() {
+        @Nullable Boolean known = placed;
+        if (known == null) {
+            known = schema.prepared().applied().keySet().stream()
+                    .anyMatch(schemaObject -> schemaObject instanceof Map<?, ?> map && map.containsKey("$dynamicRef"));
+            placed = known;
+        }
+        return known;
     }
 
     /**

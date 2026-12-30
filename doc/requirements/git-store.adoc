@@ -505,8 +505,23 @@ decision of 2026-12-26.
   reached since.
 * A held branch must not stop another: every other branch must be moved, read, searched and saved. A finalize writes
   onto `main`, so every other branch must be finalized as well unless `main` is the held one.
-* A branch with a commit that cannot be read, or whose reference cannot be moved, must end the opening, fetch, save or
-  finalize with a failure that names it, after the other branches were moved.
+* A branch that cannot be checked must stop itself and no other branch (the owner's decision of 2026-12-29). It
+  cannot be checked when a commit of it cannot be read, when the file of its reference or of its fetched tip in the
+  clone is no reference, when the fetch of its tip fails while the other branches can be fetched, or when its
+  reference cannot be moved:
+** it must take no save, and no finalize that works from it; with `main` in that state every finalize must be
+   refused. The refusal must name the branch;
+** every other branch must be fetched, held, read, searched, saved and finalized;
+** a branch the opening could not check must not be readable in its clone, whatever an earlier opening checked;
+** a clone created without its fetch must be fetched by every opening until one fetched it;
+** no key restriction may be lost: a branch with an offending commit must stay held beside it;
+** a fetch must not write the damaged file of a fetched tip anew;
+** the opening must succeed and report the branch, unless the branch could not be moved back before a commit it is
+   held before; a fetch the application asks for must end, after the other
+   branches were moved, with a failure that names it; the store must log the number of such branches, never a name;
+** the store must create no new checkpoint while a branch is in that state.
+* A fetch that ends as a failure must still report the checkpoint tags and the notes of a provider it removed or set
+  back (<<GDR-STORE-16>>).
 * A lock file of a reference that a process which ended left in the clone must not stop the repository after a
   restart: the opening of the first writer of a clone in a process must remove it and log a warning. The log must
   name no reference.

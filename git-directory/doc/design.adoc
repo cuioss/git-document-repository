@@ -798,6 +798,10 @@ files, from a failed image save or a refused erasure, therefore never reaches `m
 they are, and no unreferenced image file is added
 (`ProfileImageWritesTest#shouldKeepTheImageForAWriteAfterAFailedImageSave`,
 `ErasureTest#shouldKeepTheImageForAWriteAfterARefusedErasure`, `PersonSaveTest#shouldDiscardTheDraftARefusedSaveLeft`).
+The discard gives up a left draft whose reference file is no reference as well, since the write of the person asks
+for the left draft to be discarded and nothing can be read from that file
+(`PersonSaveTest#shouldGiveUpADamagedLeftoverDraft`); a discard that fails ends the write as `FAILED` with nothing
+written (`PersonSaveTest#shouldWriteNothingWhenTheDiscardFails`).
 A discard that does not succeed ends the write with its passed-on outcome, nothing written
 (`PersonSaveTest#shouldWriteNothingWhenTheDiscardFails`).
 

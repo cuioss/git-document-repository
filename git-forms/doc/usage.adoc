@@ -802,11 +802,24 @@ many steps, is `INVALID` at the field, whatever else the data holds. So give a f
 `maxLength` or keep it as a narrative. The keys of `patternProperties` and the names they match follow the
 same rule (`PatternLimitsTest`).
 
-One check makes at most 131,072 evaluations of keywords and 32 more for each value of the data; beyond that the data
-is `INVALID` with one finding at the document, `needs more evaluations of the schema than one check makes: 131072 and
-32 for each value of the data`. An ordinary schema needs a few evaluations per value and never comes near it. A
-recursive schema does when two branches describe the same children: the validator evaluates every branch of `allOf`,
-`anyOf` and `oneOf`, so each level of the data doubles the work. A tree of conditions whose `oneOf` has a branch for
+One check makes at most 131,072 evaluations of a keyword on a value the keyword was evaluated on before; beyond that
+the data is `INVALID` with one finding at the document, `needs more than 131072 evaluations of a keyword of the schema
+on a value it was evaluated on before`. The first evaluation of each keyword on each value is not counted, and no
+value adds to the limit. The document itself and the name of a property that `propertyNames` checks are values too.
+A schema that looks at each value once therefore passes whatever the size of the data: 60,000
+rows of two fields take 300,004 evaluations, and 1,000 rows with a choice of 250 labelled entries (`oneOf` of
+`const` with `title`) 504,004, none of them a second one (`RecursiveSchemaCostTest`, `RepeatedEvaluationsTest`). A
+boolean schema counts as every other, so `additionalProperties: false` and `items: false` are evaluated once for each
+property or item they refuse.
+
+A schema evaluates again where it applies one schema object to a value several times. The common case is a list of
+rows of several kinds whose alternatives each include a common base: with `oneOf` of three alternatives that each hold
+`allOf: [{"$ref": "#/$defs/base"}]`, the keywords of the base are evaluated three times on every row. Each row then
+takes the evaluations of the base on it once for every alternative but the first: with a base of three fields, such a
+list passes with 2,000 rows and not with 20,000. Put the base beside the choice, `"allOf": [{"$ref": "#/$defs/base"}],
+"oneOf": […]` on the row, and the same 20,000 rows pass (`RepeatedEvaluationsTest`). A
+recursive schema evaluates again when two branches describe the same children: the validator evaluates every branch of
+`allOf`, `anyOf` and `oneOf`, so each level of the data doubles the work. A tree of conditions whose `oneOf` has a branch for
 `and` and one for `or`, both with `"of": {"items": {"$ref": …}}`, passes with five levels of three conditions each and
 not with six. Write such a schema so that one branch describes the children:
 
@@ -1104,8 +1117,9 @@ Then, per document:
   document until it is gone. The save regenerates the output.
 +
 A save onto a document whose check is beyond a limit of <<_limits>>, a text too long for its pattern for example, counts
-no person, link or tag of that document as already held: each such field of the save is checked as newly entered, so a
-retired tag or a former member there is `INVALID` until it is replaced (`HeldFieldsTest`).
+every text of that document as already held in its field, as for a document its schema no longer accepts: a former
+member, a retired tag and a retired link target the document holds stay, and one that is newly entered is `INVALID` at
+its field (`StoredBeyondTheBoundTest`, `HeldFieldsTest`).
 . Ask the search again. An empty list means that no marked field of a searched kind holds a value.
 
 What to know before relying on it:
@@ -1391,11 +1405,12 @@ Exit codes:
 
 * `0`: every document and entry found is listed;
 * `1`: one was left out as unreadable and named on standard error as `MALFORMED <path>: <problem>`;
-* `2`: every other failure. A branch of a document whose reference file is no reference is one, with the line
-  `FAILED repository not readable: ReferenceListingException` on standard error, the answer of the snapshot of
-  `git-core`, which resolves its reference name over the checked listing: the run never lists a repository without
-  that document (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23];
-  `ListDocumentsTest#branchThatIsNoReference`).
+* `2`: every other failure. A branch of a document whose reference file is no reference is one, and so is a `main`
+  whose reference file is none, each with the line
+  `FAILED read: de.cuioss.git.document.core.ReferenceListingException` on standard error, from the checked listing
+  of the branches and the checked lookup of `main`: the run never lists a repository without that document or
+  without the documents of `main` (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23];
+  `ListDocumentsTest#branchThatIsNoReference`, `#mainThatIsNoReference`).
 
 The creation time of an entry of a numbered kind is read from the history of the commit its file is read at: the tool
 compares the collection of every commit of that history with its parents. While that history holds a commit whose
@@ -1574,12 +1589,30 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   most 4,096 characters; the matches of one check read at most 16,777,216 characters plus 32 for each character of a
   matched text. Beyond either, the check is `INVALID` at the field and reports nothing else
   (xref:design.adoc#pattern-budget[Design, Limits of a Pattern]).
-* Evaluations: one check evaluates at most 131,072 keywords of the schema plus 32 for each value of the data. Beyond
-  that the check is `INVALID` at the document and reports nothing else
-  (xref:design.adoc#evaluation-budget[Design, Limit of the Evaluations]). The limit also holds
-  for a document that was saved before it applied: while the check of its stored data is beyond the limit, every
-  transition is refused, the finalize that resumes an unfinished one included, and it is never passed unchecked. Such
-  a document is written again only under a schema whose check of it stays within the limit.
+* Evaluations: one check makes at most 131,072 evaluations of a keyword of the schema on a value the keyword was
+  evaluated on before. The first evaluation of each keyword on each value is not counted, and no value of the data
+  adds to the limit. Beyond it the check is `INVALID` at the document and reports nothing else
+  (xref:design.adoc#evaluation-budget[Design, Limit of the Evaluations]). The check of mandatory fields validates
+  parts of the data to decide what `unevaluatedProperties` and `unevaluatedItems` leave: these validations share
+  that limit, and together they make at most 2,097,152 evaluations on a value an earlier one of them evaluated the
+  keyword on. A schema that uses these keywords at every level of nested data validates a value once for each level
+  above it and reaches that number: 40 levels above 4,000 rows pass, 40 levels above 40,000 rows do not. A schema
+  that uses them at one level validates its content once. The limit also holds
+  for a document that was stored under another schema: every call checks the data it would save and never passes them
+  unchecked. So a transition or a stage operation whose edit brings the document within the limit is saved, and one
+  that leaves it beyond the limit is refused (`StoredBeyondTheBoundTest`). `Attachments.attach` and `detach` write the
+  draft and evaluate no schema, so they succeed on such a document; the transition or stage operation that saves the
+  draft is checked as every other. A finalize left unfinished
+  saves nothing when it is resumed, so it brings no edit: it checks the saved data and stays refused until the schema
+  is one whose check of them stays within the limit.
+* Memory of a check: within the limit of the evaluations, the work and the memory of a check grow with the size of the
+  schema times the size of the data and have no fixed number. Measured with `dev.harrel:json-schema` 1.9.1, the check
+  of the largest data file kept 150 MB at its end and allocated 1,158 MB on the way: 1,500,000 integers under a
+  schema that gives each a `title`, of which the validator keeps one annotation each; the same list under a schema
+  without an annotation kept 18 MB. The nodes the check builds for the data come on top while it runs. The
+  evaluations made again within the limit added up to 80 MB in the measured cases. Size the heap of
+  the application for the checks that run at the same time
+  (xref:design.adoc#evaluation-budget[Design, Limit of the Evaluations]).
 * Schemas: a chain of at most 11 schemas applied to the same value; `$schema`, where present, is Draft 2020-12 at every
   schema object.
 * A data file: at most 3,145,728 code points of YAML, read and written. A transition, a stage operation or an attached

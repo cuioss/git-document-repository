@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedMap;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -163,6 +164,11 @@ final class ScriptedOperations implements RepositoryOperations {
     @Override
     public GitResult<List<GitCommitInfo>> log(Path root, String revision, int maxCount) {
         return delegate.log(root, revision, maxCount);
+    }
+
+    @Override
+    public GitResult<SortedMap<String, String>> advertised(FetchInput input) {
+        return delegate.advertised(input);
     }
 
     @Override

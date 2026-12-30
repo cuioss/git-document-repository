@@ -153,7 +153,7 @@ class RepositoryReaderReferencesTest {
         String branch = word();
         ObjectId older = commit(repository);
         set(repository, HEADS + branch, older);
-        Files.writeString(file(repository, "packed-refs"), older.name() + " " + HEADS + branch + "\n");
+        Files.writeString(file(repository, "packed-refs"), "# pack-refs with: peeled fully-peeled sorted \n" + older.name() + " " + HEADS + branch + "\n");
         Files.writeString(file(repository, HEADS + branch), "");
 
         try (Repository damaged = reopen(repository)) {
@@ -276,7 +276,7 @@ class RepositoryReaderReferencesTest {
         String locked = word();
         ObjectId id = commit(repository);
         set(repository, HEADS + loose, id);
-        Files.writeString(file(repository, "packed-refs"), id.name() + " " + HEADS + packed + "\n");
+        Files.writeString(file(repository, "packed-refs"), "# pack-refs with: peeled fully-peeled sorted \n" + id.name() + " " + HEADS + packed + "\n");
         Files.writeString(file(repository, HEADS + locked + Constants.LOCK_SUFFIX), "");
         Files.createDirectories(file(repository, HEADS + word() + Constants.LOCK_SUFFIX));
         Files.writeString(file(repository, HEADS + word()), "ref: " + HEADS + word() + "\n");
@@ -383,7 +383,7 @@ class RepositoryReaderReferencesTest {
         set(repository, HEADS + branch, id);
 
         try (Repository raced = new Interleaved(repository.getDirectory(), () -> {
-                 Files.writeString(file(repository, "packed-refs"), id.name() + " " + HEADS + branch + "\n");
+                 Files.writeString(file(repository, "packed-refs"), "# pack-refs with: peeled fully-peeled sorted \n" + id.name() + " " + HEADS + branch + "\n");
                  Files.delete(file(repository, HEADS + branch));
              })) {
             List<Ref> answered = RepositoryReader.references(raced, HEADS);

@@ -512,31 +512,102 @@ conditions do, each level of the data doubles the evaluations, and whoever may s
 validator also keeps an annotation or an error for an evaluation, with the path that led to it, until the schema around
 it is decided, so the memory grows the same way.
 
-`MatchBudget` therefore counts the evaluations of keywords in one `validate` or `required`: at most 131,072
-(`EVALUATIONS`) and 32 more for each value of the data, a mapping, a list or a scalar (`EVALUATIONS_PER_VALUE`). The
-count depends on the schema and the data alone, never on time. Measured with the library, a tree of conditions of five
-levels with three conditions each takes about 117,000 evaluations, a chain of twelve conditions about 110,000 and a
-tree of six levels with three conditions each about 700,000; a list of 60,000 rows under a plain schema takes about
-420,000, which its values pay for (`RecursiveSchemaCostTest`).
+A schema that looks at each value once does not double anything: its evaluations grow with the data and no faster.
+`MatchBudget` therefore counts, in one `validate` or `required`, the evaluations of a keyword on a value the keyword
+was evaluated on before, and allows 131,072 of them (`EVALUATIONS`), whatever the data hold (owner's decision of
+2026-12-29). The first evaluation of each keyword on each value is not counted, so no value adds to the bound: a list
+of 100,000 values no schema looks at lifts nothing, 60,000 rows under a plain schema take 300,004 evaluations and
+1,000 rows with a choice of 250 labelled entries 504,004, none of them counted, and a condition nested 16 levels deep
+under the branches `and` and `or` is refused (`RepeatedEvaluationsTest`, `RecursiveSchemaCostTest`). The count
+depends on the schema and the data alone, never on time.
+
+`EvaluatedValues` is the record of what was evaluated. A value is told by the data and not by its node, since the
+validator builds the nodes of a value anew at every place that holds it: a mapping or a list that is not empty by its
+identity, so one that data built in memory holds at several places is one value and is evaluated again at the second
+place; every other value, a scalar or an empty mapping or list, by the mapping or list that holds it and its position
+there. The name of a property, which `propertyNames` hands to a schema, is a value of its own, told by its mapping
+and the position of the property: `PropertyNamesEvaluator` of the library makes one node for each name, in the order
+of the mapping
+(link:https://github.com/harrel56/json-schema/blob/1.9.1/lib/src/main/java/dev/harrel/jsonschema/Applicators.java[`Applicators.java`]).
+A scalar or an empty mapping or list that is validated alone, as a document that holds the reserved key only, is a
+value of its validation. So a schema applied again and again to such a document or to a name is counted as on every
+other value (`RepeatedEvaluationsTest.emptyDocumentCounts`, `namesCount`).
+
+The evaluators are numbered in the order the validator makes them: those of a schema object, then those of its
+sub-schemas, before its next keyword
+(link:https://github.com/harrel56/json-schema/blob/1.9.1/lib/src/main/java/dev/harrel/jsonschema/JsonParser.java[`JsonParser.parseEvaluators`]).
+The keywords evaluated on one value therefore lie in a few runs of numbers that are far from each other, those of a
+schema object and those of the target of its reference. The record keeps for a value one `long` for each run of 64
+numbers that holds a keyword evaluated on it, with the number of the run. Its size grows with the values and with the
+evaluations made for the first time, at most one `long` and one `int` for each, and never with the number of a
+keyword or the distance between two: the evaluators of the meta-schema, which the validator makes first, cost
+nothing.
+
+The bound holds the evaluations made again, not the memory of the first ones (owner's decision of 2026-12-29): within
+it, the work and the memory of a check grow with the size of the schema times the size of the data. Measured with the
+library at a heap of 1 GiB, kept at the end of the check with the result of the validator and the record, the nodes
+of the data not counted: 150 MB for 1,500,000 integers under a schema that gives each a `title`, the most values a
+data file of the reader holds, with one annotation each, of 1,158 MB the check allocated on the way; 18 MB for the
+same list without an annotation; 73 MB for 100,000 rows with a choice of 250 labelled entries; 65 MB for the 300,000
+errors of an object closed with `additionalProperties: false`. The evaluations made again add what they keep: a
+chain of 13 levels under two branches that both hold makes 69,483 of them and keeps 32,764 annotations in 20 MB, and
+in 80 MB when the chain lies below 90 further levels, since each annotation holds the path that led to it. A check beyond the bound keeps next to nothing, since every evaluation after the last one
+allowed fails without being made.
 
 `CountedEvaluations` is the `EvaluatorFactory` given to `ValidatorFactory.withEvaluatorFactory`. The library asks it
 before the factory of the dialect for every keyword of every schema object
 (link:https://github.com/harrel56/json-schema/blob/1.9.1/lib/src/main/java/dev/harrel/jsonschema/JsonParser.java[`JsonParser.createEvaluatorFactory`]),
-so it wraps every evaluator of a keyword in one that counts before it evaluates. The wrapper passes on the order and
-the result of its evaluator, and the library reads the keyword from its own wrapper, so a check within the budget has
-the answers and annotations it has without the count. An evaluation beyond the budget is not made and fails; each
-further one fails the same way, so the check ends after little more work, without an exception. The result is then
-`INVALID` with the one violation `needs more evaluations of the schema than one check makes: 131072 and 32 for each
-value of the data`, at the document (pointer `""`), and nothing else: an evaluation that was not made says nothing about
-the rest. The check of a schema against its meta-schema, when a schema is loaded, runs outside a check and is not
-counted.
+so it wraps every evaluator of a keyword in one that asks the budget before it evaluates. The wrapper passes on the
+order and the result of its evaluator, and the library reads the keyword from its own wrapper, so a check within the
+budget has the answers and annotations it has without the count. An evaluation beyond the budget is not made and
+fails; each further one fails the same way, so the check ends after little more work, without an exception. The result
+is then `INVALID` with the one violation `needs more than 131072 evaluations of a keyword of the schema on a value it
+was evaluated on before`, at the document (pointer `""`), and nothing else: an evaluation that was not made says
+nothing about the rest. The check of a schema against its meta-schema, when a schema is loaded, runs outside a check
+and is not counted.
 
-`MandatoryFields` and `EvaluatedLocations`, the module's own walk for `required`, take the same budget:
-`EvaluatedLocations` asks the validator whether a sub-schema holds, which counts, and `MandatoryFields` counts each
-schema it applies to a mapping or a list and stops once the budget is spent. `DistinctItems` counts each node it
-writes into a key (<<unique-items>>), since data built in memory may hold one list in many places. The comparison of
-a save with its tip (<<GDR-FORMS-8>>) counts no value of a tip whose check was not decided as held, so every link,
-person and tag field of the attempt is checked as newly entered (`HeldFieldsTest`). `MandatoryFields` keeps the sub-schemas it has applied to a mapping or a list per place in the data,
+The library makes the evaluator of a boolean schema, and of a schema object none of whose keywords has an evaluator,
+itself and asks no factory
+(link:https://github.com/harrel56/json-schema/blob/1.9.1/lib/src/main/java/dev/harrel/jsonschema/JsonParser.java[`JsonParser.parseBoolean`, `parseEvaluators`]).
+A schema that is `false` records an error each time it is applied, `additionalProperties: false` one for each
+property and `items: false` one for each item. So the schema registered with the validator is a copy in which every
+schema carries a mark (`CountedEvaluations.marked`): a schema object the keyword `gdr-applied` as its last one, a
+boolean schema an object that holds the mark alone, with the boolean as its value. That object lies one level below
+the deepest container of the schema as read, so the copy is taken one level deeper than the 128 levels of a schema
+(`DataNode.rootOfMarked`), and a boolean schema counts at every depth a schema is read at
+(`RepeatedEvaluationsTest.booleanSchemaAtTheDeepestLevel`). The prefix `gdr-` is reserved in a schema, so no
+schema file holds the keyword. The factory makes an evaluator for the mark where the schema object
+has no other one: it answers as the boolean schema and counts as every other evaluator. Every other value is copied
+as it is, so the errors and annotations name the places of the schema file, and a violation of the mark reads
+`is not allowed by the schema`, as the one of a boolean schema does. A closed object or list under two branches of a
+recursive schema therefore ends by the bound (`RepeatedEvaluationsTest`).
+
+`MandatoryFields` and `EvaluatedLocations`, the module's own walk for `required`, take the same budget.
+`EvaluatedLocations` asks the validator whether a sub-schema holds for a value, once for each pair of sub-schema and
+value; that validation reads the value anew and has a record of its own, and a keyword it evaluates again counts
+against the 131,072 evaluations of the check, which all these validations share. A value that satisfies a schema
+satisfies each member of its `allOf` and the target of its `$ref`, so those answers are kept without a validation
+(`EvaluatedLocations.imply`; not for a file with a `$dynamicRef`, whose target depends on the place): a schema that
+includes its content through a reference validates it once, and `required` passes where `validate` passes
+(`RepeatedEvaluationsTest.requiredValidatesAReferenceAndItsTargetOnce`, `requiredPassesWhereValidatePasses`). Each of
+those validations looks at everything below its value, so under a schema that asks at every level of the data what
+its content leaves unevaluated, a value is validated once for each level above it. That is work made again as well,
+one validation after the other, so what the validator keeps for one is free before the next. The check therefore
+keeps a second record over all of them and counts what a validation evaluates for the first time on
+a value an earlier one evaluated the keyword on: at most 2,097,152 such evaluations (`EVALUATIONS_ACROSS`, 16 times
+131,072), beyond which it is `INVALID` with the one violation `needs more than 2097152 evaluations of
+a keyword of the schema on a value to decide what the schema leaves unevaluated`
+(`RepeatedEvaluationsTest.requiredCountsWhatEachLevelValidatesAgain`). The library tells an evaluator neither the
+answer of another evaluator nor that of a schema it applies (`Evaluator.Result.isValid` is not public in 1.9.1), so
+the module cannot keep the answer of an outer validation for the values below.
+`MandatoryFields` counts a schema it applies to a mapping or a list it has applied that schema to at another place,
+and every schema it applies below such a value, to its empty values too, which no identity tells apart
+(`RepeatedEvaluationsTest.emptyValuesOfASharedMappingCount`), and stops once the budget is spent. `DistinctItems` asks the budget for each node it writes into a key
+(<<unique-items>>), since data built in memory may hold one list in many places. The comparison of
+a save with its tip (<<GDR-FORMS-8>>) counts every string of a tip whose check was not decided as held in its field,
+as for a tip the schema no longer accepts (<<GDR-FORMS-13>>): no save makes a document beyond a bound, so such a tip
+was stored under another schema, and what it holds may stay while a newly entered value is checked
+(`StoredBeyondTheBoundTest`, `HeldFieldsTest`). `MandatoryFields` keeps the sub-schemas it has applied to a mapping or a list per place in the data,
 whatever schema leads there, so it walks a schema once per value: two branches of `allOf` that describe the same
 children do not double its walk, and the missing fields with their order are those of the first walk
 (`RecursiveSchemaCostTest.requiredWalksEachSchemaOncePerValue`).
@@ -3138,7 +3209,8 @@ The check runs in the per-attempt step of a `save` or `finalize` (<<GDR-FORMS-5>
 same field, as a person field, is held and is not checked; `LinkFields.entered` decides it. The person fields of the
 tip are collected like those of the attempt, so a text the tip holds where the schema annotated nothing, for example
 under an `if` that did not apply, is newly entered when it becomes a person field. A tip that no longer validates under
-the current schema yields no annotations; there every string of the tip counts (`LinkFields.strings`), so a schema
+the current schema yields no annotations, and neither does one whose check was not decided within a bound
+(<<evaluation-budget>>, <<pattern-budget>>); there every string of the tip counts (`LinkFields.strings`), so a schema
 change does not block a document. The field is the pointer with every index of a list left open: `/reviewers/0` and
 `/reviewers/1` are one field, as are `/steps/0/owner` and `/steps/1/owner`. Outside lists a field is one pointer. A
 value is held up to the number of times the tip holds it in that field (owner's decision
@@ -4591,10 +4663,13 @@ problem, and no repository for the two of the builder, which the main classes pr
 | A reference or a blob cannot be read (`IOException`, a `CorruptObjectException` of `RepositoryReader` included); an
 argument is no path (`InvalidPathException`).
 | The `IOException` ends the run with exit code `2` and `FAILED read: <class name>`, the `InvalidPathException` with
-`MALFORMED arguments: not a valid path`. A `ReferenceListingException` of the checked listing
-(xref:../../git-core/doc/design.adoc#GDR-CORE-23[GDR-CORE-23]) is such an `IOException`. A snapshot that fails is a result of `RepositoryReader` and is printed as its
-outcome; a snapshot resolves its reference name over the checked listing, so a reference file that is no reference
-ends the run there, with exit code `2` and `FAILED repository not readable: ReferenceListingException`. Every other exception propagates.
+`MALFORMED arguments: not a valid path`. A `ReferenceListingException` of the checked listing or of the checked lookup
+(xref:../../git-core/doc/design.adoc#GDR-CORE-23[GDR-CORE-23]) is such an `IOException`: `main` is asked for by its
+name with the lookup, so a `main` whose reference file is no reference ends the run so, and is not taken for a
+repository without `main` (`ListDocumentsTest#mainThatIsNoReference`). A snapshot that fails is a result of
+`RepositoryReader` and is printed as its
+outcome; a branch of a document whose reference file is no reference ends the run at the checked listing of the
+branches, as that `IOException` (`ListDocumentsTest#branchThatIsNoReference`). Every other exception propagates.
 
 | `VerifyFourEyes.run`, the reads of the repository
 | A reference, a commit or a tree cannot be read (`CloneReader.ReadFailure`, the wrapper of an `IOException`, a

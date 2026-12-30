@@ -1127,8 +1127,9 @@ The expiry never removes such a draft itself: nothing is destroyed without a per
 
 *It does stop the collection.* A draft is a root of the collection. So a draft whose commit JGit cannot parse, or
 whose commit is missing, ends the collection as the passed-on `FAILED` at every run, and the step `COLLECTION` is
-undone. Nothing the deleted drafts and uploads of any user left is collected until that draft is removed. The detail
-names the drafts beside the collection, `gc: <exception class>, refs/drafts/: <n> unreadable, kept`, where `<n>` counts
+undone. Nothing the deleted drafts and uploads of any user left is collected until that draft is removed, by its
+user (`StoreWriter.discardDraft`) or by an operator. A collection may fail for another reason while such a draft is
+kept, so the detail names the drafts beside the collection as a possible cause, `gc: <exception class>, refs/drafts/: <n> unreadable, kept, a possible cause`, where `<n>` counts
 the kept drafts of all kinds, and the run logs `GIT_STORE-125` with the number of drafts whose commit cannot be parsed
 or is missing (`DraftExpiryFaultsTest.unparsableDraftLeavesTheCollectionUndoneAtEveryRun`). A draft whose commit JGit
 parses and whose committer line or time alone cannot be read does not end the collection (`unreadableDraftStopsNobody`).
@@ -2315,9 +2316,10 @@ Proofs are Git notes on their subjects, so the pending work is read from Git. Wr
   name with an `@`, a dot or a slash (GDR-NFR-3, `Fetched#removedNotesOfAnotherName`, `Fetched#named`). The form is
   all the rule checks: a name within it is logged as it is. The fetch itself is unchanged by it: the record tells, it refuses nothing, since the
   clone mirrors the remote and the store cannot restore what the remote dropped
-  (`AnchorVerificationTest.Fetched`). The record is written after a fetch that succeeded: `fetch` of `git-core`
-  answers a failure without the references it had moved by then, so a fetch that ends as a failure logs none, and a
-  later fetch does not see that move again. The verification is the check that does not depend on it.
+  (`AnchorVerificationTest.Fetched`). `fetch` of `git-core` answers a failure without the references it had moved
+  by then, so the hold reads the anchoring references before a fetch and compares them after one that ends as a
+  failure (<<GDR-STORE-26>>, `AnchorVerificationTest.replacedCheckpointOfAFailedFetch`). The verification is the
+  check that does not depend on the record.
 * *Notes tree:* `AnchorNotes.notes` reads a notes tree JGit `NoteMap` wrote with enough notes to fan out, as well as a
   flat one (`AnchorNotesTest`). It reads through `GitNotes.notes` of `git-core`, with the limit of a notes tree,
   1,000,000 notes, and not with the bound of a branch tree
@@ -3069,17 +3071,113 @@ levels), and a branch whose tree is above the bound is held, so that no reader o
   a commit of such a tree is written, which the store maps (`BoundedTrees.refusedByBound`); objects of the refused tree
   may stay in the clone, unreferenced, until a collection.
 
-*One branch stops no other.* A branch whose commits cannot be read, or whose move is lost on every attempt, does not
-end the hold: `BranchHold.holdAll` goes on with the other branches, moves them and only then ends as the passed-on
-`FAILED`. The detail names the first branch that failed, `<branch>: hold: <simple class name>` or
-`<branch>: the held tip was not moved`. The branch that failed keeps the tip it had, and the next hold checks every
-branch with the whole list again (`BranchHoldTest.failingBranchIsNamed`, `BranchHoldTest.recheckedAfterAFailedHold`).
-A commit JGit cannot parse is such a failure: an open or fetch still ends as `FAILED` while a branch reaches one.
+*One branch stops no other.* A branch that cannot be checked is a fault of that branch (the owner's decision of
+2026-12-29). `BranchHold.holdAll` leaves it as it is, goes on with the other branches and records the fault
+(`BranchHold.fault`, `StoreWriter.branchFaults()`). The faults and their details:
 
-The hold lists the branches and their fetched tips with the checked listing of `git-core` (xref:../../git-core/doc/design.adoc#GDR-CORE-23[GDR-CORE-23]). While a
-reference file among them is no reference, an open and every fetch end as the passed-on `FAILED`,
-`<alias>: hold: ReferenceListingException`, and the list of allowed signers counts as applied only after a pass over
-every branch (`BranchHoldTest.damagedReferenceFailsTheHold`).
+[cols="2,3"]
+|===
+|Fault |Detail
+
+|A commit of the branch cannot be read, as one JGit cannot parse.
+|`<branch>: hold: <simple class name>`
+|The reference file of the branch below `refs/heads/`, or of its fetched tip below `refs/fetched/heads/`, is no
+reference. The hold lists both with `RepositoryReader.listing` of `git-core`, which names the damaged files
+(xref:../../git-core/doc/design.adoc#GDR-CORE-23[GDR-CORE-23]).
+|`<branch>: hold: ReferenceListingException`
+|The fetch of the branch alone fails, while the remote can be listed and the other references fetched.
+|`<branch>: fetch: <detail of the fetch>`
+|The move of the branch is lost on every attempt.
+|`<branch>: the held tip was not moved`
+|===
+
+What a fault stops:
+
+* A save onto the branch, a first save whose start branch has the fault, and a finalize whose source branch or
+  `main` has it, are the passed-on `FAILED` with the detail of the fault, nothing pushed
+  (`SaveAttempt`, `DocumentFinalization`, both through `BranchHold.fetchFor`). A fault of `main` therefore refuses
+  every finalize, and the first save of a document whose branch starts at `main`. A draft write reads the branch of
+  its document, or the branch that one starts at, by the checked lookup: while the reference file of that branch is
+  no reference, the draft write is the passed-on `FAILED` too, and no draft is written
+  (`BranchFaultTest.damagedBranchFileStopsItsBranchAlone`, `damagedMainRefusesEveryFinalize`).
+* Every other branch is fetched, held, read and written: `fetchFor` answers a fetch that ended at the faults of other
+  branches as a success.
+* `StoreWriter.open` succeeds. Every branch with a fault is taken out of the clone first (a forced
+  compare-and-delete expecting its tip), so no reader of the writer meets a branch its open did not check: the holds
+  and the judged commits are kept in memory, and the list of keys may differ from the one an earlier process checked
+  with. Its fetched reference stays, and the next hold that can check it brings the branch back; a branch whose own
+  reference file is no reference stays, since the lookup answers it to no reader. When that deletion is lost, the
+  open ends as the failure (`BranchFaultTest.damagedBranchFileStopsItsBranchAlone`,
+  `CommitGraphRefusalTest.Hold.damagedCommit`). So does an open with a branch whose
+  move was lost: that branch may stand beyond the commit it is held before, and no writer is opened over it
+  (`BranchHoldTest.movesOfAFailedOpenReachTheOtherWriters`, `LeftoverLocksTest.laterOpeningRemovesNothing`).
+* `StoreWriter.fetch` ends as the passed-on `FAILED` with the detail of the first fault by branch name, after the
+  other branches were moved.
+* No checkpoint is created (`AnchorEngine`), as while a branch is held; the versions are still anchored, unless
+  `main` is such a branch: the versions stand on `main`, so the due check then ends before it asks for a proof
+  (`AnchorEngine.prepare`).
+* A held branch stays held: the hold of the other branches runs with the same list of allowed signers, and the list
+  counts as applied only after a pass in which no branch had a fault, so until then a push judges the history of its
+  branch with the list as read (`beforePush`).
+* The index of the branch reads the commit the branch stands at; while its file below `refs/heads/` is no reference,
+  an index that lists the branches is stale (<<GDR-STORE-7>>).
+
+The store logs `GIT_STORE-126` with the number of such branches and the alias whenever the set of them changes, and
+never a branch name, which may hold a pseudonym. A failure that names no branch ends every call and names the alias:
+a directory of references that cannot be listed, a damaged `packed-refs`, `<alias>: hold: <simple class name>`.
+
+*A fetch that fails as a whole.* JGit 8.0.0 parses a fetched tip when it updates the tracking reference, after the
+objects arrived (link:{jgit-src}/transport/FetchProcess.java[`FetchProcess.executeImp`], the batch from line 235),
+and the exception of a commit it cannot parse ends the batch. One such commit at the tip of one branch therefore ends
+the fetch of every reference asked for with it (finding NEW-STORE-D-1 of the quality report). When the fetch of every
+reference ends as `FAILED`, `BranchHold.fetch` goes on branch by branch:
+
+. It asks the remote for the branches it advertises (`RepositoryOperations.advertised`). When that fails, the first
+  failure is the answer.
+. It fetches the Git tags and the notes in one fetch, pruning. A failure of it is the answer: a tag or a notes
+  reference at such a commit still ends every fetch.
+. It fetches every advertised branch whose fetched reference does not stand at the advertised commit, each in a fetch
+  of its own. One that ends as `FAILED` is the fault of its branch; another outcome, as an unreachable remote, is the
+  answer.
+. It deletes the fetched references of the branches the remote no longer advertises, as the pruning fetch does.
+. It holds every branch.
+
+A fetch of every branch would also write a fetched reference whose file is no reference anew, and its branch would
+be written again without a person having looked at the file. So `BranchHold.fetch` lists the fetched references
+first, one more listing of `refs/fetched/heads/` per fetch, and while one of their files is damaged it fetches
+branch by branch from the start, leaving that branch out (`damagedBranchFileStopsItsBranchAlone`). The Git tags and
+the notes are mirrors of the remote, and a fetch writes a damaged file among them anew.
+
+A missing clone whose first fetch ends as `FAILED` is created without its fetch (`CloneInput.unfetched` of
+`git-core`) and then opened and fetched the same way (`CloneOpening`, `BranchHold.openFetching`), so the branch of the
+commit is never a branch of the clone. `git-core` writes the value `gdr.unfetched` into the configuration of such a
+clone before the clone appears at its directory, so a process that ends before its fetch leaves a clone that tells
+so. The opening removes the value once its fetch succeeded or ended at branches alone; until then every opening
+fetches first, so no writer is opened over a clone that holds nothing of its remote
+(`BranchFaultTest.unfetchedCloneIsFetchedByTheNextOpen`). A branch whose own fetch failed has no fetched reference
+then, and an opening without the value fetches nothing: that branch is asked for again by the next fetch, of a save,
+a finalize, `fetch()` or the schedule, which records its fault, and not by an opening alone. A fetched reference of
+a branch the remote deleted whose deletion is lost, as at a lock another process holds, is the fault of that branch
+(`<branch>: fetch: LOCK_FAILURE`), and the branch of the clone is not moved from it
+(`BranchFaultTest.lostDeletionOfAFetchedReferenceIsTheFaultOfItsBranch`). The cost while a branch fails is one listing of the remote, one fetch of the
+other references and one fetch for every branch that moved or failed, on every fetch.
+
+A fetch that ends as a failure answers no updates, and may have moved references before it ended. The checkpoint tags
+and the notes of a provider are therefore read before every fetch that can move them and compared after a failed
+one, and each that was removed or set back is logged as `GIT_STORE-120` (`FetchedAnchoring.standing`, `reportMoved`;
+`AnchorVerificationTest.replacedCheckpointOfAFailedFetch`). The scheduled due check follows a fetch that ended at
+branches alone as it follows one that succeeded (`CloneSchedules.fetch`).
+
+Tests: `BranchFaultTest` empties the reference file of a branch below `refs/heads/` and of one below
+`refs/fetched/heads/` (`damagedBranchFileStopsItsBranchAlone`: the open, a fetch and a save onto another branch, the
+refused save onto the branch, the held branch of a restricted key beside it) and serves a branch whose tip is a
+commit with the line `pfoo bar` after its tree line (`unparsableCommitStopsItsBranchAlone`, with a control). The
+local remote of the fixtures cannot serve that commit: JGit's in-process server parses what it sends, and the
+operations of `git-core` refuse to run another server program. So the test double `UnparsableBranchRemote` advertises
+the branch and fails the fetches that ask for it, and `UnparsableTipBehindGitTest` shows the failure it scripts with
+JGit's client against the installed `git upload-pack`. `damagedMainRefusesEveryFinalize` shows the finalize,
+`BranchHoldTest.failingBranchIsNamed` and `recheckedAfterAFailedHold` the lost move, and
+`FinalizeVersionTest` and `CommitGraphRefusalTest` the commit that cannot be read.
 
 *Leftover lock files.* JGit 8.0.0 locks a reference with a file beside it, the name of the reference file followed by
 `.lock`, and the packed references with `packed-refs.lock`; it removes the file when the update ends
@@ -3550,7 +3648,7 @@ repository writes one; it is converted either way.
 (`DraftExpiryFaultsTest.unreadableDraftStopsNobody`); a run that deleted no draft ends as the passed-on `FAILED`
 (`refs/drafts/: <n> unreadable, kept`, `DraftExpiryTest.committerOutOfRangeIsFailed`). A draft commit JGit cannot
 parse also ends the collection, at every run, until a person removes the draft
-(`gc: CorruptObjectException, refs/drafts/: <n> unreadable, kept`). The
+(`gc: CorruptObjectException, refs/drafts/: <n> unreadable, kept, a possible cause`). The
 draft search ends as `UNAVAILABLE` (`drafts: CorruptObjectException`,
 `StoreWriterDraftTest.Races#committerOutOfRangeSearchIsUnavailable`; <<GDR-STORE-25>>).
 

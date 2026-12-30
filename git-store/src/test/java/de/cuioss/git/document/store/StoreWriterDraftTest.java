@@ -64,6 +64,7 @@ import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.internal.storage.file.FileRepository;
+import org.eclipse.jgit.internal.storage.file.RefDirectory;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.ConfigConstants;
 import org.eclipse.jgit.lib.Constants;
@@ -732,8 +733,8 @@ class StoreWriterDraftTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-2: a discard whose draft reference cannot be read is FAILED, naming the reference and the class of the error only")
-        void discardOfAnUnreadableDraftIsFailed() throws Exception {
+        @DisplayName("GDR-STORE-2: a discard of a draft whose reference file is no reference gives the draft up and removes the file")
+        void discardOfADamagedDraftGivesItUp() throws Exception {
             var gitDir = bareRepository();
             var author = Author.of(pseudonym());
             var key = key(Kind.PER_DOCUMENT);
@@ -752,12 +753,58 @@ class StoreWriterDraftTest {
                 var result = drafts(repository, Clock.fixed(time(), ZoneOffset.UTC)).discard(draftRef);
 
                 assertAll(
-                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), result.outcome(),
-                                () -> "the discard is a read failure: " + result),
-                        () -> assertEquals(draftRef + ": IOException", result.detail(),
-                                "the reference and the class of the error"),
-                        () -> assertEquals(garbage + "\n", Files.readString(loose),
-                                "the reference is left as it is"));
+                        () -> assertTrue(result.isOk(), () -> "the user gives the draft up: " + result),
+                        () -> assertFalse(Files.exists(loose), "the file that is no reference is removed"),
+                        () -> assertNull(repository.exactRef(draftRef), "and the draft is gone"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-2: a discard of a damaged draft file above a packed draft removes the file and the packed draft")
+        void discardOfADamagedDraftAboveAPackedOne() throws Exception {
+            var gitDir = bareRepository();
+            var author = Author.of(pseudonym());
+            var draftRef = value(StoreReferences.draft(author.pseudonym(), key(Kind.PER_DOCUMENT)));
+
+            try (Repository repository = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true)
+                         .build()) {
+                commit(repository, StoreReferences.MAIN, word());
+                commit(repository, draftRef, word());
+                ((RefDirectory) repository.getRefDatabase()).pack(List.of(draftRef));
+                Path loose = gitDir.resolve(draftRef);
+                Files.createDirectories(loose.getParent());
+                Files.writeString(loose, "");
+
+                var result = drafts(repository, Clock.fixed(time(), ZoneOffset.UTC)).discard(draftRef);
+
+                assertAll(
+                        () -> assertTrue(result.isOk(), () -> "the user gives the draft up: " + result),
+                        () -> assertFalse(Files.exists(loose), "the file that is no reference is removed"),
+                        () -> assertNull(repository.exactRef(draftRef), "and the packed draft below it is deleted"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-2: a loose reference read after the damaged file was removed was written since, a packed one stood there before")
+        void tellsAReferenceWrittenMeanwhile() throws Exception {
+            var gitDir = bareRepository();
+            var packed = Constants.R_HEADS + word() + "a";
+            var written = Constants.R_HEADS + word() + "b";
+
+            try (Repository repository = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true)
+                         .build()) {
+                commit(repository, packed, word());
+                ((RefDirectory) repository.getRefDatabase()).pack(List.of(packed));
+                commit(repository, written, word());
+                Ref before = repository.exactRef(packed);
+                Ref since = repository.exactRef(written);
+
+                assertAll(
+                        () -> assertTrue(DraftReferences.writtenMeanwhile(since),
+                                "a loose reference: a draft write made it after the removal, and the discard keeps it"),
+                        () -> assertFalse(DraftReferences.writtenMeanwhile(before),
+                                "a packed reference stood below the damaged file and is discarded"),
+                        () -> assertFalse(DraftReferences.writtenMeanwhile(null), "no reference: nothing to keep"));
             }
         }
     }

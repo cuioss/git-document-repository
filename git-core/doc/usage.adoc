@@ -413,6 +413,15 @@ Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
   format (`core.repositoryFormatVersion` at least 1 and `extensions.refStorage` naming `reftable`) and one without a
   directory keep the answer of JGit.
   Details: xref:design.adoc#GDR-CORE-23[Design, GDR-CORE-23].
+* Ask for one reference with `RepositoryReader.reference(repository, name)` instead of `Repository.exactRef`. JGit
+  8.0.0 answers an empty or cut-off loose file as no reference, or as the older value of `packed-refs`; the lookup ends
+  with a `ReferenceListingException` instead, for the file of that name only. A caller that decides from "not there",
+  as one that then creates the reference, must not take a damaged file for it. `HEAD` and every other name outside
+  `refs/` keep the answer of JGit. `RepositoryReader.listing` answers the references below a prefix with the names of
+  the damaged files, for a caller that holds each reference for itself, and `deleteDamaged` removes such a file for a
+  caller a person asked to give the reference up.
+* A `packed-refs` file that is empty, cut off or without its header line ends the listing and the lookup; a
+  repository without the file is healthy. A file below `refs/` whose name can be no reference name is ignored.
 * `log` reads the author and committer of every commit it lists through `author` and `committer`. A listed commit, the
   start commit or a parent below it, without an author or committer line, with one that is no identity or with a time
   beyond the range of `Instant` ends `log` as `FAILED` with the detail `CorruptObjectException`; the shapes are

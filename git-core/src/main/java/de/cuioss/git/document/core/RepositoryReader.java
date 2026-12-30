@@ -489,6 +489,72 @@ public final class RepositoryReader {
     }
 
     /**
+     * The references whose name starts with a prefix, with the names of the loose reference files below it that are
+     * no reference beside them, instead of the {@link ReferenceListingException} of
+     * {@link #references(Repository, String)}: the listing of a caller that holds every name for itself, so a damaged
+     * file is a fault of its name and the other references are answered. A directory that cannot be listed and a
+     * damaged {@code packed-refs} end it as they end the other listing, since neither names what is missing.
+     *
+     * @param repository the repository
+     * @param prefix     the prefix of the reference names, such as {@code refs/heads/}
+     * @return the references JGit answers and the names of the damaged files
+     * @throws ReferenceListingException if a directory below {@code refs/} cannot be listed or {@code packed-refs} is
+     *                                   empty, cut off or without its header line
+     * @throws IOException               if JGit fails to read the references
+     * @throws NullPointerException      if an argument is {@code null}
+     * @throws IllegalArgumentException  if a segment of the prefix is {@code .} or {@code ..}
+     */
+    public static ReferenceListing listing(Repository repository, String prefix) throws IOException {
+        return CheckedReferences.listing(Objects.requireNonNull(repository, REPOSITORY),
+                Objects.requireNonNull(prefix, "prefix"));
+    }
+
+    /**
+     * The reference of one full name, or none, as JGit's {@code RefDatabase.exactRef} answers it, checked as the
+     * listing is (GDR-CORE-23): the one lookup of every module that decides something from a reference that is not
+     * there. JGit 8.0.0 answers a loose reference file that is empty or cut off as no reference, or as the older
+     * value of {@code packed-refs}; this lookup ends with a {@link ReferenceListingException} instead, as it does for
+     * a file of that name it may not read or that holds no object id, and for a {@code packed-refs} file that is
+     * empty, cut off or without its header line. It looks at the file of the name alone: a damaged file of another
+     * reference does not end it.
+     * <p>
+     * A name that is no valid reference name below {@code refs/}, as {@code HEAD}, a repository without a directory
+     * and one in the {@code reftable} format keep the answer of JGit.
+     *
+     * @param repository the repository
+     * @param name       the full name of the reference, such as {@code refs/heads/main}
+     * @return the reference, or empty when there is none
+     * @throws ReferenceListingException if the file of the name is there and is no reference, a directory above it
+     *                                   cannot be inspected, or {@code packed-refs} is damaged
+     * @throws IOException               if JGit fails to read the reference
+     * @throws NullPointerException      if an argument is {@code null}
+     */
+    public static Optional<Ref> reference(Repository repository, String name) throws IOException {
+        return Optional.ofNullable(CheckedReferences.exact(Objects.requireNonNull(repository, REPOSITORY),
+                Objects.requireNonNull(name, "name")));
+    }
+
+    /**
+     * Removes the loose reference file of a name when it is no reference, so that a caller a person asked to give a
+     * reference up can do so although {@link #reference(Repository, String)} ends at the file; JGit 8.0.0 deletes no
+     * such file. Nothing else calls it: the libraries repair and remove no reference on their own. The file is
+     * removed under the lock file of the reference and only while it is no reference; a reference JGit answers is
+     * left to a compare-and-delete, and an entry of {@code packed-refs} of the name is answered afterwards.
+     *
+     * @param repository the repository
+     * @param name       the full name of the reference
+     * @return whether a file that is no reference was removed
+     * @throws ReferenceListingException if a directory above the file cannot be inspected
+     * @throws IOException               if another writer holds the lock of the reference, or the file cannot be
+     *                                   removed
+     * @throws NullPointerException      if an argument is {@code null}
+     */
+    public static boolean deleteDamaged(Repository repository, String name) throws IOException {
+        return CheckedReferences.removeDamaged(Objects.requireNonNull(repository, REPOSITORY),
+                Objects.requireNonNull(name, "name"));
+    }
+
+    /**
      * A walk that reads every commit from its object, never from a commit-graph file; it closes its reader when it is
      * closed. Every walk of the libraries is one of these (see the class description).
      *

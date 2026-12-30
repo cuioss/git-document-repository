@@ -31,6 +31,8 @@ import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.GitTreeOperation;
 import de.cuioss.git.document.core.InCoreWriter;
+import de.cuioss.git.document.core.ReferenceListing;
+import de.cuioss.git.document.core.ReferenceListingException;
 import de.cuioss.git.document.core.ReferenceUpdater;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
@@ -306,7 +308,7 @@ final class DraftReferences {
     private Optional<StoreResult<String>> attempt(Author author, DocumentKey key, String refName, Content content,
             boolean onlyNew) {
         try {
-            if (repository.exactRef(refName) == null) {
+            if (RepositoryReader.reference(repository, refName).orElse(null) == null) {
                 return create(author, key, refName, content);
             }
             if (onlyNew) {
@@ -442,10 +444,16 @@ final class DraftReferences {
         Objects.requireNonNull(refName, "refName");
         try {
             List<String> names = new ArrayList<>(List.of(refName, StoreReferences.applied(refName)));
-            RepositoryReader.references(repository, StoreReferences.applyingPrefix(refName))
-                    .forEach(ref -> names.add(ref.getName()));
+            ReferenceListing records = RepositoryReader.listing(repository, StoreReferences.applyingPrefix(refName));
+            records.references().forEach(ref -> names.add(ref.getName()));
+            names.addAll(records.damaged());
             for (String name : names) {
-                Optional<ObjectId> tip = tip(name);
+                GivenUp given = tipOrGivenUp(name);
+                if (given.writtenMeanwhile()) {
+                    // as a draft write that moves the draft during the call: the reference is kept
+                    return StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT, name + WRITTEN_SINCE_READ));
+                }
+                Optional<ObjectId> tip = given.tip();
                 if (tip.isPresent()) {
                     GitResult<?> deleted = updater.compareAndDelete(repository, name, tip.get().name(), attempts);
                     if (!deleted.isOk()) {
@@ -532,8 +540,48 @@ final class DraftReferences {
         }
     }
 
+    /**
+     * The tip of a reference a discard gives up: a reference file that is no reference is removed first, since the
+     * user asked for the draft to be given up and nothing can be read from it, and then the reference is read again,
+     * which answers an entry of {@code packed-refs} of the name. A loose reference found then was written after the
+     * removal, by a draft write that ran beside the discard: it is kept, and the discard ends as a conflict
+     * ({@link #writtenMeanwhile}).
+     */
+    private GivenUp tipOrGivenUp(String refName) throws IOException {
+        try {
+            return new GivenUp(tip(refName), false);
+        } catch (ReferenceListingException damaged) {
+            if (!RepositoryReader.deleteDamaged(repository, refName)) {
+                throw damaged;
+            }
+            @Nullable Ref again = RepositoryReader.reference(repository, refName).orElse(null);
+            return new GivenUp(again == null ? Optional.empty() : Optional.ofNullable(again.getObjectId()),
+                    writtenMeanwhile(again));
+        }
+    }
+
+    /**
+     * What a discard deletes of one reference.
+     *
+     * @param tip              the commit the reference stands at; empty for none
+     * @param writtenMeanwhile whether the reference was written after its damaged file was removed
+     */
+    private record GivenUp(Optional<ObjectId> tip, boolean writtenMeanwhile) {
+    }
+
+    /**
+     * Whether the reference read after a damaged file of its name was removed is one a write made since: the removal
+     * leaves no loose file, so only an entry of {@code packed-refs} can stand there from before.
+     *
+     * @param again the reference read after the removal; {@code null} for none
+     * @return whether it is a loose reference
+     */
+    static boolean writtenMeanwhile(@Nullable Ref again) {
+        return again != null && again.getStorage().isLoose();
+    }
+
     private Optional<ObjectId> tip(String refName) throws IOException {
-        Ref ref = repository.exactRef(refName);
+        @Nullable Ref ref = RepositoryReader.reference(repository, refName).orElse(null);
         return ref == null ? Optional.empty() : Optional.ofNullable(ref.getObjectId());
     }
 

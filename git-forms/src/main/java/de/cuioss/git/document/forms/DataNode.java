@@ -93,16 +93,19 @@ final class DataNode implements JsonNode {
      * token is encoded when the pointer is joined.
      */
     private final String segment;
+    /** The position of this node among the members of its parent, from 0; 0 for a root. */
+    private final int slot;
     private final @Nullable BigDecimal number;
     private final SimpleType type;
     private @Nullable String pointer;
     private @Nullable List<JsonNode> array;
     private @Nullable Map<String, JsonNode> object;
 
-    private DataNode(@Nullable Object value, @Nullable DataNode parent, String segment) {
+    private DataNode(@Nullable Object value, @Nullable DataNode parent, String segment, int slot) {
         this.value = value;
         this.parent = parent;
         this.segment = segment;
+        this.slot = slot;
         this.pointer = parent == null ? segment : null;
         this.number = canonicalNumber(value);
         this.type = typeOf(value, number);
@@ -126,7 +129,53 @@ final class DataNode implements JsonNode {
      */
     static DataNode root(@Nullable Object value) {
         requireDataModel(value);
-        return new DataNode(value, null, "");
+        return new DataNode(value, null, "", 0);
+    }
+
+    /**
+     * The root node of a schema in which {@link CountedEvaluations#marked(Map, java.util.Set)} put a schema object in the place
+     * of each boolean schema: such an object lies one level below the deepest container of the schema as read, so
+     * the copy may be nested one level deeper than {@value #MAX_DEPTH}. The schema as read is bounded by
+     * {@link #requireDataModel(Object)}.
+     *
+     * @param marked the marked copy of a schema
+     * @return the node, whose JSON Pointer is the empty string
+     * @throws IllegalArgumentException if the value or a value inside it is outside the data model, or if it is nested
+     *                                  deeper than one level more than {@value #MAX_DEPTH}
+     */
+    static DataNode rootOfMarked(Map<String, @Nullable Object> marked) {
+        requireDataModel(marked, MAX_DEPTH + 1);
+        return new DataNode(marked, null, "", 0);
+    }
+
+    /**
+     * The value of the data model this node stands for, by which {@link EvaluatedValues} tells a value from its node.
+     *
+     * @return the value
+     */
+    @Nullable
+    Object value() {
+        return value;
+    }
+
+    /**
+     * The node this one is a member of.
+     *
+     * @return the parent, or {@code null} for a root
+     */
+    @Nullable
+    DataNode parent() {
+        return parent;
+    }
+
+    /**
+     * The position of this node among the members of its parent: the index of an item, and for a property its place
+     * in the order of the mapping.
+     *
+     * @return the position, from 0; 0 for a root
+     */
+    int slot() {
+        return slot;
     }
 
     /**
@@ -150,6 +199,10 @@ final class DataNode implements JsonNode {
      *                                  deeper than {@value #MAX_DEPTH} levels
      */
     static void requireDataModel(@Nullable Object value) {
+        requireDataModel(value, MAX_DEPTH);
+    }
+
+    private static void requireDataModel(@Nullable Object value, int levels) {
         Map<Object, Integer> deepest = new IdentityHashMap<>();
         Deque<Pending> pending = new ArrayDeque<>();
         pending.push(new Pending(value, 0));
@@ -164,7 +217,7 @@ final class DataNode implements JsonNode {
             }
             if (current instanceof List<?> || current instanceof Map<?, ?>) {
                 int depth = next.depth() + 1;
-                if (depth > MAX_DEPTH) {
+                if (depth > levels) {
                     throw new TooDeep();
                 }
                 Integer seen = deepest.get(current);
@@ -382,7 +435,7 @@ final class DataNode implements JsonNode {
             List<JsonNode> built = new ArrayList<>();
             if (value instanceof List<?> list) {
                 for (int index = 0; index < list.size(); index++) {
-                    built.add(new DataNode(list.get(index), this, Integer.toString(index)));
+                    built.add(new DataNode(list.get(index), this, Integer.toString(index), index));
                 }
             }
             items = Collections.unmodifiableList(built);
@@ -400,7 +453,7 @@ final class DataNode implements JsonNode {
                 for (Map.Entry<?, ?> entry : map.entrySet()) {
                     // every key is a string: the root checked the whole value
                     String key = (String) entry.getKey();
-                    built.put(key, new DataNode(entry.getValue(), this, key));
+                    built.put(key, new DataNode(entry.getValue(), this, key, built.size()));
                 }
             }
             entries = Collections.unmodifiableMap(built);
@@ -457,7 +510,7 @@ final class DataNode implements JsonNode {
         @Override
         public JsonNode wrap(Object node) {
             return switch (node) {
-                case DataNode data -> new DataNode(data.value, null, "");
+                case DataNode data -> new DataNode(data.value, null, "", 0);
                 case JsonNode foreign -> throw new IllegalArgumentException(
                         "not a node of git-forms: " + foreign.getClass().getName());
                 default -> root(node);

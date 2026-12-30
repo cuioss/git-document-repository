@@ -789,6 +789,7 @@ class CheckpointsTest {
             Files.writeString(reference, "");
 
             var damaged = fixture.writer().anchor();
+            var faults = fixture.writer().branchFaults().stream().map(StoreWriter.BranchFault::branch).toList();
             var tagWhenDamaged = tip(repository, StoreReferences.checkpoint(1));
             var keptWhenDamaged = cloneTip(fixture, StoreReferences.retainedCheckpoints() + 1);
             Files.writeString(reference, branchTip.name() + "\n");
@@ -797,11 +798,9 @@ class CheckpointsTest {
             var checkpoint = checkpoint(repository, 1);
             String refs = files(repository, checkpoint).get(Checkpoints.REFS_FILE);
             assertAll(
-                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), damaged.outcome(),
-                            "the due check that cannot list every branch fails"),
-                    () -> assertTrue(String.valueOf(damaged.detail())
-                                    .endsWith(ReferenceListingException.class.getSimpleName()),
-                            () -> "naming the class of the exception: " + damaged.detail()),
+                    () -> assertTrue(damaged.isOk(),
+                            () -> "the due check goes on beside the branch that cannot be checked: " + damaged.detail()),
+                    () -> assertEquals(List.of(branch), faults, "which the writer names"),
                     () -> assertNull(tagWhenDamaged, "no checkpoint on the remote without the branch"),
                     () -> assertNull(keptWhenDamaged, "none kept"),
                     () -> assertEquals(List.of(checkpoint.name()), repaired.anchored(),

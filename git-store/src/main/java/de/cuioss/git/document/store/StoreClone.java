@@ -97,6 +97,15 @@ final class StoreClone {
     }
 
     /**
+     * Returns the branches the last hold of the clone could not check (GDR-STORE-26), sorted by branch.
+     *
+     * @return the branches with a fault, possibly none
+     */
+    List<StoreWriter.BranchFault> branchFaults() {
+        return hold.branchFaults();
+    }
+
+    /**
      * Returns the entry of the registry the clone was opened for.
      *
      * @return the entry

@@ -52,8 +52,11 @@ limit; `BlobStreams.OpenBlob` is an open blob
 |`RepositoryReader` |Snapshot of a revision with the kind of every entry and an optional path prefix, history of a
 path, changed paths between two commits, merge base of two revisions, blame of a file; the one reader of commits,
 objects, blobs and paths of every module, which turns JGit 8.0.0's unchecked parse failures into
-`CorruptObjectException` with the JGit exception as its cause; the one checked listing of references (`references`)
-|`ReferenceListingException` |Thrown by `RepositoryReader.references` when the references cannot be listed in full
+`CorruptObjectException` with the JGit exception as its cause; the one checked listing of references (`references`,
+and `listing` with the names of the damaged files) and the one checked lookup of a reference by its name (`reference`)
+|`ReferenceListing` |The references below a prefix and the names of the loose reference files that are no reference
+|`ReferenceListingException` |Thrown by `RepositoryReader.references` when the references cannot be listed in full,
+and by `reference` when the file of the asked name is no reference
 |`GitNotes` |Reads and writes Git notes
 |`GitCoreLogMessages` |The log records of the module
 2+|*`de.cuioss.git.document.core.worktrees`*

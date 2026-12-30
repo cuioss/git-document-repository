@@ -29,8 +29,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The values of the tip that count as held when a save names a person ({@link HeldFields}): the person fields of a tip
- * the schema accepts, every string of a tip it no longer accepts, each in its field, and none of a tip whose check was
- * not decided within its budget. The schema and the data are the contract and kept as literals.
+ * the schema accepts, and every string of a tip it no longer accepts or whose check was not decided within its budget,
+ * each in its field. The schema and the data are the contract and kept as literals.
  */
 @DisplayName("The held values of a tip (GDR-FORMS-13)")
 class HeldFieldsTest {
@@ -86,8 +86,18 @@ class HeldFieldsTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-13: a tip whose check is beyond its budget holds nothing, so the person is checked")
+    @DisplayName("GDR-FORMS-13: a tip whose check is beyond its budget holds every string in its field")
     void undecidedTip() {
-        assertEquals(OWNER, entered(tip(chain(40))), "nothing tells whether the field held a person");
+        assertEquals(List.of(), entered(tip(chain(40))), "the pseudonym stood in the field of the tip");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-13: a tip whose check is beyond its budget holds no value at a field it did not hold it in")
+    void undecidedTipHoldsNothingElsewhere() {
+        Map<String, @Nullable Object> tip = tip(chain(40));
+        tip.put("owner", "p-2");
+        tip.put("note", "p-1");
+
+        assertEquals(OWNER, entered(tip), "the field held another value, so the person is newly entered");
     }
 }

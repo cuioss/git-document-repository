@@ -230,7 +230,7 @@ final class AnchorNotes {
      */
     @Nullable
     ObjectId tip() throws IOException {
-        Ref ref = clone.repository().exactRef(notesRef);
+        @Nullable Ref ref = RepositoryReader.reference(clone.repository(), notesRef).orElse(null);
         return ref == null ? null : ref.getObjectId();
     }
 
@@ -378,7 +378,7 @@ final class AnchorNotes {
         update.setNewObjectId(blob);
         update.disableRefLog();
         RefUpdate.Result result = RepositoryReader.update(repository, update);
-        Ref written = repository.exactRef(name);
+        @Nullable Ref written = RepositoryReader.reference(repository, name).orElse(null);
         boolean kept = switch (result) {
             case NEW, FORCED, FAST_FORWARD, NO_CHANGE -> written != null && blob.equals(written.getObjectId());
             default -> false;
@@ -397,7 +397,7 @@ final class AnchorNotes {
      */
     void drop(ObjectId subject) throws IOException {
         String name = keptPrefix + subject.name();
-        if (clone.repository().exactRef(name) == null) {
+        if (RepositoryReader.reference(clone.repository(), name).orElse(null) == null) {
             return;
         }
         RefUpdate update = clone.repository().updateRef(name);

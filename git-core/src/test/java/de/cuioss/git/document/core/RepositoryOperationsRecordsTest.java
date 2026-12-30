@@ -125,7 +125,7 @@ class RepositoryOperationsRecordsTest {
                 FetchInput.builder().root(path()).remote(text()).refSpecs(List.of()).credentials(telling).toString(),
                 new PushInput(path(), text(), text(), text(), null, telling).toString(),
                 PushInput.builder().root(path()).remote(text()).credentials(telling).toString(),
-                new CloneInput(path(), url, List.of(), telling).toString(),
+                new CloneInput(path(), url, List.of(), telling, false).toString(),
                 CloneInput.builder().gitDir(path()).url(url).credentials(telling).toString(),
                 new GitFetchCommitInput(path(), url, text(), RemotePolicy.localOnly(), telling).toString(),
                 GitFetchCommitInput.builder().cache(path()).url(url).credentials(telling).toString());
@@ -326,7 +326,7 @@ class RepositoryOperationsRecordsTest {
 
         var rendered = built.toString();
         assertAll(
-                () -> assertEquals(new CloneInput(gitDir, url, pushRefSpecs, credentials), built,
+                () -> assertEquals(new CloneInput(gitDir, url, pushRefSpecs, credentials, false), built,
                         "the builder builds the same input"),
                 () -> assertFalse(rendered.contains(url), "the rendering carries no URL"),
                 () -> assertFalse(rendered.contains(urlUser), "the rendering carries no user of the URL"),

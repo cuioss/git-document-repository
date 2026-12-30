@@ -375,8 +375,8 @@ public final class GitStoreLogMessages {
 
         /**
          * The draft expiry kept drafts whose commit could not be read (GDR-STORE-7): the number of drafts and the
-         * repository alias, never a reference, which holds the pseudonym of its user. Each stays until an operator
-         * removes its reference.
+         * repository alias, never a reference, which holds the pseudonym of its user. Each stays until its user
+         * discards it ({@code StoreWriter.discardDraft}) or an operator removes its reference.
          */
         public static final LogRecord DRAFTS_UNREADABLE = LogRecordModel.builder()
                 .template("Kept %s drafts that could not be read in repository %s")
@@ -419,14 +419,28 @@ public final class GitStoreLogMessages {
         /**
          * The garbage collection after the draft expiry failed while drafts are kept whose commit cannot be parsed or
          * is missing (GDR-STORE-7): the repository alias and the number of those drafts, never a reference, which
-         * holds the pseudonym of its user. A draft is a root of the collection, so it fails at every run, and nothing
-         * is collected, until each such draft is removed, by its user through {@code StoreWriter.discardDraft} or by
-         * an operator.
+         * holds the pseudonym of its user. A draft is a root of the collection, so such a draft may be the cause, and
+         * the record does not say that it is: the collection also fails at an unreadable commit behind another
+         * reference. While such a draft is the cause, the collection fails at every run and nothing is collected,
+         * until the draft is removed, by its user through {@code StoreWriter.discardDraft} or by an operator.
          */
         public static final LogRecord COLLECTION_BEHIND_UNREADABLE_DRAFT = LogRecordModel.builder()
-                .template("The garbage collection of repository %s failed while %s drafts whose commit cannot be read are kept")
+                .template("The garbage collection of repository %s failed; the %s kept drafts whose commit cannot be read may be the cause")
                 .prefix(PREFIX)
                 .identifier(125)
+                .build();
+
+        /**
+         * An open or a fetch could not check branches of a clone (GDR-STORE-26): the number of branches and the
+         * repository alias, never a reference, which may hold a pseudonym. Each such branch takes no save and no
+         * finalize; after a fetch it stays where it was, and an open takes it out of the clone. The other branches
+         * are fetched and held; the result of the fetch and {@code StoreWriter.branchFaults} name them. Logged when
+         * the set of these branches changes and is not empty: nothing is logged when the last fault ends.
+         */
+        public static final LogRecord BRANCHES_NOT_CHECKED = LogRecordModel.builder()
+                .template("Could not check %s branches of repository %s; they take no write until they can be checked")
+                .prefix(PREFIX)
+                .identifier(126)
                 .build();
     }
 }

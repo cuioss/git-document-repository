@@ -719,8 +719,32 @@ class ListDocumentsTest {
                                 line("assessments/" + FIRST, "2016-07-30T23:54:10Z", "assessment", "review", "-")),
                         "the document is listed with the state of its branch while the branch is listed"),
                 () -> assertEquals(new Ran(ListDocuments.FAILED, "",
-                                "FAILED repository not readable: ReferenceListingException\n"), damaged,
+                                "FAILED read: de.cuioss.git.document.core.ReferenceListingException\n"), damaged,
                         "the exception class is named, nothing listed: not the older state of main"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: a main whose reference file is no reference ends the run with exit code 2")
+    void mainThatIsNoReference(@LocalRepository Repository repository) throws Exception {
+        fixture(repository, GitGenerators.distinctTexts().next());
+        Path main = repository.getDirectory().toPath().resolve(StoreReferences.MAIN);
+        boolean loose = Files.isRegularFile(main);
+        String tip = Files.readString(main);
+
+        var listed = list(repository);
+        // an empty reference file: JGit answers no reference of that name, as for a repository without main
+        Files.writeString(main, "");
+        var damaged = list(repository);
+        Files.writeString(main, tip);
+        var repaired = list(repository);
+
+        assertAll(
+                () -> assertTrue(loose, "main is a loose reference of the repository"),
+                () -> assertEquals(ListDocuments.LISTED, listed.code(), "the exit code while main is read"),
+                () -> assertEquals(new Ran(ListDocuments.FAILED, "",
+                                "FAILED read: de.cuioss.git.document.core.ReferenceListingException\n"), damaged,
+                        "the exception class is named, nothing listed: not the documents without those of main"),
+                () -> assertEquals(listed, repaired, "the same list again once the file holds its id"));
     }
 
     @Test

@@ -33,11 +33,15 @@ import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -815,10 +819,18 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             MIRROR_FETCH_REF_SPECS.forEach(spec -> remote.addFetchRefSpec(new RefSpec(spec)));
             pushRefSpecs.forEach(remote::addPushRefSpec);
             remote.update(config);
+            if (input.unfetched()) {
+                // written in the staging directory: no clone without its fetch is published without the value
+                config.setBoolean(CloneInput.UNFETCHED_SECTION, null, CloneInput.UNFETCHED_KEY, true);
+            }
             config.save();
             Optional<GitResult<RepositoryInfo>> refused = checkRemote(repository, ORIGIN, false);
             if (refused.isPresent()) {
                 return refused.get();
+            }
+            if (input.unfetched()) {
+                // the caller fetches: the clone holds its remote and no reference
+                return GitResult.ok(info(repository));
             }
             return withinDeadline(cloneDeadline, ORIGIN, display(uri), deadline -> {
                 FetchResult fetched = git.fetch().setRemote(ORIGIN)
@@ -960,7 +972,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         }
         String target = remoteHead.getTarget().getName();
         if (target.startsWith(Constants.R_REFS) && Repository.isValidRefName(target)
-                && repository.exactRef(target) != null) {
+                && RepositoryReader.reference(repository, target).orElse(null) != null) {
             repository.updateRef(Constants.HEAD).link(target);
         }
     }
@@ -1029,6 +1041,51 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 | IllegalArgumentException | RemoteRefusedException e) {
             return transportFailure(e, input.remote(), target);
         }
+    }
+
+    @Override
+    public GitResult<SortedMap<String, String>> advertised(FetchInput input) {
+        Objects.requireNonNull(input, INPUT_ARGUMENT);
+        String target = REMOTE_PREFIX + input.remote();
+        try (Repository repository = openRepository(input.root()); Git git = Git.wrap(repository)) {
+            Optional<GitResult<SortedMap<String, String>>> refused = checkRemote(repository, input.remote(), false);
+            if (refused.isPresent()) {
+                return refused.get();
+            }
+            target = describeRemote(repository, input.remote(), false);
+            // no specification of the call: those the remote is configured with, as FetchInput.refSpecs says for a fetch
+            List<RefSpec> refSpecs = input.refSpecs().isEmpty()
+                    ? new RemoteConfig(repository.getConfig(), input.remote()).getFetchRefSpecs()
+                    : input.refSpecs().stream().map(RefSpec::new).toList();
+            // JGit 8.0.0 LsRemoteCommand opens the transport of the named remote and reads what it advertises
+            // (api/LsRemoteCommand.java, execute); it fetches no object and writes no reference
+            return withinDeadline(transferDeadline, input.remote(), target, deadline -> GitResult.ok(
+                    asked(git.lsRemote().setRemote(input.remote()).setTimeout(TRANSPORT_TIMEOUT_SECONDS)
+                            .setTransportConfigCallback(guardedTransport(input.credentials(), deadline))
+                            .callAsMap(), refSpecs)));
+        } catch (RepositoryNotFoundException _) {
+            return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(input.root()));
+        } catch (IOException | JGitInternalException | URISyntaxException
+                | IllegalArgumentException | RemoteRefusedException e) {
+            return transportFailure(e, input.remote(), target);
+        }
+    }
+
+    /**
+     * The advertised references a source of the specifications matches and no negative specification excludes, by
+     * name, with a valid name and an id.
+     */
+    private static SortedMap<String, String> asked(Map<String, Ref> advertised, List<RefSpec> refSpecs) {
+        SortedMap<String, String> asked = new TreeMap<>();
+        advertised.forEach((name, ref) -> {
+            @Nullable ObjectId id = ref.getObjectId();
+            if (id != null && Repository.isValidRefName(name)
+                    && refSpecs.stream().anyMatch(spec -> !spec.isNegative() && spec.matchSource(name))
+                    && refSpecs.stream().noneMatch(spec -> spec.isNegative() && spec.matchSource(name))) {
+                asked.put(name, id.name());
+            }
+        });
+        return Collections.unmodifiableSortedMap(asked);
     }
 
     /** The reference updates of a fetch, or the first one that was not written ({@link #notWritten}). */
@@ -1354,7 +1411,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * operations never write, is no pin.
      */
     private static boolean isPinned(Repository repository, ObjectId commit) throws IOException {
-        Ref pin = repository.exactRef(PINNED_REFS + commit.name());
+        @Nullable Ref pin = RepositoryReader.reference(repository, PINNED_REFS + commit.name()).orElse(null);
         return pin != null && !pin.isSymbolic() && commit.equals(pin.getObjectId());
     }
 
@@ -1578,7 +1635,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         if (lookup.resolution() != GitIdentity.Resolution.REF) {
             return Optional.of(ObjectId.fromString(target));
         }
-        Ref ref = repository.exactRef(target);
+        @Nullable Ref ref = RepositoryReader.reference(repository, target).orElse(null);
         return ref == null ? Optional.empty() : Optional.ofNullable(ref.getObjectId());
     }
 

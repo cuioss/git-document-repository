@@ -28,7 +28,6 @@ import org.eclipse.jgit.errors.AmbiguousObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectReader;
-import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
 
@@ -70,6 +69,10 @@ public final class GitIdentity {
 
     /** A full commit id: 40 hexadecimal digits, in either case. */
     private static final Pattern FULL_COMMIT_ID = Pattern.compile("[0-9a-f]{40}", Pattern.CASE_INSENSITIVE);
+
+    /** The prefixes a short reference name stands below, those JGit's {@code Repository.shortenRefName} takes away. */
+    private static final List<String> SHORTENED_PREFIXES = List.of(Constants.R_HEADS, Constants.R_TAGS,
+            Constants.R_REMOTES);
 
     /** A prefix that may abbreviate a commit id: 4 to 39 hexadecimal digits, in either case. */
     private static final Pattern ABBREVIATED_COMMIT_ID =
@@ -176,8 +179,9 @@ public final class GitIdentity {
     }
 
     /**
-     * How a revision string is addressed, together with what it may name, both taken from one read of the reference
-     * database, so the candidates always belong to the resolution even while another writer changes the references.
+     * How a revision string is addressed, together with what it may name, both taken from the same lookups of the
+     * names the string can have, so the candidates always belong to the resolution even while another writer changes
+     * the references.
      *
      * @param resolution how the string is addressed
      * @param candidates the full name of every reference the string names, in the order of the reference database,
@@ -226,8 +230,8 @@ public final class GitIdentity {
     }
 
     /**
-     * Classifies a revision string against the repository and lists its candidates, from one read of the reference
-     * database. A string names a reference when it is the reference's full name or its short name; {@code HEAD} is
+     * Classifies a revision string against the repository and lists its candidates, by the checked lookup of each
+     * name the string can have ({@link RepositoryReader#reference}); no reference is listed. A string names a reference when it is the reference's full name or its short name; {@code HEAD} is
      * such a reference.
      * <p>
      * An {@link IOException} of the reference database, or of the object database while a hexadecimal prefix is
@@ -337,12 +341,31 @@ public final class GitIdentity {
         return GitResult.of(GitOutcome.FAILED, part + " not readable: " + JGitRepositoryOperations.failureName(failure));
     }
 
+    /**
+     * The full names of the references a string names, sorted as the reference database lists them. A string names
+     * the reference of that full name and the references below the prefixes JGit 8.0.0
+     * {@code Repository.shortenRefName} takes away ({@code org/eclipse/jgit/lib/Repository.java} lines 1648-1656:
+     * {@code refs/heads/}, {@code refs/tags/} and {@code refs/remotes/}). Each name is asked for by the checked
+     * lookup of one reference, so no other reference is read: a damaged file of another reference ends nothing here.
+     * A reference without an object, as {@code HEAD} of a branch yet to be born, is none, as in a listing.
+     */
     private static List<String> matchingRefs(Repository repository, String name) throws IOException {
-        return RepositoryReader.references(repository).stream()
-                .map(Ref::getName)
-                .filter(refName -> name.equals(refName) || name.equals(Repository.shortenRefName(refName)))
-                .distinct()
-                .toList();
+        List<String> asked = new ArrayList<>();
+        if (Constants.HEAD.equals(name) || name.startsWith(Constants.R_REFS)) {
+            asked.add(name);
+        }
+        for (String prefix : SHORTENED_PREFIXES) {
+            asked.add(prefix + name);
+        }
+        List<String> found = new ArrayList<>();
+        for (String candidate : asked) {
+            if ((Constants.HEAD.equals(candidate) || Repository.isValidRefName(candidate))
+                    && RepositoryReader.reference(repository, candidate)
+                    .filter(ref -> ref.getObjectId() != null).isPresent()) {
+                found.add(candidate);
+            }
+        }
+        return found.stream().sorted().toList();
     }
 
     /**

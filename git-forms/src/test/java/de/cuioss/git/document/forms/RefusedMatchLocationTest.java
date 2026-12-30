@@ -73,8 +73,9 @@ class RefusedMatchLocationTest {
 
     /**
      * A kind with the split part {@code report}, whose schemas applied in place form a chain: the check of the mandatory
-     * fields validates the part once for each of them, the validation of the document once in all. The root holds a
-     * list {@code entries}, the part a mapping of that name.
+     * fields validates the part once for each of them, the validation of the document once in all. The chain is of
+     * {@code anyOf}: the answer of a schema settles that of the members of its {@code allOf}, which are not validated.
+     * The root holds a list {@code entries}, the part a mapping of that name.
      */
     private static final String STAGED = """
             {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
@@ -82,7 +83,7 @@ class RefusedMatchLocationTest {
                             "secret": {"type": "string", "gdr-personal": true},
                             "entries": {"type": "array"},
                             "report": {"type": "object", "gdr-split": true,
-                                       "allOf": [{"allOf": [{"allOf": [{"allOf": [{"allOf": [{"allOf": [
+                                       "anyOf": [{"anyOf": [{"anyOf": [{"anyOf": [{"anyOf": [{"anyOf": [
                                          {"properties": {"entries": {"properties": {"mail":
                                            {"not": {"pattern": "%s"}}}}}}]}]}]}]}]}],
                                        "unevaluatedProperties": {"required": ["x"]}}}}

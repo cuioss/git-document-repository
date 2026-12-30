@@ -154,7 +154,7 @@ class UniqueItemsTest {
         var result = validator.validate(schema(UNIQUE), Map.of("list", List.of(shared)));
 
         assertEquals(new ValidationResult.Invalid(List.of(new Violation("",
-                "needs more evaluations of the schema than one check makes: 131072 and 32 for each value of the data"))), result, "the one finding names the limit, at the document");
+                "needs more than 131072 evaluations of a keyword of the schema on a value it was evaluated on before"))), result, "the one finding names the limit, at the document");
     }
 
     @Test

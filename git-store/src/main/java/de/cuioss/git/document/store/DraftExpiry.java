@@ -144,7 +144,8 @@ import org.jspecify.annotations.Nullable;
  * commit is missing, ends the collection as the passed-on {@link GitOutcome#FAILED} at every run, and nothing the
  * deleted drafts and uploads of any user left is collected until that draft is removed. The step
  * {@link ExpiryReport.Undone#COLLECTION} is then undone, the detail names the drafts beside the collection
- * ({@code gc: <exception class>, refs/drafts/: <n> unreadable, kept}) and WARN {@code GIT_STORE-125} says so. A draft
+ * ({@code gc: <exception class>, refs/drafts/: <n> unreadable, kept, a possible cause}) and WARN
+ * {@code GIT_STORE-125} says the same: the class does not tell which reference the collection failed at. A draft
  * whose commit JGit parses and whose committer line alone the store cannot read does not end the collection. A run
  * that deleted no draft, completed every step and kept a draft it could not read ends as the passed-on
  * {@link GitOutcome#FAILED} with the detail {@code refs/drafts/: <n> unreadable, kept}; when it left a step undone as
@@ -179,6 +180,12 @@ final class DraftExpiry {
 
     /** What the detail of a run that deleted nothing says of its unreadable drafts, after their number. */
     private static final String UNREADABLE = " unreadable, kept";
+
+    /**
+     * What the detail of a failed collection says after its kept drafts: a draft is a root of the collection, so one
+     * of them may be what it failed at; the class of the exception does not tell.
+     */
+    private static final String POSSIBLE_CAUSE = ", a possible cause";
 
     /** The garbage collection, as the details and the conversion of a failed read name it. */
     private static final String COLLECTION = "gc";
@@ -252,7 +259,7 @@ final class DraftExpiry {
      *         {@link GitOutcome#FAILED} or {@link GitOutcome#REJECTED} of a failed listing, delete or garbage
      *         collection, the detail naming the exception class or the prefix only, and for a collection that failed
      *         while a draft whose commit cannot be read is kept
-     *         {@code gc: <exception class>, refs/drafts/: <n> unreadable, kept}; or, when it completed every step but
+     *         {@code gc: <exception class>, refs/drafts/: <n> unreadable, kept, a possible cause}; or, when it completed every step but
      *         kept a draft it could not read, the passed-on {@link GitOutcome#FAILED} with the detail
      *         {@code refs/drafts/: <n> unreadable, kept}
      * @throws NullPointerException if {@code now} is {@code null}
@@ -379,7 +386,7 @@ final class DraftExpiry {
                 ObjectId tip = ref.getObjectId();
                 String draft = ref.getName().startsWith(StoreReferences.APPLIED)
                         ? StoreReferences.draftOf(ref.getName()) : StoreReferences.draftOfApplying(ref.getName());
-                if (tip != null && repository.exactRef(draft) == null && !deleteOrphan(ref, tip, run)) {
+                if (tip != null && RepositoryReader.reference(repository, draft).orElse(null) == null && !deleteOrphan(ref, tip, run)) {
                     return;
                 }
             }
@@ -416,7 +423,7 @@ final class DraftExpiry {
 
     /** Tells whether a reference still points at the tip that was read, so a lost delete met a lock and no change. */
     private boolean unchanged(Ref ref, ObjectId tip) throws IOException {
-        Ref current = repository.exactRef(ref.getName());
+        @Nullable Ref current = RepositoryReader.reference(repository, ref.getName()).orElse(null);
         return current != null && tip.equals(current.getObjectId());
     }
 
@@ -552,9 +559,10 @@ final class DraftExpiry {
             LOGGER.warn(GitStoreLogMessages.WARN.GARBAGE_COLLECTION_FAILED, alias, failed);
             String detail = COLLECTION + ": " + failed;
             if (run.unparsed > 0) {
-                // a draft is a root of the collection: it fails at every run until such a draft is removed
+                // a draft is a root of the collection: such a draft may be what it failed at, and then it fails at
+                // every run until the draft is removed; the class alone does not tell which reference it was
                 LOGGER.warn(GitStoreLogMessages.WARN.COLLECTION_BEHIND_UNREADABLE_DRAFT, alias, run.unparsed);
-                detail += ", " + run.kept();
+                detail += ", " + run.kept() + POSSIBLE_CAUSE;
             }
             run.incomplete(ExpiryReport.Undone.COLLECTION, new StoreResult<>(
                     new StoreResult.PassedOn(GitOutcome.FAILED), null, detail));

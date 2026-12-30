@@ -318,7 +318,7 @@ A fault that begins later stays possible. For the owner to decide: keep unreacha
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced; the rows marked _read_ by reading.
 
-*Fixed:* #293, every caller of all modules lists references with the checked listing of `git-core` (`RepositoryReader.references`, GDR-CORE-23), which ends with a `ReferenceListingException` where JGit leaves a reference out: `VerifyFourEyes`, `ListDocuments` and `VerifyAnchors` exit `2`, a due check makes no checkpoint, and the draft search is `UNAVAILABLE`.
+*Fixed:* #293, every caller of all modules lists references with the checked listing of `git-core` (`RepositoryReader.references`, GDR-CORE-23), which ends with a `ReferenceListingException` where JGit leaves a reference out: `VerifyFourEyes`, `ListDocuments` and `VerifyAnchors` exit `2`, a due check makes no checkpoint, and the draft search is `UNAVAILABLE`. #293 left a question about one name on JGit's `exactRef`, which takes an empty file for no reference: `ListDocuments` printed no entry of a `main` whose file was emptied and exited `0`. #296 asks every such question with the checked lookup of `git-core` (`RepositoryReader.reference`), so that run exits `2`.
 
 *Attacker:* none; it is a fault of the host. An operator of the Git server can cause it where CI reads the directory of the server.
 

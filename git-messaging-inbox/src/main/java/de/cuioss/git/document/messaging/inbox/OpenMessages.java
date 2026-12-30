@@ -200,7 +200,7 @@ final class OpenMessages {
      */
     static StoreResult<Boolean> hasBranch(StoreWriter writer, String branch) {
         try {
-            return StoreResult.ok(writer.repository().exactRef(branch) != null);
+            return StoreResult.ok(RepositoryReader.reference(writer.repository(), branch).orElse(null) != null);
         } catch (IOException e) {
             return failed(e);
         }
