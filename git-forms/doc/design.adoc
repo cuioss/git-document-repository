@@ -2596,17 +2596,17 @@ key of the number, which the receipt of the save holds.
 ends as the passed-on `UNREACHABLE` or `FAILED` without a number, the draft of the ULID key is kept, and the caller
 performs the transition again under that key. The store tells the step of the repeat the former save and the paths
 it wrote (xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3], _A repeat after a lost answer_).
-The step takes the one directory of a running number among them for the entry. When somebody deleted its
-`document.yaml` since, the repeat is the passed-on `MALFORMED` and writes nothing: the draft never receives a second
-number. Else the step:
+The step takes the one directory of a running number among them for the entry, and then:
 
 * allocates no number and leaves the counter as it is;
 * reads the operation the commit of the former save recorded in its trailer `Transition` or `Stage`. A call of
   another operation is no repeat and is `TRANSITION_REFUSED`: two transitions may lead from one state to another, and
   the commit of the one is never answered for the other;
+* ends as the passed-on `MALFORMED` and writes nothing when somebody deleted the `document.yaml` of the entry since:
+  the draft never receives a second number;
 * checks the attempt as that entry, its files shown under the ULID key with the draft's on top
-  (`EntryUnderDraft`). The entry must be in the `to` state of the transition, else the call is `TRANSITION_REFUSED`;
-  the rights are those of the `from` state, as for the first call;
+  (`EntryUnderDraft`). The entry is expected in the `to` state of the transition; an entry in another state ends
+  the call as described below. The rights are those of the `from` state, as for the first call;
 * writes what the draft changed since into `<collection>/<number>/`: the merged `document.yaml`, the output and the
   moved files, and deletes there a file the draft deleted since.
 * writes no status: the former save advanced the status of the entry by the transition, and the repeat leaves it.
@@ -2627,7 +2627,9 @@ made between them is part of that commit's tree and is not told from the caller'
 
 The check that a repository allocates the number, made before the draft is written
 (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-24[GDR-FORMS-24]), is left to the step when a former save
-applied the draft: a repeat needs no number, also after the running numbers were closed.
+applied the draft: a repeat needs no number, also after the running numbers were closed. The clone holds the commit of
+a save without an answer only after a fetch, so a refusal of the allocation for a new entry that has a draft is
+decided after a fetch.
 
 The result is `Performed` with the key of the number. A repeat that changes nothing writes no commit and names the
 commit of the former save, also when the tip is a later commit of somebody else; a `finalize` finalizes the tip. The
