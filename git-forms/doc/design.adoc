@@ -2590,6 +2590,26 @@ the entry of the number does not hold it, and a save under the ULID key would al
 application therefore makes no draft write of a new entry while its first save runs, and after it writes under the
 key of the number, which the receipt of the save holds.
 
+*A repeat after a lost answer.* The first save of a new entry can be published while its answer is lost: the call
+ends as the passed-on `UNREACHABLE` or `FAILED` without a number, the draft of the ULID key is kept, and the caller
+performs the transition again under that key. The store tells the step of the repeat the former save and the paths
+it wrote (xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3], _A repeat after a lost answer_).
+The step takes the one directory of a running number among them whose `document.yaml` the tip holds for the entry,
+and then:
+
+* allocates no number and leaves the counter as it is;
+* checks the attempt as that entry, its files shown under the ULID key with the draft's on top
+  (`EntryUnderDraft`). The entry must be in the `to` state of the transition, else the call is `TRANSITION_REFUSED`;
+  the rights are those of the `from` state, as for the first call;
+* writes what the draft changed since into `<collection>/<number>/`: the merged `document.yaml`, the output and the
+  moved files.
+
+The result is `Performed` with the key of the number. A repeat that changes nothing writes no commit and names the
+commit of the former save, also when the tip is a later commit of somebody else; a `finalize` finalizes the tip. The
+store answers a former save of this draft only, so an entry of another creator is never taken
+(`LostAnswerNumberingTest`). Without the record of the clone the step learns nothing and allocates a second number
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]).
+
 Validation, link check and `required` apply to those data as to every save. All of it is the one save commit, pushed
 with the collection branch's compare-and-swap lease
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]). Of two creators reading counter `N` on the same
@@ -2653,10 +2673,12 @@ unchanged. The receipt holds the commit, the version and the key also when the c
 * *Key.* The store records the key of the call. The step of the first save of a new numbered entry records the key of
   the call on every attempt and replaces it with the key of the number it allocates (`TransitionStep`), before the
   store commits and pushes. So the receipt holds the key of the attempt the store pushed, under which the caller finds
-  the entry and performs the transition again. A save that pushes nothing, because every attempt lost its lease, the
+  the entry and performs the transition again. A save that is not saved, because every attempt lost its lease, the
   push was rejected or unreachable, the signature failed or a later attempt ended before the step, records no commit,
   and once it returned or threw the transition puts the key of the call back (`TransitionSave`), so the receipt never
-  names a number this call wrote nothing under.
+  names a number this call is not known to have written under. An unreachable push may be published all the same: the
+  caller performs again under the key of the call, and the repeat records the key of the entry and, when it writes
+  nothing, the commit of the former save (<<GDR-FORMS-9>>).
 * *Commit.* The save that ran the transition step records the commit it pushed, before its events are emitted. A save
   that changed nothing writes no commit and records the tip of the target branch; when the output on that tip is stale,
   the second save that rewrites it (`UnchangedSave`) replaces that commit with its own, recorded before its events are

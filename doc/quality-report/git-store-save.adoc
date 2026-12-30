@@ -78,6 +78,8 @@ Statements about stock Git were run with Git 2.56.1. "Reproduced" means that a t
 
 *Severity:* medium. *Category:* concurrency. *Verified:* reproduced.
 
+*Fixed:* #305, the finalize asks the remote for the version also after `UNREACHABLE` and `FAILED`, and a finalize of a state that is the newest version of the document returns that version and writes none (`FinalizeRepeatTest`).
+
 *Where:* `store/DocumentFinalization.java:543-551`, `:395-405`, `:973-984`.
 
 *Claimed:* "Repeating it must create the missing version on the merged commit instead of merging again; a version the remote holds at the finalized commit completes it." (`doc/requirements/git-store.adoc:86-88`).
@@ -115,6 +117,8 @@ So the repeat should also return the newest version when it already finalized th
 
 *Severity:* medium. *Category:* concurrency. *Verified:* reproduced.
 
+*Fixed:* #305, the store tells the step of a repeat the former save of the draft (`SaveStep.Attempt.formerSave`), and the step of `git-forms` names the entry that save created and allocates no number (`LostAnswerNumberingTest`). The record lives in the clone: a repeat through another clone, or after the clone was made anew, still allocates a second number.
+
 *Where:* `store/SaveAttempt.java:370-378`; `git-forms/src/main/java/de/cuioss/git/document/forms/TransitionStep.java:301-339`.
 
 *Claimed:* "nothing pushed: no number was allocated" (`git-forms/doc/usage.adoc:918`), for a receipt without a commit.
@@ -143,6 +147,8 @@ Until then, both guides should tell the caller to read the branch before repeati
 === STORE-A-5: After a lost answer, a repeated save conflicts with the user's own commit
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Fixed:* #305, an expected blob id is met also by the blob the caller's own unseen save wrote, and somebody else's later change of that file is a conflict (`LostAnswerSaveTest`). A repeat with an unchanged draft was `Saved` before; the conflict was that of a draft edited since. Without the record of the clone the repeat still conflicts.
 
 *Where:* `store/SaveAttempt.java:167-170`, `:371-378`; `store/SaveTrees.java:155-170`.
 
@@ -327,6 +333,8 @@ The same happens when the finalize of B falls between the two pushes of A.
 === STORE-A-9: Finalizing the same state twice writes two versions, and no document says so
 
 *Severity:* low. *Category:* documentation. *Verified:* reproduced.
+
+*Fixed:* #305, by the owner's decision of 2026-12-30: a finalize of a state that is the newest version returns that version, and a state that was changed and changed back is a new version (GDR-STORE-6, `FinalizeRepeatTest`).
 
 *Where:* `store/DocumentFinalization.java:395-419`; `store/StoreWriter.java:560-601`.
 

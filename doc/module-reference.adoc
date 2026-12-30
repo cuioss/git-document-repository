@@ -217,7 +217,12 @@ the clone without the contributors (package-private `UnreadCollections`). A
 starts empty and not at `main` (GDR-STORE-29). A `SaveStep` returns edits, binaries and
 moves (`SaveStep.Edits`); a move puts a file at another path by its blob id. `StoreWriter.saveFromStep` is the save
 whose commit holds the edits of the step alone (GDR-STORE-3): it needs no draft, leaves a draft of its caller and
-the records of its saves as they are, takes no expected blob ids and creates no branch (`NOT_FOUND`). An `IndexContributor` may leave a file
+the records of its saves as they are, takes no expected blob ids and creates no branch (`NOT_FOUND`). A save or a
+finalize that ends as `UNREACHABLE` or `FAILED` may be published and is called again: the repeated save applies
+nothing twice, takes the caller's own unseen commit for no conflict and tells it to the step
+(`SaveStep.Attempt.formerSave`), from a record in the clone (GDR-STORE-3, GDR-STORE-5); a finalize of a state that is
+the newest version returns that version and writes none (GDR-STORE-6). `SignatureVerification.verifyCommit` verifies
+from a full commit id, `MALFORMED` for another text and `NOT_FOUND` for an id without a commit (GDR-STORE-14). An `IndexContributor` may leave a file
 unread (`reads(path)`), which the index then never opens. `PersonDirectory.entry` answers the
 passed-on `NOT_FOUND` for a pseudonym without an entry and `MALFORMED` for a text outside the provider's form; every
 other non-success says nothing about the pseudonym. From the exception handling: every read of a commit, object, blob

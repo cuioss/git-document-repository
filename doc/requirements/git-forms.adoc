@@ -250,6 +250,10 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-8[GDR-FORMS-8].
   save, from the collection branch's counter file changed in the same commit. It names the entry's directory, versions and link
   target.
 * Concurrently created documents must never receive the same running number.
+* A new entry must be created once. When the first save of a new entry was published and its answer lost, the same
+  transition performed again under the key of the draft must name the entry that save created, with its key and its
+  commit, and allocate no number. What the draft changed since must be written into that entry
+  (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]).
 * A key of a numbered kind that is no key of a new entry and names no entry must be refused, on every attempt of a
   save: neither the tip of the collection branch nor `main` holds a file of its directory, below the path of the
   alias (<<GDR-FORMS-23>>). Nothing must be written, and the counter must stay as it is.
