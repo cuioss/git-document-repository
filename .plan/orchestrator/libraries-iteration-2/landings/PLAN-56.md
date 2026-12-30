@@ -70,4 +70,4 @@ Read by the orchestrator alone: the whole change of the main sources and of the 
 ## Follow-Ups
 
 - M1 and M2 become deliverables of the next `git-store` plan.
-- The lane asks the owner to confirm one decision: an open deletes a branch it could not check from the clone without a person asking. Open question, handle-open.
+- The lane asked the owner to confirm that an open deletes a branch it could not check from the clone. Confirmed on 2026-12-30, on the condition that every reader tells (epic.md, Decisions).

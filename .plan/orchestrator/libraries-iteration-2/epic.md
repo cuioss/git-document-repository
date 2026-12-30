@@ -56,11 +56,13 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 - **PLAN-57 shipped 2026-12-30** (#298 `ef119372`, landings/PLAN-57.md): no blocker, no major. The majors of PLAN-52 and FORMS-B-3 are closed.
 - #300 `de07bbb9` (operator, outside the epic) moves `.plan/marshal.json` to plan-marshall 0.1.2367. No setting changes.
 - **#296 `666e3a56` moved the module paragraphs of `AGENTS.md` to `doc/module-reference.adoc`** (operator, outside the epic): a spec staged from now on names that file.
+- **PLAN-60 and PLAN-61 are staged and emitted 2026-12-30** (operator: "Visible faults + lost answer"; WS-08). PLAN-60 (6 deliverables): the majors of PLAN-56, STORE-C-1, C-3, C-4, the cost of `StoreIndex.open`. PLAN-61 (5): STORE-A-1, NEW-STORE-A-1, STORE-A-5, STORE-A-9, the verification of a signature by commit id. They share `StoreWriter`, `ExplicitSave` and documents of
+  `git-store`; both touch files of `git-forms` that PLAN-59 rewrites (`TransitionRunner`, `TransitionSave`, `TransitionStep`) and do that part last.
 - **PLAN-59 runs since 2026-12-29** (operator: engine step 2; WS-09; 6 deliverables; `git-forms`, two readers of `git-messaging-inbox`): step 2 of ADR-0019. Its branch has two commits and has taken in #297 and #298 (read 2026-12-30); no pull request yet.
 - The operator sends the 29 corrections of the client pages to `cui-workflow`; they stand in the same archived message. 3 and 12 are incomplete (landings/PLAN-54.md).
-- Waiting minors: m1 of landings/PLAN-56.md (a wrong number in the quality report) goes with the next `git-store` plan; m1 of landings/PLAN-49.md and m1 of landings/PLAN-58.md go with SEC-B-4 and SEC-B-8, m2 of landings/PLAN-58.md with step 2, m2 of landings/PLAN-54.md with step 4 of ADR-0019.
+- Waiting minors: m1 of landings/PLAN-56.md goes with PLAN-60; m1 of landings/PLAN-49.md and m1 of landings/PLAN-58.md go with SEC-B-4 and SEC-B-8, m2 of landings/PLAN-58.md with step 2, m2 of landings/PLAN-54.md with step 4 of ADR-0019.
 - **Then the other medium findings** of the quality report, grouped by cause, with the leftovers in landings/PLAN-30.md § Routing. Candidates:
-  the save (6), the index (3) and the rest of the drafts (2) of `git-store`; what
+  what is left of the save (3) after PLAN-61 and the rest of the drafts (2) of `git-store`; what
   `VerifyFourEyes` reads on a shallow clone and of unsigned commits (SEC-B-4, SEC-B-8), before or after step 2 of ADR-0019, which works in the same class.
 - The Audit-Notary side of WS-06 is `handover-audit-notary.md`, carried by the operator; nothing is written there from this epic.
 - Closed: the emit of PLAN-30 and PLAN-31, the landings of PLAN-10 and PLAN-29 (history.md:2637-2653).
@@ -397,6 +399,10 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   `TransitionSave` are files of the running PLAN-59.
   (3) *The allowance of 2,097,152 evaluations across the validations of `required` stays* (85): the run measured a refusal after 2.3 s with it and after 47.8 s with eight times as much, and only a schema that asks at every level of deep data what is left unevaluated
   comes near it. Documented in the usage guide. No follow-up.
+- **2026-12-30 — an open may take a branch it could not check out of the clone, and every reader tells** (operator, handle-open: "1"). The fetched reference stays, and the next fetch that can check the branch brings it back. While a branch has a fault, the index that reads it counts as stale, and the
+  directory, the catalogs and the inbox answer `UNAVAILABLE` instead of empty; the application still starts. Not chosen: an open that fails when `main` cannot be checked; an open that deletes nothing. Follow-up named: M1 of landings/PLAN-56.md in the next `git-store` plan.
+- **2026-12-30 — the visible faults and the lost answer are the next plans, beside PLAN-59** (question tool: "Visible faults + lost answer"; the question named the shared files): PLAN-60 and PLAN-61. Not chosen: one of the two alone; the ADR for full anchor notes beside PLAN-60. The verification by commit id goes into PLAN-61 and not into the
+  index plan (orchestrator): PLAN-60 has six deliverables, and the call binds a verification to a pinned finalize, which PLAN-61 works on. The cost of `VerifyAnchors` waits for a later `git-store` plan.
 
 ## Open Defects
 
@@ -410,23 +416,21 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
 > ↪ Archived to history.md § "PLAN-44 closed the last high finding of the report (#266)" — PLAN-44 shipped 2026-12-27 (#266 `1910dc2e`, landings/PLAN-44.md)
 > ↪ Archived to history.md § "PLAN-46 closed the two majors of PLAN-35 (#276)" — PLAN-46 shipped 2026-12-27 (#276 `12ca8979`, landings/PLAN-46.md)
 - **After an open that could not check `main`, the library answers "there is nothing" as a success** (landings/PLAN-56.md M1, major): the open takes the branch out of the clone, and the person directory, the catalogs, the index and an inbox then read as
-  empty; only `StoreWriter.branchFaults()` tells. How it is mended depends on the open question below.
-  [decided 2026-12-30, handle-open (1): goes into the next `git-store` plan; see Decisions]
-  [keep: open_item — staged on the operator's word]
+  empty; only `StoreWriter.branchFaults()` tells. Decided by the operator on 2026-12-30: the deletion stays and becomes visible, see Decisions.
+  PLAN-60, deliverable 1.
+  [keep: live_plan_not_carrying]
 - **Calls above `git-store` end at the fault of another branch** (landings/PLAN-56.md M2, major): `TransitionRunner`, `TransitionSave`, `PersonSave`, `Inbox` and `OpenMessages` call `writer.fetch()`, which fails while any branch has a fault. GDR-STORE-26 promises otherwise.
-  [decided 2026-12-30, handle-open (2): goes into the same plan; see Decisions]
-  [keep: open_item — staged on the operator's word]
-- **Open question to the operator (2026-12-30): may an open delete a branch it could not check from the clone, without a person asking?** (landings/PLAN-56.md, Follow-Ups). The fetched reference stays, and the next fetch that can check the branch brings it back.
-  [keep: open_item — put to the operator by handle-open of 2026-12-30]
+  PLAN-60, deliverable 2.
+  [keep: live_plan_not_carrying]
 - **18 medium findings of the report carry no `*Fixed:*` line at `de07bbb9`, and no high one is open** (counted 2026-12-30 over
-  `doc/quality-report/`; operator, 2026-12-25: after the high ones). None has a plan. The largest groups are in `git-store` (save 6, index 3).
+  `doc/quality-report/`; operator, 2026-12-25: after the high ones). Six have a plan: STORE-C-1, C-3, C-4 in PLAN-60, STORE-A-1, NEW-STORE-A-1, STORE-A-5 in PLAN-61.
   [decided 2026-12-25, handle-open (5): stays; the next group is staged on the operator's word when a slot is free; see Decisions]
   [keep: open_item — retire when they are planned]
 - **`StoreIndex.open` grows with the square of the documents that have a working branch:** 4.4 s for 1,000, 45 to 51 s for 3,000, measured by
   the run of PLAN-43 (landings/PLAN-43.md); in no finding of the report. The design states the growth and no numbers (`git-store/doc/design.adoc:4063-4066`). No plan.
   Cause: for each working branch the refresh lists every file of the whole collection and then keeps one document (`StoreIndex.java:985`, `files` and `contribute`).
-  [decided 2026-12-29, handle-open (1): goes into one plan with STORE-C-1, STORE-C-3 and STORE-C-4, after PLAN-56; see Decisions]
-  [keep: open_item — staged on the operator's word]
+  [decided 2026-12-29, handle-open (1); staged 2026-12-30 as deliverable 5 of PLAN-60]
+  [keep: open_item — retire with its landing]
 - **`VerifyAnchors` reads the notes of every notes commit**, so its time grows with the square of the number of proofs, and a repository whose
   anchor notes are full stays full: each checkpoint it still makes has no proof (landings/PLAN-46.md; the usage guide of `git-store` states
   both). Whether a later repository of the alias may anchor the subjects of an earlier one is the owner's. No plan.
@@ -435,8 +439,8 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
 - **No signature can be verified by commit id** (landings/PLAN-53.md, the open question of SEC-B-5): `SignatureVerification.verify` takes a reference and does not tell
   which commit it walked from, so a verification before a finalize is no proof; `doc/duties.adoc` says so. Either such a call or a setting that refuses a finalize
   over an unverified commit is the owner's. No plan.
-  [decided 2026-12-29, handle-open (3), operator: a verification by commit id, in the next `git-store` plan after PLAN-56; no setting; see Decisions]
-  [keep: open_item — staged on the operator's word]
+  [decided 2026-12-29, handle-open (3), operator: a verification by commit id, no setting; staged 2026-12-30 as deliverable 4 of PLAN-61]
+  [keep: open_item — retire with its landing]
 > ↪ Archived to history.md § "Open defects settled by cleanup and handle-open (2026-12-29)" — the wait for the transport lock, an accepted and documented limit; what #227 and #229 closed
 - **Landing records are incomplete:** the `/land-spec` runs send `total_tokens` unknown by design, and `review-gate` counts 0 review-body
   findings where the runs handled some (#227: 7, #229: 3, #234: 4, #236 and #242: 13, #243: 3, #248: 2, #249: 2, #250: 2; for #255, #256, #259, #260, #262, #268, #272, #275, #276, #278, #279, #280, #285, #286, #289, #291, #293, #295 and #297 the gate counts 6, 2, 2, 2, 8, 3, 2, 3, 3, 2, 8, 8, 3, 2, 4, 1, 2, 1 and 4 but reads none as handled after the merge). For #236, #242, #248, #249, #250, #255, #256, #259, #260, #262, #266, #268, #272, #275, #276, #278, #279, #280, #285, #286, #289, #293, #295, #297 and #298 the Sonar count was
