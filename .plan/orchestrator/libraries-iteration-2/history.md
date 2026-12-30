@@ -3401,3 +3401,11 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
 - **The wait for the transport lock has no limit** (`RepositoryGuard` of `git-store`, the rest of SEC-A-1): a transfer now ends at a deadline, so
   a wait ends with it. No plan.
   [keep: open_item — staged on the operator's word]
+
+## Queue annotations settled up to the landings of PLAN-56 and PLAN-57 (2026-12-30)
+
+- **PLAN-58 shipped 2026-12-29** (#295 `fc890711`, landings/PLAN-58.md): no blocker, no major. Step 2 of ADR-0019 (P-B in `inbox/archive/rb-54-workflow-engine-comparison/`) can follow; it works in the files PLAN-56 and PLAN-57 change
+  in `git-forms`. Its dependency resolves: `workflow-core` `0.1.0-SNAPSHOT` lies in the snapshot repository of Maven Central (read 2026-12-29, built 2026-12-27).
+- **PLAN-56 runs since 2026-12-29** (operator; WS-08; 5 deliverables; `git-core`, `git-store`): a damaged reference stops its own branch or draft and no save of another user; with NEW-STORE-D-1, m2 of landings/PLAN-48.md and the minors of PLAN-55.
+- **PLAN-57 runs since 2026-12-29** (operator; WS-08; 5 deliverables; `git-forms`): the bound of a schema check, the majors of PLAN-52.
+- PLAN-56 and PLAN-57 share `doc/duties.adoc`, the module reference and documents of `git-forms`: whoever lands second takes `main` in.

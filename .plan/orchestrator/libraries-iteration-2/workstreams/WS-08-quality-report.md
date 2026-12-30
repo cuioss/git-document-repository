@@ -33,8 +33,10 @@ grouped by their shared cause; a low one is fixed only where a plan rewrites the
 | PLAN-52-schema-limits-and-personal-data | shipped | #289, landings/PLAN-52.md; FORMS-B-3, B-4, B-5, B-6, B-18, SEC-C-3, SEC-D-3 |
 | PLAN-53-duties-and-messages-before-a-binding | shipped | #285, landings/PLAN-53.md; SEC-C-4, DOCS-2, DOCS-3, SEC-B-5, DIR-A-5 |
 | PLAN-55-checked-reference-listing | shipped | #293, landings/PLAN-55.md; the majors of PLAN-51; SEC-B-7, STORE-C-2, STORE-C-6 |
-| PLAN-56-damaged-reference-stops-its-own | running | the majors of PLAN-55; NEW-STORE-D-1 |
-| PLAN-57-schema-budget-holds | running | the majors of PLAN-52; the rest of FORMS-B-3 |
+| PLAN-56-damaged-reference-stops-its-own | shipped | #297, landings/PLAN-56.md; the majors of PLAN-55; NEW-STORE-D-1 |
+| PLAN-57-schema-budget-holds | shipped | #298, landings/PLAN-57.md; the majors of PLAN-52; the rest of FORMS-B-3 |
+| PLAN-60-faults-are-visible | staged | the majors of PLAN-56; STORE-C-1, STORE-C-3, STORE-C-4; the cost of opening an index |
+| PLAN-61-lost-answer-repeats-nothing | staged | STORE-A-1, NEW-STORE-A-1, STORE-A-5, STORE-A-9; a signature verified by commit id |
 
 ## Sequencing and Surface Notes
 

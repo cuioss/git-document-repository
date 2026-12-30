@@ -2,10 +2,10 @@
   "id": "PLAN-57",
   "slug": "schema-budget-holds",
   "workstream": "WS-08",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "rb-57-schema-budget-holds",
-  "pr": "",
-  "landing": "",
+  "pr": "#298",
+  "landing": "landings/PLAN-57.md",
   "seq": 57
 }
