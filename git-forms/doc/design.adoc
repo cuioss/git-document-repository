@@ -1668,7 +1668,9 @@ step's checks to the files of the saved commit: the state, the validation, `requ
 regenerated from exactly those data and fragments. A refusal is returned as a step's refusal would be, nothing finalized
 or written.
 
-When the regenerated files equal those of the saved commit, the transition continues with it. When the
+When the regenerated files equal those of the saved commit, the transition continues with it; a finalize of a commit
+that is the newest version returns that version and writes no second one
+(xref:../../git-store/doc/design.adoc#GDR-STORE-6[design of GDR-STORE-6]). When the
 output there is stale, the regenerated files are written through a second draft and save with a fresh step, and the
 transition continues with, and finalizes, that commit. A save that ran the step is not verified again.
 

@@ -118,6 +118,11 @@ import org.jspecify.annotations.Nullable;
  * BranchHold#HELD_BEFORE}{@code <offending commit id>}; each with no reference written or moved, and a configured
  * allowed-signers file that cannot be read with the result of {@link AllowedSigners#from}.
  * <p>
+ * A finalize of a state that is the newest version of the document writes nothing and returns that version
+ * ({@link #isNewestVersion}), before it looks for a missing reference or merges: a repeat after an answer that was
+ * lost and a second call for one state give one version, and a state that was changed and changed back is the next
+ * one. The state is the pinned commit, else the fetched tip of the working or collection branch.
+ * <p>
  * A finalize may be pinned to a commit, the full id of the commit a save wrote. Then every attempt, after its fetch and
  * before it prepares the signing or writes anything, compares the fetched tip of the working or collection branch with
  * the pinned commit and refuses the finalize with the passed-on {@link GitOutcome#CONFLICT} when they differ, so a
@@ -144,9 +149,10 @@ import org.jspecify.annotations.Nullable;
  * is pushed with the lease of the fetched tip (the zero id for an absent {@code main}), and after that the version
  * reference against the zero-id lease. {@code git-core} pushes one reference per call, so the two pushes are not
  * atomic. When the remote refuses the version reference ({@link GitOutcome#LEASE_REFUSED} or
- * {@link GitOutcome#REJECTED}), the attempt fetches that one reference, still under the transport lock, and reads it
- * from the result of that fetch: a reference the remote already holds at the version commit, for example pushed by an
- * earlier attempt whose answer was lost, makes the finalize complete ({@link StoreOutcome#OK}); a reference the remote
+ * {@link GitOutcome#REJECTED}), or its push ends without an answer of the remote ({@link GitOutcome#UNREACHABLE} or
+ * {@link GitOutcome#FAILED}), which may have taken it, the attempt fetches that one reference, still under the
+ * transport lock, and reads it from the result of that fetch: a reference the remote holds at the version commit,
+ * taken from this push or from an earlier attempt, makes the finalize complete ({@link StoreOutcome#OK}); a reference the remote
  * holds at another commit, or a push of the reference that failed for another reason, leaves the finalize
  * {@link StoreOutcome#INCOMPLETE}. A repeated finalize creates the missing reference when its push failed; it does not
  * complete a reference the remote holds at another commit: that reference is no version of the document

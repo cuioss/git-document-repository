@@ -256,7 +256,7 @@ final class SaveAttempt {
                 if (!conflicts.isEmpty()) {
                     return Optional.of(new SaveResult.Conflicting(conflicts));
                 }
-                if (changed.isEmpty() && !onlyTheStep(request, draft, records, applied, base)) {
+                if (changed.isEmpty() && !onlyTheStep(request, records, applied, base)) {
                     return Optional.of(unchanged(request, drafted, base));
                 }
                 var edited = SaveTrees.edits(repository, changed, draftCommit.getTree());
@@ -400,15 +400,16 @@ final class SaveAttempt {
     }
 
     /**
-     * Whether a save without changes of its draft runs its step all the same: a former save applied the draft as a whole
-     * and could not settle it, so this save is another call of the caller and its step has not run. The step decides from
-     * the tip it sees, which holds what the step of the former save wrote. The record written before the push of the
-     * former save tells such a draft. Not without the target branch: the commit would create it without the
-     * content of the draft.
+     * Whether a save without changes of its draft runs its step all the same: a former save applied every change of
+     * the draft and could not settle it, so this save is another call of the caller and its step has not run. The
+     * draft is the commit that save applied, or a later one that changes no path, as a caller writes who stages the
+     * same edits again. The step decides from the tip it sees, which holds what the step of the former save wrote.
+     * The record written before the push of the former save tells such a draft. Not without the target branch: the
+     * commit would create it without the content of the draft.
      */
-    private static boolean onlyTheStep(SaveRequest request, ObjectId draft, AppliedDrafts.Records records,
+    private static boolean onlyTheStep(SaveRequest request, AppliedDrafts.Records records,
             @Nullable ObjectId applied, Base base) {
-        return request.step() != null && draft.equals(applied)
+        return request.step() != null && applied != null
                 && records.applying().containsValue(applied) && !ObjectId.zeroId().equals(base.lease());
     }
 
