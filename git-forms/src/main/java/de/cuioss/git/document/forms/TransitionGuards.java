@@ -172,7 +172,7 @@ final class TransitionGuards {
         Optional<Refused> notIn(String state) {
             return transition().from().equals(state) ? Optional.empty()
                     : Optional.of(new Refused(FormsOutcome.TRANSITION_REFUSED,
-                            DocumentTransitions.NOT_IN_CURRENT_STATE));
+                    DocumentTransitions.NOT_IN_CURRENT_STATE));
         }
 
         /**
