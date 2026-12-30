@@ -69,14 +69,22 @@ import org.jspecify.annotations.Nullable;
  * document of a per-document kind and per entry of a numbered kind, with its key, its creation time, its kind, its
  * state and, on request, its name.
  * <p>
- * It is called as {@code ListDocuments [--path <path>] [--names] <git-dir> <configuration-dir> <alias>}. {@code <git-dir>} is the git
+ * It is called as
+ * {@code ListDocuments [--path <path>] [--clause <place>:<keyword>]... [--names] <git-dir> <configuration-dir> <alias>},
+ * the options in any order. {@code <git-dir>} is the git
  * directory of the repository, a bare clone included, opened on a {@link RefusingFS}, which runs no hook and no
  * external program. {@code <configuration-dir>} holds the file {@value KindConfiguration#FILE} and the schema files and
  * the workflow units its kinds reference, a unit read in the dialect of the library
- * ({@link DocumentDialect#standard()}), and {@code <alias>} is the value of {@code repository} of the kinds the
+ * ({@link DocumentDialect#standard()}) with the clauses of the application the run declares, and {@code <alias>} is the value of {@code repository} of the kinds the
  * repository holds; the kinds of every other alias are not listed and their files not read. {@code <path>} is the path
  * of the alias inside the repository ({@code StoreRepository.path()}); without the option the alias is read at the
- * root, and a value that is no such path is a usage error. The configuration is read
+ * root, and a value that is no such path is a usage error. {@value PathOption#CLAUSE} declares a clause of the
+ * application, as {@code <place>:<keyword>} with the place {@value PathOption#HEADER}, {@value PathOption#STATE} or
+ * {@value PathOption#ACT}, once per clause (ADR-0016): the clause is read with any value and never interpreted. A
+ * unit with a clause the run does not declare is refused as a configuration the library does not accept, so a
+ * misspelled keyword is found; a value that names no such place, or a keyword the dialect does not take, is a usage
+ * error that does not repeat the value. An application with a main class of its own passes its dialect instead
+ * ({@link #run(String[], PrintStream, PrintStream, DocumentDialect)}). The configuration is read
  * without a repository registry, and each file bounded and never through a symbolic link below the configuration
  * directory.
  * <p>
@@ -139,7 +147,8 @@ public final class ListDocuments {
     public static final String NAMES = "--names";
 
     /** The usage line printed for a usage error. */
-    static final String USAGE = "usage: ListDocuments [--path <path>] [--names] <git-dir> <configuration-dir> <alias>";
+    static final String USAGE = "usage: ListDocuments [--path <path>] [--clause <place>:<keyword>]... [--names]"
+            + " <git-dir> <configuration-dir> <alias>";
 
     /** The problem of an alias no kind of the configuration names; it does not carry the alias. */
     static final String NO_KIND = "alias: no kind of this repository";
@@ -155,6 +164,8 @@ public final class ListDocuments {
 
     private static final int ARGUMENTS = 3;
 
+    private static final PathOption.Shape OPTIONS = new PathOption.Shape(USAGE, false, Set.of(), Set.of(NAMES));
+
     private static final String SEPARATOR = "\t";
 
     /** The problem of a kind whose collection is no name of a collection of the store; it does not carry the name. */
@@ -169,7 +180,7 @@ public final class ListDocuments {
     /**
      * Runs the listing and exits the virtual machine with its exit code.
      *
-     * @param args {@code [--path <path>] [--names] <git-dir> <configuration-dir> <alias>}
+     * @param args {@code [--path <path>] [--clause <place>:<keyword>]... [--names] <git-dir> <configuration-dir> <alias>}
      */
     public static void main(String[] args) {
         int code;
@@ -183,7 +194,7 @@ public final class ListDocuments {
     /**
      * Runs the listing.
      *
-     * @param args {@code [--path <path>] [--names] <git-dir> <configuration-dir> <alias>}
+     * @param args {@code [--path <path>] [--clause <place>:<keyword>]... [--names] <git-dir> <configuration-dir> <alias>}
      * @param out  where the lines are printed, one per document or entry
      * @param err  where a usage error, a non-success and every document left out is printed, one line each
      * @return {@value #LISTED} when every document and entry found is listed, {@value #UNREADABLE} when one was left
@@ -191,28 +202,42 @@ public final class ListDocuments {
      * @throws NullPointerException if an argument is {@code null}
      */
     public static int run(String[] args, PrintStream out, PrintStream err) {
-        return PathOption.run(args, out, err, ListDocuments::list);
+        return run(args, out, err, DocumentDialect.standard());
     }
 
-    /** Runs the listing on the arguments after the option {@value PathOption#NAME}. */
+    /**
+     * Runs the listing with the dialect of an application, for an application with a main class of its own: the
+     * units of the configuration directory are read in that dialect, so its clauses are read with their checks. A
+     * clause the option {@value PathOption#CLAUSE} declares is added to it.
+     *
+     * @param args    the arguments of {@link #run(String[], PrintStream, PrintStream)}
+     * @param out     where the lines are printed, one per document or entry
+     * @param err     where a usage error, a non-success and every document left out is printed, one line each
+     * @param dialect the dialect the units are read in
+     * @return the exit code of {@link #run(String[], PrintStream, PrintStream)}
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public static int run(String[] args, PrintStream out, PrintStream err, DocumentDialect dialect) {
+        return PathOption.run(args, new PathOption.Streams(out, err), dialect, OPTIONS, ListDocuments::list);
+    }
+
+    /** Runs the listing on the arguments after the options. */
     private static int list(PathOption placed, PrintStream out, PrintStream err) {
         String[] args = placed.arguments();
-        boolean names = args.length == ARGUMENTS + 1 && NAMES.equals(args[0]);
-        int first = names ? 1 : 0;
-        if (args.length != first + ARGUMENTS) {
+        if (args.length != ARGUMENTS) {
             err.println(USAGE);
             return FAILED;
         }
         Path gitDir;
         Path configuration;
         try {
-            gitDir = Path.of(args[first]);
-            configuration = Path.of(args[first + 1]);
+            gitDir = Path.of(args[0]);
+            configuration = Path.of(args[1]);
         } catch (InvalidPathException _) {
             err.println(VerifyOutput.INVALID_PATH);
             return FAILED;
         }
-        FormsResult<List<Configured>> kinds = kinds(configuration, args[first + 2], placed.path());
+        FormsResult<List<Configured>> kinds = kinds(configuration, args[2], placed);
         if (!kinds.isOk()) {
             return VerifyOutput.failed(err, kinds);
         }
@@ -222,7 +247,8 @@ public final class ListDocuments {
             return FAILED;
         }
         try (Repository repository = opened.get(); RevWalk walk = RepositoryReader.walk(repository)) {
-            return new Listing(repository, walk, names, out, err).list(Objects.requireNonNull(kinds.value()));
+            return new Listing(repository, walk, placed.flags().contains(NAMES), out, err)
+                    .list(Objects.requireNonNull(kinds.value()));
         } catch (IOException e) {
             err.println(GitOutcome.FAILED + " read: " + e.getClass().getName());
             return FAILED;
@@ -247,16 +273,17 @@ public final class ListDocuments {
     /**
      * Reads the kinds of an alias with their schemas and workflows from the configuration directory.
      *
+     * @param placed the options of the run: the kinds are placed at its path, and the units read in its dialect
      * @return the kinds in the order of the configuration, or the first non-success: of the configuration, an alias
      *         without a kind, a file that cannot be read, a schema or a workflow the library does not accept
      */
-    static FormsResult<List<Configured>> kinds(Path configuration, String alias, String path) {
-        return kinds(configuration, alias, path, kind -> {
+    static FormsResult<List<Configured>> kinds(Path configuration, String alias, PathOption placed) {
+        return kinds(configuration, alias, placed.path(), kind -> {
             FormsResult<FormSchema> schema = schema(configuration, kind);
             if (!schema.isOk()) {
                 return passOn(schema);
             }
-            FormsResult<DocumentUnits> workflow = workflow(configuration, kind);
+            FormsResult<DocumentUnits> workflow = workflow(configuration, kind, placed.dialect());
             if (!workflow.isOk()) {
                 return passOn(workflow);
             }
@@ -272,15 +299,16 @@ public final class ListDocuments {
      * configuration directory. The workflow of every kind of the alias is read; the schema only of a wanted kind, so
      * the schema of another kind is neither needed nor a reason to fail.
      *
+     * @param placed the options of the run: the kinds are placed at its first path, and the units read in its dialect
      * @param wanted whether the kind of a workflow is returned
      * @return the wanted kinds in the order of the configuration, empty when the alias has kinds and none is wanted;
      *         or the first non-success: of the configuration, an alias without a kind, a file that cannot be read, a
      *         workflow or the schema of a wanted kind the library does not accept
      */
-    static FormsResult<List<Configured>> kindsWith(Path configuration, String alias, String path,
+    static FormsResult<List<Configured>> kindsWith(Path configuration, String alias, PathOption placed,
             Predicate<DocumentUnits> wanted) {
-        return kinds(configuration, alias, path, kind -> {
-            FormsResult<DocumentUnits> workflow = workflow(configuration, kind);
+        return kinds(configuration, alias, placed.path(), kind -> {
+            FormsResult<DocumentUnits> workflow = workflow(configuration, kind, placed.dialect());
             if (!workflow.isOk()) {
                 return passOn(workflow);
             }
@@ -329,9 +357,9 @@ public final class ListDocuments {
         return FormsResult.ok(kinds);
     }
 
-    private static FormsResult<DocumentUnits> workflow(Path configuration, Kind kind) {
+    private static FormsResult<DocumentUnits> workflow(Path configuration, Kind kind, DocumentDialect dialect) {
         FormsResult<byte[]> content = LocalFiles.read(configuration, kind.workflow(), DocumentUnits.MAX_FILE_BYTES);
-        return content.isOk() ? DocumentUnits.parse(kind.workflow(), Objects.requireNonNull(content.value()))
+        return content.isOk() ? DocumentUnits.parse(kind.workflow(), Objects.requireNonNull(content.value()), dialect)
                 : passOn(content);
     }
 

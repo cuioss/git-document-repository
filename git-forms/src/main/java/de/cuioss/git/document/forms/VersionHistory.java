@@ -16,10 +16,17 @@
 package de.cuioss.git.document.forms;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.PriorityQueue;
+import java.util.Set;
 
 
-import de.cuioss.git.document.store.Attestation;
+import de.cuioss.git.document.forms.CloneReader.Walked;
 import de.cuioss.git.document.store.DocumentKey;
 import org.jspecify.annotations.Nullable;
 
@@ -84,14 +91,114 @@ final class VersionHistory {
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
      */
     List<Saved> since(List<String> holding, String directory, String tipCommitId) {
-        return clone.changedContentOutside(tipCommitId, holding, directory).stream()
-                .filter(commitId -> holding.stream().noneMatch(held -> clone.contains(held, commitId)))
-                .map(this::saved).toList();
+        return read(holding, directory, List.of(tipCommitId)).commits();
     }
 
-    private Saved saved(String commitId) {
-        return new Saved(commitId, clone.trailerValues(commitId, ACTOR),
-                clone.trailerValues(commitId, Attestation.TRANSITION));
+    /**
+     * Reads the commits of a directory in the history of tips that given commits do not hold, once: every rule of a
+     * version is then answered from this reading, also the rule of a commit between two versions, which reads the
+     * commits in the history of that commit.
+     *
+     * @param holding   the full ids of the commits whose history bounds the read, as {@link #holding(String)} gives
+     *                  them for a version commit; empty for no bound
+     * @param directory the directory of the document or entry
+     * @param tips      the full ids of the tips the history is read from
+     * @return the reading
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
+     */
+    Reading read(List<String> holding, String directory, List<String> tips) {
+        List<Map<String, Walked>> walks = new ArrayList<>();
+        Set<String> listed = new HashSet<>();
+        List<Saved> commits = new ArrayList<>();
+        for (String tip : tips) {
+            Map<String, Walked> walk = new LinkedHashMap<>();
+            for (Walked walked : clone.walkedOutside(tip, holding, directory)) {
+                walk.put(walked.commitId(), walked);
+                if (walked.changed() && holding.stream().noneMatch(held -> clone.contains(held, walked.commitId()))) {
+                    listed.add(walked.commitId());
+                    commits.add(saved(walked));
+                }
+            }
+            walks.add(walk);
+        }
+        return new Reading(List.copyOf(commits), walks, listed);
+    }
+
+    private static Saved saved(Walked walked) {
+        return new Saved(walked.commitId(), walked.actors(), walked.transitions());
+    }
+
+    /** The commits of a directory between a bounding version and tips, read once. */
+    static final class Reading {
+
+        /** The order of a walk: the newest commit time first, then the order in which the commits were reached. */
+        private static final Comparator<Reached> NEWEST_FIRST = Comparator
+                .comparingInt((Reached reached) -> reached.walked().time()).reversed()
+                .thenComparingLong(Reached::sequence);
+
+        private final List<Saved> commits;
+        private final List<Map<String, Walked>> walks;
+        private final Set<String> listed;
+
+        private Reading(List<Saved> commits, List<Map<String, Walked>> walks, Set<String> listed) {
+            this.commits = commits;
+            this.walks = walks;
+            this.listed = listed;
+        }
+
+        /** A commit a walk in memory reached, with the order in which it was reached. */
+        private record Reached(Walked walked, long sequence) {
+        }
+
+        /**
+         * The commits that changed the directory, as {@link VersionHistory#since(List, String, String)} lists them
+         * for each tip, the tips in their order.
+         *
+         * @return the commits, newest first per tip
+         */
+        List<Saved> commits() {
+            return commits;
+        }
+
+        /**
+         * The commits of this reading in the history of one of its commits, that commit included: those a walk from
+         * that commit lists, in the order of that walk, newest commit time first and no commit before one of its
+         * children is reached. No commit is read again: the walk follows the parents the reading holds.
+         *
+         * @param commitId the full id of a commit
+         * @return the commits, or empty for a commit the reading does not hold, whose history it cannot tell
+         */
+        Optional<List<Saved>> upTo(String commitId) {
+            for (Map<String, Walked> walk : walks) {
+                @Nullable Walked start = walk.get(commitId);
+                if (start != null) {
+                    return Optional.of(from(start, walk));
+                }
+            }
+            return Optional.empty();
+        }
+
+        private List<Saved> from(Walked start, Map<String, Walked> walk) {
+            List<Saved> reached = new ArrayList<>();
+            PriorityQueue<Reached> pending = new PriorityQueue<>(NEWEST_FIRST);
+            Set<String> seen = new HashSet<>();
+            long sequence = 0;
+            seen.add(start.commitId());
+            pending.add(new Reached(start, sequence++));
+            while (!pending.isEmpty()) {
+                Walked next = pending.remove().walked();
+                if (listed.contains(next.commitId())) {
+                    reached.add(saved(next));
+                }
+                for (String parent : next.parents()) {
+                    @Nullable Walked held = walk.get(parent);
+                    if (held != null && seen.add(parent)) {
+                        pending.add(new Reached(held, sequence++));
+                    }
+                }
+            }
+            return List.copyOf(reached);
+        }
     }
 
     /**

@@ -17,7 +17,9 @@ package de.cuioss.git.document.forms;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -31,6 +33,7 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.core.RepositoryReader.PathChange;
 import de.cuioss.git.document.store.AppliedDrafts;
+import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreReferences;
@@ -70,6 +73,12 @@ final class CloneReader {
 
     private final Repository repository;
 
+    /** How many times this reader read a commit: once per commit a walk reached and per commit read by its id. */
+    private long commitsRead;
+
+    /** How many times this reader listed the files of a directory of a commit. */
+    private long directoriesListed;
+
     /**
      * Creates the reader of a clone.
      *
@@ -78,6 +87,27 @@ final class CloneReader {
      */
     CloneReader(Repository repository) {
         this.repository = Objects.requireNonNull(repository, "repository");
+    }
+
+    /**
+     * How many times this reader read a commit so far: once for every commit a walk of a history reached, and once
+     * for every commit read by its id for its trailers, its parents or its place in the history of another. A check
+     * that reads a history once reads a number of commits that grows with the length of that history, not with its
+     * square.
+     *
+     * @return the number of commits read
+     */
+    long commitsRead() {
+        return commitsRead;
+    }
+
+    /**
+     * How many times this reader listed the files of a directory of a commit so far.
+     *
+     * @return the number of listings
+     */
+    long directoriesListed() {
+        return directoriesListed;
     }
 
     /**
@@ -217,6 +247,7 @@ final class CloneReader {
     boolean contains(String tipCommitId, String commitId) {
         ObjectId tipId = ObjectId.fromString(tipCommitId);
         ObjectId id = ObjectId.fromString(commitId);
+        commitsRead++;
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             RevCommit tip = RepositoryReader.parseCommit(walk, tipId);
             RevCommit commit = RepositoryReader.parseCommit(walk, id);
@@ -251,6 +282,7 @@ final class CloneReader {
             List<String> commits = new ArrayList<>();
             Optional<RevCommit> next = RepositoryReader.next(walk, tipId);
             while (next.isPresent()) {
+                commitsRead++;
                 if (changes(walk, next.get(), path)) {
                     commits.add(next.get().name());
                 }
@@ -265,7 +297,8 @@ final class CloneReader {
     /**
      * The commits in the history of a tip, outside the history of given commits, that changed the content of the
      * directory of a document or entry: as {@link #changedOutside}, without the commits that changed nothing but
-     * files of its reserved directory other than its status ({@link #changesContent}).
+     * files of its reserved directory other than its status ({@link #changesContent}). The files of the directory are
+     * listed once per commit, also for a commit that is the parent of several.
      *
      * @param tipCommitId the full id of the commit whose history is read
      * @param holding     the full ids of the commits whose history is left out; empty for the whole history of the tip
@@ -274,8 +307,70 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
      */
     List<String> changedContentOutside(String tipCommitId, List<String> holding, String directory) {
-        return changedOutside(tipCommitId, holding, directory).stream()
-                .filter(commitId -> changesContent(commitId, directory)).toList();
+        return walkedOutside(tipCommitId, holding, directory).stream().filter(Walked::changed).map(Walked::commitId)
+                .toList();
+    }
+
+    /**
+     * A commit a walk of a history reached.
+     *
+     * @param commitId    the full id of the commit
+     * @param parents     the full ids of its parents, in their order
+     * @param time        its commit time in seconds, by which the walk orders the commits
+     * @param changed     whether it changed the content of the directory the walk was asked for
+     * @param actors      the values of its trailer {@value VersionHistory#ACTOR}; empty for a commit that changed
+     *                    nothing of the directory, whose trailers are not read
+     * @param transitions the values of its trailer {@code Transition}; empty as {@code actors}
+     */
+    record Walked(String commitId, List<String> parents, int time, boolean changed, List<String> actors,
+    List<String> transitions) {
+    }
+
+    /**
+     * Every commit in the history of a tip outside the history of given commits, in one walk: each with its parents,
+     * its commit time, whether it changed the content of the directory of a document or entry (as
+     * {@link #changedOutside} and {@link #changesContent} tell it) and, when it did, the persons and the transitions
+     * its trailers name. Each commit is read once, and the files of the directory are listed once per commit that
+     * changed it or is the parent of one.
+     *
+     * @param tipCommitId the full id of the commit whose history is read
+     * @param holding     the full ids of the commits whose history is left out; empty for the whole history of the tip
+     * @param directory   the directory of the document or entry, without a trailing {@code /}
+     * @return the commits in the order of the walk, newest commit time first
+     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
+     */
+    List<Walked> walkedOutside(String tipCommitId, List<String> holding, String directory) {
+        ObjectId tipId = ObjectId.fromString(tipCommitId);
+        Map<String, Map<String, String>> listed = new HashMap<>();
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            walk.markStart(RepositoryReader.parseCommit(walk, tipId));
+            for (String held : holding) {
+                walk.markUninteresting(RepositoryReader.parseCommit(walk, ObjectId.fromString(held)));
+            }
+            List<Walked> commits = new ArrayList<>();
+            Optional<RevCommit> next = RepositoryReader.next(walk, tipId);
+            while (next.isPresent()) {
+                commitsRead++;
+                commits.add(walked(walk, next.get(), directory, listed));
+                next = RepositoryReader.next(walk, tipId);
+            }
+            return List.copyOf(commits);
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+    }
+
+    /** One commit of a walk, with what {@link #walkedOutside} reads of it. */
+    private Walked walked(RevWalk walk, RevCommit commit, String directory, Map<String, Map<String, String>> listed)
+            throws IOException {
+        List<String> parents = Arrays.stream(commit.getParents()).map(RevCommit::name).toList();
+        boolean changed = changes(walk, commit, directory) && changesContent(commit.name(), parents, directory, listed);
+        // JGit 8.0.0 RevCommit.getFooterLines reads the message the walk retained with the commit
+        List<String> actors = changed ? RepositoryReader.read(commit, "commit",
+                () -> List.copyOf(commit.getFooterLines(VersionHistory.ACTOR))) : List.of();
+        List<String> transitions = changed ? RepositoryReader.read(commit, "commit",
+                () -> List.copyOf(commit.getFooterLines(Attestation.TRANSITION))) : List.of();
+        return new Walked(commit.name(), parents, commit.getCommitTime(), changed, actors, transitions);
     }
 
     /**
@@ -296,6 +391,7 @@ final class CloneReader {
             walk.markStart(RepositoryReader.parseCommit(walk, id));
             Optional<RevCommit> next = RepositoryReader.next(walk, id);
             while (next.isPresent()) {
+                commitsRead++;
                 RevCommit commit = next.get();
                 if (changes(walk, commit, directory) && changesContent(commit.name(), directory)) {
                     return Optional.of(commit.name());
@@ -320,16 +416,29 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
      */
     boolean changesContent(String commitId, String directory) {
-        SaveStep.Attempt own = savedCommit(commitId);
-        Map<String, String> blobIds = DocumentLayout.recorded(own.blobIds(directory), directory);
-        Map<String, GitTreeEdit.Mode> modes = DocumentLayout.recorded(own.modes(directory), directory);
-        List<String> parents = parents(commitId);
+        return changesContent(commitId, parents(commitId), directory, new HashMap<>());
+    }
+
+    /**
+     * {@link #changesContent(String, String)} for a commit whose parents are read, over the listings of the commits
+     * read so far, to which those of the commit and of its parents are added.
+     */
+    private boolean changesContent(String commitId, List<String> parents, String directory,
+            Map<String, Map<String, String>> listed) {
+        Map<String, String> own = recorded(commitId, directory, listed);
         if (parents.isEmpty()) {
-            return !blobIds.isEmpty();
+            return !own.isEmpty();
         }
-        return parents.stream().map(this::savedCommit)
-                .anyMatch(parent -> !blobIds.equals(DocumentLayout.recorded(parent.blobIds(directory), directory))
-                        || !modes.equals(DocumentLayout.recorded(parent.modes(directory), directory)));
+        return parents.stream().anyMatch(parent -> !own.equals(recorded(parent, directory, listed)));
+    }
+
+    /**
+     * The files of a directory of a commit whose change a commit records ({@link DocumentLayout#recorded}), each
+     * with its blob id and its mode, listed once per commit.
+     */
+    private Map<String, String> recorded(String commitId, String directory, Map<String, Map<String, String>> listed) {
+        return listed.computeIfAbsent(commitId,
+                id -> DocumentLayout.recorded(new SavedCommit(id).entries(directory), directory));
     }
 
     /** Whether the object at a path of a commit differs from that of at least one parent, or of no tree at all. */
@@ -453,6 +562,7 @@ final class CloneReader {
      */
     List<String> trailerValues(String commitId, String key) {
         ObjectId id = ObjectId.fromString(commitId);
+        commitsRead++;
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             return List.copyOf(RepositoryReader.parseCommit(walk, id).getFooterLines(key));
         } catch (IOException e) {
@@ -487,6 +597,7 @@ final class CloneReader {
      */
     Optional<String> firstParent(String commitId) {
         ObjectId id = ObjectId.fromString(commitId);
+        commitsRead++;
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             RevCommit commit = RepositoryReader.parseCommit(walk, id);
             return commit.getParentCount() == 0 ? Optional.empty() : Optional.of(commit.getParent(0).name());
@@ -498,6 +609,7 @@ final class CloneReader {
     /** The full ids of the parents of a commit, in their order; empty for a root commit. */
     private List<String> parents(String commitId) {
         ObjectId id = ObjectId.fromString(commitId);
+        commitsRead++;
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             List<String> parents = new ArrayList<>();
             for (RevCommit parent : RepositoryReader.parseCommit(walk, id).getParents()) {
@@ -841,6 +953,11 @@ final class CloneReader {
             return tipModes(directory);
         }
 
+        /** The blob id and the mode of every file below a directory, as one text per file, in one listing. */
+        Map<String, String> entries(String directory) {
+            return files(directory, tree -> tree.getObjectId(0).name() + " " + modeOf(tree.getRawMode(0)).orElseThrow());
+        }
+
         /**
          * What one walk of the commit's trees reads of every file below a directory, by path in path order; a gitlink
          * is not listed.
@@ -850,6 +967,7 @@ final class CloneReader {
             String prefix = directory.isEmpty() ? "" : directory + "/";
             Map<String, V> files = new TreeMap<>();
             ObjectId id = ObjectId.fromString(commitId);
+            directoriesListed++;
             try (RevWalk walk = RepositoryReader.walk(repository); TreeWalk tree = RepositoryReader.treeWalk(repository)) {
                 RevTree root = RepositoryReader.parseCommit(walk, id).getTree();
                 RepositoryReader.read(root, "tree", () -> {

@@ -124,8 +124,9 @@ class ForeignVersionTagTest {
             assertAll(
                     () -> assertEquals(SAME_PERSON, approvedBySubmitter, "the submit still counts for its author"),
                     () -> assertEquals(SAME_PERSON, releasedByEditor, "and so does the author as an editor"),
-                    () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(reported), List.of()), fourEyes,
-                            "VerifyFourEyes reports the tag and exits 1"),
+                    () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(reported),
+                            List.of(VerifyFourEyes.NO_VERSION)), fourEyes,
+                            "VerifyFourEyes reports the tag, says that it found no version and exits 1"),
                     () -> assertEquals(VerifyAnchors.FINDINGS, anchors.code(), "VerifyAnchors exits 1"),
                     () -> assertTrue(anchors.out().contains("NOT_A_VERSION " + submit.commitId() + " " + foreign),
                             () -> "VerifyAnchors reports the tag: " + anchors.out()),

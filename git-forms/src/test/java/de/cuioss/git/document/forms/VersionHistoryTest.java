@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 
 import de.cuioss.git.document.forms.VersionHistory.Saved;
@@ -99,5 +100,66 @@ class VersionHistoryTest {
                 () -> assertEquals(List.of(merge.name(), held.name(), unheld.name(), root.name()), ids(whole),
                         "without a version every commit, newest first"),
                 () -> assertEquals(List.of(), ids(nothingNew), "a tip the version holds"));
+    }
+
+    @Test
+    @DisplayName("one reading answers the commits in the history of each of its commits as a walk from that commit"
+            + " lists them, also where a parent is newer than its child")
+    void readingAnswersTheHistoryOfEachCommit(@Remote LocalRemote remote) {
+        Repository repository = remote.repository();
+        var root = commitAt(repository, 0);
+        var olderBranch = commitAt(repository, 8, root);
+        var sideOfTheOlder = commitAt(repository, 1, olderBranch);
+        var newerBranch = commitAt(repository, 7, root);
+        var sideOfTheNewer = commitAt(repository, 9, newerBranch);
+        var named = commitAt(repository, 5, sideOfTheOlder, sideOfTheNewer);
+        var tip = commitAt(repository, 10, named, olderBranch);
+        var outside = commitAt(repository, 11, root);
+        var clone = new CloneReader(repository);
+        var history = new VersionHistory(clone);
+
+        var whole = history.read(List.of(), DIRECTORY, List.of(tip.name()));
+        long readForTheWhole = clone.commitsRead();
+        var ofTheNamed = whole.upTo(named.name());
+        var ofABranch = whole.upTo(sideOfTheNewer.name());
+        var ofTheOutside = whole.upTo(outside.name());
+        long readFromTheReading = clone.commitsRead() - readForTheWhole;
+        var bounded = history.read(List.of(root.name()), DIRECTORY, List.of(tip.name()));
+
+        assertAll(
+                () -> assertEquals(ids(history.since(List.of(), DIRECTORY, tip.name())), ids(whole.commits()),
+                        "the commits of the reading are those of the walk from the tip"),
+                () -> assertEquals(List.of(named.name(), sideOfTheNewer.name(), newerBranch.name(),
+                        sideOfTheOlder.name(), olderBranch.name(), root.name()), ids(ofTheNamed.orElseThrow()),
+                        "the walk from the commit: its newer parent first, and no commit before its child"),
+                () -> assertEquals(ids(history.since(List.of(), DIRECTORY, named.name())), ids(ofTheNamed.orElseThrow()),
+                        "as a walk of the repository from that commit lists them"),
+                () -> assertEquals(List.of(sideOfTheNewer.name(), newerBranch.name(), root.name()),
+                        ids(ofABranch.orElseThrow()), "only the commits in the history of the commit, not those"
+                        + " before it in the list"),
+                () -> assertEquals(Optional.empty(), ofTheOutside, "a commit the reading does not hold"),
+                () -> assertEquals(0, readFromTheReading, "no commit is read again"),
+                () -> assertEquals(ids(history.since(List.of(root.name()), DIRECTORY, named.name())),
+                        ids(bounded.upTo(named.name()).orElseThrow()), "below a bounding version too"));
+    }
+
+    @Test
+    @DisplayName("the files of the directory are listed once per commit of a history, also for a commit that is the"
+            + " parent of another")
+    void directoryListedOncePerCommit(@Remote LocalRemote remote) {
+        Repository repository = remote.repository();
+        var first = commitAt(repository, 0);
+        var second = commitAt(repository, 1, first);
+        var third = commitAt(repository, 2, second);
+        var fourth = commitAt(repository, 3, third);
+        var clone = new CloneReader(repository);
+
+        var changed = clone.changedContentOutside(fourth.name(), List.of(), DIRECTORY);
+
+        assertAll(
+                () -> assertEquals(List.of(fourth.name(), third.name(), second.name(), first.name()), changed,
+                        "every commit changed the content"),
+                () -> assertEquals(4, clone.directoriesListed(), "one listing per commit"),
+                () -> assertEquals(4, clone.commitsRead(), "and one read per commit"));
     }
 }
