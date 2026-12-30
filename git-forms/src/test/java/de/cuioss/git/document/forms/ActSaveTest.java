@@ -337,6 +337,48 @@ class ActSaveTest {
         }
 
         @Test
+        @DisplayName("GDR-FORMS-18: a call of gdr-reopen asks the right of the act save of the state it reopens to,"
+                + " and a denial writes nothing")
+        void reopeningCallAsksTheRightOfSave(@Remote LocalRemote remote) {
+            var key = document();
+            seed(remote, key, "approved");
+            var seeded = tip(remote.repository(), StoreReferences.target(key));
+            var check = new Recording(Map.of("edit", AccessResult.DENIED));
+            var reopening = """
+                    reopen-on-save draft
+                    start draft
+
+                    state draft
+                        link next save [noop] ()
+                            mechanism save
+                            right edit
+                            do doc.perform
+                                performed -> draft
+                        link next approve [noop] ()
+                            step-up no
+                            do doc.perform
+                                performed -> approved
+
+                    state approved terminal done success
+                        finalized
+                    """;
+            try (var fixture = DocumentTransitionsTest.openChecked(temp, remote,
+                    perDocumentDefinition(TestWorkflow.of(reopening)), new TestSigning(Integer.MAX_VALUE),
+                    DocumentTransitionsTest.VERIFY_EVERY, check)) {
+                value(fixture.writer().fetch());
+
+                var denied = fixture.perform(AUTHOR, ATTESTATION, key, DocumentUnits.REOPEN_ID, retitled(key));
+
+                assertAll(
+                        () -> assertEquals(refused(FormsOutcome.ACCESS_DENIED, "access: denied"), denied,
+                                "denied by the right of the act save of draft"),
+                        () -> assertEquals(List.of("edit"), check.rights(), "the one right asked"),
+                        () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                                "nothing written"));
+            }
+        }
+
+        @Test
         @DisplayName("ADR-0019, answer 2: an act without a right of its own is refused for changed content by the"
                 + " right of the act save")
         void rightOfSaveDeniesAnotherAct(@Remote LocalRemote remote) {
