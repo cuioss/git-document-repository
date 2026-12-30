@@ -59,27 +59,31 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The right of the current state for content a call takes from the draft of its caller (GDR-FORMS-5) against a
+ * The right of the act {@code save} of the current state for content a call takes from the draft of its caller (GDR-FORMS-5) against a
  * {@code git-testing} local remote: a transition on {@code save} or {@code finalize} and a stage operation, called
- * without edits, ask the right of the state when the draft of the caller holds changed content, whoever wrote it
- * there, so a denied caller ends {@link FormsOutcome#ACCESS_DENIED} with the branch unchanged; the same calls without
+ * without edits, ask the right of the act {@code save} of the state when the draft of the caller holds changed
+ * content, whoever wrote it there, so a denied caller ends {@link FormsOutcome#ACCESS_DENIED} with the branch unchanged; the same calls without
  * changed content in the draft ask only the right of their operation; and content written into the draft after the
  * check is not saved.
  * <p>
  * The workflow, the rights, the outcomes and the details are the contract and kept as literals; ULIDs are generated.
  */
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
-@DisplayName("DocumentTransitions, the right of the state for draft content (GDR-FORMS-5)")
-class StateRightOnDraftContentTest {
+@DisplayName("DocumentTransitions, the right of the act save for draft content (GDR-FORMS-5)")
+class SaveRightOnDraftContentTest {
 
     private static final Caller AUTHOR = TestPersons.caller("p-author");
 
-    /** A changed content of each state needs a right of its own, beside the right of each transition. */
+    /** A changed content of each state needs the right of its act {@code save}, beside the right of each transition. */
     private static final String RIGHTS = """
             start draft
 
             state draft
-                right edit
+                link next save [noop] ()
+                    mechanism save
+                    right edit
+                    do doc.perform
+                        performed -> draft
                 link next edit [noop] ()
                     mechanism intermediate-save
                     do doc.perform
@@ -91,7 +95,11 @@ class StateRightOnDraftContentTest {
                         performed -> review
 
             state review
-                right amend
+                link next save [noop] ()
+                    mechanism save
+                    right amend
+                    do doc.perform
+                        performed -> review
                 link next approve [noop] ()
                     mechanism finalize
                     step-up no
@@ -109,8 +117,8 @@ class StateRightOnDraftContentTest {
               - { name: triage, part: triage }
             """;
 
-    private static final Result STATE_DENIED = refused(FormsOutcome.ACCESS_DENIED,
-            "access: denied in the current state");
+    private static final Result CONTENT_DENIED = refused(FormsOutcome.ACCESS_DENIED,
+            "access: denied for changed content");
 
     private static final Map<String, Object> TRIAGED = StageOperationsTest.completed(Map.of("relevant", false));
 
@@ -143,8 +151,44 @@ class StateRightOnDraftContentTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-5: the act save with edits asks its own right alone: denied, branch unchanged")
+    void saveWithEditsIsDenied(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = StageOperationsTest.seed(remote, key, "draft", TRIAGED, null, null);
+        var check = new Recording(Map.of("edit", AccessResult.DENIED));
+        try (var fixture = open(remote, check)) {
+            var result = fixture.perform(AUTHOR, ATTESTATION, key, "save", List.of(notes(key, "Changed.\n")));
+
+            assertAll(
+                    () -> assertEquals(refused(FormsOutcome.ACCESS_DENIED, "access: denied"), result, "the outcome"),
+                    () -> assertEquals(List.of("edit"), check.rights(), "the right of the act save, once"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "the target branch unchanged"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: another act with edits asks its own right, then the right of the act save: denied,"
+            + " branch unchanged")
+    void otherActWithEditsIsDenied(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = StageOperationsTest.seed(remote, key, "draft", TRIAGED, null, null);
+        var check = new Recording(Map.of("edit", AccessResult.DENIED));
+        try (var fixture = open(remote, check)) {
+            var result = fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of(notes(key, "Changed.\n")));
+
+            assertAll(
+                    () -> assertEquals(CONTENT_DENIED, result, "the outcome"),
+                    () -> assertEquals(List.of("submit", "edit"), check.rights(),
+                            "the right of the transition, then the right of the act save"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "the target branch unchanged"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: a save transition without edits that would save changed draft content asks the right"
-            + " of the state: denied, branch unchanged")
+            + " of the act save: denied, branch unchanged")
     void saveTransitionWithDraftContentIsDenied(@Remote LocalRemote remote) {
         var key = document();
         var seeded = StageOperationsTest.seed(remote, key, "draft", TRIAGED, null, null);
@@ -155,9 +199,9 @@ class StateRightOnDraftContentTest {
             var result = perform(fixture, key, "submit");
 
             assertAll(
-                    () -> assertEquals(STATE_DENIED, result, "the outcome"),
+                    () -> assertEquals(CONTENT_DENIED, result, "the outcome"),
                     () -> assertEquals(List.of("submit", "edit"), check.rights(),
-                            "the right of the transition, then the right of the state"),
+                            "the right of the transition, then the right of the act save"),
                     () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
                             "the target branch unchanged"));
         }
@@ -178,9 +222,9 @@ class StateRightOnDraftContentTest {
             var result = perform(fixture, key, "submit");
 
             assertAll(
-                    () -> assertEquals(STATE_DENIED, result, "the outcome"),
+                    () -> assertEquals(CONTENT_DENIED, result, "the outcome"),
                     () -> assertEquals(List.of("submit", "edit"), check.rights(),
-                            "the right of the transition, then the right of the state"),
+                            "the right of the transition, then the right of the act save"),
                     () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
                             "the target branch unchanged"));
         }
@@ -188,7 +232,7 @@ class StateRightOnDraftContentTest {
 
     @Test
     @DisplayName("GDR-FORMS-5: a finalize transition without edits that would save changed draft content asks the"
-            + " right of the state: denied, branch unchanged, no version")
+            + " right of the act save: denied, branch unchanged, no version")
     void finalizeTransitionWithDraftContentIsDenied(@Remote LocalRemote remote) {
         var key = document();
         var seeded = StageOperationsTest.seed(remote, key, "review", TRIAGED, null, null);
@@ -200,9 +244,9 @@ class StateRightOnDraftContentTest {
             var result = perform(fixture, key, "approve");
 
             assertAll(
-                    () -> assertEquals(STATE_DENIED, result, "the outcome"),
+                    () -> assertEquals(CONTENT_DENIED, result, "the outcome"),
                     () -> assertEquals(List.of("approve", "amend"), check.rights(),
-                            "the right of the transition, then the right of the state"),
+                            "the right of the transition, then the right of the act save"),
                     () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
                             "the target branch unchanged"),
                     () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
@@ -224,8 +268,8 @@ class StateRightOnDraftContentTest {
             var result = complete(fixture, AUTHOR, key);
 
             assertAll(
-                    () -> assertEquals(STATE_DENIED, result, "the outcome"),
-                    () -> assertEquals(List.of("edit"), check.rights(), "the right of the state"),
+                    () -> assertEquals(CONTENT_DENIED, result, "the outcome"),
+                    () -> assertEquals(List.of("edit"), check.rights(), "the right of the act save"),
                     () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
                             "the target branch unchanged"),
                     () -> assertEquals(Map.of("relevant", true), StageOperationsTest.partOnRemote(remote, key,
@@ -234,7 +278,7 @@ class StateRightOnDraftContentTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: the same calls without changed content in the draft do not ask the right of the state")
+    @DisplayName("GDR-FORMS-5: the same calls without changed content in the draft do not ask the right of the act save")
     void withoutDraftContentOnlyTheOperationIsAsked(@Remote LocalRemote remote) {
         var submitted = document();
         var approved = document();
@@ -247,7 +291,7 @@ class StateRightOnDraftContentTest {
         open.put(directory(completed) + "parts/triage.yaml", StageOperationsTest.part("triage",
                 Map.of("relevant", false)));
         DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(completed), open, main);
-        // every right of a state is denied: a call that asked for one would end ACCESS_DENIED
+        // every right of an act save is denied: a call that asked for one would end ACCESS_DENIED
         var check = new Recording(Map.of("edit", AccessResult.DENIED, "amend", AccessResult.DENIED));
         try (var fixture = open(remote, check)) {
             // a draft that holds the content of the branch, as an autosave of an unchanged form writes it
@@ -270,7 +314,7 @@ class StateRightOnDraftContentTest {
 
     @Test
     @DisplayName("GDR-FORMS-5: a new document performed without edits and without a draft holds no content: the right"
-            + " of the state is not asked, and the save is not refused as content written meanwhile")
+            + " of the act save is not asked, and the save is not refused as content written meanwhile")
     void newDocumentWithoutContent(@Remote LocalRemote remote) {
         DocumentTransitionsTest.seedMain(remote);
         var key = document();
@@ -288,7 +332,7 @@ class StateRightOnDraftContentTest {
 
     @Test
     @DisplayName("GDR-FORMS-5: content written into the draft after the check is not saved; the retry asks the right"
-            + " of the state")
+            + " of the act save")
     void draftWrittenAfterTheCheckDoesNotSlipPast(@Remote LocalRemote remote) {
         var key = document();
         var seeded = StageOperationsTest.seed(remote, key, "draft", TRIAGED, null, null);
@@ -309,7 +353,7 @@ class StateRightOnDraftContentTest {
                     () -> assertEquals(Optional.of("draft: content written during the call"), first.detail(),
                             "naming the rule, no content"),
                     () -> assertEquals(List.of("submit"), asked, "the first call found no content to ask for"),
-                    () -> assertEquals(STATE_DENIED, retried, "the retry finds the content and asks"),
+                    () -> assertEquals(CONTENT_DENIED, retried, "the retry finds the content and asks"),
                     () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
                             "the target branch unchanged"));
         } finally {
@@ -375,7 +419,7 @@ class StateRightOnDraftContentTest {
 
     @Test
     @DisplayName("GDR-FORMS-5: after a save that kept a newer draft, a call whose draft adds no content is not asked"
-            + " for the right of the state")
+            + " for the right of the act save")
     void newerDraftWithoutNewContent(@Remote LocalRemote remote) {
         var key = document();
         var check = new Recording(Map.of("amend", AccessResult.DENIED));
@@ -393,7 +437,7 @@ class StateRightOnDraftContentTest {
 
     @Test
     @DisplayName("GDR-FORMS-5: after a save that kept a newer draft, a draft that takes the saved content back is"
-            + " changed content: the right of the state is asked, and its holder performs the call")
+            + " changed content: the right of the act save is asked, and its holder performs the call")
     void newerDraftTakesSavedContentBack(@Remote LocalRemote remote) {
         var key = document();
         var check = new Recording(Map.of());
@@ -405,7 +449,7 @@ class StateRightOnDraftContentTest {
             assertAll(
                     () -> assertEquals(FormsOutcome.OK, approved.outcome(), () -> "performed: " + approved.detail()),
                     () -> assertEquals(List.of("submit", "edit", "approve", "amend"), check.rights(),
-                            "the right of the state is asked"),
+                            "the right of the act save is asked"),
                     () -> assertEquals("Notes.\n", DocumentTransitionsTest.files(remote.repository(),
                                     StoreReferences.target(key)).get(directory(key) + StageOperationsTest.NOTES),
                             "the content taken back is saved"));
@@ -427,7 +471,7 @@ class StateRightOnDraftContentTest {
                     () -> assertEquals("Saved title", saved, "the first save"),
                     () -> assertEquals("A title", title(remote, key), "the value the author took back"),
                     () -> assertEquals(List.of("submit", "edit", "approve", "amend"), check.rights(),
-                            "the right of the state is asked"));
+                            "the right of the act save is asked"));
         }
     }
 
@@ -458,7 +502,7 @@ class StateRightOnDraftContentTest {
 
     @Test
     @DisplayName("GDR-FORMS-5, GDR-FORMS-9: the newer draft of an entry a save numbered is content under its former"
-            + " key, also when it repeats the saved content: the right of the state is asked, and nothing is saved")
+            + " key, also when it repeats the saved content: the right of the act save is asked, and nothing is saved")
     void newerDraftOfANumberedEntry(@Remote LocalRemote remote) {
         DocumentTransitionsTest.seedMain(remote);
         var kind = DocumentTransitionsTest.numbered();
@@ -480,7 +524,7 @@ class StateRightOnDraftContentTest {
 
             assertAll(
                     () -> assertEquals("R-001", first.key().id(), "the first save numbered the entry"),
-                    () -> assertEquals(List.of("submit", "edit"), check.rights(), "the right of the state is asked"),
+                    () -> assertEquals(List.of("submit", "edit"), check.rights(), "the right of the act save is asked"),
                     () -> assertEquals(refused(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
                             directory(key) + DocumentLayout.DOCUMENT_FILE + ": missing file"), second,
                             "the entry is under its number"));
