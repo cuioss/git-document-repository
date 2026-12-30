@@ -877,11 +877,15 @@ final class BranchHold {
                 failures.putIfAbsent(branchOf(damaged), branchOf(damaged) + HOLD + DAMAGED);
             }
             branches.removeAll(failures.keySet());
+            Set<String> untold = new TreeSet<>();
             for (String branch : branches) {
-                holdListed(branch, judged, updates, failures);
+                holdListed(branch, judged, updates, failures, untold);
             }
             // every branch was visited: what the clone lacks unchecked is what failed here and is not there
             Set<String> lacking = lacking(failures.keySet());
+            // a branch whose return could not be told stays in the list, although the clone answers it again: the
+            // next hold then tells the return
+            lacking.addAll(untold);
             if (!afterFetch) {
                 // and what an earlier hold told and this one, without a fetch, could not visit
                 for (String told : clone.guard().takenOut()) {
@@ -916,7 +920,7 @@ final class BranchHold {
      * checked again, its return ({@link #returned}).
      */
     private void holdListed(String branch, @Nullable HoldStates judged, List<StoreEvents.Update> updates,
-            SortedMap<String, String> failures) {
+            SortedMap<String, String> failures, Set<String> untold) {
         boolean out = clone.guard().takenOut(branch);
         int from = updates.size();
         Optional<String> failure = holdOrFail(branch, judged, updates);
@@ -928,6 +932,7 @@ final class BranchHold {
             } catch (IOException e) {
                 // not told as returned: it stays a branch with a fault, and the next hold tells its return
                 failures.put(branch, branch + HOLD + e.getClass().getSimpleName());
+                untold.add(branch);
             }
         }
     }

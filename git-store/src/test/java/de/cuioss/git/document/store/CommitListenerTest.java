@@ -1088,6 +1088,35 @@ class CommitListenerTest {
         }
     }
 
+    /**
+     * The call for a returned branch belongs to the move it returned with. Kept as one mark of the subscription, the
+     * walk of a move queued before it took the call, with a commit the listener had already, and the walk of the
+     * returned tip then called nobody.
+     */
+    @Test
+    @DisplayName("GDR-STORE-10: the call for a branch that returned is made with its tip, not with a move queued"
+            + " before it")
+    void returnedBranchIsRecalledWithItsTipBehindAnotherQueuedMove(@Remote LocalRemote remote) {
+        var repository = remote.repository();
+        var mainTip = commit(repository, StoreReferences.MAIN, files());
+        var branch = branch();
+        var tip = commit(repository, branch, files(), mainTip);
+        var dispatch = new ListenerDispatch(word(), repository);
+        var listener = new Recording();
+
+        try (var _ = dispatch.subscribe(branch, listener)) {
+            // a move to a commit the subscription has already, queued and not yet walked
+            var earlier = List.of(new StoreEvents.Update(branch, tip.name(), mainTip.name()));
+            var returned = List.of(new StoreEvents.Update(branch, tip.name(), tip.name(), true));
+            dispatch.queue(earlier);
+            dispatch.queue(returned);
+            dispatch.moved(returned);
+
+            assertEquals(List.of(tip.name()), listener.commits(),
+                    "the listener is called once, with the tip the branch returned at");
+        }
+    }
+
     @Test
     @DisplayName("GDR-STORE-10: a notice that threw is repeated before the moves behind it are handed over")
     void noticeThatThrewComesBeforeTheMovesBehindIt(@Remote LocalRemote remote) throws Exception {

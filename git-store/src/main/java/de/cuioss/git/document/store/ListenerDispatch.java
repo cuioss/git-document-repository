@@ -23,6 +23,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Queue;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -425,7 +427,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
      * writer holds the branch and the branch of the clone no longer reaches the new id.
      *
      * @param recalls whether a branch that returned marks its subscriptions to call the listener with its tip also
-     *                when no commit of it is new ({@link Subscription#recall})
+     *                when no commit of it is new ({@link Subscription#returned})
      */
     private void forEachMove(List<StoreEvents.Update> updates, boolean recalls,
             BiConsumer<Subscription, ObjectId> action) {
@@ -442,7 +444,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
                     reached = true;
                     if (recalls && update.returned()) {
                         // a branch the clone lacked unchecked is back: the listener reads it again
-                        subscription.recall.set(true);
+                        subscription.returned.add(moved);
                     }
                     action.accept(subscription, moved);
                 }
@@ -559,12 +561,20 @@ final class ListenerDispatch implements StoreEvents.Observer {
 
         /**
          * Whether the next walk that reads its commits calls the listener with its new id also when no commit of it is
-         * new to the subscription: set when the branch returns after the clone lacked it unchecked
-         * ({@link StoreEvents.Update#returned()}) and when a walk could not read its commits ({@link #walk}), so a
-         * listener that read the branch as absent or marked its state outdated ({@link CommitListener#missed}) reads
-         * it again. Set by any thread, taken by the walk under {@link #lock}.
+         * new to the subscription: set when a walk could not read its commits ({@link #walk}), so a listener that
+         * marked its state outdated ({@link CommitListener#missed}) reads the branch again. Set by any thread, taken
+         * by the walk under {@link #lock}.
          */
         private final AtomicBoolean recall = new AtomicBoolean();
+
+        /**
+         * The new ids of the moves with which the branch returned after the clone lacked it unchecked
+         * ({@link StoreEvents.Update#returned()}): the walk of such an id calls the listener with it also when no
+         * commit of it is new to the subscription, so a listener that read the branch as absent reads it again. Kept
+         * by id, so the walk of another move queued before it does not take the call. Added by any thread, taken by
+         * the walk under {@link #lock}.
+         */
+        private final Set<ObjectId> returned = ConcurrentHashMap.newKeySet();
 
         /**
          * Whether a move is queued whose commits a walk could not read; written under {@link #lock}, read by any
@@ -842,7 +852,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
          * A walk that cannot read the clone loses no move (GDR-STORE-10): its drain queues the id again, for the next
          * dispatch of any writer of the clone, and tells the listener ({@link #tellUnread()}). The next walk of
          * the subscription that reads its commits then calls the listener with its new id also when no commit of it is
-         * new, as the walk of a branch that returned does ({@link #recall}).
+         * new, as the walk of a branch that returned does ({@link #returned}).
          *
          * @return whether the commits were read; {@code false} when the drain is to queue the id again
          */
@@ -856,7 +866,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 recall.set(true);
                 return false;
             }
-            if (recall.getAndSet(false) && !commits.contains(newId)) {
+            boolean again = returned.remove(newId);
+            if ((recall.getAndSet(false) || again) && !commits.contains(newId)) {
                 // nothing of the move is new to the subscription, but the listener is to read the branch again
                 commits.add(newId);
             }
