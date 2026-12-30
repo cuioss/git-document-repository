@@ -240,13 +240,15 @@ final class RepositoryGuard {
      * Adds a branch the hold of an open took out of the clone; called under the transport lock.
      *
      * @param branch the full name of the branch
+     * @return whether the call added the branch; {@code false} for one an earlier hold told already
      */
-    void takeOut(String branch) {
-        takenOut.add(Objects.requireNonNull(branch, "branch"));
+    boolean takeOut(String branch) {
+        return takenOut.add(Objects.requireNonNull(branch, "branch"));
     }
 
     /**
-     * Withdraws {@link #takeOut} for a branch the hold of an open could not take out; called under the transport lock.
+     * Withdraws a {@link #takeOut} that added a branch the hold of an open could not take out; called under the
+     * transport lock.
      *
      * @param branch the full name of the branch
      */

@@ -908,10 +908,24 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (lacksMain()) {
             // kept beyond the return of main, until the read of the returned main: a caller told that the state is
             // not served is not answered from the state of before in between
-            markStale();
+            markStaleWhileOut(current);
             return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
         }
         return null;
+    }
+
+    /**
+     * Marks the state a reader was told is not served, while the clone still lacks {@code main}. Under the monitor of
+     * the instance, as {@link #load()} is: a reader that was delayed until the returned {@code main} was read finds
+     * {@code main} back, or another state published, and marks nothing, so it never marks the state of the returned
+     * {@code main}; a mark set before that read makes the read publish anew.
+     *
+     * @param checked the published state the reader was answered about
+     */
+    private synchronized void markStaleWhileOut(Published checked) {
+        if (state.get() == checked && lacksMain()) {
+            state.set(new Published(checked.index(), true));
+        }
     }
 
     /**

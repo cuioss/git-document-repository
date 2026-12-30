@@ -326,17 +326,25 @@ final class BranchHold {
      */
     private Optional<StoreResult<Boolean>> takeOut(String branch, StoreResult<Boolean> held,
             List<StoreEvents.Update> updates) {
-        clone.guard().takeOut(branch);
+        // what an earlier hold told stays told when this one cannot take the branch out
+        boolean added = clone.guard().takeOut(branch);
         try {
             if (takenOut(branch, updates)) {
                 return Optional.empty();
             }
         } catch (IOException e) {
-            clone.guard().keep(branch);
+            keep(branch, added);
             return Optional.of(failed(clone.alias(), e.getClass()));
         }
-        clone.guard().keep(branch);
+        keep(branch, added);
         return Optional.of(held);
+    }
+
+    /** Withdraws the mark of a branch that stays, when this hold set it. */
+    private void keep(String branch, boolean added) {
+        if (added) {
+            clone.guard().keep(branch);
+        }
     }
 
     /**

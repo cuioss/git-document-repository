@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -584,6 +585,13 @@ final class ListenerDispatch implements StoreEvents.Observer {
         private final Set<ObjectId> returnedAt = ConcurrentHashMap.newKeySet();
 
         /**
+         * The queued moves whose commits a drain could not read and no later drain has read: while there is one, the
+         * notice of {@link #tellUnread()} stands, also when an exception of the listener ended a drain before it
+         * reached that move. Guarded by {@link #lock}.
+         */
+        private final Set<ObjectId> unreadMoves = new HashSet<>();
+
+        /**
          * Whether a move is queued whose commits a walk could not read; written under {@link #lock}, read by any
          * dispatch ({@link #unchanged}).
          */
@@ -754,7 +762,6 @@ final class ListenerDispatch implements StoreEvents.Observer {
             }
             deferral.set(null);
             List<ObjectId> failed = new ArrayList<>();
-            boolean walkedAll = false;
             try {
                 if (unread) {
                     // a notice the listener did not take comes before every move queued behind it
@@ -764,18 +771,22 @@ final class ListenerDispatch implements StoreEvents.Observer {
                     if (closed) {
                         pending.clear();
                         failed.clear();
+                        unreadMoves.clear();
                         return true;
                     }
                     if ((!held.test(branch) || reaches(branch, next)) && !walk(next)) {
                         failed.add(next);
+                        unreadMoves.add(next);
                         unread = true;
                         tellUnread();
+                    } else {
+                        // read, or no longer a move of the branch: not one the notice stands for
+                        unreadMoves.remove(next);
                     }
                 }
-                walkedAll = true;
             } finally {
                 // also when an exception leaves a call of the listener: a move that was not read is not lost with it
-                requeue(pass, failed, walkedAll);
+                requeue(pass, failed);
             }
             return true;
         }
@@ -787,7 +798,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
          * follows the notice and never precedes it.
          */
         private void tellUnread() {
-            if (told) {
+            if (told || closed) {
                 return;
             }
             LOGGER.warn(GitStoreLogMessages.WARN.LISTENER_COMMITS_UNREAD, alias);
@@ -799,22 +810,20 @@ final class ListenerDispatch implements StoreEvents.Observer {
         /**
          * Keeps the moves whose commits a drain could not read: each is queued again and waits for the next dispatch,
          * since this pass does not read it once more, while the moves queued behind it were walked, so a commit that
-         * stays unreadable holds back no move of another line. A drain that walked its whole queue and read every
-         * move ends the notice of {@link #tellUnread()}, so the next unread move is told again; one an exception of
-         * the listener ended keeps the notice, since a move it did not reach may still be unread.
-         *
-         * @param walkedAll whether the drain walked its whole queue
+         * stays unreadable holds back no move of another line. Once no queued move is one a drain could not read
+         * ({@link #unreadMoves}), the notice of {@link #tellUnread()} ends, so the next unread move is told again,
+         * also when an exception of the listener ended the drain; a drain that such an exception ended before it
+         * reached an unread move keeps the notice.
          */
-        private void requeue(Pass pass, List<ObjectId> failed, boolean walkedAll) {
-            if (failed.isEmpty()) {
-                if (walkedAll) {
-                    unread = false;
-                    told = false;
-                }
-                return;
+        private void requeue(Pass pass, List<ObjectId> failed) {
+            if (unreadMoves.isEmpty()) {
+                unread = false;
+                told = false;
             }
-            failed.forEach(this::queue);
-            pass.markUnread(this);
+            if (!failed.isEmpty()) {
+                failed.forEach(this::queue);
+                pass.markUnread(this);
+            }
         }
 
         /**
