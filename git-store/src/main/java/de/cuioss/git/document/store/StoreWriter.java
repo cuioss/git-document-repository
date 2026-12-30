@@ -459,6 +459,15 @@ public final class StoreWriter implements AutoCloseable {
      * save is ({@link #subscribe}), and after one of a listener the listeners after it are not. A caller that must
      * learn the commit then passes
      * a {@link SaveReceipt} ({@link #save(Caller, Attestation, DocumentKey, Map, String, SaveReceipt)}).
+     * <p>
+     * A save that ends as the passed-on {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE} or
+     * {@link de.cuioss.git.document.core.GitOutcome#FAILED} may be published: the remote can take the push and its
+     * answer be lost. The draft is kept, and the caller saves again. The repeat finds the commit of the first call on
+     * the fetched branch, from what the store recorded in the clone before that push: it applies no change of the
+     * draft twice, an expected blob id is met also by the blob that commit wrote, and a file somebody else changed
+     * after it is a conflict. A repeat that changes nothing on the tip is {@link SaveResult.Saved} with the tip. A
+     * repeat through another clone, or after the clone was made anew, has no record: it applies the whole draft
+     * again and can conflict with the caller's own commit.
      *
      * @param caller          the caller, whose pseudonym names the draft reference, the commit's author and the
      *                        trailer {@code Actor}
@@ -631,7 +640,7 @@ public final class StoreWriter implements AutoCloseable {
      * No draft records what such a save published. After an end that does not tell whether the remote took the push
      * (a passed-on {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE} or {@code FAILED}), a repeated call runs the step on the fetched
      * tip, which may hold the commit of the call before: a step whose edits add to what the tip holds recognises its
-     * own write there.
+     * own write there. {@link SaveStep.Attempt#formerSave()} is empty in such a save.
      *
      * @param caller      the user in whose name the commit is written; the pseudonym the directory holds for them is
      *                    the commit's author and the trailer {@code Actor}
@@ -718,7 +727,9 @@ public final class StoreWriter implements AutoCloseable {
      * the push of the version reference failed, the result the exception replaced was {@link StoreOutcome#INCOMPLETE},
      * so only {@code main} is pushed. While the remote lacks the version reference, a later finalize of the same key
      * pushes it on that version commit; when the remote holds the reference at another commit, the later finalize counts
-     * that version and finalizes into the next one. A caller that must learn the version then passes a
+     * that version and finalizes into the next one. A finalize of a state that is the newest version of the document
+     * returns that version and writes nothing, so a call after an answer that was lost, and every second call for one
+     * state, gives the one version; a state that was changed and changed back is the next version. A caller that must learn the version then passes a
      * {@link SaveReceipt} ({@link #finalizeVersion(Caller, Attestation, DocumentKey, SaveReceipt)}). An exception of the
      * {@link SigningKeySource} propagates
      * with nothing pushed, after the references the fetch of that attempt moved in the clone reached the indexes and
@@ -735,10 +746,12 @@ public final class StoreWriter implements AutoCloseable {
      *                    {@code Actor}
      * @param attestation what the application attests about that user, written after {@code Actor}
      * @param key         the document or numbered entry
-     * @return {@link StoreOutcome#OK} with the {@link Version}; the non-success of the directory;
+     * @return {@link StoreOutcome#OK} with the {@link Version}, the newest version when it holds the state already;
+     *         the non-success of the directory;
      *         {@link StoreOutcome#INCOMPLETE} with the detail
      *         {@code <reference>: not pushed (<outcome>)} when {@code main} moved and the push of the version reference
-     *         failed or the remote holds the reference at another commit; {@link StoreOutcome#MALFORMED} for a
+     *         failed or the remote holds the reference at another commit; the version may be published when the
+     *         remote could not be asked, and a repeated call returns it; {@link StoreOutcome#MALFORMED} for a
      *         malformed attestation (detail {@code attestation: trailer <n>: <rule>}), an attestation without a
      *         required trailer (detail {@code attestation: required trailer <n>: missing}), content without versions,
      *         a pseudonym outside {@code [A-Za-z0-9-]+} or a gitlink among the paths the finalize would write (detail

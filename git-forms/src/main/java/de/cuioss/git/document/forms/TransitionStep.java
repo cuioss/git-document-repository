@@ -117,8 +117,6 @@ final class TransitionStep implements SaveStep {
     /** The message of the violation of a newly entered person field that names no current member (GDR-FORMS-13). */
     static final String NOT_A_CURRENT_MEMBER = "person: not a current member";
 
-    private static final CounterCodec COUNTER = new CounterCodec();
-
     /** The rule of an allocation in a repository that is not the one its alias writes new documents to. */
     static final String NOT_CURRENT = ": the alias takes its new entries in another repository";
 
@@ -130,11 +128,14 @@ final class TransitionStep implements SaveStep {
 
     private static final String NAME_SEGMENT = "a key is a name segment";
 
-    /** The detail of a refusal a catalog resolver passed on without one. */
-    private static final String NO_DETAIL = "catalog: the resolver gave no detail";
-
     /** The outcome the directory passes on for a pseudonym without entry. */
     private static final StoreResult.Outcome NO_ENTRY = new StoreResult.PassedOn(GitOutcome.NOT_FOUND);
+
+    /** The end of the detail of a refusal for a file a commit lacks. */
+    private static final String MISSING_FILE = ": missing file";
+
+    /** The detail of a refusal a catalog resolver passed on without one. */
+    private static final String NO_DETAIL = "catalog: the resolver gave no detail";
 
     private final Transition transition;
     private final DocumentDefinition definition;
@@ -153,6 +154,7 @@ final class TransitionStep implements SaveStep {
 
     private @Nullable Captured captured;
     private @Nullable String allocated;
+    private @Nullable String published;
     private boolean ran;
     private @Nullable String lastTip;
     private @Nullable SaveReceipt receipt;
@@ -217,6 +219,7 @@ final class TransitionStep implements SaveStep {
     private void startAttempt() {
         captured = null;
         allocated = null;
+        published = null;
         recordKey(receiptKey);
     }
 
@@ -227,30 +230,27 @@ final class TransitionStep implements SaveStep {
 
     /**
      * Applies the checks of the step to a view of files, the attempt of a save or a saved commit: the status, the merge
-     * of the file, the validation, {@code required} and the regenerated output.
+     * of the file, the validation, {@code required} and the regenerated output. The repeat of the first save of a new
+     * entry whose former save the remote took ({@link FormerEntry#of}) is checked as the entry that save created.
      *
-     * @param attempt the files; for a saved commit the tip and the produced tree are both that commit
+     * @param saved the files; for a saved commit the tip and the produced tree are both that commit
      * @return the edits the step makes, or a refusal whose outcome and findings {@link #captured()} returns
      */
-    Outcome check(Attempt attempt) {
+    Outcome check(Attempt saved) {
         startAttempt();
+        @Nullable Allocation numbering = allocation;
+        @Nullable FormerEntry entry = numbering == null ? null : FormerEntry.of(saved, numbering, directory(), unit);
+        Attempt attempt = entry == null ? saved : entry.under(saved, directory());
         Optional<byte[]> tipContent = attempt.tipContent(documentPath);
         FormsResult<AttemptWrite> current = AttemptWrite.read(codec, attempt::tipContent, documentPath, definition);
         if (!current.isOk()) {
             return refuse(current.outcome(), Objects.requireNonNull(current.detail()), null);
         }
         AttemptWrite content = Objects.requireNonNull(current.value());
-        Optional<TransitionGuards.Refused> notWritable = guarded.notWritableIn(content.state());
-        if (notWritable.isPresent()) {
-            return refuse(notWritable.get().outcome(), notWritable.get().detail(), null);
-        }
-        Optional<TransitionGuards.Refused> elsewhere = guarded.notIn(content.state());
-        if (elsewhere.isPresent()) {
-            return refuse(elsewhere.get().outcome(), elsewhere.get().detail(), null);
-        }
-        FormsResult<AttemptWrite> advanced = guarded.advance(content);
-        if (!advanced.isOk()) {
-            return refuse(advanced.outcome(), Objects.requireNonNull(advanced.detail()), null);
+        // the former save of a repeat advanced the status of its entry: the repeat writes none
+        @Nullable Outcome ended = entry == null ? notStarted(content) : endedRepeat(saved, entry, content.state());
+        if (ended != null) {
+            return ended;
         }
         FormsResult<byte[]> written = merged(tipContent, attempt.content(documentPath));
         if (!written.isOk()) {
@@ -261,7 +261,9 @@ final class TransitionStep implements SaveStep {
         if (guard.isPresent()) {
             return refuse(guard.get().outcome(), guard.get().detail(), null);
         }
-        @Nullable Allocation numbering = allocation;
+        if (entry != null) {
+            return intoEntry(saved, attempt, entry, content);
+        }
         if (numbering != null) {
             return allocate(attempt, numbering, content);
         }
@@ -311,9 +313,10 @@ final class TransitionStep implements SaveStep {
     Outcome checkSaved(Attempt attempt) {
         captured = null;
         allocated = null;
+        published = null;
         Optional<byte[]> content = attempt.content(documentPath);
         if (content.isEmpty()) {
-            return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED), documentPath + ": missing file", null);
+            return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED), documentPath + MISSING_FILE, null);
         }
         AttemptWrite saved = AttemptWrite.ofSaved(content.get());
         return checkedEdits(attempt, new Overlay(attempt, documentPath, saved, null), saved,
@@ -356,7 +359,7 @@ final class TransitionStep implements SaveStep {
         String draftDirectory = directory();
         List<GitTreeEdit> further = new ArrayList<>();
         further.add(new GitTreeEdit.Delete(documentPath));
-        further.add(new GitTreeEdit.Put(counterPath, COUNTER.encode(next)));
+        further.add(new GitTreeEdit.Put(counterPath, RunningNumbers.counterFile(next)));
         Map<String, String> moves = relocated(attempt, draftDirectory, directory, further);
         Outcome outcome = checkedEdits(attempt, new Overlay(attempt, documentPath, content, null), content,
                 new Destination(unit, documentPath, assigned, directory + "/" + DocumentLayout.DOCUMENT_FILE, further,
@@ -368,6 +371,142 @@ final class TransitionStep implements SaveStep {
             if (key != null) {
                 recordKey(new DocumentKey(key.collection(), assigned));
             }
+        }
+        return outcome;
+    }
+
+    /**
+     * Starts the attempt of a call that is no repeat: the document must be in a state a call writes in and in the
+     * one the transition leaves, and the engine advances its status.
+     *
+     * @param content what the attempt read
+     * @return the refusal, or {@code null} for an attempt that continues
+     */
+    private @Nullable Outcome notStarted(AttemptWrite content) {
+        Optional<TransitionGuards.Refused> notWritable = guarded.notWritableIn(content.state());
+        if (notWritable.isPresent()) {
+            return refuse(notWritable.get().outcome(), notWritable.get().detail(), null);
+        }
+        Optional<TransitionGuards.Refused> elsewhere = guarded.notIn(content.state());
+        if (elsewhere.isPresent()) {
+            return refuse(elsewhere.get().outcome(), elsewhere.get().detail(), null);
+        }
+        FormsResult<AttemptWrite> advanced = guarded.advance(content);
+        return advanced.isOk() ? null : refuse(advanced.outcome(), Objects.requireNonNull(advanced.detail()), null);
+    }
+
+    /**
+     * Ends the attempt of a repeat that cannot continue into the entry (GDR-FORMS-9). A former save that recorded
+     * another operation than the one of this call is no first call of it: the call is refused, since the entry is
+     * not in the state the transition starts in. An entry whose file somebody deleted since is refused as the
+     * passed-on {@link StoreOutcome#MALFORMED}, and nothing is written. An entry in another state than the former
+     * save gave it ends as
+     * {@link #movedOn} says. An entry in a state no call writes in, as the frozen target of a {@code finalize},
+     * takes no change of the draft: such a repeat is refused with the refusal of that state. One without a change
+     * writes nothing, a regenerated output included, and is answered with the entry as the former save wrote it.
+     *
+     * @param saved   the attempt of the save
+     * @param entry   the entry
+     * @param current the state of the entry on the tip
+     * @return what ends the attempt, a refusal or the edits of an attempt that writes nothing, or {@code null} for a
+     *         repeat that continues into the entry
+     */
+    private @Nullable Outcome endedRepeat(Attempt saved, FormerEntry entry, String current) {
+        Optional<TransitionGuards.Refused> another = guarded.notRepeated(entry.commitId());
+        if (another.isPresent()) {
+            return refuse(another.get().outcome(), another.get().detail(), null);
+        }
+        String entryFile = entry.directory() + "/" + DocumentLayout.DOCUMENT_FILE;
+        if (saved.tipContent(entryFile).isEmpty()) {
+            return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED), entryFile + MISSING_FILE, null);
+        }
+        if (!transition.to().equals(current)) {
+            return movedOn(saved, entry);
+        }
+        Optional<TransitionGuards.Refused> notWritable = guarded.notWritableIn(current);
+        if (notWritable.isEmpty()) {
+            return null;
+        }
+        if (changesSince(saved)) {
+            return refuse(notWritable.get().outcome(), notWritable.get().detail(), null);
+        }
+        // nothing is written into such an entry, a regenerated output included: the former save checked and wrote it
+        answerWith(entry);
+        return new Edits(List.of());
+    }
+
+    /** Whether the draft of a repeat changes a file since its former save. */
+    private boolean changesSince(Attempt saved) {
+        String draftDirectory = directory();
+        return !saved.paths(draftDirectory).isEmpty() || !saved.deleted(draftDirectory).isEmpty();
+    }
+
+    /**
+     * Ends the attempt of a repeat whose entry left the state the former save gave it, as after a transition somebody
+     * performed on it since. A repeat on {@code save} whose draft changes nothing since writes nothing and is
+     * answered with the entry, so the caller learns the number of what its first call created. One that would write
+     * into the entry, and every {@code finalize}, is refused: the transition does not start in the state the entry is
+     * in.
+     */
+    private Outcome movedOn(Attempt saved, FormerEntry entry) {
+        if (guarded.finalizes() || changesSince(saved)) {
+            TransitionGuards.Refused elsewhere = guarded.elsewhere();
+            return refuse(elsewhere.outcome(), elsewhere.detail(), null);
+        }
+        answerWith(entry);
+        return new Edits(List.of());
+    }
+
+    /** Records the entry of a repeat as the one of the attempt: its number, its key and the commit that created it. */
+    private void answerWith(FormerEntry entry) {
+        allocated = entry.number();
+        published = entry.commitId();
+        @Nullable DocumentKey key = receiptKey;
+        if (key != null) {
+            recordKey(new DocumentKey(key.collection(), entry.number()));
+        }
+    }
+
+    /**
+     * Continues the attempt of a repeat (GDR-FORMS-9): the entry exists under its number, so no number is allocated
+     * and the counter stays. What the draft changed since the former save is written into the entry: the merged file,
+     * the regenerated output and every other file of the directory of the ULID draft key, moved there; a file the
+     * draft deletes since is deleted in the entry. A file of the entry the repeat would write or delete that
+     * somebody changed since the former save refuses the attempt as the passed-on {@code CONFLICT}
+     * ({@link TransitionGuards.OfCall#changedSince}); the fields of the merged file follow {@link StateMerge}. A
+     * repeat without such a change writes what the tip holds, so the save writes no commit.
+     *
+     * @param saved   the attempt of the save, which holds the files of the draft under its ULID key
+     * @param attempt the attempt with the entry shown under that key
+     * @param entry   the entry
+     * @param content the merged file
+     */
+    private Outcome intoEntry(Attempt saved, Attempt attempt, FormerEntry entry, AttemptWrite content) {
+        List<GitTreeEdit> further = new ArrayList<>();
+        if (saved.content(documentPath).isPresent()) {
+            further.add(new GitTreeEdit.Delete(documentPath));
+        }
+        String draftDirectory = directory();
+        Map<String, String> moves = relocated(saved, draftDirectory, entry.directory(), further);
+        List<String> written = new ArrayList<>(moves.values());
+        for (String path : saved.deleted(draftDirectory)) {
+            String inEntry = entry.inEntry(path, draftDirectory);
+            // a file the draft deletes since is deleted in the entry; one it writes again is moved there
+            if (!path.equals(documentPath) && saved.mode(path).isEmpty() && saved.mode(inEntry).isPresent()) {
+                further.add(new GitTreeEdit.Delete(inEntry));
+                written.add(inEntry);
+            }
+        }
+        Optional<TransitionGuards.Refused> changed = guarded.changedSince(entry.commitId(), saved, entry.directory(), written);
+        if (changed.isPresent()) {
+            return refuse(changed.get().outcome(), changed.get().detail(), null);
+        }
+        Outcome outcome = checkedEdits(attempt, new Overlay(attempt, documentPath, content, null), content,
+                new Destination(unit, documentPath, entry.number(),
+                        entry.directory() + "/" + DocumentLayout.DOCUMENT_FILE, further, moves),
+                null);
+        if (outcome instanceof Edits) {
+            answerWith(entry);
         }
         return outcome;
     }
@@ -498,7 +637,8 @@ final class TransitionStep implements SaveStep {
     }
 
     /**
-     * Returns the running number the last attempt allocated, for the facade.
+     * Returns the running number of the entry of the last attempt, for the facade: the number it allocated, or the
+     * number of the entry a former save of the draft created ({@link #published()}).
      *
      * @return the number, or empty when the step allocates none or the last attempt was refused
      */
@@ -506,10 +646,20 @@ final class TransitionStep implements SaveStep {
         return Optional.ofNullable(allocated);
     }
 
+    /**
+     * Returns the commit of the former save that created the entry of the last attempt (GDR-FORMS-9): the remote took
+     * its push and the answer was lost, and the call repeats it.
+     *
+     * @return the full commit id, or empty when the last attempt was no such repeat or was refused
+     */
+    Optional<String> published() {
+        return Optional.ofNullable(published);
+    }
+
     /** The file the attempt writes: the merge of the tip's file, the draft's file and the base. */
     private FormsResult<byte[]> merged(Optional<byte[]> tipContent, Optional<byte[]> draftContent) {
         if (draftContent.isEmpty()) {
-            return malformed(documentPath + ": missing file");
+            return malformed(documentPath + MISSING_FILE);
         }
         StoreResult<Map<String, @Nullable Object>> draft = codec.decode(draftContent.get());
         if (!draft.isOk()) {

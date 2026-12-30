@@ -133,8 +133,8 @@ final class SaveTrees {
     }
 
     /**
-     * Every changed path with an expected blob id that differs from the path's blob on the base, and every written
-     * path that overlaps the base as a file and a directory in a way the draft did not resolve.
+     * The conflicts of a draft no former save of which the target branch holds unsettled
+     * ({@link #conflicts(Repository, List, Map, RevCommit, List)} without such a save).
      *
      * @param repository the clone
      * @param changed    the paths the draft changed
@@ -145,19 +145,119 @@ final class SaveTrees {
      */
     static List<String> conflicts(Repository repository, List<PathChange> changed, Map<String, ObjectId> expected,
             @Nullable RevCommit base) throws IOException {
+        return conflicts(repository, changed, expected, base, List.of());
+    }
+
+    /**
+     * Every changed path with an expected blob id that differs from the path's blob on the base, and every written
+     * path that overlaps the base as a file and a directory in a way the draft did not resolve.
+     * <p>
+     * The caller's own saves are no conflict (GDR-STORE-5): where a former save of the draft is on the base although
+     * its answer never reached the caller, the caller still expects what it loaded before that save. So a path is as
+     * expected also when the base holds the blob such a save commit wrote to it, a deletion included. A path one of
+     * these save commits wrote is compared although the draft did not change it since, so a change somebody else made
+     * to it after the caller's save is a conflict of the repeat and not passed over.
+     *
+     * @param repository the clone
+     * @param changed    the paths the draft changed
+     * @param expected   the expected blob id per path; the zero id expects the path to be absent
+     * @param base       the base commit; {@code null} for none
+     * @param own        the save commits of former saves of the draft that the base holds unsettled
+     *                   ({@link AppliedDrafts#published}), possibly none
+     * @return the conflicting paths: those of {@code changed} in its order, then the others in the order of their names
+     * @throws IOException if a tree of the base or of a save commit cannot be read
+     */
+    static List<String> conflicts(Repository repository, List<PathChange> changed, Map<String, ObjectId> expected,
+            @Nullable RevCommit base, List<RevCommit> own) throws IOException {
         Set<String> changedPaths = new HashSet<>();
         changed.forEach(change -> changedPaths.add(change.path()));
         List<String> conflicts = new ArrayList<>();
         for (PathChange change : changed) {
             ObjectId expectation = expected.get(change.path());
-            boolean differs = expectation != null && !expectation.equals(blob(repository, change.path(), base));
+            boolean differs = expectation != null && !asExpected(repository, change.path(), expectation, base, own);
             boolean overlaps = change.type() != ChangeType.DELETED && base != null
                     && overlaps(repository, change.path(), changedPaths, base);
             if (differs || overlaps) {
                 conflicts.add(change.path());
             }
         }
+        if (!own.isEmpty()) {
+            for (Map.Entry<String, ObjectId> expectation : new TreeMap<>(expected).entrySet()) {
+                String path = expectation.getKey();
+                if (!changedPaths.contains(path) && wroteAnother(repository, path, base, own)
+                        && !expectation.getValue().equals(blob(repository, path, base))) {
+                    conflicts.add(path);
+                }
+            }
+        }
         return conflicts;
+    }
+
+    /**
+     * Whether the base holds a path as the caller expects it: with the expected blob, or with the blob the newest of
+     * the caller's own save commits that wrote the path gave it.
+     */
+    private static boolean asExpected(Repository repository, String path, ObjectId expectation,
+            @Nullable RevCommit base, List<RevCommit> own) throws IOException {
+        ObjectId held = blob(repository, path, base);
+        return expectation.equals(held) || held.equals(lastWritten(repository, path, own));
+    }
+
+    /** Whether one of the caller's own save commits wrote a path that the base holds with another blob. */
+    private static boolean wroteAnother(Repository repository, String path, @Nullable RevCommit base,
+            List<RevCommit> own) throws IOException {
+        @Nullable ObjectId written = lastWritten(repository, path, own);
+        return written != null && !written.equals(blob(repository, path, base));
+    }
+
+    /**
+     * The blob the newest of the caller's own save commits that wrote a path gave it, the zero id for a deletion;
+     * {@code null} when none of them wrote the path.
+     */
+    private static @Nullable ObjectId lastWritten(Repository repository, String path, List<RevCommit> own)
+            throws IOException {
+        @Nullable ObjectId written = null;
+        for (RevCommit save : own) {
+            if (wrote(repository, path, save)) {
+                written = blob(repository, path, save);
+            }
+        }
+        return written;
+    }
+
+    /** Whether a save commit changed a path against its parent, the empty tree for a root commit. */
+    private static boolean wrote(Repository repository, String path, RevCommit save) throws IOException {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            @Nullable RevCommit parent = save.getParentCount() == 0 ? null
+                    : RepositoryReader.parseCommit(walk, save.getParent(0));
+            return !blob(repository, path, save).equals(blob(repository, path, parent));
+        }
+    }
+
+    /**
+     * The former save of a draft as its step learns it ({@link SaveStep.Attempt#formerSave()}): the save commit and the
+     * paths it changed against its parent, every file of its tree for a root commit.
+     *
+     * @param repository the clone
+     * @param save       the save commit
+     * @return the former save, or the non-success of {@link RepositoryReader#changes}
+     * @throws IOException if a commit or a tree cannot be read
+     */
+    static GitResult<SaveStep.FormerSave> former(Repository repository, RevCommit save) throws IOException {
+        List<PathChange> changes;
+        if (save.getParentCount() == 0) {
+            RevTree tree = save.getTree();
+            changes = RepositoryReader.read(tree, TREE, () -> entries(repository, tree));
+        } else {
+            var read = READER.changes(repository, save.getParent(0).name(), save.name());
+            if (!read.isOk()) {
+                @Nullable String detail = read.detail();
+                return GitResult.of(read.outcome(), detail == null ? save.name() : detail);
+            }
+            changes = Objects.requireNonNull(read.value());
+        }
+        return GitResult.ok(new SaveStep.FormerSave(save.name(),
+                changes.stream().map(PathChange::path).distinct().sorted().toList()));
     }
 
     /**
@@ -398,6 +498,18 @@ final class SaveTrees {
         private final Repository repository;
         private final @Nullable RevCommit base;
         private final Map<String, GitTreeEdit> edits = new HashMap<>();
+        private final SaveStep.@Nullable FormerSave former;
+
+        /**
+         * Creates the view of an attempt of a draft without a former save the base holds unsettled.
+         *
+         * @param repository the clone
+         * @param base       the base commit; {@code null} for none
+         * @param draftEdits the edits of the draft
+         */
+        View(Repository repository, @Nullable RevCommit base, List<GitTreeEdit> draftEdits) {
+            this(repository, base, draftEdits, null);
+        }
 
         /**
          * Creates the view of an attempt.
@@ -405,11 +517,33 @@ final class SaveTrees {
          * @param repository the clone
          * @param base       the base commit; {@code null} for none
          * @param draftEdits the edits of the draft
+         * @param former     the former save of the draft that the base holds unsettled; {@code null} for none
          */
-        View(Repository repository, @Nullable RevCommit base, List<GitTreeEdit> draftEdits) {
+        View(Repository repository, @Nullable RevCommit base, List<GitTreeEdit> draftEdits,
+                SaveStep.@Nullable FormerSave former) {
             this.repository = repository;
             this.base = base;
             draftEdits.forEach(edit -> edits.put(edit.path(), edit));
+            this.former = former;
+        }
+
+        @Override
+        public List<String> deleted(String directory) {
+            Objects.requireNonNull(directory, DIRECTORY);
+            String prefix = directory.isEmpty() ? "" : directory + "/";
+            List<String> deleted = new ArrayList<>();
+            for (GitTreeEdit edit : edits.values()) {
+                if (edit instanceof GitTreeEdit.Delete && edit.path().startsWith(prefix)) {
+                    deleted.add(edit.path());
+                }
+            }
+            Collections.sort(deleted);
+            return deleted;
+        }
+
+        @Override
+        public Optional<SaveStep.FormerSave> formerSave() {
+            return Optional.ofNullable(former);
         }
 
         @Override

@@ -338,6 +338,14 @@ A save that would leave the tip of an existing target as it is writes no commit:
 writer made the same change first, or a save step restores the tip. It is `Saved` with that tip, the draft is deleted,
 and the attestation is recorded nowhere. So the commit id of `Saved` is not always a commit this save wrote.
 
+A save that ends as the passed-on `UNREACHABLE` or `FAILED` may be published: the remote can take the push and its
+answer be lost. The draft is kept. Call `save` again with the same arguments. The repeat finds the commit on the
+fetched branch, applies nothing twice and is `Saved`; with expected blob ids it does not conflict with that commit,
+and it is `Conflicting` when somebody else changed the same file since (`LostAnswerSaveTest`). The store knows the
+first call from a record in the clone, which ends with the draft. A repeat through another clone, after the clone was
+made anew, or after the draft was discarded or expired applies the whole draft again and can conflict with the
+caller's own commit.
+
 [[_read_what_a_save_or_finalize_wrote]]
 === Read what a save or finalize wrote, also when it throws
 
@@ -394,6 +402,12 @@ catalogs, leaves out a symbolic link.
   refusal carries only `REFUSED`, `UNAVAILABLE` or `MALFORMED`.
 * An `UncheckedIOException` ends it as the passed-on `FAILED`.
 * Any other exception of the step propagates out of `save`, with nothing pushed and the draft unchanged.
+* `attempt.formerSave()` holds a value in a repeat after a lost answer (<<_save_a_draft>>), and after a save whose
+  push was answered while the draft could not be settled: the commit of that save, which the tip holds, and the paths
+  it wrote. A step that makes something once per draft, a number for example, reads it there and makes no second one
+  (`LostAnswerSaveTest#theStepLearnsTheFormerSave`).
+* `attempt.deleted(directory)` lists the paths the draft deletes, also where the tip holds no file
+  (`LostAnswerSaveTest#theStepLearnsWhatTheDraftDeletes`).
 
 [#_save_from_the_step_alone]
 === Save from the step alone
@@ -474,6 +488,11 @@ An `INCOMPLETE` finalize whose push of the version failed is repaired by finaliz
 missing version (`FinalizeVersionTest.Pushes#incompleteThenRepeatCreatesOnlyTheReference`). For a pinned finalize, see
 the next section.
 
+A finalize of a state that is the newest version of the document returns that version as `OK` and writes nothing
+(`FinalizeRepeatTest`). So a finalize can be called again after any ending that left the caller without an answer,
+and two calls for one state give one version. A state that was changed and changed back is finalized as the next
+version (xref:design.adoc#GDR-STORE-6[Design, GDR-STORE-6], _The newest version again_).
+
 A version reference the remote already holds at another commit is not repaired that way. The store never moves or
 deletes a version on the remote. Such a reference is no version: a Git tag `refs/tags/<collection>/<id>/v<n>` is a
 version only when it points at the version commit of that document and number on `main` (`VersionTags`,
@@ -487,7 +506,8 @@ none (`versions()`, `foreign()`, `latest()`, `nextNumber()`); `ofCollection` and
 whole repository. An application lists versions through it, never by the reference names alone.
 
 `FinalizeVersionTest.Outcomes#refusedReferenceAtAnotherCommitIsIncomplete` shows the `INCOMPLETE` outcome and the
-unmoved remote reference. No test finalizes a second time; that statement rests on `DocumentFinalization` alone.
+unmoved remote reference. No test finalizes a second time after it; that statement rests on `DocumentFinalization`
+alone.
 
 [[_a_pinned_finalize_can_complete_an_earlier_finalize]]
 ==== A pinned finalize can complete an earlier finalize instead
@@ -1209,6 +1229,8 @@ Git tag that has the name of a version and is none is the line `NOT_A_VERSION <o
 (`ForeignVersionTagTest` of `git-forms`, `AnchorVerificationTest#versionReferenceOnBlobIsReported`).
 
 Inside an application, `SignatureVerification.verify` and `AnchorVerification.verifyAnchors` return the same results.
+`SignatureVerification.verifyCommit` verifies from a full commit id with the same walk, which an application uses for
+the commit it pins a finalize to (xref:../../doc/duties.adoc[Duties of the application]).
 An unreadable repository, also one holding a commit JGit cannot parse, is the passed-on `FAILED` naming the exception
 class; any other exception propagates (xref:design.adoc#failure-analysis[Failure analysis]).
 
@@ -1240,7 +1262,9 @@ restricted: the application writes less, for example a shorter message. With the
 |`UNAVAILABLE` |A key source or a provider cannot be reached, or a save step refused with it (detail
 `<target>: step: refused`); retry later.
 |`INCOMPLETE` |A finalize whose push of the version failed, or a due check that ended early: finalize again, or let
-the next due check repair it. Some cases are not repaired that way; see <<_incomplete_endings_a_retry_does_not_repair>>.
+the next due check repair it. The version may be published all the same, when the remote took the push and could not
+be asked afterwards; the repeat then returns it. Some cases are not repaired that way; see
+<<_incomplete_endings_a_retry_does_not_repair>>.
 |`NO_PROOF` |A finding (`Finding.kind()`) in a successful report of `AnchorVerification.verifyAnchors`: a checkpoint
 or version commit has no note of the provider (<<_findings_of_the_anchor_verification>>).
 |`IMPRINT_MISMATCH`, `SIGNATURE_INVALID`, `CHAIN_BROKEN` |The `Finding.outcome()` of a `PROOF_REJECTED` finding, from
@@ -1255,9 +1279,14 @@ draft write that lost every attempt, a draft expiry while another operation hold
 no draft and skipped its garbage collection (<<_expire_drafts>>): read again, resolve and retry.
 |`PassedOn(REJECTED)` |The lease was refused on every attempt, the pause was interrupted, the writer was closed during
 the pause, or the remote refused the push permanently (a protected branch, a hook); the draft is kept.
-|`PassedOn(UNREACHABLE)`, `PassedOn(CREDENTIALS_INVALID)` |Transport failures; retry later or renew the credentials.
-|`PassedOn(NOT_FOUND)`, `PassedOn(FAILED)`, other passed-on outcomes |As defined by `git-core`; a detail of `FAILED`
-names the class of the failure, or a reference with what was reported for it.
+|`PassedOn(UNREACHABLE)` |A transport failure. A save or a finalize that ends with it may be published: call again
+with the same arguments, which applies nothing twice and writes no second version (<<_save_a_draft>>,
+<<_finalize_a_document_into_a_version>>).
+|`PassedOn(CREDENTIALS_INVALID)` |The remote refused the credentials; renew them and call again.
+|`PassedOn(FAILED)` |As defined by `git-core`; its detail names the class of the failure, or a reference with what
+was reported for it. A save or a finalize whose push ended with it may be published, as after `UNREACHABLE`: call
+again.
+|`PassedOn(NOT_FOUND)`, other passed-on outcomes |As defined by `git-core`.
 |===
 
 [[_incomplete_endings_a_retry_does_not_repair]]
