@@ -2,9 +2,9 @@
   "id": "PLAN-62",
   "slug": "ci-checks-read-what-they-judge",
   "workstream": "WS-08",
-  "status": "staged",
+  "status": "running",
   "lane": "runbook",
-  "plan_marshall_plan_id": "",
+  "plan_marshall_plan_id": "rb-62-ci-checks-read-what-they-judge",
   "pr": "",
   "landing": "",
   "seq": 62
