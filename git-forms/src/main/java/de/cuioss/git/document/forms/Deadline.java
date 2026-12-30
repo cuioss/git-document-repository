@@ -22,7 +22,8 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A deadline of a workflow per state (GDR-FORMS-6), as the workflow file declares it under {@code deadlines}.
+ * A deadline of a workflow per state (GDR-FORMS-6), as the file of the stages and deadlines of a kind declares it under
+ * {@code deadlines} ({@link StageSet}).
  * <p>
  * A duration is an ISO 8601 duration, read as a {@link java.time.Period} ({@code P14D}, {@code P1Y}) or, when it has a
  * time part, as a {@link java.time.Duration} ({@code PT12H}). {@link Deadlines} evaluates a deadline, computed and
@@ -37,7 +38,7 @@ import org.jspecify.annotations.Nullable;
  * <li>{@link FieldOffset} is due at the value of the field it names, read as for {@link DateField}, plus
  * its offset. The schema of the kind declares the field with {@code "format": "date-time"}, or with
  * {@code "format": "date"} when the offset is a {@link java.time.Period}, which counts whole days from the start of
- * that day in UTC; {@link DocumentTransitions.Definition#of} refuses every other combination.</li>
+ * that day in UTC; {@link DocumentDefinition#of} refuses every other combination.</li>
  * </ul>
  * A {@link java.time.Period} is added in UTC, as calendar months and days of an {@link java.time.OffsetDateTime} at
  * {@link java.time.ZoneOffset#UTC} (so {@code P1M} from 31 January ends on the last day of February); a

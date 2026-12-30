@@ -265,7 +265,7 @@ final class CloneReader {
     /**
      * The commits in the history of a tip, outside the history of given commits, that changed the content of the
      * directory of a document or entry: as {@link #changedOutside}, without the commits that changed nothing but
-     * files of its reserved directory ({@link DocumentLayout#isReserved}), which are the library's and no content.
+     * files of its reserved directory other than its status ({@link #changesContent}).
      *
      * @param tipCommitId the full id of the commit whose history is read
      * @param holding     the full ids of the commits whose history is left out; empty for the whole history of the tip
@@ -281,7 +281,8 @@ final class CloneReader {
     /**
      * The newest commit in the history of a commit that changed the content of the directory of a document or entry,
      * in the order of the walk, newest commit time first: a commit that changed nothing but files of its reserved
-     * directory ({@link DocumentLayout#isReserved}) is passed over. The walk is one and ends at that commit, so it
+     * directory other than its status ({@link #changesContent}) is passed over. The walk is one and ends at that
+     * commit, so it
      * parses no commit beyond it and the author and committer line of none.
      *
      * @param commitId  the full id of the commit whose history is read
@@ -309,25 +310,26 @@ final class CloneReader {
 
     /**
      * Whether a commit that changed the directory of a document or entry changed a file of it outside its reserved
-     * directory: a root commit when it holds such a file, any other commit when the blob id or the mode of such a file
-     * differs from that of at least one parent.
+     * directory, or its status ({@link DocumentStatus}): a root commit when it holds such a file, any other commit
+     * when the blob id or the mode of such a file differs from that of at least one parent. A transition is such a
+     * commit also when it changed the status alone, so the rules that read who performed what find it.
      *
      * @param commitId  the full id of the commit
      * @param directory the directory of the document or entry, without a trailing {@code /}
-     * @return whether the commit changed more of the directory than its reserved directory
+     * @return whether the commit changed the content of the directory or the status
      * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
      */
     boolean changesContent(String commitId, String directory) {
         SaveStep.Attempt own = savedCommit(commitId);
-        Map<String, String> blobIds = DocumentLayout.content(own.blobIds(directory), directory);
-        Map<String, GitTreeEdit.Mode> modes = DocumentLayout.content(own.modes(directory), directory);
+        Map<String, String> blobIds = DocumentLayout.recorded(own.blobIds(directory), directory);
+        Map<String, GitTreeEdit.Mode> modes = DocumentLayout.recorded(own.modes(directory), directory);
         List<String> parents = parents(commitId);
         if (parents.isEmpty()) {
             return !blobIds.isEmpty();
         }
         return parents.stream().map(this::savedCommit)
-                .anyMatch(parent -> !blobIds.equals(DocumentLayout.content(parent.blobIds(directory), directory))
-                        || !modes.equals(DocumentLayout.content(parent.modes(directory), directory)));
+                .anyMatch(parent -> !blobIds.equals(DocumentLayout.recorded(parent.blobIds(directory), directory))
+                        || !modes.equals(DocumentLayout.recorded(parent.modes(directory), directory)));
     }
 
     /** Whether the object at a path of a commit differs from that of at least one parent, or of no tree at all. */

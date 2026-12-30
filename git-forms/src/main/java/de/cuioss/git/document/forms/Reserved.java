@@ -19,7 +19,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Optional;
 
 
 import org.jspecify.annotations.Nullable;
@@ -29,8 +28,8 @@ import org.jspecify.annotations.Nullable;
  * which the library keeps what it writes itself into the data of a document, outside the names a schema declares.
  * <p>
  * The value of the key is a mapping, the block. In {@value DocumentLayout#DOCUMENT_FILE} the block holds
- * {@code gdr.kind}, the id of the kind of the document (GDR-FORMS-15), {@code gdr.state}, the current state of the
- * workflow, and {@value #FILES_KEY}, the attached files by their ULID ({@link Attachment}); in the file of a split
+ * {@code gdr.kind}, the id of the kind of the document (GDR-FORMS-15), and {@value #FILES_KEY}, the attached files by
+ * their ULID ({@link Attachment}); in the file of a split
  * part it holds {@code gdr.completion}, the completion of the stage of that part. A schema declares no property of that name ({@link FormSchema#parse(String, byte[])} refuses one), and the
  * validator never sees the block ({@link #without}); a template and a condition see the data with it. A block that is
  * no mapping holds no key.
@@ -49,7 +48,10 @@ final class Reserved {
      */
     static final String OTHER_KIND = KEY + "." + KIND_KEY + ": not the kind of the collection";
 
-    /** The key of the current state in the block of {@value DocumentLayout#DOCUMENT_FILE}. */
+    /**
+     * The key of the current state: no file holds it (the state lies in the status, {@link DocumentStatus}), and the
+     * data a template and a condition read carry it under the reserved key, taken from the status.
+     */
     static final String STATE_KEY = "state";
 
     /** The key of the attached files in the block of {@value DocumentLayout#DOCUMENT_FILE}. */
@@ -142,24 +144,17 @@ final class Reserved {
     }
 
     /**
-     * The current state the data of {@value DocumentLayout#DOCUMENT_FILE} hold.
+     * Whether the data of {@value DocumentLayout#DOCUMENT_FILE} hold no state of their own: the state of a document
+     * lies in its status ({@link DocumentStatus}), never under the reserved key.
      *
-     * @param data         the decoded file
-     * @param initialState the initial state of the workflow
-     * @return the value of {@code gdr.state} of the block, the initial state for data without the block or a block
-     *         without the key; empty when the block is no mapping or its {@code gdr.state} is no string
+     * @param data the decoded file
+     * @return {@code false} when the block is no mapping or holds {@value #STATE_KEY}
      */
-    static Optional<String> state(Map<?, ?> data, String initialState) {
+    static boolean holdsNoState(Map<?, ?> data) {
         if (!data.containsKey(KEY)) {
-            return Optional.of(initialState);
+            return true;
         }
-        if (!(data.get(KEY) instanceof Map<?, ?> block)) {
-            return Optional.empty();
-        }
-        if (!block.containsKey(STATE_KEY)) {
-            return Optional.of(initialState);
-        }
-        return block.get(STATE_KEY) instanceof String state ? Optional.of(state) : Optional.empty();
+        return data.get(KEY) instanceof Map<?, ?> block && !block.containsKey(STATE_KEY);
     }
 
     /**

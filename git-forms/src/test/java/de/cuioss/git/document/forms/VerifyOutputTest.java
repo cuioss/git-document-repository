@@ -18,6 +18,7 @@ package de.cuioss.git.document.forms;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -30,10 +31,15 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 
 
+import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.LocalRepository;
+import de.cuioss.git.document.testing.Remote;
 import org.eclipse.jgit.lib.Repository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -51,6 +57,27 @@ import org.junit.jupiter.api.io.TempDir;
  */
 @DisplayName("VerifyOutput (GDR-FORMS-4)")
 class VerifyOutputTest {
+
+    /** The body of the unit of the checked kind: the states and transitions of the default workflow. */
+    private static final String UNIT = """
+            start draft
+
+            state draft
+                link next submit [noop] ()
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next approve [noop] ()
+                    do doc.perform
+                        performed -> approved
+                link next rework [noop] ()
+                    do doc.perform
+                        performed -> draft
+
+            state approved terminal done success
+                finalized
+            """;
 
     @TempDir
     Path temp;
@@ -94,10 +121,15 @@ class VerifyOutputTest {
         }
     }
 
+    /** The file of the unit of the checked kind, the last argument of a run. */
+    private String workflow() throws IOException {
+        return file("workflow.cwf", TestWorkflow.text(UNIT)).toString();
+    }
+
     private Ran runOn(Repository repository, String layout) throws IOException {
         return run(repository.getDirectory().toString(), OutputCheckTest.BRANCH, layout, OutputCheckTest.COLLECTION,
                 file("schema.json", SchemaValidatorTest.SCHEMA).toString(),
-                file("template.adoc.tpl", OutputCheckTest.TEMPLATE).toString());
+                file("template.adoc.tpl", OutputCheckTest.TEMPLATE).toString(), workflow());
     }
 
     @Test
@@ -121,7 +153,7 @@ class VerifyOutputTest {
         String[] arguments = {repository.getDirectory().toString(), OutputCheckTest.BRANCH,
                 VerifyOutput.PER_DOCUMENT, OutputCheckTest.COLLECTION,
                 file("schema.json", SchemaValidatorTest.SCHEMA).toString(),
-                file("template.adoc.tpl", OutputCheckTest.TEMPLATE).toString()};
+                file("template.adoc.tpl", OutputCheckTest.TEMPLATE).toString(), workflow()};
         List<String> placed = new ArrayList<>(List.of(PathOption.NAME, "isms"));
         placed.addAll(List.of(arguments));
         List<String> invalid = new ArrayList<>(List.of(PathOption.NAME, "isms/"));
@@ -211,7 +243,7 @@ class VerifyOutputTest {
 
         var ran = run(repository.getDirectory().toString(), OutputCheckTest.BRANCH, VerifyOutput.PER_DOCUMENT,
                 OutputCheckTest.COLLECTION + "x", file("schema.json", SchemaValidatorTest.SCHEMA).toString(),
-                file("template.adoc.tpl", OutputCheckTest.TEMPLATE).toString());
+                file("template.adoc.tpl", OutputCheckTest.TEMPLATE).toString(), workflow());
 
         assertEquals(new Ran(2, "", "checked: 0\nNOT_FOUND collection: the commit holds no document of it\n"), ran,
                 "no passed check of a collection the commit does not hold, and the argument not named");
@@ -221,10 +253,13 @@ class VerifyOutputTest {
     @DisplayName("GDR-FORMS-4: exit code 2 for a usage error")
     void usage() {
         var tooFew = run("a", "b");
-        var unknownLayout = run("a", "b", "other", "c", "d", "e");
+        var unknownLayout = run("a", "b", "other", "c", "d", "e", "f");
+        var withoutWorkflow = run("a", "b", VerifyOutput.PER_DOCUMENT, "c", "d", "e");
 
         assertAll(
                 () -> assertEquals(new Ran(VerifyOutput.FAILED, "", VerifyOutput.USAGE + "\n"), tooFew, "too few"),
+                () -> assertEquals(new Ran(VerifyOutput.FAILED, "", VerifyOutput.USAGE + "\n"), withoutWorkflow,
+                        "no workflow file"),
                 () -> assertEquals(new Ran(VerifyOutput.FAILED, "", VerifyOutput.USAGE + "\n"), unknownLayout,
                         "an unknown layout"));
     }
@@ -236,27 +271,42 @@ class VerifyOutputTest {
         var schema = file("schema.json", SchemaValidatorTest.SCHEMA).toString();
         var template = file("template.adoc.tpl", OutputCheckTest.TEMPLATE).toString();
         var badTemplate = file("bad.adoc.tpl", "{{#open}}").toString();
+        var workflow = workflow();
+        var badWorkflow = file("bad.cwf", TestWorkflow.text("start missing\n")).toString();
         var link = Files.createSymbolicLink(real().resolve("link.json"), Path.of(schema)).toString();
         var missing = real().resolve("missing.json").toString();
         String branch = OutputCheckTest.BRANCH;
         String collection = OutputCheckTest.COLLECTION;
+        var refusedWorkflow = run(gitDir, branch, VerifyOutput.PER_DOCUMENT, collection, schema, template, badWorkflow);
 
         assertAll(
                 () -> assertEquals(new Ran(VerifyOutput.FAILED, "", "MALFORMED schema-file: missing file\n"),
-                        run(gitDir, branch, VerifyOutput.PER_DOCUMENT, collection, missing, template), "missing"),
+                        run(gitDir, branch, VerifyOutput.PER_DOCUMENT, collection, missing, template, workflow),
+                        "missing"),
                 () -> assertEquals(new Ran(VerifyOutput.FAILED, "", "MALFORMED schema-file: a symbolic link, not read\n"),
-                        run(gitDir, branch, VerifyOutput.PER_DOCUMENT, collection, link, template), "a link"),
+                        run(gitDir, branch, VerifyOutput.PER_DOCUMENT, collection, link, template, workflow),
+                        "a link"),
                 () -> assertEquals(new Ran(VerifyOutput.FAILED, "",
                                 "MALFORMED template-file: line 1: a section that is not closed\n"),
-                        run(gitDir, branch, VerifyOutput.PER_DOCUMENT, collection, schema, badTemplate), "refused"),
+                        run(gitDir, branch, VerifyOutput.PER_DOCUMENT, collection, schema, badTemplate, workflow),
+                        "refused"),
+                () -> assertEquals(new Ran(VerifyOutput.FAILED, "", "MALFORMED workflow-file: missing file\n"),
+                        run(gitDir, branch, VerifyOutput.PER_DOCUMENT, collection, schema, template, missing),
+                        "a missing workflow file"),
+                () -> assertEquals(VerifyOutput.FAILED, refusedWorkflow.code(), "a unit the library does not accept"),
+                () -> assertEquals("", refusedWorkflow.out(), "nothing compared"),
+                () -> assertTrue(refusedWorkflow.err().startsWith("MALFORMED workflow-file:"),
+                        "the argument and the place of the finding, no path"),
                 () -> assertEquals(new Ran(VerifyOutput.FAILED, "", "MALFORMED collection: not a name segment\n"),
-                        run(gitDir, branch, VerifyOutput.PER_DOCUMENT, ".hidden", schema, template), "collection"),
+                        run(gitDir, branch, VerifyOutput.PER_DOCUMENT, ".hidden", schema, template, workflow),
+                        "collection"),
                 () -> assertEquals(new Ran(VerifyOutput.FAILED, "", VerifyOutput.INVALID_PATH + "\n"),
-                        run(gitDir, branch, VerifyOutput.PER_DOCUMENT, collection, "a\0b", template), "no path"));
+                        run(gitDir, branch, VerifyOutput.PER_DOCUMENT, collection, "a\0b", template, workflow),
+                        "no path"));
     }
 
     @Test
-    @DisplayName("GDR-FORMS-4: exit code 2 for a schema or template file whose parent directory is a symbolic link")
+    @DisplayName("GDR-FORMS-4: exit code 2 for a schema, template or workflow file whose parent directory is a symbolic link")
     void linkedParentDirectory(@LocalRepository Repository repository) throws Exception {
         var document = OutputCheckTest.Document.generate();
         OutputCheckTest.commit(repository, document.files(document.output()));
@@ -266,15 +316,18 @@ class VerifyOutputTest {
         Path linked = real().resolve("cfg");
         assumeTrue(createLink(linked, directory), "the file system creates symbolic links");
         var gitDir = repository.getDirectory().toString();
+        Path unit = Files.writeString(directory.resolve("workflow.cwf"), TestWorkflow.text(UNIT));
         String branch = OutputCheckTest.BRANCH;
         String collection = OutputCheckTest.COLLECTION;
 
         var linkedSchema = run(gitDir, branch, VerifyOutput.PER_DOCUMENT, collection,
-                linked.resolve("schema.json").toString(), template.toString());
+                linked.resolve("schema.json").toString(), template.toString(), unit.toString());
         var linkedTemplate = run(gitDir, branch, VerifyOutput.PER_DOCUMENT, collection, schema.toString(),
-                linked.resolve("template.adoc.tpl").toString());
+                linked.resolve("template.adoc.tpl").toString(), unit.toString());
+        var linkedWorkflow = run(gitDir, branch, VerifyOutput.PER_DOCUMENT, collection, schema.toString(),
+                template.toString(), linked.resolve("workflow.cwf").toString());
         var ordinary = run(gitDir, branch, VerifyOutput.PER_DOCUMENT, collection, schema.toString(),
-                template.toString());
+                template.toString(), unit.toString());
 
         assertAll(
                 () -> assertEquals(new Ran(VerifyOutput.FAILED, "", "MALFORMED schema-file: a symbolic link, not read\n"),
@@ -282,6 +335,9 @@ class VerifyOutputTest {
                 () -> assertEquals(
                         new Ran(VerifyOutput.FAILED, "", "MALFORMED template-file: a symbolic link, not read\n"),
                         linkedTemplate, "a linked parent of the template file, no path printed"),
+                () -> assertEquals(
+                        new Ran(VerifyOutput.FAILED, "", "MALFORMED workflow-file: a symbolic link, not read\n"),
+                        linkedWorkflow, "a linked parent of the workflow file, no path printed"),
                 () -> assertEquals(new Ran(VerifyOutput.MATCHING, "", "checked: 1\n"), ordinary,
                         "the same files in an ordinary directory are read"));
     }
@@ -291,17 +347,58 @@ class VerifyOutputTest {
     void repositoryFailures(@LocalRepository Repository repository) throws Exception {
         var schema = file("schema.json", SchemaValidatorTest.SCHEMA).toString();
         var template = file("template.adoc.tpl", OutputCheckTest.TEMPLATE).toString();
+        var workflow = workflow();
         var empty = Files.createDirectory(temp.resolve("empty")).toString();
 
         var noRepository = run(empty, OutputCheckTest.BRANCH, VerifyOutput.PER_DOCUMENT, OutputCheckTest.COLLECTION,
-                schema, template);
+                schema, template, workflow);
         var unknown = run(repository.getDirectory().toString(), "refs/heads/unknown", VerifyOutput.PER_DOCUMENT,
-                OutputCheckTest.COLLECTION, schema, template);
+                OutputCheckTest.COLLECTION, schema, template, workflow);
 
         assertAll(
                 () -> assertEquals(new Ran(VerifyOutput.FAILED, "", "NOT_A_REPOSITORY git-dir: not a repository\n"),
                         noRepository, "no repository"),
                 () -> assertEquals(VerifyOutput.FAILED, unknown.code(), "an unknown revision"),
                 () -> assertTrue(unknown.err().startsWith("NOT_FOUND "), "the Git outcome first"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-4: the check agrees with the save for a template that prints the state, and no longer"
+            + " once the status alone changes")
+    void agreesWithTheSave(@Remote LocalRemote remote) throws Exception {
+        DocumentTransitionsTest.seedMain(remote);
+        var key = DocumentTransitionsTest.document();
+        var target = StoreReferences.target(key);
+        var documentPath = DocumentTransitionsTest.directory(key) + DocumentLayout.DOCUMENT_FILE;
+        String[] arguments = {remote.repository().getDirectory().toString(), target, VerifyOutput.PER_DOCUMENT,
+                DocumentTransitionsTest.COLLECTION, file("schema.json", DocumentTransitionsTest.SCHEMA).toString(),
+                file("template.adoc.tpl", DocumentTransitionsTest.TEMPLATE).toString(), workflow()};
+        try (var fixture = DocumentTransitionsTest.open(Files.createDirectory(real().resolve("writer")), remote,
+                     DocumentTransitionsTest.perDocumentDefinition(TestWorkflow.of(UNIT)),
+                     new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
+            var submitted = fixture.perform(TestPersons.caller("p-author"), DocumentTransitionsTest.ATTESTATION, key,
+                    "submit", List.of(
+                            new GitTreeEdit.Put(documentPath, DocumentTransitionsTest.data("First", "owner")),
+                            new GitTreeEdit.Put(DocumentTransitionsTest.directory(key) + "narrative/summary.adoc",
+                                    DocumentTransitionsTest.bytes("A summary.\n"))));
+            assertInstanceOf(DocumentTransitions.Result.Performed.class, submitted, "submitted into review");
+        }
+
+        var saved = run(arguments);
+        Map<String, byte[]> files = new TreeMap<>();
+        DocumentTransitionsTest.files(remote.repository(), target)
+                .forEach((path, content) -> files.put(path, DocumentTransitionsTest.bytes(content)));
+        files.put(TestWorkflow.statusPath(documentPath), TestWorkflow.status("draft"));
+        DocumentTransitionsTest.commit(remote.repository(), target, files,
+                Objects.requireNonNull(DocumentTransitionsTest.tip(remote.repository(), target)));
+        var statusChanged = run(arguments);
+
+        assertAll(
+                () -> assertEquals(new Ran(VerifyOutput.MATCHING, "", "checked: 1\n"), saved,
+                        "the output the save generated prints the state of the status the save wrote"),
+                () -> assertEquals(new Ran(VerifyOutput.MISMATCHING,
+                                DocumentTransitionsTest.directory(key) + DocumentLayout.OUTPUT_FILE + "\n",
+                                "checked: 1\n"), statusChanged,
+                        "the output prints a state the status no longer names"));
     }
 }

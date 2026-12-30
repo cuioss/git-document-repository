@@ -122,14 +122,14 @@ class TransitionSecretsTest {
         List<String> details = new ArrayList<>();
 
         try (var fixture = DocumentTransitionsTest.open(temp, remote,
-                     DocumentTransitionsTest.perDocumentDefinition(Workflow.defaultWorkflow()),
+                     DocumentTransitionsTest.perDocumentDefinition(TestWorkflow.defaults()),
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE), verifier)) {
             var missing = fixture.perform(author, attestation, key, "submit",
-                    List.of(new GitTreeEdit.Put(document, data(title, null, null))));
+                    List.of(new GitTreeEdit.Put(document, data(title, null))));
             var invalid = fixture.perform(author, attestation, key, "submit",
-                    List.of(new GitTreeEdit.Put(document, data(tooLong, owner, null))));
+                    List.of(new GitTreeEdit.Put(document, data(tooLong, owner))));
             var edited = fixture.perform(author, attestation, key, "edit", List.of(new GitTreeEdit.Put(document,
-                    data(title, owner, null)), new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc",
+                    data(title, owner)), new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc",
                     bytes(WORDS.next() + "\n"))));
             var submitted = fixture.perform(author, attestation, key, "submit", List.of());
             var notVerified = fixture.perform(author, attestation, key, "approve", List.of());
@@ -200,7 +200,7 @@ class TransitionSecretsTest {
         var link = WORDS.next();
         var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(),
                 Objects.requireNonNull(FormSchema.parse("schemas/marked.schema.json", bytes(MARKED_SCHEMA)).value()),
-                Workflow.defaultWorkflow(), Objects.requireNonNull(DocumentTemplate.parse(
+                TestWorkflow.defaults(), Objects.requireNonNull(DocumentTemplate.parse(
                         "templates/plain.adoc.tpl", bytes("= {{title}}\n")).value()));
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
@@ -244,7 +244,7 @@ class TransitionSecretsTest {
         DocumentKey key = DocumentTransitionsTest.document();
         var author = TestPersons.caller("p" + WORDS.next());
         try (var fixture = DocumentTransitionsTest.open(temp, remote,
-                     DocumentTransitionsTest.perDocumentDefinition(Workflow.defaultWorkflow()),
+                     DocumentTransitionsTest.perDocumentDefinition(TestWorkflow.defaults()),
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             fixture.perform(author, DocumentTransitionsTest.ATTESTATION, key, "approve", List.of());
 

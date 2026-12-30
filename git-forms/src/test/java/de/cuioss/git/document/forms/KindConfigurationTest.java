@@ -356,6 +356,29 @@ class KindConfigurationTest {
         }
 
         @Test
+        @DisplayName("GDR-FORMS-5: a kind loads the reference to its stages and deadlines, a kind without the key"
+                + " has none")
+        void stagesReference(@TempDir Path directory) throws Exception {
+            var staged = Values.generate(name());
+            var plain = Values.generate(staged.alias());
+            var reference = "workflows/" + name().toLowerCase(Locale.ROOT) + "-stages.yaml";
+
+            var configuration = loaded(KindConfiguration.fromDirectory(write(directory,
+                    yaml(with(staged.perDocument(), "stages", quoted(reference)), plain.perDocument())),
+                    registry(staged.alias())));
+
+            var expected = new Kind(staged.id(), staged.alias(), staged.collection(), staged.schema(),
+                    staged.template(), staged.workflow(), null).withStages(reference);
+            assertAll(
+                    () -> assertEquals(Optional.of(expected), configuration.find(staged.id()),
+                            "the kind with the reference to its stages and deadlines"),
+                    () -> assertEquals(reference, configuration.find(staged.id()).orElseThrow().stages(),
+                            "the reference as written"),
+                    () -> assertNull(configuration.find(plain.id()).orElseThrow().stages(),
+                            "no key: a kind without stages and deadlines"));
+        }
+
+        @Test
         @DisplayName("GDR-FORMS-3: a kind loads the limit of its attached files, a kind without the key has none")
         void attachmentsLimit(@TempDir Path directory) throws Exception {
             var limited = Values.generate(name());
@@ -378,7 +401,7 @@ class KindConfigurationTest {
                     () -> assertNull(configuration.find(unlimited.id()).orElseThrow().attachmentsMaxSize(),
                             "no limit of the kind: the limit of the store applies"),
                     () -> assertThrows(IllegalArgumentException.class,
-                            () -> new Kind(id, alias, collection, schema, template, workflow, null, 0L, ""),
+                            () -> new Kind(id, alias, collection, schema, template, workflow, null, null, 0L, ""),
                             "a kind refuses a limit below 1"));
         }
 
@@ -539,6 +562,8 @@ class KindConfigurationTest {
                             "kinds[0].schema: not a non-blank string"),
                     Arguments.of("a workflow that is not a string", yaml(with(kind, "workflow", "42")),
                             "kinds[0].workflow: not a non-blank string"),
+                    Arguments.of("stages that are not a string", yaml(with(kind, "stages", "42")),
+                            "kinds[0].stages: not a non-blank string"),
                     Arguments.of("a duplicate id", yaml(kind, with(other.perDocument(), "id", values.id())),
                             "kinds[1].id: duplicate id"),
                     Arguments.of("an alias the registry does not know",
@@ -601,8 +626,8 @@ class KindConfigurationTest {
         }
 
         /**
-         * Every reference that is not a relative path, for each of {@code schema}, {@code template} and
-         * {@code workflow}: description, YAML, expected detail and the configured values.
+         * Every reference that is not a relative path, for each of {@code schema}, {@code template},
+         * {@code workflow} and {@code stages}: description, YAML, expected detail and the configured values.
          */
         static Stream<Arguments> nonRelativeReferences() {
             var alias = name();
@@ -615,7 +640,7 @@ class KindConfigurationTest {
                     List.of("x/", quoted("x/"), "empty, . or .. segment"),
                     List.of("a\\b", "'a\\b'", "backslash"),
                     List.of("a\\u0000b", "\"a\\0b\"", "control character"));
-            return Stream.of("schema", "template", "workflow")
+            return Stream.of("schema", "template", "workflow", "stages")
                     .flatMap(key -> references.stream().map(reference -> Arguments.of(
                             "the " + key + " " + reference.getFirst(),
                             yaml(with(values.perDocument(), key, reference.get(1))),

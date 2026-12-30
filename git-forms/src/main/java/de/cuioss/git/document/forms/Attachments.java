@@ -103,7 +103,7 @@ public final class Attachments {
     private final DocumentLayout layout;
     private final YamlDocumentCodec codec;
     private final CloneReader clone;
-    private final Workflow workflow;
+    private final DocumentUnits workflow;
     private final AccessGate gate;
 
     /**
@@ -112,7 +112,7 @@ public final class Attachments {
      * @param writer   the write path of the repository of the kind
      * @param kind     the kind of document
      * @param schema   the schema of the kind
-     * @param workflow the workflow of the kind, whose states declare the right {@link #attach} and {@link #detach}
+     * @param workflow the unit of the kind, whose states declare the right {@link #attach} and {@link #detach}
      *                 need (GDR-FORMS-5)
      * @param access   the check of that right, decided by the application; {@code null} only for a workflow none of
      *                 whose states declares a right
@@ -121,7 +121,7 @@ public final class Attachments {
      *                                  state of the workflow declares a right and no access check was passed; the
      *                                  detail names the state
      */
-    public Attachments(StoreWriter writer, Kind kind, FormSchema schema, Workflow workflow,
+    public Attachments(StoreWriter writer, Kind kind, FormSchema schema, DocumentUnits workflow,
             @Nullable AccessCheck access) {
         this.writer = Objects.requireNonNull(writer, "writer");
         this.kind = Objects.requireNonNull(kind, "kind");
@@ -272,7 +272,8 @@ public final class Attachments {
 
     /**
      * Refuses a change of the attached files of a document or entry in a state the workflow does not declare, as one
-     * renamed in or removed from the workflow file, and in a frozen state (GDR-FORMS-17), and asks for the right of
+     * whose status names a state the unit of the kind does not have, and in a frozen state (GDR-FORMS-17), and asks
+     * for the right of
      * its current state (GDR-FORMS-5), which such a change needs.
      *
      * @param pseudonym the pseudonym of the caller
@@ -288,8 +289,8 @@ public final class Attachments {
         String documentPath = Objects.requireNonNull(layout.document(key.id()).value(), VALID_KEY);
         FormsResult<String> state;
         try {
-            state = TransitionStep.readState(codec, clone.read(branchOf(key), documentPath), documentPath, kind.id(),
-                    workflow.initialState());
+            String branch = branchOf(key);
+            state = DocumentStatus.state(codec, path -> clone.read(branch, path), documentPath, kind.id(), workflow);
         } catch (ReadFailure e) {
             return Optional.of(readFailed(e));
         }

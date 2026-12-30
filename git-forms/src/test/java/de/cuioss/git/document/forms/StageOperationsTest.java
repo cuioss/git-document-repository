@@ -129,15 +129,38 @@ class StageOperationsTest {
     @TempDir
     Path temp;
 
-    /** The states and transitions of the workflows, without stages; no transition requires identity verification. */
+    /** The state {@code approved} of {@link #TRANSITIONS}, which no transition leaves. */
+    static final String APPROVED = "state approved terminal done success\n";
+
+    /**
+     * The body of the unit of the workflows ({@link TestWorkflow#text}): its states and transitions; no transition
+     * requires identity verification. It ends with {@link #APPROVED}.
+     */
     static final String TRANSITIONS = """
-            states: [draft, review, approved]
-            transitions:
-              - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
-              - { id: store,   from: draft,  to: draft,    mechanism: save }
-              - { id: submit,  from: draft,  to: review,   mechanism: save }
-              - { id: approve, from: review, to: approved, mechanism: finalize, step-up: false }
-            """;
+            start draft
+
+            state draft
+                link next edit [noop] ()
+                    mechanism intermediate-save
+                    do doc.perform
+                        performed -> draft
+                link next store [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
+                link next submit [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next approve [noop] ()
+                    mechanism finalize
+                    step-up no
+                    do doc.perform
+                        performed -> approved
+
+            """ + APPROVED;
 
     /**
      * The workflow: {@code store} saves without leaving the initial state, so it checks no {@code required};
@@ -146,20 +169,29 @@ class StageOperationsTest {
      *
      * @param verifyTriage whether the {@code complete} of triage requires identity verification
      */
-    static Workflow workflow(boolean verifyTriage) {
+    static TestWorkflow workflow(boolean verifyTriage) {
         return workflow(TRANSITIONS, verifyTriage);
     }
 
     /**
      * The stages of {@link #workflow(boolean)} over other states and transitions.
      *
-     * @param transitions  the states and transitions, in the form of {@link #TRANSITIONS}
+     * @param transitions  the body of the unit, in the form of {@link #TRANSITIONS}
      * @param verifyTriage whether the {@code complete} of triage requires identity verification
      */
-    static Workflow workflow(String transitions, boolean verifyTriage) {
+    static TestWorkflow workflow(String transitions, boolean verifyTriage) {
+        return TestWorkflow.of(transitions, stages(verifyTriage));
+    }
+
+    /**
+     * The stages of {@link #workflow(boolean)}, the content of their file.
+     *
+     * @param verifyTriage whether the {@code complete} of triage requires identity verification
+     */
+    static String stages(boolean verifyTriage) {
         String triage = verifyTriage ? "  - { name: triage, part: triage, complete: { step-up: true } }\n"
                 : "  - { name: triage, part: triage }\n";
-        var parsed = Workflow.parse("workflows/stages.yaml", bytes(transitions + """
+        return """
                 stages:
                 """ + triage + """
                   - name: assessment
@@ -168,20 +200,18 @@ class StageOperationsTest {
                     when: { field: /triage/relevant, equals: true }
                     narrative: [assessment-notes]
                   - { name: response, part: response, after: [assessment] }
-                """));
-        assertTrue(parsed.isOk(), () -> "the workflow is read: " + parsed.detail());
-        return Objects.requireNonNull(parsed.value());
+                """;
     }
 
     static FormSchema schema() {
         return Objects.requireNonNull(FormSchema.parse("schemas/staged.schema.json", bytes(SCHEMA)).value());
     }
 
-    static DocumentTransitions.Definition definition(boolean verifyTriage) {
+    static DocumentDefinition definition(boolean verifyTriage) {
         return definition(workflow(verifyTriage));
     }
 
-    static DocumentTransitions.Definition definition(Workflow workflow) {
+    static DocumentDefinition definition(TestWorkflow workflow) {
         return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(), workflow,
                 Objects.requireNonNull(DocumentTemplate.parse("templates/staged.adoc.tpl", bytes(TEMPLATE)).value()));
     }
@@ -227,9 +257,8 @@ class StageOperationsTest {
     static ObjectId seed(LocalRemote remote, DocumentKey key, String state, @Nullable Map<String, Object> triage,
             @Nullable Map<String, Object> assessment, @Nullable Map<String, Object> response) {
         var main = seedMain(remote);
-        Map<String, byte[]> files = new LinkedHashMap<>();
-        files.put(directory(key) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("A title", "owner",
-                state));
+        Map<String, byte[]> files = DocumentTransitionsTest.stored(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                "A title", "owner", state);
         files.put(directory(key) + NOTES, bytes("Notes.\n"));
         if (triage != null) {
             files.put(directory(key) + "parts/triage.yaml", part("triage", triage));
@@ -641,7 +670,7 @@ class StageOperationsTest {
         seed(remote, open, Map.of("relevant", true), null, null);
         var main = tip(remote.repository(), StoreReferences.MAIN);
         Map<String, byte[]> doneFiles = new LinkedHashMap<>();
-        doneFiles.put(directory(done) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("A title",
+        doneFiles.putAll(DocumentTransitionsTest.stored(directory(done) + DocumentLayout.DOCUMENT_FILE, "A title",
                 "owner", "draft"));
         doneFiles.put(directory(done) + NOTES, bytes("Notes.\n"));
         doneFiles.put(directory(done) + "parts/triage.yaml", part("triage", completed(Map.of("relevant", true))));
@@ -784,8 +813,8 @@ class StageOperationsTest {
         var key = document();
         var main = seedMain(remote);
         Map<String, byte[]> files = new LinkedHashMap<>();
-        files.put(directory(key) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("A title", "owner",
-                "draft"));
+        files.putAll(DocumentTransitionsTest.stored(directory(key) + DocumentLayout.DOCUMENT_FILE, "A title",
+                "owner", "draft"));
         files.put(directory(key) + NOTES, bytes("Notes.\n"));
         files.put(directory(key) + "parts/triage.yaml", part("triage", Map.of("relevant", true)));
         files.put(directory(key) + "parts/assessment.yaml", bytes(UNDECODABLE));
@@ -1271,7 +1300,7 @@ class StageOperationsTest {
         Attestation withoutTrailers = () -> null;
         // complete and reopen of triage both require verification, so each call would reach the verifier if the
         // attestation were checked after it
-        var parsed = Workflow.parse("workflows/stages.yaml", bytes(TRANSITIONS + """
+        var verifiedTriage = definition(TestWorkflow.of(TRANSITIONS, """
                 stages:
                   - { name: triage, part: triage, complete: { step-up: true }, reopen: { step-up: true } }
                   - name: assessment
@@ -1281,8 +1310,6 @@ class StageOperationsTest {
                     narrative: [assessment-notes]
                   - { name: response, part: response, after: [assessment] }
                 """));
-        assertTrue(parsed.isOk(), () -> "the workflow is read: " + parsed.detail());
-        var verifiedTriage = definition(Objects.requireNonNull(parsed.value()));
         try (var fixture = DocumentTransitionsTest.open(temp, remote, verifiedTriage,
                      new TestSigning(Integer.MAX_VALUE), neverCalled)) {
             value(fixture.writer().fetch());
@@ -1366,27 +1393,30 @@ class StageOperationsTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: an autosave of the document file between read and write of a transition is kept, Conflicting")
-    void autosaveBeforeTransitionWriteIsKept(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-5: an autosave of the document file that lands during a transition is saved with it")
+    void autosaveDuringTransitionIsSaved(@Remote LocalRemote remote) {
         var key = document();
         var documentPath = directory(key) + DocumentLayout.DOCUMENT_FILE;
-        var seeded = seed(remote, key, Map.of("relevant", true), null, null);
+        seed(remote, key, Map.of("relevant", true), null, null);
         var caller = TestPersons.caller("p-transitioning");
-        var autosaved = DocumentTransitionsTest.data("Autosaved", "owner", "draft");
+        var autosaved = DocumentTransitionsTest.data("Autosaved", "owner");
         try (var fixture = open(remote)) {
-            // before the draft write, after the file of the document was read
+            // after the call found no draft, before its save: the transition writes nothing into a draft, so the
+            // autosave meets no write of the call and is saved as a draft that was there from the start
             TestPersons.beforeLookup(caller, 1, () -> value(fixture.writer().draft(caller, key,
                     List.of(new GitTreeEdit.Put(documentPath, autosaved)), "Autosave")));
 
             var result = fixture.perform(caller, ATTESTATION, key, "store", List.of());
 
+            var saved = files(remote.repository(), StoreReferences.target(key)).get(documentPath);
             assertAll(
-                    () -> assertEquals(new Result.Conflicting(List.of(documentPath)), result, "nothing performed"),
-                    () -> assertEquals(new String(autosaved, StandardCharsets.UTF_8),
-                            files(fixture.bareClone(), value(StoreReferences.draft("p-transitioning", key)))
-                                    .get(documentPath), "the autosave kept"),
-                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
-                            "nothing saved"));
+                    () -> performed(result),
+                    () -> assertNotNull(saved, "the file of the document"),
+                    () -> assertEquals("Autosaved",
+                            value(new YamlDocumentCodec(schema()).decode(bytes(saved))).get("title"),
+                            "the autosave saved"),
+                    () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-transitioning", key))),
+                            "no draft left"));
         } finally {
             TestPersons.forget(caller);
         }
@@ -1497,7 +1527,7 @@ class StageOperationsTest {
         var target = StoreReferences.target(key);
         var added = directory(key) + "added.txt";
         var documentPath = directory(key) + DocumentLayout.DOCUMENT_FILE;
-        var laterDocument = DocumentTransitionsTest.data("A later title", "owner", "draft");
+        var laterDocument = DocumentTransitionsTest.data("A later title", "owner");
         seed(remote, key, completed(Map.of("relevant", true)), Map.of("finding", "x"), null);
         AtomicReference<@Nullable Fixture> opened = new AtomicReference<>();
         var operations = new ScriptedOperations().beforePush(target, () -> {

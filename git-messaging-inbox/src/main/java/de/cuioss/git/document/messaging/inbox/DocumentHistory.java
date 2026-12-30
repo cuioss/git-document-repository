@@ -97,7 +97,7 @@ final class DocumentHistory {
      *         cannot be read or does not hold the current entry
      */
     StoreResult<Instant> carriedSince(DocumentEntry current, Deadline deadline) {
-        int position = kind.definition().workflow().deadlines().indexOf(deadline);
+        int position = kind.definition().stages().deadlines().indexOf(deadline);
         @Nullable Instant since = null;
         try {
             for (int number = 0;;number++) {
@@ -127,7 +127,7 @@ final class DocumentHistory {
                 || entry.met().contains(position)) {
             return false;
         }
-        return switch (kind.definition().workflow().deadlines().get(position).rule()) {
+        return switch (kind.definition().stages().deadlines().get(position).rule()) {
             case Deadline.DateField(var field) -> sameField(entry, current, field);
             case Deadline.FieldOffset(var field, var _) -> sameField(entry, current, field);
             case Deadline.Within _, Deadline.ReviewInterval _ -> true;

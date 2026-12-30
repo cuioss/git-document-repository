@@ -26,8 +26,8 @@ import org.jspecify.annotations.Nullable;
  * A kind of document, defined by configuration only (GDR-FORMS-1).
  * <p>
  * A kind with {@link #numbering()} is a numbered collection, one without it a per-document collection
- * (GDR-STORE-2). The schema, the template and the workflow are repository-relative references to files of the
- * configuration; the kind does not read them.
+ * (GDR-STORE-2). The schema, the template, the workflow and the stages are repository-relative references to files
+ * of the configuration; the kind does not read them.
  *
  * @param id         the id of the kind, used in links ({@code <alias>/<id>/<document>}); lower-case letters, digits and
  *                   hyphens
@@ -35,7 +35,9 @@ import org.jspecify.annotations.Nullable;
  * @param collection the collection of the kind, which names its branches; lower-case letters, digits and hyphens
  * @param schema     the reference to the JSON Schema of the kind
  * @param template   the reference to the template, present for every per-document kind, optional for a numbered kind
- * @param workflow   the reference to the workflow
+ * @param workflow   the reference to the unit of the workflow, its states and transitions ({@link DocumentUnits})
+ * @param stages     the reference to the file of the stages and deadlines ({@link StageSet}); {@code null} for a kind
+ *                   with neither
  * @param numbering  the running numbers of a numbered kind; {@code null} for a per-document kind
  * @param attachmentsMaxSize the largest attached file of the kind in bytes ({@code attachments.max-size}), which
  *                   lowers the limit of the store, {@code store.binaries.max-size}, and never raises it; {@code null}
@@ -47,7 +49,8 @@ import org.jspecify.annotations.Nullable;
  * @since 0.1
  */
 public record Kind(String id, String repository, String collection, String schema, @Nullable String template,
-String workflow, @Nullable Numbering numbering, @Nullable Long attachmentsMaxSize, String path) {
+String workflow, @Nullable String stages, @Nullable Numbering numbering, @Nullable Long attachmentsMaxSize,
+String path) {
 
     /**
      * Checks the components.
@@ -58,10 +61,11 @@ String workflow, @Nullable Numbering numbering, @Nullable Long attachmentsMaxSiz
      * @param schema     the schema reference
      * @param template   the template reference, or {@code null}
      * @param workflow   the workflow reference
+     * @param stages     the reference to the stages and deadlines, or {@code null}
      * @param numbering  the numbering, or {@code null}
      * @param attachmentsMaxSize the largest attached file in bytes, or {@code null}
      * @param path       the path of the alias
-     * @throws NullPointerException     if a component other than {@code template}, {@code numbering} and
+     * @throws NullPointerException     if a component other than {@code template}, {@code stages}, {@code numbering} and
      *                                  {@code attachmentsMaxSize} is {@code null}
      * @throws IllegalArgumentException if a per-document kind has no template, {@code attachmentsMaxSize} is less
      *                                  than 1, or the path is no path of a registry entry
@@ -85,7 +89,7 @@ String workflow, @Nullable Numbering numbering, @Nullable Long attachmentsMaxSiz
     }
 
     /**
-     * Creates a kind that keeps the limit of the store for its attached files.
+     * Creates a kind without stages and deadlines that keeps the limit of the store for its attached files.
      *
      * @param id         the id
      * @param repository the repository alias
@@ -100,7 +104,7 @@ String workflow, @Nullable Numbering numbering, @Nullable Long attachmentsMaxSiz
      */
     public Kind(String id, String repository, String collection, String schema, @Nullable String template,
             String workflow, @Nullable Numbering numbering) {
-        this(id, repository, collection, schema, template, workflow, numbering, null, "");
+        this(id, repository, collection, schema, template, workflow, null, numbering, null, "");
     }
 
     /**
@@ -112,7 +116,20 @@ String workflow, @Nullable Numbering numbering, @Nullable Long attachmentsMaxSiz
      * @throws IllegalArgumentException if the path is no path of a registry entry
      */
     public Kind at(String path) {
-        return new Kind(id, repository, collection, schema, template, workflow, numbering, attachmentsMaxSize, path);
+        return new Kind(id, repository, collection, schema, template, workflow, stages, numbering,
+                attachmentsMaxSize, path);
+    }
+
+    /**
+     * Returns this kind with a file of stages and deadlines.
+     *
+     * @param reference the reference to the file of the stages and deadlines ({@link StageSet})
+     * @return the kind with that reference and every other component unchanged
+     * @throws NullPointerException if {@code reference} is {@code null}
+     */
+    public Kind withStages(String reference) {
+        return new Kind(id, repository, collection, schema, template, workflow,
+                Objects.requireNonNull(reference, "reference"), numbering, attachmentsMaxSize, path);
     }
 
     /**

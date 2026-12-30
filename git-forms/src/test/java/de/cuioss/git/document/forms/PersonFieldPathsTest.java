@@ -116,13 +116,12 @@ class PersonFieldPathsTest {
                 bytes(PersonFieldCheckTest.SCHEMA)).value());
     }
 
-    private static DocumentTransitions.Definition staged() {
-        var workflow = Workflow.parse("workflows/staged.yaml", bytes(StageOperationsTest.TRANSITIONS + """
+    private static DocumentDefinition staged() {
+        var workflow = TestWorkflow.of(StageOperationsTest.TRANSITIONS, """
                 stages:
                   - { name: triage, part: triage }
-                """));
-        return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), stagedSchema(),
-                Objects.requireNonNull(workflow.value(), "the workflow"),
+                """);
+        return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), stagedSchema(), workflow,
                 Objects.requireNonNull(DocumentTemplate.parse("templates/staged.adoc.tpl", bytes("= {{title}}\n"))
                         .value(), "the template"));
     }
@@ -137,7 +136,7 @@ class PersonFieldPathsTest {
         }
     }
 
-    private Checking open(LocalRemote remote, DocumentTransitions.Definition definition, PersonDirectory persons,
+    private Checking open(LocalRemote remote, DocumentDefinition definition, PersonDirectory persons,
             TestSigning signing) {
         var fixture = DocumentTransitionsTest.open(temp, remote, definition, signing);
         value(fixture.writer().fetch());
@@ -146,15 +145,12 @@ class PersonFieldPathsTest {
                 persons, DocumentTransitionsTest.VERIFY_EVERY));
     }
 
-    private static byte[] fields(FormSchema schema, @Nullable String state, @Nullable String reviewer) {
+    private static byte[] fields(FormSchema schema, @Nullable String reviewer) {
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("title", "Reviewed");
         data.put("owner", "owner");
         if (reviewer != null) {
             data.put("reviewer", reviewer);
-        }
-        if (state != null) {
-            data.put("gdr", Map.of("state", state));
         }
         return new YamlDocumentCodec(schema).encode(data);
     }
@@ -173,7 +169,7 @@ class PersonFieldPathsTest {
                     StageOperationsTest.OTHER)));
         }
         return commit(remote.repository(), StoreReferences.target(key), Map.of(
-                directory(key) + DocumentLayout.DOCUMENT_FILE, fields(stagedSchema(), "draft", null),
+                directory(key) + DocumentLayout.DOCUMENT_FILE, fields(stagedSchema(), null),
                 directory(key) + "parts/triage.yaml", triage(part)), main);
     }
 
@@ -187,7 +183,7 @@ class PersonFieldPathsTest {
 
     private static DocumentTransitions.Change reviewer(DocumentKey key, String pseudonym) {
         return DocumentTransitions.Change.of(List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                fields(stagedSchema(), null, pseudonym))), "Name the reviewer");
+                fields(stagedSchema(), pseudonym))), "Name the reviewer");
     }
 
     private static DocumentTransitions.Result.Refused refused(DocumentTransitions.Result result) {
@@ -319,11 +315,11 @@ class PersonFieldPathsTest {
         expect(persons.entry(departed)).andReturn(StoreResult.ok(new PersonEntry.FormerMember(departed,
                 Set.of())));
         replay(persons);
-        var definition = DocumentTransitionsTest.defined(kind, itemSchema(), Workflow.defaultWorkflow(), null);
+        var definition = DocumentTransitionsTest.defined(kind, itemSchema(), TestWorkflow.defaults(), null);
         try (var checking = open(remote, definition, persons, new TestSigning(Integer.MAX_VALUE))) {
             var drafted = checking.transitions().perform(AUTHOR, ATTESTATION, draft, "edit",
                     DocumentTransitions.Change.of(List.of(new GitTreeEdit.Put(directory(draft)
-                            + DocumentLayout.DOCUMENT_FILE, fields(itemSchema(), null, departed))), "Draft"));
+                            + DocumentLayout.DOCUMENT_FILE, fields(itemSchema(), departed))), "Draft"));
 
             var result = checking.transitions().perform(AUTHOR, ATTESTATION, draft, "submit",
                     DocumentTransitions.Change.of(List.of(), "Submit"));
@@ -351,15 +347,16 @@ class PersonFieldPathsTest {
         var unchecked = pseudonym();
         // a writer outside DocumentTransitions enters review, then the state a finalize saves, with a person
         // no directory was asked about
-        var inReview = commit(remote.repository(), target, Map.of(document, fields(itemSchema(), "review", null),
-                summary, bytes("A summary.\n")), main);
-        var saved = DocumentTransitionsTest.savedThrough(remote.repository(), target, "approve",
-                Map.of(document, fields(itemSchema(), "approved", unchecked), summary, bytes("A summary.\n")),
-                inReview);
+        Map<String, byte[]> reviewed = TestWorkflow.stored(document, fields(itemSchema(), null), "review");
+        reviewed.put(summary, bytes("A summary.\n"));
+        var inReview = commit(remote.repository(), target, reviewed, main);
+        Map<String, byte[]> approved = TestWorkflow.stored(document, fields(itemSchema(), unchecked), "approved");
+        approved.put(summary, bytes("A summary.\n"));
+        var saved = DocumentTransitionsTest.savedThrough(remote.repository(), target, "approve", approved, inReview);
         PersonDirectory persons = mock(PersonDirectory.class);
         replay(persons);
         var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), itemSchema(),
-                Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
+                TestWorkflow.defaults(), DocumentTransitionsTest.template());
         try (var checking = open(remote, definition, persons, new TestSigning(Integer.MAX_VALUE))) {
 
             var result = checking.transitions().perform(AUTHOR, ATTESTATION, key, "approve",

@@ -26,11 +26,11 @@ import java.util.Optional;
 import java.util.Set;
 
 
+import de.cuioss.git.document.forms.DocumentDefinition;
 import de.cuioss.git.document.forms.DocumentEntry;
 import de.cuioss.git.document.forms.DocumentIndex;
 import de.cuioss.git.document.forms.DocumentQuery;
-import de.cuioss.git.document.forms.DocumentTransitions.Definition;
-import de.cuioss.git.document.forms.Workflow;
+import de.cuioss.git.document.forms.DocumentUnits;
 import de.cuioss.git.document.store.Finder;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
@@ -43,7 +43,7 @@ import org.eclipse.jgit.lib.Repository;
 
 /**
  * The tasks of the workflows of one repository (GDR-INBOX-6): every document in a state that declares
- * {@code notify: <team>/<role>} is a task of every person who holds that role.
+ * {@code notify <team>/<role>} is a task of every person who holds that role.
  * <p>
  * A holder is a person who has logged in: the search asks the person directory for the entries bound to a login
  * ({@link PersonQuery.Binding#BOUND}), so a prefilled entry nobody has logged in for holds no task and receives no
@@ -78,7 +78,7 @@ public final class WorkflowTasks implements Finder<WorkflowTask, TaskQuery> {
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException for definitions {@link DocumentIndex} refuses
      */
-    public WorkflowTasks(Collection<Definition> definitions, StoreIndex<DocumentEntry> index, Repository clone,
+    public WorkflowTasks(Collection<DocumentDefinition> definitions, StoreIndex<DocumentEntry> index, Repository clone,
             PersonDirectory persons) {
         this.documents = new WorkflowDocuments(definitions, index, clone);
         this.index = index;
@@ -102,13 +102,13 @@ public final class WorkflowTasks implements Finder<WorkflowTask, TaskQuery> {
     @Override
     public StoreResult<List<WorkflowTask>> find(TaskQuery query) {
         Objects.requireNonNull(query, "query");
-        StoreResult<List<Definition>> searched = documents.searched(query.kind());
+        StoreResult<List<DocumentDefinition>> searched = documents.searched(query.kind());
         if (!searched.isOk()) {
             return Inbox.passOn(searched);
         }
         Map<Membership, StoreResult<List<String>>> holders = new HashMap<>();
         List<WorkflowTask> tasks = new ArrayList<>();
-        for (Definition definition : Inbox.value(searched)) {
+        for (DocumentDefinition definition : Inbox.value(searched)) {
             StoreResult<List<WorkflowTask>> found = tasks(definition, holders);
             if (!found.isOk()) {
                 return found;
@@ -121,9 +121,9 @@ public final class WorkflowTasks implements Finder<WorkflowTask, TaskQuery> {
     }
 
     /** The tasks of a kind, the holders of each role asked for once per search. */
-    private StoreResult<List<WorkflowTask>> tasks(Definition definition,
+    private StoreResult<List<WorkflowTask>> tasks(DocumentDefinition definition,
             Map<Membership, StoreResult<List<String>>> holders) {
-        Workflow workflow = definition.workflow();
+        DocumentUnits workflow = definition.units();
         // over a stale index the search below answers, so no kind hides that its source is not current
         if (!index.isStale() && workflow.states().stream().allMatch(state -> workflow.notify(state).isEmpty())) {
             return StoreResult.ok(List.of());
@@ -176,11 +176,11 @@ public final class WorkflowTasks implements Finder<WorkflowTask, TaskQuery> {
     public StoreResult<List<String>> holders(String kind, String state) {
         Objects.requireNonNull(kind, "kind");
         Objects.requireNonNull(state, "state");
-        StoreResult<List<Definition>> searched = documents.searched(kind);
+        StoreResult<List<DocumentDefinition>> searched = documents.searched(kind);
         if (!searched.isOk()) {
             return Inbox.passOn(searched);
         }
-        Workflow workflow = Inbox.value(searched).getFirst().workflow();
+        DocumentUnits workflow = Inbox.value(searched).getFirst().units();
         if (!workflow.states().contains(state)) {
             return StoreResult.of(StoreOutcome.MALFORMED, UNKNOWN_STATE);
         }

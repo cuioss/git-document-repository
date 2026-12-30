@@ -27,7 +27,8 @@ import de.cuioss.git.document.store.StoreResult;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Reads a {@link Condition} from the value of a key {@code when} of a workflow file (GDR-FORMS-6), as the YAML reader
+ * Reads a {@link Condition} from the value of a key {@code when} of the file of the stages and deadlines of a kind
+ * ({@link StageSet}, GDR-FORMS-6), as the YAML reader
  * of the configuration produced it.
  * <p>
  * The forms are {@code {field: <pointer>, equals: <value>}}, {@code {field: <pointer>, in: [<value>, ...]}},

@@ -27,8 +27,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The merge of the file a transition writes onto the tip (GDR-FORMS-5): the tip's file, with the draft's value of every
- * key the draft changed against its base, the id of the kind (GDR-FORMS-15) and the new state. The documents are
- * literals, being the rule.
+ * key the draft changed against its base and the id of the kind (GDR-FORMS-15). The file holds no state, which lies in
+ * the status of the document. The documents are literals, being the rule.
  */
 @DisplayName("StateMerge (GDR-FORMS-5)")
 class StateMergeTest {
@@ -38,23 +38,21 @@ class StateMergeTest {
     /** The id of the kind every merge records. */
     private static final String KIND = "item";
 
-    /** The reserved block a merge writes for a document without attached files: the kind and the state. */
-    private static Map<String, Object> state(String state) {
-        return Map.of("kind", KIND, "state", state);
-    }
+    /** The reserved block a merge writes for a document without attached files: the kind. */
+    private static final Map<String, Object> BLOCK = Map.of("kind", KIND);
 
     private static Map<String, Object> entry(String name) {
         return Map.of("name", name, "media-type", "application/pdf", "size", 1L);
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: a state-only transition writes the tip with the new state under the reserved key")
-    void stateOnly() {
-        var base = Map.<String, Object>of("title", "First", GDR, state("review"));
-        var draft = Map.<String, Object>of("title", "First", GDR, state("draft"));
-        var tip = Map.<String, Object>of("title", "Changed", GDR, state("review"));
+    @DisplayName("GDR-FORMS-5: a transition whose draft changes no key writes the tip's file with the kind")
+    void unchangedDraft() {
+        var base = Map.<String, Object>of("title", "First", GDR, BLOCK);
+        var draft = Map.<String, Object>of("title", "First", GDR, BLOCK);
+        var tip = Map.<String, Object>of("title", "Changed", GDR, BLOCK);
 
-        assertEquals(Map.of("title", "Changed", GDR, state("draft")), StateMerge.merge(tip, draft, base, KIND, "draft"),
+        assertEquals(Map.of("title", "Changed", GDR, BLOCK), StateMerge.merge(tip, draft, base, KIND),
                 "the tip's title kept");
     }
 
@@ -65,8 +63,8 @@ class StateMergeTest {
         var draft = Map.<String, Object>of("title", "First", "owner", "b", "tags", List.of("x"));
         var tip = Map.<String, Object>of("title", "Theirs", "owner", "c", "tags", List.of("y"));
 
-        assertEquals(Map.of("title", "Theirs", "owner", "b", "tags", List.of("y"), GDR, state("review")),
-                StateMerge.merge(tip, draft, base, KIND, "review"), "the draft wins only where it changed");
+        assertEquals(Map.of("title", "Theirs", "owner", "b", "tags", List.of("y"), GDR, BLOCK),
+                StateMerge.merge(tip, draft, base, KIND), "the draft wins only where it changed");
     }
 
     @Test
@@ -76,17 +74,17 @@ class StateMergeTest {
         var draft = Map.<String, Object>of("title", "First", "extra", "new");
         var tip = Map.<String, Object>of("title", "First", "note", "old", "other", "kept");
 
-        assertEquals(Map.of("title", "First", "extra", "new", "other", "kept", GDR, state("review")),
-                StateMerge.merge(tip, draft, base, KIND, "review"), "added taken, deleted removed, the tip's own kept");
+        assertEquals(Map.of("title", "First", "extra", "new", "other", "kept", GDR, BLOCK),
+                StateMerge.merge(tip, draft, base, KIND), "added taken, deleted removed, the tip's own kept");
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: without a file on the tip the draft is written with the state")
+    @DisplayName("GDR-FORMS-5: without a file on the tip the draft is written with the kind, and a state it names is not")
     void noTipFile() {
-        var draft = Map.<String, Object>of("title", "New", GDR, state("old"));
+        var draft = Map.<String, Object>of("title", "New", GDR, Map.of("kind", KIND, "state", "old"));
 
-        assertEquals(Map.of("title", "New", GDR, state("review")), StateMerge.merge(null, draft, Map.of(), KIND, "review"),
-                "the draft with the state");
+        assertEquals(Map.of("title", "New", GDR, BLOCK), StateMerge.merge(null, draft, Map.of(), KIND),
+                "the draft with the kind; no draft writes a state");
     }
 
     @Test
@@ -94,43 +92,41 @@ class StateMergeTest {
     void fieldNamedStateIsData() {
         var base = Map.<String, Object>of("state", "Bavaria");
         var draft = Map.<String, Object>of("state", "Hesse");
-        var tip = Map.<String, Object>of("state", "Bavaria", GDR, state("draft"));
+        var tip = Map.<String, Object>of("state", "Bavaria", GDR, BLOCK);
 
-        assertEquals(Map.of("state", "Hesse", GDR, state("review")), StateMerge.merge(tip, draft, base, KIND, "review"),
-                "the field keeps the draft's value, the workflow state is under the reserved key");
+        assertEquals(Map.of("state", "Hesse", GDR, BLOCK), StateMerge.merge(tip, draft, base, KIND),
+                "the field keeps the draft's value");
     }
 
     @Test
     @DisplayName("GDR-FORMS-3: attached files are merged per file: the tip's entries with those the draft changed")
     void attachedFilesMergePerFile() {
-        var base = Map.<String, Object>of(GDR, Map.of("state", "draft",
-                "files", Map.of("A", entry("a.pdf"), "B", entry("b.pdf"))));
-        var draft = Map.<String, Object>of(GDR, Map.of("state", "draft",
-                "files", Map.of("A", entry("a.pdf"), "C", entry("c.pdf"))));
-        var tip = Map.<String, Object>of(GDR, Map.of("state", "draft",
+        var base = Map.<String, Object>of(GDR, Map.of("files", Map.of("A", entry("a.pdf"), "B", entry("b.pdf"))));
+        var draft = Map.<String, Object>of(GDR, Map.of("files", Map.of("A", entry("a.pdf"), "C", entry("c.pdf"))));
+        var tip = Map.<String, Object>of(GDR, Map.of(
                 "files", Map.of("A", entry("renamed.pdf"), "B", entry("b.pdf"), "D", entry("d.pdf"))));
 
-        assertEquals(Map.of(GDR, Map.of("kind", KIND, "state", "review", "files",
+        assertEquals(Map.of(GDR, Map.of("kind", KIND, "files",
                         Map.of("A", entry("renamed.pdf"), "C", entry("c.pdf"), "D", entry("d.pdf")))),
-                StateMerge.merge(tip, draft, base, KIND, "review"),
+                StateMerge.merge(tip, draft, base, KIND),
                 "the draft's added file and its removal are taken, the tip's own change and file kept");
     }
 
     @Test
     @DisplayName("GDR-FORMS-3: entries of attached files that are no mapping are kept, for the check of the save to refuse")
     void malformedEntriesAreKept() {
-        var tip = Map.<String, Object>of(GDR, Map.of("state", "draft"));
-        var malformedTip = Map.<String, Object>of(GDR, Map.of("state", "draft", "files", 7));
-        var malformedDraft = Map.<String, Object>of(GDR, Map.of("state", "draft", "files", "invalid"));
-        var merged = StateMerge.merge(tip, malformedDraft, tip, KIND, "review");
+        var tip = Map.<String, Object>of(GDR, BLOCK);
+        var malformedTip = Map.<String, Object>of(GDR, Map.of("kind", KIND, "files", 7));
+        var malformedDraft = Map.<String, Object>of(GDR, Map.of("kind", KIND, "files", "invalid"));
+        var merged = StateMerge.merge(tip, malformedDraft, tip, KIND);
 
         assertAll(
-                () -> assertEquals(Map.of(GDR, Map.of("kind", KIND, "state", "review", "files", "invalid")),
-                        StateMerge.merge(null, malformedDraft, Map.of(), KIND, "review"), "of a draft without a tip"),
-                () -> assertEquals(Map.of(GDR, Map.of("kind", KIND, "state", "review", "files", "invalid")), merged,
+                () -> assertEquals(Map.of(GDR, Map.of("kind", KIND, "files", "invalid")),
+                        StateMerge.merge(null, malformedDraft, Map.of(), KIND), "of a draft without a tip"),
+                () -> assertEquals(Map.of(GDR, Map.of("kind", KIND, "files", "invalid")), merged,
                         "of a draft, where the tip holds no entries"),
-                () -> assertEquals(Map.of(GDR, Map.of("kind", KIND, "state", "review", "files", 7)),
-                        StateMerge.merge(malformedTip, tip, tip, KIND, "review"), "of the tip"),
+                () -> assertEquals(Map.of(GDR, Map.of("kind", KIND, "files", 7)),
+                        StateMerge.merge(malformedTip, tip, tip, KIND), "of the tip"),
                 () -> assertEquals(List.of(new Violation("/gdr/files", AttachmentChecks.NOT_AN_ENTRY)),
                         AttachmentChecks.violations(merged, List.of()),
                         "the check of the save sees the value and refuses it"));
@@ -139,30 +135,28 @@ class StateMergeTest {
     @Test
     @DisplayName("GDR-FORMS-3: a draft writes no other key of the reserved block, and no files when none is left")
     void draftWritesNoOtherReservedKey() {
-        var base = Map.<String, Object>of(GDR, Map.of("state", "draft", "files", Map.of("A", entry("a.pdf"))));
-        var draft = Map.<String, Object>of(GDR, Map.of("state", "draft", "other", "forged"));
-        var tip = Map.<String, Object>of(GDR, Map.of("state", "draft", "files", Map.of("A", entry("a.pdf")),
-                "other", "kept"));
+        var base = Map.<String, Object>of(GDR, Map.of("files", Map.of("A", entry("a.pdf"))));
+        var draft = Map.<String, Object>of(GDR, Map.of("other", "forged"));
+        var tip = Map.<String, Object>of(GDR, Map.of("files", Map.of("A", entry("a.pdf")), "other", "kept"));
 
         assertAll(
-                () -> assertEquals(Map.of(GDR, Map.of("kind", KIND, "state", "review", "other", "kept")),
-                        StateMerge.merge(tip, draft, base, KIND, "review"),
+                () -> assertEquals(Map.of(GDR, Map.of("kind", KIND, "other", "kept")),
+                        StateMerge.merge(tip, draft, base, KIND),
                         "the tip's other key stays, the last file removed leaves no files"),
-                () -> assertEquals(Map.of(GDR, state("review")),
-                        StateMerge.merge(null, draft, Map.of(), KIND, "review"),
-                        "without a tip the block holds the kind and the state only"));
+                () -> assertEquals(Map.of(GDR, BLOCK), StateMerge.merge(null, draft, Map.of(), KIND),
+                        "without a tip the block holds the kind only"));
     }
 
     @Test
     @DisplayName("GDR-FORMS-15: the merge records the kind of the save, whatever kind the draft names")
     void kindOfTheSaveIsRecorded() {
-        var base = Map.<String, Object>of("title", "First", GDR, Map.of("state", "draft"));
-        var draft = Map.<String, Object>of("title", "First", GDR, Map.of("kind", "forged", "state", "draft"));
+        var base = Map.<String, Object>of("title", "First");
+        var draft = Map.<String, Object>of("title", "First", GDR, Map.of("kind", "forged"));
 
         assertAll(
-                () -> assertEquals(Map.of("title", "First", GDR, state("review")),
-                        StateMerge.merge(base, draft, base, KIND, "review"), "onto a tip that records no kind"),
-                () -> assertEquals(Map.of("title", "First", GDR, state("review")),
-                        StateMerge.merge(null, draft, Map.of(), KIND, "review"), "without a tip"));
+                () -> assertEquals(Map.of("title", "First", GDR, BLOCK), StateMerge.merge(base, draft, base, KIND),
+                        "onto a tip that records no kind"),
+                () -> assertEquals(Map.of("title", "First", GDR, BLOCK),
+                        StateMerge.merge(null, draft, Map.of(), KIND), "without a tip"));
     }
 }

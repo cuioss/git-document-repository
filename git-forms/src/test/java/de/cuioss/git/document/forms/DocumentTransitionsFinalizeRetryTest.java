@@ -30,6 +30,7 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.perDocumentDe
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.schema;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.state;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.stored;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.template;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
@@ -111,7 +112,7 @@ class DocumentTransitionsFinalizeRetryTest {
     Path temp;
 
     private Fixture open(LocalRemote remote, ScriptedOperations operations) {
-        return DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()),
+        return DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(TestWorkflow.defaults()),
                 new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations);
     }
 
@@ -125,7 +126,7 @@ class DocumentTransitionsFinalizeRetryTest {
         var main = seedMain(remote);
         var key = document();
         commit(remote.repository(), StoreReferences.target(key),
-                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
+                stored(directory(key) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "review"), main);
         return key;
     }
 
@@ -183,7 +184,7 @@ class DocumentTransitionsFinalizeRetryTest {
             value(fixture.writer().fetch());
             fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
             value(fixture.writer().draft(AUTHOR, key,
-                    List.of(new GitTreeEdit.Put(foreign, data("Other", "owner", "draft"))), "Autosave"));
+                    List.of(new GitTreeEdit.Put(foreign, data("Other", "owner"))), "Autosave"));
 
             var refused = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
             var version = tip(remote.repository(), StoreReferences.version(key, 1));
@@ -211,7 +212,7 @@ class DocumentTransitionsFinalizeRetryTest {
             var incomplete = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
             var firstVersion = Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "revise",
-                    List.of(new GitTreeEdit.Put(document, data("Second", "owner", null)))));
+                    List.of(new GitTreeEdit.Put(document, data("Second", "owner")))));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
 
             var notFinalized = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
@@ -260,7 +261,7 @@ class DocumentTransitionsFinalizeRetryTest {
             value(fixture.writer().fetch());
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
             var v1 = tip(remote.repository(), StoreReferences.version(key, 1));
-            List<GitTreeEdit> edits = changed ? List.of(new GitTreeEdit.Put(document, data("Second", "owner", null)))
+            List<GitTreeEdit> edits = changed ? List.of(new GitTreeEdit.Put(document, data("Second", "owner")))
                     : List.of();
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "revise", edits));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
@@ -308,20 +309,21 @@ class DocumentTransitionsFinalizeRetryTest {
 
     static Stream<Arguments> fetchedTips() {
         var malformed = new FormsResult.PassedOn(StoreOutcome.MALFORMED);
+        var readable = "title: First\nowner: owner\n";
         return Stream.of(
-                Arguments.of("malformed YAML", "title: [unclosed\ngdr: {state: approved}\n", malformed),
-                Arguments.of("a state that is not a string", "title: First\nowner: owner\ngdr: {state: [approved]}\n",
-                        malformed),
-                Arguments.of("a readable state other than approved",
-                        "title: First\nowner: owner\ngdr: {state: draft}\n", FormsOutcome.TRANSITION_REFUSED));
+                Arguments.of("malformed YAML", "title: [unclosed\n", TestWorkflow.status("approved"), malformed),
+                Arguments.of("a state that is not a string", readable,
+                        bytes("unit: default@1\nstate: [approved]\n"), malformed),
+                Arguments.of("a readable state other than approved", readable, TestWorkflow.status("draft"),
+                        FormsOutcome.TRANSITION_REFUSED));
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("fetchedTips")
-    @DisplayName("GDR-FORMS-5: a resumed finalize whose fetched tip file cannot be read ends with that failure, a "
-            + "readable tip in another state stays TRANSITION_REFUSED, nothing written")
-    void fetchedTipStateDecidesTheResume(String name, String fetchedTip, FormsResult.Outcome expected,
-            @Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-5: a resumed finalize whose fetched tip file or status cannot be read ends with that"
+            + " failure, a readable tip in another state stays TRANSITION_REFUSED, nothing written")
+    void fetchedTipStateDecidesTheResume(String name, String fetchedTip, byte[] fetchedStatus,
+            FormsResult.Outcome expected, @Remote LocalRemote remote) {
         var key = inReview(remote);
         var target = StoreReferences.target(key);
         var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
@@ -331,7 +333,8 @@ class DocumentTransitionsFinalizeRetryTest {
             operations.fail(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, 1);
             var failed = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
             var saved = Objects.requireNonNull(tip(remote.repository(), target));
-            var fetched = commit(remote.repository(), target, Map.of(document, bytes(fetchedTip)), saved);
+            var fetched = commit(remote.repository(), target, Map.of(document, bytes(fetchedTip),
+                    TestWorkflow.statusPath(document), fetchedStatus), saved);
             var mainBefore = tip(remote.repository(), StoreReferences.MAIN);
 
             var resumed = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
@@ -351,11 +354,25 @@ class DocumentTransitionsFinalizeRetryTest {
 
     /** A workflow that reaches {@code approved} by a save from {@code draft} as well as by the finalize from review. */
     private static final String SAVE_TO_FINALIZED_STATE = """
-            states: [draft, review, approved]
-            transitions:
-              - { id: submit,   from: draft,  to: review,   mechanism: save }
-              - { id: shortcut, from: draft,  to: approved, mechanism: save }
-              - { id: approve,  from: review, to: approved, mechanism: finalize }
+            start draft
+
+            state draft
+                link next submit [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+                link next shortcut [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> approved
+
+            state review
+                link next approve [noop] ()
+                    mechanism finalize
+                    do doc.perform
+                        performed -> approved
+
+            state approved terminal done success
             """;
 
     @Test
@@ -365,12 +382,12 @@ class DocumentTransitionsFinalizeRetryTest {
         var bySave = document();
         var fromReview = document();
         commit(remote.repository(), StoreReferences.target(bySave),
-                Map.of(directory(bySave) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "draft")), main);
+                stored(directory(bySave) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "draft"), main);
         commit(remote.repository(), StoreReferences.target(fromReview),
-                Map.of(directory(fromReview) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
+                stored(directory(fromReview) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "review"), main);
         var operations = new ScriptedOperations();
         try (var fixture = DocumentTransitionsTest.open(temp, remote,
-                     perDocumentDefinition(WorkflowTest.workflow(SAVE_TO_FINALIZED_STATE)), new TestSigning(Integer.MAX_VALUE),
+                     perDocumentDefinition(TestWorkflow.of(SAVE_TO_FINALIZED_STATE)), new TestSigning(Integer.MAX_VALUE),
                      DocumentTransitionsTest.VERIFY_EVERY, operations)) {
             value(fixture.writer().fetch());
             performed(fixture.perform(AUTHOR, ATTESTATION, bySave, "shortcut", List.of()));
@@ -423,11 +440,25 @@ class DocumentTransitionsFinalizeRetryTest {
 
     /** A workflow with a save of {@code approved} to {@code approved}, which the default workflow does not have. */
     private static final String SAVE_IN_APPROVED = """
-            states: [draft, review, approved]
-            transitions:
-              - { id: submit,  from: draft,    to: review,   mechanism: save }
-              - { id: approve, from: review,   to: approved, mechanism: finalize }
-              - { id: amend,   from: approved, to: approved, mechanism: save }
+            start draft
+
+            state draft
+                link next submit [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next approve [noop] ()
+                    mechanism finalize
+                    do doc.perform
+                        performed -> approved
+
+            state approved
+                link next amend [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> approved
             """;
 
     /** The file of the split part {@code details} of a document, relative to its directory. */
@@ -447,16 +478,16 @@ class DocumentTransitionsFinalizeRetryTest {
         var schema = Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(REQUIRED_IN_PART))
                 .value());
         return DocumentTransitionsTest.open(temp, remote, DocumentTransitionsTest.defined(perDocument(), schema,
-                        WorkflowTest.workflow(SAVE_IN_APPROVED), template()), new TestSigning(Integer.MAX_VALUE),
+                        TestWorkflow.of(SAVE_IN_APPROVED), template()), new TestSigning(Integer.MAX_VALUE),
                 DocumentTransitionsTest.VERIFY_EVERY, operations);
     }
 
     /** A document in review on the remote, its split part {@code details} holding the content; returns its key. */
     private static DocumentKey inReviewWithDetails(LocalRemote remote, ObjectId main, String details) {
         var key = document();
-        commit(remote.repository(), StoreReferences.target(key),
-                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review"),
-                        directory(key) + DETAILS, bytes(details)), main);
+        Map<String, byte[]> files = stored(directory(key) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "review");
+        files.put(directory(key) + DETAILS, bytes(details));
+        commit(remote.repository(), StoreReferences.target(key), files, main);
         return key;
     }
 
@@ -536,16 +567,22 @@ class DocumentTransitionsFinalizeRetryTest {
 
     /** A workflow of a numbered kind whose first transition is a finalize. */
     private static final String FINALIZE_FIRST = """
-            states: [draft, approved]
-            transitions:
-              - { id: approve, from: draft, to: approved, mechanism: finalize }
+            start draft
+
+            state draft
+                link next approve [noop] ()
+                    mechanism finalize
+                    do doc.perform
+                        performed -> approved
+
+            state approved terminal done success
             """;
 
     @Test
     @DisplayName("GDR-FORMS-9: a failed finalize of a new entry reports its number, the retry finalizes it under that key")
     void failedFinalizeOfNewEntryReportsItsNumber(@Remote LocalRemote remote) {
         seedMain(remote);
-        var definition = DocumentTransitionsTest.defined(numbered(), schema(), WorkflowTest.workflow(FINALIZE_FIRST),
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), TestWorkflow.of(FINALIZE_FIRST),
                 null);
         var draft = RunningNumbers.newKey(numbered());
         var number = new DocumentKey(collection(numbered()), "R-001");
@@ -556,7 +593,7 @@ class DocumentTransitionsFinalizeRetryTest {
 
             var first = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class,
                     fixture.perform(AUTHOR, ATTESTATION, draft, "approve", List.of(new GitTreeEdit.Put(
-                            COLLECTION + "/" + draft.id() + "/document.yaml", data("Entry", "owner", null)))));
+                            COLLECTION + "/" + draft.id() + "/document.yaml", data("Entry", "owner")))));
             var retried = performed(fixture.perform(AUTHOR, ATTESTATION, number, "approve", List.of()));
 
             var onBranch = files(remote.repository(), StoreReferences.target(number));
@@ -579,19 +616,19 @@ class DocumentTransitionsFinalizeRetryTest {
     @DisplayName("GDR-FORMS-5: a numbered entry is resumed until its highest version holds the saved state")
     void numberedEntryComparedWithHighestVersion(@Remote LocalRemote remote) {
         seedMain(remote);
-        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), TestWorkflow.defaults(), null);
         var draft = RunningNumbers.newKey(numbered());
         var operations = new ScriptedOperations();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE),
                      DocumentTransitionsTest.VERIFY_EVERY, operations)) {
             value(fixture.writer().fetch());
             var key = performed(fixture.perform(AUTHOR, ATTESTATION, draft, "submit", List.of(new GitTreeEdit.Put(
-                    COLLECTION + "/" + draft.id() + "/document.yaml", data("Data A", "owner", null))))).key();
+                    COLLECTION + "/" + draft.id() + "/document.yaml", data("Data A", "owner"))))).key();
             var entry = COLLECTION + "/" + key.id() + "/document.yaml";
             var v1 = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
-            cycle(fixture, key, List.of(new GitTreeEdit.Put(entry, data("Data B", "owner", null))));
+            cycle(fixture, key, List.of(new GitTreeEdit.Put(entry, data("Data B", "owner"))));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
-            cycle(fixture, key, List.of(new GitTreeEdit.Put(entry, data("Data A", "owner", null))));
+            cycle(fixture, key, List.of(new GitTreeEdit.Put(entry, data("Data A", "owner"))));
             operations.fail(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, 1);
             var failedV3 = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
 
@@ -620,7 +657,7 @@ class DocumentTransitionsFinalizeRetryTest {
     @DisplayName("GDR-FORMS-5: a save of another entry on the shared branch does not finalize an entry a second time")
     void otherEntrySaveDoesNotFinalizeAgain(@Remote LocalRemote remote) {
         seedMain(remote);
-        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), TestWorkflow.defaults(), null);
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE),
                      DocumentTransitionsTest.VERIFY_EVERY, new ScriptedOperations())) {
             value(fixture.writer().fetch());
@@ -641,7 +678,7 @@ class DocumentTransitionsFinalizeRetryTest {
             + "SAVED_NOT_FINALIZED, the next one finalizes the last save")
     void numberedCompletionOfEarlierSaveIsNotFinalized(@Remote LocalRemote remote) {
         seedMain(remote);
-        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), TestWorkflow.defaults(), null);
         var operations = new ScriptedOperations();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE),
                      DocumentTransitionsTest.VERIFY_EVERY, operations)) {
@@ -682,7 +719,7 @@ class DocumentTransitionsFinalizeRetryTest {
             + "entry is performed")
     void numberedCompletionAfterOtherEntrySaveIsPerformed(@Remote LocalRemote remote) {
         seedMain(remote);
-        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), TestWorkflow.defaults(), null);
         var operations = new ScriptedOperations();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE),
                      DocumentTransitionsTest.VERIFY_EVERY, operations)) {
@@ -711,7 +748,7 @@ class DocumentTransitionsFinalizeRetryTest {
     @DisplayName("GDR-FORMS-5: a version without Source-Commit holds a saved state only with the same bytes of the file")
     void versionWithoutSourceComparedByBytes(@Remote LocalRemote remote) {
         seedMain(remote);
-        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), TestWorkflow.defaults(), null);
         var operations = new ScriptedOperations();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE),
                      DocumentTransitionsTest.VERIFY_EVERY, operations)) {
@@ -769,7 +806,7 @@ class DocumentTransitionsFinalizeRetryTest {
     private static DocumentKey submittedEntry(Fixture fixture, String title) {
         var draft = RunningNumbers.newKey(numbered());
         return performed(fixture.perform(AUTHOR, ATTESTATION, draft, "submit", List.of(new GitTreeEdit.Put(
-                COLLECTION + "/" + draft.id() + "/document.yaml", data(title, "owner", null))))).key();
+                COLLECTION + "/" + draft.id() + "/document.yaml", data(title, "owner"))))).key();
     }
 
     /** Performs {@code revise} with the edits and {@code submit}, each asserted performed. */

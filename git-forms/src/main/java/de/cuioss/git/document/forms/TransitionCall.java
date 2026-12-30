@@ -159,7 +159,7 @@ boolean contentUnchecked) {
      * The trailer that names the operation in every save and version commit of the call (GDR-FORMS-5):
      * {@code Transition: <id>} for a transition, {@code Stage: <stage> complete} or {@code Stage: <stage> reopen} for a
      * stage operation. The id and the stage name are configured names of the workflow, which holds each to one line
-     * without whitespace ({@link Workflow}), never data.
+     * without whitespace ({@link DocumentUnits}, {@link StageSet}), never data.
      *
      * @return the trailer of the operation
      */

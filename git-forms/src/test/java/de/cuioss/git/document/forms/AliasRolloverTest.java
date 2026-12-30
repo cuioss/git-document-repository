@@ -213,13 +213,13 @@ class AliasRolloverTest {
 
     /** The transitions of a site over its definition as a test wires it. */
     private static DocumentTransitions wired(Site site, LinkTargets links,
-            UnaryOperator<DocumentTransitions.Definition> wiring) {
+            UnaryOperator<DocumentDefinition> wiring) {
         return new DocumentTransitions(site.writer(), site.bare(), wiring.apply(definition(site.kind())), links,
                 TestPersons.DIRECTORY, VERIFY_EVERY);
     }
 
-    private static DocumentTransitions.Definition definition(Kind kind) {
-        return defined(kind, schema(), Workflow.defaultWorkflow(),
+    private static DocumentDefinition definition(Kind kind) {
+        return defined(kind, schema(), TestWorkflow.defaults(),
                 kind.isNumbered() ? null
                         : Objects.requireNonNull(DocumentTemplate
                         .parse(TEMPLATE_FILE, bytes("= {{title}}\nOwner: {{owner}}\n")).value()));
@@ -231,7 +231,7 @@ class AliasRolloverTest {
     }
 
     /** Closes the running numbers of the kind of a site over its definition as a test wires it. */
-    private static FormsResult<Long> close(Site site, UnaryOperator<DocumentTransitions.Definition> wiring) {
+    private static FormsResult<Long> close(Site site, UnaryOperator<DocumentDefinition> wiring) {
         return RunningNumbers.close(site.writer(), wiring.apply(definition(site.kind())), CLOSER, ATTESTATION);
     }
 
@@ -528,7 +528,7 @@ class AliasRolloverTest {
             var perDocument = definition(PER_DOCUMENT);
             var start = rolled.start();
             var next = rolled.next();
-            UnaryOperator<DocumentTransitions.Definition> withinStart = definition -> definition.within(registry,
+            UnaryOperator<DocumentDefinition> withinStart = definition -> definition.within(registry,
                     start);
 
             assertAll(

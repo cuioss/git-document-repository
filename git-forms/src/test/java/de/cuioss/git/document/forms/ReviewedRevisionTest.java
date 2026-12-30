@@ -27,6 +27,8 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.numbered;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.schema;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.stored;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.storedWith;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
@@ -142,15 +144,16 @@ class ReviewedRevisionTest {
         var key = document();
         var target = StoreReferences.target(key);
         var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
-        var seen = commit(remote.repository(), target, Map.of(document, data("First", "owner", "review")), main);
+        var seen = commit(remote.repository(), target, stored(document, "First", "owner", "review"), main);
         var racing = TestPersons.caller("p-racing-review");
         try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW)) {
             value(fixture.writer().fetch());
             // before the save of the finalize, after the clone showed the reviewed commit as the tip
             ObjectId[] moved = new ObjectId[1];
-            TestPersons.beforeLookup(racing, 2, () -> moved[0] = commit(remote.repository(), target,
-                    Map.of(document, data("First", "owner", "review"), directory(key) + "narrative/summary.adoc",
-                            bytes("Written meanwhile.\n")), seen));
+            TestPersons.beforeLookup(racing, 1, () -> moved[0] = commit(remote.repository(), target,
+                    storedWith(document, "First", "owner", "review",
+                            Map.of(directory(key) + "narrative/summary.adoc", bytes("Written meanwhile.\n"))),
+                    seen));
 
             var approved = perform(fixture, racing, key, "approve", reviewed(seen.name()));
 
@@ -370,6 +373,6 @@ class ReviewedRevisionTest {
     }
 
     private static GitTreeEdit entry(DocumentKey key, String title) {
-        return new GitTreeEdit.Put(COLLECTION + "/" + key.id() + "/document.yaml", data(title, "owner", null));
+        return new GitTreeEdit.Put(COLLECTION + "/" + key.id() + "/document.yaml", data(title, "owner"));
     }
 }

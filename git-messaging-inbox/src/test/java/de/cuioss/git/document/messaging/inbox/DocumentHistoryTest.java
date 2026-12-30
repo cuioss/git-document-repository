@@ -53,7 +53,7 @@ class DocumentHistoryTest {
             DocumentIndex.contributor(notes()));
 
     private static Deadline answerBy() {
-        return notes().workflow().deadlines().get(2);
+        return notes().stages().deadlines().get(2);
     }
 
     private static DocumentEntry draft(String date) {
@@ -85,7 +85,7 @@ class DocumentHistoryTest {
         var removed = commit(remote.repository(), branch, Map.of("other", bytes("other")), START.plus(DAY),
                 remote.repository().resolve(branch));
         commit(remote.repository(), branch, Map.of("notes/" + note.key().id() + "/document.yaml",
-                bytes(content(DRAFT, PAST))), START.plus(DAY).plus(DAY), removed);
+                bytes(content(DRAFT, PAST).text())), START.plus(DAY).plus(DAY), removed);
 
         var since = history(remote, note).carriedSince(draft("2026-11-01"), answerBy());
 

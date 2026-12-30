@@ -37,12 +37,13 @@ import org.jspecify.annotations.Nullable;
  * The main class of the check of the generated output (GDR-FORMS-4), runnable from CI without the application:
  *
  * <pre>
- * java ... de.cuioss.git.document.forms.VerifyOutput &lt;git-dir&gt; &lt;revision&gt; per-document|numbered &lt;collection&gt; &lt;schema-file&gt; &lt;template-file&gt;
+ * java ... de.cuioss.git.document.forms.VerifyOutput &lt;git-dir&gt; &lt;revision&gt; per-document|numbered &lt;collection&gt; &lt;schema-file&gt; &lt;template-file&gt; &lt;workflow-file&gt;
  * </pre>
  *
  * It describes the kind to check by its arguments, so it needs neither the configuration of the kinds nor the
- * repository registry: the layout ({@code per-document} or {@code numbered}), the collection, and the schema and the
- * template files, read from the file system, never through a symbolic link in any component of the path as given, the
+ * repository registry: the layout ({@code per-document} or {@code numbered}), the collection, and the schema, the
+ * template and the workflow unit files (the unit names the state of a document, which a template may print), read from
+ * the file system, never through a symbolic link in any component of the path as given, the
  * parent directories included, and bounded at {@value DocumentTemplate#MAX_TEMPLATE_BYTES} bytes each (the
  * package-private {@code LocalFiles}). It opens the repository at {@code <git-dir>} on a {@link RefusingFS},
  * runs {@link OutputCheck} on the commit of {@code <revision>}, prints one line per mismatching output path to
@@ -92,7 +93,7 @@ public final class VerifyOutput {
 
     /** The usage line printed for a usage error. */
     static final String USAGE = "usage: VerifyOutput [--path <path>] <git-dir> <revision> per-document|numbered <collection>"
-            + " <schema-file> <template-file>";
+            + " <schema-file> <template-file> <workflow-file>";
 
     /** The diagnostic of an argument that is no valid path; it names neither the argument nor the path. */
     static final String INVALID_PATH = "MALFORMED arguments: not a valid path";
@@ -100,13 +101,16 @@ public final class VerifyOutput {
     /** The diagnostic of a git directory that holds no repository or cannot be opened. */
     static final String NOT_A_REPOSITORY = GitOutcome.NOT_A_REPOSITORY + " git-dir: not a repository";
 
-    private static final int ARGUMENTS = 6;
+    private static final int ARGUMENTS = 7;
 
     /** The name of the schema file argument, named in a refusal. */
     private static final String SCHEMA_FILE = "schema-file";
 
     /** The name of the template file argument, named in a refusal. */
     private static final String TEMPLATE_FILE = "template-file";
+
+    /** The name of the workflow file argument, named in a refusal. */
+    private static final String WORKFLOW_FILE = "workflow-file";
 
     /** The placeholder of a component of the kind the check never reads. */
     private static final String UNREAD = "-";
@@ -118,7 +122,7 @@ public final class VerifyOutput {
      * Runs the check and exits the virtual machine with its exit code.
      *
      * @param args {@code [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file>
-     *             <template-file>}
+     *             <template-file> <workflow-file>}
      */
     public static void main(String[] args) {
         int code;
@@ -133,7 +137,7 @@ public final class VerifyOutput {
      * Runs the check.
      *
      * @param args {@code [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file>
-     *             <template-file>}
+     *             <template-file> <workflow-file>}
      * @param out  where the mismatching output paths are printed
      * @param err  where the number of checked outputs, a usage error or a non-success is printed
      * @return {@value #MATCHING} when at least one output was checked and all match, {@value #MISMATCHING} when one
@@ -154,10 +158,12 @@ public final class VerifyOutput {
         Path gitDir;
         Path schemaFile;
         Path templateFile;
+        Path workflowFile;
         try {
             gitDir = Path.of(args[0]);
             schemaFile = Path.of(args[4]);
             templateFile = Path.of(args[5]);
+            workflowFile = Path.of(args[6]);
         } catch (InvalidPathException _) {
             err.println(INVALID_PATH);
             return FAILED;
@@ -182,10 +188,20 @@ public final class VerifyOutput {
         if (!template.isOk()) {
             return failed(err, template);
         }
+        FormsResult<byte[]> workflowContent = LocalFiles.read(null, workflowFile, WORKFLOW_FILE,
+                DocumentUnits.MAX_FILE_BYTES);
+        if (!workflowContent.isOk()) {
+            return failed(err, workflowContent);
+        }
+        FormsResult<DocumentUnits> workflow = DocumentUnits.parse(WORKFLOW_FILE,
+                Objects.requireNonNull(workflowContent.value()));
+        if (!workflow.isOk()) {
+            return failed(err, workflow);
+        }
         OutputCheck check;
         try {
             check = new OutputCheck(kind(args[3], NUMBERED.equals(args[2])).at(placed.path()),
-                    Objects.requireNonNull(schema.value()),
+                    Objects.requireNonNull(schema.value()), Objects.requireNonNull(workflow.value()),
                     template.value());
         } catch (IllegalArgumentException _) {
             err.println(StoreOutcome.MALFORMED + " collection: not a name segment");

@@ -25,6 +25,8 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.perDocumentDefinition;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.state;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.stored;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.storedWith;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static org.easymock.EasyMock.anyObject;
@@ -163,7 +165,7 @@ class IdentityVerificationTest {
     }
 
     private Fixture open(LocalRemote remote, @Nullable IdentityVerifier verifier) {
-        return DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()),
+        return DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(TestWorkflow.defaults()),
                 new TestSigning(Integer.MAX_VALUE), verifier);
     }
 
@@ -171,7 +173,7 @@ class IdentityVerificationTest {
     private static ObjectId inReview(LocalRemote remote, DocumentKey key) {
         var main = seedMain(remote);
         return commit(remote.repository(), StoreReferences.target(key),
-                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
+                stored(directory(key) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "review"), main);
     }
 
     private static DocumentTransitions.Result.Performed performed(DocumentTransitions.Result result) {
@@ -257,7 +259,7 @@ class IdentityVerificationTest {
             requests.add(request);
             return decisions.removeFirst();
         };
-        try (var fixture = DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()),
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(TestWorkflow.defaults()),
                      signing, verifier)) {
             value(fixture.writer().fetch());
             var first = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
@@ -290,9 +292,9 @@ class IdentityVerificationTest {
         var incomplete = document();
         var complete = document();
         commit(remote.repository(), StoreReferences.target(incomplete),
-                Map.of(directory(incomplete) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
+                stored(directory(incomplete) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "review"), main);
         commit(remote.repository(), StoreReferences.target(complete),
-                Map.of(directory(complete) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
+                stored(directory(complete) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "review"), main);
         var operations = new ScriptedOperations().fail(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.REJECTED, 1);
         var decision = new AtomicReference<>(VerificationResult.VERIFIED);
         List<VerificationRequest> requests = new ArrayList<>();
@@ -300,7 +302,7 @@ class IdentityVerificationTest {
             requests.add(request);
             return decision.get();
         };
-        try (var fixture = DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()),
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(TestWorkflow.defaults()),
                      new TestSigning(Integer.MAX_VALUE), verifier, operations)) {
             value(fixture.writer().fetch());
             var failed = fixture.perform(AUTHOR, ATTESTATION, incomplete, "approve", List.of());
@@ -337,7 +339,7 @@ class IdentityVerificationTest {
         var verifier = neverCalled();
         try (var fixture = open(remote, verifier)) {
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(
-                    new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
+                    new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner")),
                     new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")))));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "rework", List.of()));
@@ -376,7 +378,7 @@ class IdentityVerificationTest {
         var selfLoop = document();
         var working = inReview(remote, key);
         var selfLoopTip = commit(remote.repository(), StoreReferences.target(selfLoop),
-                Map.of(directory(selfLoop) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "approved")),
+                stored(directory(selfLoop) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "approved"),
                 Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN)));
         var secret = "verifier-message-" + key.id();
         var runtimeFailure = new IllegalStateException(secret);
@@ -436,7 +438,7 @@ class IdentityVerificationTest {
         }
         Path second = Files.createDirectories(temp.resolve("second"));
         try (var fixture = DocumentTransitionsTest.open(second, remote,
-                     perDocumentDefinition(Workflow.defaultWorkflow()), new TestSigning(Integer.MAX_VALUE), exhausted)) {
+                     perDocumentDefinition(TestWorkflow.defaults()), new TestSigning(Integer.MAX_VALUE), exhausted)) {
             value(fixture.writer().fetch());
 
             assertThrows(OutOfMemoryError.class,
@@ -455,15 +457,25 @@ class IdentityVerificationTest {
     @DisplayName("GDR-FORMS-7: a workflow that requires verification is refused without a verifier, one without is not")
     void missingVerifierRefusedAtConstruction(@Remote LocalRemote remote) {
         seedMain(remote);
-        var withoutVerification = Objects.requireNonNull(Workflow.parse("workflows/plain.yaml", bytes("""
-                states: [draft, review]
-                transitions:
-                  - { id: submit, from: draft, to: review, mechanism: save }
-                  - { id: close,  from: review, to: review, mechanism: finalize, step-up: false }
-                """)).value());
+        var withoutVerification = TestWorkflow.of("""
+                start draft
+
+                state draft
+                    link next submit [noop] ()
+                        mechanism save
+                        do doc.perform
+                            performed -> review
+
+                state review
+                    link next close [noop] ()
+                        mechanism finalize
+                        step-up no
+                        do doc.perform
+                            performed -> review
+                """);
 
         try (var fixture = open(remote, DocumentTransitionsTest.VERIFY_EVERY)) {
-            var defaultDefinition = perDocumentDefinition(Workflow.defaultWorkflow());
+            var defaultDefinition = perDocumentDefinition(TestWorkflow.defaults());
             var plainDefinition = perDocumentDefinition(withoutVerification);
             var links = DocumentTransitionsTest.links(temp, remote, defaultDefinition.kind(), fixture.index());
 
@@ -497,7 +509,7 @@ class IdentityVerificationTest {
         };
         try (var fixture = open(remote, approverIsNotAuthor)) {
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(
-                    new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
+                    new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner")),
                     new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")))));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
 
@@ -580,7 +592,7 @@ class IdentityVerificationTest {
         var verifier = answering(VerificationResult.VERIFIED, 1);
         try (var fixture = open(remote, verifier)) {
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(
-                    new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
+                    new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner")),
                     new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")))));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
             var submitted = message(remote.repository(), tip(remote.repository(), target));
@@ -636,10 +648,11 @@ class IdentityVerificationTest {
         var main = seedMain(remote);
         var key = document();
         var target = StoreReferences.target(key);
-        var stale = commit(remote.repository(), target, Map.of(
-                directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "approved"),
-                directory(key) + "narrative/summary.adoc", bytes("A summary.\n"),
-                directory(key) + DocumentLayout.OUTPUT_FILE, bytes("stale\n")), main);
+        var stale = commit(remote.repository(), target,
+                storedWith(directory(key) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "approved",
+                        Map.of(directory(key) + "narrative/summary.adoc", bytes("A summary.\n"),
+                                directory(key) + DocumentLayout.OUTPUT_FILE, bytes("stale\n"))),
+                main);
         var verifier = answering(VerificationResult.VERIFIED, 1);
         try (var fixture = DocumentTransitionsTest.open(temp, remote,
                      perDocumentDefinition(DocumentTransitionsTest.selfLoopWorkflow()), new TestSigning(Integer.MAX_VALUE),
@@ -668,7 +681,7 @@ class IdentityVerificationTest {
         inReview(remote, key);
         var signing = new TestSigning(1);
         var verifier = answering(VerificationResult.VERIFIED, 2);
-        try (var fixture = DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(Workflow.defaultWorkflow()),
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(TestWorkflow.defaults()),
                      signing, verifier)) {
             value(fixture.writer().fetch());
             var first = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
@@ -696,7 +709,7 @@ class IdentityVerificationTest {
         try (var fixture = open(remote, verifier)) {
             var marked = Attestation.verified(ATTESTATION);
             performed(fixture.perform(AUTHOR, marked, key, "edit", List.of(
-                    new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
+                    new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner")),
                     new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")))));
 
             performed(fixture.perform(AUTHOR, marked, key, "submit", List.of()));
