@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 
@@ -306,6 +307,8 @@ class LostAnswerNumberingTest {
                     () -> "the rival changed the file: " + amended.outcome() + " " + amended.detail());
             assertAll(
                     () -> assertEquals(conflict, overwriting.outcome(), "a write over their change is a conflict"),
+                    () -> assertEquals(Optional.of(TransitionGuards.ENTRY_CHANGED), overwriting.detail(),
+                            "which the step reports for the entry"),
                     () -> assertEquals(conflict, deleting.outcome(), "and so is a deletion of the file"),
                     () -> assertEquals("Theirs.\n", onRemote.get(inEntry), "their change is kept"),
                     () -> assertEquals(theirs, tip(remote.repository()), "nothing pushed"));

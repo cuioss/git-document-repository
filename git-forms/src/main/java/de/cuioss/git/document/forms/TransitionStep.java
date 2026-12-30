@@ -393,7 +393,7 @@ final class TransitionStep implements SaveStep {
      * not in the state the transition starts in. An entry in another state than the former save gave it ends as
      * {@link #movedOn} says. An entry in a state no call writes in, as the frozen target of a {@code finalize},
      * takes no change of the draft: such a repeat is refused with the refusal of that state, and one without a
-     * change continues.
+     * change continues, which writes the output again when it is generated with other bytes.
      *
      * @param saved   the attempt of the save
      * @param entry   the entry
@@ -476,7 +476,7 @@ final class TransitionStep implements SaveStep {
                 written.add(inEntry);
             }
         }
-        Optional<TransitionGuards.Refused> changed = guarded.changedSince(entry.commitId(), saved, written);
+        Optional<TransitionGuards.Refused> changed = guarded.changedSince(entry.commitId(), saved, entry.directory(), written);
         if (changed.isPresent()) {
             return refuse(changed.get().outcome(), changed.get().detail(), null);
         }

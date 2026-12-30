@@ -184,11 +184,15 @@ final class TransitionSave {
      *         and for a key that is given none
      */
     private @Nullable Result notAllocated(DocumentKey key, String draft) {
-        @Nullable Result refused = refusedAllocation(key);
         try {
-            if (refused != null && context.appliedBefore(key, draft)) {
+            if (context.appliedBefore(key, draft)) {
                 return null;
             }
+        } catch (ReadFailure e) {
+            return TransitionOutcomes.readFailed(e);
+        }
+        @Nullable Result refused = refusedAllocation(key);
+        try {
             if (refused == null || !context.needsEarlierCounter(key)) {
                 return refused;
             }

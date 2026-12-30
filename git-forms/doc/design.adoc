@@ -2612,11 +2612,15 @@ and then:
 Two rules keep the repeat from writing what the first call could not have written:
 
 * A file of the entry that the repeat would write or delete, and that the tip holds with another content than the
-  commit of the former save, ends the call as the passed-on `CONFLICT`: somebody changed it since. The expected blob
+  commit of the former save, ends the call as the passed-on `CONFLICT`: somebody changed it since. The blob ids are
+  compared, and no file is read. The expected blob
   ids of the call name paths of the draft, which the branch never holds, so the store compares nothing here. The
   fields of `document.yaml` are merged as for every save (_The Merge Rule_).
-* A `to` state that is frozen takes no change: a repeat whose draft changes a file since is `DOCUMENT_FROZEN`. The
-  repeat without a change continues, and its `finalize` finalizes the entry.
+* A `to` state that is frozen takes no change of the draft: a repeat whose draft changes a file since is
+  `DOCUMENT_FROZEN`. The repeat without a change continues, and its `finalize` finalizes the entry.
+
+The entry is compared with the commit of the newest former save. After two lost answers in a row, a change somebody
+made between them is part of that commit's tree and is not told from the caller's own.
 
 The check that a repository allocates the number, made before the draft is written
 (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-24[GDR-FORMS-24]), is left to the step when a former save

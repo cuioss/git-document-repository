@@ -15,9 +15,9 @@
  */
 package de.cuioss.git.document.forms;
 
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -25,7 +25,6 @@ import java.util.stream.Collectors;
 
 
 import de.cuioss.git.document.core.GitOutcome;
-import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.VersionHistory.Saved;
 import de.cuioss.git.document.store.DocumentKey;
@@ -199,26 +198,26 @@ final class TransitionGuards {
          * save (GDR-FORMS-9): the expected blob ids of the call name the paths of the draft, which the branch never
          * holds, so the store compares nothing for the entry.
          *
-         * @param commitId the full id of the commit of the former save
-         * @param attempt  the attempt of the save
-         * @param paths    the paths of the entry the repeat writes or deletes
+         * @param commitId  the full id of the commit of the former save
+         * @param attempt   the attempt of the save
+         * @param directory the directory of the entry
+         * @param paths     the paths of the entry the repeat writes or deletes
          * @return the passed-on {@link GitOutcome#CONFLICT} when the tip of the attempt holds one of the paths with
-         *         another content than that commit, or with none; the refusal of a clone that cannot be read; else
-         *         empty
+         *         another blob than that commit, or with none; the refusal of a clone that cannot be read; else
+         *         empty. The blob ids are compared, and no file is read.
+         * @throws java.io.UncheckedIOException if the store's view cannot read a tree of the tip, which ends the
+         *                                      save as the passed-on {@link GitOutcome#FAILED}
          */
-        Optional<Refused> changedSince(String commitId, SaveStep.Attempt attempt, Collection<String> paths) {
+        Optional<Refused> changedSince(String commitId, SaveStep.Attempt attempt, String directory,
+                Collection<String> paths) {
             try {
-                for (String path : paths) {
-                    Optional<byte[]> former = guards.clone.fileAt(commitId, path).map(GitTreeEdit.Put::content);
-                    Optional<byte[]> held = attempt.tipContent(path);
-                    if (former.isPresent() != held.isPresent()
-                            || former.isPresent() && !Arrays.equals(former.get(), held.orElseThrow())) {
-                        return Optional.of(new Refused(
-                                new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)),
-                                ENTRY_CHANGED));
-                    }
-                }
-                return Optional.empty();
+                Map<String, String> former = guards.clone.savedCommit(commitId).blobIds(directory);
+                Map<String, String> held = attempt.tipBlobIds(directory);
+                boolean changed = paths.stream().anyMatch(path -> !Objects.equals(former.get(path), held.get(path)));
+                return changed
+                        ? Optional.of(new Refused(
+                                new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)), ENTRY_CHANGED))
+                        : Optional.empty();
             } catch (ReadFailure e) {
                 return Optional.of(readFailed(e));
             }
