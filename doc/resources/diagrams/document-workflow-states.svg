@@ -70,7 +70,7 @@
   <rect class="stroke-d" x="500" y="290" width="120" height="60" rx="8" ry="8"/>
   <text x="560" y="316" class="hdr">published</text>
   <text x="560" y="336" class="sub">frozen</text>
-  <text x="636" y="312" class="sub-l">frozen: true ends every change:</text>
+  <text x="636" y="312" class="sub-l">the clause frozen ends every change:</text>
   <text x="636" y="327" class="sub-l">a save, a stage operation and an attached</text>
   <text x="636" y="342" class="sub-l">file are refused as DOCUMENT_FROZEN</text>
   <text x="450" y="40" class="hdr">Default workflow of a document</text>
