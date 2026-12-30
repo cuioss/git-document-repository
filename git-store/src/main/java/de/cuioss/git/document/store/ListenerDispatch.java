@@ -774,15 +774,11 @@ final class ListenerDispatch implements StoreEvents.Observer {
                         unreadMoves.clear();
                         return true;
                     }
-                    if ((!held.test(branch) || reaches(branch, next)) && !walk(next)) {
+                    if (!walkOrDrop(next)) {
                         failed.add(next);
                         unreadMoves.add(next);
                         unread = true;
                         tellUnread();
-                    } else {
-                        // read, or no longer a move of the branch: not one the notice or a recall stands for
-                        unreadMoves.remove(next);
-                        returnedAt.remove(next);
                     }
                 }
             } finally {
@@ -865,6 +861,34 @@ final class ListenerDispatch implements StoreEvents.Observer {
             }
         }
 
+        /**
+         * Walks a queued move, or drops one that is no longer a move of the branch: a later hold holds the branch
+         * before it. A dropped move is neither one the notice stands for nor one a returned branch is read again
+         * with; the mark of a move that is walked is taken by its walk alone ({@link #readsAgain}), so a return
+         * queued during a call of the listener keeps its own.
+         *
+         * @return {@code false} when the commits of the move could not be read
+         */
+        private boolean walkOrDrop(ObjectId next) {
+            if (held.test(branch) && !reaches(branch, next)) {
+                read(next);
+                returnedAt.remove(next);
+                return true;
+            }
+            return walk(next);
+        }
+
+        /**
+         * Takes a move out of those the notice stands for. With the last of them the notice ends at once, so a move
+         * behind it in the same drain that cannot be read is told again.
+         */
+        private void read(ObjectId id) {
+            if (unreadMoves.remove(id) && unreadMoves.isEmpty()) {
+                unread = false;
+                told = false;
+            }
+        }
+
         /** Whether the walk of a new id calls the listener with it also when none of its commits is new. */
         private boolean readsAgain(ObjectId newId) {
             boolean back = returnedAt.remove(newId);
@@ -891,7 +915,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 return false;
             }
             // read: no longer a move the notice stands for, also when a call of the listener below throws
-            unreadMoves.remove(newId);
+            read(newId);
             if (readsAgain(newId) && !commits.contains(newId)) {
                 // nothing of the move is new to the subscription, but the listener is to read the branch again
                 commits.add(newId);

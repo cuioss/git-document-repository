@@ -1263,6 +1263,44 @@ class CommitListenerTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-10: an unreadable move behind a repaired one is told in the same dispatch")
+    void unreadMoveBehindARepairedOneIsToldInTheSameDispatch(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var mainTip = commit(repository, StoreReferences.MAIN, files());
+        var branch = branch();
+        var first = commit(repository, branch, files(), mainTip);
+        var dispatch = new ListenerDispatch(word(), repository);
+        List<String> calls = Collections.synchronizedList(new ArrayList<>());
+        CommitListener listener = new CommitListener() {
+
+            @Override
+            public void committed(String moved, String commitId) {
+                calls.add(commitId);
+            }
+
+            @Override
+            public void missed(String moved) {
+                calls.add("missed");
+            }
+        };
+
+        try (var _ = dispatch.subscribe(branch, listener)) {
+            var repaired = commit(repository, branch, files(), first);
+            var aside = temp.resolve(word());
+            Files.move(objectFile(repository, repaired), aside);
+            dispatch.moved(List.of(new StoreEvents.Update(branch, first.name(), repaired.name())));
+            Files.move(aside, objectFile(repository, repaired));
+            var again = commit(repository, SCRATCH, files(), repaired);
+            Files.move(objectFile(repository, again), temp.resolve(word()));
+            // one dispatch walks the repaired move, queued again, and then the new one it cannot read
+            dispatch.moved(List.of(new StoreEvents.Update(branch, repaired.name(), again.name())));
+
+            assertEquals(List.of("missed", repaired.name(), "missed"), List.copyOf(calls),
+                    "the notice ended with the repaired move, so the move behind it is told");
+        }
+    }
+
+    @Test
     @DisplayName("GDR-STORE-10: a subscription whose notice keeps throwing holds back no other subscription")
     void noticeThatKeepsThrowingHoldsBackNoOtherSubscription(@Remote LocalRemote remote) throws Exception {
         var repository = remote.repository();

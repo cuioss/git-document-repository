@@ -813,7 +813,9 @@ public final class GitPersonDirectory implements PersonDirectory {
         MainTip read = Objects.requireNonNull(tip.value());
         Published current = state.get();
         PersonIndex previous = current == null ? null : current.index();
-        if (current != null && !current.stale() && Objects.equals(current.index().commitId(), read.commitId())) {
+        // not while the clone lacks main: a tip read then is read again and published stale, as the comment above says
+        if (!lacking && current != null && !current.stale()
+                && Objects.equals(current.index().commitId(), read.commitId())) {
             return StoreResult.ok(current.index());
         }
         StoreResult<PersonIndex> indexed;
@@ -926,7 +928,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      * Under the monitor of the instance, as {@link #load()} is. The fetch that brings {@code main} back calls the
      * listener, which reads the tip: a reader that comes before that read marks the state, also when {@code main} is
      * back already, and the read then publishes anew; a reader that was delayed beyond the beginning of that read
-     * marks nothing, so it never marks the state of the returned {@code main}.
+     * marks nothing, so it never marks the state of the returned {@code main}. A read that began while the clone
+     * lacked {@code main} publishes stale itself.
      *
      * @param checked the published state the reader was answered about
      * @param begun   the reads that had begun before the reader asked whether the clone lacks {@code main}
