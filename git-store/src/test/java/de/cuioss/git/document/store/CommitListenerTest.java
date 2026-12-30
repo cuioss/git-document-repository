@@ -1215,6 +1215,54 @@ class CommitListenerTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-10: an unreadable move is told again after the one before it was read, also when the"
+            + " listener threw at that one")
+    void unreadMoveIsToldAfterTheListenerThrewAtTheRepairedOne(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var mainTip = commit(repository, StoreReferences.MAIN, files());
+        var branch = branch();
+        var first = commit(repository, branch, files(), mainTip);
+        var dispatch = new ListenerDispatch(word(), repository);
+        var failure = new IllegalStateException(word());
+        var throwsAt = new AtomicReference<@Nullable String>();
+        List<String> calls = Collections.synchronizedList(new ArrayList<>());
+        CommitListener listener = new CommitListener() {
+
+            @Override
+            public void committed(String moved, String commitId) {
+                calls.add(commitId);
+                if (commitId.equals(throwsAt.get())) {
+                    throw failure;
+                }
+            }
+
+            @Override
+            public void missed(String moved) {
+                calls.add("missed");
+            }
+        };
+
+        try (var _ = dispatch.subscribe(branch, listener)) {
+            var repaired = commit(repository, branch, files(), first);
+            var aside = temp.resolve(word());
+            Files.move(objectFile(repository, repaired), aside);
+            dispatch.moved(List.of(new StoreEvents.Update(branch, first.name(), repaired.name())));
+            Files.move(aside, objectFile(repository, repaired));
+            throwsAt.set(repaired.name());
+            // the next operation reads the move and hands it over; the listener throws at its only commit
+            var thrown = assertThrows(IllegalStateException.class, dispatch::unchanged);
+            var again = commit(repository, SCRATCH, files(), repaired);
+            Files.move(objectFile(repository, again), temp.resolve(word()));
+            dispatch.moved(List.of(new StoreEvents.Update(branch, repaired.name(), again.name())));
+
+            assertAll(
+                    () -> assertSame(failure, thrown, "the exception of the listener propagates"),
+                    () -> assertEquals(List.of("missed", repaired.name(), "missed"), List.copyOf(calls),
+                            "the second unreadable move is told, although the listener threw at the first"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-STORE-10: a subscription whose notice keeps throwing holds back no other subscription")
     void noticeThatKeepsThrowingHoldsBackNoOtherSubscription(@Remote LocalRemote remote) throws Exception {
         var repository = remote.repository();

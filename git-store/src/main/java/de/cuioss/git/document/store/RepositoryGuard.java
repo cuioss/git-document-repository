@@ -223,8 +223,9 @@ final class RepositoryGuard {
     }
 
     /**
-     * Replaces the branches the clone lacks because no hold could check them, after a hold that visited every
-     * branch; called under the transport lock.
+     * Replaces the branches the clone lacks because no hold could check them, with what a hold found: those that
+     * failed in it and, after an open without a fetch, those an earlier hold told and it could not visit; called
+     * under the transport lock.
      *
      * @param branches the full names of the branches a reader must not take for absent
      * @throws NullPointerException if {@code branches} or one of them is {@code null}

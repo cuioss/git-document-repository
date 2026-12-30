@@ -780,8 +780,9 @@ final class ListenerDispatch implements StoreEvents.Observer {
                         unread = true;
                         tellUnread();
                     } else {
-                        // read, or no longer a move of the branch: not one the notice stands for
+                        // read, or no longer a move of the branch: not one the notice or a recall stands for
                         unreadMoves.remove(next);
+                        returnedAt.remove(next);
                     }
                 }
             } finally {
@@ -792,10 +793,11 @@ final class ListenerDispatch implements StoreEvents.Observer {
         }
 
         /**
-         * Tells that a move of this subscription could not be read, with the first such move since a drain that read
-         * every move: logs {@code GIT_STORE-127} with the alias and calls {@link CommitListener#missed}. It runs
+         * Tells that a move of this subscription could not be read, once while a queued move is unread
+         * ({@link #unreadMoves}): logs {@code GIT_STORE-127} with the alias and calls {@link CommitListener#missed}. It runs
          * before the moves queued behind are walked, so a call of {@link CommitListener#committed} for one of them
-         * follows the notice and never precedes it.
+         * follows the notice and never precedes it. A notice the listener threw from is repeated by the next drain,
+         * before it walks a move; a closed subscription is told nothing.
          */
         private void tellUnread() {
             if (told || closed) {
@@ -803,7 +805,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
             }
             LOGGER.warn(GitStoreLogMessages.WARN.LISTENER_COMMITS_UNREAD, alias);
             tellMissed();
-            // only once the listener took the notice: one that threw is told again with the next unread move
+            // only once the listener took the notice: one that threw is repeated by the next drain
             told = true;
         }
 
@@ -888,6 +890,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 recall.set(true);
                 return false;
             }
+            // read: no longer a move the notice stands for, also when a call of the listener below throws
+            unreadMoves.remove(newId);
             if (readsAgain(newId) && !commits.contains(newId)) {
                 // nothing of the move is new to the subscription, but the listener is to read the branch again
                 commits.add(newId);

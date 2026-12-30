@@ -318,7 +318,7 @@ final class BranchHold {
     /**
      * Takes one branch with a fault out of the clone at an open and tells it to the readers of every writer of the
      * clone before the branch goes ({@link RepositoryGuard#takeOut}): it is not there, and not because it is empty.
-     * A branch that stays is told to none.
+     * A branch that stays is told to none, unless an earlier hold told it.
      *
      * @param held what the open answers when the branch is not at the tip read
      * @return the result that ends the open, or empty when the branch is out: a branch that was not checked and
