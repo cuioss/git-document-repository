@@ -24,6 +24,7 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.schema;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -99,9 +100,10 @@ class LostAnswerNumberingTest {
     /** A workflow with two transitions into one state, a save that keeps the state and a finalize of a new entry. */
     private static Workflow branching() {
         return Objects.requireNonNull(Workflow.parse("workflows/branching.yaml", """
-                states: [draft, review, approved]
+                states: [draft, review, approved, { name: sealed, finalized: true, frozen: true }]
                 transitions:
                   - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
+                  - { id: seal,    from: draft,  to: sealed,   mechanism: finalize }
                   - { id: submit,  from: draft,  to: review,   mechanism: save }
                   - { id: certify, from: draft,  to: review,   mechanism: save }
                   - { id: amend,   from: review, to: review,   mechanism: save }
@@ -311,7 +313,7 @@ class LostAnswerNumberingTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-9: the repeat of a finalize of a new entry finalizes the entry and writes no change into its frozen state")
+    @DisplayName("GDR-FORMS-9: the repeat of a finalize of a new entry finalizes the entry the first call created")
     void repeatOfAFinalize(@Remote LocalRemote remote) throws Exception {
         DocumentTransitionsTest.seedMain(remote);
         var author = TestPersons.caller("p-author");
@@ -320,9 +322,34 @@ class LostAnswerNumberingTest {
 
             var unseen = fixture.perform(author, ATTESTATION, draft, "publish", newEntry(draft, "Entry"));
             var published = tip(remote.repository());
-            var edited = fixture.perform(author, ATTESTATION, draft, "publish", newEntry(draft, "Edited since"));
-            var afterEdit = tip(remote.repository());
             var repeat = fixture.perform(author, ATTESTATION, draft, "publish", newEntry(draft, "Entry"));
+
+            var onRemote = files(remote.repository(), branch());
+            assertUnseen(unseen);
+            var performed = assertInstanceOf(Result.Performed.class, repeat,
+                    () -> "the repeat is performed: " + repeat.outcome() + " " + repeat.detail());
+            assertAll(
+                    () -> assertEquals("R-001", performed.key().id(), "the repeat names the entry"),
+                    () -> assertNotNull(performed.version(), "and finalized it"),
+                    () -> assertEquals(new TreeSet<>(List.of("R-001")), entries(onRemote), "one entry"),
+                    () -> assertEquals("1\n", onRemote.get(COUNTER), "one number"),
+                    () -> assertEquals(published, tip(remote.repository()), "the repeat wrote no save commit"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-9, GDR-FORMS-17: the repeat of a finalize into a frozen state writes no change into the entry")
+    void repeatIntoAFrozenState(@Remote LocalRemote remote) throws Exception {
+        DocumentTransitionsTest.seedMain(remote);
+        var author = TestPersons.caller("p-author");
+        try (var fixture = openBranching(remote, "writer", new ScriptedOperations().loseAcknowledgment(branch()))) {
+            var draft = RunningNumbers.newKey(numbered());
+
+            var unseen = fixture.perform(author, ATTESTATION, draft, "seal", newEntry(draft, "Entry"));
+            var published = tip(remote.repository());
+            var edited = fixture.perform(author, ATTESTATION, draft, "seal", newEntry(draft, "Edited since"));
+            var afterEdit = tip(remote.repository());
+            var repeat = fixture.perform(author, ATTESTATION, draft, "seal", newEntry(draft, "Entry"));
 
             var onRemote = files(remote.repository(), branch());
             assertUnseen(unseen);
@@ -333,6 +360,7 @@ class LostAnswerNumberingTest {
                             "an edit is not written into the frozen entry"),
                     () -> assertEquals(published, afterEdit, "the refused repeat pushed nothing"),
                     () -> assertEquals("R-001", performed.key().id(), "the repeat names the entry"),
+                    () -> assertNotNull(performed.version(), "and finalized it"),
                     () -> assertEquals(new TreeSet<>(List.of("R-001")), entries(onRemote), "one entry"),
                     () -> assertEquals("1\n", onRemote.get(COUNTER), "one number"),
                     () -> assertEquals(published, tip(remote.repository()), "the repeat wrote no save commit"),
