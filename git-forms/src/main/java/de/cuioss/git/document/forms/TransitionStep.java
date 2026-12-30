@@ -158,7 +158,7 @@ final class TransitionStep implements SaveStep {
      * @param definition   the kind, whose id every attempt records and expects in the file (GDR-FORMS-15), its schema
      *                     and the unit of its workflow, by which the step advances the status
      * @param output       the output of the kind, which reads the data and regenerates the output
-     * @param links        the resolution of the targets of the link fields
+     * @param references   the check of the link fields against the resolution of their targets
      * @param persons      the person directory that decides about a newly entered person field
      * @param unit        the ULID of the document, the running number of the entry, or the ULID of the draft of a new
      *                     entry
@@ -176,7 +176,7 @@ final class TransitionStep implements SaveStep {
     // them would only move the parameter list
     @SuppressWarnings("java:S107")
     TransitionStep(TransitionGuards.OfCall guarded, DocumentDefinition definition, OutputCheck output,
-            LinkTargets links, PersonMembers persons, String unit, String documentPath,
+            CatalogReferences references, PersonMembers persons, String unit, String documentPath,
             Supplier<FormsResult<Map<String, @Nullable Object>>> base, @Nullable Allocation allocation, @Nullable StageChecks stageChecks) {
         this.guarded = guarded;
         this.transition = guarded.transition();
@@ -185,7 +185,7 @@ final class TransitionStep implements SaveStep {
         this.validator = new SchemaValidator();
         this.codec = new YamlDocumentCodec(schema);
         this.output = output;
-        this.references = new CatalogReferences(links);
+        this.references = references;
         this.persons = persons;
         this.unit = unit;
         this.documentPath = documentPath;
@@ -238,12 +238,11 @@ final class TransitionStep implements SaveStep {
         if (notWritable.isPresent()) {
             return refuse(notWritable.get().outcome(), notWritable.get().detail(), null);
         }
-        if (!transition.from().equals(content.state())) {
-            return refuse(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NOT_IN_CURRENT_STATE, null);
+        Optional<TransitionGuards.Refused> elsewhere = guarded.notIn(content.state());
+        if (elsewhere.isPresent()) {
+            return refuse(elsewhere.get().outcome(), elsewhere.get().detail(), null);
         }
-        TransitionCall call = guarded.call();
-        FormsResult<AttemptWrite> advanced = content.advance(
-                call.stageOperation() != null ? null : transition.id(), call.at());
+        FormsResult<AttemptWrite> advanced = guarded.advance(content);
         if (!advanced.isOk()) {
             return refuse(advanced.outcome(), Objects.requireNonNull(advanced.detail()), null);
         }
@@ -743,7 +742,7 @@ final class TransitionStep implements SaveStep {
     private boolean checksRequired() {
         String initialState = AttemptWrite.initialState(definition);
         boolean leavesInitial = transition.from().equals(initialState) && !transition.to().equals(initialState);
-        return leavesInitial || transition.mechanism() == Mechanism.FINALIZE;
+        return leavesInitial || guarded.finalizes();
     }
 
     private Refusal refuse(FormsResult.Outcome outcome, String detail, @Nullable ValidationResult findings) {

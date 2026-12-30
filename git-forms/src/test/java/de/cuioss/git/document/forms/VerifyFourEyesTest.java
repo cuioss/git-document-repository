@@ -301,8 +301,13 @@ class VerifyFourEyesTest {
             files.put(part, bytes("relevant: true\n"));
             var opened = savedBy(remote.repository(), target, new Performed("p-author", "note"), files,
                     Objects.requireNonNull(tip(remote.repository(), target)));
-            files.put(part, bytes("relevant: true\ngdr:\n  completion:\n    at: \"2026-12-01T09:00:00Z\"\n"
-                    + "    by: p-third\n"));
+            files.put(part, bytes("""
+                    relevant: true
+                    gdr:
+                      completion:
+                        at: "2026-12-01T09:00:00Z"
+                        by: p-third
+                    """));
             savedBy(remote.repository(), target, new Performed("p-third", "release"), files, opened);
             value(fixture.writer().fetch());
             performed(perform(fixture, THIRD, key, "release"));

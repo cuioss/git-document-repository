@@ -162,6 +162,35 @@ final class TransitionGuards {
             return call.transition();
         }
 
+        /**
+         * Refuses a call whose transition does not leave the state a document is in.
+         *
+         * @param state the state on the tip of an attempt
+         * @return {@link FormsOutcome#TRANSITION_REFUSED} with {@link DocumentTransitions#NOT_IN_CURRENT_STATE}, or
+         *         empty when the transition leaves that state
+         */
+        Optional<Refused> notIn(String state) {
+            return transition().from().equals(state) ? Optional.empty()
+                    : Optional.of(new Refused(FormsOutcome.TRANSITION_REFUSED,
+                            DocumentTransitions.NOT_IN_CURRENT_STATE));
+        }
+
+        /**
+         * Sets the status an attempt writes ({@link AttemptWrite#advance}): advanced by the transition of the call, at
+         * the time of the call, or as it is for a stage operation, which is no transition.
+         *
+         * @param content what the attempt read
+         * @return {@link FormsOutcome#OK} with the content, or the refusal of the engine
+         */
+        FormsResult<AttemptWrite> advance(AttemptWrite content) {
+            return content.advance(call.stageOperation() != null ? null : transition().id(), call.at());
+        }
+
+        /** Whether the transition of the call has the mechanism {@code finalize}. */
+        boolean finalizes() {
+            return transition().mechanism() == Mechanism.FINALIZE;
+        }
+
         /** {@link TransitionGuards#notWritableIn(String)} for the state on the tip of an attempt. */
         Optional<Refused> notWritableIn(String state) {
             return guards.notWritableIn(state);
