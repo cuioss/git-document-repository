@@ -1331,7 +1331,7 @@ kinds=1 versions=3
 Source: `VerifyFourEyesCompletenessTest#printsWhatItChecked`. `kinds` counts the kinds of the alias whose workflow
 declares `distinct-from`, `versions` the versions of these kinds the run checks, those it reports as not checked for
 their path included; with `--since` the line ends with `left-out=<n>`, the versions the option leaves out, which
-`versions` does not count. A run over such a kind that finds no version at all, as on a clone made without its tags,
+`versions` does not count. A run over such kinds that finds no version of any of them, as on a clone made without its tags,
 prints `INCOMPLETE versions: no version to check` on standard error and ends with `2`, or with `1` when it has a
 finding (`#aCloneThatDoesNotHoldEverythingDoesNotPass`, `#aFindingKeepsItsExitCode`). So a job for a repository without a version fails until the first
 one is finalized: add it with the first version. An alias of which no kind declares the rule ends with `0` and
@@ -1375,8 +1375,9 @@ Exit codes:
   `VerifyFourEyesTest#versionTagThatIsNoReference`).
 
 A version whose version commit names no transition of the workflow, or no performer, has no rule to apply: it is
-reported on standard error as `not checked` and does not change the exit code. No line names a person, a key or a
-principal.
+reported on standard error as `not checked`, and that line does not change the exit code. With `--allowed-signers`
+a version commit without a valid signature that names a transition with the rule is `UNVERIFIED` all the same, also
+where it names no performer, and ends the run with `1`. No line names a person, a key or a principal.
 
 The rule is applied to the transition of the version commit and to every commit between the version before and it
 that names a transition with `distinct-from`, so a rule on a transition on `save` is checked as well

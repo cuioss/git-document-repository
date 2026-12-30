@@ -86,7 +86,7 @@ import org.jspecify.annotations.Nullable;
  * line {@value #SHALLOW}, since the commits behind the boundary cannot be read. Before any finding the run prints on
  * standard output what it checks, as {@code kinds=<n> versions=<n>}: the kinds of the alias whose workflow declares
  * the rule, and their versions; with {@value #SINCE} the versions the option leaves out follow as
- * {@code left-out=<n>}. A run over a kind with the rule that finds no version at all, as on a clone made without its
+ * {@code left-out=<n>}. A run over kinds with the rule that finds no version of any of them, as on a clone made without its
  * tags, prints {@value #NO_VERSION} on standard error and ends with {@value #FAILED}, or with {@value #SAME_PERSON}
  * when it has a finding; versions that {@value #SINCE} leaves out are no such case. An alias of which no kind
  * declares the rule ends with {@value #DISTINCT} and {@code kinds=0 versions=0}.
@@ -199,7 +199,7 @@ public final class VerifyFourEyes {
     static final String SIGNATURES_NOT_READ = "signatures: not read, the rule is applied to commits nobody verified"
             + " (--allowed-signers)";
 
-    /** The line of a run over a kind with the rule that found no version at all, as a clone without tags gives. */
+    /** The line of a run over kinds with the rule that found no version of any of them, as a clone without tags gives. */
     static final String NO_VERSION = "INCOMPLETE versions: no version to check";
 
     /** The line of a repository with a shallow boundary, behind which no commit can be read. */
@@ -694,16 +694,16 @@ public final class VerifyFourEyes {
             private @Nullable String bound(Transition transition) {
                 return placement.rules().leavesVersion(transition) ? version.earlier() : version.before();
             }
-        }
 
-        /** The transitions among given ones that declare the rule. */
-        private static List<Transition> ruled(List<Transition> transitions) {
-            return transitions.stream().filter(declared -> declared.distinct().declared()).toList();
-        }
+            /** The transitions among given ones that declare the rule. */
+            private static List<Transition> ruled(List<Transition> transitions) {
+                return transitions.stream().filter(declared -> declared.distinct().declared()).toList();
+            }
 
-        /** The commits whose history a bounding version holds; none for no bound. */
-        private List<String> holding(@Nullable String bound) {
-            return bound == null ? List.of() : source.history().holding(bound);
+            /** The commits whose history a bounding version holds; none for no bound. */
+            private List<String> holding(@Nullable String bound) {
+                return bound == null ? List.of() : source.history().holding(bound);
+            }
         }
     }
 }

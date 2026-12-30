@@ -4013,9 +4013,11 @@ only those whose workflow declares `distinct-from` on a transition are read.
 * The first line on standard output is `kinds=<n> versions=<n>`: the kinds of the alias whose workflow declares the
   rule, and the versions of these kinds the run checks, those reported as not checked for their path included. With
   `--since` the line ends with `left-out=<n>`, the versions the option leaves out.
-* A run over at least one kind with the rule that finds no version at all, checked or left out, prints
+* A run over at least one kind with the rule that finds no version of any such kind, checked or left out, prints
   `INCOMPLETE versions: no version to check` on standard error and ends with `2`: a clone made without its tags
-  gives that, and so does a repository before its first version. A finding of the same run, as a tag of the name of
+  gives that, and so does a repository before its first version. The count is that of the run, not of each kind: a
+  kind with the rule that has no version yet beside one that has versions does not end the run, and shows in no
+  line; the operator reads the number of versions. A finding of the same run, as a tag of the name of
   a version that is none, keeps the exit code `1`.
 * An alias of which no kind declares the rule has nothing to check: `kinds=0 versions=0` and the exit code `0`.
 
@@ -4089,7 +4091,8 @@ commit that names a transition are taken from it by a walk in memory in the orde
 newest commit time first and no commit before one of its children is reached (`VersionHistory.Reading.upTo`), so a
 merged history gives the commits a walk from that commit gives. Whether a commit changed content, which the word
 `editors` asks, is read once per commit of a version. So the walks of a version, and the commits they read, grow
-with the number of its commits, not with their square.
+with the number of its commits, not with their square. The walks in memory are not counted: each visits the
+commits of the reading in the history of its commit and reads nothing from the repository.
 
 Two reads stay outside that reading. For a version with a version before it, each commit that changed the directory
 is asked once per commit the bounding version holds whether that commit holds it (`CloneReader.contains`, an ancestry

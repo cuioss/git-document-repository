@@ -404,7 +404,7 @@ and every version whose version commit holds no file of its document at a path o
 of them, and exits `1` for each. It passes only what it saw: a repository with a shallow boundary ends it with `2`
 (`INCOMPLETE git-dir: history is shallow`), its first line on standard output is `kinds=<n> versions=<n>` (the kinds
 with the rule and the versions of them it checks, with `--since` followed by `left-out=<n>`, the versions left out), a
-run over a kind with the rule that finds no version prints `INCOMPLETE versions: no version to check` and ends with
+run over kinds with the rule that finds no version of any of them prints `INCOMPLETE versions: no version to check` and ends with
 `2`, or with `1` when it has a finding, and an alias without a kind with the
 rule ends with `0` and `kinds=0 versions=0`. With `--allowed-signers <file>`, a file from the trusted CI
 configuration and never from the checkout, it verifies `main` once when it has a version to check (`SignatureVerification` of `git-store`) and

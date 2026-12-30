@@ -244,8 +244,8 @@ needs both in full:
 
 * A repository with a shallow boundary ends the run with the exit code `2`: a transition behind the boundary could
   not be seen.
-* A clone without tags holds no version. A run over a kind with the rule that finds no version ends with `2`, or
-  with `1` when it has a finding.
+* A clone without tags holds no version. A run over kinds with the rule that finds no version of any of them ends
+  with `2`, or with `1` when it has a finding.
 * The first line of a run names the kinds with the rule and the versions it checks. The operator compares them with
   what the repository holds: a clone with only some of its tags passes with a lower number.
 
@@ -257,7 +257,8 @@ of `git-store` uses
 valid signature may name anybody, so the result of `VerifyFourEyes` holds only for commits whose signatures were
 verified. The operator gives it the file of the allowed signers (`--allowed-signers <file>`), the one
 `VerifySignatures` gets: the run then reports every version whose rule read a commit without a valid signature as
-`UNVERIFIED` and exits `1`. Without the option it says on standard error that it read no signature, and its exit code
+`UNVERIFIED` and exits `1`; a version that breaks the rule is reported as `SAME_PERSON` whatever its signatures
+say, and not as `UNVERIFIED`. Without the option it says on standard error that it read no signature, and its exit code
 `0` says nothing about a commit pushed past the store. `VerifySignatures` stays a job of its own: it reads every
 reference it is given, `VerifyFourEyes` only what the rule of a version read.
 

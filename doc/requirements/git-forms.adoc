@@ -519,13 +519,13 @@ of a save that records nothing the owner's decision of 2026-12-24.
   such clause for a run, and a clause nobody declared must still refuse the unit.
 * The check must pass only what it saw. It must refuse a repository with a shallow boundary. It must tell how many
   kinds with the rule and how many versions it checks, and how many versions it left out for the commit from which
-  the rule holds. A run over a kind with the rule that finds no version at all must not end as a passed check.
+  the rule holds. A run over kinds with the rule that finds no version of any of them must not end as a passed check.
 * Given the allowed signers, the check must report every version whose rule read a commit without a valid signature
   (xref:git-store.adoc#GDR-STORE-26[GDR-STORE-26]), the version commit included, with the exit code of a version
   that breaks the rule; a version that breaks the rule must be reported as breaking it, whatever its signatures say.
   Without them it must say that it read no signature.
-* The check must read the history of a version once: its cost must grow with the number of commits, not with
-  their square.
+* The check must read the history of a version from the repository once: the commits it reads there must grow with
+  the number of commits of the version, not with their square.
 * No outcome, detail or line of the check may name a person, a key, a principal or an argument that was refused
   (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
