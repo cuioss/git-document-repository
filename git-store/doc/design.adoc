@@ -1534,6 +1534,33 @@ answers `UNAVAILABLE`. The fetch that checks the branch again emits it as return
 (`TakenOutBranchTest`). An index that was built while the branch was out keeps its own stale mark until that refresh
 has read the branch, so no reader meets it as current between the return of the branch and the refresh.
 
+*What an opening reads.* A working branch is read for its own document alone: the walk of its tree takes the paths
+of that key, in each layout a document may have, a file `<id>`, a file `<id>.<suffix>` and a directory `<id>/`
+(`DocumentPaths.Within`), and enters no directory of another document. The same holds for the full read, for the
+reread of a document whose contributor failed and for the comparison that drops changed documents. So an opening
+reads each document once per source that holds it as its own, once from `main` and once from its working branch, and
+the files read grow with the number of documents, not with its square. `StoreIndexOpenCostTest` counts the trees and
+blobs the opening asks the repository for and the entries the walk takes, for the four layouts, and compares the
+entries of the index with what was written.
+
+One part still grows with the number of documents times the number of working branches: every working branch has a
+tree of its collection directory of its own, which lists every document, and the walk reads that one tree and passes
+over its entries. Git's tree format gives no other way to one entry of a directory.
+
+Measured with documents of one file, each on `main` and with a working branch, in a local bare repository on the
+build machine (2026-12-30, `StoreIndexOpenCostTest.openingOverManyDocumentsIsMeasured`, two runs of the scoped read
+under different load):
+
+[cols="2,1,1,1,1"]
+|===
+|Layout and number of documents |Entries walked, every file of a branch |Entries walked, scoped |Time, every file of a branch |Time, scoped
+
+|a directory per document, 1,000 |1,001,000 |2,000 |1.8 s |0.5 to 1.1 s
+|a directory per document, 3,000 |9,003,000 |6,000 |18.1 s |4.4 to 4.6 s
+|a file with a suffix per document, 1,000 |1,001,000 |2,000 |1.2 s |0.6 to 2.2 s
+|a file with a suffix per document, 3,000 |9,003,000 |6,000 |9.3 s |4.7 to 6.3 s
+|===
+
 *Stale index.* A refresh that fails to read the clone, or a source, keeps the previous index, or that source's entries,
 and marks it stale. A save, finalize or fetch that moved nothing, such as a fetch that found the clone current, tells the index so
 (`StoreEvents.Observer.unchanged`), and a stale index retries until a refresh succeeds. Listeners are called for moved

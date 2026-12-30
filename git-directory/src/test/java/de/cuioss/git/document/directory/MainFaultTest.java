@@ -41,6 +41,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -157,11 +158,30 @@ class MainFaultTest {
         var expectedTip = Optional.of(tip.name());
         var persons = directoryOf(tree);
 
+        // what a reader is answered between the return of main and the read of the returned main: a listener and an
+        // index that are called before the directory, the catalogs and the index under test
+        List<StoreResult.Outcome> answeredAtTheReturn = new CopyOnWriteArrayList<>();
+        List<Boolean> staleAtTheReturn = new CopyOnWriteArrayList<>();
+        var later = new AtomicReference<@Nullable StoreIndex<String>>();
+        IndexContributor<String> probing = document -> {
+            @Nullable StoreIndex<String> other = later.get();
+            if (other != null) {
+                staleAtTheReturn.add(other.isStale());
+            }
+            return document.key().id();
+        };
+
         try (var opened = openPersonsAt(remote, alias, tree, gitDir, persons, signing)) {
             var catalogs = catalogs(opened);
-            value(catalogs.attach(opened.writer(), opened.repository()));
-            value(persons.attach(opened.writer(), opened.repository(), catalogs));
-            try (var index = value(StoreIndex.open(opened.writer(), Map.of(PersonSave.PERSONS, contributor())))) {
+            try (var _ = opened.writer().subscribe(MainTip.MAIN, (branch, commitId) -> {
+                answeredAtTheReturn.add(persons.pseudonym(AUTHORITY, subject).outcome());
+                answeredAtTheReturn.add(catalogs.resolve(word(), word()).outcome());
+            });
+                 var _ = value(StoreIndex.open(opened.writer(), Map.of(PersonSave.PERSONS, probing)));
+                 var index = value(StoreIndex.open(opened.writer(), Map.of(PersonSave.PERSONS, contributor())))) {
+                value(catalogs.attach(opened.writer(), opened.repository()));
+                value(persons.attach(opened.writer(), opened.repository(), catalogs));
+                later.set(index);
                 var out = opened.writer().takenOut();
                 var pseudonymWhileOut = persons.pseudonym(AUTHORITY, subject);
                 var holdersWhileOut = holdersOf(persons, membership.team(), membership.role());
@@ -182,6 +202,10 @@ class MainFaultTest {
                         () -> assertTrue(staleWhileOut, "the index is stale"),
                         () -> assertTrue(fetched.isOk(), () -> "the fetch after the repair succeeds: " + fetched.detail()),
                         () -> assertEquals(List.of(), opened.writer().takenOut(), "and main is no longer out"),
+                        () -> assertEquals(Set.of(StoreOutcome.UNAVAILABLE), Set.copyOf(answeredAtTheReturn),
+                                "a reader asked before the returned main is read is not answered from the empty state"),
+                        () -> assertEquals(Set.of(Boolean.TRUE), Set.copyOf(staleAtTheReturn),
+                                "and the index is stale until its refresh has read main"),
                         () -> assertTrue(persons.pseudonym(AUTHORITY, subject).isOk(),
                                 "the directory answers the pair without a new open or attach"),
                         () -> assertEquals(1, value(holdersOf(persons, membership.team(), membership.role())).size(),
