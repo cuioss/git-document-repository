@@ -78,7 +78,7 @@ class DueNotificationsTest {
             var due = day(15);
 
             var notification = new DueNotification(link(notes(), note.key()), note.key(), REVIEW,
-                    notes().workflow().deadlines().getFirst(), due, due);
+                    notes().stages().deadlines().getFirst(), due, due);
             assertAll(
                     () -> assertEquals(List.of(), found(searches, START, due.minusMillis(1)), "not due yet"),
                     () -> assertEquals(List.of(notification), found(searches, due.minusMillis(1), due),

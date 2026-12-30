@@ -64,7 +64,7 @@ class StagesTest {
         return new Stages(definition());
     }
 
-    private static DocumentTransitions.Definition definition() {
+    private static DocumentDefinition definition() {
         String schema = WorkflowStagesTest.SCHEMA.replace("\"notes\": {\"type\": \"object\"}",
                 "\"notes-part\": {\"type\": \"object\", \"gdr-split\": true}");
         return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(),
@@ -73,7 +73,7 @@ class StagesTest {
     }
 
     private static Stage stage(String name) {
-        return definition().workflow().stages().stream().filter(stage -> stage.name().equals(name)).findFirst()
+        return definition().stages().stages().stream().filter(stage -> stage.name().equals(name)).findFirst()
                 .orElseThrow();
     }
 
@@ -87,6 +87,7 @@ class StagesTest {
             @Nullable Map<String, Object> assessment) {
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("title", "A title");
+        // the data a condition reads hold the state of the status under the reserved key
         data.put("gdr", Map.of("state", "review"));
         if (triage != null) {
             data.put("triage", triage);
@@ -156,8 +157,8 @@ class StagesTest {
     void contributor() {
         DocumentKey key = document();
         var codec = new YamlDocumentCodec(definition().schema());
-        Map<String, byte[]> files = new LinkedHashMap<>();
-        files.put(directory(key) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("T", "o", "review"));
+        Map<String, byte[]> files = DocumentTransitionsTest.stored(directory(key) + DocumentLayout.DOCUMENT_FILE, "T",
+                "o", "review");
         files.put(directory(key) + "parts/triage.yaml", codec.part("triage").encode(completed(Map.of("relevant", false))));
         Map<String, byte[]> unreadablePart = new LinkedHashMap<>(files);
         unreadablePart.put(directory(key) + "parts/triage.yaml", bytes("relevant: [\n"));
@@ -174,6 +175,21 @@ class StagesTest {
                 () -> assertEquals(DocumentEntry.unreadable(), DocumentIndex.contributor(definition())
                         .contribute(indexed(key, unreadablePart)), "a part that cannot be decoded"),
                 () -> assertNull(DocumentIndex.contributor(definition()).contribute(indexed(key, Map.of())), "no document file"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a condition that asks for the state reads the state of the status")
+    void conditionOnTheState() {
+        Map<String, @Nullable Object> stored = new LinkedHashMap<>();
+        stored.put("title", "A title");
+        var inReview = new Condition.Equals("/gdr/state", "review");
+
+        assertAll(
+                () -> assertTrue(inReview.holds(DocumentStatus.withState(stored, "review")),
+                        "the state of the status, under the reserved key"),
+                () -> assertFalse(inReview.holds(DocumentStatus.withState(stored, "approved")), "another state"),
+                () -> assertFalse(inReview.holds(stored), "the file of the document alone holds no state"),
+                () -> assertEquals(Map.of("title", "A title"), stored, "the data of the file are not changed"));
     }
 
     private static IndexContributor.Document indexed(DocumentKey key, Map<String, byte[]> files) {

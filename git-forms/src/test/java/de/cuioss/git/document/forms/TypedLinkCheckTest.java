@@ -168,9 +168,9 @@ class TypedLinkCheckTest {
         return resolver;
     }
 
-    private static DocumentTransitions.Definition definition() {
+    private static DocumentDefinition definition() {
         return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(),
-                Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
+                TestWorkflow.defaults(), DocumentTransitionsTest.template());
     }
 
     /**
@@ -209,7 +209,7 @@ class TypedLinkCheckTest {
         return open(remote, definition(), CATALOGS);
     }
 
-    private Linking open(LocalRemote remote, DocumentTransitions.Definition definition, CatalogResolver catalogs) {
+    private Linking open(LocalRemote remote, DocumentDefinition definition, CatalogResolver catalogs) {
         var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                 new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
         var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), catalogs);
@@ -467,7 +467,7 @@ class TypedLinkCheckTest {
         DocumentTransitionsTest.seedMain(remote);
         var dangling = document();
         var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), locationsSchema(),
-                Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
+                TestWorkflow.defaults(), DocumentTransitionsTest.template());
         try (var fixture = open(remote, definition, CATALOGS)) {
             var target = existing(fixture);
 
@@ -492,7 +492,7 @@ class TypedLinkCheckTest {
         DocumentTransitionsTest.seedMain(remote);
         var linking = document();
         var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), locationsSchema(),
-                Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
+                TestWorkflow.defaults(), DocumentTransitionsTest.template());
         try (var fixture = open(remote, definition, CATALOGS)) {
             var target = existing(fixture);
             var link = "register/item/" + target.id();
@@ -507,12 +507,29 @@ class TypedLinkCheckTest {
 
     /** The default states with a self-loop {@code keep} on {@code review}, whose save of the unchanged state runs no step. */
     private static final String SELF_LOOP_WORKFLOW = """
-            states: [draft, review, approved]
-            transitions:
-              - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
-              - { id: submit,  from: draft,  to: review,   mechanism: save }
-              - { id: keep,    from: review, to: review,   mechanism: save }
-              - { id: approve, from: review, to: approved, mechanism: finalize }
+            start draft
+
+            state draft
+                link next edit [noop] ()
+                    mechanism intermediate-save
+                    do doc.perform
+                        performed -> draft
+                link next submit [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next keep [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+                link next approve [noop] ()
+                    mechanism finalize
+                    do doc.perform
+                        performed -> approved
+
+            state approved terminal done success
             """;
 
     /**
@@ -531,8 +548,7 @@ class TypedLinkCheckTest {
             }
             return CATALOGS.resolve(catalog, id);
         };
-        var workflow = Objects.requireNonNull(Workflow.parse("workflows/self-loop.yaml", bytes(SELF_LOOP_WORKFLOW))
-                .value());
+        var workflow = TestWorkflow.of(SELF_LOOP_WORKFLOW);
         var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(), workflow,
                 DocumentTransitionsTest.template());
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
@@ -618,9 +634,9 @@ class TypedLinkCheckTest {
         var path = directory(key) + DocumentLayout.DOCUMENT_FILE;
         var target = StoreReferences.target(key);
         var inReview = DocumentTransitionsTest.commit(remote.repository(), target,
-                Map.of(path, codec.encode(linkingData("review"))), main);
+                TestWorkflow.stored(path, codec.encode(linkingData()), "review"), main);
         var approved = DocumentTransitionsTest.savedThrough(remote.repository(), target, "approve",
-                Map.of(path, codec.encode(linkingData("approved"))), inReview);
+                TestWorkflow.stored(path, codec.encode(linkingData()), "approved"), inReview);
         var resolver = throwingOnPayments(failure);
         var definition = definition();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
@@ -634,12 +650,11 @@ class TypedLinkCheckTest {
         verify(resolver);
     }
 
-    /** The data of a complete item in {@code state} whose field {@code related} links the catalog entry {@code payments}. */
-    private static Map<String, @Nullable Object> linkingData(String state) {
+    /** The data of a complete item whose field {@code related} links the catalog entry {@code payments}. */
+    private static Map<String, @Nullable Object> linkingData() {
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("title", "Linking");
         data.put("owner", "owner");
-        data.put("gdr", Map.of("state", state));
         data.put("related", "catalogs/team/payments");
         return data;
     }

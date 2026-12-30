@@ -84,19 +84,19 @@ class ListDocumentsTest {
                 collection: assessments
                 schema: schemas/assessment.schema.json
                 template: templates/assessment.adoc.tpl
-                workflow: workflows/approval.yaml
+                workflow: workflows/approval.cwf
               - id: risk
                 repository: register
                 collection: risks
                 schema: schemas/risk.schema.json
-                workflow: workflows/risk.yaml
+                workflow: workflows/risk.cwf
                 numbering: { prefix: R-, digits: 3 }
               - id: memo
                 repository: archive
                 collection: memos
                 schema: schemas/memo.schema.json
                 template: templates/memo.adoc.tpl
-                workflow: workflows/memo.yaml
+                workflow: workflows/memo.cwf
             """;
 
     /** The schema of the per-document kind, whose property {@code subject} is its name field. */
@@ -111,18 +111,42 @@ class ListDocumentsTest {
              "properties": {"subject": {"type": "string"}}}
             """;
 
-    private static final String APPROVAL = """
-            states: [draft, review, approved]
-            transitions:
-              - { id: submit,  from: draft,  to: review,   mechanism: save }
-              - { id: approve, from: review, to: approved, mechanism: finalize }
-            """;
+    /** The unit of the per-document kind. */
+    private static final String APPROVAL = TestWorkflow.text("""
+            start draft
 
-    private static final String RISK_WORKFLOW = """
-            states: [open, closed]
-            transitions:
-              - { id: close, from: open, to: closed, mechanism: save }
-            """;
+            state draft
+                link next submit [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next approve [noop] ()
+                    mechanism finalize
+                    do doc.perform
+                        performed -> approved
+
+            state approved terminal done success
+            """);
+
+    /** The unit of the numbered kind. */
+    private static final String RISK_WORKFLOW = TestWorkflow.text("""
+            start open
+
+            state open
+                link next close [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> closed
+
+            state closed terminal done success
+            """);
+
+    /** The path of the status of the document or entry whose file lies at a path. */
+    private static String status(String documentPath) {
+        return TestWorkflow.statusPath(documentPath);
+    }
 
     /** A ULID whose first ten characters encode 2016-07-30T23:54:10.259Z, the example of the ULID specification. */
     private static final String FIRST = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -192,8 +216,8 @@ class ListDocumentsTest {
             Files.writeString(directory.resolve(KindConfiguration.FILE), KINDS);
             Files.writeString(directory.resolve("schemas/assessment.schema.json"), assessmentSchema);
             Files.writeString(directory.resolve("schemas/risk.schema.json"), RISK_SCHEMA);
-            Files.writeString(directory.resolve("workflows/approval.yaml"), APPROVAL);
-            Files.writeString(directory.resolve("workflows/risk.yaml"), riskWorkflow);
+            Files.writeString(directory.resolve("workflows/approval.cwf"), APPROVAL);
+            Files.writeString(directory.resolve("workflows/risk.cwf"), riskWorkflow);
         }
         return directory;
     }
@@ -214,18 +238,22 @@ class ListDocumentsTest {
     private static void fixture(Repository repository, String name) {
         commit(repository, StoreReferences.MAIN, Map.of(
                 "README.adoc", bytes("= Register\n"),
-                FIRST_PATH, bytes("subject: " + name + "\ngdr:\n  kind: assessment\n  state: draft\n"),
+                FIRST_PATH, bytes("subject: " + name + "\ngdr:\n  kind: assessment\n"),
+                status(FIRST_PATH), TestWorkflow.status("draft"),
                 SECOND_PATH, bytes("owner: p-7f3a2c\n"),
                 "assessments/" + SECOND + "/report.adoc", bytes("= Report\n")));
         commit(repository, FIRST_BRANCH, Map.of(
-                FIRST_PATH, bytes("subject: " + name + "\ngdr:\n  kind: assessment\n  state: review\n")));
+                FIRST_PATH, bytes("subject: " + name + "\ngdr:\n  kind: assessment\n"),
+                status(FIRST_PATH), TestWorkflow.status("review")));
         ObjectId first = commit(repository, RISKS, at(FIRST_ENTRY), Map.of(
                 "risks/.counter", bytes("1\n"),
-                "risks/R-001/document.yaml", bytes("subject: " + name + "\ngdr:\n  kind: risk\n  state: open\n")));
+                "risks/R-001/document.yaml", bytes("subject: " + name + "\ngdr:\n  kind: risk\n"),
+                status("risks/R-001/document.yaml"), TestWorkflow.status("open")));
         commit(repository, RISKS, at(SECOND_ENTRY), Map.of(
                 "risks/.counter", bytes("2\n"),
-                "risks/R-001/document.yaml", bytes("subject: " + name + "\ngdr:\n  kind: risk\n  state: closed\n"),
-                "risks/R-002/document.yaml", bytes("gdr:\n  kind: risk\n  state: open\n")), first);
+                "risks/R-001/document.yaml", bytes("subject: " + name + "\ngdr:\n  kind: risk\n"),
+                status("risks/R-001/document.yaml"), TestWorkflow.status("closed"),
+                "risks/R-002/document.yaml", bytes("gdr:\n  kind: risk\n")), first);
     }
 
     /** Every reference of the repository with the object it points at. */
@@ -267,11 +295,12 @@ class ListDocumentsTest {
     @DisplayName("GDR-FORMS-23: with --path the documents and entries below the path of the alias are listed")
     void listsBelowAPath(@LocalRepository Repository repository) throws Exception {
         commit(repository, StoreReferences.MAIN, Map.of(
-                "isms/" + FIRST_PATH, bytes("gdr:\n  kind: assessment\n  state: draft\n")));
+                "isms/" + FIRST_PATH, bytes("gdr:\n  kind: assessment\n")));
         commit(repository, FIRST_BRANCH, Map.of(
-                "isms/" + FIRST_PATH, bytes("gdr:\n  kind: assessment\n  state: review\n")));
+                "isms/" + FIRST_PATH, bytes("gdr:\n  kind: assessment\n"),
+                status("isms/" + FIRST_PATH), TestWorkflow.status("review")));
         commit(repository, RISKS, at(FIRST_ENTRY), Map.of(
-                "isms/risks/R-001/document.yaml", bytes("gdr:\n  kind: risk\n  state: open\n")));
+                "isms/risks/R-001/document.yaml", bytes("gdr:\n  kind: risk\n")));
 
         var below = list(repository, PathOption.NAME, "isms");
         var named = list(repository, PathOption.NAME, "isms", ListDocuments.NAMES);
@@ -377,6 +406,23 @@ class ListDocumentsTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-5, GDR-FORMS-16: a document whose status names a state the unit does not have is listed"
+            + " with the state of its status")
+    void stateTheUnitDoesNotHave(@LocalRepository Repository repository) throws Exception {
+        var name = GitGenerators.distinctTexts().next();
+        commit(repository, StoreReferences.MAIN, Map.of(
+                FIRST_PATH, bytes("subject: " + name + "\ngdr:\n  kind: assessment\n"),
+                status(FIRST_PATH), TestWorkflow.status("retired")));
+
+        var ran = list(repository, ListDocuments.NAMES);
+
+        assertAll(
+                () -> assertEquals(List.of(line("assessments/" + FIRST, "2016-07-30T23:54:10Z", "assessment",
+                        "retired", name)), ran.lines(), "listed with the state the status names"),
+                () -> assertEquals(List.of(), ran.diagnostics(), "no diagnostic"));
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-15, GDR-FORMS-16: a document that cannot be read is reported and left out, the others listed")
     void unreadableDocumentsAreReported(@LocalRepository Repository repository) throws Exception {
         var name = GitGenerators.distinctTexts().next();
@@ -384,14 +430,18 @@ class ListDocumentsTest {
         String noYaml = "assessments/01HZX3NDEKTSV4RRFFQ69G5FA1/document.yaml";
         String noState = "assessments/01HZX3NDEKTSV4RRFFQ69G5FA2/document.yaml";
         String tooLarge = "assessments/01HZX3NDEKTSV4RRFFQ69G5FA3/document.yaml";
+        String noStatus = "assessments/01HZX3NDEKTSV4RRFFQ69G5FA4/document.yaml";
         byte[] large = new byte[OutputCheck.MAX_FILE_BYTES + 1];
         Arrays.fill(large, (byte) 'a');
         Map<String, byte[]> files = new LinkedHashMap<>();
-        files.put(FIRST_PATH, bytes("subject: " + name + "\ngdr:\n  kind: assessment\n  state: review\n"));
-        files.put(otherKind, bytes("subject: " + name + "\ngdr:\n  kind: risk\n  state: review\n"));
+        files.put(FIRST_PATH, bytes("subject: " + name + "\ngdr:\n  kind: assessment\n"));
+        files.put(status(FIRST_PATH), TestWorkflow.status("review"));
+        files.put(otherKind, bytes("subject: " + name + "\ngdr:\n  kind: risk\n"));
         files.put(noYaml, bytes("subject: [" + name + "\n"));
         files.put(noState, bytes("subject: " + name + "\ngdr:\n  state: 7\n"));
         files.put(tooLarge, large);
+        files.put(noStatus, bytes("subject: " + name + "\n"));
+        files.put(status(noStatus), bytes("state: [" + name + "\n"));
         commit(repository, StoreReferences.MAIN, files);
 
         var ran = list(repository, ListDocuments.NAMES);
@@ -399,15 +449,17 @@ class ListDocumentsTest {
         assertAll(
                 () -> assertEquals(List.of(line("assessments/" + FIRST, "2016-07-30T23:54:10Z", "assessment",
                         "review", name)), ran.lines(), "the readable document is listed"),
-                () -> assertEquals(4, ran.diagnostics().size(), "one diagnostic per unreadable document"),
+                () -> assertEquals(5, ran.diagnostics().size(), "one diagnostic per unreadable document"),
                 () -> assertEquals("MALFORMED " + otherKind + ": gdr.kind: not the kind of the collection",
                         ran.diagnostics().getFirst(), "a document that records another kind"),
                 () -> assertTrue(ran.diagnostics().get(1).startsWith("MALFORMED " + noYaml + ": "),
                         "a file that is no YAML"),
-                () -> assertEquals("MALFORMED " + noState + ": gdr: no mapping, or its state no string",
-                        ran.diagnostics().get(2), "a state that is no string"),
+                () -> assertEquals("MALFORMED " + noState + ": " + DocumentStatus.NO_STATE,
+                        ran.diagnostics().get(2), "a file that holds a state of its own"),
                 () -> assertEquals("MALFORMED " + tooLarge + ": too large, more than " + OutputCheck.MAX_FILE_BYTES
                         + " bytes", ran.diagnostics().get(3), "a file above the limit of the store"),
+                () -> assertTrue(ran.diagnostics().get(4).startsWith("MALFORMED " + status(noStatus) + ": "),
+                        "a status that cannot be decoded, named by its path"),
                 () -> assertFalse(ran.err().contains(name), "no diagnostic carries a value of a document"),
                 () -> assertEquals(ListDocuments.UNREADABLE, ran.code(), "the exit code"));
     }
@@ -446,7 +498,7 @@ class ListDocumentsTest {
                 "collection: verdicts"));
         commit(repository, StoreReferences.MAIN, Map.of(
                 "verdicts/" + FIRST + "/document.yaml", bytes("owner: p-7f3a2c\n"),
-                "risks/R-001/document.yaml", bytes("gdr:\n  kind: risk\n  state: open\n")));
+                "risks/R-001/document.yaml", bytes("gdr:\n  kind: risk\n")));
 
         var ran = run(repository.getDirectory().toString(), renamed.toString(), ALIAS);
 
@@ -492,7 +544,8 @@ class ListDocumentsTest {
         Path empty = Files.createDirectory(temp.toRealPath().resolve("empty"));
         String noSchema = configuration("no-schema", ASSESSMENT_SCHEMA.replace("\"gdr-title\": true",
                 "\"gdr-title\": 7"), RISK_WORKFLOW).toString();
-        String noWorkflow = configuration("no-workflow", ASSESSMENT_SCHEMA, "states: 7\n").toString();
+        var noWorkflow = run(gitDir, configuration("no-workflow", ASSESSMENT_SCHEMA,
+                TestWorkflow.text("start missing\n")).toString(), ALIAS);
 
         assertAll(
                 () -> assertEquals(new Ran(ListDocuments.FAILED, "", "NOT_A_REPOSITORY git-dir: not a repository\n"),
@@ -507,9 +560,10 @@ class ListDocumentsTest {
                 () -> assertEquals(new Ran(ListDocuments.FAILED, "",
                                 "MALFORMED schemas/assessment.schema.json: gdr-title: not a boolean\n"),
                         run(gitDir, noSchema, ALIAS), "a schema the library does not accept"),
-                () -> assertEquals(new Ran(ListDocuments.FAILED, "",
-                                "MALFORMED workflows/risk.yaml: states: not a list\n"),
-                        run(gitDir, noWorkflow, ALIAS), "a workflow the library does not accept"));
+                () -> assertEquals(ListDocuments.FAILED, noWorkflow.code(), "a workflow the library does not accept"),
+                () -> assertEquals("", noWorkflow.out(), "nothing listed"),
+                () -> assertTrue(noWorkflow.err().startsWith("MALFORMED workflows/risk.cwf:"),
+                        "the file of the unit and the place of the finding"));
     }
 
     @Test
@@ -536,13 +590,13 @@ class ListDocumentsTest {
     @DisplayName("GDR-FORMS-16: a file of the configuration is never read through a symbolic link")
     void linkedConfigurationFile(@LocalRepository Repository repository) throws Exception {
         Path linked = configuration("linked", ASSESSMENT_SCHEMA, RISK_WORKFLOW);
-        Files.delete(linked.resolve("workflows/risk.yaml"));
-        assumeTrue(createLink(linked.resolve("workflows/risk.yaml"), linked.resolve("workflows/approval.yaml")),
+        Files.delete(linked.resolve("workflows/risk.cwf"));
+        assumeTrue(createLink(linked.resolve("workflows/risk.cwf"), linked.resolve("workflows/approval.cwf")),
                 "the file system creates symbolic links");
 
         var ran = run(repository.getDirectory().toString(), linked.toString(), ALIAS);
 
-        assertEquals(new Ran(ListDocuments.FAILED, "", "MALFORMED workflows/risk.yaml: a symbolic link, not read\n"),
+        assertEquals(new Ran(ListDocuments.FAILED, "", "MALFORMED workflows/risk.cwf: a symbolic link, not read\n"),
                 ran, "the reference is named, the file not read");
     }
 
@@ -550,15 +604,16 @@ class ListDocumentsTest {
     @DisplayName("GDR-FORMS-16: the first commit of an entry is the one no other change precedes, whatever the clocks")
     void firstCommitOfAMergedHistoryWithSkewedClocks(@LocalRepository Repository repository) throws Exception {
         String path = "risks/R-001/document.yaml";
-        byte[] added = bytes("gdr:\n  kind: risk\n  state: open\n");
-        byte[] edited = bytes("gdr:\n  kind: risk\n  state: closed\n");
+        byte[] added = bytes("subject: added\ngdr:\n  kind: risk\n");
+        byte[] edited = bytes("subject: edited\ngdr:\n  kind: risk\n");
+        byte[] closed = TestWorkflow.status("closed");
         ObjectId root = commit(repository, RISKS, at(Instant.parse("2026-03-03T00:00:00Z")), Map.of(path, added));
-        ObjectId edit = commit(repository, RISKS, at(Instant.parse("2026-03-01T00:00:00Z")), Map.of(path, edited),
-                root);
+        ObjectId edit = commit(repository, RISKS, at(Instant.parse("2026-03-01T00:00:00Z")),
+                Map.of(path, edited, status(path), closed), root);
         ObjectId other = commit(repository, RISKS, at(Instant.parse("2026-03-02T00:00:00Z")),
                 Map.of(path, added, "risks/.counter", bytes("1\n")), root);
         commit(repository, RISKS, at(Instant.parse("2026-03-04T00:00:00Z")),
-                Map.of(path, edited, "risks/.counter", bytes("1\n")), edit, other);
+                Map.of(path, edited, status(path), closed, "risks/.counter", bytes("1\n")), edit, other);
 
         var ran = list(repository);
 
@@ -622,7 +677,7 @@ class ListDocumentsTest {
         MalformedObjects.writeLooseRef(branch, FIRST_BRANCH, MalformedObjects.invalidTreeIdCommit(branch));
         ObjectId content;
         try (ObjectInserter inserter = history.newObjectInserter()) {
-            content = inserter.insert(Constants.OBJ_BLOB, bytes("gdr:\n  kind: risk\n  state: open\n"));
+            content = inserter.insert(Constants.OBJ_BLOB, bytes("gdr:\n  kind: risk\n"));
             inserter.flush();
         }
         ObjectId tree = tree(history, "risks", "R-001", FileMode.REGULAR_FILE, content);
@@ -674,7 +729,7 @@ class ListDocumentsTest {
         ObjectId content;
         ObjectId large;
         try (ObjectInserter inserter = repository.newObjectInserter()) {
-            content = inserter.insert(Constants.OBJ_BLOB, bytes("gdr:\n  kind: risk\n  state: open\n"));
+            content = inserter.insert(Constants.OBJ_BLOB, bytes("gdr:\n  kind: risk\n"));
             // 100 names on three levels below the collection: 1,010,100 entries, above the 200,000 of a tree
             var root = new TreeFormatter();
             root.append("risks", FileMode.TREE, MalformedObjects.repeatingTree(repository, 100, 3));

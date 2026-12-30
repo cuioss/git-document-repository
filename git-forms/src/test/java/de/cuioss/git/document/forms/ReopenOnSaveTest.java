@@ -16,7 +16,6 @@
 package de.cuioss.git.document.forms;
 
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
-import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
@@ -45,7 +44,6 @@ import java.util.Optional;
 
 
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
-import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -60,7 +58,7 @@ import org.junit.jupiter.api.io.TempDir;
  * finalized document that is not frozen offers the transition {@code gdr-reopen}, whose save moves the document to
  * the named state in the commit that holds its edits and carries the trailer {@code Transition: gdr-reopen}; the next
  * finalize gives the next version; a declared transition out of the finalized state stays valid beside it; a frozen
- * state and a workflow without the option have no such transition; and the workflow file accepts the option only for
+ * state and a workflow without the option have no such transition; and the unit accepts the clause only for
  * a state that is not finalized.
  * <p>
  * The workflows, the id of the transition, the trailer and the details are the contract and kept as literals; ULIDs
@@ -71,7 +69,7 @@ import org.junit.jupiter.api.io.TempDir;
 class ReopenOnSaveTest {
 
     /** {@link IntegrityFixtures#WORKFLOW} with the option: a save of an approved document reopens it as a draft. */
-    private static final String REOPENING = "reopen-on-save: draft\n" + WORKFLOW;
+    private static final String REOPENING = "reopen-on-save draft\n" + WORKFLOW;
 
     @TempDir
     Path temp;
@@ -89,7 +87,7 @@ class ReopenOnSaveTest {
             var first = performed(perform(fixture, REVIEWER, key, "approve"));
             var possible = Objects.requireNonNull(fixture.transitions().possible(AUTHOR, key).value());
 
-            var reopened = performed(fixture.perform(AUTHOR, ATTESTATION, key, Workflow.REOPEN_ID,
+            var reopened = performed(fixture.perform(AUTHOR, ATTESTATION, key, DocumentUnits.REOPEN_ID,
                     List.of(summary(key, "Changed after the first version.\n"))));
             var saved = tip(remote.repository(), target);
             performed(perform(fixture, AUTHOR, key, "submit"));
@@ -184,9 +182,9 @@ class ReopenOnSaveTest {
                             perform(fixture, AUTHOR, frozen, "gdr-reopen"), "a frozen state"),
                     () -> assertEquals(refused(FormsOutcome.TRANSITION_REFUSED, "transition: not in the workflow"),
                             perform(without, AUTHOR, plain, "gdr-reopen"), "a workflow without the option"),
-                    () -> assertEquals(Optional.empty(), IntegrityFixtures.workflow(WORKFLOW).reopenOnSave(),
+                    () -> assertEquals(Optional.empty(), IntegrityFixtures.workflow(WORKFLOW).units().reopenOnSave(),
                             "no option"),
-                    () -> assertEquals(Optional.of("draft"), IntegrityFixtures.workflow(REOPENING).reopenOnSave(),
+                    () -> assertEquals(Optional.of("draft"), IntegrityFixtures.workflow(REOPENING).units().reopenOnSave(),
                             "the option"));
         }
     }
@@ -200,11 +198,24 @@ class ReopenOnSaveTest {
         var approved = StageOperationsTest.seed(remote, key, "approved",
                 StageOperationsTest.completed(Map.of("relevant", false)), null, null);
         var definition = StageOperationsTest.definition(StageOperationsTest.workflow("""
-                reopen-on-save: draft
-                states: [draft, review, { name: approved, finalized: true }]
-                transitions:
-                  - { id: submit,  from: draft,  to: review,   mechanism: save }
-                  - { id: approve, from: review, to: approved, mechanism: finalize, step-up: false }
+                reopen-on-save draft
+                start draft
+
+                state draft
+                    link next submit [noop] ()
+                        mechanism save
+                        do doc.perform
+                            performed -> review
+
+                state review
+                    link next approve [noop] ()
+                        mechanism finalize
+                        step-up no
+                        do doc.perform
+                            performed -> approved
+
+                state approved terminal done success
+                    finalized
                 """, false));
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE))) {
             DocumentTransitionsTest.value(fixture.writer().fetch());
@@ -230,22 +241,31 @@ class ReopenOnSaveTest {
     @Test
     @DisplayName("GDR-FORMS-18: reopen-on-save names a state of the workflow that is not finalized")
     void optionInTheWorkflowFile() {
-        assertAll(
-                () -> assertEquals("workflows/w.yaml: transitions[6].mechanism: with reopen-on-save, a save of a"
-                        + " finalized document enters a state that is not finalized",
-                        detail(REOPENING.replace("from: approved, to: draft",
-                                "from: approved, to: approved, mechanism: save")), "a save that stays finalized"),
-                () -> assertEquals("workflows/w.yaml: reopen-on-save: names no state of the workflow",
-                        detail("reopen-on-save: archived\n" + WORKFLOW), "an unknown state"),
-                () -> assertEquals("workflows/w.yaml: reopen-on-save: a finalized state",
-                        detail("reopen-on-save: approved\n" + WORKFLOW), "a finalized state"),
-                () -> assertEquals("workflows/w.yaml: reopen-on-save: not a non-blank string",
-                        detail("reopen-on-save: 7\n" + WORKFLOW), "no name"));
-    }
+        String staysFinalized = REOPENING.replace("""
+                    link next revise [noop] ()
+                        do doc.perform
+                            performed -> draft
+                """, """
+                    link next revise [noop] ()
+                        mechanism save
+                        do doc.perform
+                            performed -> approved
+                """);
+        String unknown = "reopen-on-save archived\n" + WORKFLOW;
+        String finalized = "reopen-on-save approved\n" + WORKFLOW;
+        String number = "reopen-on-save 7\n" + WORKFLOW;
+        String twoWords = "reopen-on-save draft review\n" + WORKFLOW;
 
-    private static String detail(String text) {
-        var parsed = Workflow.parse("workflows/w.yaml", bytes(text));
-        assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), parsed.outcome(), "refused at load");
-        return Objects.requireNonNull(parsed.detail());
+        assertAll(
+                () -> DocumentUnitsTest.assertFinding(TestWorkflow.parse(staysFinalized, null), staysFinalized,
+                        "link next revise", "document.reopen-on-save", "a save that stays finalized"),
+                () -> DocumentUnitsTest.assertFinding(TestWorkflow.parse(unknown, null), unknown, "reopen-on-save",
+                        "document.reopen-on-save", "an unknown state"),
+                () -> DocumentUnitsTest.assertFinding(TestWorkflow.parse(finalized, null), finalized,
+                        "reopen-on-save", "document.reopen-on-save", "a finalized state"),
+                () -> DocumentUnitsTest.assertFinding(TestWorkflow.parse(number, null), number, "reopen-on-save",
+                        "document.reopen-on-save", "no name of a state"),
+                () -> DocumentUnitsTest.assertFinding(TestWorkflow.parse(twoWords, null), twoWords, "reopen-on-save",
+                        "document.clause", "more than one word"));
     }
 }

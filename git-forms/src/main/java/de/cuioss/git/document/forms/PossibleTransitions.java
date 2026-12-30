@@ -32,10 +32,10 @@ import org.jspecify.annotations.Nullable;
  * @param editable    whether the user may change the content in that state: {@code false} for a frozen state, else
  *                    {@code true} for a state without a right and the decision of the {@link AccessCheck} about the
  *                    right of the state
- * @param frozen      whether the state is marked {@code frozen: true} (GDR-FORMS-17): nothing writes the document or
+ * @param frozen      whether the state is marked {@code frozen} (GDR-FORMS-17): nothing writes the document or
  *                    entry any more, and no transition leaves the state
- * @param transitions the transitions whose {@code from} is the current state, in the order of the workflow file, the
- *                    transition {@value Workflow#REOPEN_ID} of a workflow with {@code reopen-on-save} last,
+ * @param transitions the transitions whose {@code from} is the current state, in the order of the unit, the
+ *                    transition {@value DocumentUnits#REOPEN_ID} of a workflow with {@code reopen-on-save} last,
  *                    unmodifiable
  * @since 0.1
  */

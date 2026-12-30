@@ -20,7 +20,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
+import java.util.function.BooleanSupplier;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -29,14 +29,14 @@ import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.SaveResult;
 import de.cuioss.git.document.store.SaveStep;
-import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The verification of a save of {@link DocumentTransitions} that ran no step, because its draft changed nothing: the
- * checks of the step applied to the saved commit, and the rewrite of an output that is stale on that commit through a
- * second draft and save.
+ * The verification of a save of {@link DocumentTransitions} that ran no step, because its draft changed nothing, and
+ * of a transition whose caller staged nothing: the checks of the step applied to the saved commit, and the write of
+ * what is stale on that commit, the status of the document and its output, through a save from the step alone
+ * ({@link StoreWriter#saveFromStep}), which needs no draft and leaves a draft of the caller as it is.
  */
 final class UnchangedSave {
 
@@ -60,8 +60,8 @@ final class UnchangedSave {
      * commit through the view {@link CloneReader#savedCommit(String)}. A refusal ends the transition as the refusal of
      * a step would, before anything is finalized or written. When the step's edits equal the files of the saved commit,
      * the commit stands, and a transition a {@code distinct-from} lists is refused, since no commit names its performer
-     * ({@link TransitionGuards#mustBeRecorded}); otherwise its output is stale, and the edits are written through a
-     * second draft and save with a fresh step, whose commit the transition continues with. When another call
+     * ({@link TransitionGuards#mustBeRecorded}); otherwise the status or the output is stale, and the edits are written
+     * through a save from a fresh step alone, whose commit the transition continues with. When another call
      * regenerated the output meanwhile, that second save changes nothing either, whether or not it runs the step, and
      * the commit it returns is the one of the other call. The checks run outside a save of the store, with the failures a
      * save of the store maps: a {@link ReadFailure} of the clone reader, an I/O failure reading the saved commit, and an
@@ -80,6 +80,20 @@ final class UnchangedSave {
      * @return {@link Result.Performed} with the commit the transition continues with, or the result that ends it
      */
     Result verifySaved(TransitionCall call, String commitId, SaveReceipt receipt) {
+        return verifySaved(call, commitId, receipt, null);
+    }
+
+    /**
+     * Verifies as {@link #verifySaved(TransitionCall, String, SaveReceipt)} for a call that found no draft of its
+     * caller: the save from the step refuses an attempt that finds one ({@link TransitionStep#refusingWhen}).
+     *
+     * @param call     the call
+     * @param commitId the full id of the commit the tip of the target branch points at
+     * @param receipt  the receipt of the call
+     * @param watch    what tells whether the draft of the caller arrived, {@code null} for a call that saved its draft
+     * @return as {@link #verifySaved(TransitionCall, String, SaveReceipt)}
+     */
+    Result verifySaved(TransitionCall call, String commitId, SaveReceipt receipt, @Nullable DraftWatch watch) {
         SaveStep.Attempt view = context.reader().savedCommit(commitId);
         var check = context.step(call, () -> FormsResult.ok(Map.of()));
         SaveStep.Outcome outcome;
@@ -105,34 +119,45 @@ final class UnchangedSave {
             }
             return new Result.Performed(commitId, call.key(), null);
         }
-        return rewrite(call, view, stale, receipt);
+        return rewrite(call, receipt, watch);
+    }
+
+    /** Tells whether the draft of a caller arrived during a call that found none, and keeps that it did. */
+    static final class DraftWatch {
+
+        private final BooleanSupplier exists;
+        private boolean arrived;
+
+        DraftWatch(BooleanSupplier exists) {
+            this.exists = exists;
+        }
+
+        /** Whether a save from the step was refused because the draft arrived. */
+        boolean arrived() {
+            return arrived;
+        }
     }
 
     /**
-     * Writes the regenerated edits of a stale saved commit through a second draft and save with a fresh step, whose
-     * commit is carried over into the receipt ({@link TransitionSave#takeOver}).
+     * Writes what is stale on a saved commit through a save from a fresh step alone, which makes the edits again on
+     * every attempt, from the tip it commits on; its commit is carried over into the receipt
+     * ({@link TransitionSave#takeOver}).
      */
-    private Result rewrite(TransitionCall call, SaveStep.Attempt view, List<GitTreeEdit> stale, SaveReceipt receipt) {
-        StoreResult<Map<String, @Nullable Object>> saved;
-        try {
-            saved = context.codec().decode(view.content(call.documentPath()).orElseThrow());
-        } catch (ReadFailure e) {
-            return TransitionOutcomes.readFailed(e);
+    private Result rewrite(TransitionCall call, SaveReceipt receipt, @Nullable DraftWatch watch) {
+        var step = context.step(call, () -> FormsResult.ok(Map.of()));
+        if (watch != null) {
+            step.refusingWhen(watch.exists);
         }
-        StoreResult<String> drafted = writer.draft(call.caller(), call.key(), stale, call.change().message());
-        if (!drafted.isOk()) {
-            return TransitionOutcomes.passOn(drafted);
-        }
-        FormsResult<Map<String, @Nullable Object>> base = FormsResult.ok(
-                Objects.requireNonNull(saved.value(), "the verification decoded the saved file"));
-        var step = context.step(call, () -> base);
         var rewriteReceipt = new SaveReceipt();
         SaveResult result;
         try {
-            result = writer.save(call.caller(), call.commitAttestation(), call.key(), Map.of(),
+            result = writer.saveFromStep(call.caller(), call.commitAttestation(), call.key(),
                     call.change().message(), step, rewriteReceipt);
         } finally {
             TransitionSave.takeOver(receipt, rewriteReceipt);
+        }
+        if (watch != null && step.overtaken()) {
+            watch.arrived = true;
         }
         return switch (result) {
             case SaveResult.Saved(String commitId) -> !step.wrote(commitId) && context.guards().mustBeRecorded(call)

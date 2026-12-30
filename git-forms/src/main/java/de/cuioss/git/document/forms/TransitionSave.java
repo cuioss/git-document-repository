@@ -22,6 +22,8 @@ import java.util.Objects;
 import java.util.Optional;
 
 
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.DocumentKey;
@@ -37,12 +39,14 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The mechanism of a transition of {@link DocumentTransitions} that may run: {@code intermediate-save}
- * writes the caller's edits as a draft; {@code save} and {@code finalize} write the draft with the state through
- * {@link DraftStaging}, save it with a {@link TransitionStep}, verify a save that ran no step through
- * {@link UnchangedSave}, and for {@code finalize} finalize the saved commit into a version; a resumed {@code finalize}
+ * writes the caller's edits as a draft; {@code save} and {@code finalize} write the draft of a caller who staged
+ * something through {@link DraftStaging}, save it with a {@link TransitionStep}, which writes the status of the
+ * document ({@link DocumentStatus}) on every attempt, and save the transition of a caller who staged nothing, and
+ * of a save that ran no step, from the step alone through {@link UnchangedSave}, and for {@code finalize} finalize the
+ * saved commit into a version; a resumed {@code finalize}
  * checks the saved state of the tip as a finalize does and only finalizes it ({@link #resumeFinalize}). A stage
  * operation, {@code complete} or {@code reopen} (GDR-FORMS-5), is the self-loop of the current state on {@code save}
- * and takes the save path: the draft with the state and the part of its stage, the step with its stage checks and the
+ * and takes the save path: the draft with the part of its stage, the step with its stage checks and the
  * verification of an unchanged save; it is never finalized, and when its save saves nothing the author's draft is restored, best effort, to what it
  * held before the call, except at a path a later draft write of the author changed ({@link DraftStaging#restore}). A
  * step or a save that throws is restored the same way before the exception leaves, unless the save applied the draft
@@ -123,7 +127,19 @@ final class TransitionSave {
         if (unallocated != null) {
             return unallocated;
         }
-        DraftStaging.Drafted drafted = staging.draftWithState(call, draft);
+        boolean staged;
+        try {
+            staged = stages(call, draft);
+        } catch (ReadFailure e) {
+            return TransitionOutcomes.readFailed(e);
+        }
+        if (!staged) {
+            var watch = new UnchangedSave.DraftWatch(() -> context.reader().exists(draft));
+            Result fromTip = fromTip(call, receipt, watch);
+            // a draft written during the call is saved as one that was there from the start
+            return watch.arrived() ? save(call, receipt) : fromTip;
+        }
+        DraftStaging.Drafted drafted = staging.draftOf(call, draft);
         @Nullable Result ended = drafted.ended();
         if (ended != null) {
             return ended;
@@ -144,10 +160,47 @@ final class TransitionSave {
             keepKeyOfPushedSave(receipt, call.key());
         }
         return switch (saved) {
-            case SaveResult.Saved(String commitId) -> afterSave(call, step, commitId, receipt);
+            case SaveResult.Saved(String commitId) -> afterSave(call, step, commitId, receipt, null);
             case SaveResult.Conflicting(List<String> paths) -> notSaved(call, drafted, new Result.Conflicting(paths));
             case SaveResult.NotSaved notSaved -> notSaved(call, drafted, TransitionOutcomes.refused(step, notSaved));
         };
+    }
+
+    /**
+     * Whether a call goes through a draft: it brings edits, it is a stage operation, whose part is staged, the caller
+     * has a draft, or the target branch does not hold the file of the document or entry yet, which the draft then
+     * creates. Every other call stages nothing, and its transition is saved from the step alone ({@link #fromTip}).
+     *
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    private boolean stages(TransitionCall call, String draft) {
+        if (!call.change().edits().isEmpty() || call.stageOperation() != null || context.reader().exists(draft)) {
+            return true;
+        }
+        String target = StoreReferences.target(call.key());
+        return !context.reader().exists(target) || context.reader().read(target, call.documentPath()).isEmpty();
+    }
+
+    /**
+     * The transition of a caller who staged nothing: the tip of the target branch is what a save without a change
+     * returns, so the transition continues as after such a save ({@link #afterSave}), and its status is written from
+     * the step alone ({@link UnchangedSave#verifySaved}). No draft is written, and none is read or settled.
+     */
+    private Result fromTip(TransitionCall call, SaveReceipt receipt, UnchangedSave.DraftWatch watch) {
+        @Nullable String tip;
+        try {
+            tip = context.reader().tip(StoreReferences.target(call.key())).orElse(null);
+        } catch (ReadFailure e) {
+            return TransitionOutcomes.readFailed(e);
+        }
+        if (tip == null) {
+            return TransitionOutcomes.passOn(
+                    StoreResult.<String>passOn(GitResult.of(GitOutcome.NOT_FOUND, "step: no target branch")));
+        }
+        receipt.clear();
+        receipt.recordKey(call.key());
+        receipt.recordCommit(tip);
+        return afterSave(call, context.step(call, () -> FormsResult.ok(Map.of())), tip, receipt, watch);
     }
 
     /**
@@ -298,10 +351,11 @@ final class TransitionSave {
      * again. A transition a {@code distinct-from} lists is refused when its save wrote no commit
      * ({@link TransitionGuards#mustBeRecorded}), whether the save ran no step or its tree equalled the tip.
      */
-    private Result afterSave(TransitionCall call, TransitionStep step, String commitId, SaveReceipt receipt) {
+    private Result afterSave(TransitionCall call, TransitionStep step, String commitId, SaveReceipt receipt,
+            UnchangedSave.@Nullable DraftWatch watch) {
         String saved = commitId;
         if (!step.ran()) {
-            Result verified = unchanged.verifySaved(call, commitId, receipt);
+            Result verified = unchanged.verifySaved(call, commitId, receipt, watch);
             if (!(verified instanceof Result.Performed performed)) {
                 return verified;
             }

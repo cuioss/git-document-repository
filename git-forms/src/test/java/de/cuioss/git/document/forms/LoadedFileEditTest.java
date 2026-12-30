@@ -64,7 +64,7 @@ class LoadedFileEditTest {
     Path temp;
 
     /** What the user loaded; the other writer then saves another title. */
-    private static final byte[] LOADED = data("Loaded title", "owner", null);
+    private static final byte[] LOADED = data("Loaded title", "owner");
 
     private static String documentPath(DocumentKey key) {
         return directory(key) + DocumentLayout.DOCUMENT_FILE;
@@ -79,7 +79,7 @@ class LoadedFileEditTest {
         loaded.put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n"));
         var first = commit(remote.repository(), StoreReferences.target(key), loaded, main);
         Map<String, byte[]> changed = new LinkedHashMap<>(loaded);
-        changed.put(documentPath(key), data("Title of the other writer", "owner", null));
+        changed.put(documentPath(key), data("Title of the other writer", "owner"));
         commit(remote.repository(), StoreReferences.target(key), changed, first);
         value(fixture.writer().fetch());
         return key;
@@ -92,7 +92,7 @@ class LoadedFileEditTest {
             var key = loadedThenChanged(remote, fixture);
             var before = tip(remote.repository(), StoreReferences.target(key));
             var edits = List.<GitTreeEdit>of(
-                    new GitTreeEdit.Put(documentPath(key), data("Loaded title", "new owner", null)));
+                    new GitTreeEdit.Put(documentPath(key), data("Loaded title", "new owner")));
 
             var result = fixture.transitions().perform(AUTHOR, ATTESTATION, key, "submit",
                     new Change(edits, Map.of(documentPath(key), blobId(LOADED)), "Transition submit"));
@@ -114,7 +114,7 @@ class LoadedFileEditTest {
         try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.WORKFLOW)) {
             var key = loadedThenChanged(remote, fixture);
             var edits = List.<GitTreeEdit>of(
-                    new GitTreeEdit.Put(documentPath(key), data("Loaded title", "new owner", null)));
+                    new GitTreeEdit.Put(documentPath(key), data("Loaded title", "new owner")));
 
             var result = fixture.transitions().perform(AUTHOR, ATTESTATION, key, "submit",
                     Change.of(edits, "Transition submit"));

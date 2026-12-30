@@ -145,7 +145,7 @@ class RunningNumbersTest {
     @DisplayName("GDR-FORMS-9: the first save of an entry commits its number, the counter and no ULID file at once")
     void firstSaveAllocates(@Remote LocalRemote remote) {
         ObjectId main = seedMain(remote);
-        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), TestWorkflow.defaults(), null);
         var first = RunningNumbers.newKey(numbered());
         var second = RunningNumbers.newKey(numbered());
         var author = TestPersons.caller("p-author");
@@ -153,14 +153,14 @@ class RunningNumbersTest {
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             var saved = assertInstanceOf(DocumentTransitions.Result.Performed.class, fixture.perform(author, ATTESTATION,
                     first, "submit", List.of(new GitTreeEdit.Put(COLLECTION + "/" + first.id() + "/document.yaml",
-                            data("First", "owner", null)))));
+                            data("First", "owner")))));
             var target = StoreReferences.target(first);
             var afterFirst = files(remote.repository(), target);
             ObjectId firstCommit = Objects.requireNonNull(tip(remote.repository(), target));
 
             var next = assertInstanceOf(DocumentTransitions.Result.Performed.class, fixture.perform(author, ATTESTATION,
                     second, "submit", List.of(new GitTreeEdit.Put(COLLECTION + "/" + second.id() + "/document.yaml",
-                            data("Second", "owner", null)))));
+                            data("Second", "owner")))));
 
             var afterSecond = files(remote.repository(), target);
             assertAll("the allocation",
@@ -182,7 +182,7 @@ class RunningNumbersTest {
     @DisplayName("GDR-FORMS-9: the first save of an entry whose listener throws leaves the allocated key and the commit in the receipt")
     void firstSaveWithThrowingListenerFillsTheReceipt(@Remote LocalRemote remote) {
         seedMain(remote);
-        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), TestWorkflow.defaults(), null);
         var entry = RunningNumbers.newKey(numbered());
         var author = TestPersons.caller("p-author");
         var thrown = new IllegalStateException("listener");
@@ -194,7 +194,7 @@ class RunningNumbersTest {
              })) {
             var receipt = new SaveReceipt();
             var change = DocumentTransitions.Change.of(List.of(new GitTreeEdit.Put(COLLECTION + "/" + entry.id()
-                    + "/document.yaml", data("First", "owner", null))), "Transition submit");
+                    + "/document.yaml", data("First", "owner"))), "Transition submit");
             var transitions = fixture.transitions();
 
             var failure = assertThrows(IllegalStateException.class,
@@ -216,7 +216,7 @@ class RunningNumbersTest {
     @DisplayName("GDR-FORMS-9: the first save of an entry that pushes nothing leaves the key of the call in the receipt")
     void firstSaveThatPushesNothingKeepsTheKeyOfTheCall(@Remote LocalRemote remote) {
         seedMain(remote);
-        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), TestWorkflow.defaults(), null);
         var entry = RunningNumbers.newKey(numbered());
         var author = TestPersons.caller("p-author");
         var target = StoreReferences.target(entry);
@@ -225,7 +225,7 @@ class RunningNumbersTest {
                      new DocumentTransitionsTest.TestSigning(0))) {
             var receipt = new SaveReceipt();
             var change = DocumentTransitions.Change.of(List.of(new GitTreeEdit.Put(COLLECTION + "/" + entry.id()
-                    + "/document.yaml", data("First", "owner", null))), "Transition submit");
+                    + "/document.yaml", data("First", "owner"))), "Transition submit");
 
             var result = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class,
                     fixture.transitions().perform(author, ATTESTATION, entry, "submit", change, receipt));

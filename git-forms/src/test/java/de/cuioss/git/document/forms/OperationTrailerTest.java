@@ -25,6 +25,7 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.parents;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.perDocumentDefinition;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.storedWith;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -81,7 +82,7 @@ class OperationTrailerTest {
     @TempDir
     Path temp;
 
-    private Fixture open(LocalRemote remote, Workflow workflow, TestSigning signing) {
+    private Fixture open(LocalRemote remote, TestWorkflow workflow, TestSigning signing) {
         return DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(workflow), signing);
     }
 
@@ -101,7 +102,7 @@ class OperationTrailerTest {
     }
 
     private static List<GitTreeEdit> complete(DocumentKey key) {
-        return List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
+        return List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner")),
                 new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
     }
 
@@ -111,7 +112,7 @@ class OperationTrailerTest {
         seedMain(remote);
         var key = document();
         var forged = Attestation.operation(ATTESTATION, new Trailer(Attestation.TRANSITION, "approve"));
-        try (var fixture = open(remote, Workflow.defaultWorkflow(), new TestSigning(Integer.MAX_VALUE))) {
+        try (var fixture = open(remote, TestWorkflow.defaults(), new TestSigning(Integer.MAX_VALUE))) {
             performed(fixture.perform(AUTHOR, forged, key, "submit", complete(key)));
 
             var saved = trailers(remote.repository(), tip(remote.repository(), StoreReferences.target(key)));
@@ -126,7 +127,7 @@ class OperationTrailerTest {
     void saveAndDraft(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
-        try (var fixture = open(remote, Workflow.defaultWorkflow(), new TestSigning(Integer.MAX_VALUE))) {
+        try (var fixture = open(remote, TestWorkflow.defaults(), new TestSigning(Integer.MAX_VALUE))) {
             var edited = performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", complete(key)));
             var drafted = trailers(fixture.bareClone(), ObjectId.fromString(edited.commitId()));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
@@ -146,10 +147,11 @@ class OperationTrailerTest {
     void finalizeCommits(@Remote LocalRemote remote) {
         var main = seedMain(remote);
         var key = document();
-        var working = commit(remote.repository(), StoreReferences.target(key), Map.of(
-                directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review"),
-                directory(key) + "narrative/summary.adoc", bytes("A summary.\n")), main);
-        try (var fixture = open(remote, Workflow.defaultWorkflow(), new TestSigning(Integer.MAX_VALUE))) {
+        var working = commit(remote.repository(), StoreReferences.target(key),
+                storedWith(directory(key) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "review",
+                        Map.of(directory(key) + "narrative/summary.adoc", bytes("A summary.\n"))),
+                main);
+        try (var fixture = open(remote, TestWorkflow.defaults(), new TestSigning(Integer.MAX_VALUE))) {
             value(fixture.writer().fetch());
 
             var approved = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
@@ -171,11 +173,12 @@ class OperationTrailerTest {
     void resumedFinalize(@Remote LocalRemote remote) {
         var main = seedMain(remote);
         var key = document();
-        commit(remote.repository(), StoreReferences.target(key), Map.of(
-                directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review"),
-                directory(key) + "narrative/summary.adoc", bytes("A summary.\n")), main);
+        commit(remote.repository(), StoreReferences.target(key),
+                storedWith(directory(key) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "review",
+                        Map.of(directory(key) + "narrative/summary.adoc", bytes("A summary.\n"))),
+                main);
         var signing = new TestSigning(1);
-        try (var fixture = open(remote, Workflow.defaultWorkflow(), signing)) {
+        try (var fixture = open(remote, TestWorkflow.defaults(), signing)) {
             value(fixture.writer().fetch());
             var first = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
             var save = tip(remote.repository(), StoreReferences.target(key));
@@ -201,10 +204,11 @@ class OperationTrailerTest {
         var main = seedMain(remote);
         var key = document();
         var target = StoreReferences.target(key);
-        var stale = commit(remote.repository(), target, Map.of(
-                directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "approved"),
-                directory(key) + "narrative/summary.adoc", bytes("A summary.\n"),
-                directory(key) + DocumentLayout.OUTPUT_FILE, bytes("stale\n")), main);
+        var stale = commit(remote.repository(), target,
+                storedWith(directory(key) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "approved",
+                        Map.of(directory(key) + "narrative/summary.adoc", bytes("A summary.\n"),
+                                directory(key) + DocumentLayout.OUTPUT_FILE, bytes("stale\n"))),
+                main);
         try (var fixture = open(remote, DocumentTransitionsTest.selfLoopWorkflow(),
                      new TestSigning(Integer.MAX_VALUE))) {
             value(fixture.writer().fetch());

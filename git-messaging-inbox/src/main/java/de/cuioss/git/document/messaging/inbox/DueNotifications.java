@@ -27,7 +27,7 @@ import java.util.Optional;
 import de.cuioss.git.document.forms.DocumentEntry;
 import de.cuioss.git.document.forms.DocumentIndex;
 import de.cuioss.git.document.forms.DocumentQuery;
-import de.cuioss.git.document.forms.DocumentTransitions.Definition;
+import de.cuioss.git.document.forms.DocumentDefinition;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.Finder;
 import de.cuioss.git.document.store.StoreIndex;
@@ -82,7 +82,7 @@ public final class DueNotifications implements Finder<DueNotification, DueQuery>
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException for definitions {@link DocumentIndex} refuses
      */
-    public DueNotifications(Collection<Definition> definitions, StoreIndex<DocumentEntry> index, Repository clone) {
+    public DueNotifications(Collection<DocumentDefinition> definitions, StoreIndex<DocumentEntry> index, Repository clone) {
         this.documents = new WorkflowDocuments(definitions, index, clone);
         this.index = index;
         this.clone = clone;

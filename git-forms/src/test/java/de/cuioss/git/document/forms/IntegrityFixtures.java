@@ -62,29 +62,71 @@ final class IntegrityFixtures {
      * {@code released}.
      */
     static final String WORKFLOW = """
-            initial: draft
-            states:
-              - draft
-              - review
-              - { name: approved, finalized: true }
-              - { name: released, finalized: true, frozen: true }
-            transitions:
-              - { id: edit,    from: draft,    to: draft, mechanism: intermediate-save }
-              - { id: submit,  from: draft,    to: review }
-              - { id: note,    from: review,   to: review }
-              - { id: rework,  from: review,   to: draft }
-              - { id: approve, from: review,   to: approved, step-up: false }
-              - { id: release, from: review,   to: released, step-up: false }
-              - { id: revise,  from: approved, to: draft }
+            start draft
+
+            state draft
+                link next edit [noop] ()
+                    mechanism intermediate-save
+                    do doc.perform
+                        performed -> draft
+                link next submit [noop] ()
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next note [noop] ()
+                    do doc.perform
+                        performed -> review
+                link next rework [noop] ()
+                    do doc.perform
+                        performed -> draft
+                link next approve [noop] ()
+                    step-up no
+                    do doc.perform
+                        performed -> approved
+                link next release [noop] ()
+                    step-up no
+                    do doc.perform
+                        performed -> released
+
+            state approved
+                finalized
+                link next revise [noop] ()
+                    do doc.perform
+                        performed -> draft
+
+            state released terminal done success
+                finalized
+                frozen
             """;
 
     private IntegrityFixtures() {
     }
 
-    static Workflow workflow(String text) {
-        var parsed = Workflow.parse("workflows/integrity.yaml", bytes(text));
-        assertTrue(parsed.isOk(), () -> "the workflow is read: " + parsed.detail());
-        return Objects.requireNonNull(parsed.value());
+    /** The workflow of the body of a unit ({@link TestWorkflow#text}), without stages and deadlines. */
+    static TestWorkflow workflow(String body) {
+        return TestWorkflow.of(body);
+    }
+
+    /**
+     * The body of a unit with other clauses of one transition: the lines between its {@code link} and its
+     * {@code do} are replaced.
+     *
+     * @param body       the body of a unit, its transitions written as in {@link #WORKFLOW}
+     * @param transition the id of the transition
+     * @param clauses    the clauses the transition has afterwards, each without indentation
+     */
+    static String withClauses(String body, String transition, String... clauses) {
+        String link = "    link next " + transition + " [noop] ()\n";
+        int start = body.indexOf(link);
+        assertTrue(start >= 0, () -> "the body declares the transition " + transition);
+        int from = start + link.length();
+        int to = body.indexOf("        do doc.perform\n", from);
+        var replaced = new StringBuilder(body.substring(0, from));
+        for (String clause : clauses) {
+            replaced.append("        ").append(clause).append('\n');
+        }
+        return replaced.append(body.substring(to)).toString();
     }
 
     static Fixture open(Path temp, LocalRemote remote, String workflow) {
@@ -97,7 +139,7 @@ final class IntegrityFixtures {
 
     /** The edits of a complete document with a title: its fields and the fragment the template inserts. */
     static List<GitTreeEdit> complete(DocumentKey key, String title) {
-        return List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data(title, "owner", null)),
+        return List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data(title, "owner")),
                 summary(key, "A summary.\n"));
     }
 

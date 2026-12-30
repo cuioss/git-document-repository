@@ -33,8 +33,9 @@ import org.jspecify.annotations.Nullable;
  * files of its directory before and after are compared, and the difference counts as changed content unless it is
  * one of
  * <ul>
- * <li>the keys {@code gdr.kind} and {@code gdr.state} of {@value DocumentLayout#DOCUMENT_FILE}, which every transition
- * writes;</li>
+ * <li>the key {@code gdr.kind} of {@value DocumentLayout#DOCUMENT_FILE}, which every transition writes;</li>
+ * <li>the files of the reserved directory of the document or entry ({@link DocumentLayout#isReserved}), the status
+ * ({@link DocumentStatus}) among them, which are the library's;</li>
  * <li>the key {@code gdr.completion} of the part of a stage, which a {@code complete} or {@code reopen} of the stage
  * writes, also into a part that did not exist; in a part no stage owns the key is content;</li>
  * <li>the generated output {@value DocumentLayout#OUTPUT_FILE}, which every save regenerates from the data.</li>
@@ -151,7 +152,7 @@ final class ContentChange {
         if (document.isEmpty()) {
             return created(after, documentPath, output);
         }
-        if (!sameData(document, after.content().apply(documentPath), Reserved.KIND_KEY, Reserved.STATE_KEY)) {
+        if (!sameData(document, after.content().apply(documentPath), Reserved.KIND_KEY)) {
             return true;
         }
         Set<String> paths = new LinkedHashSet<>(before.blobIds().keySet());
@@ -191,7 +192,7 @@ final class ContentChange {
             return true;
         }
         Optional<byte[]> document = after.content().apply(documentPath);
-        @Nullable Map<String, @Nullable Object> data = data(document, Reserved.KIND_KEY, Reserved.STATE_KEY);
+        @Nullable Map<String, @Nullable Object> data = data(document, Reserved.KIND_KEY);
         return document.isPresent() && (data == null || !data.isEmpty());
     }
 

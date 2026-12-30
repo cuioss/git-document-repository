@@ -89,11 +89,29 @@ class RefusedMatchLocationTest {
             """.formatted(UNANCHORED);
 
     private static final String WORKFLOW = """
-            states: [draft, review, approved]
-            transitions:
-              - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
-              - { id: submit,  from: draft,  to: review,   mechanism: save }
-              - { id: approve, from: review, to: approved, mechanism: finalize, step-up: false }
+            start draft
+
+            state draft
+                link next edit [noop] ()
+                    mechanism intermediate-save
+                    do doc.perform
+                        performed -> draft
+                link next submit [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next approve [noop] ()
+                    mechanism finalize
+                    step-up no
+                    do doc.perform
+                        performed -> approved
+
+            state approved terminal done success
+            """;
+
+    private static final String STAGES = """
             stages:
               - { name: report, part: report }
             """;
@@ -207,7 +225,7 @@ class RefusedMatchLocationTest {
     @DisplayName("GDR-FORMS-5, GDR-FORMS-2: the completion of a stage is refused at the field of a match its check of the mandatory fields refuses")
     void completionRefusedAtItsField(@Remote LocalRemote remote) {
         var schema = Objects.requireNonNull(FormSchema.parse("schemas/staged.schema.json", bytes(STAGED)).value());
-        var workflow = Objects.requireNonNull(Workflow.parse("workflows/staged.yaml", bytes(WORKFLOW)).value());
+        var workflow = TestWorkflow.of(WORKFLOW, STAGES);
         var template = Objects.requireNonNull(
                 DocumentTemplate.parse("templates/staged.adoc.tpl", bytes("= {{title}}\n")).value());
         var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema, workflow,
@@ -215,7 +233,6 @@ class RefusedMatchLocationTest {
         Map<String, @Nullable Object> document = new LinkedHashMap<>();
         document.put("title", "A title");
         document.put("entries", List.of("first"));
-        document.put("gdr", Map.of("state", "draft"));
         Map<String, @Nullable Object> report = new LinkedHashMap<>();
         report.put("entries", Map.of("mail", Generators.letterStrings(1, 1).next().repeat(3000)));
         Map<String, @Nullable Object> joined = new LinkedHashMap<>(document);

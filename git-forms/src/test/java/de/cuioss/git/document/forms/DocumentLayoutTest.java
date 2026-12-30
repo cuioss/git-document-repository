@@ -277,8 +277,8 @@ class DocumentLayoutTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-3: the reserved directory is <collection>/<id>/gdr, and an index contributor reads no"
-                + " file of it")
+        @DisplayName("GDR-FORMS-3: the reserved directory is <collection>/<id>/gdr, and an index contributor reads the"
+                + " status of the document there and no other file of it")
         void reservedDirectoryIsNotRead() {
             var collection = name();
             var id = name();
@@ -288,7 +288,13 @@ class DocumentLayoutTest {
             assertAll(
                     () -> assertEquals(directory + "/gdr", layout.reserved(id).value(), "its path"),
                     () -> assertEquals(FormsOutcome.INVALID, layout.reserved("a/b").outcome(), "an id of two segments"),
-                    () -> assertFalse(layout.isRead(directory + "/gdr/" + name() + ".yaml"), "a file of it"),
+                    () -> assertTrue(layout.isRead(directory + "/gdr/status.yaml"), "the status of the document is"),
+                    () -> assertEquals(directory + "/gdr/status.yaml",
+                            DocumentStatus.path(directory + "/document.yaml"), "its path, beside the file it belongs to"),
+                    () -> assertFalse(layout.isRead(directory + "/gdr/status.yaml/" + name()), "a file below its path"),
+                    () -> assertFalse(layout.isRead(directory + "/gdr/" + name() + "/status.yaml"),
+                            "a file of its name deeper"),
+                    () -> assertFalse(layout.isRead(directory + "/gdr/" + name() + ".yaml"), "another file of it"),
                     () -> assertFalse(layout.isRead(directory + "/gdr/" + name() + "/" + name()), "a file deeper"),
                     () -> assertFalse(layout.isRead(directory + "/gdr"), "a file at its place"),
                     () -> assertTrue(layout.isRead(directory + "/gdr.yaml"), "a file whose name starts with it is"),
@@ -298,7 +304,9 @@ class DocumentLayoutTest {
                     () -> assertTrue(layout.isRead(collection + "/gdr/document.yaml"),
                             "the fields of a document whose id is its name are"),
                     () -> assertFalse(layout.isRead(collection + "/gdr/gdr/" + name()),
-                            "the reserved directory of that document is not"));
+                            "the reserved directory of that document is not"),
+                    () -> assertTrue(layout.isRead(collection + "/gdr/gdr/status.yaml"),
+                            "the status of that document is"));
         }
 
         @Test

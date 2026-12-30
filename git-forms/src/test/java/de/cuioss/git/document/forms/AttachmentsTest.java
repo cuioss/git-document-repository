@@ -95,12 +95,12 @@ class AttachmentsTest {
 
     static Kind kind(@Nullable Long attachmentsMaxSize) {
         return new Kind("item", "register", COLLECTION, "schemas/item.schema.json", "templates/item.adoc.tpl",
-                "workflows/approval.yaml", null, attachmentsMaxSize, "");
+                "workflows/approval.cwf", null, null, attachmentsMaxSize, "");
     }
 
     private Fixture open(LocalRemote remote, @Nullable Long kindLimit, @Nullable Long storeLimit) {
         return DocumentTransitionsTest.open(temp, remote,
-                defined(kind(kindLimit), schema(), Workflow.defaultWorkflow(), template()), storeLimit);
+                defined(kind(kindLimit), schema(), TestWorkflow.defaults(), template()), storeLimit);
     }
 
     private Fixture open(LocalRemote remote) {
@@ -108,7 +108,7 @@ class AttachmentsTest {
     }
 
     private static Attachments attachments(Fixture fixture) {
-        return new Attachments(fixture.writer(), kind(null), schema(), Workflow.defaultWorkflow(), null);
+        return new Attachments(fixture.writer(), kind(null), schema(), DocumentUnits.defaultUnits(), null);
     }
 
     private static InputStream stream(byte[] content) {
@@ -164,7 +164,7 @@ class AttachmentsTest {
 
     /** The edits of a complete document: its fields and the fragment the template inserts. */
     private static List<GitTreeEdit> fields(DocumentKey key, String title) {
-        return List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data(title, "owner", null)),
+        return List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data(title, "owner")),
                 new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
     }
 
@@ -209,10 +209,13 @@ class AttachmentsTest {
                             "the save keeps the file"),
                     () -> assertEquals(FormsResult.ok(List.of(attachment)), Attachment.list(document),
                             "the save keeps the entry"),
-                    () -> assertEquals(Map.of("kind", "item", "state", "review", "files", Map.of(attachment.id(), Map.of(
+                    () -> assertEquals(Map.of("kind", "item", "files", Map.of(attachment.id(), Map.of(
                                     "name", "Offer 2026 (final).PDF", "media-type", PDF, "size",
                                     (long) CONTENT.length))), document.get("gdr"),
-                            "the entry is stored under gdr.files, beside the kind and the state"),
+                            "the entry is stored under gdr.files, beside the kind"),
+                    () -> assertEquals(new String(TestWorkflow.status("review"), StandardCharsets.UTF_8),
+                            onBranch.get(TestWorkflow.statusPath(directory(key) + DocumentLayout.DOCUMENT_FILE)),
+                            "the state of the save lies in the status"),
                     () -> assertArrayEquals(CONTENT, fromBranch, "opened at the target branch"));
         }
     }
@@ -281,8 +284,8 @@ class AttachmentsTest {
                     () -> assertTrue(afterFirst.containsKey(attachments.path(key, kept)), "the other file kept"),
                     () -> assertEquals(FormsResult.ok(List.of(kept)), Attachment.list(decoded(
                             afterFirst.get(directory(key) + DocumentLayout.DOCUMENT_FILE))), "the other entry kept"),
-                    () -> assertEquals(Map.of("kind", "item", "state", "review"), decoded(afterSecond.get(directory(key)
-                            + DocumentLayout.DOCUMENT_FILE)).get("gdr"), "no files left: the kind and the state only"),
+                    () -> assertEquals(Map.of("kind", "item"), decoded(afterSecond.get(directory(key)
+                            + DocumentLayout.DOCUMENT_FILE)).get("gdr"), "no files left: the kind only"),
                     () -> assertFalse(onBranch.keySet().stream().anyMatch(path -> path.contains("/files/")),
                             "the save removes the files from the tip"),
                     () -> assertArrayEquals(CONTENT, fromHistory,
@@ -343,7 +346,7 @@ class AttachmentsTest {
         var key = document();
         var unread = new Unread();
         try (var fixture = open(remote, 4L, null)) {
-            var attachments = new Attachments(fixture.writer(), kind(4L), schema(), Workflow.defaultWorkflow(), null);
+            var attachments = new Attachments(fixture.writer(), kind(4L), schema(), DocumentUnits.defaultUnits(), null);
 
             var tooLarge = attachments.attach(AUTHOR, key, "a.pdf", PDF, unread, 5, "Attach");
             var atLimit = attachments.attach(AUTHOR, key, "a.pdf", PDF, stream(bytes("%PDF")), 4, "Attach");
@@ -365,7 +368,7 @@ class AttachmentsTest {
         var key = document();
         var unread = new Unread();
         try (var fixture = open(remote, 1_000L, 8L)) {
-            var raising = new Attachments(fixture.writer(), kind(1_000L), schema(), Workflow.defaultWorkflow(), null);
+            var raising = new Attachments(fixture.writer(), kind(1_000L), schema(), DocumentUnits.defaultUnits(), null);
             var unlimited = attachments(fixture);
 
             var aboveStore = raising.attach(AUTHOR, key, "a.pdf", PDF, unread, 9, "Attach");
@@ -420,7 +423,7 @@ class AttachmentsTest {
             // the lookups of an attach are the resolution and the draft write: before the second, after the file of the
             // document was read, the autosave of the author lands
             TestPersons.beforeLookup(caller, 1, () -> value(fixture.writer().draft(caller, key,
-                    List.of(new GitTreeEdit.Put(documentPath, data("Autosaved", "owner", null))), "Autosave")));
+                    List.of(new GitTreeEdit.Put(documentPath, data("Autosaved", "owner"))), "Autosave")));
 
             var attachment = attached(attachments.attach(caller, key, "a.pdf", PDF, stream(CONTENT), CONTENT.length,
                     "Attach"));
@@ -451,7 +454,7 @@ class AttachmentsTest {
             Runnable[] autosave = new Runnable[1];
             autosave[0] = () -> {
                 value(fixture.writer().draft(caller, key, List.of(new GitTreeEdit.Put(documentPath,
-                        data("Autosave " + autosaves.incrementAndGet(), "owner", null))), "Autosave"));
+                        data("Autosave " + autosaves.incrementAndGet(), "owner"))), "Autosave"));
                 TestPersons.beforeLookup(caller, 0, autosave[0]);
             };
             TestPersons.beforeLookup(caller, 1, autosave[0]);
@@ -486,7 +489,7 @@ class AttachmentsTest {
         var key = document();
         var documentPath = directory(key) + DocumentLayout.DOCUMENT_FILE;
         commit(remote.repository(), StoreReferences.target(key),
-                Map.of(documentPath, bytes("title: a\ngdr:\n  kind: invoice\n  state: draft\n")), main);
+                Map.of(documentPath, bytes("title: a\ngdr:\n  kind: invoice\n")), main);
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
 
@@ -541,7 +544,7 @@ class AttachmentsTest {
         Map<String, @Nullable Object> fields = new LinkedHashMap<>();
         fields.put("title", "First");
         fields.put("owner", "owner");
-        fields.put("gdr", Map.of("state", "draft", "files", Map.of(attachment.id(), attachment.entry())));
+        fields.put("gdr", Map.of("files", Map.of(attachment.id(), attachment.entry())));
         Map<String, byte[]> files = new LinkedHashMap<>();
         files.put(directory(key) + DocumentLayout.DOCUMENT_FILE, new YamlDocumentCodec(schema()).encode(fields));
         files.put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n"));

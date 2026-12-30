@@ -80,7 +80,7 @@ class ForeignVersionTagTest {
                 : new DocumentKey(kind.documentCollection(), Ulid.next());
         String directory = kind.documentCollection().directory() + "/" + key.id() + "/";
         List<GitTreeEdit> edits = new ArrayList<>();
-        edits.add(new GitTreeEdit.Put(directory + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)));
+        edits.add(new GitTreeEdit.Put(directory + DocumentLayout.DOCUMENT_FILE, data("First", "owner")));
         if (kind.isNumbered()) {
             return performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", edits));
         }

@@ -47,7 +47,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * where it marks no field; the locations a schema marks; the marked fields of data that hold a value, found from the
  * structure of the schema also for data the schema refuses, below {@code items}, behind a {@code $ref} and under every
  * keyword that applies a schema to a field; the pointers named for them; the name field with a mark; and a mark on a
- * field whose value the index holds, refused by {@link DocumentTransitions.Definition#of}.
+ * field whose value the index holds, refused by {@link DocumentDefinition#of}.
  * <p>
  * The keyword, the schema texts, the pointers and the details are the contract and kept as literals.
  */
@@ -378,19 +378,27 @@ class PersonalDataTest {
     }
 
     private static final String WORKFLOW = """
-            states: [draft, review]
-            transitions:
-              - { id: submit, from: draft, to: review, mechanism: save }
+            start draft
+
+            state draft
+                link next submit [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+
+            state review terminal done success
+            """;
+
+    private static final String DEADLINES = """
             deadlines:
               - { state: draft, within: P1D }
               - { state: review, field: due, met-by: answered }
               - { state: review, field: entered, offset: P14D }
             """;
 
-    private static FormsResult<DocumentTransitions.Definition> definition(String properties) {
+    private static FormsResult<DocumentDefinition> definition(String properties) {
         var kind = new Kind("note", "register", "notes", PATH, "templates/note.adoc.tpl", "workflows/w.yaml", null);
-        return DocumentTransitions.Definition.of(kind, schema("{ \"properties\": {" + properties + "} }"),
-                Objects.requireNonNull(Workflow.parse("workflows/w.yaml", bytes(WORKFLOW)).value()),
+        return TestWorkflow.of(WORKFLOW, DEADLINES).definition(kind, schema("{ \"properties\": {" + properties + "} }"),
                 Objects.requireNonNull(DocumentTemplate.parse("templates/note.adoc.tpl", bytes("= Note\n")).value()));
     }
 

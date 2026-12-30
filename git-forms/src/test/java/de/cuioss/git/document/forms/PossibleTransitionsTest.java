@@ -17,11 +17,11 @@ package de.cuioss.git.document.forms;
 
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.commit;
-import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.perDocumentDefinition;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.stored;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static org.easymock.EasyMock.anyObject;
@@ -86,7 +86,7 @@ class PossibleTransitionsTest {
     private static ObjectId inReview(LocalRemote remote, DocumentKey key) {
         var main = seedMain(remote);
         return commit(remote.repository(), StoreReferences.target(key),
-                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
+                stored(directory(key) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "review"), main);
     }
 
     /** Returns {@code null} where the signature forbids it, as a check that returns no result does. */
@@ -226,7 +226,7 @@ class PossibleTransitionsTest {
         seedMain(remote);
         var key = document();
         try (var fixture = DocumentTransitionsTest.open(temp, remote,
-                     perDocumentDefinition(Workflow.defaultWorkflow()), new TestSigning(Integer.MAX_VALUE))) {
+                     perDocumentDefinition(TestWorkflow.defaults()), new TestSigning(Integer.MAX_VALUE))) {
             var possible = fixture.transitions().possible(AUTHOR, key);
 
             assertEquals(FormsResult.ok(new PossibleTransitions("draft", true, List.of(

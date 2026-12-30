@@ -24,7 +24,6 @@ import java.util.Optional;
 import java.util.Set;
 
 
-import de.cuioss.git.document.forms.DocumentTransitions.Definition;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.IndexContributor;
@@ -35,18 +34,19 @@ import org.jspecify.annotations.Nullable;
  * The index contributor of one kind (GDR-FORMS-11): it builds the {@link DocumentEntry} of every document or entry of
  * the collection of the kind from the kind's schema and workflow.
  * <p>
- * It decodes the file of the document, joins it with its parts and keeps the state (the initial state when the file
- * has no {@code gdr.state}), the name the file holds in the name field ({@link FormSchema#titleProperty()}) unless the
+ * It decodes the file of the document, joins it with its parts and keeps the state its status names
+ * ({@link DocumentStatus#stated}: the initial state for a document without a status), the name the file holds in the
+ * name field ({@link FormSchema#titleProperty()}) unless the
  * schema marks it as personal data, the
  * status per stage ({@link Stages#status(Stage, Map)}), the string values of the fields the {@code field}
  * rules of the workflow name, the positions of the deadlines whose {@code when} does not hold and of those whose
  * {@code met-by} field is set, the values of the tag fields, and the JSON Pointers of the fields marked as personal data
  * that hold a value (GDR-FORMS-21), never such a value or other data. A document without its file is left
  * out; a file or a part that cannot be decoded, a part whose property the file holds as well, data nested deeper than
- * {@link DocumentLayout#join} takes, a file whose reserved key is no mapping or holds a state that is no
- * string, and a file that records another kind than the kind of the collection (GDR-FORMS-15) gives
- * {@link DocumentEntry#unreadable()}. The contributor reads no attached file ({@link IndexContributor#reads(String)}),
- * so the index holds none in memory.
+ * {@link DocumentLayout#join} takes, a file whose reserved key is no mapping or holds a state, a status that cannot
+ * be decoded, and a file that records another kind than the kind of the collection (GDR-FORMS-15) gives
+ * {@link DocumentEntry#unreadable()}. The contributor reads no attached file and, of the reserved directory, the
+ * status alone ({@link IndexContributor#reads(String)}), so the index holds no attached file in memory.
  * <p>
  * The tag fields and the marked fields are found from the structure of the schema and the data ({@link SchemaFields}),
  * not from a validation, so a stored document the schema no longer accepts is found by them as well. An instance holds no
@@ -54,7 +54,7 @@ import org.jspecify.annotations.Nullable;
  */
 final class DocumentEntries implements IndexContributor<DocumentEntry> {
 
-    private final Definition definition;
+    private final DocumentDefinition definition;
     private final DocumentCollection collection;
     private final DocumentLayout layout;
     private final YamlDocumentCodec codec;
@@ -66,13 +66,13 @@ final class DocumentEntries implements IndexContributor<DocumentEntry> {
      * @param definition the kind, its schema and its workflow
      * @throws IllegalArgumentException if the collection or the layout of the kind cannot be created
      */
-    DocumentEntries(Definition definition) {
+    DocumentEntries(DocumentDefinition definition) {
         this.definition = definition;
         this.collection = collection(definition.kind());
         this.layout = new DocumentLayout(definition.kind(), definition.schema());
         this.codec = new YamlDocumentCodec(definition.schema());
         Set<String> fields = new LinkedHashSet<>();
-        for (Deadline deadline : definition.workflow().deadlines()) {
+        for (Deadline deadline : definition.stages().deadlines()) {
             switch (deadline.rule()) {
                 case Deadline.DateField(String name) -> fields.add(name);
                 case Deadline.FieldOffset(String name, var _) -> fields.add(name);
@@ -122,17 +122,21 @@ final class DocumentEntries implements IndexContributor<DocumentEntry> {
             return DocumentEntry.unreadable();
         }
         Map<String, @Nullable Object> data = Objects.requireNonNull(decoded.value());
-        Optional<String> state = Reserved.state(data, definition.workflow().initialState());
-        if (state.isEmpty() || !Reserved.recordsNoOtherKind(data, definition.kind().id())) {
+        String statusPath = DocumentStatus.path(Objects.requireNonNull(path.value()));
+        FormsResult<String> status = DocumentStatus.stated(Optional.ofNullable(document.files().get(statusPath)),
+                statusPath, definition.units());
+        if (!status.isOk() || DocumentStatus.refusal(data, definition.kind().id()).isPresent()) {
             return DocumentEntry.unreadable();
         }
-        Optional<Map<String, @Nullable Object>> joined = layout.joinFiles(key.id(), data, document.files(), codec);
+        String state = Objects.requireNonNull(status.value());
+        Optional<Map<String, @Nullable Object>> joined = layout.joinFiles(key.id(),
+                DocumentStatus.withState(data, state), document.files(), codec);
         if (joined.isEmpty()) {
             return DocumentEntry.unreadable();
         }
         Map<String, @Nullable Object> whole = joined.get();
         SchemaFields.Found found = definition.schema().fields(whole);
-        return new DocumentEntry(state.get(), definition.schema().titleOf(data), stages(whole), keptFields(whole),
+        return new DocumentEntry(state, definition.schema().titleOf(data), stages(whole), keptFields(whole),
                 notHolding(whole), met(whole), found.tags(), found.personal());
     }
 
@@ -144,7 +148,7 @@ final class DocumentEntries implements IndexContributor<DocumentEntry> {
     /** The status of every stage of the workflow for the joined data, in the order of the workflow. */
     private Map<String, StageStatus> stages(Map<String, @Nullable Object> whole) {
         Map<String, StageStatus> status = new LinkedHashMap<>();
-        for (Stage stage : definition.workflow().stages()) {
+        for (Stage stage : definition.stages().stages()) {
             status.put(stage.name(), Stages.status(stage, whole));
         }
         return status;
@@ -164,7 +168,7 @@ final class DocumentEntries implements IndexContributor<DocumentEntry> {
     /** The positions in the workflow of the deadlines whose {@code when} does not hold for the joined data. */
     private Set<Integer> notHolding(Map<String, @Nullable Object> whole) {
         Set<Integer> positions = new LinkedHashSet<>();
-        List<Deadline> deadlines = definition.workflow().deadlines();
+        List<Deadline> deadlines = definition.stages().deadlines();
         for (int position = 0; position < deadlines.size(); position++) {
             Condition when = deadlines.get(position).when();
             if (when != null && !when.holds(whole)) {
@@ -180,7 +184,7 @@ final class DocumentEntries implements IndexContributor<DocumentEntry> {
      */
     private Set<Integer> met(Map<String, @Nullable Object> whole) {
         Set<Integer> positions = new LinkedHashSet<>();
-        List<Deadline> deadlines = definition.workflow().deadlines();
+        List<Deadline> deadlines = definition.stages().deadlines();
         for (int position = 0; position < deadlines.size(); position++) {
             @Nullable String field = deadlines.get(position).metBy();
             @Nullable Object value = field == null ? null : DataField.value(whole, field);

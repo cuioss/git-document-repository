@@ -18,7 +18,7 @@ package de.cuioss.git.document.forms;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.commit;
-import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.stored;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
@@ -55,7 +55,6 @@ import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.store.DocumentKey;
-import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -85,25 +84,58 @@ class FrozenStateTest {
 
     /** The states and transitions of a staged workflow whose {@code release} enters a frozen state. */
     private static final String STAGED = """
-            states: [draft, review, { name: released, finalized: true, frozen: true }]
-            transitions:
-              - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
-              - { id: submit,  from: draft,  to: review,   mechanism: save }
-              - { id: release, from: review, to: released, mechanism: finalize, step-up: false }
+            start draft
+
+            state draft
+                link next edit [noop] ()
+                    mechanism intermediate-save
+                    do doc.perform
+                        performed -> draft
+                link next submit [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next release [noop] ()
+                    mechanism finalize
+                    step-up no
+                    do doc.perform
+                        performed -> released
+
+            state released terminal done success
+                finalized
+                frozen
             """;
 
     /** Two finalize transitions into the frozen state, each with a right of its own, one with verification. */
     private static final String TWO_WAYS = """
-            initial: draft
-            states:
-              - draft
-              - review
-              - { name: released, finalized: true, frozen: true }
-            transitions:
-              - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
-              - { id: submit,  from: draft,  to: review }
-              - { id: release, from: review, to: released, step-up: false, right: release }
-              - { id: publish, from: review, to: released, step-up: true,  right: publish }
+            start draft
+
+            state draft
+                link next edit [noop] ()
+                    mechanism intermediate-save
+                    do doc.perform
+                        performed -> draft
+                link next submit [noop] ()
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next release [noop] ()
+                    step-up no
+                    right release
+                    do doc.perform
+                        performed -> released
+                link next publish [noop] ()
+                    step-up yes
+                    right publish
+                    do doc.perform
+                        performed -> released
+
+            state released terminal done success
+                finalized
+                frozen
             """;
 
     @TempDir
@@ -117,12 +149,12 @@ class FrozenStateTest {
         return fixture;
     }
 
-    /** The files of the tip of the working branch of a document with another state in its file. */
+    /** The files of the tip of the working branch of a document with another state in its status. */
     private static Map<String, byte[]> inState(LocalRemote remote, DocumentKey key, String state) {
         Map<String, byte[]> moved = new LinkedHashMap<>();
         files(remote.repository(), StoreReferences.target(key)).forEach((path, content) -> moved.put(path,
                 bytes(content)));
-        moved.put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("A title", "owner", state));
+        moved.put(TestWorkflow.statusPath(directory(key) + DocumentLayout.DOCUMENT_FILE), TestWorkflow.status(state));
         return moved;
     }
 
@@ -198,9 +230,7 @@ class FrozenStateTest {
                      new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, check)) {
             submitted(fixture, key);
             // the save of a finalize through release, whose version was not created
-            Map<String, byte[]> saved = new LinkedHashMap<>();
-            files(remote.repository(), target).forEach((path, text) -> saved.put(path,
-                    bytes(text.replace("state: review", "state: released"))));
+            Map<String, byte[]> saved = inState(remote, key, "released");
             var unfinished = savedThrough(remote.repository(), target, "release", saved,
                     tip(remote.repository(), target));
             value(fixture.writer().fetch());
@@ -280,7 +310,7 @@ class FrozenStateTest {
         var key = document();
         var target = StoreReferences.target(key);
         var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
-        var inReview = commit(remote.repository(), target, Map.of(document, data("First", "owner", "review")), main);
+        var inReview = commit(remote.repository(), target, stored(document, "First", "owner", "review"), main);
         var racing = TestPersons.caller("p-racing-save");
         try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW)) {
             value(fixture.writer().fetch());
@@ -288,7 +318,7 @@ class FrozenStateTest {
             // state was read as review, the finalize of another writer reaches the branch
             ObjectId[] released = new ObjectId[1];
             TestPersons.beforeLookup(racing, 2, () -> released[0] = savedThrough(remote.repository(), target,
-                    "release", Map.of(document, data("First", "owner", "released")), inReview));
+                    "release", stored(document, "First", "owner", "released"), inReview));
 
             var result = fixture.perform(racing, ATTESTATION, key, "note", List.of(summary(key, "Too late.\n")));
 
@@ -357,12 +387,12 @@ class FrozenStateTest {
         var main = seedMain(remote);
         var key = document();
         var seeded = commit(remote.repository(), StoreReferences.target(key),
-                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "released")), main);
+                stored(directory(key) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "released"), main);
         var content = bytes("an offer");
         try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW)) {
             value(fixture.writer().fetch());
             var attachments = new Attachments(fixture.writer(), DocumentTransitionsTest.perDocument(),
-                    DocumentTransitionsTest.schema(), IntegrityFixtures.workflow(WORKFLOW), null);
+                    DocumentTransitionsTest.schema(), IntegrityFixtures.workflow(WORKFLOW).units(), null);
             var attachment = Objects.requireNonNull(Attachment.of(Ulid.next(),
                     "offer.txt", "text/plain", content.length).value());
 
@@ -385,33 +415,34 @@ class FrozenStateTest {
     @Test
     @DisplayName("GDR-FORMS-17: frozen marks a finalized state that is entered on finalize and never left")
     void frozenInTheWorkflowFile() {
-        var workflow = IntegrityFixtures.workflow(WORKFLOW);
+        var units = IntegrityFixtures.workflow(WORKFLOW).units();
+        String notFinalized = WORKFLOW.replace("state review\n", "state review\n    frozen\n");
+        String left = WORKFLOW.replace("""
+                state released terminal done success
+                    finalized
+                    frozen
+                """, """
+                state released
+                    finalized
+                    frozen
+                    link next recall [noop] ()
+                        do doc.perform
+                            performed -> draft
+                """);
+        String onSave = IntegrityFixtures.withClauses(WORKFLOW, "release", "mechanism save");
+        String initial = WORKFLOW.replace("start draft", "start released");
+
         assertAll(
                 () -> assertEquals(List.of(false, false, true, true),
-                        List.of(workflow.isFrozen("review"), workflow.isFrozen("approved"),
-                                workflow.isFrozen("released"), workflow.hasFrozenState()), "the marked state"),
-                () -> assertEquals(malformed(
-                        "workflows/w.yaml: states[1].frozen: only a finalized state is frozen"),
-                        parse(WORKFLOW.replace("- review", "- { name: review, frozen: true }")),
-                        "a state that is not finalized"),
-                () -> assertEquals(malformed("workflows/w.yaml: transitions[6].from: a frozen state"),
-                        parse(WORKFLOW.replace("from: approved, to: draft", "from: released, to: draft")),
-                        "a transition that leaves a frozen state"),
-                () -> assertEquals(malformed(
-                        "workflows/w.yaml: transitions[5].mechanism: a frozen state is entered on finalize"),
-                        parse(WORKFLOW.replace("to: released, step-up: false", "to: released, mechanism: save")),
-                        "a frozen state entered on save"),
-                () -> assertEquals(malformed("workflows/w.yaml: initial: a frozen state"),
-                        parse(WORKFLOW.replace("initial: draft", "initial: released")), "a frozen initial state"));
-    }
-
-    private static FormsResult<Boolean> malformed(String detail) {
-        return new FormsResult<>(new FormsResult.PassedOn(StoreOutcome.MALFORMED), null, detail);
-    }
-
-    private static FormsResult<Boolean> parse(String text) {
-        var parsed = Workflow.parse("workflows/w.yaml", bytes(text));
-        return parsed.isOk() ? FormsResult.ok(Boolean.TRUE) : new FormsResult<>(parsed.outcome(), null,
-                parsed.detail());
+                        List.of(units.isFrozen("review"), units.isFrozen("approved"), units.isFrozen("released"),
+                                units.hasFrozenState()), "the marked state"),
+                () -> DocumentUnitsTest.assertFinding(TestWorkflow.parse(notFinalized, null), notFinalized,
+                        "state review", "document.frozen", "a state that is not finalized"),
+                () -> DocumentUnitsTest.assertFinding(TestWorkflow.parse(left, null), left, "link next recall",
+                        "document.frozen", "a transition that leaves a frozen state"),
+                () -> DocumentUnitsTest.assertFinding(TestWorkflow.parse(onSave, null), onSave, "link next release",
+                        "document.frozen", "a frozen state entered on save"),
+                () -> DocumentUnitsTest.assertFinding(TestWorkflow.parse(initial, null), initial, "state released",
+                        "document.frozen", "a frozen initial state"));
     }
 }

@@ -38,9 +38,10 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The stages of a workflow (GDR-FORMS-5): the key {@code stages} read into {@link Stage} with its defaults, every load
+ * The stages of a workflow (GDR-FORMS-5): the key {@code stages} of the file of the stages and deadlines
+ * ({@link StageSet}) read into {@link Stage} with its defaults, every load
  * rule refused as the passed-on {@link StoreOutcome#MALFORMED} naming the key path and the rule, and every cross-file
- * rule of {@link DocumentTransitions.Definition#of} against the kind, the schema and the template returned as the
+ * rule of {@link DocumentDefinition#of} against the kind, the schema and the template returned as the
  * passed-on {@link StoreOutcome#MALFORMED} naming the key path, never a value; a template that does not match the kind
  * is thrown.
  * <p>
@@ -51,10 +52,17 @@ class WorkflowStagesTest {
 
     private static final String PATH = "workflows/stages.yaml";
 
-    private static final String HEAD = """
-            states: [draft, review]
-            transitions:
-              - { id: submit, from: draft, to: review, mechanism: save }
+    /** The body of the unit of the kind: {@code draft} and {@code review} with the transition {@code submit}. */
+    private static final String UNIT = """
+            start draft
+
+            state draft
+                link next submit [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+
+            state review terminal done success
             """;
 
     /** A schema with the split parts {@code triage} and {@code assessment} and the plain object {@code notes}. */
@@ -76,14 +84,13 @@ class WorkflowStagesTest {
             {{/assessment}}
             """;
 
-    private static FormsResult<Workflow> parse(String stages) {
-        return Workflow.parse(PATH, (HEAD + stages).getBytes(StandardCharsets.UTF_8));
+    private static FormsResult<StageSet> parse(String stages) {
+        return StageSet.parse(PATH, stages.getBytes(StandardCharsets.UTF_8));
     }
 
-    static Workflow workflow(String stages) {
-        var result = parse(stages);
-        assertTrue(result.isOk(), () -> "the workflow is read: " + result.detail());
-        return Objects.requireNonNull(result.value());
+    /** The workflow of the kind with the stages given. */
+    static TestWorkflow workflow(String stages) {
+        return TestWorkflow.of(UNIT, stages);
     }
 
     static FormSchema schema() {
@@ -96,15 +103,15 @@ class WorkflowStagesTest {
                 TEMPLATE.getBytes(StandardCharsets.UTF_8)).value());
     }
 
-    static FormsResult<DocumentTransitions.Definition> define(Workflow workflow) {
-        return DocumentTransitions.Definition.of(DocumentTransitionsTest.perDocument(), schema(), workflow, template());
+    static FormsResult<DocumentDefinition> define(TestWorkflow workflow) {
+        return workflow.definition(DocumentTransitionsTest.perDocument(), schema(), template());
     }
 
-    static DocumentTransitions.Definition definition(Workflow workflow) {
+    static DocumentDefinition definition(TestWorkflow workflow) {
         return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(), workflow, template());
     }
 
-    private static FormsResult<DocumentTransitions.Definition> malformed(String detail) {
+    private static FormsResult<DocumentDefinition> malformed(String detail) {
         return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, detail));
     }
 
@@ -130,8 +137,8 @@ class WorkflowStagesTest {
                                 new Stage("assessment", "assessment", List.of("triage"),
                                         new Condition.Equals("/triage/relevant", true), List.of("assessment-notes"),
                                         new Stage.Requirements(true, null), new Stage.Requirements(false, "reopen-stage"))),
-                        workflow.stages(), "the stages, the defaults false and no right"),
-                () -> assertEquals(List.of(), Workflow.defaultWorkflow().stages(), "no stages by default"));
+                        workflow.stages().stages(), "the stages, the defaults false and no right"),
+                () -> assertEquals(List.of(), TestWorkflow.defaults().stages().stages(), "no stages by default"));
     }
 
     static Stream<Arguments> refused() {
@@ -211,7 +218,7 @@ class WorkflowStagesTest {
     /**
      * A chain of stages that all lie after a cycle and come before it in the file: Kahn's pass settles none of them, so
      * a search per remaining stage for a path back to itself walks the whole rest of the chain down to the cycle each
-     * time, about 2.9 * 10^8 steps for the 24,000 stages of this file within {@link Workflow#MAX_FILE_BYTES}. Measured
+     * time, about 2.9 * 10^8 steps for the 24,000 stages of this file within {@link StageSet#MAX_FILE_BYTES}. Measured
      * on 2026-12-13 through JUnit under Maven Surefire on Linux x64: a check with a search per remaining stage took
      * about 13 seconds, one linear pass and one linear search over what remains about 0.6 seconds, the reading of the
      * file and the start of the test class included. The bound of 3 seconds lies between the two with a margin of more
@@ -230,7 +237,7 @@ class WorkflowStagesTest {
         }
         stages.append("- {name: x-0, part: x-0, after: [x-1]}\n");
         stages.append("- {name: x-1, part: x-1, after: [x-0]}\n");
-        assertTrue((HEAD + stages).length() <= Workflow.MAX_FILE_BYTES, "the file is within the size limit");
+        assertTrue(stages.length() <= StageSet.MAX_FILE_BYTES, "the file is within the size limit");
 
         var result = assertTimeoutPreemptively(Duration.ofSeconds(3), () -> parse(stages.toString()),
                 "one linear pass and one linear search, no search per stage");
@@ -259,8 +266,8 @@ class WorkflowStagesTest {
                 () -> assertEquals(malformed("stages[0].narrative[0]: a fragment the template does not insert"),
                         define(notInserted), "a fragment the template does not insert"),
                 () -> assertEquals(malformed("stages: a numbered kind has no stages"),
-                        DocumentTransitions.Definition.of(numbered, stagedSchema, fine, null), "a numbered kind"),
-                () -> assertEquals(fine, definition(fine).workflow(), "a fragment inserted inside a section"));
+                        fine.definition(numbered, stagedSchema, null), "a numbered kind"),
+                () -> assertEquals(fine.stages(), definition(fine).stages(), "a fragment inserted inside a section"));
     }
 
     @Test
@@ -272,18 +279,18 @@ class WorkflowStagesTest {
         var stagedSchema = schema();
         var stagedTemplate = template();
         var withTemplate = DocumentTransitionsTest.perDocument();
-        var defaultWorkflow = Workflow.defaultWorkflow();
+        var defaultWorkflow = TestWorkflow.defaults();
 
         assertAll(
                 () -> assertEquals("template: given exactly when the kind declares one",
                         assertThrows(IllegalArgumentException.class,
-                                () -> DocumentTransitions.Definition.of(withTemplate, stagedSchema, fine, null))
+                                () -> fine.definition(withTemplate, stagedSchema, null))
                                 .getMessage(),
                         "no template for a kind with one"),
                 () -> assertEquals("template: given exactly when the kind declares one",
                         assertThrows(IllegalArgumentException.class,
-                                () -> DocumentTransitions.Definition.of(withoutTemplate, stagedSchema,
-                                        defaultWorkflow, stagedTemplate)).getMessage(),
+                                () -> defaultWorkflow.definition(withoutTemplate, stagedSchema, stagedTemplate))
+                                .getMessage(),
                         "a template for a kind without one"));
     }
 
