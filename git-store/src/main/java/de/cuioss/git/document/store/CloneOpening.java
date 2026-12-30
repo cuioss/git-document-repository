@@ -255,7 +255,7 @@ final class CloneOpening {
         var hold = new BranchHold(bareClone, operations, user, configuration);
         var listeners = new ListenerDispatch(storeRepository.alias(), repository,
                 branch -> hold.held(branch).isPresent());
-        var events = new StoreEvents(listeners, guard::insideCallback);
+        var events = new StoreEvents(listeners, guard);
         var signatures = new CommitSignatures(storeRepository.alias(), signing, keyReference);
         var committing = new ExplicitSave.Committing(identities, signatures, clock);
         // the branches are held before the writer is returned, under the locks every fetch takes
@@ -354,9 +354,10 @@ final class CloneOpening {
     /**
      * Hands the branch moves of the hold of an open to the events of every other open writer of the clone, after every
      * lock was released, so their indexes and listeners read the branches as the hold left them; then attaches the
-     * events of the opened writer, so the opens after it reach its observers. An exception an observer of another
-     * writer throws propagates to the caller of the open, as it would to the caller of an operation of that writer
-     * ({@link StoreEvents}), and the opened clone is closed first.
+     * events of the opened writer, so the opens and the operations after it reach its observers
+     * ({@link StoreEvents#handOver}). An exception an observer of another writer throws propagates to the caller of
+     * the open, as it would to the caller of an operation of that writer ({@link StoreEvents}), once every other
+     * writer was handed the moves, and the opened clone is closed first.
      */
     private static void publish(RepositoryGuard guard, StoreEvents events, List<StoreEvents.Update> moved,
             StoreClone opened) {
@@ -364,25 +365,12 @@ final class CloneOpening {
         guard.attach(events);
         boolean published = false;
         try {
-            deliver(others, moved);
+            StoreEvents.handOver(others, moved);
             published = true;
         } finally {
             if (!published) {
                 opened.close();
             }
-        }
-    }
-
-    /**
-     * Hands moves to the events of other writers of the clone. Every writer is marked outdated first, so the index of
-     * one an exception of an earlier writer's observer keeps from its call is refreshed by the next operation of its
-     * writer that emits (its listeners get the missed commits with the next move of their branch); then each is
-     * emitted to, and an exception an observer throws propagates unchanged.
-     */
-    private static void deliver(List<StoreEvents> others, List<StoreEvents.Update> moved) {
-        if (!moved.isEmpty()) {
-            others.forEach(StoreEvents::invalidate);
-            others.forEach(other -> other.emit(moved));
         }
     }
 
@@ -411,7 +399,7 @@ final class CloneOpening {
         public void close() {
             if (!skipped) {
                 // read when the locks were released, as publish does, so a writer attached meanwhile is reached
-                deliver(guard.attached(), moved);
+                StoreEvents.handOver(guard.attached(), moved);
             }
         }
     }

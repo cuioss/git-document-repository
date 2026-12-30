@@ -213,6 +213,15 @@ final class ExplicitSave {
     /** The detail of a save whose message carries the subject of a finalize of any document. */
     static final String FINALIZE_SUBJECT = SaveMessage.FINALIZE_SUBJECT;
 
+    /**
+     * The detail of a save or a finalize from a thread that holds a lock of the clone
+     * ({@link RepositoryGuard#insideCallback()}): a save step or an anchor provider call that called the writer
+     * inside the operation that called it. The nested operation would emit its events under the transport lock of the
+     * outer one and wait there for the lock of an index or a subscription, whose holder may wait for the transport
+     * lock, so it is refused before anything is read or written.
+     */
+    static final String IN_CALLBACK = "write: refused inside a callback that holds a lock of the clone";
+
     /** The detail of a save of a draft that holds a gitlink; it names the class of the path, never the path. */
     static final String GITLINK = "draft: a gitlink path cannot be saved";
 
@@ -426,6 +435,9 @@ final class ExplicitSave {
         // recorded first, so a step that allocates another key for the write replaces it
         receipt.recordKey(key);
         String target = StoreReferences.target(key);
+        if (clone.guard().insideCallback()) {
+            return report(target, new SaveResult.NotSaved(StoreOutcome.REFUSED, IN_CALLBACK));
+        }
         Map<String, ObjectId> expected = new HashMap<>();
         for (Map.Entry<String, String> expectation : expectations.entrySet()) {
             if (!GitIdentity.isFullCommitId(expectation.getValue())) {
@@ -489,6 +501,9 @@ final class ExplicitSave {
         Objects.requireNonNull(receipt, "receipt");
         receipt.recordKey(key);
         String target = StoreReferences.target(key);
+        if (clone.guard().insideCallback()) {
+            return report(target, new SaveResult.NotSaved(StoreOutcome.REFUSED, IN_CALLBACK));
+        }
         var composed = message.compose(author.pseudonym(), key);
         if (!composed.isOk()) {
             return report(target, SaveResult.NotSaved.of(composed));

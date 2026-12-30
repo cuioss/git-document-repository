@@ -25,6 +25,7 @@ import java.util.Optional;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
@@ -129,9 +130,14 @@ import org.jspecify.annotations.Nullable;
  * moves. A subscription whose listener throws inside
  * {@code subscribe} is closed before the exception propagates, since no handle reaches its caller: it stays registered
  * for no later move, and the commits still queued are never delivered. A walk that fails to read the clone delivers
- * nothing and keeps the delivered tips; every commit of the walk is parsed through {@link RepositoryReader}, so a
+ * nothing, keeps the delivered tips and loses no move: its new id is queued again and walked by the next dispatch of
+ * any writer of the clone, the listener is told once that it may lag ({@link CommitListener#missed},
+ * {@code GIT_STORE-127}), and the walk that reads the commits calls it with the new id also when no commit is new to
+ * it. Every commit of the walk is parsed through {@link RepositoryReader}, so a
  * malformed fetched commit, which JGit 8.0.0 reads with an unchecked exception, is such a failure
- * ({@code CorruptObjectException}) and never reaches the caller of the operation. The dispatch reads neither a
+ * ({@code CorruptObjectException}) and never reaches the caller of the operation. A branch that returns after the
+ * clone lacked it because no hold could check it ({@link StoreEvents.Update#returned()}, GDR-STORE-26) calls every
+ * listener of the branch with its tip the same way, also one that was handed that commit before. The dispatch reads neither a
  * committer time nor a tree.
  */
 final class ListenerDispatch implements StoreEvents.Observer {
@@ -320,6 +326,22 @@ final class ListenerDispatch implements StoreEvents.Observer {
     }
 
     /**
+     * Reads again, for an operation that moved nothing, the queued moves whose commits an earlier walk could not read
+     * ({@link Subscription#walk}), so a failure of the clone that has ended delays a listener by no more than the next
+     * save, finalize or fetch of the writer, also one that moves no reference. A subscription without such a move is
+     * left to the next operation that moves one, as before; each is drained only while its lock is free.
+     */
+    @Override
+    public void unchanged() {
+        var pass = new Pass(true);
+        for (Turn turn : turns()) {
+            if (turn.subscription().unread) {
+                turn.subscription().catchUp(pass, turn.lastFailure());
+            }
+        }
+    }
+
+    /**
      * One pass of a dispatch over the subscriptions: whether it resumes the subscriptions other dispatches deferred, and
      * the subscriptions whose lock it found taken, confined to the thread of the pass.
      */
@@ -327,6 +349,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
 
         private final boolean resumes;
         private final List<Subscription> skipped = new ArrayList<>();
+        private final List<Subscription> unread = new ArrayList<>();
 
         private Pass(boolean resumes) {
             this.resumes = resumes;
@@ -342,6 +365,18 @@ final class ListenerDispatch implements StoreEvents.Observer {
         /** Whether this pass found the lock of a subscription taken. */
         private boolean skipped(Subscription subscription) {
             return skipped.contains(subscription);
+        }
+
+        /** Records a subscription whose queued move this pass could not read: it is left to the next dispatch. */
+        private void markUnread(Subscription subscription) {
+            if (!unread.contains(subscription)) {
+                unread.add(subscription);
+            }
+        }
+
+        /** Whether this pass could not read a queued move of a subscription. */
+        private boolean unread(Subscription subscription) {
+            return unread.contains(subscription);
         }
     }
 
@@ -397,6 +432,10 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 if (subscription.branch.equals(update.ref())
                         && (reached || !held.test(update.ref()) || reaches(update.ref(), moved))) {
                     reached = true;
+                    if (update.returned()) {
+                        // a branch the clone lacked unchecked is back: the listener reads it again
+                        subscription.recall.set(true);
+                    }
                     action.accept(subscription, moved);
                 }
             }
@@ -510,6 +549,21 @@ final class ListenerDispatch implements StoreEvents.Observer {
         /** The new ids walked, none an ancestor of another; guarded by {@link #lock}. */
         private List<ObjectId> delivered = List.of();
 
+        /**
+         * Whether the next walk that reads its commits calls the listener with its new id also when no commit of it is
+         * new to the subscription: set when the branch returns after the clone lacked it unchecked
+         * ({@link StoreEvents.Update#returned()}) and when a walk could not read its commits ({@link #walk}), so a
+         * listener that read the branch as absent or marked its state outdated ({@link CommitListener#missed}) reads
+         * it again. Set by any thread, taken by the walk under {@link #lock}.
+         */
+        private final AtomicBoolean recall = new AtomicBoolean();
+
+        /**
+         * Whether the last walk could not read its commits and the listener was told; written under {@link #lock},
+         * read by any dispatch ({@link #unchanged}).
+         */
+        private volatile boolean unread;
+
         private volatile boolean closed;
 
         /**
@@ -591,7 +645,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
          * @param lastFailure the number the dispatch took for this subscription
          */
         private void drainWhileFree(Pass pass, long lastFailure) {
-            while (!pending.isEmpty()) {
+            while (!pending.isEmpty() && !pass.unread(this)) {
                 if (!lock.tryLock()) {
                     pass.skip(this);
                     return;
@@ -671,16 +725,39 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 return false;
             }
             deferral.set(null);
+            List<ObjectId> failed = new ArrayList<>();
             for (ObjectId next = pending.poll(); next != null; next = pending.poll()) {
                 if (closed) {
                     pending.clear();
                     return true;
                 }
-                if (!held.test(branch) || reaches(branch, next)) {
-                    walk(next);
+                if ((!held.test(branch) || reaches(branch, next)) && !walk(next)) {
+                    failed.add(next);
                 }
             }
+            unread(pass, failed);
             return true;
+        }
+
+        /**
+         * Keeps the moves whose commits a drain could not read: each is queued again and waits for the next dispatch,
+         * since this pass does not read it once more, while the moves queued behind it were walked, so a commit that
+         * stays unreadable holds back no move of another line. The first drain that leaves such a move logs
+         * {@code GIT_STORE-127} with the alias and tells the listener once ({@link CommitListener#missed}); the next
+         * one does so again only after a drain that read every move.
+         */
+        private void unread(Pass pass, List<ObjectId> failed) {
+            boolean before = unread;
+            unread = !failed.isEmpty();
+            if (failed.isEmpty()) {
+                return;
+            }
+            failed.forEach(this::queue);
+            pass.markUnread(this);
+            if (!before) {
+                LOGGER.warn(GitStoreLogMessages.WARN.LISTENER_COMMITS_UNREAD, alias);
+                tellMissed();
+            }
         }
 
         /**
@@ -691,7 +768,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
          * subscription whose number is still the one its dispatch took keeps its turn, whatever another subscription
          * holds, so a subscription that is merely busy on another thread delays none. A subscription whose lock the
          * current thread holds is not counted, since no dispatch of this thread walks it, nor one whose lock this pass
-         * found taken, which this pass cannot drain. Reads the volatile numbers and the queues only; waits for no lock.
+         * found taken or whose queued move it could not read, which this pass cannot drain. Reads the volatile numbers and the queues only; waits for no lock.
          *
          * @param pass        the pass of the dispatch
          * @param lastFailure the number the dispatch took for this subscription
@@ -703,7 +780,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
             }
             for (Subscription other : subscriptions) {
                 if (other != this && other.lastFailure < own && !other.pending.isEmpty()
-                        && !other.lock.isHeldByCurrentThread() && !pass.skipped(other)) {
+                        && !other.lock.isHeldByCurrentThread() && !pass.skipped(other) && !pass.unread(other)) {
                     return true;
                 }
             }
@@ -720,19 +797,32 @@ final class ListenerDispatch implements StoreEvents.Observer {
             }
         }
 
-        /** Walks the commits up to a new id that the subscription does not have, oldest first, and calls the listener. */
-        private void walk(ObjectId newId) {
+        /**
+         * Walks the commits up to a new id that the subscription does not have, oldest first, and calls the listener.
+         * A walk that cannot read the clone loses no move (GDR-STORE-10): its drain queues the id again, for the next
+         * dispatch of any writer of the clone, and tells the listener ({@link #unread(Pass, List)}). The next walk of
+         * the subscription that reads its commits then calls the listener with its new id also when no commit of it is
+         * new, as the walk of a branch that returned does ({@link #recall}).
+         *
+         * @return whether the commits were read; {@code false} when the drain is to queue the id again
+         */
+        private boolean walk(ObjectId newId) {
             List<ObjectId> commits;
             try {
                 commits = commits(newId);
             } catch (IOException e) {
                 LOGGER.debug("The new commits of a subscribed branch in %s were not read: %s", alias,
                         e.getClass().getName());
-                return;
+                recall.set(true);
+                return false;
+            }
+            if (recall.getAndSet(false) && !commits.contains(newId)) {
+                // nothing of the move is new to the subscription, but the listener is to read the branch again
+                commits.add(newId);
             }
             for (int index = 0; index < commits.size(); index++) {
                 if (closed) {
-                    return;
+                    return true;
                 }
                 boolean returned = false;
                 try {
@@ -760,12 +850,23 @@ final class ListenerDispatch implements StoreEvents.Observer {
             if (!commits.isEmpty()) {
                 delivered = advanced(newId);
             }
+            return true;
         }
 
         private void call(ObjectId commit) {
             enterCallback();
             try {
                 listener.committed(branch, commit.name());
+            } finally {
+                leaveCallback();
+            }
+        }
+
+        /** Tells the listener that commits of its branch could not be read; a listener call like any other. */
+        private void tellMissed() {
+            enterCallback();
+            try {
+                listener.missed(branch);
             } finally {
                 leaveCallback();
             }

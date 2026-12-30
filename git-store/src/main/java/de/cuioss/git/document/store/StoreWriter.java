@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Predicate;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -968,6 +969,27 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
+     * Fetches the remote into the clone as {@link #fetch()} does, for a caller that uses the named branches only
+     * (GDR-STORE-26): a fetch that ended at the faults of other branches ({@link #branchFaults()}) is a success for
+     * it, since every other branch was fetched and held, and one that ended at the fault of a branch it uses is the
+     * passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail of that fault. A component
+     * above the store that reads or writes after a fetch names the branches it reads or writes, so the fault of a
+     * branch it does not use never ends its call; one that reads every branch of a collection names them all by the
+     * condition, those the clone lacks included ({@link #takenOut()}), so it never takes a damaged branch for a
+     * missing one.
+     *
+     * @param uses whether the caller reads or writes a branch, by its full name ({@code refs/heads/<branch>})
+     * @return the results of {@link #fetch()}, except that a fetch that ended at the faults of branches alone is
+     *         {@link StoreOutcome#OK} with the moved references when the caller uses none of them, and else the
+     *         passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} with the detail of the fault of the
+     *         first of them it uses, by name
+     * @throws NullPointerException if {@code uses} is {@code null}
+     */
+    public StoreResult<List<String>> fetchFor(Predicate<String> uses) {
+        return binaries.storeClone().schedules().fetch(Objects.requireNonNull(uses, "uses"));
+    }
+
+    /**
      * Returns the periodic work of this writer on the caller's executor: {@link StoreSchedules#fetchPeriodically} runs
      * {@link #fetch()} at {@code fetch.interval} (GDR-STORE-9) and {@link StoreSchedules#anchorPeriodically} runs the
      * due check of {@link #anchor()} at {@code anchor.retry-interval} (GDR-STORE-17). The writer starts no thread of its
@@ -1198,6 +1220,25 @@ public final class StoreWriter implements AutoCloseable {
      */
     public List<BranchFault> branchFaults() {
         return binaries.storeClone().branchFaults();
+    }
+
+    /**
+     * Returns the branches the clone does not hold although the remote may, because no open or fetch could check them
+     * (GDR-STORE-26), by their full names, sorted: a branch an open took out of the clone, by whichever writer of the
+     * clone, and one whose fetch failed before the clone ever held it. Such a branch is no branch that does not exist:
+     * a reader that finds it absent tells that it cannot answer and never answers as for an empty one. While an index
+     * reads one of them it is stale ({@link StoreIndex#isStale()}). The branch leaves the list with the fetch, of any
+     * writer of the clone, that can check it again or that finds it deleted on the remote; the indexes of every
+     * writer then read it, and every {@link CommitListener} of the branch is called with its tip, also one that was
+     * handed that commit before.
+     * <p>
+     * A branch whose fault a fetch found after the clone held it is not listed: it stays at the tip the last hold
+     * that checked it left, and its readers go on with that tip, as after a fetch the remote did not answer.
+     *
+     * @return the full names of the branches a reader must not take for absent, possibly none
+     */
+    public List<String> takenOut() {
+        return binaries.storeClone().takenOut();
     }
 
     /**

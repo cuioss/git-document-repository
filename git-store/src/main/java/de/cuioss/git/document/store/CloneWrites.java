@@ -381,6 +381,10 @@ final class CloneWrites {
         Objects.requireNonNull(author, AUTHOR_ARGUMENT);
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(receipt, RECEIPT_ARGUMENT);
+        if (clone.guard().insideCallback()) {
+            // a finalize nested in a save step or an anchor provider call: refused as a nested save is
+            return StoreResult.of(StoreOutcome.REFUSED, ExplicitSave.IN_CALLBACK);
+        }
         var checked = IdentityTrailers.read(attestation, requiredTrailers);
         if (!checked.isOk()) {
             return new StoreResult<>(checked.outcome(), null, checked.detail());

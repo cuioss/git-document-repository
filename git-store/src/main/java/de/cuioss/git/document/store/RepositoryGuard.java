@@ -117,6 +117,21 @@ final class RepositoryGuard {
      */
     private final Set<StoreEvents> writers = ConcurrentHashMap.newKeySet();
 
+    /**
+     * The one reentrant lock of the indexes of every writer of the clone ({@link StoreIndex}): each serialises its
+     * refreshes and snapshots on it. The moves of an operation reach the indexes of every writer of the clone
+     * ({@link StoreEvents#emit}), so one lock for them all leaves no two indexes that could wait for each other.
+     */
+    private final ReentrantLock index = new ReentrantLock();
+
+    /**
+     * The branches the clone does not hold although the remote may, because no hold could check them
+     * (GDR-STORE-26), by their full names: those the hold of an open took out and those whose fetch failed before
+     * the clone ever held them. Written by the hold of whichever writer ran last, under the transport lock; read by
+     * every reader of every writer of the clone, without a lock.
+     */
+    private final Set<String> takenOut = ConcurrentHashMap.newKeySet();
+
     /** Whether a writer of the clone was opened in this JVM; read and set under the monitor of the guard. */
     private boolean opened;
 
@@ -142,6 +157,16 @@ final class RepositoryGuard {
      */
     static RepositoryGuard of(Path clone) {
         return GUARDS.computeIfAbsent(canonical(Objects.requireNonNull(clone, "clone")), path -> new RepositoryGuard());
+    }
+
+    /**
+     * Returns a guard no clone path names, for events that belong to no opened clone: the tests of an index or a
+     * dispatch over a plain repository.
+     *
+     * @return a new guard, shared with nothing
+     */
+    static RepositoryGuard unshared() {
+        return new RepositoryGuard();
     }
 
     /**
@@ -187,6 +212,57 @@ final class RepositoryGuard {
      */
     List<StoreEvents> attached() {
         return List.copyOf(writers);
+    }
+
+    /**
+     * Returns the one lock of the indexes of every writer of the clone.
+     *
+     * @return the lock, the same on every call
+     */
+    ReentrantLock indexLock() {
+        return index;
+    }
+
+    /**
+     * Replaces the branches the clone lacks because no hold could check them, after a hold that visited every
+     * branch; called under the transport lock.
+     *
+     * @param branches the full names of the branches a reader must not take for absent
+     * @throws NullPointerException if {@code branches} or one of them is {@code null}
+     */
+    void takenOut(Set<String> branches) {
+        Set<String> now = Set.copyOf(branches);
+        // first what ended, then what began: a branch that stays is in the set throughout
+        takenOut.retainAll(now);
+        takenOut.addAll(now);
+    }
+
+    /**
+     * Adds a branch the hold of an open took out of the clone; called under the transport lock.
+     *
+     * @param branch the full name of the branch
+     */
+    void takeOut(String branch) {
+        takenOut.add(Objects.requireNonNull(branch, "branch"));
+    }
+
+    /**
+     * Tells whether the clone lacks a branch because no hold could check it.
+     *
+     * @param branch the full name of the branch
+     * @return whether a reader must not take the branch for absent
+     */
+    boolean takenOut(String branch) {
+        return takenOut.contains(branch);
+    }
+
+    /**
+     * Returns the branches the clone lacks because no hold could check them.
+     *
+     * @return a copy of their full names, in no particular order
+     */
+    Set<String> takenOut() {
+        return Set.copyOf(takenOut);
     }
 
     private static Path canonical(Path clone) {

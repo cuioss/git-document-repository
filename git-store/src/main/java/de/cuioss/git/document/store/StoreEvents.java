@@ -15,13 +15,16 @@
  */
 package de.cuioss.git.document.store;
 
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 
 import de.cuioss.git.document.core.RepositoryOperations;
@@ -40,7 +43,8 @@ import org.jspecify.annotations.Nullable;
  * operation collects its updates while it runs and emits them once, on its own thread, after it released every lock of
  * the store ({@link RepositoryGuard}), so an observer that calls the store again cannot deadlock it and never runs
  * while the transport lock is held. An operation that moved nothing emits no update: it only tells the registered
- * observers so ({@link Observer#unchanged}), and the listener dispatch is not called. The listener dispatch
+ * observers so ({@link Observer#unchanged}), and the listener dispatch delivers no move but those it could not read
+ * before ({@link ListenerDispatch#unchanged}). The listener dispatch
  * ({@link ListenerDispatch}, GDR-STORE-10) comes last: the registered observers, the indexes ({@link StoreIndex}), are
  * called first, in the order of their registration; only once they were called, also when one of them threw, are the
  * moves queued for the subscriptions ({@link Observer#queue}), so no thread, not even one already draining a
@@ -101,11 +105,18 @@ final class StoreEvents {
 
     private final List<Observer> observers = new CopyOnWriteArrayList<>();
     private final Observer listeners;
-    private final ReentrantLock indexLock = new ReentrantLock();
+    private final ReentrantLock indexLock;
     private final BooleanSupplier insideClone;
 
+    /** The events of every open writer of the clone, these included once their writer is open. */
+    private final Supplier<List<StoreEvents>> writers;
+
+    /** The branches the clone lacks because no hold could check them ({@link RepositoryGuard#takenOut()}). */
+    private final Supplier<Set<String>> takenOut;
+
     /**
-     * Creates the events of a writer whose calling thread is never taken to hold a lock of the clone.
+     * Creates the events of a writer that shares its clone with no other and whose calling thread is never taken to
+     * hold a lock of the clone.
      *
      * @param listeners the observer called after every registered one: the listener dispatch of the writer
      * @throws NullPointerException if {@code listeners} is {@code null}
@@ -115,7 +126,7 @@ final class StoreEvents {
     }
 
     /**
-     * Creates the events of a writer.
+     * Creates the events of a writer that shares its clone with no other.
      *
      * @param listeners   the observer called after every registered one: the listener dispatch of the writer
      * @param insideClone the probe of whether the calling thread holds a lock of the clone, read from that thread's
@@ -123,9 +134,41 @@ final class StoreEvents {
      * @throws NullPointerException if an argument is {@code null}
      */
     StoreEvents(Observer listeners, BooleanSupplier insideClone) {
+        this(listeners, insideClone, new ReentrantLock(), List::of, Set::of);
+    }
+
+    /**
+     * Creates the events of a writer of a clone.
+     *
+     * @param listeners the observer called after every registered one: the listener dispatch of the writer
+     * @param guard     the guard of the clone: its probe of whether the calling thread holds a lock of the clone
+     *                  ({@link RepositoryGuard#insideCallback()}), the one lock of the indexes of the clone, the events
+     *                  of its open writers and the branches it lacks unchecked
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    StoreEvents(Observer listeners, RepositoryGuard guard) {
+        this(listeners, Objects.requireNonNull(guard, "guard")::insideCallback, guard.indexLock(), guard::attached,
+                guard::takenOut);
+    }
+
+    private StoreEvents(Observer listeners, BooleanSupplier insideClone, ReentrantLock indexLock,
+            Supplier<List<StoreEvents>> writers, Supplier<Set<String>> takenOut) {
         this.listeners = Objects.requireNonNull(listeners, "listeners");
         this.insideClone = Objects.requireNonNull(insideClone, "insideClone");
+        this.indexLock = indexLock;
+        this.writers = writers;
+        this.takenOut = takenOut;
         listeners.attached(indexLock::isHeldByCurrentThread);
+    }
+
+    /**
+     * Returns the branches the clone lacks because no hold could check them (GDR-STORE-26): an index that reads one of
+     * them is stale while it is out.
+     *
+     * @return their full names
+     */
+    Set<String> takenOut() {
+        return takenOut.get();
     }
 
     /**
@@ -140,8 +183,9 @@ final class StoreEvents {
     }
 
     /**
-     * The one lock of the writer's indexes, shared by every index opened on this writer: a nested call from a
-     * contributor of any of them takes it reentrantly, so no lock-order cycle can form between two indexes.
+     * The one lock of the indexes of the clone, shared by every index opened on this writer and on every other writer
+     * of its clone ({@link RepositoryGuard#indexLock()}): a nested call from a contributor of any of them takes it
+     * reentrantly, so no lock-order cycle can form between two indexes.
      *
      * @return the lock, the same on every call
      */
@@ -243,22 +287,39 @@ final class StoreEvents {
     /**
      * One moved reference.
      *
-     * @param ref   the full name of the reference
-     * @param oldId the full id the reference pointed at before; {@code null} when it was created
-     * @param newId the full id the reference points at now; {@code null} when it was deleted
+     * @param ref      the full name of the reference
+     * @param oldId    the full id the reference pointed at before; {@code null} when it was created
+     * @param newId    the full id the reference points at now; {@code null} when it was deleted
+     * @param returned whether the reference is a branch the clone lacked because no hold could check it and that a
+     *                 hold has now checked (GDR-STORE-26): every listener of the branch is called with {@code newId},
+     *                 also one that was handed that commit before, so a reader that found the branch absent reads it
+     *                 again
      */
-    record Update(String ref, @Nullable String oldId, @Nullable String newId) {
+    record Update(String ref, @Nullable String oldId, @Nullable String newId, boolean returned) {
 
         /**
          * Checks the reference.
+         *
+         * @param ref      the reference
+         * @param oldId    the old id
+         * @param newId    the new id
+         * @param returned whether the branch returned
+         * @throws NullPointerException if {@code ref} is {@code null}
+         */
+        Update {
+            Objects.requireNonNull(ref, "ref");
+        }
+
+        /**
+         * The update of a reference that is no returning branch.
          *
          * @param ref   the reference
          * @param oldId the old id
          * @param newId the new id
          * @throws NullPointerException if {@code ref} is {@code null}
          */
-        Update {
-            Objects.requireNonNull(ref, "ref");
+        Update(String ref, @Nullable String oldId, @Nullable String newId) {
+            this(ref, oldId, newId, false);
         }
 
         /**
@@ -314,7 +375,11 @@ final class StoreEvents {
     }
 
     /**
-     * Hands the updates of one operation to every observer; called after every lock of the store was released. Every
+     * Hands the updates of one operation to every observer of this writer and then to the events of every other open
+     * writer of the clone ({@link #handOver}), whose indexes and listeners read the same branches; called after every
+     * lock of the store was released. The other writers are handed the moves also when an observer of this writer
+     * threw: that exception propagates, with one of another writer added as suppressed. An operation that moved
+     * nothing tells the observers of its own writer only. Every
      * registered observer is first told that the move may outdate it ({@link Observer#invalidate}) and then called in
      * the order of registration, each also when one before it threw ({@link #callEach}); once they were called, also
      * when one of them threw, the listener dispatch queues the moves for its subscriptions ({@link Observer#queue}), so
@@ -330,13 +395,53 @@ final class StoreEvents {
      *
      * @param updates the updates of the operation; when there are none, every registered observer is told that the
      *                operation moved nothing ({@link Observer#unchanged}), each also when one before it threw, and the
-     *                listener dispatch is not called
+     *                listener dispatch is told the same, which delivers no move but those it could not read before
      */
     void emit(List<Update> updates) {
         if (updates.isEmpty()) {
-            callEach(observers.iterator(), Observer::unchanged);
+            // the listener dispatch reads again the moves it could not read, once the observers were told
+            try (var _ = (Rest) listeners::unchanged) {
+                callEach(observers.iterator(), Observer::unchanged);
+            }
             return;
         }
+        List<Update> moved = List.copyOf(updates);
+        List<StoreEvents> others = new ArrayList<>(writers.get());
+        others.remove(this);
+        // the other writers of the clone are handed the moves once this writer's observers were, also when one threw
+        try (var _ = (Rest) () -> handOver(others, moved)) {
+            receive(moved);
+        }
+    }
+
+    /**
+     * Hands moves to the events of other writers of the clone, whose indexes and listeners read the same branches.
+     * Every writer is marked outdated first, so the index of one an exception of an earlier writer's observer keeps
+     * from its call is refreshed by the next operation of its writer that emits; then each is handed the moves
+     * ({@link #receive}), each also when one before it threw ({@link #callEach}), so an exception of one writer's
+     * observer keeps no other writer from the moves. The exception of the first writer that threw propagates
+     * unchanged, with those of the later ones as suppressed.
+     *
+     * @param others the events of the other writers of the clone
+     * @param moved  the moved references, possibly none: then nothing is handed over
+     */
+    static void handOver(List<StoreEvents> others, List<Update> moved) {
+        if (moved.isEmpty() || others.isEmpty()) {
+            return;
+        }
+        List<Update> copy = List.copyOf(moved);
+        try (var _ = (Rest) () -> callEach(others.iterator(), other -> other.receive(copy))) {
+            callEach(others.iterator(), StoreEvents::invalidate);
+        }
+    }
+
+    /**
+     * Hands moves to the observers of this writer alone, as {@link #emit} describes for them; called by an emission
+     * of this writer and by the emission or the open of another writer of the clone ({@link #handOver}).
+     *
+     * @param updates the moved references, never empty
+     */
+    private void receive(List<Update> updates) {
         // the delivery is closed once every observer was called, also when one threw: it queues the moves and calls the
         // listener dispatch unless an exception keeps the dispatch from them
         try (var delivery = new Delivery(List.copyOf(updates))) {
@@ -424,14 +529,15 @@ final class StoreEvents {
      * its cause.
      *
      * @param remaining the observers not yet called, from a snapshot iterator of the registered ones, so an observer
-     *                  registered or removed meanwhile changes no call
+     *                  registered or removed meanwhile changes no call; or the events of the other writers of a clone
      * @param call      the call of one observer
+     * @param <T>       what is called: an observer, or the events of a writer
      */
-    private static void callEach(Iterator<Observer> remaining, Consumer<Observer> call) {
+    private static <T> void callEach(Iterator<T> remaining, Consumer<T> call) {
         if (!remaining.hasNext()) {
             return;
         }
-        Observer current = remaining.next();
+        T current = remaining.next();
         // an unnamed variable declared with var takes its type from the cast, a lambda having none of its own
         try (var _ = (Rest) () -> callEach(remaining, call)) {
             call.accept(current);

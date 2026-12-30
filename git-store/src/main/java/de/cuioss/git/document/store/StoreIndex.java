@@ -28,6 +28,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
@@ -332,6 +333,9 @@ public final class StoreIndex<E> implements AutoCloseable {
     };
     private final AtomicReference<Map<String, Source<E>>> current = new AtomicReference<>(Map.of());
 
+    /** The entries the tree walks of this index stood at ({@link #files}); the measure of what its reads cost. */
+    private final AtomicLong entriesWalked = new AtomicLong();
+
     /**
      * The documents whose contributor threw during a refresh: by source reference and key, the blob id of each file of
      * the document as it was handed to the contributor and the commit the source was read at. Read and written only
@@ -420,6 +424,16 @@ public final class StoreIndex<E> implements AutoCloseable {
         StoreClone opened = writer.binaries().storeClone();
         return open(opened.alias(), new Origin(opened.entry(), opened.collections()), opened.repository(),
                 opened.events(), contributors);
+    }
+
+    /**
+     * Returns how many entries the tree walks of this index stood at since it was opened: the measure of what its
+     * reads cost, for the test of the growth of an open with the number of documents (GDR-STORE-9).
+     *
+     * @return the number of files the walks of the refreshes and the snapshots stood at
+     */
+    long entriesWalked() {
+        return entriesWalked.get();
     }
 
     /**
@@ -642,13 +656,33 @@ public final class StoreIndex<E> implements AutoCloseable {
      * fetch of the writer runs it, and a held document is read again when its source moves. A closed index no longer
      * follows its clone and stays stale.
      * <p>
+     * The index is stale as well while the clone lacks a branch it reads because no open or fetch could check that
+     * branch ({@link StoreWriter#takenOut()}, GDR-STORE-26): a branch an open took out, by whichever writer of the
+     * clone, is no branch without documents, so the whole index tells that it cannot answer until the fetch that
+     * checks the branch again, after which the index reads it.
+     * <p>
      * The answer says nothing about commits the clone has not fetched: an index follows its clone, and a clone is as
      * current as its last fetch.
      *
      * @return whether the index is stale; read without a lock, so a refresh that runs meanwhile may change it
      */
     public boolean isStale() {
-        return stale || holdsFailedDocument || closed;
+        return stale || holdsFailedDocument || closed || readsTakenOut();
+    }
+
+    /**
+     * Whether the clone lacks a branch this index reads because no hold could check it ({@link StoreEvents#takenOut()}):
+     * {@code main} for an index with a collection that has a finalized state, a collection branch, a working branch or
+     * the branch of a readable key.
+     */
+    private boolean readsTakenOut() {
+        for (String branch : events.takenOut()) {
+            @Nullable Scope scope = scope(branch);
+            if (scope != null && !scope.collections().isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -967,7 +1001,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             commit = RepositoryReader.parseCommit(walk, tip);
         }
         Map<DocumentCollection, CollectionFiles> enumerated = new HashMap<>();
-        dropChanged(source, commit.getTree(), enumerated);
+        dropChanged(source, scope, commit.getTree(), enumerated);
         if (indexed != null) {
             // RepositoryReader.changes returns a tree that ends inside an entry as FAILED, so the source is read in full
             // below, whose tree walk converts the same tree into a CorruptObjectException
@@ -980,7 +1014,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             LOGGER.debug("The changes of a source of %s since its indexed commit were not read: %s", alias,
                     changes.outcome());
         }
-        Map<String, ObjectId> files = files(commit.getTree(), scope.collections());
+        Map<String, ObjectId> files = files(commit.getTree(), scope);
         var entries = contribute(scope, files,
                 (key, blobs) -> contributeRecorded(key, source, blobs, previous(indexed, key), commit));
         return new Source<>(commit.copy(), entries, held(source));
@@ -1005,23 +1039,26 @@ public final class StoreIndex<E> implements AutoCloseable {
      * the indexed commit loses its record although no changed path names it. It runs before any contributor of the
      * source is called, so the records are dropped also when a contributor throws later in the same read.
      */
-    private void dropChanged(String source, RevTree tree, Map<DocumentCollection, CollectionFiles> enumerated)
-            throws IOException {
+    private void dropChanged(String source, Scope scope, RevTree tree,
+            Map<DocumentCollection, CollectionFiles> enumerated) throws IOException {
         @Nullable Map<DocumentKey, Failure> recorded = failures.get(source);
         if (recorded == null) {
             return;
         }
         for (Map.Entry<DocumentKey, Failure> failed : List.copyOf(recorded.entrySet())) {
-            if (!failed.getValue().blobs().equals(documentFiles(enumerated, tree, failed.getKey()))) {
+            if (!failed.getValue().blobs().equals(documentFiles(enumerated, scope, tree, failed.getKey()))) {
                 forget(source, failed.getKey());
             }
         }
     }
 
-    /** The files of one document in a tree, by path, from the enumeration of its collection; empty when it has none. */
-    private Map<String, ObjectId> documentFiles(Map<DocumentCollection, CollectionFiles> enumerated, RevTree tree,
-            DocumentKey key) throws IOException {
-        CollectionFiles collectionFiles = collectionFiles(enumerated, tree, key.collection());
+    /**
+     * The files of one document in a tree, by path, from the enumeration of its collection within the scope of the
+     * source; empty when it has none.
+     */
+    private Map<String, ObjectId> documentFiles(Map<DocumentCollection, CollectionFiles> enumerated, Scope scope,
+            RevTree tree, DocumentKey key) throws IOException {
+        CollectionFiles collectionFiles = collectionFiles(enumerated, scope, tree, key.collection());
         Map<String, ObjectId> files = new LinkedHashMap<>();
         for (String path : collectionFiles.documents().getOrDefault(key, List.of())) {
             files.put(path, collectionFiles.files().get(path));
@@ -1059,7 +1096,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             if (!scope.covers(key)) {
                 continue;
             }
-            Map<String, ObjectId> files = documentFiles(enumerated, commit.getTree(), key);
+            Map<String, ObjectId> files = documentFiles(enumerated, scope, commit.getTree(), key);
             Map<DocumentKey, E> values = entries.computeIfAbsent(key.collection(), _ -> new LinkedHashMap<>());
             @Nullable E value = files.isEmpty() ? null
                     : contributeRecorded(key, source, files, values.get(key), commit);
@@ -1072,20 +1109,28 @@ public final class StoreIndex<E> implements AutoCloseable {
         return immutable(entries);
     }
 
-    /** The files of one collection of a tree, enumerated on the first request and kept for the next. */
-    private CollectionFiles collectionFiles(Map<DocumentCollection, CollectionFiles> enumerated, RevTree tree,
-            DocumentCollection collection) throws IOException {
+    /**
+     * The files of one collection of a tree within the scope of a source, enumerated on the first request and kept
+     * for the next.
+     */
+    private CollectionFiles collectionFiles(Map<DocumentCollection, CollectionFiles> enumerated, Scope scope,
+            RevTree tree, DocumentCollection collection) throws IOException {
         CollectionFiles collectionFiles = enumerated.get(collection);
         if (collectionFiles == null) {
-            collectionFiles = enumerate(tree, collection);
+            collectionFiles = enumerate(scope, tree, collection);
             enumerated.put(collection, collectionFiles);
         }
         return collectionFiles;
     }
 
-    /** Enumerates the files of one collection of a tree once and groups them into its documents. */
-    private CollectionFiles enumerate(RevTree tree, DocumentCollection collection) throws IOException {
-        Map<String, ObjectId> files = files(tree, List.of(collection));
+    /**
+     * Enumerates the files of one collection of a tree once, those of the one document of the scope only when it
+     * holds one ({@link #files}), and groups them into its documents.
+     */
+    private CollectionFiles enumerate(Scope scope, RevTree tree, DocumentCollection collection) throws IOException {
+        @Nullable DocumentKey only = scope.only();
+        Map<String, ObjectId> files = files(tree,
+                new Scope(List.of(collection), only != null && only.collection().equals(collection) ? only : null, null));
         return new CollectionFiles(files, DocumentPaths.documents(List.of(collection), files.keySet()));
     }
 
@@ -1263,7 +1308,11 @@ public final class StoreIndex<E> implements AutoCloseable {
     }
 
     /**
-     * The regular and executable files of a tree below the directories of the collections, by path.
+     * The regular and executable files of a tree below the directories of the collections of a scope, by path. For
+     * the scope of one document, that of a working branch, the walk enters the directories on the way to the
+     * document and takes the paths of that document only ({@link DocumentPaths.Within}), so the read of a working
+     * branch costs the files of its document, not those of its collection, which holds every document {@code main}
+     * held when the branch was created (GDR-STORE-9).
      * <p>
      * A tree of a source branch is fetched, so it may be malformed: JGit 8.0.0 {@code CanonicalTreeParser.parseEntry}
      * raises {@link ArrayIndexOutOfBoundsException} for a tree that ends inside an entry, which means the tree is
@@ -1273,20 +1322,26 @@ public final class StoreIndex<E> implements AutoCloseable {
      * @throws CorruptObjectException if a tree is malformed, named by the walked tree
      * @throws IOException            if a tree cannot be read
      */
-    private Map<String, ObjectId> files(RevTree tree, List<DocumentCollection> scope) throws IOException {
+    private Map<String, ObjectId> files(RevTree tree, Scope scope) throws IOException {
         Map<String, ObjectId> files = new LinkedHashMap<>();
-        if (scope.isEmpty()) {
+        if (scope.collections().isEmpty()) {
             return files;
         }
-        List<String> directories = new ArrayList<>(scope.size());
-        scope.forEach(collection -> directories.add(collection.directory()));
+        @Nullable DocumentKey only = scope.only();
+        List<String> directories = new ArrayList<>(scope.collections().size());
+        scope.collections().forEach(collection -> directories.add(collection.directory()));
         return RepositoryReader.read(tree, "tree", () -> {
             try (TreeWalk walk = RepositoryReader.treeWalk(repository)) {
                 walk.addTree(tree);
                 walk.setRecursive(true);
-                walk.setFilter(directories.size() == 1 ? PathFilter.create(directories.getFirst())
-                        : PathFilterGroup.createFromStrings(directories));
+                if (only != null) {
+                    walk.setFilter(new DocumentPaths.Within(only));
+                } else {
+                    walk.setFilter(directories.size() == 1 ? PathFilter.create(directories.getFirst())
+                            : PathFilterGroup.createFromStrings(directories));
+                }
                 while (walk.next()) {
+                    entriesWalked.incrementAndGet();
                     FileMode mode = walk.getFileMode(0);
                     if (FileMode.REGULAR_FILE.equals(mode) || FileMode.EXECUTABLE_FILE.equals(mode)) {
                         files.put(walk.getPathString(), walk.getObjectId(0));

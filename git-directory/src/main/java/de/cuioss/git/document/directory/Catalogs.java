@@ -112,8 +112,17 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
 
     private final DirectoryConfiguration configuration;
 
+    /** The detail, behind the branch, of a stale mark for commits the store could not read; it names no commit. */
+    private static final String UNREAD = ": new commits were not read";
+
     /** The published state, holding {@code null} until attached; a read is published whole. */
     private final AtomicReference<@Nullable Published> state = new AtomicReference<>();
+
+    /**
+     * The writer of the current attachment, which tells whether the clone lacks {@code main} unchecked
+     * ({@link StoreWriter#takenOut()}); holds {@code null} until attached. Read without the monitor of the instance.
+     */
+    private final AtomicReference<@Nullable StoreWriter> source = new AtomicReference<>();
 
     /** The clone the catalogs read; {@code null} until attached. */
     private @Nullable Repository clone;
@@ -261,13 +270,14 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
                 return DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, "directory: already attached"));
             }
             this.clone = clone;
+            source.set(writer);
         }
         // the rollback covers the subscription as well: it may deliver a commit of main queued while it started and
         // throw with the read of that commit, after it published a snapshot; a failed attachment, a failed result or a
         // propagating exception alike, leaves nothing reserved and no published state, and a read answers as an
         // unattached instance does
         try (var rollback = new AttachRollback()) {
-            var subscription = new Attachment(subscribe.apply((branch, commitId) -> refresh()));
+            var subscription = new Attachment(subscribe.apply(new MainListener()));
             rollback.subscribed(subscription);
             synchronized (this) {
                 this.attachment = subscription;
@@ -319,6 +329,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         private void release() {
             synchronized (Catalogs.this) {
                 clone = null;
+                source.set(null);
                 state.set(null);
             }
         }
@@ -421,11 +432,42 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
      * @return {@link StoreOutcome#UNAVAILABLE} with {@value #NOT_ATTACHED} or {@value #STALE}, or {@code null} when the
      *         state serves its snapshot
      */
-    private static <V> @Nullable StoreResult<V> unavailable(@Nullable Published current) {
+    private <V> @Nullable StoreResult<V> unavailable(@Nullable Published current) {
         if (current == null) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
         }
-        return current.stale() ? StoreResult.of(StoreOutcome.UNAVAILABLE, STALE) : null;
+        return current.stale() || lacksMain() ? StoreResult.of(StoreOutcome.UNAVAILABLE, STALE) : null;
+    }
+
+    /**
+     * Whether the clone lacks {@code main} because no hold of the store could check it (GDR-STORE-26): the open of a
+     * writer of the clone took it out. A read of the clone then finds no {@code main}, as in a repository that has
+     * none, so the published state is not served; the fetch that checks the branch again calls the listener with its
+     * tip, which reads it.
+     */
+    private boolean lacksMain() {
+        @Nullable StoreWriter attached = source.get();
+        return attached != null && attached.takenOut().contains(MainTip.MAIN);
+    }
+
+    /**
+     * The listener of {@code main}: a commit reads the catalogs again, also the tip of a {@code main} that returned
+     * after the clone lacked it, and commits the store could not read ({@link CommitListener#missed}) mark the
+     * catalogs stale, since a commit of {@code main} may be among them; the store hands them over once it reads them.
+     */
+    private final class MainListener implements CommitListener {
+
+        @Override
+        public void committed(String branch, String commitId) {
+            refresh();
+        }
+
+        @Override
+        public void missed(String branch) {
+            if (markStale()) {
+                LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, configuration.repository(), WHAT, MainTip.MAIN + UNREAD);
+            }
+        }
     }
 
     /**
@@ -685,6 +727,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
                 if (attachment == this) {
                     attachment = null;
                     clone = null;
+                    source.set(null);
                     state.set(null);
                 }
             }

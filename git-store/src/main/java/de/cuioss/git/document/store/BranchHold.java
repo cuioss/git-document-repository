@@ -26,6 +26,7 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -126,7 +127,10 @@ import org.jspecify.annotations.Nullable;
  * the exception. A save, a finalize and a due check ask for the branches they use ({@link #fetchFor}) and go on
  * beside the fault of another one; a branch with a fault takes no write. {@link #open} ends as a success beside such
  * faults, after it took every branch with a fault out of the clone, so no reader meets a branch its open did not
- * check.
+ * check. A branch with a fault that the clone does not hold, one taken out or one whose fetch failed before the
+ * clone ever held it, is told to the readers of every writer of the clone ({@link RepositoryGuard#takenOut()}), so
+ * none takes it for a branch that does not exist; the hold that checks it again marks its move as a return
+ * ({@link StoreEvents.Update#returned()}).
  * A failure that names no branch, a directory of references that cannot be listed, a damaged {@code packed-refs} or an
  * allowed-signers file that cannot be read, ends every call and names the alias instead. Every commit, tree and blob the hold reads is read through {@link RepositoryReader}
  * of {@code git-core}, which converts JGit's unchecked parse failures, a tree that ends inside an entry and an object
@@ -289,6 +293,8 @@ final class BranchHold {
                     confined = false;
                     return held;
                 }
+                // told to the readers of every writer of the clone: the branch is not there, and not because it is empty
+                clone.guard().takeOut(branch);
             }
         }
         // a branch that was not checked and cannot be taken out would be read unchecked: the open ends
@@ -339,6 +345,51 @@ final class BranchHold {
         }
         updates.add(new StoreEvents.Update(branch, current.name(), null));
         return true;
+    }
+
+    /**
+     * The branches among those with a fault that the clone does not answer: a reader would take each for a branch
+     * that does not exist, while the remote may hold it. One whose reference cannot be read counts, since the checked
+     * lookup answers it to no reader.
+     */
+    private Set<String> lacking(Set<String> faulty) {
+        Set<String> lacking = new TreeSet<>();
+        for (String branch : faulty) {
+            try {
+                if (tip(clone.repository(), branch) == null) {
+                    lacking.add(branch);
+                }
+            } catch (IOException _) {
+                lacking.add(branch);
+            }
+        }
+        return lacking;
+    }
+
+    /**
+     * Marks the return of a branch the clone lacked unchecked and that the hold has now checked: the move of the
+     * branch among the updates added since {@code from} is marked as returned, and a branch that stands where it
+     * stood, as after the repair of its own reference file, gets an update of its own, so the indexes and the
+     * listeners of every writer read it again ({@link StoreEvents.Update#returned()}). A branch the remote deleted
+     * meanwhile returns nothing.
+     */
+    private void returned(String branch, List<StoreEvents.Update> updates, int from) {
+        for (int index = updates.size() - 1; index >= from; index--) {
+            StoreEvents.Update update = updates.get(index);
+            if (update.ref().equals(branch)) {
+                updates.set(index, new StoreEvents.Update(branch, update.oldId(), update.newId(), true));
+                return;
+            }
+        }
+        try {
+            @Nullable ObjectId tip = tip(clone.repository(), branch);
+            if (tip != null) {
+                updates.add(new StoreEvents.Update(branch, tip.name(), tip.name(), true));
+            }
+        } catch (IOException e) {
+            LOGGER.debug("The tip of a returned branch of %s was not read: %s", clone.alias(),
+                    e.getClass().getSimpleName());
+        }
     }
 
     /**
@@ -584,6 +635,28 @@ final class BranchHold {
     }
 
     /**
+     * Fetches as {@link #fetchFor(List, String...)} does, for a caller that names the branches it uses by a
+     * condition, as every branch of one collection, those the clone lacks included.
+     *
+     * @param updates the updates of the operation
+     * @param uses    whether the caller reads or writes a branch, by its full name
+     * @return {@link StoreOutcome#OK}; the failure of the first branch with a fault the caller uses, by name; or the
+     *         result of {@link #fetch} that names no branch
+     */
+    StoreResult<Boolean> fetchFor(List<StoreEvents.Update> updates, Predicate<String> uses) {
+        StoreResult<Boolean> fetched = fetch(updates);
+        if (fetched.isOk() || !confined) {
+            return fetched;
+        }
+        for (Map.Entry<String, String> fault : new TreeMap<>(faults).entrySet()) {
+            if (uses.test(fault.getKey())) {
+                return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null, fault.getValue());
+            }
+        }
+        return StoreResult.ok(Boolean.TRUE);
+    }
+
+    /**
      * Returns the fault of a branch the last hold could not check.
      *
      * @param branch the full name of the branch
@@ -787,9 +860,19 @@ final class BranchHold {
                 failures.putIfAbsent(branchOf(damaged), branchOf(damaged) + HOLD + DAMAGED);
             }
             branches.removeAll(failures.keySet());
+            RepositoryGuard guard = clone.guard();
             for (String branch : branches) {
-                holdOrFail(branch, judged, updates).ifPresent(detail -> failures.put(branch, detail));
+                boolean out = guard.takenOut(branch);
+                int from = updates.size();
+                Optional<String> failure = holdOrFail(branch, judged, updates);
+                if (failure.isPresent()) {
+                    failures.put(branch, failure.get());
+                } else if (out) {
+                    returned(branch, updates, from);
+                }
             }
+            // every branch was visited: what the clone lacks unchecked is what failed here and is not there
+            guard.takenOut(lacking(failures.keySet()));
         }
         // the branches of an unreadable clone cannot be listed; every other exception propagates
         catch (IOException e) {
