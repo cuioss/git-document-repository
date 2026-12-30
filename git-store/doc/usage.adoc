@@ -746,8 +746,24 @@ tip JGit cannot parse. `writer.branchFaults()` lists these branches with the det
 Such a branch takes no save and no finalize, `main` in that state refuses every finalize and the first save of a
 new document, and no checkpoint is created; the saves and finalizes of the other branches go on, and so does the opening of a writer, unless a branch
 could not be moved back before a commit it is held before. A writer that opens beside such a branch does not hold
-it in its clone: its indexes and listeners read the branch again after the first fetch that can check it
-(xref:design.adoc#GDR-STORE-26[Design, GDR-STORE-26]).
+it in its clone, and tells so: `writer.takenOut()` lists the branches, every index that reads one of them is stale,
+and this holds for every writer open on the clone. Its indexes and listeners read the branch again after the first
+fetch that can check it, without a new open, also when the branch returns at the tip they read before
+(xref:design.adoc#GDR-STORE-26[Design, GDR-STORE-26]). A branch that was never pushed is in no such list.
+
+A component that uses some branches only fetches with `writer.fetchFor(uses)`, `uses` a predicate over full branch
+names: it ends as `FAILED` only at the fault of a branch it names, so a fault of another branch does not end its
+call. Name every branch the call reads or writes; a call that reads every branch of a kind names the kind.
+
+`fetch()`, `fetchFor`, `save` and `finalizeVersion` are refused inside a `SaveStep` and inside the provider of an
+anchoring, as `REFUSED` with the detail `fetch: refused inside a callback that holds a lock of the clone` or
+`write: refused inside a callback that holds a lock of the clone`, before anything is written. Call them after the
+callback returned. An `IndexContributor` and a `CommitListener` may call them.
+
+The moves of every writer open on a clone reach the indexes and the listeners of all of them, each commit once per
+subscription. A move whose commits cannot be read for a moment is delivered with the next save, finalize or fetch;
+the store then logs `GIT_STORE-127` and calls `CommitListener.missed(branch)` once, so a listener that derives state
+from the branch can tell that it may lag.
 
 `writer.schedules().fetchPeriodically(executor)` fetches every `fetch.interval` on the caller's `ScheduledExecutorService` and
 returns a `FetchSchedule` to cancel. A non-success is logged and the schedule goes on. A run that throws, for example

@@ -254,6 +254,14 @@ call or the configuration; repair the named file with a commit
 |`UNAVAILABLE` |an index is stale (`expire` has then removed what it knows), a history cannot be read, a document was
 saved while a due search ran, or the person directory cannot answer |try again after the next fetch; check the log of
 `git-store` when it stays
+|`UNAVAILABLE`, `inbox: the index is stale` |`find`, `tasks` and the due search while an inbox is missing from the clone because
+the store could not check it at the open (`writer.takenOut()` names it): no search answers such an inbox as one without
+messages |repair the branch as in xref:../../git-store/doc/usage.adoc#damaged-reference[Using `git-store`, A damaged
+reference file]; one fetch then brings the inbox back, without a new open
+|passed-on `FAILED`, `<branch>: ...` |`markDone` and `erase` when the inbox they use cannot be checked, `expire` and
+`carryOpen` when any inbox cannot, also one that is missing from the clone; `carryOpen` also for an inbox of the
+target. A fault of a branch that is no inbox, or for `markDone` and `erase` of another inbox, ends none of them |as
+above
 |`REFUSED`, `inbox: the store holds a branch back` |`erase`, `expire`, `carryOpen` or `markDone`: `writer.heldBranches()`
 names an inbox, so the clone does not show its newest messages. `expire` has removed what it knows |restore the paths of
 the offending commit as in xref:../../git-store/doc/usage.adoc#_restrict_a_signing_key_to_paths[Using `git-store`,

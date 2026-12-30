@@ -255,4 +255,55 @@ class MainFaultTest {
                             () -> "the role is gone, or the directory tells that it cannot answer: " + heldAfter));
         }
     }
+
+    /** Makes the fetched reference of a branch of a clone a file that is no reference. */
+    private static void damage(Path gitDir, String branch) throws IOException {
+        Path file = gitDir.resolve("refs/fetched/heads").resolve(branch.substring("refs/heads/".length()));
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "");
+    }
+
+    /**
+     * A save whose edits change nothing on the tip of the clone fetches before it answers. Without the fetch for named
+     * branches it ended as the fetch of the writer did, at the fault of a branch the directory never reads.
+     */
+    @Test
+    @DisplayName("GDR-STORE-26: a save of an entry ends at a fault of main, naming it, and at no fault of another branch")
+    void saveOfAnEntryEndsAtTheFaultOfMainAlone(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var signing = signing();
+        var tree = tree(directory(alias), GitPersonDirectory.PROVIDER_ID);
+        var gitDir = temp.resolve(word() + ".git");
+        var membership = new Membership(word(), word());
+        var name = word();
+        var other = "refs/heads/x" + word();
+        var persons = directoryOf(tree);
+
+        try (var opened = openPersonsAt(remote, alias, tree, gitDir, persons, signing)) {
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
+            var holder = bound(persons, name, membership);
+            var pseudonym = value(persons.pseudonym(holder.authority(), holder.subject()));
+            var without = persons.saveNameAndMemberships(holder, attestation(), pseudonym, name, Set.of(membership));
+            damage(gitDir, other);
+
+            var fetched = opened.writer().fetch();
+            var besideTheFault = persons.saveNameAndMemberships(holder, attestation(), pseudonym, name,
+                    Set.of(membership));
+            damage(gitDir, MainTip.MAIN);
+            var atTheFault = persons.saveNameAndMemberships(holder, attestation(), pseudonym, name,
+                    Set.of(membership));
+
+            assertAll(
+                    () -> assertTrue(without.isOk(), () -> "the control without a fault: " + without.detail()),
+                    () -> assertTrue(String.valueOf(fetched.detail()).startsWith(other + ": "),
+                            () -> "the control: the fetch of every branch ends at the other branch: " + fetched),
+                    () -> assertEquals(without, besideTheFault, "the save ends as without the fault"),
+                    () -> assertFalse(atTheFault.isOk(), "a fault of main ends the save"),
+                    () -> assertTrue(String.valueOf(atTheFault.detail()).startsWith(MainTip.MAIN + ": "),
+                            () -> "naming main: " + atTheFault.detail()),
+                    () -> assertTrue(String.valueOf(atTheFault.outcome()).contains("FAILED"),
+                            () -> "as the passed-on failure of the fetch: " + atTheFault.outcome()));
+        }
+    }
 }

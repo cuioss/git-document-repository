@@ -165,6 +165,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-8[GDR-STORE-8].
 * The schedule of that fetch may end, when a run throws. Its end must be logged and its caller must be able to read
   that it ended and the exception that ended it.
 * It must build an index from a version or commit for a reporting date, keeping the current index.
+* The moves of an operation must reach the indexes of every writer of the clone.
+* The read of a working branch must read the files of its own document only, whatever the layout of those files
+  (<<GDR-STORE-2>>), so the opening of an index reads each document once per source that holds it as its own.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-9[GDR-STORE-9].
 
@@ -180,6 +183,12 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-9[GDR-STORE-9].
   later save, finalize or fetch of the store that moves a reference, whichever branch it moves. Each other listener
   and each newly failing document must delay it by at most one such operation, and a listener that keeps failing must
   never keep another listener from its commits.
+* The moves of an operation must reach the listeners of every writer of the clone, each commit once per
+  subscription, in the order above. An exception of a listener of one writer must keep no other writer from the move.
+* A move whose commits the store could not read must not be lost: it must be delivered with the next save, finalize
+  or fetch of a writer of the clone, also one that moves no reference. The store must tell the listener once that it
+  may lag and log a warning that names the alias and no reference. Such a move must hold back no move of another line
+  of the branch.
 * The store must keep no listener progress; work that must not be lost must be derivable from the Git state at start.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-10[GDR-STORE-10].
@@ -410,8 +419,9 @@ owner's decision D6 of 2026-12-08 and the owner's answers of 2026-12-08 on pagin
 * It must refuse a malformed or unknown criterion as `MALFORMED`, with a detail naming the criterion's position, never
   its value.
 * It must answer `UNAVAILABLE` when its source is stale or cannot be read, a failed read of a Git object included. A
-  document that was read but cannot be decoded is no such case; for the document search see
-  xref:git-forms.adoc#GDR-FORMS-11[GDR-FORMS-11].
+  branch the clone lacks because the store could not check it (<<GDR-STORE-26>>) is such a source: a finder must
+  never answer from it as from a branch without content. A document that was read but cannot be decoded is no such
+  case; for the document search see xref:git-forms.adoc#GDR-FORMS-11[GDR-FORMS-11].
 * It must report every expected outcome as a result and throw for none.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-22[GDR-STORE-22].
@@ -513,12 +523,23 @@ decision of 2026-12-26.
    refused. The refusal must name the branch;
 ** every other branch must be fetched, held, read, searched, saved and finalized;
 ** a branch the opening could not check must not be readable in its clone, whatever an earlier opening checked;
+** a branch the clone lacks for that reason must be told and never read as a branch that does not exist: the store
+   must name it, an index that reads it must be stale, and a component above the store must answer `UNAVAILABLE` for
+   what it reads from it. This must hold for every writer of the clone, whichever of them was opened;
+** it must end with the fetch that can check the branch again, without a new opening. The index and the listeners
+   must read the branch then, also when its tip is the one they read before;
+** a branch whose fault a fetch found must stay at the tip that was checked last, and its readers must go on with
+   that tip;
+** a repository whose branch was never pushed must be read as one without that branch, with no fault;
 ** a clone created without its fetch must be fetched by every opening until one fetched it;
 ** no key restriction may be lost: a branch with an offending commit must stay held beside it;
 ** a fetch must not write the damaged file of a fetched tip anew;
 ** the opening must succeed and report the branch, unless the branch could not be moved back before a commit it is
    held before; a fetch the application asks for must end, after the other
    branches were moved, with a failure that names it; the store must log the number of such branches, never a name;
+** a call must end only at the fault of a branch it uses: the store must offer a fetch for a caller that names the
+   branches it reads or writes, which succeeds beside the faults of the other branches. A call that reads every
+   branch of a kind must name them all, those the clone lacks included;
 ** the store must create no new checkpoint while a branch is in that state.
 * A fetch that ends as a failure must still report the checkpoint tags and the notes of a provider it removed or set
   back (<<GDR-STORE-16>>).

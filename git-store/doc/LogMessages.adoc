@@ -271,6 +271,11 @@ reference file in the clone is no reference, when its own fetch fails or when it
 no finalize, and no checkpoint is created; the other branches are fetched, held and written. Logged when the set of
 these branches changes and is not empty; `StoreWriter.branchFaults()` names them with the detail of each
 (xref:usage.adoc#_fetch[Usage, Fetch]).
+|GIT_STORE-127 |GIT_STORE |Could not read the new commits of a subscribed branch of repository %s; they stay queued for its listener
+|Logged by the delivery to a `CommitListener` when the commits of a move could not be read
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-10[GDR-STORE-10]): the repository alias, never a branch or a
+commit. The move stays queued and is delivered with the next save, finalize or fetch of a writer of the clone. Logged
+once per subscription until its queue was read again; the listener is told once through `CommitListener.missed`.
 |===
 
 == ERROR Level (200-299)

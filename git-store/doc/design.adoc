@@ -754,7 +754,16 @@ is logged as `GIT_STORE-101` with its outcome.
 save, finalize and fetch of the clone waits, so a step should return within milliseconds, read only its view and call no
 remote service. A step that calls back into the writer meets locks its own thread holds:
 
-* The draft write, save, finalize and fetch take only locks the thread may take again.
+* The draft write takes only locks the thread may take again.
+* A save, a finalize and a fetch are refused before anything is read, written or pushed: a save as `NotSaved`,
+  `REFUSED`, and a finalize as `REFUSED`, both with the detail
+  `write: refused inside a callback that holds a lock of the clone`; a fetch, also one for named branches, as `REFUSED`
+  with the detail `fetch: refused inside a callback that holds a lock of the clone`. Such a call would end inside the
+  outer one, under its transport lock, and wait there for the lock of the indexes or of a subscription, whose holder
+  may wait for the transport lock. The check is `RepositoryGuard.insideCallback()`, which reads the hold counts of the
+  calling thread alone. The refusal holds for the provider of an anchoring too, which runs under the anchoring lock
+  (<<GDR-STORE-16>>). An `IndexContributor` and a `CommitListener` run after the operation released the locks of the
+  clone and are not refused (`NestedWriterCallTest`, `AnchorNotesTest.fetchFromTheProviderIsRefused`).
 * The draft expiry needs the exclusive maintenance side, which a thread holding the shared side cannot get. It is
   refused instead of waiting for itself: `REFUSED`, detail
   `maintenance: re-entered from a callback that holds the shared lock` (<<GDR-STORE-7>>). The check reads the calling
@@ -775,7 +784,17 @@ the opening and the reopening of a binary content (`Binaries.open`)
 |maintenance lock, exclusive side |the deletes and the garbage collection of <<GDR-STORE-7>>
 |one lock per draft reference |the saves of that draft, serialised
 |transport lock |the fetch, apply and push of one save attempt
+|index lock |every refresh, retry and snapshot of an index of a writer of the clone (<<GDR-STORE-9>>)
 |===
+
+The guard also keeps the branches an open took out of the clone (<<GDR-STORE-26>>) and the events of every writer
+open on it, to which the moves of an operation are handed.
+
+*Order of the locks.* Maintenance lock, then draft lock, then transport lock; the anchoring lock is taken before the
+maintenance lock by a due check alone. The index lock and the lock of a subscription (<<GDR-STORE-10>>) are taken only
+by a thread that holds none of the four before: an operation emits after it released them, and a call from a callback
+that holds one is refused as above. A thread that holds a subscription lock may wait for the index lock; one that
+holds the index lock never waits for a subscription lock, and none waits for a second subscription lock.
 
 A save takes the shared maintenance side, then its draft lock, then the transport lock per attempt; the expiry takes
 only the exclusive side, so no cycle arises. Under the draft lock a save reads the draft and what its saves recorded
@@ -1486,14 +1505,28 @@ thread holds is refused (<<GDR-STORE-3>>). A contributor that fetches may wait f
 *Index lock.* A refresh reads the references, then publishes; two refreshes, after a save and after a fetch, could
 publish out of order. So the index lock serialises refreshes, which rebuild from the tips read under it.
 
-* The lock is the one reentrant lock of the writer's `StoreEvents`, shared by all the writer's indexes. It serialises
-  all their refreshes, retries and snapshots, so no two indexes of a writer wait for each other.
+* The lock is the one reentrant lock of the clone (`RepositoryGuard.indexLock()`), shared by the indexes of every
+  writer open on it. It serialises all their refreshes, retries and snapshots, so no two indexes wait for each other.
+  A lock per writer would be waited for in both orders once the moves of one writer reach the indexes of another: a
+  contributor of each writer that saves hands its move to the other.
 * The published index is an immutable value swapped atomically: a reader sees it before or after a refresh, never a mix.
 * The lock is taken only after the transport lock is released. A thread still holding a clone lock, inside a save step
   or an anchor provider call, is refused: `snapshot` and `open` return `REFUSED` without waiting.
 * So no thread waits for the index lock while holding a clone lock, and the lock order of <<GDR-STORE-3>> gains no
   cycle, also not between a contributor that fetches and another thread's save step snapshotting another index.
 * A snapshot calls contributors under the same lock, so no contributor runs on two threads at once.
+
+*Several writers.* An operation hands its moves, after its own observers, to the events of every other writer open
+on the clone (`StoreEvents.handOver`, over `RepositoryGuard.attached()`), so their indexes refresh and their listeners
+are called as after an operation of their own. An exception an observer of one writer throws keeps no other writer
+from the move: every writer is handed the move, and the first exception propagates to the caller of the operation
+with the later ones suppressed (`SeveralWritersTest`).
+
+*A branch taken out.* An index is stale while a branch it reads is one an open took out of the clone
+(`RepositoryGuard.takenOut()`, <<GDR-STORE-26>>), whichever writer was opened: it would otherwise answer the
+documents of that branch as absent. It is the whole index that is stale, not the entries of the branch, so a finder
+answers `UNAVAILABLE`. The fetch that checks the branch again emits it as returned, and the index refreshes
+(`TakenOutBranchTest`).
 
 *Stale index.* A refresh that fails to read the clone, or a source, keeps the previous index, or that source's entries,
 and marks it stale. A save, finalize or fetch that moved nothing, such as a fetch that found the clone current, tells the index so
@@ -1624,7 +1657,21 @@ returns (own subscription), at once (other subscription free), or by the thread 
 drains the queue before releasing the lock. So two listeners on two threads saving onto each other's branch never
 deadlock, and a listener re-entering the store gets its own new commits after it returns.
 
-*Subscription lock and index lock.* A thread inside a call of an index holds the lock of the writer's indexes
+*Several writers.* A move of any writer of the clone reaches the subscriptions of every writer open on it
+(<<GDR-STORE-9>>, _Several writers_), each commit once per subscription, since every subscription keeps its own
+delivered tips.
+
+*A move that cannot be read.* A walk that fails with an `IOException` (a missing commit) delivers nothing then, and
+the move is kept: the dispatch goes on with the moves queued behind it, so it holds back no other line of the branch,
+puts the failed move back and retries it with every later save, finalize or fetch of a writer of the clone, also one
+that moves no reference (`StoreEvents.Observer.unchanged`). With the first failure of a subscription it logs
+`GIT_STORE-127` at WARN, with the alias and no reference, and calls `CommitListener.missed(branch)` once, so a
+component that derives state from the branch can answer `UNAVAILABLE` until its next commit arrives
+(`CommitListenerTest`, `unreadMoveIsDeliveredByTheNextOperation` and `unreadMoveHoldsBackNoOtherLine`). A branch
+that returns after an open took it out is delivered as a move from the tip the subscription read before, also when
+that tip is the one it returns at (`returnedBranchRecallsTheListener`).
+
+*Subscription lock and index lock.* A thread inside a call of an index holds the index lock of the clone
 (<<GDR-STORE-9>>): an `IndexContributor` that saves, finalizes or fetches emits under it. A listener holds its
 subscription's lock and waits for the lock of the indexes when its own operation refreshes them. So the two locks
 would be waited for in both orders. The dispatch therefore treats a thread that holds the lock of the indexes like one
@@ -3101,7 +3148,11 @@ What a fault stops:
   no reference, the draft write is the passed-on `FAILED` too, and no draft is written
   (`BranchFaultTest.damagedBranchFileStopsItsBranchAlone`, `damagedMainRefusesEveryFinalize`).
 * Every other branch is fetched, held, read and written: `fetchFor` answers a fetch that ended at the faults of other
-  branches as a success.
+  branches as a success. `StoreWriter.fetchFor(uses)` offers the same rule to a component above the store: the
+  caller names the branches it reads or writes as a predicate over full branch names, and the fetch ends as the
+  passed-on `FAILED` only with a fault of one of them, the first by branch name. A caller that reads every branch of
+  a kind names the kind, so a branch of it that an open took out ends the call too: its fault is kept
+  (`StoreWriter.branchFaults()`).
 * `StoreWriter.open` succeeds. Every branch with a fault is taken out of the clone first (a forced
   compare-and-delete expecting its tip), so no reader of the writer meets a branch its open did not check: the holds
   and the judged commits are kept in memory, and the list of keys may differ from the one an earlier process checked
@@ -3111,6 +3162,16 @@ What a fault stops:
   `CommitGraphRefusalTest.Hold.damagedCommit`). So does an open with a branch whose
   move was lost: that branch may stand beyond the commit it is held before, and no writer is opened over it
   (`BranchHoldTest.movesOfAFailedOpenReachTheOtherWriters`, `LeftoverLocksTest.laterOpeningRemovesNothing`).
+* A branch an open took out is told, since a reader could not tell it from a branch that was never pushed. The guard
+  of the clone keeps the names (`RepositoryGuard.takenOut()`), so they hold for every writer open on the clone,
+  whichever was opened, and `StoreWriter.takenOut()` answers them sorted. An index that reads such a branch is stale
+  (<<GDR-STORE-9>>, _A branch taken out_), and a component above the store answers `UNAVAILABLE` for what it reads
+  from it. The first fetch whose hold can check the branch again removes the name and emits the branch as returned,
+  so the indexes refresh and the listeners are called also when the branch returns at the tip they read before
+  (<<GDR-STORE-10>>). A branch the remote never held is in no such list and is read as absent
+  (`TakenOutBranchTest`).
+* A branch whose fault a fetch found, in a clone that was opened without it, stays at the tip that was checked last:
+  its readers go on with that tip, and its index is not stale for it.
 * `StoreWriter.fetch` ends as the passed-on `FAILED` with the detail of the first fault by branch name, after the
   other branches were moved.
 * No checkpoint is created (`AnchorEngine`), as while a branch is held; the versions are still anchored, unless
@@ -3509,8 +3570,9 @@ moved, until an exception leaves a listener call, that listener behind them (see
 the bound; `CommitListenerTest`). An exception of a listener reached by a dispatch within another listener's call also
 leaves that call, unless its listener handles it. A `finally` of the walk counts every commit handed to the listener
 as delivered, the one of the call the exception left included, so none is delivered twice; one of `subscribe` closes a
-subscription whose listener threw there. An `IOException` of the walk (a missing commit, a released repository) delivers nothing, and so
-does a malformed commit (`RepositoryReader.next`; `CommitListenerTest.malformedCommitDeliversNothing`). No committer time
+subscription whose listener threw there. An `IOException` of the walk (a missing commit, a released repository)
+delivers nothing then and is retried (<<GDR-STORE-10>>, _A move that cannot be read_); a malformed commit delivers
+nothing (`RepositoryReader.next`; `CommitListenerTest.malformedCommitDeliversNothing`). No committer time
 or tree is read.
 
 | `StoreIndex`, the call of an `IndexContributor`
@@ -4160,7 +4222,7 @@ is not named.
 ends the listing as `UNAVAILABLE`. It reads the tree of `main` in full and every other branch where it differs from
 `main`, and enters no directory of a collection that is named already. A working branch changes the directory of its
 collection, so the entries of that directory are compared once per working branch: the cost grows with the number of
-documents times the number of branches, as that of opening an index does. Measured with documents of three files on
+documents times the number of branches. Measured with documents of three files on
 `main`, each with a working branch: 0.5 to 0.9 s for 1,000 documents and 5 to 7 s for 3,000, less than 0.1 s when the
 collection is named (a local clone, on the build machine, 2026-12-27). A listing serves the decision on a retention and
 is not meant for a request of a user.
