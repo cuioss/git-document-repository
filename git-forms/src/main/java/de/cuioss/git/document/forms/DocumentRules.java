@@ -309,20 +309,20 @@ final class DocumentRules {
     private static void transitionId(Unit unit, Found found) {
         Set<String> seen = new HashSet<>();
         for (State state : unit.states()) {
-            for (Act act : acts(state)) {
-                if (isReopening(unit, act)) {
-                    continue;
-                }
-                if (act.id().startsWith(DocumentUnits.RESERVED_ID_PREFIX)) {
-                    found.at(act.location(), "The prefix of the id of a transition is reserved");
-                }
-                if (act.id().length() > DocumentUnits.MAX_NAME_LENGTH) {
-                    found.at(act.location(), "The id of a transition is too long");
-                }
-                if (!DocumentUnits.SAVE_ID.equals(act.id()) && !seen.add(act.id())) {
-                    found.at(act.location(), "The id of a transition is unique in the unit");
-                }
-            }
+            acts(state).stream().filter(act -> !isReopening(unit, act)).forEach(act -> transitionId(act, seen, found));
+        }
+    }
+
+    /** Holds the id of one declared transition against the rule; the id of the transition save may stand again. */
+    private static void transitionId(Act act, Set<String> seen, Found found) {
+        if (act.id().startsWith(DocumentUnits.RESERVED_ID_PREFIX)) {
+            found.at(act.location(), "The prefix of the id of a transition is reserved");
+        }
+        if (act.id().length() > DocumentUnits.MAX_NAME_LENGTH) {
+            found.at(act.location(), "The id of a transition is too long");
+        }
+        if (!DocumentUnits.SAVE_ID.equals(act.id()) && !seen.add(act.id())) {
+            found.at(act.location(), "The id of a transition is unique in the unit");
         }
     }
 
