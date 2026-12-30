@@ -103,7 +103,7 @@ class SignatureVerificationByCommitTest {
         assertAll(
                 () -> assertEquals(byReference, byCommit, "the same result"),
                 () -> assertEquals(Set.of(new UnverifiedCommit(unknown.name(), Reason.UNKNOWN_KEY),
-                        new UnverifiedCommit(unsigned.name(), Reason.UNSIGNED)), Set.copyOf(value(byCommit)),
+                                new UnverifiedCommit(unsigned.name(), Reason.UNSIGNED)), Set.copyOf(value(byCommit)),
                         "both findings below the commit"));
     }
 

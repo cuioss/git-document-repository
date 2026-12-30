@@ -299,8 +299,8 @@ class LostAnswerSaveTest {
             assertAll(
                     () -> assertEquals(new SaveResult.Saved(unseen.name()), repeat, "the repeat is saved"),
                     () -> assertEquals(List.of(Optional.empty(),
-                            Optional.of(new SaveStep.FormerSave(unseen.name(), List.of(fixture.file()))),
-                            Optional.empty()), seen,
+                                    Optional.of(new SaveStep.FormerSave(unseen.name(), List.of(fixture.file()))),
+                                    Optional.empty()), seen,
                             "the first save and the save after the settled repeat learn none"));
         }
     }
@@ -354,6 +354,7 @@ class LostAnswerSaveTest {
             return List.of(walk.parseCommit(commit).getParents()).stream().map(ObjectId::copy).toList();
         }
     }
+
     @Test
     @DisplayName("GDR-STORE-3: the step learns the paths the draft deletes, also where the tip holds no file")
     void theStepLearnsWhatTheDraftDeletes(@Remote LocalRemote remote) throws Exception {
