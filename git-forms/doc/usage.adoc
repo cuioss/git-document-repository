@@ -1271,11 +1271,12 @@ xref:design.adoc#transition-receipt[`git-forms` Design, The Receipt of a Transit
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.VerifyOutput [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file> <workflow-file>
+java ... de.cuioss.git.document.forms.VerifyOutput [--path <path>] [--clause <place>:<keyword>]... <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file> <workflow-file>
 ----
 
 Source: `VerifyOutput.USAGE` (xref:design.adoc#GDR-FORMS-4[`git-forms` Design, GDR-FORMS-4]). `<workflow-file>` is
-the unit of the kind: the check reads the state a template prints from the status of each document. The run
+the unit of the kind: the check reads the state a template prints from the status of each document. Declare every
+clause of the application the unit holds with `--clause` (<<ci-clauses>>). The run
 prints the number of outputs it checked on standard error, as `checked: <n>`, once the comparison is complete; a
 failure that ends the comparison ends the run without that line. Exit codes:
 
@@ -1302,11 +1303,12 @@ kind, so it does not compare the recorded kind.
 versions in a repository that break the rule nevertheless, such as one finalized before the rule was declared or
 through `StoreWriter` under a transition's id. A version is a Git tag that points at the version commit of its
 document and number on `main` (`VersionTags` of `git-store`); a tag of that name anywhere else is none, ends no range
-of commits the rule reads, and is reported. It runs beside `VerifySignatures` of `git-store`:
+of commits the rule reads, and is reported. It runs beside `VerifySignatures` of `git-store`, on the same clone and
+with the same allowed signers:
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.VerifyFourEyes [--path <path>]... [--since <commit>] <git-dir> <configuration-dir> <alias>
+java ... de.cuioss.git.document.forms.VerifyFourEyes [--path <path>]... [--clause <place>:<keyword>]... [--since <commit>] [--allowed-signers <file>] <git-dir> <configuration-dir> <alias>
 ----
 
 Source: the Javadoc of `VerifyFourEyes` (xref:design.adoc#GDR-FORMS-20[`git-forms` Design, GDR-FORMS-20]). The
@@ -1314,11 +1316,46 @@ arguments are those of `ListDocuments` (<<inspecting>>), except that `--path` ma
 path the alias has in the repository. After a rollover of the alias to a further path in the same repository, run it
 with both paths, `--path <earlier path> --path <later path>`; each version is checked at the path its version commit
 holds its document below (`VersionRulesTest#rolloverToAFurtherPathInOneRepository`). After a rollover to another
-repository, run it once per repository with the path of that entry. Exit codes:
+repository, run it once per repository with the path of that entry. Declare every clause of the application the
+units hold with `--clause` (<<ci-clauses>>).
 
-* `0`: no checked version breaks the rule, and the run read every version;
+*Give it the whole repository.* Run the check on a clone with the whole history and all tags, the mirror clone
+`VerifySignatures` uses. A repository with a shallow boundary ends the run with `2` and
+`INCOMPLETE git-dir: history is shallow`. The first line on standard output says what the run checks:
+
+[source,text]
+----
+kinds=1 versions=3
+----
+
+Source: `VerifyFourEyesCompletenessTest#printsWhatItChecked`. `kinds` counts the kinds of the alias whose workflow
+declares `distinct-from`, `versions` their versions; with `--since` the line ends with `left-out=<n>`, the versions
+the option leaves out. A run over such a kind that finds no version at all, as on a clone made without its tags,
+ends with `2` and `INCOMPLETE versions: no version to check` on standard error
+(`#aCloneThatDoesNotHoldEverythingDoesNotPass`). So a job for a repository without a version fails until the first
+one is finalized: add it with the first version. An alias of which no kind declares the rule ends with `0` and
+`kinds=0 versions=0`. Compare the counts with what you expect: a run over the wrong alias or configuration
+directory shows there.
+
+*Give it the allowed signers.* The rule reads who performed a transition from the trailers of commits, and only a
+valid signature says that the store wrote them. With `--allowed-signers <file>` the run verifies the commits of `main`
+as `VerifySignatures` does, a key restricted with `paths` included, and reports every version whose rule read a commit
+without a valid signature, the version commit included, as `<reference> <version commit> UNVERIFIED <transition>`,
+with the exit code `1` (`#anUnsignedCommitDecidesNoVersion`). A version that breaks the rule is `SAME_PERSON`
+whatever its signatures say (`#aSignedHistoryIsJudgedByTheRule`). The file must come from the trusted CI
+configuration, never from the checkout under verification, as for `VerifySignatures`
+(xref:../../git-store/doc/usage.adoc#_verify_signatures_and_anchors_from_ci[Using `git-store`, Verify signatures and anchors from CI]).
+Without the option the run prints
+`signatures: not read, the rule is applied to commits nobody verified (--allowed-signers)` on standard error and
+judges the trailers as they are: its `0` then says nothing about a commit pushed past the store.
+
+Exit codes:
+
+* `0`: no checked version breaks the rule, the run read every version and, with `--allowed-signers`, no rule read a
+  commit without a valid signature;
 * `1`: at least one version breaks the rule, each as one line `<reference> <version commit> SAME_PERSON <transition>`
-  per transition on standard output; or the run left something unread:
+  per transition on standard output; or a rule read a commit without a valid signature (`UNVERIFIED`, as above); or
+  the run left something unread:
 ** a tag of the name of a version that is none, one line `<reference> <object id> NOT_A_VERSION` on standard output
    (`ForeignVersionTagTest`);
 ** a version whose version commit holds no file of its document at a path of the run, one line
@@ -1329,13 +1366,15 @@ repository, run it once per repository with the path of that entry. Exit codes:
    `<reference> <version commit> not checked: the version commit holds the document at several paths of the run`
    on standard error: run the check over one of these paths to check it there
    (`VersionRulesTest#documentBelowSeveralPathsOfTheRun`);
-* `2`: every other failure. A tag whose reference file is no reference is one, with the line
+* `2`: a shallow repository, a run that found no version to check, a file of allowed signers that cannot be read,
+  and every other failure. A tag whose reference file is no reference is one, with the line
   `FAILED read: de.cuioss.git.document.core.ReferenceListingException` on standard error: the run never takes such a
   version for one that is not there (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23];
   `VerifyFourEyesTest#versionTagThatIsNoReference`).
 
 A version whose version commit names no transition of the workflow, or no performer, has no rule to apply: it is
-reported on standard error as `not checked` and does not change the exit code. No line names a person.
+reported on standard error as `not checked` and does not change the exit code. No line names a person, a key or a
+principal.
 
 The rule is applied to the transition of the version commit and to every commit between the version before and it
 that names a transition with `distinct-from`, so a rule on a transition on `save` is checked as well
@@ -1349,6 +1388,33 @@ finalized: a version finalized before `distinct-from` was declared is judged by 
 id of the commit of `main` from which the rule holds, to leave out the versions that commit holds; without it the
 whole history is checked (`VerifyFourEyesTest#reportsVersionsThatBreakTheRule`). A transition that was renamed or
 removed since is `not checked`.
+
+[#ci-clauses]
+=== Clauses of the application in the three main classes
+
+`VerifyOutput`, `VerifyFourEyes` and `ListDocuments` read the workflow units of the configuration. Where a unit holds
+clauses of the application (xref:extending.adoc[Extending `git-forms`]), declare each one with the option
+`--clause <place>:<keyword>`, once per clause and the same for all three:
+
+[source,text]
+----
+java ... de.cuioss.git.document.forms.ListDocuments --clause header:x-owner --clause state:x-colour --clause act:x-label <git-dir> <configuration-dir> <alias>
+----
+
+Source: `CiChecksApplicationClausesTest`, the clauses of its unit. `<place>` is `header` for a clause of the unit,
+`state` for one of a state and `act` for one of a transition. The run accepts every value of such a clause and
+interprets none. The options stand before the arguments, in any order.
+
+* A unit with a clause the run does not declare ends the run with `2` and `MALFORMED`, so a misspelled keyword in a
+  unit is found, also beside declared ones.
+* A value that names no such place ends the run with `2` and
+  `MALFORMED clause: not <place>:<keyword> with the place header, state or act`.
+* A keyword the dialect does not take, as one of the library, ends it with `2` and
+  `MALFORMED clause: not a keyword the dialect takes`. Neither line repeats the value.
+
+An application with a main class of its own passes its dialect instead, and its clauses are then read with their
+checks: `ListDocuments.run(args, out, err, dialect)`, and the same form of `VerifyOutput` and `VerifyFourEyes`
+(`CiChecksApplicationClausesTest#runsWithTheDialectOfTheApplication`).
 
 [#inspecting]
 === Inspecting a repository by hand
@@ -1380,7 +1446,7 @@ document without a status is in the initial state of its workflow.
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.ListDocuments [--path <path>] [--names] <git-dir> <configuration-dir> <alias>
+java ... de.cuioss.git.document.forms.ListDocuments [--path <path>] [--clause <place>:<keyword>]... [--names] <git-dir> <configuration-dir> <alias>
 ----
 
 [source,text]
@@ -1390,7 +1456,8 @@ risks/R-001	2026-03-04T05:06:07Z	risk	closed	-
 ----
 
 Source: `ListDocumentsTest.listsBothKinds`, two of its four lines. `<configuration-dir>` holds `kinds.yaml` with
-its schema files, workflow units and files of stages and deadlines, and `<alias>` is the `repository` of the kinds the repository holds. The columns, separated by a tabulator:
+its schema files, workflow units and files of stages and deadlines, and `<alias>` is the `repository` of the kinds the repository holds.
+Declare every clause of the application the units hold with `--clause` (<<ci-clauses>>). The columns, separated by a tabulator:
 
 . the key, `<collection>/<id>`: the directory below the path of the alias, so `<path>/<collection>/<id>/` in a
   repository read with `--path` and the directory itself at the root;
@@ -1648,8 +1715,9 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 * The listing tool: a `document.yaml` of at most 16 MiB, a schema, a workflow unit and a file of stages and deadlines of at most 1 MiB each. For a
   numbered kind it walks the whole history once per tip its entries are read from: the collection branch, and `main`
   for an entry only `main` holds.
-* The main classes `ListDocuments`, `VerifyOutput` and `VerifyFourEyes` read a workflow unit in the standard dialect:
-  a unit with a clause of an application is refused as `MALFORMED`, and the run ends with the exit code `2`.
+* The main classes `ListDocuments`, `VerifyOutput` and `VerifyFourEyes` read a workflow unit in the standard dialect
+  with the clauses `--clause` declares: a unit with a clause nobody declared is refused as `MALFORMED`, and the run
+  ends with the exit code `2` (<<ci-clauses>>).
 * The id of a kind: keep the `id` of a kind as it is once a document is saved under it; the library keeps no former
   id. A kind whose `id` changes in `kinds.yaml` no longer matches the documents saved under the earlier id, which are
   `MALFORMED`. Rewriting `gdr.kind` in the current files does not repair them in full: the deadlines of a state then
@@ -1669,7 +1737,7 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   A later definition given neither the registry nor the earlier counter starts at 1. A writer other
   than the library that pushes onto the collection branch is not checked.
 * The main classes `ListDocuments`, `VerifyFourEyes` and `VerifyOutput` load the kinds without the registry, and so
-  without the path of an alias: give the path of the entry with the first option `--path <path>`. Without it they
+  without the path of an alias: give the path of the entry with the option `--path <path>`. Without it they
   read the alias at the root, and for an alias with a path `ListDocuments` finds no document and reports none.
   `VerifyFourEyes` reports every version it finds no directory of at a path of the run and exits `1`; it takes the
   option once per path of the alias in the repository, `ListDocuments` and `VerifyOutput` take it once.
@@ -1688,6 +1756,8 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   `type` permits an object and rules out a list, such as `"object"` or `["object", "null"]`.
 * `VerifyFourEyes` judges every version by the workflow as configured when it runs; `--since` bounds it. It reads
   the commits a version holds: a save after the highest version of a document is not checked before the next version.
+  It needs the whole history and all tags, and refuses a shallow repository and a run that finds no version; without
+  `--allowed-signers` it judges trailers nobody verified and says so.
 * `distinct-from` on a transition out of a finalized state reaches one version back. Behind a chain of finalized
   states, such as `approved`, `signed`, `published`, the rule on the transition out of the second does not see the
   people behind the first: declare the rule on the transition into each of them. Where a finalized state is entered
