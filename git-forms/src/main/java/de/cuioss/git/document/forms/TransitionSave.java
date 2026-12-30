@@ -197,7 +197,9 @@ final class TransitionSave {
      * pushed nothing, and the key of a running number its step allocated on an attempt names nothing this call wrote
      * (GDR-FORMS-9). The step records the key of an allocated number on an attempt whose edits it returns, and a save
      * that is {@link SaveResult.Saved} on such an attempt writes and pushes a commit, since its tree holds the new entry
-     * file the tip lacks; so a receipt with a commit keeps the key of the number pushed. A receipt without a key, as
+     * file the tip lacks; so a receipt with a commit keeps the key of the number pushed. A repeat after a lost answer
+     * records the key of the entry the former save created and can be {@link SaveResult.Saved} without a commit;
+     * {@link #afterSave} then records that key again, with the commit of the former save. A receipt without a key, as
      * after a person directory that answered no pseudonym, stays without one.
      *
      * @param receipt the receipt of the call

@@ -24,11 +24,14 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.schema;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -181,6 +184,72 @@ class LostAnswerNumberingTest {
                     () -> assertEquals(published, performed.commitId(), "with the commit the first call published"),
                     () -> assertEquals(new TreeSet<>(List.of("R-001", "R-002")), entries(onRemote), "two entries"),
                     () -> assertEquals("2\n", onRemote.get(COUNTER), "two numbers"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-9: a file the draft deletes between the lost answer and the repeat is deleted in the entry")
+    void repeatWithADeletionDeletesInTheEntry(@Remote LocalRemote remote) throws Exception {
+        DocumentTransitionsTest.seedMain(remote);
+        var author = TestPersons.caller("p-author");
+        try (var fixture = open(remote, "writer", new ScriptedOperations().loseAcknowledgment(branch()))) {
+            var draft = RunningNumbers.newKey(numbered());
+            var notes = COLLECTION + "/" + draft.id() + "/notes.txt";
+            var kept = COLLECTION + "/" + draft.id() + "/kept.txt";
+            List<GitTreeEdit> first = new ArrayList<>(newEntry(draft, "Entry"));
+            first.add(new GitTreeEdit.Put(notes, "Notes.\n".getBytes(StandardCharsets.UTF_8)));
+            first.add(new GitTreeEdit.Put(kept, "Kept.\n".getBytes(StandardCharsets.UTF_8)));
+
+            var unseen = fixture.perform(author, ATTESTATION, draft, "submit", first);
+            var afterFirst = files(remote.repository(), branch());
+            var repeat = fixture.perform(author, ATTESTATION, draft, "submit",
+                    List.of(new GitTreeEdit.Delete(notes)));
+
+            var onRemote = files(remote.repository(), branch());
+            assertUnseen(unseen);
+            var performed = assertInstanceOf(Result.Performed.class, repeat,
+                    () -> "the repeat is performed: " + repeat.outcome() + " " + repeat.detail());
+            assertAll(
+                    () -> assertEquals("Notes.\n", afterFirst.get(COLLECTION + "/R-001/notes.txt"),
+                            "the first call published the file"),
+                    () -> assertEquals("R-001", performed.key().id(), "the second call names the entry"),
+                    () -> assertEquals(new TreeSet<>(List.of("R-001")), entries(onRemote), "one entry"),
+                    () -> assertNull(onRemote.get(COLLECTION + "/R-001/notes.txt"), "the entry lost the file"),
+                    () -> assertEquals("Kept.\n", onRemote.get(COLLECTION + "/R-001/kept.txt"),
+                            "and keeps the other"),
+                    () -> assertEquals("1\n", onRemote.get(COUNTER), "one number"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-9: a repeat without a change names the entry also after somebody moved it to another state")
+    void repeatAfterTheEntryMovedOn(@Remote LocalRemote remote) throws Exception {
+        DocumentTransitionsTest.seedMain(remote);
+        var author = TestPersons.caller("p-author");
+        try (var fixture = open(remote, "writer", new ScriptedOperations().loseAcknowledgment(branch()));
+             var rival = open(remote, "rival", new ScriptedOperations())) {
+            var draft = RunningNumbers.newKey(numbered());
+            var entry = new DocumentKey(draft.collection(), "R-001");
+
+            var unseen = fixture.perform(author, ATTESTATION, draft, "submit", newEntry(draft, "Entry"));
+            var published = tip(remote.repository());
+            var reworked = rival.perform(author, ATTESTATION, entry, "rework", List.of());
+            var edited = fixture.perform(author, ATTESTATION, draft, "submit", newEntry(draft, "Edited since"));
+            var repeat = fixture.perform(author, ATTESTATION, draft, "submit", newEntry(draft, "Entry"));
+
+            var onRemote = files(remote.repository(), branch());
+            assertUnseen(unseen);
+            assertInstanceOf(Result.Performed.class, reworked,
+                    () -> "the rival reworked the entry: " + reworked.outcome() + " " + reworked.detail());
+            var performed = assertInstanceOf(Result.Performed.class, repeat,
+                    () -> "the repeat is performed: " + repeat.outcome() + " " + repeat.detail());
+            assertAll(
+                    () -> assertEquals("R-001", performed.key().id(), "the second call names the entry"),
+                    () -> assertEquals(published, performed.commitId(), "with the commit the first call published"),
+                    () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, edited.outcome(),
+                            "an edit is not written into an entry in another state"),
+                    () -> assertEquals(new TreeSet<>(List.of("R-001")), entries(onRemote), "one entry"),
+                    () -> assertEquals("1\n", onRemote.get(COUNTER), "one number"));
         }
     }
 

@@ -1410,9 +1410,13 @@ written again after a save deleted it. Either way, read the draft before perform
 * *Finalize conflict*: `Result.NotPerformed`, `CONFLICT`; the saved state stays on the branch. See the retry below.
 * *`UNREACHABLE`, or `FAILED` of a push*: `Result.NotPerformed`. The save or the finalize may be published. Perform
   the same transition again with the same key and edits: nothing is applied twice and no second version is written.
-  For a new numbered entry the key is still the ULID key of the draft, and the repeat names the entry the first call
-  created, with no second number (`LostAnswerNumberingTest`). The store knows the first call from a record in the
-  clone, so a repeat through another clone, or after the clone was made anew, does not find it.
+  ** A new numbered entry keeps the ULID key of the draft. The repeat is `Performed` and names the entry the first
+     call created, with no second number (`LostAnswerNumberingTest`).
+  ** For every other document a repeat of a transition that changes the state is `TRANSITION_REFUSED` when the first
+     call was published: the document is in the `to` state. Read it, and save what the draft still holds with a
+     transition of that state.
+  ** The store knows the first call from a record in the clone, which ends with the draft. A repeat through another
+     clone, after the clone was made anew, or after the draft was discarded or expired does not find it.
 * *`UNAVAILABLE` of the access check or of the verifier*: draft and branches unchanged. Perform again later.
 * *`UNAVAILABLE` of the person directory*: ends the save; the draft is handled as after any unsuccessful save. Perform
   again once the directory is attached or has reread its source.

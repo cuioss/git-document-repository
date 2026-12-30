@@ -2604,12 +2604,20 @@ and then:
   (`EntryUnderDraft`). The entry must be in the `to` state of the transition, else the call is `TRANSITION_REFUSED`;
   the rights are those of the `from` state, as for the first call;
 * writes what the draft changed since into `<collection>/<number>/`: the merged `document.yaml`, the output and the
-  moved files.
+  moved files, and deletes there a file the draft deleted since.
 
 The result is `Performed` with the key of the number. A repeat that changes nothing writes no commit and names the
 commit of the former save, also when the tip is a later commit of somebody else; a `finalize` finalizes the tip. The
 store answers a former save of this draft only, so an entry of another creator is never taken
-(`LostAnswerNumberingTest`). Without the record of the clone the step learns nothing and allocates a second number
+(`LostAnswerNumberingTest`).
+
+An entry that somebody moved to another state since is not in the `to` state. A repeat on `save` whose draft
+changes nothing is then still `Performed` with the key and the commit of the former save, so the caller learns the
+number. A repeat that would write into the entry, and every repeat on `finalize`, is `TRANSITION_REFUSED`; the
+caller reads the entry under its number, which the collection lists.
+
+Without the record of the clone the step learns nothing and allocates a second number: through another clone, after
+the clone was made anew, and after the draft was discarded or expired
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]).
 
 Validation, link check and `required` apply to those data as to every save. All of it is the one save commit, pushed

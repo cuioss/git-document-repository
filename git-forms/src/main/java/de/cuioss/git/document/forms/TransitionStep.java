@@ -254,7 +254,7 @@ final class TransitionStep implements SaveStep {
             // the former save performed the transition: the entry is in its target state, and the rules of the state
             // it left hold for the repeat as they held for the first call
             if (!transition.to().equals(current)) {
-                return refuse(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NOT_IN_CURRENT_STATE, null);
+                return movedOn(saved, entry);
             }
             current = transition.from();
         }
@@ -326,6 +326,7 @@ final class TransitionStep implements SaveStep {
     Outcome checkSaved(Attempt attempt) {
         captured = null;
         allocated = null;
+        published = null;
         Optional<byte[]> content = attempt.content(documentPath);
         if (content.isEmpty()) {
             return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED), documentPath + ": missing file", null);
@@ -392,8 +393,8 @@ final class TransitionStep implements SaveStep {
      * (GDR-FORMS-9, GDR-STORE-3): the store tells the step that former save and the paths it wrote
      * ({@link Attempt#formerSave()}), and the entry is the one directory of a running number among them whose file the
      * tip holds. The store answers a save of this draft only, so an entry somebody else created is never taken. A
-     * former save that wrote into no directory of a running number or into several, and an entry the tip holds no
-     * longer, name none, and the attempt allocates a number.
+     * former save that wrote into no directory of a running number or into several, and an entry whose file the tip
+     * lacks, name none, and the attempt allocates a number.
      *
      * @param attempt   the attempt
      * @param numbering what the allocation needs
@@ -431,6 +432,33 @@ final class TransitionStep implements SaveStep {
     }
 
     /**
+     * Ends the attempt of a repeat whose entry left the state the former save gave it, as after a transition somebody
+     * performed on it since. A repeat on {@code save} whose draft changes nothing since writes nothing and is
+     * answered with the entry, so the caller learns the number of what its first call created. One that would write
+     * into the entry, and every {@code finalize}, is refused: the transition does not start in the state the entry is
+     * in.
+     */
+    private Outcome movedOn(Attempt saved, PublishedEntry entry) {
+        String draftDirectory = directory();
+        if (transition.mechanism() == Mechanism.FINALIZE || !saved.paths(draftDirectory).isEmpty()
+                || !saved.deleted(draftDirectory).isEmpty()) {
+            return refuse(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NOT_IN_CURRENT_STATE, null);
+        }
+        answerWith(entry);
+        return new Edits(List.of());
+    }
+
+    /** Records the entry of a repeat as the one of the attempt: its number, its key and the commit that created it. */
+    private void answerWith(PublishedEntry entry) {
+        allocated = entry.number();
+        published = entry.commitId();
+        @Nullable DocumentKey key = receiptKey;
+        if (key != null) {
+            recordKey(new DocumentKey(key.collection(), entry.number()));
+        }
+    }
+
+    /**
      * An entry a former save of the draft created.
      *
      * @param number    its running number
@@ -443,7 +471,8 @@ final class TransitionStep implements SaveStep {
     /**
      * Continues the attempt of a repeat (GDR-FORMS-9): the entry exists under its number, so no number is allocated
      * and the counter stays. What the draft changed since the former save is written into the entry: the merged file,
-     * the regenerated output and every other file of the directory of the ULID draft key, moved there. A repeat
+     * the regenerated output and every other file of the directory of the ULID draft key, moved there; a file the
+     * draft deletes since is deleted in the entry. A repeat
      * without such a change writes what the tip holds, so the save writes no commit.
      *
      * @param saved   the attempt of the save, which holds the files of the draft under its ULID key
@@ -456,18 +485,21 @@ final class TransitionStep implements SaveStep {
         if (saved.content(documentPath).isPresent()) {
             further.add(new GitTreeEdit.Delete(documentPath));
         }
-        Map<String, String> moves = relocated(saved, directory(), entry.directory(), further);
+        String draftDirectory = directory();
+        Map<String, String> moves = relocated(saved, draftDirectory, entry.directory(), further);
+        for (String path : saved.deleted(draftDirectory)) {
+            String inEntry = entry.directory() + path.substring(draftDirectory.length());
+            // a file the draft deletes since is deleted in the entry; one it writes again is moved there
+            if (!path.equals(documentPath) && saved.mode(path).isEmpty() && saved.mode(inEntry).isPresent()) {
+                further.add(new GitTreeEdit.Delete(inEntry));
+            }
+        }
         Outcome outcome = checkedEdits(attempt, new Overlay(attempt, documentPath, content, null), content,
                 new Destination(unit, documentPath, entry.number(),
                         entry.directory() + "/" + DocumentLayout.DOCUMENT_FILE, further, moves),
                 null);
         if (outcome instanceof Edits) {
-            allocated = entry.number();
-            published = entry.commitId();
-            @Nullable DocumentKey key = receiptKey;
-            if (key != null) {
-                recordKey(new DocumentKey(key.collection(), entry.number()));
-            }
+            answerWith(entry);
         }
         return outcome;
     }

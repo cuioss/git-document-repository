@@ -354,4 +354,30 @@ class LostAnswerSaveTest {
             return List.of(walk.parseCommit(commit).getParents()).stream().map(ObjectId::copy).toList();
         }
     }
+    @Test
+    @DisplayName("GDR-STORE-3: the step learns the paths the draft deletes, also where the tip holds no file")
+    void theStepLearnsWhatTheDraftDeletes(@Remote LocalRemote remote) throws Exception {
+        try (var fixture = open(remote)) {
+            List<List<String>> seen = new ArrayList<>();
+            fixture.edit(fixture.file(), word());
+            fixture.edit(fixture.other(), word());
+            fixture.saveUnseen(Map.of());
+            value(fixture.writer().draft(fixture.caller(), fixture.key(),
+                    List.of(new GitTreeEdit.Delete(fixture.other())), word()));
+
+            var repeat = fixture.writer().save(fixture.caller(), ATTESTATION, fixture.key(), Map.of(), word(),
+                    attempt -> {
+                        seen.add(attempt.deleted(""));
+                        seen.add(attempt.deleted(fixture.file()));
+                        return new SaveStep.Edits(List.of());
+                    });
+
+            assertAll(
+                    () -> assertInstanceOf(SaveResult.Saved.class, repeat, "the repeat is saved"),
+                    () -> assertEquals(List.of(List.of(fixture.other()), List.of()), seen,
+                            "the deleted path, and none below another directory"),
+                    () -> assertNull(fixture.loaded().get(fixture.other()), "the remote holds the deletion"));
+        }
+    }
+
 }

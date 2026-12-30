@@ -117,7 +117,7 @@ So the repeat should also return the newest version when it already finalized th
 
 *Severity:* medium. *Category:* concurrency. *Verified:* reproduced.
 
-*Fixed:* #305, the store tells the step of a repeat the former save of the draft (`SaveStep.Attempt.formerSave`), and the step of `git-forms` names the entry that save created and allocates no number (`LostAnswerNumberingTest`). The record lives in the clone: a repeat through another clone, or after the clone was made anew, still allocates a second number.
+*Fixed:* #305, the store tells the step of a repeat the former save of the draft (`SaveStep.Attempt.formerSave`), and the step of `git-forms` names the entry that save created and allocates no number (`LostAnswerNumberingTest`). The record lives in the clone and ends with the draft: a repeat through another clone, after the clone was made anew, or after the draft was discarded or expired still allocates a second number.
 
 *Where:* `store/SaveAttempt.java:370-378`; `git-forms/src/main/java/de/cuioss/git/document/forms/TransitionStep.java:301-339`.
 

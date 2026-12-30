@@ -59,8 +59,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-2[GDR-STORE-2].
 * What a former save published must be read from what the store recorded in the clone before the push and from the
   fetched target branch, never from a time or from equal content. The commit of another person must never be answered
   as the caller's own.
-* The record lives in the clone. A repeat through another clone, or after the clone was made anew, knows nothing of
-  the first call.
+* The record lives in the clone and ends with the draft. A repeat through another clone, after the clone was made
+  anew, or after the draft was discarded or expired knows nothing of the first call.
 * After a successful save the draft reference must be deleted only if it still points to the applied draft commit;
   a newer one must be kept.
 * A save must never apply again a change of the draft that an earlier save published, also when that save could not

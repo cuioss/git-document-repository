@@ -194,34 +194,32 @@ final class SaveTrees {
     }
 
     /**
-     * Whether the base holds a path as the caller expects it: with the expected blob, or with the blob one of the
-     * caller's own save commits wrote to it.
+     * Whether the base holds a path as the caller expects it: with the expected blob, or with the blob the newest of
+     * the caller's own save commits that wrote the path gave it.
      */
     private static boolean asExpected(Repository repository, String path, ObjectId expectation,
             @Nullable RevCommit base, List<RevCommit> own) throws IOException {
         ObjectId held = blob(repository, path, base);
-        if (expectation.equals(held)) {
-            return true;
-        }
-        for (RevCommit save : own) {
-            if (wrote(repository, path, save) && held.equals(blob(repository, path, save))) {
-                return true;
-            }
-        }
-        return false;
+        return expectation.equals(held) || held.equals(lastWritten(repository, path, own));
     }
 
-    /** Whether one of the caller's own save commits wrote a path that the base now holds with another blob. */
+    /** Whether one of the caller's own save commits wrote a path that the base holds with another blob. */
     private static boolean wroteAnother(Repository repository, String path, @Nullable RevCommit base,
             List<RevCommit> own) throws IOException {
-        ObjectId held = blob(repository, path, base);
-        boolean written = false;
+        @Nullable ObjectId written = lastWritten(repository, path, own);
+        return written != null && !written.equals(blob(repository, path, base));
+    }
+
+    /**
+     * The blob the newest of the caller's own save commits that wrote a path gave it, the zero id for a deletion;
+     * {@code null} when none of them wrote the path.
+     */
+    private static @Nullable ObjectId lastWritten(Repository repository, String path, List<RevCommit> own)
+            throws IOException {
+        @Nullable ObjectId written = null;
         for (RevCommit save : own) {
             if (wrote(repository, path, save)) {
-                if (held.equals(blob(repository, path, save))) {
-                    return false;
-                }
-                written = true;
+                written = blob(repository, path, save);
             }
         }
         return written;
@@ -526,6 +524,20 @@ final class SaveTrees {
             this.base = base;
             draftEdits.forEach(edit -> edits.put(edit.path(), edit));
             this.former = former;
+        }
+
+        @Override
+        public List<String> deleted(String directory) {
+            Objects.requireNonNull(directory, "directory");
+            String prefix = directory.isEmpty() ? "" : directory + "/";
+            List<String> deleted = new ArrayList<>();
+            for (GitTreeEdit edit : edits.values()) {
+                if (edit instanceof GitTreeEdit.Delete && edit.path().startsWith(prefix)) {
+                    deleted.add(edit.path());
+                }
+            }
+            Collections.sort(deleted);
+            return deleted;
         }
 
         @Override

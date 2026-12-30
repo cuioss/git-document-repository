@@ -623,8 +623,12 @@ and whose draft commit the draft descends from, names a commit of the caller the
   does the step of `saveFromStep`, which has no draft and no record.
 
 A repeat that changes nothing on the tip writes no commit, is `Saved` with the tip and settles the draft. The records
-are references of the clone. A repeat through another clone, or after the clone was made anew, finds none: it applies
-the whole draft again, and a file with an expected blob id conflicts with the caller's own commit.
+are references of the clone and are deleted with the draft, by a discard or the draft expiry too. A repeat through
+another clone, after the clone was made anew or with a draft written anew finds none: it applies the whole draft
+again, and a file with an expected blob id conflicts with the caller's own commit.
+
+`SaveStep.Attempt.deleted(directory)` lists the paths the draft's changes delete, also where the tip holds no file:
+a step that writes the files of the draft to another place deletes them there.
 
 [cols="2,1,2"]
 |===
@@ -828,9 +832,11 @@ path with an expected id is compared with its blob on the fetched base; a differ
 After a lost answer the base holds a commit of the caller the caller never saw (<<GDR-STORE-3>>, _A repeat after a
 lost answer_). `SaveTrees.conflicts` then reads those commits too:
 
-* A changed path is as expected when the base holds the expected blob, or the blob one of those commits wrote to it.
+* A changed path is as expected when the base holds the expected blob, or the blob the newest of those commits that
+  wrote the path gave it.
 * A path with an expected id that the draft does not change since, and that one of those commits wrote, conflicts
-  when the base holds neither the expected blob nor the blob of that commit: somebody else changed it afterwards.
+  when the base holds neither the expected blob nor the blob of the newest such commit: somebody else changed it
+  afterwards.
 
 So the caller's own commit is no conflict, and somebody else's change of the same file is one. A file without an
 expected id is not compared, as in every save.
@@ -944,11 +950,12 @@ passed-on `REJECTED` at once; every other Git outcome, such as `UNREACHABLE`, is
 an answer of the remote (`UNREACHABLE`, `FAILED`), which may have taken it. In each case the attempt, still under the
 transport lock, fetches that one reference (`+<reference>:<reference>`, no pruning) and reads it from that fetch's
 result, never from a separate read. A remote reference at the version commit completes the finalize (`OK`): the
-remote took this push, or that of an earlier attempt. A reference at another commit, or a failed fetch, leaves it
+remote took this push, or that of an earlier attempt. After a push without an answer the reference is emitted to the
+listeners and the indexes as pushed. A reference at another commit, or a failed fetch, leaves it
 `INCOMPLETE`.
 
-*The newest version again.* Before it merges, a finalize compares the state it is asked for with the newest version
-of the document (`VersionTags.latest`). The state is the pinned commit, else the fetched tip of the working or
+*The newest version again.* After it looked for a version whose reference is missing and before it merges, a finalize
+compares the state it is asked for with the newest version of the document (`VersionTags.latest`). The state is the pinned commit, else the fetched tip of the working or
 collection branch. When the newest version holds that state, the finalize returns it as `OK` and writes nothing:
 
 [cols="1,3"]
@@ -962,7 +969,8 @@ version does
 |===
 
 A repeat after a lost answer whose reference the remote could not be asked for ends this way, with the same `v<n>`
-and one version commit on `main`. So does every second finalize of one state, also from another writer. A state that
+and one version commit on `main`. So does every second finalize of one state, also from another writer, and a
+finalize pinned to the commit of the newest version after the branch moved on: the pin refuses only a new version. A state that
 was finalized, changed and changed back is a new version: the tip is another commit, and for a numbered entry a commit
 on the chain holds other files. A numbered version whose source cannot be read from its trailer, or whose chain does
 not reach it, is not taken, and the finalize writes the next version.

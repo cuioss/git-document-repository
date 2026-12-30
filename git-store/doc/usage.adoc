@@ -342,8 +342,9 @@ A save that ends as the passed-on `UNREACHABLE` or `FAILED` may be published: th
 answer be lost. The draft is kept. Call `save` again with the same arguments. The repeat finds the commit on the
 fetched branch, applies nothing twice and is `Saved`; with expected blob ids it does not conflict with that commit,
 and it is `Conflicting` when somebody else changed the same file since (`LostAnswerSaveTest`). The store knows the
-first call from a record in the clone: a repeat through another clone, or after the clone was made anew, applies the
-whole draft again and can conflict with the caller's own commit.
+first call from a record in the clone, which ends with the draft. A repeat through another clone, after the clone was
+made anew, or after the draft was discarded or expired applies the whole draft again and can conflict with the
+caller's own commit.
 
 [[_read_what_a_save_or_finalize_wrote]]
 === Read what a save or finalize wrote, also when it throws
@@ -401,9 +402,12 @@ catalogs, leaves out a symbolic link.
   refusal carries only `REFUSED`, `UNAVAILABLE` or `MALFORMED`.
 * An `UncheckedIOException` ends it as the passed-on `FAILED`.
 * Any other exception of the step propagates out of `save`, with nothing pushed and the draft unchanged.
-* `attempt.formerSave()` holds a value only in a repeat after a lost answer (<<_save_a_draft>>): the commit of the
-  first call, which the tip holds, and the paths it wrote. A step that makes something once per draft, a number for
-  example, reads it there and makes no second one (`LostAnswerSaveTest#theStepLearnsTheFormerSave`).
+* `attempt.formerSave()` holds a value in a repeat after a lost answer (<<_save_a_draft>>), and after a save whose
+  push was answered while the draft could not be settled: the commit of that save, which the tip holds, and the paths
+  it wrote. A step that makes something once per draft, a number for example, reads it there and makes no second one
+  (`LostAnswerSaveTest#theStepLearnsTheFormerSave`).
+* `attempt.deleted(directory)` lists the paths the draft deletes, also where the tip holds no file
+  (`LostAnswerSaveTest#theStepLearnsWhatTheDraftDeletes`).
 
 [#_save_from_the_step_alone]
 === Save from the step alone

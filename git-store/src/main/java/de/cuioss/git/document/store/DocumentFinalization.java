@@ -119,9 +119,10 @@ import org.jspecify.annotations.Nullable;
  * allowed-signers file that cannot be read with the result of {@link AllowedSigners#from}.
  * <p>
  * A finalize of a state that is the newest version of the document writes nothing and returns that version
- * ({@link #isNewestVersion}), before it looks for a missing reference or merges: a repeat after an answer that was
- * lost and a second call for one state give one version, and a state that was changed and changed back is the next
- * one. The state is the pinned commit, else the fetched tip of the working or collection branch.
+ * ({@link #isNewestVersion}), after it looked for a version whose reference is missing and before it merges: a repeat
+ * after an answer that was lost and a second call for one state give one version, and a state that was changed and
+ * changed back is the next one. The state is the pinned commit, else the fetched tip of the working or collection
+ * branch; a pinned commit that is the newest version is answered so also when the branch moved on since.
  * <p>
  * A finalize may be pinned to a commit, the full id of the commit a save wrote. Then every attempt, after its fetch and
  * before it prepares the signing or writes anything, compares the fetched tip of the working or collection branch with
@@ -546,8 +547,9 @@ final class DocumentFinalization {
     }
 
     /**
-     * Pushes the version reference against the zero-id lease. A refused push reads the remote reference by a fetch of
-     * that one reference, under the transport lock the attempt holds: at the version commit the finalize is complete;
+     * Pushes the version reference against the zero-id lease. A push that is refused, or that ends without an answer
+     * of the remote, reads the remote reference by a fetch of that one reference, under the transport lock the attempt
+     * holds: at the version commit the finalize is complete, and a push without an answer is then emitted as pushed;
      * otherwise, after {@code main} moved on the remote, a failure is {@link StoreOutcome#INCOMPLETE}.
      */
     private StoreResult<Version> pushReference(Request request, String reference, ObjectId commit, int number,
@@ -570,6 +572,10 @@ final class DocumentFinalization {
         if (asked && remoteReferenceAt(request, reference, commit)) {
             LOGGER.debug("A version reference in %s was not acknowledged, and the remote holds it at the version commit",
                     clone.alias());
+            if (pushed.outcome() == GitOutcome.UNREACHABLE || pushed.outcome() == GitOutcome.FAILED) {
+                // the remote took this push: the listeners and the indexes learn the version as after an answered one
+                request.updates().add(StoreEvents.Update.pushed(reference, ObjectId.zeroId().name(), commit.name()));
+            }
             return StoreResult.ok(new Version(reference, commit.name(), number, newerSaveExists));
         }
         LOGGER.debug("The push of a version reference in %s failed: %s", clone.alias(), pushed.outcome());
@@ -996,22 +1002,31 @@ final class DocumentFinalization {
 
     /**
      * Whether every commit on the first-parent chain from a state back to the source commit of a version holds the
-     * paths of the entry as the version does. A chain that does not reach the source commit proves nothing.
+     * paths of the entry as the version does. A chain that does not reach the source commit proves nothing. The
+     * state is compared with the version, and every commit behind it with its child.
      */
     private static boolean entryKept(Repository repository, ObjectId versionTree, DocumentKey key, ObjectId source,
             ObjectId state) throws IOException {
+        if (!reachable(repository, source, state)) {
+            return false;
+        }
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             RevCommit commit = RepositoryReader.parseCommit(walk, state);
-            while (commit != null) {
-                if (!onlyEntryUnchanged(repository, versionTree, commit.getTree(), key)) {
+            if (!onlyEntryUnchanged(repository, versionTree, commit.getTree(), key)) {
+                return false;
+            }
+            // each further commit is compared with its child, a small difference, and so holds the entry as well
+            while (!commit.equals(source)) {
+                if (commit.getParentCount() == 0) {
                     return false;
                 }
-                if (commit.equals(source)) {
-                    return true;
+                RevCommit parent = RepositoryReader.parseCommit(walk, commit.getParent(0));
+                if (!onlyEntryUnchanged(repository, parent.getTree(), commit.getTree(), key)) {
+                    return false;
                 }
-                commit = commit.getParentCount() == 0 ? null : RepositoryReader.parseCommit(walk, commit.getParent(0));
+                commit = parent;
             }
-            return false;
+            return true;
         }
     }
 

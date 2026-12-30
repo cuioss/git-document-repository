@@ -188,6 +188,20 @@ public interface SaveStep {
         Map<String, GitTreeEdit.Mode> modes(String directory);
 
         /**
+         * The paths below a directory that the draft's changes delete, at any depth, whether the tip holds a file
+         * there or not. {@link #paths(String)} does not tell a deleted file from one that never was, and a step that
+         * writes the files of a directory to another place needs the difference: a file deleted here is deleted there.
+         *
+         * @param directory the repository-relative directory; the empty string for the whole tree
+         * @return the deleted paths, sorted and distinct, possibly none
+         * @throws NullPointerException if {@code directory} is {@code null}
+         */
+        default List<String> deleted(String directory) {
+            Objects.requireNonNull(directory, "directory");
+            return List.of();
+        }
+
+        /**
          * The former save of the draft that the target branch holds although the save could not settle the draft: the
          * remote took its push and the answer was lost, so the caller got
          * {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE} or

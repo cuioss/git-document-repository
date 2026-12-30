@@ -247,10 +247,7 @@ final class SaveAttempt {
                 }
                 List<PathChange> changed = Objects.requireNonNull(changes.value());
                 // the caller's own commits the branch holds unseen: no conflict of a repeat, and told to its step
-                List<RevCommit> own = new ArrayList<>();
-                for (ObjectId save : AppliedDrafts.published(repository, draftCommit, baseCommit, records)) {
-                    own.add(RepositoryReader.parseCommit(walk, save));
-                }
+                List<RevCommit> own = ownSaves(repository, walk, draftCommit, baseCommit, records);
                 List<String> conflicts = SaveTrees.conflicts(repository, changed, request.expected(), baseCommit,
                         own);
                 if (!conflicts.isEmpty()) {
@@ -263,34 +260,71 @@ final class SaveAttempt {
                 if (!edited.isOk()) {
                     return Optional.of(SaveResult.NotSaved.of(edited));
                 }
-                List<GitTreeEdit> edits = Objects.requireNonNull(edited.value());
-                @Nullable SaveStep step = request.step();
-                if (step == null) {
-                    return apply(request, drafted, base, edits, SaveBinaries.Puts.NONE);
-                }
-                SaveStep.@Nullable FormerSave former = null;
-                if (!own.isEmpty()) {
-                    var read = SaveTrees.former(repository, own.getLast());
-                    if (!read.isOk()) {
-                        return Optional.of(passedOn(read));
-                    }
-                    former = read.value();
-                }
-                var stepped = step(request, step, new SaveTrees.View(repository, baseCommit, edits, former));
-                SaveResult.@Nullable NotSaved ended = stepped.ended();
-                if (ended != null) {
-                    return Optional.of(ended);
-                }
-                List<GitTreeEdit> merged = merge(edits, Objects.requireNonNull(stepped.edits()));
-                List<String> overlapping = SaveTrees.overlapping(repository, merged, baseCommit);
-                if (!overlapping.isEmpty()) {
-                    return Optional.of(new SaveResult.Conflicting(overlapping));
-                }
-                return apply(request, drafted, base, merged, stepped.puts());
+                return applyWithStep(request, drafted, new Based(base, baseCommit),
+                        Objects.requireNonNull(edited.value()), own);
             }
         } catch (IOException e) {
             return Optional.of(failed(request, e));
         }
+    }
+
+    /**
+     * The base of an attempt: its lease and the parsed commit of its tip.
+     *
+     * @param base   the base
+     * @param commit the commit of its tip; {@code null} for an absent target branch
+     */
+    private record Based(Base base, @Nullable RevCommit commit) {
+    }
+
+    /** The caller's own save commits the base holds unseen ({@link AppliedDrafts#published}), parsed. */
+    private static List<RevCommit> ownSaves(Repository repository, RevWalk walk, RevCommit draft,
+            @Nullable RevCommit base, AppliedDrafts.Records records) throws IOException {
+        List<RevCommit> own = new ArrayList<>();
+        for (ObjectId save : AppliedDrafts.published(repository, draft, base, records)) {
+            own.add(RepositoryReader.parseCommit(walk, save));
+        }
+        return own;
+    }
+
+    /**
+     * Applies the edits of the draft with those of the step of the save, or alone for a save without a step. The step
+     * learns the newest of the caller's own unseen save commits as its former save ({@link SaveTrees#former}).
+     *
+     * @param request the save
+     * @param drafted the draft and its signing
+     * @param based   the base of the attempt
+     * @param edits   the edits of the draft
+     * @param own     the caller's own save commits the base holds unseen, each before the ones that descend from it
+     * @return the result of the save, or empty when the push lost its lease
+     * @throws IOException if a tree or a commit cannot be read
+     */
+    private Optional<SaveResult> applyWithStep(SaveRequest request, Drafted drafted, Based based,
+            List<GitTreeEdit> edits, List<RevCommit> own) throws IOException {
+        Repository repository = clone.repository();
+        @Nullable SaveStep step = request.step();
+        if (step == null) {
+            return apply(request, drafted, based.base(), edits, SaveBinaries.Puts.NONE);
+        }
+        SaveStep.@Nullable FormerSave former = null;
+        if (!own.isEmpty()) {
+            var read = SaveTrees.former(repository, own.getLast());
+            if (!read.isOk()) {
+                return Optional.of(passedOn(read));
+            }
+            former = read.value();
+        }
+        var stepped = step(request, step, new SaveTrees.View(repository, based.commit(), edits, former));
+        SaveResult.@Nullable NotSaved ended = stepped.ended();
+        if (ended != null) {
+            return Optional.of(ended);
+        }
+        List<GitTreeEdit> merged = merge(edits, Objects.requireNonNull(stepped.edits()));
+        List<String> overlapping = SaveTrees.overlapping(repository, merged, based.commit());
+        if (!overlapping.isEmpty()) {
+            return Optional.of(new SaveResult.Conflicting(overlapping));
+        }
+        return apply(request, drafted, based.base(), merged, stepped.puts());
     }
 
     /**
