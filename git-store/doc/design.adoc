@@ -1553,7 +1553,7 @@ under different load):
 
 [cols="2,1,1,1,1"]
 |===
-|Layout and number of documents |Entries walked, every file of a branch |Entries walked, scoped |Time, every file of a branch |Time, scoped
+|Layout and number of documents |Entries taken, every file of a branch |Entries taken, scoped |Time, every file of a branch |Time, scoped
 
 |a directory per document, 1,000 |1,001,000 |2,000 |1.8 s |0.5 to 1.1 s
 |a directory per document, 3,000 |9,003,000 |6,000 |18.1 s |4.4 to 4.6 s

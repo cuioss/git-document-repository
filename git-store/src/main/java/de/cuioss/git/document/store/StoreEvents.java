@@ -43,8 +43,8 @@ import org.jspecify.annotations.Nullable;
  * operation collects its updates while it runs and emits them once, on its own thread, after it released every lock of
  * the store ({@link RepositoryGuard}), so an observer that calls the store again cannot deadlock it and never runs
  * while the transport lock is held. An operation that moved nothing emits no update: it only tells the registered
- * observers so ({@link Observer#unchanged}), and the listener dispatch delivers no move but those it could not read
- * before ({@link ListenerDispatch#unchanged}). The listener dispatch
+ * observers so ({@link Observer#unchanged}), and the listener dispatch of every writer of the clone delivers no move
+ * but those it could not read before ({@link ListenerDispatch#unchanged}). The listener dispatch
  * ({@link ListenerDispatch}, GDR-STORE-10) comes last: the registered observers, the indexes ({@link StoreIndex}), are
  * called first, in the order of their registration; only once they were called, also when one of them threw, are the
  * moves queued for the subscriptions ({@link Observer#queue}), so no thread, not even one already draining a
@@ -384,7 +384,9 @@ final class StoreEvents {
      * writer of the clone ({@link #handOver}), whose indexes and listeners read the same branches; called after every
      * lock of the store was released. The other writers are handed the moves also when an observer of this writer
      * threw: that exception propagates, with one of another writer added as suppressed. An operation that moved
-     * nothing tells the observers of its own writer only. Every
+     * nothing tells the observers of its own writer, then its listener dispatch and the listener dispatches of the
+     * other writers, each of which delivers the moves it could not read before; an exception of a listener
+     * propagates. Every
      * registered observer is first told that the move may outdate it ({@link Observer#invalidate}) and then called in
      * the order of registration, each also when one before it threw ({@link #callEach}); once they were called, also
      * when one of them threw, the listener dispatch queues the moves for its subscriptions ({@link Observer#queue}), so

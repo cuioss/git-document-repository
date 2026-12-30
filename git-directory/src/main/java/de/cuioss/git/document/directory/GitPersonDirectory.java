@@ -827,7 +827,8 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (!behind) {
             awaited = null;
         }
-        state.set(new Published(loaded, behind || lacking));
+        // asked once more: a hold may have taken main out since the first answer, and the tip read is then none
+        state.set(new Published(loaded, behind || lacking || lacksMain()));
         heldInMemory.keySet().removeIf(loaded::holdsSubjectHash);
         LOGGER.info(GitDirectoryLogMessages.INFO.PERSONS_LOADED, personsRepository(), loaded.commitId(),
                 loaded.entryCount(), loaded.erasedCount());

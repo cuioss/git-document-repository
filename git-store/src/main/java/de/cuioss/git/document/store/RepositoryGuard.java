@@ -65,7 +65,7 @@ import de.cuioss.git.document.core.GitOutcome;
  * never takes it, so no cycle arises and a slow anchor provider holds no lock those operations need.
  * <p>
  * One reentrant index lock ({@link #indexLock()}) serialises the refreshes, retries and snapshots of the indexes of
- * every writer open on the clone. It comes last: a thread takes it, and the lock of a subscription of a commit
+ * every writer open on the clone. It comes last: a thread waits for it, and for the lock of a subscription of a commit
  * listener, only while it holds none of the locks above, since an operation emits after it released them and a save,
  * a finalize or a fetch from a thread that holds one is refused ({@link #insideCallback()}). A thread that holds the
  * lock of a subscription may wait for the index lock; one that holds the index lock never waits for a subscription.
@@ -243,6 +243,15 @@ final class RepositoryGuard {
      */
     void takeOut(String branch) {
         takenOut.add(Objects.requireNonNull(branch, "branch"));
+    }
+
+    /**
+     * Withdraws {@link #takeOut} for a branch the hold of an open could not take out; called under the transport lock.
+     *
+     * @param branch the full name of the branch
+     */
+    void keep(String branch) {
+        takenOut.remove(Objects.requireNonNull(branch, "branch"));
     }
 
     /**

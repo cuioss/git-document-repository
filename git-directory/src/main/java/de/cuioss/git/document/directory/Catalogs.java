@@ -422,7 +422,8 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         } catch (IOException e) {
             return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, WHAT + ": " + e.getClass().getSimpleName()));
         }
-        state.set(new Published(loaded, lacking));
+        // asked once more: a hold may have taken main out since the first answer, and the tip read is then none
+        state.set(new Published(loaded, lacking || lacksMain()));
         LOGGER.info(GitDirectoryLogMessages.INFO.CATALOGS_LOADED, configuration.repository(), loaded.commitId(),
                 loaded.catalogCount());
         return StoreResult.ok(loaded);

@@ -759,7 +759,9 @@ call. Name every branch the call reads or writes; a call that reads every branch
 inside the provider of an anchoring, as `REFUSED` with the detail
 `fetch: refused inside a callback that holds a lock of the clone`,
 `write: refused inside a callback that holds a lock of the clone` or
-`open: refused inside a callback that holds a lock of the clone`, before anything is written. Call them after the
+`open: refused inside a callback that holds a lock of the clone`, before anything is written.
+The refusal covers the clone of the running operation. A step or a provider that calls a writer of another clone is
+not supported: a listener of that clone that writes to the first one would wait for it for good. Call them after the
 callback returned. An `IndexContributor` and a `CommitListener` may call them.
 
 The moves of every writer open on a clone reach the indexes and the listeners of all of them, each commit once per

@@ -77,7 +77,8 @@ import org.jspecify.annotations.Nullable;
  * by the thread that holds it, which drains the queue before it lets go of it. Two listeners that save onto each other's
  * branch on two threads therefore never deadlock. {@link CommitListener.Subscription#close} takes the lock, so it waits
  * for a delivery in progress and no call starts after it returned; called from within a listener of another
- * subscription it does not wait, so it cannot deadlock either, and only stops the calls not yet started.
+ * subscription, a call of an index, a {@link SaveStep} or an anchor provider it does not wait, so it cannot deadlock
+ * either, and only stops the calls not yet started.
  * <p>
  * A listener is not isolated (GDR-STORE-10): an exception it throws propagates unchanged out of the dispatch to the
  * caller of the save, finalize or fetch that triggered it, or of {@code subscribe} when the subscription drains a move
@@ -158,8 +159,9 @@ final class ListenerDispatch implements StoreEvents.Observer {
     private final Predicate<String> held;
 
     /**
-     * Whether the current thread holds the index lock of the clone: inside a refresh or a snapshot of an index.
-     * Never for a dispatch without events of a writer.
+     * Whether the current thread holds the index lock of the clone, inside a refresh or a snapshot of an index, or
+     * another lock of the clone, inside a {@link SaveStep} or a call of an anchor provider. Never for a dispatch
+     * without events of a writer.
      */
     private final AtomicReference<BooleanSupplier> insideIndex = new AtomicReference<>(() -> false);
 
@@ -559,17 +561,20 @@ final class ListenerDispatch implements StoreEvents.Observer {
         private final AtomicBoolean recall = new AtomicBoolean();
 
         /**
-         * Whether the last walk could not read its commits and the listener was told; written under {@link #lock},
-         * read by any dispatch ({@link #unchanged}).
+         * Whether a move is queued whose commits a walk could not read; written under {@link #lock}, read by any
+         * dispatch ({@link #unchanged}).
          */
         private volatile boolean unread;
+
+        /** Whether the listener took the notice of the unread moves queued now; read and written under the lock. */
+        private boolean told;
 
         private volatile boolean closed;
 
         /**
          * Whether the current thread must not wait for the lock of a subscription: inside a listener call, whose own
-         * subscription another thread may wait for, and inside a call of an index, whose lock the listener that holds the
-         * subscription may wait for with an operation of its own.
+         * subscription another thread may wait for, and inside a call of an index, a {@link SaveStep} or an anchor
+         * provider, whose lock the listener that holds the subscription may wait for with an operation of its own.
          */
         private boolean neverWaits() {
             return inCallback() || insideIndex.get().getAsBoolean();
@@ -726,6 +731,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
             }
             deferral.set(null);
             List<ObjectId> failed = new ArrayList<>();
+            boolean walkedAll = false;
             try {
                 for (ObjectId next = pending.poll(); next != null; next = pending.poll()) {
                     if (closed) {
@@ -735,12 +741,14 @@ final class ListenerDispatch implements StoreEvents.Observer {
                     }
                     if ((!held.test(branch) || reaches(branch, next)) && !walk(next)) {
                         failed.add(next);
+                        unread = true;
                         tellUnread();
                     }
                 }
+                walkedAll = true;
             } finally {
                 // also when an exception leaves a call of the listener: a move that was not read is not lost with it
-                requeue(pass, failed);
+                requeue(pass, failed, walkedAll);
             }
             return true;
         }
@@ -752,23 +760,30 @@ final class ListenerDispatch implements StoreEvents.Observer {
          * follows the notice and never precedes it.
          */
         private void tellUnread() {
-            if (unread) {
+            if (told) {
                 return;
             }
-            unread = true;
             LOGGER.warn(GitStoreLogMessages.WARN.LISTENER_COMMITS_UNREAD, alias);
             tellMissed();
+            // only once the listener took the notice: one that threw is told again with the next unread move
+            told = true;
         }
 
         /**
          * Keeps the moves whose commits a drain could not read: each is queued again and waits for the next dispatch,
          * since this pass does not read it once more, while the moves queued behind it were walked, so a commit that
-         * stays unreadable holds back no move of another line. A drain that read every move ends the notice of
-         * {@link #tellUnread()}, so the next unread move is told again.
+         * stays unreadable holds back no move of another line. A drain that walked its whole queue and read every
+         * move ends the notice of {@link #tellUnread()}, so the next unread move is told again; one an exception of
+         * the listener ended keeps the notice, since a move it did not reach may still be unread.
+         *
+         * @param walkedAll whether the drain walked its whole queue
          */
-        private void requeue(Pass pass, List<ObjectId> failed) {
+        private void requeue(Pass pass, List<ObjectId> failed, boolean walkedAll) {
             if (failed.isEmpty()) {
-                unread = false;
+                if (walkedAll) {
+                    unread = false;
+                    told = false;
+                }
                 return;
             }
             failed.forEach(this::queue);
@@ -930,8 +945,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
         /**
          * Unsubscribes. Marks the subscription closed, so a delivery in progress starts no further call, then takes the
          * lock, so the call in progress ends first and no call starts afterwards; from within a listener call of
-         * another subscription, and from within a call of an index, it does not wait, and stops only the calls not
-         * yet started.
+         * another subscription, and from within a call of an index, a {@link SaveStep} or an anchor provider, it
+         * does not wait, and stops only the calls not yet started.
          */
         @Override
         public void close() {

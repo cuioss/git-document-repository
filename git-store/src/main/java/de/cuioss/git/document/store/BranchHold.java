@@ -287,18 +287,25 @@ final class BranchHold {
             confined = false;
             return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null, notMoved.get());
         }
+        @Nullable String marked = null;
         try {
             for (String branch : new TreeSet<>(faults.keySet())) {
+                // told to the readers of every writer of the clone, before the branch goes: it is not there, and not
+                // because it is empty
+                clone.guard().takeOut(branch);
+                marked = branch;
                 if (!takenOut(branch, updates)) {
+                    clone.guard().keep(branch);
                     confined = false;
                     return held;
                 }
-                // told to the readers of every writer of the clone: the branch is not there, and not because it is empty
-                clone.guard().takeOut(branch);
             }
         }
         // a branch that was not checked and cannot be taken out would be read unchecked: the open ends
         catch (IOException e) {
+            if (marked != null) {
+                clone.guard().keep(marked);
+            }
             confined = false;
             return failed(clone.alias(), e.getClass());
         }
