@@ -23,7 +23,7 @@ import de.cuioss.git.document.store.DocumentKey;
 /**
  * What {@link AccessCheck#check} decides on: a right of a user on a document or entry (GDR-FORMS-5).
  * <p>
- * The right is the name the workflow file declares, on a transition, on the operation {@code complete} or
+ * The right is the name the workflow declares, on a transition, on the operation {@code complete} or
  * {@code reopen} of a stage, or on a state; {@code git-forms} passes it on as it is written and interprets none of
  * the components.
  *

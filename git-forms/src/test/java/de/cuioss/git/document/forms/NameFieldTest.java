@@ -75,13 +75,14 @@ class NameFieldTest {
         return Objects.requireNonNull(parse(schema).value(), "the schema is accepted");
     }
 
-    /** The entry the contributor of the kind keeps of a document of a kind with the schema. */
+    /** The entry the contributor of the kind keeps of a document in {@code review} of a kind with the schema. */
     private static @Nullable DocumentEntry indexed(String schema, String document) {
         DocumentKey key = document();
         var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(schema),
-                Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
+                TestWorkflow.defaults(), DocumentTransitionsTest.template());
         return DocumentIndex.contributor(definition).contribute(new IndexContributor.Document(key,
-                StoreReferences.target(key), Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, bytes(document))));
+                StoreReferences.target(key), TestWorkflow.stored(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                        bytes(document), "review")));
     }
 
     private static void assertMalformed(String schema, String problem) {
@@ -153,7 +154,7 @@ class NameFieldTest {
     @DisplayName("GDR-FORMS-14: the contributor keeps the name of a document, none for a kind without a name field")
     void contributorKeepsTheName() {
         var name = GitGenerators.distinctTexts().next();
-        var document = "title: other\nsubject: " + name + "\ngdr:\n  kind: item\n  state: review\n";
+        var document = "title: other\nsubject: " + name + "\ngdr:\n  kind: item\n";
 
         var named = indexed(NAMED, document);
         var unnamed = indexed(UNNAMED, document);

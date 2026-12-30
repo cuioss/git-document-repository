@@ -58,7 +58,9 @@ import org.jspecify.annotations.Nullable;
  * The configuration is the file {@value #FILE} at the root of a configuration directory
  * ({@link #fromDirectory(Path, RepositoryRegistry)}) or of a commit of a configuration repository
  * ({@link #fromRepository(Repository, String, RepositoryRegistry)}). Its key {@code kinds} lists the kinds in
- * order; each kind has the keys {@code id}, {@code repository}, {@code collection}, {@code schema}, {@code workflow},
+ * order; each kind has the keys {@code id}, {@code repository}, {@code collection}, {@code schema}, {@code workflow}
+ * (the unit of its states and transitions, {@link DocumentUnits}), the optional key {@code stages} (the file of its
+ * stages and deadlines, {@link StageSet}),
  * the key {@code template} (required for a per-document kind, optional for a numbered one), the optional key
  * {@code numbering} with {@code prefix} and {@code digits} and the optional key {@code attachments} with
  * {@code max-size}, the largest attached file of the kind in bytes, which lowers {@code store.binaries.max-size} of the
@@ -94,7 +96,8 @@ import org.jspecify.annotations.Nullable;
  * fragment; a relative and an absolute
  * path (outside the scp-like form), {@code ..} or doubled {@code /} segments, symbolic links, host aliases and
  * {@code https} against {@code ssh} are not conflated;</li>
- * <li>a {@code schema}, {@code template} or {@code workflow} that is not a relative path: a leading {@code /}, an
+ * <li>a {@code schema}, {@code template}, {@code workflow} or {@code stages} that is not a relative path: a leading
+ * {@code /}, an
  * empty, {@code .} or {@code ..} segment, a backslash, or a control character;</li>
  * <li>a per-document kind without {@code template};</li>
  * <li>a {@code prefix} outside {@code [A-Za-z0-9_-]{0,16}}, which keeps a number safe in a reference name and a link,
@@ -138,6 +141,7 @@ public final class KindConfiguration {
     private static final String SCHEMA = "schema";
     private static final String TEMPLATE = "template";
     private static final String WORKFLOW = "workflow";
+    private static final String STAGES = "stages";
     private static final String NUMBERING = "numbering";
     private static final String PREFIX = "prefix";
     private static final String DIGITS = "digits";
@@ -146,7 +150,7 @@ public final class KindConfiguration {
 
     /** The keys of a kind. */
     private static final Set<String> KIND_KEYS = Set.of(ID, REPOSITORY, COLLECTION, SCHEMA, TEMPLATE, WORKFLOW,
-            NUMBERING, ATTACHMENTS);
+            STAGES, NUMBERING, ATTACHMENTS);
 
     /** The keys of the attachments of a kind. */
     private static final Set<String> ATTACHMENTS_KEYS = Set.of(MAX_SIZE);
@@ -347,6 +351,7 @@ public final class KindConfiguration {
         String collection = name(keys, COLLECTION, path);
         String schema = relativePath(keys, SCHEMA, path);
         String workflow = relativePath(keys, WORKFLOW, path);
+        @Nullable String stages = keys.containsKey(STAGES) ? relativePath(keys, STAGES, path) : null;
         @Nullable String template = keys.containsKey(TEMPLATE) ? relativePath(keys, TEMPLATE, path) : null;
         @Nullable Numbering numbering = keys.containsKey(NUMBERING)
                 ? numbering(keys.get(NUMBERING), path + "." + NUMBERING)
@@ -357,8 +362,8 @@ public final class KindConfiguration {
         @Nullable Long attachmentsMaxSize = keys.containsKey(ATTACHMENTS)
                 ? attachmentsMaxSize(keys.get(ATTACHMENTS), path + "." + ATTACHMENTS)
                 : null;
-        return new Kind(id, repository, collection, schema, template, workflow, numbering, attachmentsMaxSize,
-                placement.path());
+        return new Kind(id, repository, collection, schema, template, workflow, stages, numbering,
+                attachmentsMaxSize, placement.path());
     }
 
     /** Checks the attachments of a kind: the largest attached file in bytes, a whole number of at least 1. */

@@ -197,7 +197,7 @@ public final class RunningNumbers {
      * (GDR-FORMS-24): one save commit on the collection branch writes the file {@code <collection>/.closed} with the
      * counter the alias reached in this repository, read on every attempt from the tip the attempt commits on. That
      * is the counter file of the tip; for a repository that allocated no number, the counter of the earlier
-     * repository its definition continues ({@link DocumentTransitions.Definition#continuing(Earlier)}); and 0 for one
+     * repository its definition continues ({@link DocumentDefinition#continuing(Earlier)}); and 0 for one
      * whose definition was given the registry and that the registry names as the first repository of its alias. A
      * definition with none of the three does not tell which counter the alias reached, and the repository is not
      * closed. So the closing record of the latest closed repository answers for every repository before it. From that
@@ -218,7 +218,7 @@ public final class RunningNumbers {
      * @param definition  the definition of the numbered kind as that repository holds it, below the path of its
      *                    entry of the registry ({@link Kind#at(String)}), wired as for its transitions: with the
      *                    counter it continues, and with the registry
-     *                    ({@link DocumentTransitions.Definition#within(RepositoryRegistry, StoreRepository)}) where
+     *                    ({@link DocumentDefinition#within(RepositoryRegistry, StoreRepository)}) where
      *                    the library is to refuse a closing of the repository that takes the new entries. A
      *                    repository without a counter file needs the registry when it is the first one of its alias
      *                    and the counter it continues when it is a later one
@@ -249,7 +249,7 @@ public final class RunningNumbers {
      *                                  lies at another path ({@link Kind#path()}) than the entry of the writer
      *                                  ({@link StoreWriter#entry()})
      */
-    public static FormsResult<Long> close(StoreWriter writer, DocumentTransitions.Definition definition, Caller caller,
+    public static FormsResult<Long> close(StoreWriter writer, DocumentDefinition definition, Caller caller,
             Attestation attestation) {
         Objects.requireNonNull(writer, "writer");
         Objects.requireNonNull(caller, "caller");
@@ -361,7 +361,7 @@ public final class RunningNumbers {
      * Reads the counter of a numbered kind in an earlier repository of its alias (GDR-FORMS-24): the counter file at
      * the tip of the collection branch of that repository, once the repository is closed ({@link #close}). The first
      * number a later repository allocates continues after it
-     * ({@link DocumentTransitions.Definition#continuing(Earlier)}), so no two entries of the alias receive one number
+     * ({@link DocumentDefinition#continuing(Earlier)}), so no two entries of the alias receive one number
      * and no link names two entries. A repository that is not closed may still allocate, so its counter is no answer:
      * a clone that was not fetched since the earlier repository was closed refuses as an earlier repository that was
      * never closed does.

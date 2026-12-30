@@ -71,7 +71,7 @@ class LostAnswerNumberingTest {
 
     /** The edit of the draft of a new entry under its ULID key. */
     private static List<GitTreeEdit> newEntry(DocumentKey draft, String title) {
-        return List.of(new GitTreeEdit.Put(COLLECTION + "/" + draft.id() + "/document.yaml", data(title, "owner", null)));
+        return List.of(new GitTreeEdit.Put(COLLECTION + "/" + draft.id() + "/document.yaml", data(title, "owner")));
     }
 
     private static String branch() {
@@ -92,24 +92,59 @@ class LostAnswerNumberingTest {
 
     private DocumentTransitionsTest.Fixture open(LocalRemote remote, String name, ScriptedOperations operations)
             throws IOException {
-        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), TestWorkflow.defaults(), null);
         return DocumentTransitionsTest.open(Files.createDirectories(temp.resolve(name)), remote, definition,
                 new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY,
                 operations);
     }
 
     /** A workflow with two transitions into one state, a save that keeps the state and a finalize of a new entry. */
-    private static Workflow branching() {
-        return Objects.requireNonNull(Workflow.parse("workflows/branching.yaml", """
-                states: [draft, review, approved, { name: sealed, finalized: true, frozen: true }]
-                transitions:
-                  - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
-                  - { id: seal,    from: draft,  to: sealed,   mechanism: finalize }
-                  - { id: submit,  from: draft,  to: review,   mechanism: save }
-                  - { id: certify, from: draft,  to: review,   mechanism: save }
-                  - { id: amend,   from: review, to: review,   mechanism: save }
-                  - { id: publish, from: draft,  to: approved, mechanism: finalize }
-                """.getBytes(StandardCharsets.UTF_8)).value());
+    private static TestWorkflow branching() {
+        return TestWorkflow.of("""
+                start draft
+
+                state draft
+                    link next edit [noop] ()
+                        mechanism intermediate-save
+                        do doc.perform
+                            performed -> draft
+                    link next submit [noop] ()
+                        mechanism save
+                        do doc.perform
+                            performed -> review
+                    link next certify [noop] ()
+                        mechanism save
+                        do doc.perform
+                            performed -> review
+                    link next publish [noop] ()
+                        mechanism finalize
+                        do doc.perform
+                            performed -> approved
+                    link next seal [noop] ()
+                        mechanism finalize
+                        do doc.perform
+                            performed -> sealed
+
+                state review
+                    link next amend [noop] ()
+                        mechanism save
+                        do doc.perform
+                            performed -> review
+                    link next rework [noop] ()
+                        mechanism save
+                        do doc.perform
+                            performed -> draft
+
+                state approved
+                    link next republish [noop] ()
+                        mechanism finalize
+                        do doc.perform
+                            performed -> approved
+
+                state sealed terminal done success
+                    finalized
+                    frozen
+                """);
     }
 
     private DocumentTransitionsTest.Fixture openBranching(LocalRemote remote, String name,
@@ -377,7 +412,7 @@ class LostAnswerNumberingTest {
     void repeatAfterTheNumbersWereClosed(@Remote LocalRemote remote) throws Exception {
         DocumentTransitionsTest.seedMain(remote);
         var author = TestPersons.caller("p-author");
-        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), TestWorkflow.defaults(), null);
         try (var fixture = open(remote, "writer", new ScriptedOperations().loseAcknowledgment(branch()));
              var rival = open(remote, "rival", new ScriptedOperations())) {
             var draft = RunningNumbers.newKey(numbered());

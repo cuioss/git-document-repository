@@ -94,12 +94,33 @@ class DeadlinesTest {
 
     /** The workflow of the tests: {@code review} due within 14 days, {@code approved} by its field and periodically. */
     private static final String WORKFLOW = """
-            states: [draft, review, approved]
-            transitions:
-              - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
-              - { id: submit,  from: draft,  to: review,   mechanism: save }
-              - { id: rework,  from: review, to: draft,    mechanism: save }
-              - { id: approve, from: review, to: approved, mechanism: finalize }
+            start draft
+
+            state draft
+                link next edit [noop] ()
+                    mechanism intermediate-save
+                    do doc.perform
+                        performed -> draft
+                link next submit [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next rework [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
+                link next approve [noop] ()
+                    mechanism finalize
+                    do doc.perform
+                        performed -> approved
+
+            state approved terminal done success
+            """;
+
+    /** The deadlines of the tests. */
+    private static final String DEADLINES = """
             deadlines:
               - { state: review,   within: P14D }
               - { state: approved, field: review-by }
@@ -109,11 +130,11 @@ class DeadlinesTest {
     @TempDir
     Path temp;
 
-    private static Workflow workflow() {
-        return Objects.requireNonNull(Workflow.parse("workflows/deadlines.yaml", bytes(WORKFLOW)).value());
+    private static TestWorkflow workflow() {
+        return TestWorkflow.of(WORKFLOW, DEADLINES);
     }
 
-    private static DocumentTransitions.Definition definition() {
+    private static DocumentDefinition definition() {
         return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), DocumentTransitionsTest.schema(),
                 workflow(), DocumentTransitionsTest.template());
     }
@@ -239,11 +260,16 @@ class DeadlinesTest {
     @DisplayName("contributor")
     class Contributor {
 
-        private final DocumentTransitions.Definition definition = definition();
+        private final DocumentDefinition definition = definition();
 
         private IndexContributor.Document file(DocumentKey key, byte[] content) {
+            return file(key, content, null);
+        }
+
+        /** The files the index reads of a document: its file and, for a document in a state, its status. */
+        private IndexContributor.Document file(DocumentKey key, byte[] content, @Nullable String state) {
             return new IndexContributor.Document(key, StoreReferences.target(key),
-                    Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, content));
+                    TestWorkflow.stored(directory(key) + DocumentLayout.DOCUMENT_FILE, content, state));
         }
 
         private byte[] fields(Map<String, @Nullable Object> fields) {
@@ -269,10 +295,9 @@ class DeadlinesTest {
             Map<String, @Nullable Object> data = new LinkedHashMap<>();
             data.put("title", "A title");
             data.put("owner", "p-owner");
-            data.put("gdr", Map.of("state", "approved"));
             data.put(REVIEW_BY, "2026-12-01");
 
-            var entry = DocumentIndex.contributor(definition).contribute(file(key, fields(data)));
+            var entry = DocumentIndex.contributor(definition).contribute(file(key, fields(data), "approved"));
 
             var kept = Objects.requireNonNull(entry);
             assertAll(
@@ -286,23 +311,26 @@ class DeadlinesTest {
         void withoutTheField() {
             var key = document();
             Map<String, @Nullable Object> withNumber = new LinkedHashMap<>();
-            withNumber.put("gdr", Map.of("state", "approved"));
             withNumber.put(REVIEW_BY, 20261201L);
 
             assertAll(
                     () -> assertEquals(DueSearch.entry("approved", Map.of(), Set.of()),
-                            DocumentIndex.contributor(definition).contribute(file(key, fields(Map.of("gdr", Map.of("state", "approved"))))),
+                            DocumentIndex.contributor(definition).contribute(file(key, fields(Map.of()), "approved")),
                             "no field"),
                     () -> assertEquals(DueSearch.entry("approved", Map.of(), Set.of()),
-                            DocumentIndex.contributor(definition).contribute(file(key, fields(withNumber))), "a number"));
+                            DocumentIndex.contributor(definition).contribute(file(key, fields(withNumber), "approved")),
+                            "a number"));
         }
 
         @Test
-        @DisplayName("GDR-FORMS-6: a file without state is in the initial state, an undecodable file is unreadable")
+        @DisplayName("GDR-FORMS-6: a document without a status is in the initial state, an undecodable file is unreadable")
         void stateAndUnreadable() {
             var key = document();
-            Map<String, @Nullable Object> numberState = new LinkedHashMap<>();
-            numberState.put("gdr", Map.of("state", 3L));
+            Map<String, @Nullable Object> ownState = new LinkedHashMap<>();
+            ownState.put("gdr", Map.of("state", "approved"));
+            var undecodableStatus = new IndexContributor.Document(key, StoreReferences.target(key),
+                    Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, fields(Map.of("title", "x")),
+                            TestWorkflow.statusPath(directory(key) + DocumentLayout.DOCUMENT_FILE), bytes("state: [\n")));
 
             assertAll(
                     () -> assertEquals(DueSearch.entry("draft", Map.of(), Set.of()),
@@ -311,7 +339,11 @@ class DeadlinesTest {
                     () -> assertEquals(DocumentEntry.unreadable(), DocumentIndex.contributor(definition).contribute(
                             file(key, "a: [".getBytes(StandardCharsets.UTF_8))), "not YAML"),
                     () -> assertEquals(DocumentEntry.unreadable(),
-                            DocumentIndex.contributor(definition).contribute(file(key, fields(numberState))), "a state no string"),
+                            DocumentIndex.contributor(definition).contribute(file(key, fields(ownState))),
+                            "a file that holds a state of its own"),
+                    () -> assertEquals(DocumentEntry.unreadable(),
+                            DocumentIndex.contributor(definition).contribute(undecodableStatus),
+                            "a status that cannot be decoded"),
                     () -> assertNull(DocumentIndex.contributor(definition).contribute(new IndexContributor.Document(key,
                                     StoreReferences.target(key), Map.of(directory(key) + "narrative/a.adoc", bytes("a")))),
                             "no file of the document, left out"));
@@ -346,7 +378,7 @@ class DeadlinesTest {
                 var author = TestPersons.caller("p-author");
                 var edits = List.<GitTreeEdit>of(
                         new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                                DocumentTransitionsTest.data("First", "owner", null)),
+                                DocumentTransitionsTest.data("First", "owner")),
                         new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
                 assertInstanceOf(DocumentTransitions.Result.Performed.class,
                         fixture.perform(author, ATTESTATION, key, "submit", edits), "submitted into review");
@@ -356,7 +388,7 @@ class DeadlinesTest {
                 var atDue = DueSearch.due(definition, index, fixture.bareClone(), dueAt);
                 var justBefore = DueSearch.due(definition, index, fixture.bareClone(), dueAt.minusMillis(1));
 
-                var deadline = workflow().deadlines("review").getFirst();
+                var deadline = workflow().stages().deadlines("review").getFirst();
                 assertAll(
                         () -> assertEquals(StoreResult.ok(List.of(new DueSearch.Due(key, "review", deadline, dueAt))),
                                 atDue, "listed at T + 14 days"),
@@ -402,8 +434,7 @@ class DeadlinesTest {
             var undecodable = new DocumentKey(collection, Ulid.next());
             var title = "undecodable-title-" + undecodable.id();
             DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(inReview),
-                    Map.of(directory(inReview) + DocumentLayout.DOCUMENT_FILE,
-                            DocumentTransitionsTest.data("First", "owner", "review")), main);
+                    DocumentTransitionsTest.stored(directory(inReview) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "review"), main);
             var definition = definition();
             // far after 14 days from the commit: the document in review is due
             var at = Instant.now().plus(Duration.ofDays(365));
@@ -436,21 +467,18 @@ class DeadlinesTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-6: an earlier version whose state is no string dates nothing: the state counts from the next version")
+        @DisplayName("GDR-FORMS-6: an earlier version whose status cannot be decoded dates nothing: the state counts from the next version")
         void unreadableEarlierState(@Remote LocalRemote remote) {
             var main = DocumentTransitionsTest.seedMain(remote);
             var key = new DocumentKey(value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.PER_DOCUMENT)),
                     Ulid.next());
             var path = directory(key) + DocumentLayout.DOCUMENT_FILE;
-            Map<String, @Nullable Object> numberState = new LinkedHashMap<>();
-            numberState.put("title", "First");
-            numberState.put("owner", "owner");
-            numberState.put("gdr", Map.of("state", 3L));
+            Map<String, byte[]> undecodable = DocumentTransitionsTest.stored(path, "First", "owner", null);
+            undecodable.put(TestWorkflow.statusPath(path), bytes("state: [\n"));
             var earlier = DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
-                    Map.of(path, new YamlDocumentCodec(DocumentTransitionsTest.schema())
-                            .encode(new LinkedHashMap<>(numberState))), main);
+                    undecodable, main);
             DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
-                    Map.of(path, DocumentTransitionsTest.data("First", "owner", "review")), earlier);
+                    DocumentTransitionsTest.stored(path, "First", "owner", "review"), earlier);
             var definition = definition();
             try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                          new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
@@ -476,8 +504,7 @@ class DeadlinesTest {
             var key = new DocumentKey(value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.PER_DOCUMENT)),
                     Ulid.next());
             DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
-                    Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                            DocumentTransitionsTest.data("First", "owner", "review")), main);
+                    DocumentTransitionsTest.stored(directory(key) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "review"), main);
             return key;
         }
 
@@ -550,8 +577,7 @@ class DeadlinesTest {
         private void inReviewBeside(LocalRemote remote, DocumentKey present) {
             var added = new DocumentKey(present.collection(), Ulid.next());
             DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(added),
-                    Map.of(directory(added) + DocumentLayout.DOCUMENT_FILE,
-                            DocumentTransitionsTest.data("Second", "owner", "review")),
+                    DocumentTransitionsTest.stored(directory(added) + DocumentLayout.DOCUMENT_FILE, "Second", "owner", "review"),
                     Objects.requireNonNull(DocumentTransitionsTest.tip(remote.repository(), "refs/heads/main")));
         }
     }
@@ -569,15 +595,19 @@ class DeadlinesTest {
             ObjectId parent = main;
             for (Version version : versions) {
                 parent = DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(key),
-                        Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                                DocumentTransitionsTest.data(version.title(), "owner", version.state())),
+                        DocumentTransitionsTest.stored(directory(key) + DocumentLayout.DOCUMENT_FILE, version.title(), "owner", version.state()),
                         version.at(), parent);
             }
         }
 
         /** The due deadlines of the remote's documents at each instant, read over a fresh writer and its index. */
         private List<StoreResult<List<DueSearch.Due>>> dueAt(LocalRemote remote, Instant... instants) {
-            var definition = definition();
+            return dueAt(definition(), remote, instants);
+        }
+
+        /** As {@link #dueAt(LocalRemote, Instant...)}, for the documents of a given definition. */
+        private List<StoreResult<List<DueSearch.Due>>> dueAt(DocumentDefinition definition, LocalRemote remote,
+                Instant... instants) {
             try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                          new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
                 value(fixture.writer().fetch());
@@ -589,7 +619,7 @@ class DeadlinesTest {
         }
 
         private static DueSearch.Due review(DocumentKey key, Instant due) {
-            return new DueSearch.Due(key, "review", workflow().deadlines("review").getFirst(), due);
+            return new DueSearch.Due(key, "review", workflow().stages().deadlines("review").getFirst(), due);
         }
 
         @Test
@@ -621,6 +651,83 @@ class DeadlinesTest {
                     () -> assertEquals(StoreResult.ok(List.of(review(enteredEarlierThanItsParent, firstDue),
                                     review(savedEarlierThanItsEntry, secondDue))), results.get(3),
                             "entered at the entering commit, not at the earliest commit time of the run"));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-6: a save of content alone leaves the status as it is and does not date the state anew")
+        void contentAloneKeepsTheEnteringInstant(@Remote LocalRemote remote) {
+            var main = DocumentTransitionsTest.seedMain(remote);
+            var key = document();
+            history(remote, main, key, List.of(new Version("draft", "a", T.minus(Duration.ofDays(1))),
+                    new Version("review", "b", T), new Version("review", "changed content", T.plus(Duration.ofDays(5)))));
+            var due = T.plus(Duration.ofDays(14));
+
+            var results = dueAt(remote, due.minusMillis(1), due, T.plus(Duration.ofDays(19)));
+
+            assertAll(
+                    () -> assertEquals(StoreResult.ok(List.of()), results.getFirst(), "not due one millisecond before"),
+                    () -> assertEquals(StoreResult.ok(List.of(review(key, due))), results.get(1),
+                            "due 14 days after the commit that wrote the status of review"),
+                    () -> assertEquals(StoreResult.ok(List.of(review(key, due))), results.getLast(),
+                            "the save of content five days later moved nothing"));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-6: a commit without the file of the document ends the run, also when the status outlived it")
+        void documentRemovedBesideItsStatus(@Remote LocalRemote remote) {
+            var main = DocumentTransitionsTest.seedMain(remote);
+            var key = document();
+            String path = directory(key) + DocumentLayout.DOCUMENT_FILE;
+            String target = StoreReferences.target(key);
+            Map<String, byte[]> whole = DocumentTransitionsTest.stored(path, "a", "owner", "review");
+            Map<String, byte[]> statusAlone = new LinkedHashMap<>(whole);
+            statusAlone.remove(path);
+            var first = DeadlineBoundariesTest.commitAt(remote.repository(), target, whole,
+                    T.minus(Duration.ofDays(10)), main);
+            var removed = DeadlineBoundariesTest.commitAt(remote.repository(), target, statusAlone,
+                    T.minus(Duration.ofDays(5)), first);
+            DeadlineBoundariesTest.commitAt(remote.repository(), target, whole, T, removed);
+            var due = T.plus(Duration.ofDays(14));
+
+            var results = dueAt(remote, T.plus(Duration.ofDays(4)), due.minusMillis(1), due);
+
+            assertAll(
+                    () -> assertEquals(StoreResult.ok(List.of()), results.getFirst(),
+                            "not due 14 days after the commit before the document was removed"),
+                    () -> assertEquals(StoreResult.ok(List.of()), results.get(1), "not due one millisecond before"),
+                    () -> assertEquals(StoreResult.ok(List.of(review(key, due))), results.getLast(),
+                            "entered at the commit that wrote the document again"));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-6: a document without a status is in the initial state since the first commit of its file")
+        void withoutAStatus(@Remote LocalRemote remote) {
+            var draftDue = TestWorkflow.of(WORKFLOW, """
+                    deadlines:
+                      - { state: draft, within: P14D }
+                    """);
+            var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(),
+                    DocumentTransitionsTest.schema(), draftDue, DocumentTransitionsTest.template());
+            var main = DocumentTransitionsTest.seedMain(remote);
+            var key = document();
+            String path = directory(key) + DocumentLayout.DOCUMENT_FILE;
+            String target = StoreReferences.target(key);
+            var first = DeadlineBoundariesTest.commitAt(remote.repository(), target,
+                    DocumentTransitionsTest.stored(path, "a", "owner", null), T, main);
+            DeadlineBoundariesTest.commitAt(remote.repository(), target,
+                    DocumentTransitionsTest.stored(path, "changed content", "owner", null), T.plus(Duration.ofDays(5)),
+                    first);
+            var due = T.plus(Duration.ofDays(14));
+            var expected = new DueSearch.Due(key, "draft", draftDue.stages().deadlines("draft").getFirst(), due);
+
+            var results = dueAt(definition, remote, due.minusMillis(1), due, T.plus(Duration.ofDays(19)));
+
+            assertAll(
+                    () -> assertEquals(StoreResult.ok(List.of()), results.getFirst(), "not due one millisecond before"),
+                    () -> assertEquals(StoreResult.ok(List.of(expected)), results.get(1),
+                            "due 14 days after the first commit of the file, which holds no status"),
+                    () -> assertEquals(StoreResult.ok(List.of(expected)), results.getLast(),
+                            "the save of content five days later moved nothing"));
         }
 
         @Test
@@ -659,9 +766,19 @@ class DeadlinesTest {
 
         /** {@code review} due within 14 days when the triage found the case relevant, and within 30 days always. */
         private static final String WHEN_WORKFLOW = """
-                states: [draft, review]
-                transitions:
-                  - { id: submit, from: draft, to: review, mechanism: save }
+                start draft
+
+                state draft
+                    link next submit [noop] ()
+                        mechanism save
+                        do doc.perform
+                            performed -> review
+
+                state review terminal done success
+                """;
+
+        /** The deadlines of {@link #WHEN_WORKFLOW}. */
+        private static final String WHEN_DEADLINES = """
                 deadlines:
                   - { state: review, within: P14D, when: { field: /triage/relevant, equals: true } }
                   - { state: review, within: P30D }
@@ -671,16 +788,16 @@ class DeadlinesTest {
             return Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(SPLIT_SCHEMA)).value());
         }
 
-        private static DocumentTransitions.Definition conditional() {
+        private static DocumentDefinition conditional() {
             return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), splitSchema(),
-                    Objects.requireNonNull(Workflow.parse("workflows/when.yaml", bytes(WHEN_WORKFLOW)).value()),
+                    TestWorkflow.of(WHEN_WORKFLOW, WHEN_DEADLINES),
                     DocumentTransitionsTest.template());
         }
 
         /** The files of a document in {@code review} whose triage part holds {@code relevant}, or no part. */
         private static Map<String, byte[]> files(DocumentKey key, @Nullable Boolean relevant) {
-            Map<String, byte[]> files = new LinkedHashMap<>();
-            files.put(directory(key) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("T", "o", "review"));
+            Map<String, byte[]> files = DocumentTransitionsTest.stored(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                    "T", "o", "review");
             if (relevant != null) {
                 Map<String, @Nullable Object> triage = new LinkedHashMap<>();
                 triage.put("relevant", relevant);
@@ -724,8 +841,8 @@ class DeadlinesTest {
             DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(irrelevant),
                     files(irrelevant, false), T, main);
             var definition = conditional();
-            var conditionalDeadline = definition.workflow().deadlines().getFirst();
-            var always = definition.workflow().deadlines().get(1);
+            var conditionalDeadline = definition.stages().deadlines().getFirst();
+            var always = definition.stages().deadlines().get(1);
             var in14Days = T.plus(Duration.ofDays(14));
             var in30Days = T.plus(Duration.ofDays(30));
             try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
@@ -755,7 +872,7 @@ class DeadlinesTest {
     @Test
     @DisplayName("GDR-FORMS-6: the workflow lists the deadlines of one state in file order")
     void deadlinesOfAState() {
-        var workflow = workflow();
+        var workflow = workflow().stages();
 
         assertAll(
                 () -> assertEquals(List.of(new Deadline("review", new Deadline.Within(Period.ofDays(14)), null)),

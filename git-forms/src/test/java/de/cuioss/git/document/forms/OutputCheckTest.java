@@ -177,7 +177,7 @@ class OutputCheckTest {
 
     private static OutputCheck check(Kind kind) {
         @Nullable DocumentTemplate template = kind.template() == null ? null : DocumentTemplateTest.template(TEMPLATE);
-        return new OutputCheck(kind, schema(), template);
+        return new OutputCheck(kind, schema(), DocumentUnits.defaultUnits(), template);
     }
 
     @Test
@@ -386,21 +386,24 @@ class OutputCheckTest {
                 return files.keySet().stream().filter(path -> path.startsWith(directory + "/")).sorted().toList();
             }
         };
-        return new OutputCheck(perDocument(), schema(), template).generate(view, document.ulid());
+        return new OutputCheck(perDocument(), schema(), DocumentUnits.defaultUnits(), template).generate(view,
+                document.ulid());
     }
 
     @Test
     @DisplayName("GDR-GEN-3: a template must be given exactly when the kind declares one")
     void templatePresence() {
         var schema = schema();
+        var units = DocumentUnits.defaultUnits();
         var template = DocumentTemplateTest.template(TEMPLATE);
         var perDocument = perDocument();
         var numbered = numbered(false);
 
         assertAll(
-                () -> assertThrows(IllegalArgumentException.class, () -> new OutputCheck(perDocument, schema, null)),
                 () -> assertThrows(IllegalArgumentException.class,
-                        () -> new OutputCheck(numbered, schema, template)));
+                        () -> new OutputCheck(perDocument, schema, units, null)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> new OutputCheck(numbered, schema, units, template)));
     }
 
     /** A per-document kind of the test collection with a generated id. */
@@ -465,6 +468,101 @@ class OutputCheckTest {
         var result = check(kindOf(word())).check(repository, BRANCH);
 
         assertMismatch(edited, result);
+    }
+
+    /** A template that prints the state of the document, which only its status holds. */
+    private static final String STATE_TEMPLATE = """
+            = {{title}}
+            State: {{gdr.state}}
+            """;
+
+    private static OutputCheck stateCheck() {
+        return new OutputCheck(perDocument(), schema(), DocumentUnits.defaultUnits(),
+                DocumentTemplateTest.template(STATE_TEMPLATE));
+    }
+
+    /** The committed files of a document whose output prints a state, with the status given, if any. */
+    private static Map<String, byte[]> stated(Document document, String printed, byte @Nullable [] status) {
+        Map<String, byte[]> files = new TreeMap<>(
+                document.files("= " + document.title() + "\nState: " + printed + "\n"));
+        if (status != null) {
+            files.put(statusPath(document), status);
+        }
+        return files;
+    }
+
+    private static String statusPath(Document document) {
+        return TestWorkflow.statusPath(document.directory() + DocumentLayout.DOCUMENT_FILE);
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-4: a template prints gdr.state from the status, the initial state without one")
+    void statePrintedFromTheStatus(@InMemory Repository repository) throws Exception {
+        var inReview = Document.generate();
+        var withoutStatus = Document.generate();
+        Map<String, byte[]> files = stated(inReview, "review", TestWorkflow.status("review"));
+        files.putAll(stated(withoutStatus, "draft", null));
+        commit(repository, files);
+
+        var result = stateCheck().check(repository, BRANCH);
+
+        assertEquals(FormsResult.ok(List.of(inReview.outputPath(), withoutStatus.outputPath()).stream().sorted()
+                .toList()), result, "each output prints the state its status names");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-4: an output that prints another state than the status names is MISMATCH")
+    void statePrintedAgainstTheStatus(@InMemory Repository repository) throws Exception {
+        var document = Document.generate();
+        commit(repository, stated(document, "review", TestWorkflow.status("approved")));
+
+        var result = stateCheck().check(repository, BRANCH);
+
+        assertMismatch(document, result);
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-4: a file of a document that holds a state of its own is MALFORMED, the state not read")
+    void stateInTheFileOfTheDocument(@InMemory Repository repository) throws Exception {
+        var document = Document.generate();
+        Map<String, byte[]> files = stated(document, "review", null);
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        data.put("title", document.title());
+        data.put(Reserved.KEY, Map.of(Reserved.STATE_KEY, "review"));
+        files.put(document.directory() + DocumentLayout.DOCUMENT_FILE, new YamlDocumentCodec(schema()).encode(data));
+        commit(repository, files);
+
+        var result = stateCheck().check(repository, BRANCH);
+
+        assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                        document.directory() + DocumentLayout.DOCUMENT_FILE + ": " + DocumentStatus.NO_STATE)),
+                result, "refused at the path of the file, with the rule");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-4: a status that cannot be decoded, is too large or is a link is MALFORMED, naming its path")
+    void unreadableStatus(@InMemory Repository repository) throws Exception {
+        var document = Document.generate();
+        commit(repository, stated(document, "review", "state: [\n".getBytes(StandardCharsets.UTF_8)));
+        var undecodable = stateCheck().check(repository, BRANCH);
+        byte[] large = ("unit: default@1\nstate: review\n" + "#".repeat(DocumentStatus.MAX_BYTES))
+                .getBytes(StandardCharsets.UTF_8);
+        commit(repository, stated(document, "review", large));
+        var tooLarge = stateCheck().check(repository, BRANCH);
+        commit(repository, stated(document, "review", TestWorkflow.status("review")), Set.of(statusPath(document)));
+
+        var linked = stateCheck().check(repository, BRANCH);
+
+        assertAll(
+                () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), undecodable.outcome(),
+                        "an undecodable status"),
+                () -> assertTrue(Objects.requireNonNull(undecodable.detail()).startsWith(statusPath(document) + ": "),
+                        "the path of the status"),
+                () -> assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, statusPath(document)
+                                + ": too large, more than " + DocumentStatus.MAX_BYTES + " bytes")), tooLarge,
+                        "a status above its bound"),
+                () -> assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                        statusPath(document) + ": " + OutputCheck.NOT_A_FILE)), linked, "a status that is a link"));
     }
 
     private static void assertMismatch(Document document, FormsResult<List<String>> result) {

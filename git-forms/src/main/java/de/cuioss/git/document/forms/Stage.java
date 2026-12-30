@@ -22,7 +22,8 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A stage within a document (GDR-FORMS-5), as the workflow file declares it under {@code stages}: one tab of a process,
+ * A stage within a document (GDR-FORMS-5), as the file of the stages and deadlines of a kind declares it under
+ * {@code stages} ({@link StageSet}): one tab of a process,
  * bound to one split part of the schema, completed after its predecessors and only when its condition holds.
  * <p>
  * The status of a stage is derived from the data of the document joined with its parts by {@link Stages}: a stage whose

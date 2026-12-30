@@ -15,7 +15,6 @@
  */
 package de.cuioss.git.document.forms;
 
-import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
@@ -35,7 +34,6 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
@@ -92,12 +90,33 @@ class DeadlineBoundariesTest {
 
     /** {@code review} due within 14 days, {@code approved} by its field and once a year. */
     private static final String WORKFLOW = """
-            states: [draft, review, approved]
-            transitions:
-              - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
-              - { id: submit,  from: draft,  to: review,   mechanism: save }
-              - { id: rework,  from: review, to: draft,    mechanism: save }
-              - { id: approve, from: review, to: approved, mechanism: finalize }
+            start draft
+
+            state draft
+                link next edit [noop] ()
+                    mechanism intermediate-save
+                    do doc.perform
+                        performed -> draft
+                link next submit [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next rework [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
+                link next approve [noop] ()
+                    mechanism finalize
+                    do doc.perform
+                        performed -> approved
+
+            state approved terminal done success
+            """;
+
+    /** The deadlines of the tests. */
+    private static final String DEADLINES = """
             deadlines:
               - { state: review,   within: P14D }
               - { state: approved, field: review-by }
@@ -107,13 +126,14 @@ class DeadlineBoundariesTest {
     @TempDir
     Path temp;
 
-    private static Workflow workflow() {
-        return Objects.requireNonNull(Workflow.parse("workflows/deadlines.yaml", bytes(WORKFLOW)).value());
+    private static StageSet workflow() {
+        return TestWorkflow.of(WORKFLOW, DEADLINES).stages();
     }
 
-    private static DocumentTransitions.Definition definition() {
+    private static DocumentDefinition definition() {
         return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(),
-                DocumentTransitionsTest.schema(), workflow(), DocumentTransitionsTest.template());
+                DocumentTransitionsTest.schema(), TestWorkflow.of(WORKFLOW, DEADLINES),
+                DocumentTransitionsTest.template());
     }
 
     private static Deadline within() {
@@ -128,12 +148,12 @@ class DeadlineBoundariesTest {
         return workflow().deadlines("approved").get(1);
     }
 
-    /** One version of the file of a document: its content and the instant of its commit. */
-    private record Version(byte[] content, Instant at) {
+    /** One version of a document: the content of its file, the state of its status and the instant of its commit. */
+    private record Version(byte[] content, @Nullable String state, Instant at) {
     }
 
     private static Version version(@Nullable String state, Instant at) {
-        return new Version(data("Title", "owner", state), at);
+        return new Version(data("Title", "owner"), state, at);
     }
 
     /**
@@ -144,7 +164,9 @@ class DeadlineBoundariesTest {
         ObjectId parent = DocumentTransitionsTest.seedMain(remote);
         for (Version version : versions) {
             parent = commitAt(remote.repository(), StoreReferences.target(key),
-                    Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, version.content()), version.at(), parent);
+                    TestWorkflow.stored(directory(key) + DocumentLayout.DOCUMENT_FILE, version.content(),
+                            version.state()),
+                    version.at(), parent);
         }
     }
 
@@ -295,9 +317,8 @@ class DeadlineBoundariesTest {
         Map<String, @Nullable Object> approved = new LinkedHashMap<>();
         approved.put("title", "Title");
         approved.put("owner", "owner");
-        approved.put("gdr", Map.of("state", "approved"));
         approved.put(REVIEW_BY, REVIEW_DATE);
-        history(remote, key, version("review", T.minus(Duration.ofDays(1))), new Version(fields(approved), T));
+        history(remote, key, version("review", T.minus(Duration.ofDays(1))), new Version(fields(approved), "approved", T));
 
         var results = dueAt(remote, REVIEW_DUE, REVIEW_DUE.minusMillis(1), REVIEW_DUE.plusMillis(1));
 
@@ -334,9 +355,8 @@ class DeadlineBoundariesTest {
         Map<String, @Nullable Object> changed = new LinkedHashMap<>();
         changed.put("title", "Changed");
         changed.put("owner", "owner");
-        changed.put("gdr", Map.of("state", "review"));
         history(remote, key, version("draft", T.minus(Duration.ofDays(1))), version("review", T),
-                new Version(fields(changed), T.plus(Duration.ofDays(5))));
+                new Version(fields(changed), "review", T.plus(Duration.ofDays(5))));
         var dueAt = T.plus(Duration.ofDays(14));
 
         var results = dueAt(remote, dueAt.minusMillis(1), dueAt, T.plus(Duration.ofDays(19)));

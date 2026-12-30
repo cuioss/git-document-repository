@@ -37,8 +37,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * The draft of a transition on {@code save} or {@code finalize} before its save: the file the draft started from, the
  * base of the merge of {@link StateMerge}, and the draft of the caller's edits with the file of the document or entry
- * carrying the state the transition goes to, and, for a {@code complete} or {@code reopen} (GDR-FORMS-5), the part of
- * the stage with {@code gdr.completion} added or removed.
+ * recording its kind, and, for a {@code complete} or {@code reopen} (GDR-FORMS-5), the part of the stage with
+ * {@code gdr.completion} added or removed. The state of the document is no part of a draft: it lies in the status
+ * ({@link DocumentStatus}), which the step of the save writes.
  */
 final class DraftStaging {
 
@@ -85,9 +86,9 @@ final class DraftStaging {
     }
 
     /**
-     * Writes the caller's edits and the file of the document or entry with the id of the kind (GDR-FORMS-15) and the
-     * state {@code to} as a draft, so the draft always has a change, also against a file that records no kind yet; the
-     * step makes the final content of that file on every attempt. For a stage operation,
+     * Writes the caller's edits and the file of the document or entry with the id of the kind (GDR-FORMS-15) as a
+     * draft; the step makes the final content of that file on every attempt and writes the status. For a stage
+     * operation,
      * and for a transition whose write overtook one of the author (below), the draft commit the write made is recorded
      * together with, at every written path, the content and mode it staged and the file with its mode that the first
      * parent of that commit holds there, so that {@link #restore} can put the earlier files back when the transition is
@@ -113,7 +114,7 @@ final class DraftStaging {
      * @return the written draft with what restores it and, when the transition must not go on, the result that ends
      *         it; or the result that ends the transition before anything was written
      */
-    Drafted draftWithState(TransitionCall call, String draftRef) {
+    Drafted draftOf(TransitionCall call, String draftRef) {
         String documentPath = call.documentPath();
         EditSplit split = EditSplit.of(call.change().edits(), documentPath);
         Optional<byte[]> content;
@@ -134,7 +135,7 @@ final class DraftStaging {
                 return Drafted.ended(staged);
             }
         }
-        FormsResult<byte[]> encoded = withState(call, content, documentPath);
+        FormsResult<byte[]> encoded = withKind(content, documentPath);
         if (!encoded.isOk()) {
             return Drafted.ended(new Result.NotPerformed(encoded.outcome(), Objects.requireNonNull(encoded.detail())));
         }
@@ -163,15 +164,14 @@ final class DraftStaging {
     }
 
     /**
-     * The file of the document or entry with the id of the kind and the state the transition leads to.
+     * The file of the document or entry with the id of the kind.
      *
-     * @param call         the transition
      * @param content      the content of the file as edited or as the draft holds it, empty for none
      * @param documentPath the path of the file
      * @return the content to write, or the passed-on {@link StoreOutcome#MALFORMED} naming the file for content that
      *         cannot be decoded and for a file whose YAML would be longer than the reader takes
      */
-    private FormsResult<byte[]> withState(TransitionCall call, Optional<byte[]> content, String documentPath) {
+    private FormsResult<byte[]> withKind(Optional<byte[]> content, String documentPath) {
         Map<String, @Nullable Object> document = new LinkedHashMap<>();
         if (content.isPresent()) {
             StoreResult<Map<String, @Nullable Object>> decoded = context.codec().decode(content.get());
@@ -181,7 +181,6 @@ final class DraftStaging {
             document.putAll(Objects.requireNonNull(decoded.value()));
         }
         Reserved.put(document, Reserved.KIND_KEY, context.kindId());
-        Reserved.put(document, Reserved.STATE_KEY, call.transition().to());
         return context.codec().encode(document, documentPath);
     }
 
@@ -210,7 +209,7 @@ final class DraftStaging {
     /**
      * Restores the author's draft after a stage operation that was not performed (GDR-FORMS-5), and after a transition
      * whose draft write overtook a change it had not read: one more draft commit puts back, at the paths the draft
-     * write of {@link #draftWithState} changed, the file the first parent of the draft commit that write made holds
+     * write of {@link #draftOf} changed, the file the first parent of the draft commit that write made holds
      * there, the draft as it was right before the write or the branch a new draft started from, with its content and its
      * mode
      * (regular, executable or symbolic link), and deletes a path that held none. So the staged part with

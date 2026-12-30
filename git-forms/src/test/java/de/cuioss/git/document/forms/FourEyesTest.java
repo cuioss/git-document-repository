@@ -17,12 +17,12 @@ package de.cuioss.git.document.forms;
 
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
-import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.perDocumentDefinition;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.savedBy;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.stored;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
@@ -85,9 +85,9 @@ class FourEyesTest {
      * {@link IntegrityFixtures#WORKFLOW} with the rule: who submitted does not approve, and who saved since the last
      * version does not release. {@code approve} requires identity verification, so a test sees the verifier called.
      */
-    static final String DISTINCT = WORKFLOW
-            .replace("to: approved, step-up: false", "to: approved, distinct-from: [submit]")
-            .replace("to: released, step-up: false", "to: released, step-up: false, distinct-from: [editors]");
+    static final String DISTINCT = IntegrityFixtures.withClauses(
+            IntegrityFixtures.withClauses(WORKFLOW, "approve", "distinct-from submit"), "release", "step-up no",
+            "distinct-from editors");
 
     private static final Result SAME_PERSON = refused(FormsOutcome.SAME_PERSON,
             "distinct-from: the performer wrote a commit the transition names");
@@ -155,7 +155,7 @@ class FourEyesTest {
     void newestAmongTheListedTransitions(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
-        var listed = perDocumentDefinition(IntegrityFixtures.workflow(DISTINCT.replace("[submit]", "[submit, note]")));
+        var listed = perDocumentDefinition(IntegrityFixtures.workflow(DISTINCT.replace("distinct-from submit", "distinct-from submit note")));
         try (var fixture = DocumentTransitionsTest.open(temp, remote, listed, new TestSigning(Integer.MAX_VALUE),
                      _ -> VerificationResult.VERIFIED)) {
             submitted(fixture, key);
@@ -172,7 +172,7 @@ class FourEyesTest {
     }
 
     /** {@link #DISTINCT} with the self-loop {@code note} listed: a sign-off that stays in {@code review}. */
-    private static final String SIGN_OFF = DISTINCT.replace("[submit]", "[note]");
+    private static final String SIGN_OFF = DISTINCT.replace("distinct-from submit", "distinct-from note");
 
     @Test
     @DisplayName("GDR-FORMS-20: a listed transition whose save changes nothing is refused, since no commit would name"
@@ -369,15 +369,14 @@ class FourEyesTest {
         var target = StoreReferences.target(key);
         var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
         var inReview = savedBy(remote.repository(), target, new Performed("p-author", "submit"),
-                Map.of(document, data("First", "owner", "review")), main);
+                stored(document, "First", "owner", "review"), main);
         var racing = TestPersons.caller("p-racing-approval");
         try (var fixture = open(remote)) {
             value(fixture.writer().fetch());
             // before the save of the finalize: a rework and a submit of the performer, made elsewhere, reach the branch
             ObjectId[] resubmitted = new ObjectId[1];
-            TestPersons.beforeLookup(racing, 2, () -> resubmitted[0] = savedBy(remote.repository(), target,
-                    new Performed("p-racing-approval", "submit"), Map.of(document, data("First", "owner", "review"),
-                            directory(key) + "narrative/summary.adoc", bytes("Resubmitted.\n")), inReview));
+            TestPersons.beforeLookup(racing, 1, () -> resubmitted[0] = savedBy(remote.repository(), target,
+                    new Performed("p-racing-approval", "submit"), resubmittedFiles(key), inReview));
 
             var approved = perform(fixture, racing, key, "approve");
 
@@ -388,6 +387,13 @@ class FourEyesTest {
         } finally {
             TestPersons.forget(racing);
         }
+    }
+
+    /** The files of the document in {@code review} with a changed fragment. */
+    private static Map<String, byte[]> resubmittedFiles(DocumentKey key) {
+        Map<String, byte[]> files = stored(directory(key) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "review");
+        files.put(directory(key) + "narrative/summary.adoc", bytes("Resubmitted.\n"));
+        return files;
     }
 
     @Test
@@ -403,38 +409,41 @@ class FourEyesTest {
             assertAll(
                     () -> assertEquals(1, Objects.requireNonNull(approved.version()).number(), "performed"),
                     () -> assertEquals(Transition.Distinct.NONE,
-                            IntegrityFixtures.workflow(WORKFLOW).transitions().get(4).distinct(), "no rule declared"));
+                            IntegrityFixtures.workflow(WORKFLOW).units().transitions().get(4).distinct(), "no rule declared"));
         }
     }
 
     @Test
     @DisplayName("GDR-FORMS-20: distinct-from lists other transitions of the workflow, or editors")
     void ruleInTheWorkflowFile() {
-        var workflow = IntegrityFixtures.workflow(DISTINCT);
+        var workflow = IntegrityFixtures.workflow(DISTINCT).units();
 
         assertAll(
                 () -> assertEquals(new Transition.Distinct(List.of("submit"), false),
                         workflow.transitions().get(4).distinct(), "a listed transition"),
                 () -> assertEquals(new Transition.Distinct(List.of(), true), workflow.transitions().get(5).distinct(),
                         "editors"),
-                () -> assertEquals("workflows/w.yaml: transitions[4].distinct-from: names no transition of the workflow",
-                        detail(DISTINCT.replace("[submit]", "[sign-off]")), "an unknown transition"),
-                () -> assertEquals("workflows/w.yaml: transitions[4].distinct-from: names the transition itself",
-                        detail(DISTINCT.replace("[submit]", "[approve]")), "the transition itself"),
-                () -> assertEquals("workflows/w.yaml: transitions[4].distinct-from: names a transition on"
-                        + " intermediate-save, which no commit records",
-                        detail(DISTINCT.replace("[submit]", "[submit, edit]")), "a transition that writes a draft"),
-                () -> assertEquals("workflows/w.yaml: transitions[4].distinct-from: an empty list",
-                        detail(DISTINCT.replace("[submit]", "[]")), "an empty list"),
-                () -> assertEquals("workflows/w.yaml: transitions[0].distinct-from: not allowed for the mechanism"
-                        + " intermediate-save",
-                        detail(DISTINCT.replace("mechanism: intermediate-save",
-                                "mechanism: intermediate-save, distinct-from: [submit]")), "a draft write"));
+                () -> assertRefused("document.distinct-from",
+                        DISTINCT.replace("distinct-from submit", "distinct-from sign-off"), "an unknown transition"),
+                () -> assertRefused("document.distinct-from",
+                        DISTINCT.replace("distinct-from submit", "distinct-from approve"), "the transition itself"),
+                () -> assertRefused("document.distinct-from",
+                        DISTINCT.replace("distinct-from submit", "distinct-from submit edit"),
+                        "a transition that writes a draft"),
+                () -> assertRefused("document.clause", DISTINCT.replace("distinct-from submit", "distinct-from"),
+                        "an empty list"),
+                () -> assertRefused("document.intermediate-save", IntegrityFixtures.withClauses(DISTINCT, "edit",
+                        "mechanism intermediate-save", "distinct-from submit"), "a draft write"));
     }
 
-    private static String detail(String text) {
-        var parsed = Workflow.parse("workflows/w.yaml", bytes(text));
-        assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), parsed.outcome(), "refused at load");
-        return Objects.requireNonNull(parsed.detail());
+    /** Asserts that a unit is refused at load by one rule, its detail naming the file, a place and the rule only. */
+    private static void assertRefused(String rule, String body, String message) {
+        var parsed = TestWorkflow.parse(body, null);
+        assertAll(message,
+                () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), parsed.outcome(),
+                        "refused at load"),
+                () -> assertTrue(Objects.requireNonNull(parsed.detail())
+                                .matches("workflows/w\\.cwf:\\d+:\\d+: " + rule.replace(".", "\\.")),
+                        () -> "the place and the rule: " + parsed.detail()));
     }
 }

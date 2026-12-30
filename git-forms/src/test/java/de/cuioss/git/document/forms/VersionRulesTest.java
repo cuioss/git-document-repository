@@ -76,16 +76,29 @@ class VersionRulesTest {
 
     /** A workflow whose finalized state has a save that stays in it, and one stage. */
     private static final String STAYING = """
-            initial: draft
-            states:
-              - draft
-              - review
-              - { name: approved, finalized: true }
-            transitions:
-              - { id: store,    from: draft,    to: draft, mechanism: save }
-              - { id: submit,   from: draft,    to: review }
-              - { id: approve,  from: review,   to: approved, step-up: false }
-              - { id: annotate, from: approved, to: approved, mechanism: save }
+            start draft
+
+            state draft
+                link next store [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
+                link next submit [noop] ()
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next approve [noop] ()
+                    step-up no
+                    do doc.perform
+                        performed -> approved
+
+            state approved
+                finalized
+                link next annotate [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> approved
             """;
 
     /** The stage of the workflow of a document; a numbered kind has no stages. */
@@ -105,7 +118,7 @@ class VersionRulesTest {
         var template = numbered ? null
                 : Objects.requireNonNull(DocumentTemplate.parse("templates/item.adoc.tpl", bytes("= {{title}}\n"))
                 .value());
-        var definition = defined(kind, StageOperationsTest.schema(), IntegrityFixtures.workflow(numbered ? STAYING : STAYING + STAGE),
+        var definition = defined(kind, StageOperationsTest.schema(), TestWorkflow.of(STAYING, numbered ? null : STAGE),
                 template);
         var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE));
         value(fixture.writer().fetch());
@@ -132,7 +145,7 @@ class VersionRulesTest {
             var draft = newKey(kind);
             List<GitTreeEdit> edits = new ArrayList<>();
             edits.add(new GitTreeEdit.Put(directory(kind, draft) + DocumentLayout.DOCUMENT_FILE,
-                    data("First", "owner", null)));
+                    data("First", "owner")));
             edits.add(new GitTreeEdit.Put(directory(kind, draft) + "parts/triage.yaml",
                     StageOperationsTest.part("triage", Map.of("relevant", true))));
             if (!numbered) {
@@ -151,7 +164,7 @@ class VersionRulesTest {
                         DocumentTransitions.Change.of(List.of(), "Stage operation")));
             } else {
                 performed(fixture.perform(AUTHOR, ATTESTATION, key, "annotate", List.of(new GitTreeEdit.Put(
-                        directory(kind, key) + DocumentLayout.DOCUMENT_FILE, data("Second", "owner", null)))));
+                        directory(kind, key) + DocumentLayout.DOCUMENT_FILE, data("Second", "owner")))));
             }
 
             var repeated = perform(fixture, REVIEWER, key, "approve");
@@ -174,14 +187,14 @@ class VersionRulesTest {
         seedMain(remote);
         Kind kind = DocumentTransitionsTest.numbered().at(withPath ? PATH : "");
         var caller = TestPersons.caller("p-author");
-        try (var fixture = PlacedFixtures.open(temp, remote, kind, Workflow.defaultWorkflow())) {
+        try (var fixture = PlacedFixtures.open(temp, remote, kind, TestWorkflow.defaults())) {
             value(fixture.writer().fetch());
             List<Result> refused = new ArrayList<>();
             List<Object> drafts = new ArrayList<>();
             for (String id : List.of("R-002", "foo")) {
                 var key = new DocumentKey(kind.documentCollection(), id);
                 refused.add(fixture.perform(caller, ATTESTATION, key, "submit", List.of(new GitTreeEdit.Put(
-                        directory(kind, key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)))));
+                        directory(kind, key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner")))));
                 drafts.add(tip(fixture.bareClone(),
                         value(StoreReferences.draft(TestPersons.pseudonymOf(caller), key))));
             }
@@ -191,7 +204,7 @@ class VersionRulesTest {
 
             var allocated = performed(fixture.perform(caller, ATTESTATION, draft, "submit", List.of(
                     new GitTreeEdit.Put(directory(kind, draft) + DocumentLayout.DOCUMENT_FILE,
-                            data("First", "owner", null)))));
+                            data("First", "owner")))));
 
             var notFound = new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.NOT_FOUND));
             assertAll(
@@ -287,14 +300,14 @@ class VersionRulesTest {
         // main holds a directory of the id below the later path before the document is written below the earlier one
         DocumentTransitionsTest.commit(remote.repository(), StoreReferences.MAIN, Map.of("README.adoc",
                 bytes("= Register\n"), later.documentCollection().directory() + "/" + key.id() + "/"
-                + DocumentLayout.DOCUMENT_FILE, data("Other", "owner", null)));
+                + DocumentLayout.DOCUMENT_FILE, data("Other", "owner")));
         String ruled = PlacedFixtures.configuration(temp, "ruled", earlier, FourEyesTest.DISTINCT);
         String directory = earlier.documentCollection().directory() + "/" + key.id() + "/";
         String version;
         try (var fixture = PlacedFixtures.open(temp, remote, earlier,
                      IntegrityFixtures.workflow(IntegrityFixtures.WORKFLOW))) {
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(
-                    new GitTreeEdit.Put(directory + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
+                    new GitTreeEdit.Put(directory + DocumentLayout.DOCUMENT_FILE, data("First", "owner")),
                     new GitTreeEdit.Put(directory + "narrative/summary.adoc", bytes("A summary.\n")))));
             performed(perform(fixture, AUTHOR, key, "submit"));
             performed(perform(fixture, REVIEWER, key, "approve"));

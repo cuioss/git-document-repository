@@ -15,15 +15,10 @@
  */
 package de.cuioss.git.document.forms;
 
-import java.time.Clock;
-import java.time.Period;
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.TreeSet;
 
 
@@ -47,9 +42,14 @@ import org.jspecify.annotations.Nullable;
  * The transitions of the workflow of one kind of document over the mechanisms of the store (GDR-FORMS-4, GDR-FORMS-5,
  * GDR-FORMS-7, GDR-FORMS-8, GDR-FORMS-9, GDR-FORMS-13).
  * <p>
- * {@link #perform} looks the transition up in the current state of the document, the field {@code gdr.state}
- * of {@value DocumentLayout#DOCUMENT_FILE} of the document or entry on the local target branch (else {@code main});
- * a missing file or field is the initial state of the workflow. A transition the workflow does not have, or whose {@code from} is
+ * The states and the transitions of the kind are a unit of the workflow engine ({@link DocumentUnits}), its stages and
+ * deadlines a file of their own ({@link StageSet}); {@link DocumentDefinition#of} holds both against the schema.
+ * {@link #perform} looks the transition up in the current state of the document, which the status of the document or
+ * entry names on the local target branch (else {@code main}): the file {@code status.yaml} of its reserved directory
+ * ({@link DocumentLayout#RESERVED_DIRECTORY}); a document without a status is in the initial state of the workflow, the
+ * start state of the unit. The file {@value DocumentLayout#DOCUMENT_FILE} holds no state: one that holds
+ * {@code gdr.state} is the passed-on {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED}. A transition the
+ * workflow does not have, or whose {@code from} is
  * not the current state, is {@link FormsOutcome#TRANSITION_REFUSED}, except the resumption of a finalize described
  * below. Then the rights the workflow declares are asked through the {@link AccessCheck} of the application
  * (GDR-FORMS-5, ADR-0016), before the identity verification and before anything is written: the {@code right} of the
@@ -57,8 +57,8 @@ import org.jspecify.annotations.Nullable;
  * state: when it carries edits of the caller, and when it carries none but would save changed content from the draft
  * of the caller, whoever wrote that draft. Content is changed when a file of the directory of the document or entry
  * in the draft differs from the commit the draft started from, apart from what the library writes itself:
- * {@code gdr.kind}, {@code gdr.state}, the {@code gdr.completion} of a part and the generated output of a kind with
- * a template. A call that
+ * {@code gdr.kind}, the files of the reserved directory, the status among them, the {@code gdr.completion} of a part
+ * and the generated output of a kind with a template. A call that
  * saves no changed content asks only the right of its operation, and a resumed finalize, which saves nothing, only
  * the right of its transition. The answer holds for the content the call saves: a save that was not asked for the
  * right of the state refuses, on every attempt, a commit that would hold changed content after all, as a draft
@@ -88,12 +88,17 @@ import org.jspecify.annotations.Nullable;
  * <ul>
  * <li>{@code intermediate-save} writes the caller's edits as a draft through {@link StoreWriter#draft}; the state stays,
  * because such a transition never changes it.</li>
- * <li>{@code save} writes the caller's edits together with the file of the document or entry carrying the transition's
- * {@code to} as {@code gdr.state} as a draft, so the save always has a change, and saves that draft through
+ * <li>{@code save} of a caller who stages something (edits of the call, a draft of the caller, or a document or entry
+ * the target branch does not hold yet) writes the caller's edits together with the file of the document or entry
+ * recording {@code gdr.kind} as a draft and saves that draft through
  * {@link StoreWriter#save(Caller, Attestation, DocumentKey, Map, String, de.cuioss.git.document.store.SaveStep)}
- * with a {@link TransitionStep}. On every attempt the step checks the state on the remote tip, writes the file of the
+ * with a {@link TransitionStep}; the transition of a caller who stages nothing writes no draft and is saved from the
+ * step alone ({@code StoreWriter.saveFromStep}), which reads and settles no draft. On every attempt the step reads the
+ * status on the tip the attempt commits on, advances it by the transition as one step of the engine and returns the
+ * new status with its other edits, so the status is derived from the tip of each attempt and never merged; it writes
+ * the file of the
  * document or entry as the merge of {@link StateMerge} (the tip's file with the keys the draft changed against the file
- * it started from, and the state), validates the data, checks that the target of every link field exists through the
+ * it started from), validates the data, checks that the target of every link field exists through the
  * {@link LinkTargets} of the application (GDR-FORMS-8), checks that every newly entered person field names a current
  * member of the {@link PersonDirectory} (GDR-FORMS-13), checks {@code required} when the transition leaves the initial
  * state or finalizes (GDR-FORMS-2), and regenerates the output from the data of that attempt (GDR-FORMS-4). The file
@@ -101,7 +106,7 @@ import org.jspecify.annotations.Nullable;
  * else the file on that branch. When the caller edits that file in the call, its content is explicit whole-file intent
  * and is the draft's file of the merge; a caller who needs a concurrent change of it detected passes
  * {@link Change#expectedBlobIds()} (GDR-STORE-4).</li>
- * <li>{@code finalize} is the same single save, whose commit carries the state and the regenerated output, followed by
+ * <li>{@code finalize} is the same single save, whose commit carries the status and the regenerated output, followed by
  * {@link StoreWriter#finalizeVersion(Caller, Attestation, DocumentKey, String)}, pinned to the commit the transition
  * saved, so a new version commit is written only from that commit. When an earlier version of the document is merged
  * into {@code main} but its reference is missing, the store only completes that earlier version, whose commit holds the
@@ -114,7 +119,7 @@ import org.jspecify.annotations.Nullable;
  * after the save refuses the finalize with the passed-on outcome of the store, the saved state stays in place, and no
  * compensating write is made.</li>
  * </ul>
- * A document or entry whose state the workflow marks {@code frozen: true} is changed by nothing (GDR-FORMS-17):
+ * A document or entry whose state the workflow marks {@code frozen} is changed by nothing (GDR-FORMS-17):
  * {@link #perform}, {@link #complete} and {@link #reopen} end {@link FormsOutcome#DOCUMENT_FROZEN} before a right is
  * asked and before anything is written, a draft write included, and every attempt of a save checks the state of the
  * tip it commits on first, so a save whose branch a frozen finalize reached during the call is refused the same way.
@@ -123,9 +128,10 @@ import org.jspecify.annotations.Nullable;
  * {@link FormsOutcome#DOCUMENT_FROZEN} when the version exists already. A write through
  * {@link StoreWriter} that does not pass these calls is not checked.
  * <p>
- * A document or entry whose file holds a state the workflow does not declare, as after the state was renamed in or
- * removed from the workflow file, is written by nothing either: the workflow answers no frozen mark and no right for
- * such a name, so {@link #perform}, {@link #complete} and {@link #reopen} end with the passed-on
+ * A document or entry whose status the unit has no place for, as one that names a unit of another id or a state the
+ * unit neither declares nor declares a migration from, is written by nothing either: the workflow
+ * answers no frozen mark and no right for it, so {@link #perform}, {@link #complete} and {@link #reopen} end with the
+ * passed-on
  * {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} and a detail that names no state, before a right is
  * asked and before anything is written, and on every attempt of a save. {@link #possible} offers no transition for it
  * and answers that the content cannot be changed. Reading, listing and searching such a document stay as they are.
@@ -137,8 +143,9 @@ import org.jspecify.annotations.Nullable;
  * and no path named. Every attempt of a save checks the files the draft changes again.
  * <p>
  * A workflow with {@code reopen-on-save} has, in every finalized state that is not frozen, the transition
- * {@value Workflow#REOPEN_ID} on {@code save} (GDR-FORMS-18), which the application performs for the first save of a
- * finalized document: its one commit holds the edits and the state the option names and carries the trailer
+ * {@value DocumentUnits#REOPEN_ID} on {@code save} (GDR-FORMS-18), which the application performs for the first save of
+ * a finalized document: its one commit holds the edits and the status in the state the clause names and carries the
+ * trailer
  * {@code Transition: gdr-reopen}, and the next finalize gives the next version. It needs the right of the state it
  * leaves and no identity verification. In such a workflow no other save keeps a finalized document finalized:
  * {@link #complete} and {@link #reopen} on a document in a finalized state are
@@ -159,17 +166,18 @@ import org.jspecify.annotations.Nullable;
  * those that changed the directory of the document or entry and that its highest version does not hold. For a call
  * that saves, the rule is checked on the clone after the rights and before the verifier, and on every attempt of the
  * save; a call it names is {@link FormsOutcome#SAME_PERSON}, nothing saved. The listed transition must leave the commit
- * the rule reads: on {@code save} it is {@link FormsOutcome#NOTHING_RECORDED} when its save changes nothing. A workflow
- * without the key asks nothing.
+ * the rule reads: on {@code save} it is {@link FormsOutcome#NOTHING_RECORDED} when its save changes nothing. A commit
+ * that changed the status alone is such a commit. A workflow without the clause asks nothing.
  * <p>
  * A transition on {@code finalize} whose save succeeded and whose finalize did not is resumed by performing it again:
- * its {@code from} is no longer the current state, but when the workflow has a transition of that id on
+ * its {@code from} is not the current state, but when the workflow has a transition of that id on
  * {@code finalize} whose {@code to} is the current state, its right is asked and its identity verification runs
  * first, once, before the
  * fetch and before anything is written; then, when the clone, fetched through {@link StoreWriter#fetch()} (a failed
  * fetch passed on), shows no version of the saved state and that state entered from the transition's
- * {@code from} (the newest commit of the target branch that changed the file to another state holds {@code from}; an
- * absent file counts as the initial state) by a commit that carries the id of the transition in its trailer
+ * {@code from} (the newest commit of the target branch that changed the status to another state holds {@code from}; a
+ * document without a status counts as in the initial state) by a commit that carries the id of the transition in its
+ * trailer
  * {@code Transition}, the tip is finalized into a version, pinned to it, without a second state
  * write and without the caller's edits. A state reached by another transition, such as a save that leads to the same
  * state or another finalize transition with the same {@code from} and {@code to}, and a state saved by a commit that
@@ -189,9 +197,12 @@ import org.jspecify.annotations.Nullable;
  * Any other transition whose {@code from} is not the current state stays {@link FormsOutcome#TRANSITION_REFUSED}, and
  * so does a finalize transition whose saved state already has its version.
  * A save whose draft changes nothing, such as a self-loop from {@code approved} to {@code approved} that writes identical
- * content, runs no step in the store. Its saved commit is then verified before anything is finalized: the checks of the
- * step are applied to the files of that commit, a refusal ends the transition as a refusal of the step would, and an
- * output that is stale on that commit is rewritten through a second draft and save, whose commit is the one finalized.
+ * content, runs no step in the store, and the transition of a caller who stages nothing has no draft to save. The
+ * commit
+ * such a call starts from is then verified before anything is finalized: the checks of the step are applied to the
+ * files
+ * of that commit, a refusal ends the transition as a refusal of the step would, and a status or an output that is stale
+ * on that commit is written through a save from the step alone, whose commit is the one finalized.
  * The draft written before the save of a transition stays when the save does not succeed, as every draft of the user
  * does; the draft of a stage operation is restored instead, as described below, and so is the draft of a transition
  * whose draft write overtook one of the author ({@link Result.Conflicting}).
@@ -219,12 +230,14 @@ import org.jspecify.annotations.Nullable;
  * {@link de.cuioss.git.document.store.CommitListener} called after a save or a finalize of the transition pushed
  * propagates in place of the result, as the store documents. The forms of {@link #perform}, {@link #complete} and
  * {@link #reopen} that take a {@link SaveReceipt} leave the caller what was written all the same: the store records the
- * commit of the save, also of the second save that rewrites a stale output, and the version of the finalize before
+ * commit of the save, also of the save from the step alone that writes a stale status or output, and the version of
+ * the finalize before
  * those callbacks run, and the step records the key of the
  * running number it allocated to a new entry before the commit is pushed (GDR-FORMS-9), so the caller finds the entry
  * and performs the transition again under that key; a save that pushed nothing leaves the key of the call there.
  * <p>
- * A new entry that needs the counter of an earlier repository ({@link Definition#continuing}) and is refused for it is
+ * A new entry that needs the counter of an earlier repository ({@link DocumentDefinition#continuing}) and is refused
+ * for it is
  * decided once more after a {@link StoreWriter#fetch()}, before anything is written (GDR-FORMS-24): a fetch that fails
  * ends the transition with its passed-on result, and an exception of a contributor or listener called by that fetch
  * propagates with nothing pushed.
@@ -242,6 +255,9 @@ import org.jspecify.annotations.Nullable;
  * @since 0.1
  */
 public final class DocumentTransitions {
+
+    /** The detail of a transition the workflow does not have. */
+    static final String NOT_IN_WORKFLOW = "transition: not in the workflow";
 
     /** The detail of a transition whose {@code from} is not the current state of the document. */
     static final String NOT_IN_CURRENT_STATE = "transition: not allowed in the current state";
@@ -285,10 +301,10 @@ public final class DocumentTransitions {
      *                   {@code null} only for a workflow none of whose transitions and stage operations requires it
      * @throws NullPointerException     if an argument other than {@code verifier} is {@code null}
      * @throws IllegalArgumentException as
-     *                                  {@link #DocumentTransitions(StoreWriter, Repository, Definition, LinkTargets, PersonDirectory, IdentityVerifier, AccessCheck)}
+     *                                  {@link #DocumentTransitions(StoreWriter, Repository, DocumentDefinition, LinkTargets, PersonDirectory, IdentityVerifier, AccessCheck)}
      *                                  throws it without an access check, so also for a workflow that declares a right
      */
-    public DocumentTransitions(StoreWriter writer, Repository repository, Definition definition, LinkTargets links,
+    public DocumentTransitions(StoreWriter writer, Repository repository, DocumentDefinition definition, LinkTargets links,
             PersonDirectory persons, @Nullable IdentityVerifier verifier) {
         this(writer, repository, definition, links, persons, verifier, null);
     }
@@ -320,13 +336,13 @@ public final class DocumentTransitions {
      * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout}), if the
      *                                  definition is used within another entry of the registry than the one the
      *                                  writer was opened for
-     *                                  ({@link Definition#within(RepositoryRegistry, StoreRepository)}), if a
+     *                                  ({@link DocumentDefinition#within(RepositoryRegistry, StoreRepository)}), if a
      *                                  transition or a stage operation of the workflow requires identity verification
      *                                  and no verifier was passed, or if a transition, a stage operation or a state
      *                                  of the workflow declares a right and no access check was passed; the detail
      *                                  names the transition, the stage or the state
      */
-    public DocumentTransitions(StoreWriter writer, Repository repository, Definition definition, LinkTargets links,
+    public DocumentTransitions(StoreWriter writer, Repository repository, DocumentDefinition definition, LinkTargets links,
             PersonDirectory persons, @Nullable IdentityVerifier verifier, @Nullable AccessCheck access) {
         Objects.requireNonNull(writer, "writer");
         Objects.requireNonNull(repository, "repository");
@@ -334,12 +350,12 @@ public final class DocumentTransitions {
         Objects.requireNonNull(links, "links");
         Objects.requireNonNull(persons, "persons");
         if (verifier == null) {
-            definition.workflow().transitions().stream().filter(Transition::stepUp).findFirst()
+            definition.units().transitions().stream().filter(Transition::stepUp).findFirst()
                     .ifPresent(transition -> {
                         throw new IllegalArgumentException("verifier: the transition " + transition.id()
                                 + " requires identity verification and no verifier was passed");
                     });
-            definition.workflow().stages().stream()
+            definition.stages().stages().stream()
                     .filter(stage -> stage.complete().stepUp() || stage.reopen().stepUp()).findFirst()
                     .ifPresent(stage -> {
                         throw new IllegalArgumentException("verifier: the stage " + stage.name()
@@ -347,7 +363,7 @@ public final class DocumentTransitions {
                     });
         }
         if (access == null) {
-            undecidedRight(definition.workflow()).ifPresent(declaring -> {
+            undecidedRight(definition.units(), definition.stages()).ifPresent(declaring -> {
                 throw new IllegalArgumentException("access: " + declaring
                         + " declares a right and no access check was passed");
             });
@@ -362,18 +378,19 @@ public final class DocumentTransitions {
     /**
      * Finds what declares a right in a workflow, for the refusal of a workflow whose rights nothing would decide.
      *
-     * @param workflow the workflow
+     * @param workflow the unit of the kind
+     * @param stages   the stages of the kind
      * @return {@code the transition <id>}, {@code the stage <name>} or {@code the state <name>} of the first
      *         declaration, transitions before stages before states, each in file order; empty for a workflow that
      *         declares no right
      */
-    static Optional<String> undecidedRight(Workflow workflow) {
+    static Optional<String> undecidedRight(DocumentUnits workflow, StageSet stages) {
         Optional<String> transition = workflow.transitions().stream().filter(declared -> declared.right() != null)
                 .map(declared -> "the transition " + declared.id()).findFirst();
         if (transition.isPresent()) {
             return transition;
         }
-        Optional<String> stage = workflow.stages().stream()
+        Optional<String> stage = stages.stages().stream()
                 .filter(declared -> declared.complete().right() != null || declared.reopen().right() != null)
                 .map(declared -> "the stage " + declared.name()).findFirst();
         if (stage.isPresent()) {
@@ -635,7 +652,7 @@ public final class DocumentTransitions {
 
     /**
      * Answers what a user may do with a document or entry in its current state (GDR-FORMS-5), without doing it: the
-     * transitions whose {@code from} is the current state, in the order of the workflow file, each with its id, the
+     * transitions whose {@code from} is the current state, in the order of the unit, each with its id, the
      * state it enters, its right, whether it requires identity verification, whether it finalizes and whether the user
      * holds its right; and whether the user may change the content in that state, which is the right of the state.
      * <p>
@@ -677,379 +694,12 @@ public final class DocumentTransitions {
     }
 
     /**
-     * What a kind brings to its transitions: the kind, its schema, its workflow and its template.
-     * <p>
-     * The stages of the workflow are checked against the schema and the template (GDR-FORMS-5): a numbered kind has
-     * no stages, the part of every stage is a split part of the schema (a top-level property of type {@code object}
-     * with {@value FormSchema#SPLIT} {@code true}), and every narrative name of a stage is a fragment the template
-     * inserts with {@code {{>name}}}, a kind without a template inserting none. A stage that breaks one of these rules
-     * is a configuration the application read, so {@link #of} returns it as a result; a template given to a kind
-     * without one, or none given to a kind with one, is a wiring error of the caller and is thrown.
-     *
-     * @since 0.1
-     */
-    public static final class Definition {
-
-        private static final String FORMAT = "format";
-
-        /** The problem of a {@code when} that needs a field the structure of the schema rules out. */
-        private static final String UNREACHABLE = "a field the schema cannot hold";
-
-        private static final String MARKED = "marked with " + FormSchema.PERSONAL + ", whose value the index would hold";
-
-        private final Kind kind;
-        private final FormSchema schema;
-        private final Workflow workflow;
-        private final @Nullable DocumentTemplate template;
-        private final RunningNumbers.@Nullable Earlier earlier;
-        private final RunningNumbers.@Nullable Rollover rollover;
-
-        private Definition(Kind kind, FormSchema schema, Workflow workflow, @Nullable DocumentTemplate template,
-                RunningNumbers.@Nullable Earlier earlier, RunningNumbers.@Nullable Rollover rollover) {
-            this.kind = kind;
-            this.schema = schema;
-            this.workflow = workflow;
-            this.template = template;
-            this.earlier = earlier;
-            this.rollover = rollover;
-        }
-
-        /**
-         * Returns this definition for a repository its alias rolled over to (GDR-FORMS-24): the first running number
-         * allocated there continues after the counter the earlier repository reached. The counter is read once per
-         * attempt of a save that finds no counter file in its own repository; from the first allocation on, the
-         * counter file of the later repository decides, also for an instance whose clone does not hold it yet: a
-         * transition that is refused for this counter fetches and is decided again. {@link
-         * RunningNumbers#earlier(Repository, Kind)} answers the counter of an earlier repository only once it is closed
-         * ({@link RunningNumbers#close}), so the first allocation of the later repository is refused until then. A
-         * repository that is closed before it allocated a number is closed at that counter, so the repository after it
-         * continues the numbers of the alias.
-         *
-         * @param earlier the counter of the earlier repository of the alias, such as
-         *                {@link RunningNumbers#earlier(Repository, Kind)}
-         * @return the definition with that counter and everything else unchanged
-         * @throws NullPointerException     if {@code earlier} is {@code null}
-         * @throws IllegalArgumentException if the kind is not numbered
-         */
-        public Definition continuing(RunningNumbers.Earlier earlier) {
-            Objects.requireNonNull(earlier, "earlier");
-            if (!kind.isNumbered()) {
-                throw new IllegalArgumentException("kind: a per-document kind has no running numbers");
-            }
-            return new Definition(kind, schema, workflow, template, earlier, rollover);
-        }
-
-        /**
-         * Returns this definition for the repository of one entry of an alias that rolls over (GDR-FORMS-24), with
-         * the system clock in UTC; see {@link #within(RepositoryRegistry, StoreRepository, Clock)}.
-         *
-         * @param registry the registry that holds the entries of the alias
-         * @param entry    the entry of the repository the definition is used in
-         * @return the definition with that registry and entry and everything else unchanged
-         * @throws NullPointerException     if an argument is {@code null}
-         * @throws IllegalArgumentException if the kind is not numbered, or if the entry is not the entry of the
-         *                                  registry the kind lies in
-         */
-        public Definition within(RepositoryRegistry registry, StoreRepository entry) {
-            return within(registry, entry, Clock.systemUTC());
-        }
-
-        /**
-         * Returns this definition for the repository of one entry of an alias that rolls over (GDR-FORMS-24): a
-         * running number is allocated there only while that entry is the one the alias writes its new documents to
-         * ({@link RepositoryRegistry#current(String, java.time.Instant)}). A transition that would allocate a
-         * number asks the registry before it writes its draft, and every attempt of its save asks again: in a
-         * repository that is not the current one the transition ends with the passed-on
-         * {@link StoreOutcome#REFUSED}. A later repository of the alias
-         * allocates its first number only with the counter of the earlier one
-         * ({@link #continuing(RunningNumbers.Earlier)}); without it the transition ends with the passed-on
-         * {@link StoreOutcome#MALFORMED}, once the clone holds no counter file of that repository after a fetch
-         * either, so no numbering starts again at 1. A branch the store holds back stays behind its fetched tip after a
-         * fetch ({@link StoreWriter#heldBranches()}), so the refusal then says nothing about the remote. The entries a
-         * repository holds keep their saves, transitions and attached files. The definition is used with the writer of
-         * that entry only ({@link StoreWriter#entry()}): {@link DocumentTransitions} and {@link RunningNumbers#close}
-         * refuse another one, and the closing refuses the repository that is the current one.
-         *
-         * @param registry the registry that holds the entries of the alias
-         * @param entry    the entry of the repository the definition is used in: its alias and its path are those of
-         *                 the kind
-         * @param clock    the clock the instant of an allocation and of a closing is read from
-         * @return the definition with that registry, entry and clock and everything else unchanged
-         * @throws NullPointerException     if an argument is {@code null}
-         * @throws IllegalArgumentException if the kind is not numbered, or if the entry is not the entry of the
-         *                                  registry the kind lies in
-         */
-        public Definition within(RepositoryRegistry registry, StoreRepository entry, Clock clock) {
-            Objects.requireNonNull(registry, "registry");
-            Objects.requireNonNull(entry, "entry");
-            Objects.requireNonNull(clock, "clock");
-            if (!kind.isNumbered()) {
-                throw new IllegalArgumentException("kind: a per-document kind has no running numbers");
-            }
-            if (!entry.alias().equals(kind.repository()) || !entry.path().equals(kind.path())
-                    || !registry.repositories(entry.alias()).contains(entry)) {
-                throw new IllegalArgumentException("entry: not the entry of the registry the kind lies in");
-            }
-            return new Definition(kind, schema, workflow, template, earlier,
-                    new RunningNumbers.Rollover(registry, entry, clock));
-        }
-
-        /**
-         * The counter of an earlier repository of the alias.
-         *
-         * @return the counter, or {@code null} for a kind whose alias has no earlier repository
-         */
-        RunningNumbers.@Nullable Earlier earlier() {
-            return earlier;
-        }
-
-        /**
-         * The registry and the entry the definition is used within.
-         *
-         * @return them, or {@code null} for a definition that was not given a registry
-         */
-        RunningNumbers.@Nullable Rollover rollover() {
-            return rollover;
-        }
-
-        /**
-         * Creates the definition of a kind, checking the stages of its workflow against the kind, the schema and the
-         * template (GDR-FORMS-5).
-         *
-         * @param kind     the kind of document
-         * @param schema   the schema of the kind
-         * @param workflow the workflow of the kind
-         * @param template the template of the kind, {@code null} exactly when the kind declares none
-         * @return {@link FormsOutcome#OK} with the definition; or the passed-on
-         *         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a stage that does not match, with the
-         *         detail {@code stages: a numbered kind has no stages},
-         *         {@code stages[<n>].part: not a split object property of the schema},
-         *         {@code stages[<n>].narrative[<m>]: a fragment the template does not insert} or, for a {@code when}
-         *         that can never hold, since the structure of the schema rules out the field of a condition, of every
-         *         alternative of an {@code any} or of one condition of an {@code all}, so that
-         *         the stage would never apply, {@code stages[<n>].when: a field the schema cannot hold} (a schema that permits
-         *         further properties rules no field out), the same for the {@code when} of a deadline
-         *         ({@code deadlines[<n>].when: ...}), and for a deadline with
-         *         an {@code offset} whose field the schema declares neither with {@code "format": "date-time"} nor,
-         *         for an offset of whole days, with {@code "format": "date"} (GDR-FORMS-6, detail
-         *         {@code deadlines[<n>].offset: ...}), and for a field the schema marks with
-         *         {@value FormSchema#PERSONAL} although a deadline is computed from it or it is a tag field
-         *         (GDR-FORMS-21, detail {@code deadlines[<n>].field: ...} or the path of the schema file with the JSON
-         *         Pointer of the tag field), naming the key path and the rule, never a value
-         * @throws NullPointerException     if an argument other than {@code template} is {@code null}
-         * @throws IllegalArgumentException if a template is given for a kind without one or none for a kind with one
-         */
-        public static FormsResult<Definition> of(Kind kind, FormSchema schema, Workflow workflow,
-                @Nullable DocumentTemplate template) {
-            Objects.requireNonNull(kind, "kind");
-            Objects.requireNonNull(schema, "schema");
-            Objects.requireNonNull(workflow, "workflow");
-            if ((kind.template() == null) != (template == null)) {
-                throw new IllegalArgumentException("template: given exactly when the kind declares one");
-            }
-            return stageMismatch(kind, schema, workflow, template).or(() -> unreachableWhen(schema, workflow))
-                    .or(() -> offsetMismatch(schema, workflow))
-                    .or(() -> markedField(schema, workflow))
-                    .<FormsResult<Definition>>map(detail -> FormsResult.passOn(
-                            StoreResult.of(StoreOutcome.MALFORMED, detail)))
-                    .orElseGet(() -> FormsResult.ok(new Definition(kind, schema, workflow, template, null, null)));
-        }
-
-        private static Optional<String> stageMismatch(Kind kind, FormSchema schema, Workflow workflow,
-                @Nullable DocumentTemplate template) {
-            List<Stage> stages = workflow.stages();
-            if (!stages.isEmpty() && kind.isNumbered()) {
-                return Optional.of("stages: a numbered kind has no stages");
-            }
-            Set<String> inserted = template == null ? Set.of() : template.fragmentNames();
-            for (int index = 0; index < stages.size(); index++) {
-                Stage stage = stages.get(index);
-                String path = "stages[" + index + "]";
-                if (!schema.splitProperties().contains(stage.part())) {
-                    return Optional.of(path + ".part: not a split object property of the schema");
-                }
-                for (int position = 0; position < stage.narrative().size(); position++) {
-                    if (!inserted.contains(stage.narrative().get(position))) {
-                        return Optional.of(path + ".narrative[" + position
-                                + "]: a fragment the template does not insert");
-                    }
-                }
-            }
-            return Optional.empty();
-        }
-
-        /**
-         * The first {@code when} of a stage, then of a deadline, that can never hold ({@link Condition#canHold}),
-         * since it needs a field the structure of the schema rules out ({@link FormSchema#reaches}): the stage would
-         * never apply and leave the gate of the finalize, and the deadline would never be due. A condition that can
-         * hold through another alternative of an {@code any} is not refused.
-         */
-        private static Optional<String> unreachableWhen(FormSchema schema, Workflow workflow) {
-            List<Stage> stages = workflow.stages();
-            for (int index = 0; index < stages.size(); index++) {
-                if (namesUnreachable(schema, stages.get(index).when())) {
-                    return Optional.of("stages[" + index + "].when: " + UNREACHABLE);
-                }
-            }
-            List<Deadline> deadlines = workflow.deadlines();
-            for (int index = 0; index < deadlines.size(); index++) {
-                if (namesUnreachable(schema, deadlines.get(index).when())) {
-                    return Optional.of("deadlines[" + index + "].when: " + UNREACHABLE);
-                }
-            }
-            return Optional.empty();
-        }
-
-        private static boolean namesUnreachable(FormSchema schema, @Nullable Condition when) {
-            return when != null && !Condition.canHold(when, schema::reaches);
-        }
-
-        /**
-         * The first deadline with an offset whose field the schema does not declare as a date (GDR-FORMS-6): the
-         * property the name or the pointer leads to must carry {@code "format": "date-time"}, in its own schema or one
-         * it reaches through references, or {@code "format": "date"} for an offset of whole days, a {@link Period}.
-         */
-        private static Optional<String> offsetMismatch(FormSchema schema, Workflow workflow) {
-            List<Deadline> deadlines = workflow.deadlines();
-            for (int index = 0; index < deadlines.size(); index++) {
-                if (deadlines.get(index).rule() instanceof Deadline.FieldOffset(String field, var offset)) {
-                    Set<@Nullable Object> formats = formats(schema, field);
-                    if (!formats.contains("date-time") && !(formats.contains("date") && offset instanceof Period)) {
-                        return Optional.of("deadlines[" + index + "].offset: the field is not declared with the "
-                                + "format date-time, or with the format date for an offset of whole days");
-                    }
-                }
-            }
-            return Optional.empty();
-        }
-
-        /**
-         * The first field that is marked as personal data and whose value the index holds (GDR-FORMS-21): the field a
-         * deadline is computed from, then a tag field. The field of {@code met-by} may be marked: the index holds only
-         * whether it is set.
-         */
-        private static Optional<String> markedField(FormSchema schema, Workflow workflow) {
-            List<Deadline> deadlines = workflow.deadlines();
-            for (int index = 0; index < deadlines.size(); index++) {
-                @Nullable String field = switch (deadlines.get(index).rule()) {
-                    case Deadline.DateField(String name) -> name;
-                    case Deadline.FieldOffset(String name, var _) -> name;
-                    case Deadline.Within _, Deadline.ReviewInterval _ -> null;
-                };
-                if (field != null && schema.marksField(field)) {
-                    return Optional.of("deadlines[" + index + "].field: " + MARKED);
-                }
-            }
-            return schema.markedTagField()
-                    .map(location -> schema.path() + ": " + location + ": a tag field " + MARKED);
-        }
-
-        /**
-         * The values of {@code format} the field of a deadline declares: in its own schema and in every schema it
-         * reaches through references. Each step of a pointer is followed through {@code properties} of the schemas so
-         * reached; an item of a list and a property another keyword describes declare no format here. A segment
-         * that may name an item of a list ends the walk ({@link #namesProperty}).
-         */
-        private static Set<@Nullable Object> formats(FormSchema schema, String field) {
-            List<String> path = DataField.path(field);
-            List<Map<?, ?>> reached = withReferenced(schema, List.of(schema.schema()));
-            for (int depth = 0; depth < path.size(); depth++) {
-                String name = path.get(depth);
-                // the data are a mapping, so the first segment is always a property
-                if (depth > 0 && !namesProperty(reached, name)) {
-                    return Set.of();
-                }
-                List<Map<?, ?>> below = new ArrayList<>();
-                for (Map<?, ?> holding : reached) {
-                    if (holding.get("properties") instanceof Map<?, ?> properties
-                            && properties.get(name) instanceof Map<?, ?> property) {
-                        below.add(property);
-                    }
-                }
-                reached = withReferenced(schema, below);
-            }
-            Set<@Nullable Object> formats = new HashSet<>();
-            reached.forEach(declaring -> formats.add(declaring.get(FORMAT)));
-            return formats;
-        }
-
-        /**
-         * Whether a segment of a pointer into a value names a property of an object and no item of a list, by the
-         * {@code type} of the schemas applied to the value. The data say nothing here, so a segment that can be an
-         * index names a property only where a type rules out a list.
-         */
-        private static boolean namesProperty(List<Map<?, ?>> applied, String segment) {
-            return applied.stream().allMatch(schema -> permits(schema, "object"))
-                    && (SchemaResources.itemIndex(segment) < 0
-                    || applied.stream().anyMatch(schema -> !permits(schema, "array")));
-        }
-
-        /** Whether the {@code type} of a schema permits a type of value; a schema that declares none permits each. */
-        private static boolean permits(Map<?, ?> schema, String name) {
-            @Nullable Object type = schema.get("type");
-            return type == null || name.equals(type) || type instanceof List<?> types && types.contains(name);
-        }
-
-        /**
-         * The schemas with every schema they reach through references, also a reference of a referenced schema. Each is
-         * read once, so references that lead back end.
-         */
-        private static List<Map<?, ?>> withReferenced(FormSchema schema, List<Map<?, ?>> schemas) {
-            List<Map<?, ?>> read = new ArrayList<>(schemas);
-            for (int index = 0; index < read.size(); index++) {
-                for (Map<?, ?> referenced : schema.referencedSchemas(read.get(index))) {
-                    if (read.stream().noneMatch(seen -> seen == referenced)) {
-                        read.add(referenced);
-                    }
-                }
-            }
-            return read;
-        }
-
-        /**
-         * The kind of document.
-         *
-         * @return the kind
-         */
-        public Kind kind() {
-            return kind;
-        }
-
-        /**
-         * The schema of the kind.
-         *
-         * @return the schema
-         */
-        public FormSchema schema() {
-            return schema;
-        }
-
-        /**
-         * The workflow of the kind.
-         *
-         * @return the workflow
-         */
-        public Workflow workflow() {
-            return workflow;
-        }
-
-        /**
-         * The template of the kind.
-         *
-         * @return the template, {@code null} exactly when the kind declares none
-         */
-        public @Nullable DocumentTemplate template() {
-            return template;
-        }
-    }
-
-    /**
      * The input of a transition besides its name: the caller's edits, the blob ids the caller loaded and the message.
      *
      * @param edits           the edits, each of a path in the directory of the document or entry the call names
      *                        (GDR-FORMS-22); for {@code intermediate-save} the draft's edits, for
-     *                        {@code save} and {@code finalize} written as a draft before the save, together with the
-     *                        state; an edit of the file of the document or entry is whole-file intent, merged onto
+     *                        {@code save} and {@code finalize} written as a draft before the save; an edit of the file
+     *                        of the document or entry is whole-file intent, merged onto
      *                        the tip key by key against the file the draft started from, so a concurrent change of that
      *                        file is detected only through {@code expectedBlobIds}
      * @param expectedBlobIds the full blob id the caller loaded per repository-relative path, checked by a save

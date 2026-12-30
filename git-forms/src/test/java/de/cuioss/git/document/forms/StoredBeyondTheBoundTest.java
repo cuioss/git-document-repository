@@ -93,10 +93,19 @@ class StoredBeyondTheBoundTest {
 
     /** A workflow whose two saves alternate. */
     private static final String WORKFLOW = """
-            states: [draft, review]
-            transitions:
-              - { id: submit, from: draft,  to: review, mechanism: save }
-              - { id: rework, from: review, to: draft,  mechanism: save }
+            start draft
+
+            state draft
+                link next submit [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next rework [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
             """;
 
     private static final String RETIRED_TAG = "catalogs/company/former";
@@ -151,8 +160,8 @@ class StoredBeyondTheBoundTest {
         DocumentTransitionsTest.seedMain(remote);
         var definition = DocumentTransitionsTest.defined(
                 new Kind("item", "register", COLLECTION, "schemas/item.schema.json", "templates/plain.adoc.tpl",
-                        "workflows/approval.yaml", null),
-                schema(), Objects.requireNonNull(Workflow.parse("workflows/approval.yaml", bytes(WORKFLOW)).value()),
+                        "workflows/approval.cwf", null),
+                schema(), TestWorkflow.of(WORKFLOW),
                 Objects.requireNonNull(DocumentTemplate.parse("templates/plain.adoc.tpl", bytes("= {{title}}\n"))
                         .value()));
         var fixture = DocumentTransitionsTest.open(temp, remote, definition,
@@ -168,9 +177,9 @@ class StoredBeyondTheBoundTest {
      */
     private static ObjectId stored(LocalRemote remote, Saving saving, DocumentKey key, Beyond beyond, String reviewer) {
         ObjectId commit = DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
-                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                TestWorkflow.stored(directory(key) + DocumentLayout.DOCUMENT_FILE,
                         bytes("title: Stored\nowner: owner\nreviewer: " + reviewer + "\nlabels: [" + RETIRED_TAG
-                                + "]\nteam: " + RETIRED_TEAM + "\n" + beyond.line + "\ngdr: {state: draft}\n")),
+                                + "]\nteam: " + RETIRED_TEAM + "\n" + beyond.line + "\n"), "draft"),
                 tip(remote.repository(), StoreReferences.MAIN));
         value(saving.fixture().writer().fetch());
         return commit;

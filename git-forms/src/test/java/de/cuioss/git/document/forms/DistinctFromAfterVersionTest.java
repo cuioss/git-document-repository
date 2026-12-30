@@ -59,16 +59,30 @@ class DistinctFromAfterVersionTest {
 
     /** The workflow of ADR 0016, section "Rules that hold for every writer". */
     static final String ADR_0016 = """
-            reopen-on-save: draft
-            states:
-              - draft
-              - in-review
-              - { name: approved, finalized: true }
-              - { name: published, finalized: true, frozen: true }
-            transitions:
-              - { id: submit,  from: draft,     to: in-review }
-              - { id: approve, from: in-review, to: approved, distinct-from: [submit] }
-              - { id: publish, from: approved,  to: published, distinct-from: [editors] }
+            reopen-on-save draft
+            start draft
+
+            state draft
+                link next submit [noop] ()
+                    do doc.perform
+                        performed -> in-review
+
+            state in-review
+                link next approve [noop] ()
+                    distinct-from submit
+                    do doc.perform
+                        performed -> approved
+
+            state approved
+                finalized
+                link next publish [noop] ()
+                    distinct-from editors
+                    do doc.perform
+                        performed -> published
+
+            state published terminal done success
+                finalized
+                frozen
             """;
 
     private static final Result SAME_PERSON = refused(FormsOutcome.SAME_PERSON,

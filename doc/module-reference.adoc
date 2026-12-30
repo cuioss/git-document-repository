@@ -281,12 +281,16 @@ Kinds and data: `KindConfiguration` (reads `kinds.yaml`), `FormSchema`, `SchemaV
 `<collection>/<id>/` with `document.yaml`, `parts/<property>.yaml`, `narrative/<name>.adoc`, `files/<ulid>.<ext>` and
 `report.adoc`; the first save of a new entry moves the directory of its draft's ULID to that of its number. The
 directory `gdr/` of a document or entry is reserved to the library (`DocumentLayout.RESERVED_DIRECTORY`, `reserved`,
-the one rule `isReserved`; GDR-FORMS-3, ADR 0019) and holds no file: no call writes below it (`MALFORMED` naming no
-path, at the three points of `OwnFiles`), a file below it is no content (for the right of a state, a reviewed commit
-of a numbered entry, `distinct-from: editors` and `VerifyFourEyes`), the index does not read it, and a new entry
-takes it along to its number. The
-library writes into the data only under the reserved key `gdr` (`kind`, `state`, `files`, in a part `completion`),
-which a schema may not declare (`MALFORMED`) and the validator never sees. Every save records the id of the kind as
+the one rule `isReserved`; GDR-FORMS-3, ADR 0019) and holds the status `gdr/status.yaml`: no call writes below it
+(`MALFORMED` naming no path, at the three points of `OwnFiles`), a file below it is no content (for the right of a
+state, a reviewed commit of a numbered entry, `distinct-from editors` and `VerifyFourEyes`), the index reads the
+status alone there, and a new entry takes it along to its number. The status (package-private `DocumentStatus`, at
+most 4,096 bytes) names the unit of the workflow as `<id>@<version>` and the state; the per-attempt step of a
+transition or a stage operation alone writes it, every reader of the state reads it, and a document without one is in
+the initial state. A status that cannot be decoded, or is larger, is `MALFORMED` naming the file and the rule. The
+library writes into the data only under the reserved key `gdr` (`kind`, `files`, in a part `completion`),
+which a schema may not declare (`MALFORMED`) and the validator never sees. A data file whose key `gdr` holds `state`
+is `MALFORMED`; a template and a condition are given the state of the status as `gdr.state`. Every save records the id of the kind as
 `gdr.kind`; a file that records another kind than the kind of its collection is `MALFORMED`, naming neither
 (GDR-FORMS-15). The schema keyword `gdr-title` marks one top-level string property as the name field of a kind
 (`FormSchema.titleProperty()`, `DocumentEntry.name()`; a second mark, one elsewhere or a non-boolean is `MALFORMED`);
@@ -294,14 +298,16 @@ no path, reference, commit message, log record or detail carries a name (GDR-FOR
 marks a field at any depth, with everything below it, as personal data (GDR-FORMS-21): `FormSchema.personalLocations()`
 answers the marks, `personalFields(data)` the fields of a document that hold a value; a key the schema does not
 declare counts as a value where a mark covers it, also with an empty value. A marked name is in no listing and
-no index entry, a finding in a marked field names no key the schema does not declare, and `Definition.of` refuses a mark
+no index entry, a finding in a marked field names no key the schema does not declare, and `DocumentDefinition.of` refuses a mark
 on a deadline field or a tag field. The package-private `SchemaFields` finds marked fields and tag fields from the
 structure of the schema, without a validation; where only a validation tells whether a schema applies, the value
 counts. `Attachments` with
 `Attachment` attaches a file of
 any type through `Binaries` of `git-store`, bounded by `store.binaries.max-size` or the lower `attachments.max-size`
 of the kind; its name, media type and size are `gdr.files.<ulid>`, and every save checks that entry and file belong
-together. Output: `DocumentTemplate`, `OutputCheck` and the main class `VerifyOutput`. `OutputCheck` takes every
+together. Output: `DocumentTemplate`, `OutputCheck` and the main class
+`VerifyOutput [--path <path>] <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file> <workflow-file>`,
+which read the state of each document from its status. `OutputCheck` takes every
 directory that holds `document.yaml` or `report.adoc` for a document: a report without a data file, and a data file, a
 part or a fragment that is a symbolic link or a gitlink, is `MALFORMED`. `VerifyOutput` prints the number of outputs it checked (`checked: <n>`) once the
 comparison is complete, not after a failure that ends it, and exits `2` when it checked none. The main class
@@ -309,7 +315,8 @@ comparison is complete, not after a failure that ends it, and exits `2` when it 
 tab-separated line each (key, creation time in UTC, kind, state, name); it writes nothing and prints a name only with
 `--names` (GDR-FORMS-16). The main classes read their files through the package-private `LocalFiles`. In
 `kinds.yaml` a key starting with `x-` is the application's at every mapping level and every other unknown key is
-`MALFORMED`; the `id` of a kind is fixed once a document is saved under it. In a schema the prefix `gdr-` is
+`MALFORMED`; a kind names the unit of its workflow with `workflow` and the file of its stages and deadlines with the
+optional `stages` (`Kind.stages()`, `withStages`); the `id` of a kind is fixed once a document is saved under it. In a schema the prefix `gdr-` is
 reserved: an unknown keyword or `format` value starting with it is `MALFORMED`. A match of a schema's pattern is bounded
 (package-private `MatchBudget`, put into the validator by `BoundedPatterns`): a text above 4,096 characters or a match
 above the budget of the check is `INVALID` at the field and the only finding of that check, in the validation and in
@@ -342,35 +349,46 @@ stale index, one a refresh changed while the search asked, an unreadable tag cat
 are `UNAVAILABLE`; a malformed or unknown criterion is `MALFORMED` naming its position, and a document that cannot be
 decoded fails the whole search as `MALFORMED` naming its key; one that no longer matches its schema stays searchable
 (GDR-FORMS-11).
-Workflow: `Workflow`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `AccessCheck`, `LinkTargets` and
+Workflow: `DocumentDialect`, `DocumentUnits`, `StageSet`, `DocumentDefinition`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `AccessCheck`, `LinkTargets` and
 `CatalogResolver` for the link fields (each a `TypedLink` of `git-store`; a text of neither form is `INVALID` at its
 field; `LinkTargets` takes the `AliasDocuments` of every alias a link may name and checks the document of a link,
 never the pairs after it), and `RunningNumbers`. A kind carries the path of its alias (`Kind.path()`, `at`,
 `documentCollection()`), and its layout lies below `<path>/<collection>/` (GDR-FORMS-23); after a rollover the numbers
 of a numbered kind continue in the later repository when its definition is given the earlier counter
-(`Definition.continuing(RunningNumbers.earlier(clone, kind))`, GDR-FORMS-24), and search, deadlines and transitions
+(`DocumentDefinition.continuing(RunningNumbers.earlier(clone, kind))`, GDR-FORMS-24), and search, deadlines and transitions
 answer per repository. The library refuses what would give a number twice: `+RunningNumbers.close(writer, definition, ...)+`
 records the counter the alias reached in an earlier repository in `<collection>/.closed` (for a repository that
 allocated none, the counter its definition continues, or 0 when the registry names it the first of its alias; with
 neither it is not closed, `MALFORMED`; a kind at another path than the writer is an `IllegalArgumentException`), a
 closed repository allocates no number, `RunningNumbers.earlier` answers the counter of a closed repository only, and a
-definition given the registry (`Definition.within`) allocates only in the repository `RepositoryRegistry.current`
+definition given the registry (`DocumentDefinition.within`) allocates only in the repository `RepositoryRegistry.current`
 answers, refuses a first entry without the earlier counter, is not closed while it is the current one and is used with
 the writer of its entry only (`StoreWriter.entry()`); each is checked before the draft of the transition is written (a
 missing counter again after a fetch) and on every attempt of its save, a directory at the path of the counter or of the
 closing record allocates and closes nothing (`MALFORMED`), and the entries a repository holds keep their saves and
-transitions. Closing the earlier repository and wiring the definitions is the application's. The main classes take the path of an alias as the option `--path <path>` (package-private `PathOption`) and read the root without it. One workflow file serves the library and the application (ADR 0016): a transition has an
-`id` (one starting with `gdr-` is `MALFORMED`), `initial` names the initial state, `step-up` requires identity
-verification, a transition without `mechanism` is a `finalize` into a state marked `finalized: true` and a `save`
-otherwise, a state may carry `notify: <team>/<role>` (`Workflow.notify`, never interpreted; team and role each a name or a
-catalog reference), a key starting with `x-`
+transitions. Closing the earlier repository and wiring the definitions is the application's. The main classes take the path of an alias as the option `--path <path>` (package-private `PathOption`) and read the root without it. The states and transitions of a workflow are a unit of the workflow engine `de.cuioss:workflow-core`
+(`0.1.0-SNAPSHOT`, module `de.cuioss.workflow`, required transitively; ADR 0019), which reads, verifies and runs it.
+One unit serves the library and the application (ADR 0016). `DocumentDialect` holds its words: the scope `document`,
+the relation `next`, the action `doc.perform` with the outcome `performed`, and the clauses `finalized`, `frozen`,
+`notify` and `right` on a state, `mechanism`, `step-up`, `right` and `distinct-from` on a transition and
+`reopen-on-save` in the header. `DocumentDialect.extendedBy` adds clauses of an application as `ClauseSpec` of the
+engine (`MALFORMED` with the detail `dialect:` and the rules of the engine for a keyword it does not take), which
+`DocumentUnits.stateClauses` and `transitionClauses` return and the library never interprets. `DocumentUnits.parse`
+reads a unit text of at most 1 MiB (`MAX_FILE_BYTES`) in the standard or in a given dialect, and `defaultUnits()` is
+the default unit; a text the parser, the verifier of the engine or a rule of the library (`document.*`) refuses is
+`MALFORMED`, each finding as `<file>:<line>:<column>: <rule>`, at most five. A transition has an id of at most 255
+characters, unique in the unit (one starting with `gdr-` is refused), `start` names the initial state, `step-up yes`
+requires identity verification, a transition without `mechanism` is a `finalize` into a state marked `finalized` and a
+`save` otherwise, and a state may carry `notify <team>/<role>` (`DocumentUnits.notify`, never interpreted; team and
+role each a name or a catalog reference). `StageSet.parse` reads the stages and deadlines of a workflow from a YAML
+file of at most 1 MiB with the keys `deadlines` and `stages` (`defaultStages()`, `none()`); a key starting with `x-`
 is the application's and every other unknown key is `MALFORMED`. A `right` on a transition, a stage operation or a
 state is a name the application's `AccessCheck` decides, asked before the verifier and before anything is written
 (`ACCESS_DENIED`; `UNAVAILABLE` passed on; a workflow with a right is refused without a check); the right of a state
 is asked for a call that changes the content, with its edits or from the caller's draft, and by `Attachments.attach`
 and `detach`. Rules for every writer, each off unless declared and checked on every attempt of a save: a state marked
-`frozen: true` refuses every transition, stage operation and attached file (`DOCUMENT_FROZEN`, GDR-FORMS-17);
-`reopen-on-save: <state>` adds the transition `gdr-reopen` (`Workflow.REOPEN_ID`) for the first save of a finalized
+`frozen` refuses every transition, stage operation and attached file (`DOCUMENT_FROZEN`, GDR-FORMS-17);
+`reopen-on-save <state>` adds the transition `gdr-reopen` (`DocumentUnits.REOPEN_ID`) for the first save of a finalized
 document (GDR-FORMS-18); `Change.reviewed(commitId)` binds a call to the commit its reviewer saw
 (`CHANGED_SINCE_REVIEW`, GDR-FORMS-19); `distinct-from` on a transition lists transitions and `editors` whose
 performers may not perform it (`SAME_PERSON`, GDR-FORMS-20), counted since the last version and, for a transition that
@@ -385,9 +403,16 @@ and every version whose version commit holds no file of its document at a path o
 of them, and exits `1` for each. A tag or a branch whose reference file is no reference ends `VerifyFourEyes` and
 `ListDocuments` with `2` (`FAILED read` or `FAILED repository not readable`, the checked listing of `git-core`), as
 does a `main` whose reference file is no reference, by the checked lookup.
-What a version is, the rule and the check read from `VersionTags` of `git-store`. A document whose state the workflow
-does not declare is written by nothing: every transition, stage operation and attached file is `MALFORMED`
-(`TransitionGuards.UNDECLARED`), before anything is written and on every attempt, and `possible` offers nothing. A
+What a version is, the rule and the check read from `VersionTags` of `git-store`. The main classes read a unit in
+the standard dialect. A document whose status the unit has no place for, a unit of another id or a state it neither
+declares nor migrates, is written by nothing: every transition, stage operation and attached file is `MALFORMED`
+(`TransitionGuards.UNDECLARED`), before anything is written and on every attempt, and `possible` offers nothing.
+A transition is one step of the engine inside the per-attempt step of its save: it reads the status on the tip, lets
+the engine advance it and writes it in the commit of the save. A call without edits, whose caller has no draft of the
+document, is saved from that step alone, after a fetch, and writes no draft (`StoreWriter.saveFromStep` of `git-store`).
+A transition that moves the state leaves `document.yaml` as it is, so it compares the blob id its caller expects of that
+file with the file on the tip of every attempt itself, and ends as `Result.Conflicting` with the path when they differ
+(package-private `ExpectedDocument`); an expected blob id that is no full object id is `MALFORMED`. A
 stage operation writes an edit of the part of its own stage as that part. A call accepts changes only to files in the directory of the document or entry it
 names: an edit or a changed draft file outside it is `MALFORMED` naming no path, checked before anything is written and on
 every attempt of a save (package-private `OwnFiles`, GDR-FORMS-22). A deadline may be `field` with `offset` and carry `met-by`, each naming a
@@ -401,7 +426,8 @@ that entering commit, and a completed one is not performed again after a save wi
 (`TRANSITION_REFUSED`). A key of a numbered kind that is no ULID and names no entry, neither on the tip of the
 collection branch nor on `main`, is refused as the passed-on `NOT_FOUND` before anything is written and on every attempt
 (GDR-FORMS-9). `DocumentTransitions` runs a transition or a
-stage operation over `StoreWriter`, on a `Definition` built by `Definition.of`, which returns a stage that does not
+stage operation over `StoreWriter`, on a `DocumentDefinition` built by `DocumentDefinition.of(kind, schema, units,
+stages, template)`, which returns a deadline whose state the unit does not have and a stage that does not
 match the schema or the template as `MALFORMED`, as it does a `when` of a stage or a deadline that can never hold, since it needs a field the
 structure of the schema rules out (`Condition.canHold`, `SchemaFields.reaches`; an object that permits further properties rules out none of its own); its `possible(caller, key)` answers the transitions of the current
 state with whether the caller holds their rights (`PossibleTransitions`), and its save and version commits carry the
@@ -414,7 +440,8 @@ number also when a callback throws after the push; a callback that throws on the
 commit of that save and no version. The package-private `CloneReader` reads the clone through `RepositoryReader` of `git-core` and
 keeps no conversion of its own. Package-private helpers include `SchemaResources`, `SchemaFields`, `EvaluatedLocations`, `LinkFields`,
 `CatalogReferences`, `HeldFields`, `DocumentEntries`,
-`DataField`, `OwnFiles`, `StateMerge`, `TransitionCall`, `TransitionGuards`, `VersionHistory`, `ContentChange` and `TransitionOutcomes`. Details: xref:../git-forms/README.adoc[`git-forms/README.adoc`].
+`DataField`, `OwnFiles`, `DocumentStatus`, `DocumentRules`, `StateMerge`, `TransitionCall`, `TransitionGuards`,
+`TransitionSave`, `VersionHistory`, `ContentChange` and `TransitionOutcomes`. Details: xref:../git-forms/README.adoc[`git-forms/README.adoc`].
 
 == `git-timestamp`
 

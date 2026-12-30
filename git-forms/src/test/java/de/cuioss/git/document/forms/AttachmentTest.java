@@ -57,7 +57,7 @@ class AttachmentTest {
 
     private static Map<String, @Nullable Object> data(@Nullable Object files) {
         Map<String, @Nullable Object> block = new LinkedHashMap<>();
-        block.put("state", "draft");
+        block.put("kind", "item");
         block.put("files", files);
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("title", "First");
@@ -156,7 +156,7 @@ class AttachmentTest {
                         "the entries in their order, a size read as an int or a long"),
                 () -> assertEquals(FormsResult.ok(List.of()), Attachment.list(Map.of("title", "First")),
                         "a document without the reserved key"),
-                () -> assertEquals(FormsResult.ok(List.of()), Attachment.list(Map.of("gdr", Map.of("state", "x"))),
+                () -> assertEquals(FormsResult.ok(List.of()), Attachment.list(Map.of("gdr", Map.of("kind", "item"))),
                         "a document without files"),
                 () -> assertEquals(FormsResult.ok(List.of()), Attachment.list(Map.of("gdr", "text")),
                         "a reserved key that is no mapping holds no files"));

@@ -89,7 +89,7 @@ final class TransitionGuards {
 
     private static final int COMMIT_ID_LENGTH = 40;
 
-    private final Workflow workflow;
+    private final DocumentUnits workflow;
     private final VersionHistory history;
     private final CloneReader clone;
     private final DocumentLayout layout;
@@ -100,22 +100,23 @@ final class TransitionGuards {
     /**
      * Creates the rules of a kind.
      *
-     * @param workflow  the workflow of the kind
+     * @param workflow  the unit of the kind
+     * @param stages    the stages of the kind, whose parts the library writes into
      * @param history   the commits of a document since its last version
      * @param clone     the reader of the writer's bare clone
      * @param layout    the layout of the kind
      * @param numbered  whether the kind is numbered, so its entries share a branch
      * @param generated whether the kind generates the output file, which is then no content ({@link ContentChange})
      */
-    TransitionGuards(Workflow workflow, VersionHistory history, CloneReader clone, DocumentLayout layout,
-            boolean numbered, boolean generated) {
+    TransitionGuards(DocumentUnits workflow, List<Stage> stages, VersionHistory history, CloneReader clone,
+            DocumentLayout layout, boolean numbered, boolean generated) {
         this.workflow = workflow;
         this.history = history;
         this.clone = clone;
         this.layout = layout;
         this.numbered = numbered;
         this.generated = generated;
-        this.stageParts = workflow.stages().stream().map(Stage::part).collect(Collectors.toUnmodifiableSet());
+        this.stageParts = stages.stream().map(Stage::part).collect(Collectors.toUnmodifiableSet());
     }
 
     /**
@@ -165,6 +166,40 @@ final class TransitionGuards {
         /** The transition of the call, for a stage operation its self-loop. */
         Transition transition() {
             return call.transition();
+        }
+
+        /** {@link OwnFiles#attempt} for an attempt of the save: a change outside the directory is refused. */
+        Optional<Refused> foreign(SaveStep.Attempt attempt, String directory) {
+            return OwnFiles.attempt(attempt, directory);
+        }
+
+        /**
+         * Refuses a call whose transition does not leave the state a document is in.
+         *
+         * @param state the state on the tip of an attempt
+         * @return {@link FormsOutcome#TRANSITION_REFUSED} with {@link DocumentTransitions#NOT_IN_CURRENT_STATE}, or
+         *         empty when the transition leaves that state
+         */
+        Optional<Refused> notIn(String state) {
+            return transition().from().equals(state) ? Optional.empty()
+                    : Optional.of(new Refused(FormsOutcome.TRANSITION_REFUSED,
+                    DocumentTransitions.NOT_IN_CURRENT_STATE));
+        }
+
+        /**
+         * Sets the status an attempt writes ({@link AttemptWrite#advance}): advanced by the transition of the call, at
+         * the time of the call, or as it is for a stage operation, which is no transition.
+         *
+         * @param content what the attempt read
+         * @return {@link FormsOutcome#OK} with the content, or the refusal of the engine
+         */
+        FormsResult<AttemptWrite> advance(AttemptWrite content) {
+            return content.advance(call.stageOperation() != null ? null : transition().id(), call.at());
+        }
+
+        /** Whether the transition of the call has the mechanism {@code finalize}. */
+        boolean finalizes() {
+            return transition().mechanism() == Mechanism.FINALIZE;
         }
 
         /** {@link TransitionGuards#notWritableIn(String)} for the state on the tip of an attempt. */
@@ -240,8 +275,9 @@ final class TransitionGuards {
     }
 
     /**
-     * The state the workflow does not declare, as the file of a document keeps it after its state was renamed in or
-     * removed from the workflow file. The workflow answers neither a frozen mark nor a right for such a name, so a
+     * The state the workflow does not declare. A status the unit has no place for is refused where it is read
+     * ({@link DocumentStatus}), with the same outcome and detail. The workflow answers neither a frozen mark nor a
+     * right for such a name, so a
      * write would pass the rules the state had: no transition, stage operation or attached file changes the document.
      *
      * @param state the state of the document or entry on the tip

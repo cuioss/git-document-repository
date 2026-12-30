@@ -26,7 +26,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.stream.Stream;
 
 
@@ -220,23 +219,23 @@ class ReservedKeyTest {
     class Block {
 
         @Test
-        @DisplayName("GDR-FORMS-3: the state is gdr.state, the initial state without it, none for a block of another form")
-        void state() {
+        @DisplayName("GDR-FORMS-3: the block holds no state: a state in it, and a block of another form, are refused")
+        void holdsNoState() {
             Map<String, @Nullable Object> nullBlock = new LinkedHashMap<>();
             nullBlock.put("gdr", null);
 
             assertAll(
-                    () -> assertEquals(Optional.of("review"), Reserved.state(Map.of("gdr", Map.of("state", "review")),
-                            "draft"), "the stored state"),
-                    () -> assertEquals(Optional.of("draft"), Reserved.state(Map.of("state", "review"), "draft"),
+                    () -> assertFalse(Reserved.holdsNoState(Map.of("gdr", Map.of("state", "review"))),
+                            "a state in the block, which lies in the status"),
+                    () -> assertTrue(Reserved.holdsNoState(Map.of("state", "review")),
                             "a field named state is not the state"),
-                    () -> assertEquals(Optional.of("draft"), Reserved.state(Map.of("gdr", Map.of("files", Map.of())),
-                            "draft"), "a block without state"),
-                    () -> assertEquals(Optional.empty(), Reserved.state(Map.of("gdr", Map.of("state", 3)), "draft"),
+                    () -> assertTrue(Reserved.holdsNoState(Map.of("gdr", Map.of("files", Map.of()))),
+                            "a block without state"),
+                    () -> assertTrue(Reserved.holdsNoState(Map.of("title", "First")), "no block"),
+                    () -> assertFalse(Reserved.holdsNoState(Map.of("gdr", Map.of("state", 3))),
                             "a state that is no text"),
-                    () -> assertEquals(Optional.empty(), Reserved.state(Map.of("gdr", "review"), "draft"),
-                            "a block that is no mapping"),
-                    () -> assertEquals(Optional.empty(), Reserved.state(nullBlock, "draft"), "a block of null"));
+                    () -> assertFalse(Reserved.holdsNoState(Map.of("gdr", "review")), "a block that is no mapping"),
+                    () -> assertFalse(Reserved.holdsNoState(nullBlock), "a block of null"));
         }
 
         @Test

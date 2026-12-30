@@ -102,12 +102,12 @@ final class PlacedFixtures {
     }
 
     /** Opens the writer and the transitions of a kind below the path of its alias. */
-    static Fixture open(Path temp, LocalRemote remote, Kind kind, Workflow workflow) {
+    static Fixture open(Path temp, LocalRemote remote, Kind kind, TestWorkflow workflow) {
         return open(temp, remote, kind, workflow, new JGitRepositoryOperations(RemotePolicy.localOnly()));
     }
 
     /** Opens the writer and the transitions of a kind below the path of its alias over given operations. */
-    static Fixture open(Path temp, LocalRemote remote, Kind kind, Workflow workflow,
+    static Fixture open(Path temp, LocalRemote remote, Kind kind, TestWorkflow workflow,
             RepositoryOperations operations) {
         Map<String, Object> tree = new LinkedHashMap<>();
         tree.put("save", Map.of("max-attempts", 3));
@@ -143,6 +143,7 @@ final class PlacedFixtures {
      * Writes a configuration directory of a name with the one kind, its schema and a workflow, below the real path of
      * the directory.
      *
+     * @param workflow the body of the unit of the workflow ({@link TestWorkflow#text})
      * @return the directory
      */
     static String configuration(Path temp, String name, Kind kind, String workflow) {
@@ -162,7 +163,7 @@ final class PlacedFixtures {
                     : "    numbering: { prefix: \"" + numbered.prefix() + "\", digits: " + numbered.digits()
                     + " }\n"));
             Files.writeString(directory.resolve("schemas/item.schema.json"), DocumentTransitionsTest.SCHEMA);
-            Files.writeString(directory.resolve("workflows/approval.yaml"), workflow);
+            Files.writeString(directory.resolve("workflows/approval.yaml"), TestWorkflow.text(workflow));
             return directory.toString();
         } catch (IOException e) {
             throw new UncheckedIOException(e);

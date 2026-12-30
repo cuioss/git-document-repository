@@ -91,10 +91,19 @@ class CatalogFieldCheckTest {
 
     /** A workflow whose two saves alternate, so that a document is saved again and again. */
     private static final String WORKFLOW = """
-            states: [draft, review]
-            transitions:
-              - { id: submit, from: draft,  to: review, mechanism: save }
-              - { id: rework, from: review, to: draft,  mechanism: save }
+            start draft
+
+            state draft
+                link next submit [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next rework [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
             """;
 
     @TempDir
@@ -110,11 +119,11 @@ class CatalogFieldCheckTest {
         return Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(SCHEMA)).value());
     }
 
-    private static DocumentTransitions.Definition definition() {
+    private static DocumentDefinition definition() {
         return DocumentTransitionsTest.defined(
                 new Kind("item", "register", COLLECTION, "schemas/item.schema.json", "templates/plain.adoc.tpl",
                         "workflows/approval.yaml", null),
-                schema(), Objects.requireNonNull(Workflow.parse("workflows/approval.yaml", bytes(WORKFLOW)).value()),
+                schema(), TestWorkflow.of(WORKFLOW),
                 template());
     }
 

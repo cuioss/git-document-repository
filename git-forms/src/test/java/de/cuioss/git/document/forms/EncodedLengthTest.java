@@ -89,7 +89,7 @@ class EncodedLengthTest {
 
     private Fixture documents(LocalRemote remote) {
         var fixture = DocumentTransitionsTest.open(temp, remote,
-                DocumentTransitionsTest.perDocumentDefinition(Workflow.defaultWorkflow()),
+                DocumentTransitionsTest.perDocumentDefinition(TestWorkflow.defaults()),
                 new TestSigning(Integer.MAX_VALUE));
         value(fixture.writer().fetch());
         return fixture;
@@ -182,9 +182,9 @@ class EncodedLengthTest {
         var kind = AttachmentsTest.kind(null);
         var schema = DocumentTransitionsTest.schema();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, defined(kind, schema,
-                     Workflow.defaultWorkflow(), DocumentTransitionsTest.template()), (Long) null)) {
+                     TestWorkflow.defaults(), DocumentTransitionsTest.template()), (Long) null)) {
             value(fixture.writer().fetch());
-            var attachments = new Attachments(fixture.writer(), kind, schema, Workflow.defaultWorkflow(), null);
+            var attachments = new Attachments(fixture.writer(), kind, schema, DocumentUnits.defaultUnits(), null);
             byte[] content = bytes("an offer");
 
             var result = attachments.attach(AUTHOR, key, "offer.txt", "text/plain", new ByteArrayInputStream(content),
@@ -215,9 +215,9 @@ class EncodedLengthTest {
         var kind = AttachmentsTest.kind(null);
         var schema = DocumentTransitionsTest.schema();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, defined(kind, schema,
-                     Workflow.defaultWorkflow(), DocumentTransitionsTest.template()), (Long) null)) {
+                     TestWorkflow.defaults(), DocumentTransitionsTest.template()), (Long) null)) {
             value(fixture.writer().fetch());
-            var attachments = new Attachments(fixture.writer(), kind, schema, Workflow.defaultWorkflow(), null);
+            var attachments = new Attachments(fixture.writer(), kind, schema, DocumentUnits.defaultUnits(), null);
 
             var result = attachments.detach(AUTHOR, key, attachment, "Remove the offer");
 

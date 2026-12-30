@@ -32,7 +32,6 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 
-import de.cuioss.git.document.forms.DocumentTransitions.Definition;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.Finder;
@@ -146,7 +145,7 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
      *                                  collection, the kinds name more than one repository, or the collection or the
      *                                  layout of a kind cannot be created; the message names the rule only
      */
-    public DocumentIndex(Collection<Definition> definitions, StoreIndex<DocumentEntry> index, Repository clone,
+    public DocumentIndex(Collection<DocumentDefinition> definitions, StoreIndex<DocumentEntry> index, Repository clone,
             CatalogResolver catalogs) {
         this.kinds = searched(definitions);
         this.index = Objects.requireNonNull(index, "index");
@@ -168,7 +167,7 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
      * @throws NullPointerException     if {@code definition} is {@code null}
      * @throws IllegalArgumentException if the collection or the layout of the kind cannot be created
      */
-    public static IndexContributor<DocumentEntry> contributor(Definition definition) {
+    public static IndexContributor<DocumentEntry> contributor(DocumentDefinition definition) {
         return new DocumentEntries(Objects.requireNonNull(definition, "definition"));
     }
 
@@ -182,10 +181,10 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
      *                                  cannot be created
      */
     public static Map<DocumentCollection, IndexContributor<DocumentEntry>> contributors(
-            Collection<Definition> definitions) {
+            Collection<DocumentDefinition> definitions) {
         Objects.requireNonNull(definitions, "definitions");
         Map<DocumentCollection, IndexContributor<DocumentEntry>> contributors = new LinkedHashMap<>();
-        for (Definition definition : definitions) {
+        for (DocumentDefinition definition : definitions) {
             DocumentEntries entries = new DocumentEntries(Objects.requireNonNull(definition, "definition"));
             if (contributors.put(entries.collection(), entries) != null) {
                 throw new IllegalArgumentException("definitions: two kinds of one collection");
@@ -194,11 +193,11 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
         return contributors;
     }
 
-    private static Map<String, Searched> searched(Collection<Definition> definitions) {
+    private static Map<String, Searched> searched(Collection<DocumentDefinition> definitions) {
         Objects.requireNonNull(definitions, "definitions");
         Map<String, Searched> kinds = new LinkedHashMap<>();
         Set<DocumentCollection> collections = contributors(definitions).keySet();
-        for (Definition definition : definitions) {
+        for (DocumentDefinition definition : definitions) {
             Kind kind = definition.kind();
             if (kinds.put(kind.id(), new Searched(definition, DocumentEntries.collection(kind),
                     new Deadlines(definition))) != null) {
@@ -294,11 +293,11 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
     private Optional<StoreResult<List<Hit>>> refusedCriterion(DocumentQuery query, List<Searched> searched) {
         @Nullable String state = query.state();
         if (state != null
-                && searched.stream().noneMatch(one -> one.definition().workflow().states().contains(state))) {
+                && searched.stream().noneMatch(one -> one.definition().units().states().contains(state))) {
             return Optional.of(StoreResult.of(StoreOutcome.MALFORMED, UNKNOWN_STATE));
         }
         for (String stage : query.openStages()) {
-            if (searched.stream().flatMap(one -> one.definition().workflow().stages().stream())
+            if (searched.stream().flatMap(one -> one.definition().stages().stages().stream())
                     .noneMatch(declared -> declared.name().equals(stage))) {
                 return Optional.of(StoreResult.of(StoreOutcome.MALFORMED, UNKNOWN_STAGE));
             }
@@ -462,7 +461,7 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
     }
 
     /** A kind of the search with its collection and its deadlines. */
-    private record Searched(Definition definition, DocumentCollection collection, Deadlines deadlines) {
+    private record Searched(DocumentDefinition definition, DocumentCollection collection, Deadlines deadlines) {
     }
 
     /** The entry of a document and the indexed commit of the source it was read from. */

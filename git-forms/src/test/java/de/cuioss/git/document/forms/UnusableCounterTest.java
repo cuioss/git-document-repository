@@ -24,6 +24,7 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.defined;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.numbered;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.schema;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.stored;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
 import static de.cuioss.git.document.forms.IntegrityFixtures.refused;
@@ -88,7 +89,7 @@ class UnusableCounterTest {
         var branch = StoreReferences.target(draft);
         Map<String, byte[]> held = new LinkedHashMap<>();
         held.put(COUNTER, bytes(counter));
-        held.put(ENTRY, data("The first entry", "owner", "review"));
+        held.putAll(stored(ENTRY, "The first entry", "owner", "review"));
         var seeded = commit(remote.repository(), branch, held, main);
         var before = DocumentTransitionsTest.files(remote.repository(), branch);
         var definition = defined(numbered(), schema(), IntegrityFixtures.workflow(IntegrityFixtures.WORKFLOW), null);
@@ -96,7 +97,7 @@ class UnusableCounterTest {
                      new TestSigning(Integer.MAX_VALUE))) {
 
             var submitted = fixture.perform(AUTHOR, ATTESTATION, draft, "submit", List.of(new GitTreeEdit.Put(
-                    COLLECTION + "/" + draft.id() + "/document.yaml", data("A new entry", "owner", null))));
+                    COLLECTION + "/" + draft.id() + "/document.yaml", data("A new entry", "owner"))));
 
             assertAll(
                     () -> assertEquals(refused(new FormsResult.PassedOn(StoreOutcome.MALFORMED), detail), submitted,

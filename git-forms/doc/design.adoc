@@ -2608,6 +2608,7 @@ and then:
   the rights are those of the `from` state, as for the first call;
 * writes what the draft changed since into `<collection>/<number>/`: the merged `document.yaml`, the output and the
   moved files, and deletes there a file the draft deleted since.
+* writes no status: the former save advanced the status of the entry by the transition, and the repeat leaves it.
 
 Two rules keep the repeat from writing what the first call could not have written:
 

@@ -42,7 +42,7 @@ public enum Mechanism {
     }
 
     /**
-     * The spelling of the mechanism in a workflow file.
+     * The spelling of the mechanism in the clause {@value DocumentDialect#MECHANISM} of a workflow unit.
      *
      * @return {@code intermediate-save}, {@code save} or {@code finalize}
      */
@@ -51,7 +51,7 @@ public enum Mechanism {
     }
 
     /**
-     * Finds a mechanism by its spelling in a workflow file.
+     * Finds a mechanism by its spelling in the clause {@value DocumentDialect#MECHANISM} of a workflow unit.
      *
      * @param fileName the spelling
      * @return the mechanism, or empty for a spelling no mechanism has

@@ -90,20 +90,23 @@ public final class OutputCheck {
     private final DocumentLayout layout;
     private final YamlDocumentCodec codec;
     private final @Nullable DocumentTemplate template;
+    private final DocumentUnits units;
 
     /**
      * Creates the check of a kind.
      *
      * @param kind     the kind of document
      * @param schema   the schema of the kind
+     * @param units    the unit of the kind, by which the status of a document names its state
      * @param template the template of the kind, {@code null} exactly when the kind declares none
-     * @throws NullPointerException     if {@code kind} or {@code schema} is {@code null}
+     * @throws NullPointerException     if {@code kind}, {@code schema} or {@code units} is {@code null}
      * @throws IllegalArgumentException if a template is given for a kind without one or none for a kind with one, or
      *                                  the layout of the kind cannot be created ({@link DocumentLayout})
      */
-    public OutputCheck(Kind kind, FormSchema schema, @Nullable DocumentTemplate template) {
+    public OutputCheck(Kind kind, FormSchema schema, DocumentUnits units, @Nullable DocumentTemplate template) {
         this.kind = Objects.requireNonNull(kind, "kind");
         this.schema = Objects.requireNonNull(schema, "schema");
+        this.units = Objects.requireNonNull(units, "units");
         if ((kind.template() == null) != (template == null)) {
             throw new IllegalArgumentException("template: given exactly when the kind declares one");
         }
@@ -297,7 +300,7 @@ public final class OutputCheck {
      */
     private List<String> units(Collection<String> files, Collection<String> others) {
         String prefix = layout.collectionDirectory() + "/";
-        TreeSet<String> units = new TreeSet<>();
+        TreeSet<String> names = new TreeSet<>();
         for (String name : List.of(DocumentLayout.DOCUMENT_FILE, DocumentLayout.OUTPUT_FILE)) {
             String suffix = "/" + name;
             Stream.concat(files.stream(), others.stream())
@@ -305,9 +308,9 @@ public final class OutputCheck {
                             && path.endsWith(suffix))
                     .map(path -> path.substring(prefix.length(), path.length() - suffix.length()))
                     .filter(unit -> !unit.isEmpty() && unit.indexOf('/') < 0 && unit.charAt(0) != '.')
-                    .forEach(units::add);
+                    .forEach(names::add);
         }
-        return List.copyOf(units);
+        return List.copyOf(names);
     }
 
     /**
@@ -327,9 +330,15 @@ public final class OutputCheck {
         if (!path.isOk()) {
             return new FormsResult<>(path.outcome(), null, path.detail());
         }
-        FormsResult<Map<String, @Nullable Object>> document = decode(files, Objects.requireNonNull(path.value()), codec);
+        String documentPath = Objects.requireNonNull(path.value());
+        FormsResult<Map<String, @Nullable Object>> document = decode(files, documentPath, codec);
         if (!document.isOk()) {
             return document;
+        }
+        FormsResult<Map<String, @Nullable Object>> stated = withState(files, documentPath,
+                Objects.requireNonNull(document.value()));
+        if (!stated.isOk()) {
+            return stated;
         }
         Map<String, Map<String, @Nullable Object>> parts = new LinkedHashMap<>();
         for (String property : schema.splitProperties()) {
@@ -346,7 +355,27 @@ public final class OutputCheck {
                 parts.put(property, Objects.requireNonNull(part.value()));
             }
         }
-        return layout.join(Objects.requireNonNull(document.value()), parts);
+        return layout.join(Objects.requireNonNull(stated.value()), parts);
+    }
+
+    /**
+     * The data of the file of a document or entry with the state of its status under the reserved key
+     * ({@link DocumentStatus}), as a template and a condition read them; the file itself holds no state.
+     */
+    private FormsResult<Map<String, @Nullable Object>> withState(DocumentFiles files, String documentPath,
+            Map<String, @Nullable Object> document) {
+        if (!Reserved.holdsNoState(document)) {
+            return malformed(documentPath, DocumentStatus.NO_STATE);
+        }
+        String statusPath = DocumentStatus.path(documentPath);
+        if (files.irregular(statusPath)) {
+            return malformed(statusPath, NOT_A_FILE);
+        }
+        FormsResult<String> state = DocumentStatus.stated(files.content(statusPath), statusPath, units);
+        if (!state.isOk()) {
+            return new FormsResult<>(state.outcome(), null, state.detail());
+        }
+        return FormsResult.ok(DocumentStatus.withState(document, Objects.requireNonNull(state.value())));
     }
 
     private static FormsResult<Map<String, @Nullable Object>> decode(DocumentFiles files, String path,

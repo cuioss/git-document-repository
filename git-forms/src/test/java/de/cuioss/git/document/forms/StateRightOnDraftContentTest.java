@@ -76,14 +76,35 @@ class StateRightOnDraftContentTest {
 
     /** A changed content of each state needs a right of its own, beside the right of each transition. */
     private static final String RIGHTS = """
-            states:
-              - { name: draft,  right: edit }
-              - { name: review, right: amend }
-              - { name: approved, finalized: true }
-            transitions:
-              - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
-              - { id: submit,  from: draft,  to: review,   mechanism: save, right: submit }
-              - { id: approve, from: review, to: approved, mechanism: finalize, step-up: false, right: approve }
+            start draft
+
+            state draft
+                right edit
+                link next edit [noop] ()
+                    mechanism intermediate-save
+                    do doc.perform
+                        performed -> draft
+                link next submit [noop] ()
+                    mechanism save
+                    right submit
+                    do doc.perform
+                        performed -> review
+
+            state review
+                right amend
+                link next approve [noop] ()
+                    mechanism finalize
+                    step-up no
+                    right approve
+                    do doc.perform
+                        performed -> approved
+
+            state approved terminal done success
+                finalized
+            """;
+
+    /** The stage of the workflow of {@link #RIGHTS}. */
+    private static final String STAGES = """
             stages:
               - { name: triage, part: triage }
             """;
@@ -98,7 +119,7 @@ class StateRightOnDraftContentTest {
 
     private Fixture open(LocalRemote remote, AccessCheck check) {
         var fixture = DocumentTransitionsTest.openChecked(temp, remote,
-                StageOperationsTest.definition(IntegrityFixtures.workflow(RIGHTS)),
+                StageOperationsTest.definition(TestWorkflow.of(RIGHTS, STAGES)),
                 new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, check);
         value(fixture.writer().fetch());
         return fixture;
@@ -334,7 +355,7 @@ class StateRightOnDraftContentTest {
         StageOperationsTest.seed(remote, key, "draft", TRIAGED, null, null);
         var during = new DuringSave();
         var fixture = DocumentTransitionsTest.openChecked(temp, remote,
-                StageOperationsTest.definition(IntegrityFixtures.workflow(RIGHTS)), during,
+                StageOperationsTest.definition(TestWorkflow.of(RIGHTS, STAGES)), during,
                 DocumentTransitionsTest.VERIFY_EVERY, check);
         value(fixture.writer().fetch());
         during.action.set(() -> autosave(fixture, AUTHOR, key, newer));
@@ -345,7 +366,7 @@ class StateRightOnDraftContentTest {
 
     private static GitTreeEdit titled(DocumentKey key, String title) {
         return new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                DocumentTransitionsTest.data(title, "owner", "review"));
+                DocumentTransitionsTest.data(title, "owner"));
     }
 
     private static Object title(LocalRemote remote, DocumentKey key) {
@@ -422,7 +443,7 @@ class StateRightOnDraftContentTest {
             DocumentTransitionsTest.files(remote.repository(), target)
                     .forEach((path, content) -> files.put(path, bytes(content)));
             files.put(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                    DocumentTransitionsTest.data("Title of another writer", "owner", "review"));
+                    DocumentTransitionsTest.data("Title of another writer", "owner"));
             DocumentTransitionsTest.commit(remote.repository(), target, files,
                     Objects.requireNonNull(tip(remote.repository(), target)));
 
@@ -444,13 +465,13 @@ class StateRightOnDraftContentTest {
         var key = new DocumentKey(DocumentTransitionsTest.collection(kind), Ulid.next());
         var check = new Recording(Map.of());
         var during = new DuringSave();
-        var workflow = IntegrityFixtures.workflow(RIGHTS.substring(0, RIGHTS.indexOf("stages:")));
+        var workflow = TestWorkflow.of(RIGHTS);
         try (var fixture = DocumentTransitionsTest.openChecked(temp, remote,
                      DocumentTransitionsTest.defined(kind, DocumentTransitionsTest.schema(), workflow, null), during,
                      DocumentTransitionsTest.VERIFY_EVERY, check)) {
             value(fixture.writer().fetch());
             var entry = new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                    DocumentTransitionsTest.data("An entry", "owner", null));
+                    DocumentTransitionsTest.data("An entry", "owner"));
             during.action.set(() -> autosave(fixture, AUTHOR, key, entry));
             var first = performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of(entry)));
             check.requests.clear();
@@ -476,9 +497,9 @@ class StateRightOnDraftContentTest {
         var during = new DuringSave();
         var caller = TestPersons.caller("p-overlapping");
         var changed = new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                DocumentTransitionsTest.data("Changed", "owner", "review"));
+                DocumentTransitionsTest.data("Changed", "owner"));
         var newer = new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                DocumentTransitionsTest.data("Changed", "another owner", "review"));
+                DocumentTransitionsTest.data("Changed", "another owner"));
         try (var fixture = DocumentTransitionsTest.openChecked(temp, remote,
                      DocumentTransitionsTest.perDocumentDefinition(
                              IntegrityFixtures.workflow(IntegrityFixtures.WORKFLOW)),
@@ -493,7 +514,7 @@ class StateRightOnDraftContentTest {
                 DocumentTransitionsTest.files(remote.repository(), target)
                         .forEach((path, content) -> files.put(path, bytes(content)));
                 files.put(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                        DocumentTransitionsTest.data("Title of another writer", "owner", "review"));
+                        DocumentTransitionsTest.data("Title of another writer", "owner"));
                 DocumentTransitionsTest.commit(remote.repository(), target, files,
                         Objects.requireNonNull(tip(remote.repository(), target)));
             });
@@ -519,10 +540,10 @@ class StateRightOnDraftContentTest {
         try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.WORKFLOW)) {
             // the clone holds neither main nor this branch, so the draft of the call has no parent
             DocumentTransitionsTest.commit(remote.repository(), target,
-                    Map.of(path, DocumentTransitionsTest.data("Title of another writer", "owner", "draft")));
+                    DocumentTransitionsTest.stored(path, "Title of another writer", "owner", "draft"));
 
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit",
-                    List.of(new GitTreeEdit.Put(path, DocumentTransitionsTest.data("Changed", null, "draft")))));
+                    List.of(new GitTreeEdit.Put(path, DocumentTransitionsTest.data("Changed", null)))));
 
             var saved = DocumentTransitionsTest.decoded(remote, target, key);
             assertAll(
@@ -536,7 +557,7 @@ class StateRightOnDraftContentTest {
         Map<String, byte[]> files = new LinkedHashMap<>();
         DocumentTransitionsTest.files(remote.repository(), StoreReferences.target(from)).forEach((path, content) ->
                 files.put(path.replace(from.id(), to.id()), bytes(content)));
-        files.put(directory(to) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("A title", "owner",
+        files.putAll(DocumentTransitionsTest.stored(directory(to) + DocumentLayout.DOCUMENT_FILE, "A title", "owner",
                 state));
         return files;
     }
