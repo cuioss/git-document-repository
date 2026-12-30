@@ -42,7 +42,8 @@ exception.
 * It holds no third-party template engine and no general expression language. The template language is a strict subset
   of Mustache; the condition language has four forms.
 * It reads no configuration file apart from `kinds.yaml`, the files named on the command line of `VerifyOutput` and the
-  schema files and workflow units `ListDocuments` and `VerifyFourEyes` find through `kinds.yaml`. The application
+  schema files, workflow units and files of stages and deadlines `ListDocuments` and `VerifyFourEyes` find through
+  `kinds.yaml`. The application
   passes the schema, the template, the workflow unit and the file of stages and deadlines as bytes.
 * It parses no Git object itself: the package-private `CloneReader` reads the writer's clone through `RepositoryReader`
   of `git-core`, so a malformed commit or tree is a `CorruptObjectException` that ends a transition as a result

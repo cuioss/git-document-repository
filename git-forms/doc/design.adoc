@@ -1744,8 +1744,7 @@ current state (`DocumentUnits.transition(id)` finds it by id alone):
 
 The saved state was entered through the transition when two things hold of the entering commit, the oldest commit of
 the trailing run of target-branch commits whose status names `to`. The commits are those that changed the status
-file, read with `RepositoryReader.history` of `git-core` from the tip, as <<GDR-FORMS-6>> reads the entering of a
-state:
+file, read with `RepositoryReader.history` of `git-core` from the tip:
 
 * the commit before it that changed the status names `from`. An absent status, before the commit that created it,
   counts as the initial state;
@@ -1888,17 +1887,15 @@ changed since, also when it edits nothing (`LoadedFileEditTest#stateAloneWithThe
 
 Two saves run no step of a draft:
 
-* the transition of a caller who staged nothing (`TransitionSave.fromTip`). The tip of the target branch stands for
-  the saved commit; without a target branch the call ends as the passed-on `NOT_FOUND` with the detail
-  `step: no target branch`;
+* the transition of a caller who staged nothing (`TransitionSave.fromTip`). It is written from the step, as below,
+  and the step makes its checks on every attempt, on the tip it commits on;
 * a save whose draft changes nothing against the tip. The store calls no step and returns the tip unchanged
   (xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]).
 
-For both, `UnchangedSave.verifySaved` applies the step's checks to the files of that commit: the status, the
+For the second, `UnchangedSave.verifySaved` applies the step's checks to the files of that commit: the status, the
 validation, `required` where it applies, and the output regenerated from exactly those data and fragments. A refusal
-is returned as a step's refusal would be, nothing finalized or written.
-
-The step's edits are then compared with the files of the commit. A transition that changes the state always differs
+is returned as a step's refusal would be, nothing finalized or written. The step's edits are then compared with the
+files of the commit. A transition that changes the state always differs
 in the status. What differs is written through `StoreWriter.saveFromStep` with a fresh step, which makes the edits
 again on every attempt, from the tip it commits on
 (xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]). That save needs no draft and leaves a
@@ -3452,7 +3449,8 @@ package-private). Every `repository` of the form `[a-z0-9-]+` then counts as a k
 own; every other rule of <<GDR-FORMS-1>> holds. Of each kind of the alias it reads the schema and the unit of the
 workflow, through `LocalFiles`: at most 1 MiB each and never through a symbolic link below the configuration
 directory. The unit is read in the standard dialect, so a unit with a clause of an application is refused
-(<<workflow-unit>>). A template and a file of stages and deadlines are not read.
+(<<workflow-unit>>). Of a kind that names a file of stages and deadlines it reads that file the same way, within
+the same bound. A template is not read.
 
 [cols="1,3",options="header"]
 |===
@@ -4499,7 +4497,7 @@ The public types of `git-forms` that show a type of the engine:
 |`de.cuioss.workflow.spi.ClauseSpec`
 
 |`DocumentDialect.dialect()`
-|`de.cuioss.workflow.spi.Dialect<?, ?>`
+|`de.cuioss.workflow.spi.Dialect<Object, Object>`
 
 |`DocumentUnits.unit()`
 |`de.cuioss.workflow.model.Unit`
