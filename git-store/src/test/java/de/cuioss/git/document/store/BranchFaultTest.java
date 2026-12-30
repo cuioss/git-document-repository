@@ -332,6 +332,39 @@ class BranchFaultTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-STORE-26: a symbolic branch the open takes out is removed itself, and the branch it names stays")
+    void symbolicBranchTakenOutLeavesItsTarget(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        Map<String, String> root = Map.of(paths.inside(), word(), paths.outside(), word());
+        var main = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, keys.unrestricted(), root);
+        var signers = temp.resolve(word() + ".allowed");
+        Files.writeString(signers, String.join("\n", keys.lines(paths)) + "\n");
+        var gitDir = temp.resolve(word() + ".git");
+        var alias = StoreReferences.HEADS + "s" + word();
+        var fetchedAlias = StoreReferences.FETCHED_HEADS + alias.substring(StoreReferences.HEADS.length());
+
+        try (var writer = value(open(remote, keys, signers, gitDir))) {
+            // written by a tool outside the store: a branch of the clone that names another one
+            RefUpdate link = writer.repository().getRefDatabase().newUpdate(alias, true);
+            link.disableRefLog();
+            link.link(StoreReferences.MAIN);
+            var reference = file(writer.repository(), fetchedAlias);
+            Files.createDirectories(reference.getParent());
+            Files.writeString(reference, "");
+        }
+        try (var reopened = value(open(remote, keys, signers, gitDir))) {
+            var faults = reopened.branchFaults().stream().map(StoreWriter.BranchFault::branch).toList();
+
+            assertAll(
+                    () -> assertEquals(List.of(alias), faults, "the symbolic branch could not be checked"),
+                    () -> assertFalse(answers(reopened.repository(), alias), "and is taken out of the clone"),
+                    () -> assertEquals(main, tip(reopened.repository(), StoreReferences.MAIN),
+                            "the branch it named stays where it was"));
+        }
+    }
+
     @ParameterizedTest(name = "a commit JGit cannot parse on one branch: {0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("GDR-STORE-26: a commit JGit cannot parse stops the open, the fetch and the saves of its branch alone")

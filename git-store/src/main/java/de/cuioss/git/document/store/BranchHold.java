@@ -928,12 +928,15 @@ final class BranchHold {
     }
 
     /**
-     * Moves a branch by compare-and-swap, without a reflog: to the target, or deletes it for {@code null}.
+     * Moves a branch by compare-and-swap, without a reflog: to the target, or deletes it for {@code null}. The update
+     * detaches, as those of {@code ReferenceUpdater} do: JGit 8.0.0 {@code RefDirectory.newUpdate} resolves a
+     * symbolic reference to the reference it points at unless {@code detach} is set (lines 628-644), so a branch of
+     * the clone that is a symbolic reference is moved or deleted itself, never the branch it names.
      *
      * @return whether the swap succeeded; {@code false} when the branch was not at {@code expected}
      */
     private boolean move(String branch, @Nullable ObjectId expected, @Nullable ObjectId target) throws IOException {
-        RefUpdate update = clone.repository().updateRef(branch);
+        RefUpdate update = clone.repository().updateRef(branch, true);
         update.setExpectedOldObjectId(expected == null ? ObjectId.zeroId() : expected);
         update.setForceUpdate(true);
         update.disableRefLog();
