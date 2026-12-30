@@ -39,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -101,7 +102,7 @@ class VerifyFourEyesCompletenessTest {
     }
 
     /** The file of allowed signers with the key of the store, for commits, written outside the repository. */
-    private String signers(TestSigning signing, String options) throws Exception {
+    private String signers(TestSigning signing, String options) throws IOException {
         return Files.writeString(temp.resolve("allowed-" + Integer.toHexString(options.hashCode())),
                 "store@example.org " + options + value(signing.publicKey("test-key")) + "\n").toString();
     }

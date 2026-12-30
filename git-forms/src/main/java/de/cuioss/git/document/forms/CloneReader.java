@@ -258,60 +258,6 @@ final class CloneReader {
     }
 
     /**
-     * The commits in the history of a tip, outside the history of given commits, that changed a path: a root commit
-     * when its tree holds the path, any other commit when the object at the path differs from that of at least one
-     * parent. The given commits are marked uninteresting on the walk ({@code RevWalk.markUninteresting} of JGit 8.0.0,
-     * the method checked in its class file and the behaviour by {@code VersionHistoryTest}), which leaves out them
-     * and their history, so a commit outside it is listed wherever the order of the commit times places it, also
-     * behind a newer commit of that history that a merge brings in.
-     *
-     * @param tipCommitId the full id of the commit whose history is read
-     * @param holding     the full ids of the commits whose history is left out, each a commit or an annotated tag of
-     *                    one; empty for the whole history of the tip
-     * @param path        the repository-relative path, of a file or a directory
-     * @return the full ids of the commits in the order of the walk, newest commit time first
-     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
-     */
-    List<String> changedOutside(String tipCommitId, List<String> holding, String path) {
-        ObjectId tipId = ObjectId.fromString(tipCommitId);
-        try (RevWalk walk = RepositoryReader.walk(repository)) {
-            walk.markStart(RepositoryReader.parseCommit(walk, tipId));
-            for (String held : holding) {
-                walk.markUninteresting(RepositoryReader.parseCommit(walk, ObjectId.fromString(held)));
-            }
-            List<String> commits = new ArrayList<>();
-            Optional<RevCommit> next = RepositoryReader.next(walk, tipId);
-            while (next.isPresent()) {
-                commitsRead++;
-                if (changes(walk, next.get(), path)) {
-                    commits.add(next.get().name());
-                }
-                next = RepositoryReader.next(walk, tipId);
-            }
-            return List.copyOf(commits);
-        } catch (IOException e) {
-            throw new ReadFailure(e);
-        }
-    }
-
-    /**
-     * The commits in the history of a tip, outside the history of given commits, that changed the content of the
-     * directory of a document or entry: as {@link #changedOutside}, without the commits that changed nothing but
-     * files of its reserved directory other than its status ({@link #changesContent}). The files of the directory are
-     * listed once per commit, also for a commit that is the parent of several.
-     *
-     * @param tipCommitId the full id of the commit whose history is read
-     * @param holding     the full ids of the commits whose history is left out; empty for the whole history of the tip
-     * @param directory   the directory of the document or entry, without a trailing {@code /}
-     * @return the full ids of the commits in the order of the walk, newest commit time first
-     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
-     */
-    List<String> changedContentOutside(String tipCommitId, List<String> holding, String directory) {
-        return walkedOutside(tipCommitId, holding, directory).stream().filter(Walked::changed).map(Walked::commitId)
-                .toList();
-    }
-
-    /**
      * A commit a walk of a history reached.
      *
      * @param commitId    the full id of the commit
@@ -328,8 +274,8 @@ final class CloneReader {
 
     /**
      * Every commit in the history of a tip outside the history of given commits, in one walk: each with its parents,
-     * its commit time, whether it changed the content of the directory of a document or entry (as
-     * {@link #changedOutside} and {@link #changesContent} tell it) and, when it did, the persons and the transitions
+     * its commit time, whether it changed the content of the directory of a document or entry
+     * ({@link #changesContent}) and, when it did, the persons and the transitions
      * its trailers name. Each commit is read once, and the files of the directory are listed once per commit that
      * changed it or is the parent of one.
      *

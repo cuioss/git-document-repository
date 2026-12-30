@@ -244,7 +244,8 @@ needs both in full:
 
 * A repository with a shallow boundary ends the run with the exit code `2`: a transition behind the boundary could
   not be seen.
-* A clone without tags holds no version. A run over a kind with the rule that finds no version ends with `2`.
+* A clone without tags holds no version. A run over a kind with the rule that finds no version ends with `2`, or
+  with `1` when it has a finding.
 * The first line of a run names the kinds with the rule and the versions it checks. The operator compares them with
   what the repository holds: a clone with only some of its tags passes with a lower number.
 

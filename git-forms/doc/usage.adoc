@@ -1329,10 +1329,11 @@ kinds=1 versions=3
 ----
 
 Source: `VerifyFourEyesCompletenessTest#printsWhatItChecked`. `kinds` counts the kinds of the alias whose workflow
-declares `distinct-from`, `versions` their versions; with `--since` the line ends with `left-out=<n>`, the versions
-the option leaves out. A run over such a kind that finds no version at all, as on a clone made without its tags,
-ends with `2` and `INCOMPLETE versions: no version to check` on standard error
-(`#aCloneThatDoesNotHoldEverythingDoesNotPass`). So a job for a repository without a version fails until the first
+declares `distinct-from`, `versions` the versions of these kinds the run checks, those it reports as not checked for
+their path included; with `--since` the line ends with `left-out=<n>`, the versions the option leaves out, which
+`versions` does not count. A run over such a kind that finds no version at all, as on a clone made without its tags,
+prints `INCOMPLETE versions: no version to check` on standard error and ends with `2`, or with `1` when it has a
+finding (`#aCloneThatDoesNotHoldEverythingDoesNotPass`, `#aFindingKeepsItsExitCode`). So a job for a repository without a version fails until the first
 one is finalized: add it with the first version. An alias of which no kind declares the rule ends with `0` and
 `kinds=0 versions=0`. Compare the counts with what you expect: a run over the wrong alias or configuration
 directory shows there.
@@ -1366,7 +1367,8 @@ Exit codes:
    `<reference> <version commit> not checked: the version commit holds the document at several paths of the run`
    on standard error: run the check over one of these paths to check it there
    (`VersionRulesTest#documentBelowSeveralPathsOfTheRun`);
-* `2`: a shallow repository, a run that found no version to check, a file of allowed signers that cannot be read,
+* `2`: a shallow repository, a run that found no version to check and has no finding, a file of allowed signers
+  that cannot be read,
   and every other failure. A tag whose reference file is no reference is one, with the line
   `FAILED read: de.cuioss.git.document.core.ReferenceListingException` on standard error: the run never takes such a
   version for one that is not there (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23];

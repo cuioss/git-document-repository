@@ -132,25 +132,28 @@ List<String> rest) {
         Map<String, String> values = new LinkedHashMap<>();
         Set<String> flags = new LinkedHashSet<>();
         int next = 0;
-        @Nullable String refused = null;
-        while (refused == null && next < args.length && isOption(args[next], shape)) {
+        while (next < args.length && isOption(args[next], shape)) {
             String option = args[next];
-            @Nullable String value = next + 1 < args.length ? args[next + 1] : null;
             if (shape.flags().contains(option)) {
                 flags.add(option);
                 next++;
-                continue;
+            } else {
+                @Nullable String value = next + 1 < args.length ? args[next + 1] : null;
+                @Nullable String refused = switch (option) {
+                    case NAME -> path(paths, value, shape);
+                    case CLAUSE -> declare(clauses, value);
+                    default -> valued(values, option, value, shape);
+                };
+                if (refused != null) {
+                    err.println(refused);
+                    return Optional.empty();
+                }
+                next += 2;
             }
-            refused = switch (option) {
-                case NAME -> path(paths, value, shape);
-                case CLAUSE -> clause(clauses, value);
-                default -> value == null || values.putIfAbsent(option, value) != null ? shape.usage() : null;
-            };
-            next += 2;
         }
-        Optional<DocumentDialect> extended = refused == null ? extended(dialect, clauses) : Optional.empty();
+        Optional<DocumentDialect> extended = extended(dialect, clauses);
         if (extended.isEmpty()) {
-            err.println(refused == null ? NOT_A_KEYWORD : refused);
+            err.println(NOT_A_KEYWORD);
             return Optional.empty();
         }
         if (paths.isEmpty()) {
@@ -177,8 +180,14 @@ List<String> rest) {
         return null;
     }
 
+    /** Keeps the value of another option; the usage line for a missing value and for an option given twice. */
+    private static @Nullable String valued(Map<String, String> values, String option, @Nullable String value,
+            Shape shape) {
+        return value == null || values.putIfAbsent(option, value) != null ? shape.usage() : null;
+    }
+
     /** Adds a declared clause; the line of a value that is no place and keyword. */
-    private static @Nullable String clause(Map<String, Set<Place>> clauses, @Nullable String value) {
+    private static @Nullable String declare(Map<String, Set<Place>> clauses, @Nullable String value) {
         if (value == null) {
             return NOT_A_CLAUSE;
         }

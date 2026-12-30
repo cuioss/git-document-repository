@@ -43,7 +43,7 @@ import org.jspecify.annotations.Nullable;
  * trailer {@value TransitionContext#SOURCE_COMMIT} names, the finalized source commit ({@link CloneReader#contains}).
  * The version commit of a per-document key has the saved tip as a parent, so both name the same commits; the version
  * commit of a numbered key has only {@code main} as its parent, so the trailer names the saved commits. A key without
- * a version has every commit of its history. The history is read with {@link CloneReader#changedContentOutside}, a
+ * a version has every commit of its history. The history is read with {@link CloneReader#walkedOutside}, one
  * walk from the tip that leaves out the history of those commits and every commit that changed nothing but files of
  * the reserved directory of the document or entry, which are no content and name no editor, so a commit the version does not hold is listed also
  * behind a newer commit it holds, as a merge can order them. Each listed commit is also checked with

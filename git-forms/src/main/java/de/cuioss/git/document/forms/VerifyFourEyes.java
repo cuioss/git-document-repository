@@ -468,9 +468,10 @@ public final class VerifyFourEyes {
             int leftOut = found.stream().mapToInt(Found::leftOut).sum();
             out.println("kinds=" + kinds.size() + " versions=" + versions
                     + (source.since() == null ? "" : " left-out=" + leftOut));
-            if (source.signers() == null) {
+            @Nullable AllowedSigners signers = source.signers();
+            if (signers == null) {
                 err.println(SIGNATURES_NOT_READ);
-            } else if (versions > 0 && !signaturesRead(source.signers())) {
+            } else if (versions > 0 && !signaturesRead(signers)) {
                 return FAILED;
             }
             found.forEach(this::check);

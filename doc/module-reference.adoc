@@ -403,10 +403,11 @@ reports every tag of the name of a version that is none (`NOT_A_VERSION`)
 and every version whose version commit holds no file of its document at a path of the run, or holds it below several
 of them, and exits `1` for each. It passes only what it saw: a repository with a shallow boundary ends it with `2`
 (`INCOMPLETE git-dir: history is shallow`), its first line on standard output is `kinds=<n> versions=<n>` (the kinds
-with the rule and their versions, with `--since` followed by `left-out=<n>`), a run over a kind with the rule that
-finds no version ends with `2` (`INCOMPLETE versions: no version to check`), and an alias without a kind with the
+with the rule and the versions of them it checks, with `--since` followed by `left-out=<n>`, the versions left out), a
+run over a kind with the rule that finds no version prints `INCOMPLETE versions: no version to check` and ends with
+`2`, or with `1` when it has a finding, and an alias without a kind with the
 rule ends with `0` and `kinds=0 versions=0`. With `--allowed-signers <file>`, a file from the trusted CI
-configuration and never from the checkout, it verifies `main` once (`SignatureVerification` of `git-store`) and
+configuration and never from the checkout, it verifies `main` once when it has a version to check (`SignatureVerification` of `git-store`) and
 reports a version whose rule read a commit without a valid signature, the version commit included, as
 `<reference> <version commit> UNVERIFIED <transition>` with the exit code `1`; a version that breaks the rule stays
 `SAME_PERSON`. Without the option it prints on standard error that it read no signature. It reads the commits of a

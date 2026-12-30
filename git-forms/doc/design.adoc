@@ -4033,6 +4033,7 @@ commits its rule read is among the commits without a valid signature:
 
 * If so, the version is printed as `<reference> <version commit> UNVERIFIED <transition>` and the run ends with `1`.
 * A version that breaks the rule is printed as `SAME_PERSON` whatever its signatures say, and not as `UNVERIFIED`.
+* `main` is verified once per run, and only when the run has a version to check.
 * A key restricted with `paths` counts as the verification counts it: a commit that changes a path outside them has
   no valid signature.
 * A file that cannot be read, and a verification that is not `OK`, end the run with `2` and one line
@@ -4087,8 +4088,15 @@ directory once per commit and keeps its parents, its commit time, its trailers a
 commit that names a transition are taken from it by a walk in memory in the order of the walk of the repository,
 newest commit time first and no commit before one of its children is reached (`VersionHistory.Reading.upTo`), so a
 merged history gives the commits a walk from that commit gives. Whether a commit changed content, which the word
-`editors` asks, is read once per commit of a version. So the commits read grow with the number of commits of a
-version, not with their square.
+`editors` asks, is read once per commit of a version. So the walks of a version, and the commits they read, grow
+with the number of its commits, not with their square.
+
+Two reads stay outside that reading. For a version with a version before it, each commit that changed the directory
+is asked once per commit the bounding version holds whether that commit holds it (`CloneReader.contains`, an ancestry
+question JGit answers over the commits between the two): the walk orders by commit time and can reach a commit the
+bound holds before it knows so. And the commits that bound the range of a rule, the version commit before and the
+commits its `Source-Commit` names, are not among the commits the run asks a signature of: they decide where the
+range starts and name no performer.
 
 Tests: `VerifyFourEyesCompletenessTest#readsTheHistoryOfAVersionOnce` counts the commits read for six and for twelve
 saves that each name a transition with the rule; `VersionHistoryTest#readingAnswersTheHistoryOfEachCommit` compares
@@ -4435,7 +4443,7 @@ two ways, the same for all three:
   application that has a main class of its own, so its clauses are read with their checks. A `--clause` is added to
   that dialect.
 
-A unit that holds a clause the run did not declare is refused as before: `MALFORMED` and the exit code `2`. So a
+A unit that holds a clause the run did not declare is refused: `MALFORMED` and the exit code `2`. So a
 misspelled keyword is found also beside declared ones, and the option switches the refusal off for no other word. A
 value that is not `<place>:<keyword>` with one of the three places ends the run with the exit code `2` and
 `MALFORMED clause: not <place>:<keyword> with the place header, state or act`; a keyword the dialect does not take,

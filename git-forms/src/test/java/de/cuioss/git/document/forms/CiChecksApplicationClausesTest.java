@@ -155,6 +155,8 @@ class CiChecksApplicationClausesTest {
         var misspelled = extended.with(CLAUSE, "header:x-owner", CLAUSE, "state:x-colour", CLAUSE, "act:x-lable");
         var atAnotherPlace = extended.with(CLAUSE, "header:x-owner", CLAUSE, "state:x-colour", CLAUSE,
                 "state:x-label");
+        var atBothPlaces = extended.with(CLAUSE, "header:x-owner", CLAUSE, "state:x-colour", CLAUSE,
+                "state:x-label", CLAUSE, "act:x-label");
 
         assertAll(
                 () -> assertEquals(expected, withoutClauses.code(), () -> "the run on the unit without clauses: "
@@ -166,7 +168,8 @@ class CiChecksApplicationClausesTest {
                         "a declared clause the unit does not hold changes nothing"),
                 () -> assertRefusedUnit(undeclared, "without the option"),
                 () -> assertRefusedUnit(misspelled, "a misspelled keyword beside declared ones"),
-                () -> assertRefusedUnit(atAnotherPlace, "a keyword declared for another place"));
+                () -> assertRefusedUnit(atAnotherPlace, "a keyword declared for another place"),
+                () -> assertEquals(withoutClauses, atBothPlaces, "a keyword declared for two places is read at both"));
     }
 
     private static void assertRefusedUnit(Ran ran, String message) {
@@ -245,19 +248,22 @@ class CiChecksApplicationClausesTest {
         var declaredTwice = new Call(withDialect(main, free), extended.arguments()).with(CLAUSE, "state:x-colour");
         var added = new Call(withDialect(main, DocumentDialect.standard()), extended.arguments()).with(DECLARED);
 
+        Main withFree = withDialect(main, free);
+        Main withoutDialect = withDialect(main, null);
+
         assertAll(
                 () -> assertEquals(withoutClauses, read, "with the dialect, as without the clauses"),
                 () -> assertRefusedUnit(checked, "a clause its own check refuses"),
                 () -> assertEquals(new Ran(2, List.of(), List.of(NOT_A_KEYWORD)), declaredTwice,
                         "a keyword the given dialect already has"),
                 () -> assertEquals(withoutClauses, added, "the option extends the given dialect"),
-                () -> assertThrows(NullPointerException.class, () -> withDialect(main, free).run(null, out, out),
+                () -> assertThrows(NullPointerException.class, () -> withFree.run(null, out, out),
                         "no arguments"),
-                () -> assertThrows(NullPointerException.class, () -> withDialect(main, free).run(none, null, out),
+                () -> assertThrows(NullPointerException.class, () -> withFree.run(none, null, out),
                         "no standard output"),
-                () -> assertThrows(NullPointerException.class, () -> withDialect(main, free).run(none, out, null),
+                () -> assertThrows(NullPointerException.class, () -> withFree.run(none, out, null),
                         "no standard error"),
-                () -> assertThrows(NullPointerException.class, () -> withDialect(main, null).run(none, out, out),
+                () -> assertThrows(NullPointerException.class, () -> withoutDialect.run(none, out, out),
                         "no dialect"));
     }
 

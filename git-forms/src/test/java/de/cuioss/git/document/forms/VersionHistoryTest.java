@@ -154,7 +154,8 @@ class VersionHistoryTest {
         var fourth = commitAt(repository, 3, third);
         var clone = new CloneReader(repository);
 
-        var changed = clone.changedContentOutside(fourth.name(), List.of(), DIRECTORY);
+        var changed = clone.walkedOutside(fourth.name(), List.of(), DIRECTORY).stream()
+                .filter(CloneReader.Walked::changed).map(CloneReader.Walked::commitId).toList();
 
         assertAll(
                 () -> assertEquals(List.of(fourth.name(), third.name(), second.name(), first.name()), changed,
