@@ -52,6 +52,15 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-2[GDR-STORE-2].
   everything else it must behave as a save of a draft.
 * An unreachable remote must end the save as unreachable; the draft keeps the work. The upload handles of the save's
   step are retired, because the push may have reached the remote unseen (<<GDR-STORE-27>>).
+* A save that ends as unreachable or failed may be published. The caller repeats it, and the repeat must find what the
+  first call published: it must apply nothing twice and report saved.
+* The per-attempt step of such a repeat must learn the save commit the remote took and the paths it wrote, so it
+  makes nothing a second time. The step of every other save must learn none.
+* What a former save published must be read from what the store recorded in the clone before the push and from the
+  fetched target branch, never from a time or from equal content. The commit of another person must never be answered
+  as the caller's own.
+* The record lives in the clone. A repeat through another clone, or after the clone was made anew, knows nothing of
+  the first call.
 * After a successful save the draft reference must be deleted only if it still points to the applied draft commit;
   a newer one must be kept.
 * A save must never apply again a change of the draft that an earlier save published, also when that save could not
@@ -83,6 +92,10 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-4[GDR-STORE-4].
 
 * A save must accept, per file, the blob id the caller loaded (`expectedBlobId`); when it differs on the fetched tip,
   the save must report a conflict, not overwrite. A file saved without one must overwrite a concurrent change.
+* The caller's own save must be no conflict. Where a former save of the draft was published without its answer
+  (<<GDR-STORE-3>>), a file must count as expected also when the tip holds what that save wrote to it.
+* A change somebody else made to such a file after that save must be a conflict of the repeat, also when the draft
+  did not change the file since.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-5[GDR-STORE-5].
 
@@ -109,11 +122,22 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-5[GDR-STORE-5].
 * When `main` moved but the version is missing, the finalize must report incomplete. Repeating it must create the
   missing version on the merged commit instead of merging again; a version the remote holds at the finalized commit
   completes it.
+* A push of the version that ends without an answer of the remote may be published. The finalize must then ask the
+  remote for the version, and report complete when the remote holds it at the version commit.
+* A finalize of a state that is the newest version of the document must return that version and write none. This
+  holds for a repeat after a lost answer and for every second call for one state.
+* The state is the pinned commit, else the tip of the working or collection branch. For a document the newest version
+  holds it when it merged that commit. For a numbered entry it holds it when the entry's files are the same and no
+  commit from the version's source commit (<<GDR-STORE-13>>) to the state changed one.
+* A state that was finalized, changed and changed back must be a new version.
 * An existing version must never be moved or deleted.
 * A finalize pinned to a saved commit must use exactly it, and be refused with nothing written or pushed when the
   working or collection branch no longer points to it.
 * `main` and the version tags must be protected on the Git server: only the technical user pushes to `main` and
   creates a version tag, nobody force-pushes `main`, and nobody moves or deletes a version tag.
+
+Source: the owner's decision of 2026-12-30 that a finalize of a state that is the newest version returns that
+version.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-6[GDR-STORE-6].
 
@@ -236,6 +260,12 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-13[GDR-STORE-13].
 * The verification must follow a version to its source: every commit a checked commit names in its trailer
   `Source-Commit` (<<GDR-STORE-13>>) must be checked like a parent, with the commits behind it. A named commit the
   repository does not hold must be listed as a missing source, never passed over.
+* The verification must also start at a full commit id, with the same walk, findings and limits. A verification of a
+  reference does not tell which commit it walked from, so only this one proves something about the commit a pinned
+  finalize takes (<<GDR-STORE-6>>).
+* A commit id the repository holds no commit under must end the verification as not found, a text that is no full
+  commit id as malformed.
+* No setting must make a finalize refuse a commit that was not verified.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-14[GDR-STORE-14].
 

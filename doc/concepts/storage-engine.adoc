@@ -98,8 +98,12 @@ The push of an explicit save ends in one of three ways
   `REJECTED`.
 * *Any other rejection* (protected branch, hook): `REJECTED` at once.
 
-An unreachable remote or invalid credentials (`CREDENTIALS_INVALID`) also end the save at once. Unless saved, nothing
-is pushed, and the draft reference and the branch are unchanged.
+An unreachable remote or invalid credentials (`CREDENTIALS_INVALID`) also end the save at once. After a conflict, a
+refusal or a rejection nothing is pushed, and the draft reference and the branch are unchanged.
+
+A save that ends as `UNREACHABLE` or `FAILED` may be published: the remote can take the push and its answer be lost.
+The draft is kept, and the caller saves again. The repeat finds the commit on the fetched branch, applies nothing
+twice and reports saved.
 
 Draft references are never pushed
 (xref:../adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]): the push refspec carries

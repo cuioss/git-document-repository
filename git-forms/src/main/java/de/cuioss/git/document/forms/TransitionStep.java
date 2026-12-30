@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Supplier;
 
 
@@ -154,6 +156,7 @@ final class TransitionStep implements SaveStep {
 
     private @Nullable Captured captured;
     private @Nullable String allocated;
+    private @Nullable String published;
     private boolean ran;
     private @Nullable String lastTip;
     private @Nullable SaveReceipt receipt;
@@ -219,6 +222,7 @@ final class TransitionStep implements SaveStep {
     private void startAttempt() {
         captured = null;
         allocated = null;
+        published = null;
         recordKey(receiptKey);
     }
 
@@ -229,24 +233,36 @@ final class TransitionStep implements SaveStep {
 
     /**
      * Applies the checks of the step to a view of files, the attempt of a save or a saved commit: the state, the merge
-     * of the file, the validation, {@code required} and the regenerated output.
+     * of the file, the validation, {@code required} and the regenerated output. The repeat of the first save of a new
+     * entry whose former save the remote took ({@link #publishedEntry}) is checked as the entry that save created.
      *
-     * @param attempt the files; for a saved commit the tip and the produced tree are both that commit
+     * @param saved the files; for a saved commit the tip and the produced tree are both that commit
      * @return the edits the step makes, or a refusal whose outcome and findings {@link #captured()} returns
      */
-    Outcome check(Attempt attempt) {
+    Outcome check(Attempt saved) {
         startAttempt();
+        @Nullable Allocation numbering = allocation;
+        @Nullable PublishedEntry entry = numbering == null ? null : publishedEntry(saved, numbering);
+        Attempt attempt = entry == null ? saved : new EntryUnderDraft(saved, directory(), entry.directory());
         Optional<byte[]> tipContent = attempt.tipContent(documentPath);
-        FormsResult<String> current = readState(codec, tipContent, documentPath, kind, initialState);
-        if (!current.isOk()) {
-            return refuse(current.outcome(), Objects.requireNonNull(current.detail()), null);
+        FormsResult<String> read = readState(codec, tipContent, documentPath, kind, initialState);
+        if (!read.isOk()) {
+            return refuse(read.outcome(), Objects.requireNonNull(read.detail()), null);
         }
-        Optional<TransitionGuards.Refused> notWritable = guarded
-                .notWritableIn(Objects.requireNonNull(current.value()));
+        String current = Objects.requireNonNull(read.value());
+        if (entry != null) {
+            // the former save performed the transition: the entry is in its target state, and the rules of the state
+            // it left hold for the repeat as they held for the first call
+            if (!transition.to().equals(current)) {
+                return refuse(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NOT_IN_CURRENT_STATE, null);
+            }
+            current = transition.from();
+        }
+        Optional<TransitionGuards.Refused> notWritable = guarded.notWritableIn(current);
         if (notWritable.isPresent()) {
             return refuse(notWritable.get().outcome(), notWritable.get().detail(), null);
         }
-        if (!transition.from().equals(current.value())) {
+        if (!transition.from().equals(current)) {
             return refuse(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NOT_IN_CURRENT_STATE, null);
         }
         FormsResult<byte[]> written = merged(tipContent, attempt.content(documentPath));
@@ -258,7 +274,9 @@ final class TransitionStep implements SaveStep {
         if (guard.isPresent()) {
             return refuse(guard.get().outcome(), guard.get().detail(), null);
         }
-        @Nullable Allocation numbering = allocation;
+        if (entry != null) {
+            return intoEntry(saved, attempt, entry, content);
+        }
         if (numbering != null) {
             return allocate(attempt, numbering, content);
         }
@@ -364,6 +382,91 @@ final class TransitionStep implements SaveStep {
             @Nullable DocumentKey key = receiptKey;
             if (key != null) {
                 recordKey(new DocumentKey(key.collection(), assigned));
+            }
+        }
+        return outcome;
+    }
+
+    /**
+     * The entry a former save of the draft created, the push of which the remote took while its answer was lost
+     * (GDR-FORMS-9, GDR-STORE-3): the store tells the step that former save and the paths it wrote
+     * ({@link Attempt#formerSave()}), and the entry is the one directory of a running number among them whose file the
+     * tip holds. The store answers a save of this draft only, so an entry somebody else created is never taken. A
+     * former save that wrote into no directory of a running number or into several, and an entry the tip holds no
+     * longer, name none, and the attempt allocates a number.
+     *
+     * @param attempt   the attempt
+     * @param numbering what the allocation needs
+     * @return the entry, or {@code null} for an attempt that is no repeat
+     */
+    private @Nullable PublishedEntry publishedEntry(Attempt attempt, Allocation numbering) {
+        Optional<SaveStep.FormerSave> former = attempt.formerSave();
+        if (former.isEmpty()) {
+            return null;
+        }
+        String draftDirectory = directory();
+        if (!draftDirectory.endsWith(unit)) {
+            return null;
+        }
+        String collection = draftDirectory.substring(0, draftDirectory.length() - unit.length());
+        Set<String> numbers = new TreeSet<>();
+        for (String path : former.get().paths()) {
+            int end = path.indexOf('/', collection.length());
+            if (path.startsWith(collection) && end > 0) {
+                String name = path.substring(collection.length(), end);
+                if (RunningNumbers.isNumber(numbering.numbering(), name)) {
+                    numbers.add(name);
+                }
+            }
+        }
+        if (numbers.size() != 1) {
+            return null;
+        }
+        String number = numbers.iterator().next();
+        @Nullable String directory = numbering.layout().directory(number).value();
+        if (directory == null || attempt.tipContent(directory + "/" + DocumentLayout.DOCUMENT_FILE).isEmpty()) {
+            return null;
+        }
+        return new PublishedEntry(number, directory, former.get().commitId());
+    }
+
+    /**
+     * An entry a former save of the draft created.
+     *
+     * @param number    its running number
+     * @param directory its directory
+     * @param commitId  the full id of the commit of the former save
+     */
+    private record PublishedEntry(String number, String directory, String commitId) {
+    }
+
+    /**
+     * Continues the attempt of a repeat (GDR-FORMS-9): the entry exists under its number, so no number is allocated
+     * and the counter stays. What the draft changed since the former save is written into the entry: the merged file,
+     * the regenerated output and every other file of the directory of the ULID draft key, moved there. A repeat
+     * without such a change writes what the tip holds, so the save writes no commit.
+     *
+     * @param saved   the attempt of the save, which holds the files of the draft under its ULID key
+     * @param attempt the attempt with the entry shown under that key
+     * @param entry   the entry
+     * @param content the merged file
+     */
+    private Outcome intoEntry(Attempt saved, Attempt attempt, PublishedEntry entry, byte[] content) {
+        List<GitTreeEdit> further = new ArrayList<>();
+        if (saved.content(documentPath).isPresent()) {
+            further.add(new GitTreeEdit.Delete(documentPath));
+        }
+        Map<String, String> moves = relocated(saved, directory(), entry.directory(), further);
+        Outcome outcome = checkedEdits(attempt, new Overlay(attempt, documentPath, content, null), content,
+                new Destination(unit, documentPath, entry.number(),
+                        entry.directory() + "/" + DocumentLayout.DOCUMENT_FILE, further, moves),
+                null);
+        if (outcome instanceof Edits) {
+            allocated = entry.number();
+            published = entry.commitId();
+            @Nullable DocumentKey key = receiptKey;
+            if (key != null) {
+                recordKey(new DocumentKey(key.collection(), entry.number()));
             }
         }
         return outcome;
@@ -495,12 +598,23 @@ final class TransitionStep implements SaveStep {
     }
 
     /**
-     * Returns the running number the last attempt allocated, for the facade.
+     * Returns the running number of the entry of the last attempt, for the facade: the number it allocated, or the
+     * number of the entry a former save of the draft created ({@link #published()}).
      *
      * @return the number, or empty when the step allocates none or the last attempt was refused
      */
     Optional<String> allocated() {
         return Optional.ofNullable(allocated);
+    }
+
+    /**
+     * Returns the commit of the former save that created the entry of the last attempt (GDR-FORMS-9): the remote took
+     * its push and the answer was lost, and the call repeats it.
+     *
+     * @return the full commit id, or empty when the last attempt was no such repeat or was refused
+     */
+    Optional<String> published() {
+        return Optional.ofNullable(published);
     }
 
     /** The file the attempt writes: the merge of the tip's file, the draft's file and the base, with the state. */

@@ -297,6 +297,11 @@ final class TransitionSave {
      * finalize that failed or created no version of the saved state, under which the caller performs the transition
      * again. A transition a {@code distinct-from} lists is refused when its save wrote no commit
      * ({@link TransitionGuards#mustBeRecorded}), whether the save ran no step or its tree equalled the tip.
+     * <p>
+     * A save that repeats the first save of a new entry after a lost answer ({@link TransitionStep#published}) continues
+     * with the key of the entry that save created, as one that allocated the number. When it wrote nothing, the
+     * transition on {@code save} is performed with the commit of that former save, which recorded it; the tip may be
+     * the commit of somebody else. A {@code finalize} finalizes the tip, which holds the entry.
      */
     private Result afterSave(TransitionCall call, TransitionStep step, String commitId, SaveReceipt receipt) {
         String saved = commitId;
@@ -306,11 +311,23 @@ final class TransitionSave {
                 return verified;
             }
             saved = performed.commitId();
-        } else if (!step.wrote(commitId) && context.guards().mustBeRecorded(call)) {
-            return TransitionOutcomes.nothingRecorded(call, receipt);
+        } else if (!step.wrote(commitId)) {
+            Optional<String> published = step.published();
+            if (published.isPresent()) {
+                // a repeat that wrote nothing: the commit of the former save is the caller's, the tip may be another's
+                if (call.transition().mechanism() != Mechanism.FINALIZE) {
+                    saved = published.get();
+                    receipt.recordCommit(saved);
+                }
+            } else if (context.guards().mustBeRecorded(call)) {
+                return TransitionOutcomes.nothingRecorded(call, receipt);
+            }
         }
         @Nullable DocumentKey allocated = step.allocated()
                 .map(number -> new DocumentKey(call.key().collection(), number)).orElse(null);
+        if (allocated != null) {
+            receipt.recordKey(allocated);
+        }
         DocumentKey key = allocated == null ? call.key() : allocated;
         return call.transition().mechanism() == Mechanism.FINALIZE
                 ? finalizeVersion(call, key, saved, allocated, receipt)
