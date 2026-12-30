@@ -1343,7 +1343,7 @@ class DocumentTransitionsTest {
                     () -> assertNotEquals(stale, rewritten, "the regenerated output written"),
                     () -> assertEquals(List.of(stale), parents(remote.repository(), rewritten), "one commit"),
                     () -> assertEquals(FormsOutcome.OK, new OutputCheck(perDocument(), schema(),
-                            selfLoopWorkflow().units(), template()).check(remote.repository(), target).outcome(),
+                                    selfLoopWorkflow().units(), template()).check(remote.repository(), target).outcome(),
                             "the output matches its data"),
                     () -> assertEquals(rewritten, parents(remote.repository(),
                             ObjectId.fromString(republished.commitId())).get(1), "the rewritten commit finalized"));

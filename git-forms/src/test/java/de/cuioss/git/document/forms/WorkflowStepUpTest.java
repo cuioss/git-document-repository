@@ -124,7 +124,7 @@ class WorkflowStepUpTest {
                 """);
 
         assertEquals(List.of(new Transition("submit", "draft", "review", Mechanism.SAVE, true, null),
-                new Transition("approve", "review", "approved", Mechanism.FINALIZE, false, null)),
+                        new Transition("approve", "review", "approved", Mechanism.FINALIZE, false, null)),
                 units.transitions(), "both directions");
     }
 

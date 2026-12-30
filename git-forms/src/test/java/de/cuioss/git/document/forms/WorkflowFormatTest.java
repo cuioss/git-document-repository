@@ -139,11 +139,11 @@ class WorkflowFormatTest {
         var units = DocumentUnitsTest.units(FORMAT);
 
         assertEquals(List.of(
-                new Transition("note-release", "review", "released", Mechanism.FINALIZE, true, "approve"),
-                new Transition("note-reject", "review", "draft", Mechanism.SAVE, true, null),
-                new Transition("note-archive", "review", "released", Mechanism.SAVE, false, null),
-                new Transition("note-submit", "draft", "review", Mechanism.SAVE, false, "edit"),
-                new Transition("note-reissue", "released", "released", Mechanism.FINALIZE, false, null)),
+                        new Transition("note-release", "review", "released", Mechanism.FINALIZE, true, "approve"),
+                        new Transition("note-reject", "review", "draft", Mechanism.SAVE, true, null),
+                        new Transition("note-archive", "review", "released", Mechanism.SAVE, false, null),
+                        new Transition("note-submit", "draft", "review", Mechanism.SAVE, false, "edit"),
+                        new Transition("note-reissue", "released", "released", Mechanism.FINALIZE, false, null)),
                 units.transitions(),
                 "the derived mechanism with its default step-up, the right, and a declared mechanism and step-up");
     }

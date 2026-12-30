@@ -147,10 +147,10 @@ class DocumentUnitsTest {
                     () -> assertFalse(units.hasFrozenState(), "no frozen state at all"),
                     () -> assertEquals(Optional.empty(), units.reopenOnSave(), "no reopening on save"),
                     () -> assertEquals(List.of(Optional.empty(), Optional.empty(), Optional.empty(),
-                            Optional.empty()), units.states().stream().map(units::notify).toList(),
+                                    Optional.empty()), units.states().stream().map(units::notify).toList(),
                             "no state notifies"),
                     () -> assertEquals(List.of(Optional.empty(), Optional.empty(), Optional.empty(),
-                            Optional.empty()), units.states().stream().map(units::right).toList(),
+                                    Optional.empty()), units.states().stream().map(units::right).toList(),
                             "no state declares a right"),
                     () -> assertEquals("default@1", units.reference(), "the id and the version of the unit"));
         }
@@ -189,10 +189,10 @@ class DocumentUnitsTest {
                     () -> assertEquals(FormsResult.ok(new Transition("submit", "draft", "review", Mechanism.SAVE,
                             false, null)), units.transition("submit", "draft"), "allowed"),
                     () -> assertEquals(FormsResult.of(FormsOutcome.TRANSITION_REFUSED,
-                            "transition: not allowed in the current state"), units.transition("approve", "draft"),
+                                    "transition: not allowed in the current state"), units.transition("approve", "draft"),
                             "not from the current state"),
                     () -> assertEquals(FormsResult.of(FormsOutcome.TRANSITION_REFUSED,
-                            "transition: not in the workflow"), units.transition(unknown, "draft"),
+                                    "transition: not in the workflow"), units.transition(unknown, "draft"),
                             "not in the workflow"));
         }
     }
@@ -338,7 +338,7 @@ class DocumentUnitsTest {
                     Arguments.of("a right without a value", TestWorkflow.text(base.replace("mechanism save",
                             "right")), "        right", "document.clause"),
                     Arguments.of("a clause twice on one transition", TestWorkflow.text(base.replace(
-                            "mechanism save\n", "mechanism save\n        mechanism save\n")), "mechanism save",
+                                    "mechanism save\n", "mechanism save\n        mechanism save\n")), "mechanism save",
                             "document.clause-once"),
                     Arguments.of("a finalized with a value", TestWorkflow.text(base + "    finalized yes\n"),
                             "finalized yes", "document.clause"),
@@ -373,7 +373,7 @@ class DocumentUnitsTest {
                     Arguments.of("a transition that takes a form", TestWorkflow.text(base.replace("[noop]",
                             "[submit]")), "link next " + t, "document.transition-form"),
                     Arguments.of("an intermediate-save that changes the state", TestWorkflow.text(base.replace(
-                            "mechanism save", "mechanism intermediate-save")), "link next " + t,
+                                    "mechanism save", "mechanism intermediate-save")), "link next " + t,
                             "document.intermediate-save"),
                     Arguments.of("an intermediate-save with identity verification", TestWorkflow.text(loop.formatted(
                             a, b, t, u, "step-up yes")), "link next " + t, "document.intermediate-save"),
@@ -386,8 +386,8 @@ class DocumentUnitsTest {
                     Arguments.of("a distinct-from that names its own transition", TestWorkflow.text(base.replace(
                             "mechanism save", "distinct-from " + t)), "link next " + t, "document.distinct-from"),
                     Arguments.of("a distinct-from that names an intermediate-save", TestWorkflow.text(loop.formatted(
-                            a, b, t, u, "step-up no").replace("link next " + u + " [noop] ()\n",
-                            "link next " + u + " [noop] ()\n        distinct-from " + t + "\n")), "link next " + u,
+                                    a, b, t, u, "step-up no").replace("link next " + u + " [noop] ()\n",
+                                    "link next " + u + " [noop] ()\n        distinct-from " + t + "\n")), "link next " + u,
                             "document.distinct-from"),
                     Arguments.of("a transition that leads to an exit of the unit, no state", """
                             ---

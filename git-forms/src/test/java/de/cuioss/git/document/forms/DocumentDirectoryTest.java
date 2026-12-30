@@ -164,7 +164,7 @@ class DocumentDirectoryTest {
                     () -> assertEquals(status("review"), afterSubmit.get(key.id() + "/gdr/status.yaml"),
                             "the state is written into the status"),
                     () -> assertEquals(Map.of("title", "First", "owner", "owner", "state", "Bavaria",
-                                    "gdr", Map.of("kind", "item")), reworked, "the field is kept by the next save"),
+                            "gdr", Map.of("kind", "item")), reworked, "the field is kept by the next save"),
                     () -> assertEquals(status("draft"), afterRework.get(key.id() + "/gdr/status.yaml"),
                             "the next transition reads the state from the status, not from the field"));
         }

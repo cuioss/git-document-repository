@@ -96,7 +96,7 @@ class StageSetTest {
 
         assertAll(
                 () -> assertEquals(List.of(new Deadline("review", new Deadline.Within(Period.ofDays(14)), null),
-                        new Deadline("approved", new Deadline.ReviewInterval(Period.ofYears(1)), null)),
+                                new Deadline("approved", new Deadline.ReviewInterval(Period.ofYears(1)), null)),
                         stages.deadlines(), "the deadlines"),
                 () -> assertEquals(List.of(), stages.stages(), "no stages"),
                 () -> assertTrue(defined(stages).isOk(), "they name states of the default unit"));
@@ -129,7 +129,7 @@ class StageSetTest {
                 """.formatted(open, closed, field));
 
         assertEquals(List.of(new Deadline(open, new Deadline.Within(Duration.ofHours(12)), null),
-                new Deadline(closed, new Deadline.DateField(field), null)), stages.deadlines(),
+                        new Deadline(closed, new Deadline.DateField(field), null)), stages.deadlines(),
                 "a duration with a time part and a date field");
     }
 
@@ -145,7 +145,7 @@ class StageSetTest {
                 """.formatted(state));
 
         assertEquals(List.of(new Deadline(state, new Deadline.Within(Duration.ofHours(36)), null),
-                new Deadline(state, new Deadline.ReviewInterval(Period.ofDays(30)), null)), stages.deadlines(),
+                        new Deadline(state, new Deadline.ReviewInterval(Period.ofDays(30)), null)), stages.deadlines(),
                 "both durations");
     }
 
@@ -168,7 +168,7 @@ class StageSetTest {
                 () -> assertEquals(new Condition.Equals("/triage/relevant", true),
                         stages.deadlines().getFirst().when(), "a field condition"),
                 () -> assertEquals(new Condition.Any(List.of(new Condition.In("/severity", List.of("high", "low")),
-                        new Condition.All(List.of(new Condition.Equals("/a~1b", value))))),
+                                new Condition.All(List.of(new Condition.Equals("/a~1b", value))))),
                         stages.deadlines().get(1).when(), "any and all with in"),
                 () -> assertNull(stages.deadlines().get(2).when(), "no when"));
     }
@@ -251,7 +251,7 @@ class StageSetTest {
         var result = defined(unknown);
 
         assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
-                "deadlines[1].state: names no state of the workflow")), result,
+                        "deadlines[1].state: names no state of the workflow")), result,
                 "refused where the file meets the unit, by the position of the deadline");
     }
 

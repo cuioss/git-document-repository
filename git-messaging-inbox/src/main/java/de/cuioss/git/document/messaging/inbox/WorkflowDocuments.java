@@ -25,10 +25,10 @@ import java.util.Objects;
 
 
 import de.cuioss.git.document.forms.CatalogResolver;
+import de.cuioss.git.document.forms.DocumentDefinition;
 import de.cuioss.git.document.forms.DocumentEntry;
 import de.cuioss.git.document.forms.DocumentIndex;
 import de.cuioss.git.document.forms.DocumentQuery;
-import de.cuioss.git.document.forms.DocumentDefinition;
 import de.cuioss.git.document.forms.Kind;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;

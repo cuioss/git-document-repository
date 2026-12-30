@@ -1,5 +1,5 @@
 /*
- * Copyright © 2026 CUI-OpenSource-Software (info@cuioss.de)
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -197,9 +197,9 @@ public final class DocumentUnits {
                 List<String> listed = DocumentRules.distinctFrom(act);
                 Transition.Distinct distinct = listed.isEmpty() ? Transition.Distinct.NONE
                         : new Transition.Distinct(
-                                listed.stream().filter(id -> !Transition.Distinct.EVERY_EDITOR.equals(id)).distinct()
-                                        .toList(),
-                                listed.contains(Transition.Distinct.EVERY_EDITOR));
+                        listed.stream().filter(id -> !Transition.Distinct.EVERY_EDITOR.equals(id)).distinct()
+                                .toList(),
+                        listed.contains(Transition.Distinct.EVERY_EDITOR));
                 transitions.put(act.id(), new Transition(act.id(), state.id(), target, mechanism,
                         DocumentRules.stepUp(act, mechanism),
                         DocumentRules.value(act.clauses(), DocumentDialect.RIGHT).orElse(null), distinct));

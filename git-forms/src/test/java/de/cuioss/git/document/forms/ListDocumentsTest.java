@@ -468,7 +468,7 @@ class ListDocumentsTest {
         assertAll(
                 () -> assertEquals(List.of(), ran.lines(), "not listed"),
                 () -> assertEquals(List.of("MALFORMED " + status(FIRST_PATH) + ": too large, more than "
-                        + DocumentStatus.MAX_BYTES + " bytes"), ran.diagnostics(),
+                                + DocumentStatus.MAX_BYTES + " bytes"), ran.diagnostics(),
                         "the path of the status and its bound"),
                 () -> assertEquals(ListDocuments.UNREADABLE, ran.code(), "the exit code"));
     }

@@ -23,7 +23,6 @@ import java.util.Map;
 import java.util.Objects;
 
 
-
 /**
  * The stages of one kind of document (GDR-FORMS-5): the status of every {@link Stage} of its workflow, derived from the
  * data of a document joined with its parts and never stored apart from them.

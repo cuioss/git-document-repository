@@ -34,8 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
-import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -419,17 +419,17 @@ class UndeclaredStateTest {
                         TestWorkflow.status("review")), path, units), "a state of the unit"),
                 () -> assertEquals(FormsResult.ok("released"), DocumentStatus.stated(Optional.of(
                         TestWorkflow.status("released")), path, units), "a state the unit lost, which it does not"
-                                + " declare"),
+                        + " declare"),
                 () -> assertEquals(FormsResult.ok("review"), DocumentStatus.stated(Optional.of(
                         TestWorkflow.status("released")), path, next), "a state the unit declares a migration for"),
                 () -> assertEquals(FormsResult.ok(DocumentStatus.ELSEWHERE + "review"), DocumentStatus.stated(
-                        Optional.of(bytes("unit: other@1\nstate: review\n")), path, units),
+                                Optional.of(bytes("unit: other@1\nstate: review\n")), path, units),
                         "a state of another unit, which is not the state of the same name"),
                 () -> assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, path + ": unknown key")),
                         DocumentStatus.stated(Optional.of(bytes("unit: default@1\nstate: review\nholder: x\n")), path,
                                 units), "a status with another key"),
                 () -> assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
-                        path + ": too large, more than 4096 bytes")),
+                                path + ": too large, more than 4096 bytes")),
                         DocumentStatus.stated(Optional.of(large), path, units), "a status above the bound"),
                 () -> assertFalse(units.states().contains(DocumentStatus.ELSEWHERE + "review"),
                         "no state of a unit holds the mark"));

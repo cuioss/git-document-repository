@@ -24,10 +24,10 @@ import java.util.Objects;
 import java.util.Optional;
 
 
+import de.cuioss.git.document.forms.DocumentDefinition;
 import de.cuioss.git.document.forms.DocumentEntry;
 import de.cuioss.git.document.forms.DocumentIndex;
 import de.cuioss.git.document.forms.DocumentQuery;
-import de.cuioss.git.document.forms.DocumentDefinition;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.Finder;
 import de.cuioss.git.document.store.StoreIndex;

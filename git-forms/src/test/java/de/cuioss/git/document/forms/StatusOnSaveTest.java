@@ -322,7 +322,7 @@ class StatusOnSaveTest {
 
                 assertAll(
                         () -> assertEquals(TestWorkflow.statusPath(documentPath(key)), inReview.keySet().stream()
-                                .filter(path -> path.startsWith(directory(key) + "gdr/")).findFirst().orElse(null),
+                                        .filter(path -> path.startsWith(directory(key) + "gdr/")).findFirst().orElse(null),
                                 "after the save: the status"),
                         () -> assertStatusAlone(remote.repository(), target, key, schema, "approved", "the branch"),
                         () -> assertStatusAlone(remote.repository(), StoreReferences.version(key, 1), key, schema,
@@ -378,7 +378,7 @@ class StatusOnSaveTest {
             var target = StoreReferences.target(key);
             StageOperationsTest.seed(remote, key, Map.of("relevant", true), null, null);
             try (Fixture fixture = DocumentTransitionsTest.open(temp, remote, StageOperationsTest.definition(false),
-                    new TestSigning(Integer.MAX_VALUE))) {
+                         new TestSigning(Integer.MAX_VALUE))) {
                 value(fixture.writer().fetch());
                 var change = DocumentTransitions.Change.of(List.of(), "Stage operation");
 

@@ -221,7 +221,7 @@ class StagesTest {
                         Objects.requireNonNull(inDraft).stages(), "another state"),
                 () -> assertEquals(Map.of("triage", StageStatus.NOT_APPLICABLE),
                         Objects.requireNonNull(withoutStatus).stages(), "the initial state of a document without a"
-                                + " status"));
+                        + " status"));
     }
 
     private static IndexContributor.Document indexed(DocumentKey key, Map<String, byte[]> files) {

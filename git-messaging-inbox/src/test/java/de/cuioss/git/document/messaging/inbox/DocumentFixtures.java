@@ -27,10 +27,10 @@ import java.util.Map;
 import java.util.Objects;
 
 
+import de.cuioss.git.document.forms.DocumentDefinition;
 import de.cuioss.git.document.forms.DocumentEntry;
 import de.cuioss.git.document.forms.DocumentIndex;
 import de.cuioss.git.document.forms.DocumentTemplate;
-import de.cuioss.git.document.forms.DocumentDefinition;
 import de.cuioss.git.document.forms.DocumentUnits;
 import de.cuioss.git.document.forms.FormSchema;
 import de.cuioss.git.document.forms.Kind;

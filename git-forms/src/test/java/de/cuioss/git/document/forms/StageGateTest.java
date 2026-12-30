@@ -250,7 +250,7 @@ class StageGateTest {
         var key = document();
         seed(remote, key, Map.of("relevant", false), Map.of(), null);
         try (var fixture = open(remote,
-                StageOperationsTest.definition(TestWorkflow.of(StageOperationsTest.TRANSITIONS)))) {
+                     StageOperationsTest.definition(TestWorkflow.of(StageOperationsTest.TRANSITIONS)))) {
 
             var result = perform(fixture, "submit", key);
 

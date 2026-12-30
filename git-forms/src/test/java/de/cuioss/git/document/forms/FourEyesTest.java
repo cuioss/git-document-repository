@@ -443,7 +443,7 @@ class FourEyesTest {
                 () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), parsed.outcome(),
                         "refused at load"),
                 () -> assertTrue(Objects.requireNonNull(parsed.detail())
-                        .matches("workflows/w\\.cwf:\\d+:\\d+: " + rule.replace(".", "\\.")),
+                                .matches("workflows/w\\.cwf:\\d+:\\d+: " + rule.replace(".", "\\.")),
                         () -> "the place and the rule: " + parsed.detail()));
     }
 }

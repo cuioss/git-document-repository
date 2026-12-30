@@ -29,6 +29,7 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
+
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.workflow.model.Instance;
@@ -190,7 +191,7 @@ class DocumentStatusTest {
             assertAll(
                     () -> assertEquals(4096, DocumentStatus.MAX_BYTES, "the bound"),
                     () -> assertEquals(malformed(STATUS + ": not UTF-8"),
-                            DocumentStatus.decode(new byte[] {(byte) 0xC3, (byte) 0x28}, STATUS), "not UTF-8"),
+                            DocumentStatus.decode(new byte[]{(byte) 0xC3, (byte) 0x28}, STATUS), "not UTF-8"),
                     () -> assertEquals(DocumentStatus.MAX_BYTES, atBound.length, "a file at the bound"),
                     () -> assertEquals(FormsResult.ok(instance("default", 1, "review")),
                             DocumentStatus.decode(atBound, STATUS), "is read"),

@@ -26,10 +26,10 @@ import java.util.Optional;
 import java.util.Set;
 
 
+import de.cuioss.git.document.forms.DocumentDefinition;
 import de.cuioss.git.document.forms.DocumentEntry;
 import de.cuioss.git.document.forms.DocumentIndex;
 import de.cuioss.git.document.forms.DocumentQuery;
-import de.cuioss.git.document.forms.DocumentDefinition;
 import de.cuioss.git.document.forms.DocumentUnits;
 import de.cuioss.git.document.store.Finder;
 import de.cuioss.git.document.store.Membership;
