@@ -363,6 +363,13 @@ final class BranchHold {
         return true;
     }
 
+    /** The branches an earlier hold of the clone told as lacking and that failed again now. */
+    private Set<String> stillOut(Set<String> failed) {
+        Set<String> kept = new TreeSet<>(clone.guard().takenOut());
+        kept.retainAll(failed);
+        return kept;
+    }
+
     /** The branches an earlier hold of the clone told as lacking and that are neither held nor failed now. */
     private Set<String> toldBefore(Set<String> held, Set<String> failed) {
         Set<String> kept = new TreeSet<>();
@@ -888,15 +895,14 @@ final class BranchHold {
                 failures.putIfAbsent(branchOf(damaged), branchOf(damaged) + HOLD + DAMAGED);
             }
             branches.removeAll(failures.keySet());
-            Set<String> untold = new TreeSet<>();
             for (String branch : branches) {
-                holdListed(branch, judged, updates, failures, untold);
+                holdListed(branch, judged, updates, failures);
             }
             // every branch was visited: what the clone lacks unchecked is what failed here and is not there
             Set<String> lacking = lacking(failures.keySet());
-            // a branch whose return could not be told stays in the list, although the clone answers it again: the
-            // next hold then tells the return
-            lacking.addAll(untold);
+            // a branch of the list that failed again stays in it, also one the clone answers again because its
+            // return could not be told: the hold that checks it tells the return
+            lacking.addAll(stillOut(failures.keySet()));
             if (!afterFetch) {
                 // and what an earlier hold told and this one, without a fetch, could not visit
                 lacking.addAll(toldBefore(branches, failures.keySet()));
@@ -927,7 +933,7 @@ final class BranchHold {
      * checked again, its return ({@link #returned}).
      */
     private void holdListed(String branch, @Nullable HoldStates judged, List<StoreEvents.Update> updates,
-            SortedMap<String, String> failures, Set<String> untold) {
+            SortedMap<String, String> failures) {
         boolean out = clone.guard().takenOut(branch);
         int from = updates.size();
         Optional<String> failure = holdOrFail(branch, judged, updates);
@@ -939,7 +945,6 @@ final class BranchHold {
             } catch (IOException e) {
                 // not told as returned: it stays a branch with a fault, and the next hold tells its return
                 failures.put(branch, branch + HOLD + e.getClass().getSimpleName());
-                untold.add(branch);
             }
         }
     }
