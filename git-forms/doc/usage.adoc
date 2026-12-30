@@ -376,7 +376,8 @@ perform the transition, see <<rules-for-every-writer>>. Not on `intermediate-sav
 The id of a state or a transition is a word in lower case of ASCII letters, digits, `_` and `-` that starts with a
 letter and is no word of the text format. The id of a transition is unique in the unit, at most 255 characters and
 does not start with `gdr-`. The one id that may stand in several states, once in each, is `save`: it is reserved for
-the transition that saves the content of its state, which leads back to that state and declares `mechanism save`. A value of `right` and of `notify` is written without a blank.
+the transition that saves the content of its state, which leads back to that state on the mechanism `save` and
+takes neither `step-up yes` nor `distinct-from`. A value of `right` and of `notify` is written without a blank.
 
 Every other word is refused when the unit is loaded, as the passed-on `MALFORMED` naming the file, the line, the
 column and the rule (`workflows/approval.cwf:12:5: document.frozen`), at most five findings. The rules are listed in
@@ -413,7 +414,8 @@ content from the caller's draft: a transition on `save` or `finalize`, `complete
 their caller. A denial is `ACCESS_DENIED` with nothing written. In a state without the transition `save`, such a
 call, `attach` and `detach` are `TRANSITION_REFUSED` (`content: the current state offers no save`) with nothing
 written: in the default workflow `revise` and `supersede` take no edits, and the content of the next version
-changes in `draft`.
+changes in `draft`. A draft of the caller that still holds changed content refuses them the same way, although
+`possible` lists them as granted: save or discard that draft first.
 
 So a user without the right of the transition `save` cannot bring content onto the branch by writing a draft through
 `StoreWriter.draft` and performing another transition without edits. The right is decided for the content the call found:

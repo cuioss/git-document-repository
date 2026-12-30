@@ -86,8 +86,8 @@ import org.jspecify.annotations.Nullable;
  * with a condition; {@code document.route-target}: an entry, an exit or an input of the unit, or a transition that
  * leads to no state of it;
  * {@code document.transition-id}: an id another transition has, with the reserved prefix or too long;
- * {@code document.save}: a transition {@value #SAVE_ID} that leaves its state or is on another mechanism than
- * {@code save};
+ * {@code document.save}: a transition {@value #SAVE_ID} that leaves its state, is on another mechanism than
+ * {@code save}, requires identity verification or declares {@code distinct-from};
  * {@code document.frozen}: a frozen state that is not finalized, is the start state, is left, or is entered on
  * another mechanism than {@code finalize}; {@code document.intermediate-save}: a transition on
  * {@code intermediate-save} that changes the state, requires identity verification or declares

@@ -1441,10 +1441,13 @@ for `save`. The engine itself asks for an id that is unique within its state onl
 the rule across states is `document.transition-id` of the dialect.
 
 *The transition `save`.* The id `save` is reserved for the transition that saves the content of its state: it leads
-back to its own state by the mechanism `save`, which it declares, and stands at most once in each state
-(`document.save`). `DocumentUnits.save(state)` returns it. Its right is the right a caller needs to change the
-content of a document in that state, and a state without it takes no changed content (<<rights>>). It takes every
-other clause of a transition.
+back to its own state and is on the mechanism `save` (`document.save`), which it declares where the state is marked
+`finalized`. It stands at most once in each state, since the engine refuses an id twice in one state
+(`verify.graph`). `DocumentUnits.save(state)` returns it. Its right is the right a caller needs to change the
+content of a document in that state, and a state without it takes no changed content (<<rights>>). It requires no
+identity verification and declares no `distinct-from`: the other calls that save content in its state ask its right
+and nothing else of it, and a commit of it does not name its state. A clause of the application stands on it as on
+every transition.
 
 An id is written into the commits of the transition (<<operation-trailer>>) and is at most 255 characters.
 The text format admits as the id of a state or a transition a word in lower case: it starts with a letter and holds
@@ -1499,7 +1502,8 @@ the engine and held against the rules of its `Verifier` and of the dialect. The 
 |an id another transition has, unless it is `save`, with the reserved prefix or too long
 
 |`document.save`
-|a transition `save` that leads to another state or is on another mechanism than `save`
+|a transition `save` that leads to another state, is on another mechanism than `save`, requires identity
+verification or declares `distinct-from`
 
 |`document.frozen`
 |a frozen state that is not finalized, is the start state, is left, or is entered on another mechanism than
@@ -2951,7 +2955,7 @@ The step takes the one directory of a running number among them for the entry, a
   the draft never receives a second number;
 * checks the attempt as that entry, its files shown under the ULID key with the draft's on top
   (`EntryUnderDraft`). The entry is expected in the `to` state of the transition; an entry in another state ends
-  the call as described below. The rights are those of the `from` state, as for the first call;
+  the call as described below. The rights are those of the transition and of the transition `save` of the `from` state, as for the first call;
 * writes what the draft changed since into `<collection>/<number>/`: the merged `document.yaml`, the output and the
   moved files, and deletes there a file the draft deleted since.
 * writes no status: the former save advanced the status of the entry by the transition, and the repeat leaves it.

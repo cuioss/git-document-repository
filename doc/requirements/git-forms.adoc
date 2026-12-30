@@ -112,7 +112,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
   workflow engine. The unit must name its start state, which is the initial state of a document.
 * One unit must serve the library and the application: every transition must be identified by an `id` that is unique
   within the unit, except the id `save`. That id is reserved for the transition that saves the content of its state:
-  it must lead back to its own state by the mechanism `save`, and may stand once in each state. A unit that declares
+  it must lead back to its own state by the mechanism `save`, must neither require identity verification
+  (<<GDR-FORMS-7>>) nor name performers it excludes (<<GDR-FORMS-20>>), and may stand once in each state. A unit that declares
   it otherwise must be refused on loading. A value of the application on a state or a transition must be a clause that an extension of the
   dialect declares; every other unknown word must be refused on loading. An id that starts with `gdr-` is reserved
   for the library and must be refused on loading.
@@ -194,8 +195,9 @@ xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_
 the unit of the engine, the status file and the file of the stages and deadlines are
 xref:../adr/0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019];
 the content right asked also for content from the draft, the transition of a resumed finalize and the trailer keys are
-the owner's decisions of 2026-12-23; the reserved id `save`, and a transition with changed content asking its own
-right and the right of the transition `save`, are the owner's decisions of 2026-12-30.
+the owner's decisions of 2026-12-23; the reserved id `save`, what it
+may declare, and a transition with changed content asking its own right and the right of the transition `save`, are
+the owner's decisions of 2026-12-30.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[GDR-FORMS-5].
 
@@ -247,7 +249,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-6[GDR-FORMS-6].
 
 * A transition may declare with the clause `step-up` whether it requires identity verification. Without it,
   a `finalize` transition (every approval is one) must require it; every other must not.
-* An `intermediate-save` transition must not require it; a workflow declaring it for one must be refused on loading.
+* An `intermediate-save` transition and the transition `save` of a state (<<GDR-FORMS-5>>) must not require it; a
+  workflow declaring it for one must be refused on loading.
 * A transition requiring it must call the application's verifier once per perform, after the access check
   (<<GDR-FORMS-5>>) and before any write, and run only on its confirmation. A refusal must end it with the outcome identity not verified; an
   undecided verifier must never count as a refusal.

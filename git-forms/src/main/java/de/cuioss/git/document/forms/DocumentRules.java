@@ -81,7 +81,10 @@ final class DocumentRules {
      */
     static final String REOPEN = "document.reopen-on-save";
 
-    /** A transition {@value DocumentUnits#SAVE_ID} that leaves its state or is on another mechanism than save. */
+    /**
+     * A transition {@value DocumentUnits#SAVE_ID} that leaves its state, is on another mechanism than save, requires
+     * identity verification or declares {@code distinct-from}.
+     */
     static final String SAVE_ACT = "document.save";
 
     private DocumentRules() {
@@ -327,10 +330,16 @@ final class DocumentRules {
         Map<String, State> states = statesById(unit);
         for (State state : unit.states()) {
             for (Act act : acts(state)) {
+                if (!DocumentUnits.SAVE_ID.equals(act.id())) {
+                    continue;
+                }
                 String target = target(act, state);
-                if (DocumentUnits.SAVE_ID.equals(act.id()) && (!target.equals(state.id())
-                        || mechanism(act, isFinalized(states, target)) != Mechanism.SAVE)) {
+                if (!target.equals(state.id()) || mechanism(act, isFinalized(states, target)) != Mechanism.SAVE) {
                     found.at(act.location(), "The transition save stays in its state on the mechanism save");
+                }
+                if (stepUp(act, Mechanism.SAVE) || clause(act.clauses(), DocumentDialect.DISTINCT_FROM).isPresent()) {
+                    found.at(act.location(),
+                            "The transition save requires no identity verification and declares no distinct-from");
                 }
             }
         }

@@ -391,13 +391,13 @@ final class TransitionRunner {
      */
     private FormsResult<ContentRight> contentRight(String pseudonym, DocumentKey key, Change change,
             Transition operation) {
-        Optional<Transition> save = context.saveOf(operation.from());
-        boolean covered = save.filter(saving -> saving.equals(operation) || saving.right() == null
-                || saving.right().equals(operation.right())).isPresent();
+        Optional<Transition> saveAct = context.saveOf(operation.from());
+        boolean covered = saveAct.filter(saving -> covers(saving, operation)).isPresent();
         if (covered) {
             return FormsResult.ok(new ContentRight(null, false));
         }
-        FormsResult<ContentRight> needed = save.map(saving -> FormsResult.ok(new ContentRight(saving.right(), false)))
+        FormsResult<ContentRight> needed = saveAct
+                .map(saving -> FormsResult.ok(new ContentRight(saving.right(), false)))
                 .orElseGet(() -> FormsResult.of(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NO_SAVE));
         if (!change.edits().isEmpty()) {
             return needed;
@@ -419,6 +419,19 @@ final class TransitionRunner {
     }
 
     /**
+     * Whether the right of an operation covers the content its call saves: the operation is the transition
+     * {@code save} itself, that transition declares no right, or it declares the right of the operation.
+     *
+     * @param saving    the transition {@code save} of the current state
+     * @param operation the transition or the self-loop of a stage operation of the call
+     * @return whether no further right is to ask
+     */
+    private static boolean covers(Transition saving, Transition operation) {
+        String right = saving.right();
+        return saving.equals(operation) || right == null || right.equals(operation.right());
+    }
+
+    /**
      * The right a call needs for the content it changes.
      *
      * @param asked     the right to ask, or {@code null} when the call is covered by its own right or saves no changed
@@ -430,8 +443,9 @@ final class TransitionRunner {
     }
 
     /**
-     * Admits a transition found in the current state: the form of its reviewed commit (GDR-FORMS-19), its own right,
-     * then the right of the transition {@code save} of the state when the call saves changed content, then, on the clone and before the verifier,
+     * Admits a transition found in the current state: the form of its reviewed commit (GDR-FORMS-19), the refusal of
+     * changed content in a state without the transition {@code save}, its own right, then the right of that
+     * transition when the call saves changed content, then, on the clone and before the verifier,
      * the files the draft of the caller changes (GDR-FORMS-22), the reviewed commit and the persons its performer must
      * differ from (GDR-FORMS-20), which the save checks again on every attempt.
      *

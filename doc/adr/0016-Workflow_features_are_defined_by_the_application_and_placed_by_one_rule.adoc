@@ -102,7 +102,7 @@ operation
 |xref:../requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6]
 
 |Withdraw from review, approval in several steps
-|configuration: more transitions and states, each with its right
+|configuration: more states and transitions, each transition with its right
 |no code
 
 |A request to finalize by a user without the right
@@ -194,7 +194,7 @@ anything is written.
 * The right of a transition or stage operation is asked on every call of it.
 * Saving the content of a document in a state is the transition `save` of that state, and its right is the right to
   change the content there. The id is reserved for it and may stand once in each state; every other id is unique in
-  the unit (owner, 2026-12-30).
+  the unit. It requires no identity verification and declares no `distinct-from` (owner, 2026-12-30).
 * Another transition or a stage operation that changes the content asks its own right and the right of the
   transition `save` of the state (owner, 2026-12-30): a call that carries edits or would save changed content from
   the draft of its caller, whoever wrote that draft (owner, 2026-12-23). Attaching or detaching a file asks the

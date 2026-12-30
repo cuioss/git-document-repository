@@ -228,6 +228,54 @@ class ActSaveTest {
         }
 
         @Test
+        @DisplayName("ADR-0019, answer 1: the act save requires no identity verification and declares no"
+                + " distinct-from, and stands once in its state")
+        void saveCarriesARightOnly() {
+            var unit = """
+                    start draft
+
+                    state draft
+                        link next save [noop] ()
+                            mechanism save
+                            %s
+                            do doc.perform
+                                performed -> draft
+                        link next submit [noop] ()
+                            do doc.perform
+                                performed -> review
+
+                    state review terminal done success
+                    """;
+            var twice = parse("""
+                    start draft
+
+                    state draft
+                        link next save [noop] ()
+                            mechanism save
+                            do doc.perform
+                                performed -> draft
+                        link next save [noop] ()
+                            mechanism save
+                            do doc.perform
+                                performed -> draft
+                        link next submit [noop] ()
+                            do doc.perform
+                                performed -> review
+
+                    state review terminal done success
+                    """);
+
+            assertAll(
+                    () -> assertEquals(malformed("workflows/w.cwf:9:5: document.save"),
+                            parse(unit.formatted("step-up yes")), "identity verification on the act save"),
+                    () -> assertEquals(malformed("workflows/w.cwf:9:5: document.save"),
+                            parse(unit.formatted("distinct-from submit")), "distinct-from on the act save"),
+                    () -> assertTrue(parse(unit.formatted("step-up no")).isOk(), "step-up no says what holds anyway"),
+                    () -> assertEquals(malformed("workflows/w.cwf:13:5: verify.graph"), twice,
+                            "the act save twice in one state"));
+        }
+
+        @Test
         @DisplayName("GDR-FORMS-5: the default unit offers the act save in draft and in review, without a right")
         void defaultUnit() {
             var units = DocumentUnits.defaultUnits();
