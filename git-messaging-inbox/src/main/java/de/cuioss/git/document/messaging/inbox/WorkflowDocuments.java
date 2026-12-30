@@ -25,10 +25,10 @@ import java.util.Objects;
 
 
 import de.cuioss.git.document.forms.CatalogResolver;
+import de.cuioss.git.document.forms.DocumentDefinition;
 import de.cuioss.git.document.forms.DocumentEntry;
 import de.cuioss.git.document.forms.DocumentIndex;
 import de.cuioss.git.document.forms.DocumentQuery;
-import de.cuioss.git.document.forms.DocumentTransitions.Definition;
 import de.cuioss.git.document.forms.Kind;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
@@ -67,7 +67,7 @@ final class WorkflowDocuments {
      * @param definition  the kind
      * @param contributor its contributor
      */
-    record Entries(Definition definition, IndexContributor<DocumentEntry> contributor) {
+    record Entries(DocumentDefinition definition, IndexContributor<DocumentEntry> contributor) {
     }
 
     /**
@@ -79,10 +79,10 @@ final class WorkflowDocuments {
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException as {@link DocumentIndex} throws it
      */
-    WorkflowDocuments(Collection<Definition> definitions, StoreIndex<DocumentEntry> index, Repository clone) {
+    WorkflowDocuments(Collection<DocumentDefinition> definitions, StoreIndex<DocumentEntry> index, Repository clone) {
         this.documents = new DocumentIndex(definitions, index, clone, NO_TAGS);
         // the contributors come in the order of the definitions
-        Iterator<Definition> ordered = definitions.iterator();
+        Iterator<DocumentDefinition> ordered = definitions.iterator();
         DocumentIndex.contributors(definitions).forEach((collection, contributor) -> kinds.put(collection,
                 new Entries(ordered.next(), contributor)));
     }
@@ -93,8 +93,8 @@ final class WorkflowDocuments {
      * @param kind the id of a kind, or {@code null} for all
      * @return the kinds, or {@link StoreOutcome#MALFORMED} for an id that is no kind of the search
      */
-    StoreResult<List<Definition>> searched(@Nullable String kind) {
-        List<Definition> searched = kinds.values().stream().map(Entries::definition)
+    StoreResult<List<DocumentDefinition>> searched(@Nullable String kind) {
+        List<DocumentDefinition> searched = kinds.values().stream().map(Entries::definition)
                 .filter(definition -> kind == null || definition.kind().id().equals(kind)).toList();
         return searched.isEmpty() ? StoreResult.of(StoreOutcome.MALFORMED, UNKNOWN_KIND) : StoreResult.ok(searched);
     }

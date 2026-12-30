@@ -47,7 +47,10 @@ class ContentChangeTest {
 
     private static final String NOTES = DIRECTORY + "/narrative/notes.adoc";
 
-    private static final String WRITTEN_BY_THE_LIBRARY = "gdr:\n  kind: item\n  state: draft\n";
+    private static final String WRITTEN_BY_THE_LIBRARY = "gdr:\n  kind: item\n";
+
+    /** The status of the document, which the step of a save writes into the reserved directory. */
+    private static final String STATUS = DIRECTORY + "/gdr/status.yaml";
 
     /** A side of the files given as path and content; the blob id of a file is its content. */
     private static ContentChange.Side side(Map<String, String> files) {
@@ -141,7 +144,9 @@ class ContentChangeTest {
 
         assertAll(
                 () -> assertFalse(changed(none, files(DOCUMENT, WRITTEN_BY_THE_LIBRARY), true),
-                        "the kind and the state alone"),
+                        "the kind alone"),
+                () -> assertFalse(changed(none, files(DOCUMENT, WRITTEN_BY_THE_LIBRARY, STATUS,
+                        "unit: default@1\nstate: review\n"), true), "the kind and the status"),
                 () -> assertFalse(changed(none, files(DOCUMENT, WRITTEN_BY_THE_LIBRARY, OUTPUT, "= \n"), true),
                         "with the generated output"),
                 () -> assertTrue(changed(none, files(DOCUMENT, WRITTEN_BY_THE_LIBRARY, OUTPUT, "= \n"), false),
@@ -156,27 +161,27 @@ class ContentChangeTest {
     }
 
     @Test
-    @DisplayName("the kind, the state and the completion of a part are no content; a field is")
+    @DisplayName("the kind, the status and the completion of a part are no content; a field is")
     void whatTheLibraryWrites() {
-        var before = files(DOCUMENT, "title: A\ngdr:\n  state: draft\n",
+        var before = files(DOCUMENT, "title: A\n", STATUS, "unit: default@1\nstate: draft\n",
                 DIRECTORY + "/parts/triage.yaml", "relevant: false\n");
-        var moved = files(DOCUMENT, "title: A\ngdr:\n  kind: item\n  state: review\n",
+        var moved = files(DOCUMENT, "title: A\ngdr:\n  kind: item\n", STATUS, "unit: default@1\nstate: review\n",
                 DIRECTORY + "/parts/triage.yaml",
                 "relevant: false\ngdr:\n  completion:\n    at: 2026-12-01T09:00:00Z\n    by: p-1\n");
-        var edited = files(DOCUMENT, "title: B\ngdr:\n  state: draft\n",
+        var edited = files(DOCUMENT, "title: B\n", STATUS, "unit: default@1\nstate: draft\n",
                 DIRECTORY + "/parts/triage.yaml", "relevant: false\n");
 
         assertAll(
                 () -> assertFalse(changed(before, moved, true), "what a transition and a stage operation write"),
                 () -> assertTrue(changed(before, edited, true), "a field"),
-                () -> assertTrue(changed(before, files(DOCUMENT, "title: A\ngdr:\n  state: draft\n",
+                () -> assertTrue(changed(before, files(DOCUMENT, "title: A\n",
                         DIRECTORY + "/parts/triage.yaml", "relevant: true\n"), true), "a field of a part"));
     }
 
     @Test
     @DisplayName("the completion is no content in the part of a stage only, also in a part the operation creates")
     void completionBelongsToThePartOfAStage() {
-        String document = "title: A\ngdr:\n  state: draft\n";
+        String document = "title: A\n";
         String completion = "gdr:\n  completion:\n    at: 2026-12-01T09:00:00Z\n    by: p-1\n";
         String triage = DIRECTORY + "/parts/triage.yaml";
         String notes = DIRECTORY + "/parts/notes.yaml";

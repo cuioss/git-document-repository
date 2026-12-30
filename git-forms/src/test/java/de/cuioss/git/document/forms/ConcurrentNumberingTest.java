@@ -114,7 +114,7 @@ class ConcurrentNumberingTest {
             documents.add(RunningNumbers.newKey(perDocument()));
             DocumentKey draft = RunningNumbers.newKey(numbered());
             List<GitTreeEdit> edits = List.of(new GitTreeEdit.Put(COLLECTION + "/" + draft.id() + "/document.yaml",
-                    data("Entry " + draft.id(), "owner", null)));
+                    data("Entry " + draft.id(), "owner")));
             DocumentTransitions.@Nullable Result result = null;
             for (int attempt = 0; attempt < TRIES; attempt++) {
                 result = fixture.perform(author, ATTESTATION, draft, "submit", edits);
@@ -135,7 +135,7 @@ class ConcurrentNumberingTest {
     @DisplayName("GDR-FORMS-9: concurrent creators of one numbered kind receive distinct numbers without a gap")
     void concurrentCreatorsReceiveDistinctNumbers(@Remote LocalRemote remote) throws Exception {
         DocumentTransitionsTest.seedMain(remote);
-        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), TestWorkflow.defaults(), null);
         List<DocumentTransitionsTest.Fixture> fixtures = new ArrayList<>();
         ExecutorService executor = Executors.newFixedThreadPool(THREADS);
         try {
@@ -188,14 +188,14 @@ class ConcurrentNumberingTest {
 
     /** The edit of the draft of a new entry under its ULID key. */
     private static List<GitTreeEdit> newEntry(DocumentKey draft, String title) {
-        return List.of(new GitTreeEdit.Put(COLLECTION + "/" + draft.id() + "/document.yaml", data(title, "owner", null)));
+        return List.of(new GitTreeEdit.Put(COLLECTION + "/" + draft.id() + "/document.yaml", data(title, "owner")));
     }
 
     @Test
     @DisplayName("GDR-FORMS-9: a creator that loses the collection branch re-reads the counter on its re-applied attempt")
     void loserReReadsTheCounterOnItsReappliedAttempt(@Remote LocalRemote remote) throws Exception {
         DocumentTransitionsTest.seedMain(remote);
-        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), TestWorkflow.defaults(), null);
         var branch = StoreReferences.target(new DocumentKey(DocumentTransitionsTest.collection(numbered()), "R-001"));
         var author = TestPersons.caller("p-author");
         var operations = new ScriptedOperations();

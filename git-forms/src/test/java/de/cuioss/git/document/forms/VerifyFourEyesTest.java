@@ -17,14 +17,19 @@ package de.cuioss.git.document.forms;
 
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.COLLECTION;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.defined;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.numbered;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.savedBy;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.schema;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.stored;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
 import static de.cuioss.git.document.forms.IntegrityFixtures.REVIEWER;
 import static de.cuioss.git.document.forms.IntegrityFixtures.THIRD;
@@ -44,6 +49,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -52,6 +58,7 @@ import java.util.stream.Stream;
 
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
+import de.cuioss.git.document.forms.DocumentTransitionsTest.Performed;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
@@ -116,14 +123,17 @@ class VerifyFourEyesTest {
                 err.toString(StandardCharsets.UTF_8).lines().toList());
     }
 
-    /** A configuration directory of a name with the kinds and the workflow, below the real path of the directory. */
+    /**
+     * A configuration directory of a name with the kinds and the workflow, the body of its unit
+     * ({@link TestWorkflow#text}), below the real path of the directory.
+     */
     private String configuration(String name, String kinds, String workflow) throws IOException {
         Path directory = temp.toRealPath().resolve(name);
         Files.createDirectories(directory.resolve("schemas"));
         Files.createDirectories(directory.resolve("workflows"));
         Files.writeString(directory.resolve(KindConfiguration.FILE), kinds);
         Files.writeString(directory.resolve("schemas/item.schema.json"), DocumentTransitionsTest.SCHEMA);
-        Files.writeString(directory.resolve("workflows/approval.yaml"), workflow);
+        Files.writeString(directory.resolve("workflows/approval.yaml"), TestWorkflow.text(workflow));
         return directory.toString();
     }
 
@@ -209,8 +219,8 @@ class VerifyFourEyesTest {
         seedMain(remote);
         var byAuthor = document();
         var byThird = document();
-        String withoutRule = DistinctFromAfterVersionTest.ADR_0016.replace(", distinct-from: [submit]", "")
-                .replace(", distinct-from: [editors]", "");
+        String withoutRule = IntegrityFixtures.withClauses(
+                IntegrityFixtures.withClauses(DistinctFromAfterVersionTest.ADR_0016, "approve"), "publish");
         try (var fixture = IntegrityFixtures.open(temp, remote, withoutRule)) {
             for (DocumentKey key : List.of(byAuthor, byThird)) {
                 performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", IntegrityFixtures.complete(key, "First")));
@@ -244,8 +254,7 @@ class VerifyFourEyesTest {
                     List.of(summary(signedOffByAnother, "Signed off.\n"))));
             performed(perform(fixture, THIRD, signedOffByAnother, "approve"));
         }
-        String signOff = WORKFLOW.replace("- { id: note,    from: review,   to: review }",
-                "- { id: note,    from: review,   to: review, distinct-from: [submit] }");
+        String signOff = IntegrityFixtures.withClauses(WORKFLOW, "note", "distinct-from submit");
 
         var ran = run(gitDir(remote), configuration("sign-off", PER_DOCUMENT, signOff), ALIAS);
 
@@ -278,6 +287,49 @@ class VerifyFourEyesTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-20: a commit of the transition itself that changed only the completion of a stage is no"
+            + " content of an editor")
+    void completionOfAStageIsNoContent(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        String part = directory(key) + "parts/triage.yaml";
+        try (var fixture = withoutRule(remote)) {
+            submitted(fixture, key);
+            Map<String, byte[]> files = new LinkedHashMap<>();
+            files(remote.repository(), target).forEach((path, content) -> files.put(path, bytes(content)));
+            files.put(part, bytes("relevant: true\n"));
+            var opened = savedBy(remote.repository(), target, new Performed("p-author", "note"), files,
+                    Objects.requireNonNull(tip(remote.repository(), target)));
+            files.put(part, bytes("""
+                    relevant: true
+                    gdr:
+                      completion:
+                        at: "2026-12-01T09:00:00Z"
+                        by: p-third
+                    """));
+            savedBy(remote.repository(), target, new Performed("p-third", "release"), files, opened);
+            value(fixture.writer().fetch());
+            performed(perform(fixture, THIRD, key, "release"));
+        }
+        String staged = configuration("staged", PER_DOCUMENT + "    stages: workflows/stages.yaml\n",
+                FourEyesTest.DISTINCT);
+        Files.writeString(Path.of(staged, "workflows/stages.yaml"), "stages:\n  - { name: triage, part: triage }\n");
+        String unstaged = configuration("unstaged", PER_DOCUMENT, FourEyesTest.DISTINCT);
+
+        var ran = run(gitDir(remote), staged, ALIAS);
+        var withoutStages = run(gitDir(remote), unstaged, ALIAS);
+
+        assertAll(
+                () -> assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), List.of()), ran,
+                        "the completion of a stage is written by the library, so its commit is a save of the"
+                                + " release itself"),
+                () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON,
+                                List.of(line(remote, key, "SAME_PERSON release")), List.of()), withoutStages,
+                        "for a kind without the stage the part is content like any other"));
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-20: the schema of a kind is read only when its workflow declares the rule")
     void kindWithoutTheRuleIsNotRead(@Remote LocalRemote remote) throws Exception {
         seedMain(remote);
@@ -291,7 +343,7 @@ class VerifyFourEyesTest {
                 """;
         String withoutRule = configuration("plain-other", PER_DOCUMENT + other.formatted("plain"),
                 FourEyesTest.DISTINCT);
-        Files.writeString(Path.of(withoutRule, "workflows/plain.yaml"), WORKFLOW);
+        Files.writeString(Path.of(withoutRule, "workflows/plain.yaml"), TestWorkflow.text(WORKFLOW));
         String withRule = configuration("ruled-other", PER_DOCUMENT + other.formatted("approval"),
                 FourEyesTest.DISTINCT);
 
@@ -317,7 +369,7 @@ class VerifyFourEyesTest {
                 var draft = RunningNumbers.newKey(numbered());
                 entries.add(performed(fixture.perform(AUTHOR, ATTESTATION, draft, "submit", List.of(
                         new GitTreeEdit.Put(COLLECTION + "/" + draft.id() + "/document.yaml",
-                                data("An entry", "owner", null))))).key());
+                                data("An entry", "owner"))))).key());
             }
             performed(perform(fixture, AUTHOR, entries.get(0), "approve"));
             performed(perform(fixture, REVIEWER, entries.get(1), "approve"));
@@ -336,11 +388,11 @@ class VerifyFourEyesTest {
         seedMain(remote);
         var key = document();
         DocumentTransitionsTest.versionOnMain(remote.repository(), key, 1, "",
-                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "approved")));
+                stored(directory(key) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "approved"));
         var unknown = document();
         DocumentTransitionsTest.versionOnMain(remote.repository(), unknown, 1,
                 "Actor: p-fixture\nTransition: sign-off\n",
-                Map.of(directory(unknown) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "approved")));
+                stored(directory(unknown) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "approved"));
 
         var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, FourEyesTest.DISTINCT), ALIAS);
 
@@ -358,7 +410,7 @@ class VerifyFourEyesTest {
         var key = document();
         DocumentTransitionsTest.versionOnMain(remote.repository(), key, 1,
                 "Actor: p-third\nTransition: release\nSource-Commit: not-an-id\n",
-                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "released")));
+                stored(directory(key) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "released"));
 
         var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, FourEyesTest.DISTINCT), ALIAS);
 

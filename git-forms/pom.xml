@@ -21,6 +21,12 @@
             <artifactId>git-store</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- The workflow engine (GDR-GEN-1, ADR-0019): states and transitions are a unit of the engine. This module
+             alone declares it; the module-layering rule refuses it in every other one. -->
+        <dependency>
+            <groupId>de.cuioss</groupId>
+            <artifactId>workflow-core</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.snakeyaml</groupId>
             <artifactId>snakeyaml-engine</artifactId>
@@ -48,6 +54,14 @@
             <groupId>de.cuioss</groupId>
             <artifactId>git-testing</artifactId>
             <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- The conformance kit of the engine: the units of this module run through the parser, the printer, the
+             verifier and the runtime of the version it builds against. -->
+        <dependency>
+            <groupId>de.cuioss</groupId>
+            <artifactId>workflow-core</artifactId>
+            <type>test-jar</type>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -94,7 +108,8 @@
     <build>
         <plugins>
             <!-- GDR-GEN-1: the allowed reactor edges of git-forms, one include per edge of the graph in
-                 doc/concepts/module-structure.adoc, appended to the module-layering rule of the root POM. -->
+                 doc/concepts/module-structure.adoc, appended to the module-layering rule of the root POM, and the
+                 workflow engine, which this module alone declares (ADR-0019). -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
@@ -106,6 +121,7 @@
                                 <bannedDependencies>
                                     <includes combine.children="append">
                                         <include>de.cuioss:git-store</include>
+                                        <include>de.cuioss:workflow-core</include>
                                     </includes>
                                 </bannedDependencies>
                             </rules>

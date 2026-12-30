@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.forms;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +28,6 @@ import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
 import de.cuioss.git.document.core.RepositoryReader;
-import de.cuioss.git.document.forms.DocumentTransitions.Definition;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
@@ -59,7 +59,7 @@ final class TransitionContext {
 
     private static final String VALID_KEY = "a key holds a valid name segment";
 
-    private final Definition definition;
+    private final DocumentDefinition definition;
     private final Repository repository;
     private final CloneReader clone;
     private final RepositoryReader reader = new RepositoryReader();
@@ -81,20 +81,20 @@ final class TransitionContext {
      * @throws NullPointerException     if {@code repository} is {@code null}
      * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout})
      */
-    TransitionContext(Repository repository, Definition definition, LinkTargets links, PersonDirectory persons) {
+    TransitionContext(Repository repository, DocumentDefinition definition, LinkTargets links, PersonDirectory persons) {
         this.clone = new CloneReader(repository);
         this.repository = repository;
         this.definition = definition;
         this.layout = new DocumentLayout(definition.kind(), definition.schema());
         this.codec = new YamlDocumentCodec(definition.schema());
-        this.output = new OutputCheck(definition.kind(), definition.schema(), definition.template());
+        this.output = new OutputCheck(definition.kind(), definition.schema(), definition.units(), definition.template());
         this.links = links;
         this.persons = persons;
-        List<Stage> stages = definition.workflow().stages();
+        List<Stage> stages = definition.stages().stages();
         // the definition refuses stages of a numbered kind, so a kit is only ever built for a per-document kind
         this.stageKit = stages.isEmpty() ? null
                 : new StageChecks.Kit(stages, definition.schema(), new SchemaValidator(), layout, codec, output);
-        this.guards = new TransitionGuards(definition.workflow(), new VersionHistory(clone), clone, layout,
+        this.guards = new TransitionGuards(definition.units(), stages, new VersionHistory(clone), clone, layout,
                 definition.kind().isNumbered(), output.generates());
     }
 
@@ -307,7 +307,7 @@ final class TransitionContext {
      * @return the initial state
      */
     String initialState() {
-        return definition.workflow().initialState();
+        return definition.units().initialState();
     }
 
     /**
@@ -323,17 +323,19 @@ final class TransitionContext {
     }
 
     /**
-     * Reads the current state of a document or entry from its file on {@link #branchOf(DocumentKey)}.
+     * Reads the current state of a document or entry from its status on {@link #branchOf(DocumentKey)}.
      *
      * @param key          the document or entry
      * @param documentPath the path of its file
-     * @return the state, see {@link TransitionStep#readState}
+     * @return the state, see {@link DocumentStatus#read}
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
      */
     FormsResult<String> currentState(DocumentKey key, String documentPath) {
-        return TransitionStep.readState(codec, clone.read(branchOf(key), documentPath), documentPath, kindId(),
-                initialState());
+        String branch = branchOf(key);
+        return DocumentStatus.state(codec, path -> clone.read(branch, path), documentPath, kindId(),
+                definition.units());
     }
+
 
     /**
      * The right the workflow declares for the changes of the content of a document in a state (GDR-FORMS-5).
@@ -343,17 +345,18 @@ final class TransitionContext {
      */
     @Nullable
     String stateRight(String state) {
-        return definition.workflow().right(state).orElse(null);
+        return definition.units().right(state).orElse(null);
     }
 
     /**
      * The transitions of the workflow of the kind that leave a state.
      *
      * @param state a state
-     * @return the transitions whose {@code from} is the state, in the order of the workflow file
+     * @return the transitions the engine offers a document in the state ({@link DocumentUnits#offered}), in the order
+     *         of the unit
      */
     List<Transition> transitionsFrom(String state) {
-        return definition.workflow().transitions(state);
+        return definition.units().offered(state, Instant.now());
     }
 
     /**
@@ -361,10 +364,10 @@ final class TransitionContext {
      *
      * @param name  the id of the transition
      * @param state the current state of the document or entry
-     * @return the transition, see {@link Workflow#transition(String, String)}
+     * @return the transition, see {@link DocumentUnits#transition(String, String)}
      */
     FormsResult<Transition> transition(String name, String state) {
-        return definition.workflow().transition(name, state);
+        return definition.units().transition(name, state);
     }
 
     /**
@@ -377,7 +380,7 @@ final class TransitionContext {
      * @return the transition, or empty when the workflow has no such transition
      */
     Optional<Transition> resumable(String name, String state) {
-        return definition.workflow().transition(name)
+        return definition.units().transition(name)
                 .filter(found -> found.mechanism() == Mechanism.FINALIZE && found.to().equals(state));
     }
 
@@ -412,9 +415,9 @@ final class TransitionContext {
      * @param documentPath the path of its file
      * @param transition   the transition on {@code finalize} that is resumed
      * @return {@link FormsOutcome#OK} with the full id of the tip to finalize, or with empty when there is no target
-     *         branch, its tip holds no file of the document or entry or one in another state, or a version of the key
-     *         already holds that tip; the result of {@link TransitionStep#readState} when the file of the tip holds a
-     *         state that cannot be read, which ends the resumed finalize with that outcome passed on (GDR-FORMS-5)
+     *         branch, its tip holds no file of the document or entry or its status names another state, or a version
+     *         of the key already holds that tip; the result of {@link DocumentStatus#state} when the status of the tip
+     *         cannot be read, which ends the resumed finalize with that outcome passed on (GDR-FORMS-5)
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a version or source commit the clone
      *                                 does not hold included
      */
@@ -427,7 +430,9 @@ final class TransitionContext {
         if (saved.isEmpty()) {
             return FormsResult.ok(Optional.empty());
         }
-        FormsResult<String> state = TransitionStep.readState(codec, saved, documentPath, kindId(), initialState());
+        String tipId = tip.get();
+        FormsResult<String> state = DocumentStatus.state(codec, path -> clone.readAt(tipId, path), documentPath,
+                kindId(), definition.units());
         if (!state.isOk()) {
             return new FormsResult<>(state.outcome(), null, state.detail());
         }
@@ -445,37 +450,39 @@ final class TransitionContext {
 
     /**
      * The commit through which the saved state of a resumed finalize was entered by that finalize transition
-     * (GDR-FORMS-5): the oldest commit of the trailing run of commits of the target branch whose file holds the
-     * {@code to} of the transition, when the run was entered from its {@code from} and that commit carries the id of
-     * the transition in its trailer {@code Transition}. The newest commit that changed the file to another state must
-     * hold {@code from}; when every commit that changed the file holds {@code to}, the file was created in that state,
-     * and the absent file before it counts as the initial state. The trailer tells the finalize of this transition
+     * (GDR-FORMS-5): the oldest commit of the trailing run of commits of the target branch that changed the status and
+     * whose status names the {@code to} of the transition, when the run was entered from its {@code from} and that
+     * commit carries the id of the transition in its trailer {@code Transition}. The newest commit that changed the
+     * status to another state must hold {@code from}; when every commit that changed the status holds {@code to}, the
+     * status was created in that state, and the document without a status before it counts as in the initial state. The
+     * trailer tells the finalize of this transition
      * from another transition with the same {@code from} and {@code to}, and from a commit written outside
      * {@link DocumentTransitions}, neither of which is resumed. The commits are read with
      * {@link RepositoryReader#history(Repository, String, String, int)} from the tip, as {@link Deadlines} reads the
      * entering of a state, in pages of {@value Deadlines#FIRST_PAGE} commits that double while the run goes on.
      *
-     * @param tipCommitId  the full id of the tip of the target branch, which holds the file in the {@code to} state
+     * @param tipCommitId  the full id of the tip of the target branch, whose status names the {@code to} state
      * @param documentPath the path of the file of the document or entry
      * @param transition   the transition on {@code finalize} that is resumed
      * @return {@link FormsOutcome#OK} with the full id of the entering commit, or with empty when the run was not
      *         entered from {@code from} or its entering commit does not carry the id of the transition; the passed-on
-     *         outcome of a history that cannot be read; the result of {@link TransitionStep#readState} for a revision
-     *         of the file whose state cannot be read
-     * @throws CloneReader.ReadFailure for an I/O failure while reading a revision of the file or the entering commit
+     *         outcome of a history that cannot be read; the result of {@link DocumentStatus#state} for a revision
+     *         whose status cannot be read
+     * @throws CloneReader.ReadFailure for an I/O failure while reading a revision of the status or the entering commit
      */
     FormsResult<Optional<String>> enteredThrough(String tipCommitId, String documentPath, Transition transition) {
         int limit = Deadlines.FIRST_PAGE;
+        String statusPath = DocumentStatus.path(documentPath);
         while (true) {
-            GitResult<List<GitCommitInfo>> history = reader.history(repository, tipCommitId, documentPath, limit);
+            GitResult<List<GitCommitInfo>> history = reader.history(repository, tipCommitId, statusPath, limit);
             if (!history.isOk()) {
                 return FormsResult.passOn(StoreResult.passOn(history));
             }
             List<GitCommitInfo> commits = Objects.requireNonNull(history.value());
             @Nullable String entering = null;
             for (GitCommitInfo changed : commits) {
-                FormsResult<String> state = TransitionStep.readState(codec, clone.readAt(changed.id(), documentPath),
-                        documentPath, kindId(), initialState());
+                FormsResult<String> state = DocumentStatus.state(codec, path -> clone.readAt(changed.id(), path),
+                        documentPath, kindId(), definition.units());
                 if (!state.isOk()) {
                     return new FormsResult<>(state.outcome(), null, state.detail());
                 }
@@ -628,7 +635,7 @@ final class TransitionContext {
      * @return a fresh step
      */
     TransitionStep step(TransitionCall call, Supplier<FormsResult<Map<String, @Nullable Object>>> base) {
-        return new TransitionStep(guards.of(call), definition, output, links, persons,
+        return new TransitionStep(guards.of(call), definition, output, new CatalogReferences(links), persons,
                 call.key().id(),
                 call.documentPath(), base, allocation(call.key()), stageChecks(call));
     }
@@ -655,7 +662,7 @@ final class TransitionContext {
      * @return the stage, or empty when the workflow has no stage of that name
      */
     Optional<Stage> stage(String name) {
-        return definition.workflow().stages().stream().filter(stage -> stage.name().equals(name)).findFirst();
+        return definition.stages().stages().stream().filter(stage -> stage.name().equals(name)).findFirst();
     }
 
     /**

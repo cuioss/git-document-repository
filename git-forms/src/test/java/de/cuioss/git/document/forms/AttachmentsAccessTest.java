@@ -17,13 +17,13 @@ package de.cuioss.git.document.forms;
 
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.commit;
-import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.defined;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.schema;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.stored;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.template;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
@@ -102,7 +102,8 @@ class AttachmentsAccessTest {
     }
 
     private static Attachments attachments(Fixture fixture, @Nullable AccessCheck check) {
-        return new Attachments(fixture.writer(), AttachmentsTest.kind(null), schema(), AccessCheckTest.rights(), check);
+        return new Attachments(fixture.writer(), AttachmentsTest.kind(null), schema(), AccessCheckTest.rights().units(),
+                check);
     }
 
     private static Map<String, String> drafted(Fixture fixture, DocumentKey key) {
@@ -175,7 +176,7 @@ class AttachmentsAccessTest {
         var inReview = document();
         var inDraft = document();
         commit(remote.repository(), StoreReferences.target(inReview),
-                Map.of(directory(inReview) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
+                stored(directory(inReview) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "review"), main);
         var check = new Recording(Map.of("edit", AccessResult.UNAVAILABLE));
         var unread = new Unread();
         try (var fixture = open(remote, check)) {
@@ -221,16 +222,22 @@ class AttachmentsAccessTest {
     @DisplayName("GDR-FORMS-5: a workflow whose state declares a right is refused without a check; rights elsewhere are not")
     void missingCheckRefusedAtConstruction(@Remote LocalRemote remote) {
         seedMain(remote);
-        var onTransitionOnly = Objects.requireNonNull(Workflow.parse("workflows/transition.yaml", bytes("""
-                states: [draft, review]
-                transitions:
-                  - { id: submit, from: draft, to: review, right: submit }
-                """)).value());
+        var onTransitionOnly = TestWorkflow.of("""
+                start draft
+
+                state draft
+                    link next submit [noop] ()
+                        right submit
+                        do doc.perform
+                            performed -> review
+
+                state review terminal done success
+                """).units();
         try (var fixture = open(remote, new Recording(Map.of()))) {
             var writer = fixture.writer();
             var kind = AttachmentsTest.kind(null);
             var schema = schema();
-            var workflow = AccessCheckTest.rights();
+            var workflow = AccessCheckTest.rights().units();
 
             var refused = assertThrows(IllegalArgumentException.class,
                     () -> new Attachments(writer, kind, schema, workflow, null));

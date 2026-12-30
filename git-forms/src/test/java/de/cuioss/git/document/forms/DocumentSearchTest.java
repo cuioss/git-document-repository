@@ -100,10 +100,25 @@ class DocumentSearchTest {
 
     /** {@code review} is due within 14 days; the stage {@code triage} is the part of the same name. */
     private static final String WORKFLOW = """
-            states: [draft, review, closed]
-            transitions:
-              - { id: submit, from: draft,  to: review, mechanism: save }
-              - { id: close,  from: review, to: closed, mechanism: save }
+            start draft
+
+            state draft
+                link next submit [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next close [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> closed
+
+            state closed terminal done success
+            """;
+
+    /** The deadlines and the stages of the first kind. */
+    private static final String STAGES = """
             deadlines:
               - { state: review, within: P14D }
             stages:
@@ -117,9 +132,15 @@ class DocumentSearchTest {
             """;
 
     private static final String NOTE_WORKFLOW = """
-            states: [open, done]
-            transitions:
-              - { id: finish, from: open, to: done, mechanism: save }
+            start open
+
+            state open
+                link next finish [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> done
+
+            state done terminal done success
             """;
 
     private static final String GIP = "catalogs/company/gip";
@@ -141,20 +162,20 @@ class DocumentSearchTest {
         return Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(SCHEMA)).value());
     }
 
-    private static DocumentTransitions.Definition items() {
+    private static DocumentDefinition items() {
         return DocumentTransitionsTest.defined(
                 new Kind("item", "register", COLLECTION, "schemas/item.schema.json", "templates/plain.adoc.tpl",
                         "workflows/approval.yaml", null),
-                schema(), Objects.requireNonNull(Workflow.parse("workflows/approval.yaml", bytes(WORKFLOW)).value()),
+                schema(), TestWorkflow.of(WORKFLOW, STAGES),
                 template());
     }
 
-    private static DocumentTransitions.Definition notes() {
+    private static DocumentDefinition notes() {
         return DocumentTransitionsTest.defined(
                 new Kind("note", "register", "annotations", "schemas/note.schema.json", "templates/plain.adoc.tpl",
                         "workflows/note.yaml", null),
                 Objects.requireNonNull(FormSchema.parse("schemas/note.schema.json", bytes(NOTE_SCHEMA)).value()),
-                Objects.requireNonNull(Workflow.parse("workflows/note.yaml", bytes(NOTE_WORKFLOW)).value()),
+                TestWorkflow.of(NOTE_WORKFLOW),
                 template());
     }
 
@@ -173,9 +194,8 @@ class DocumentSearchTest {
         data.put("title", "Item " + key.id());
         data.put("owner", "owner");
         data.put("labels", tags);
-        data.put("gdr", Map.of("state", state));
-        Map<String, byte[]> files = new LinkedHashMap<>();
-        files.put(directory(key) + DocumentLayout.DOCUMENT_FILE, codec.encode(data));
+        Map<String, byte[]> files = TestWorkflow.stored(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                codec.encode(data), state);
         if (triaged) {
             Map<String, @Nullable Object> triage = new LinkedHashMap<>();
             triage.put("relevant", true);
@@ -222,7 +242,7 @@ class DocumentSearchTest {
     }
 
     private Search open(LocalRemote remote, CatalogResolver catalogs,
-            List<DocumentTransitions.Definition> definitions,
+            List<DocumentDefinition> definitions,
             Function<IndexContributor<DocumentEntry>, IndexContributor<DocumentEntry>> wrap) {
         var fixture = DocumentTransitionsTest.open(temp, remote, definitions.getFirst(),
                 new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
@@ -284,7 +304,7 @@ class DocumentSearchTest {
         seeded(remote, main, "closed", List.of(GIP), false, T);
         var in14Days = T.plus(Duration.ofDays(14));
         var in30Days = T.plus(Duration.ofDays(30));
-        var deadline = items().workflow().deadlines().getFirst();
+        var deadline = items().stages().deadlines().getFirst();
         try (var search = open(remote, new TestCatalogs())) {
 
             var combined = value(search.find(tagged(GIP).withDueAtOrBefore(in14Days).withOpenStages("triage")));
@@ -510,12 +530,12 @@ class DocumentSearchTest {
                                                  "team": {"type": "string"}}}}}
             """;
 
-    private static DocumentTransitions.Definition markedItems() {
+    private static DocumentDefinition markedItems() {
         return DocumentTransitionsTest.defined(
                 new Kind("item", "register", COLLECTION, "schemas/item.schema.json", "templates/plain.adoc.tpl",
                         "workflows/note.yaml", null),
                 Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(MARKED_SCHEMA)).value()),
-                Objects.requireNonNull(Workflow.parse("workflows/note.yaml", bytes(NOTE_WORKFLOW)).value()),
+                TestWorkflow.of(NOTE_WORKFLOW),
                 template());
     }
 
@@ -753,7 +773,8 @@ class DocumentSearchTest {
     }
 
     private static Map<String, byte[]> broken(DocumentKey key) {
-        return Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, bytes("title: a\ngdr:\n  state: 3\n"));
+        String document = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        return Map.of(document, bytes("title: a\n"), TestWorkflow.statusPath(document), bytes("state: [\n"));
     }
 
     /** Commits the versions of a document onto its working branch, the first at {@link #T} and one a day after. */
@@ -850,15 +871,15 @@ class DocumentSearchTest {
         DocumentTransitionsTest.seedMain(remote);
         var elsewhere = DocumentTransitionsTest.defined(new Kind("memo", "archive", "memos",
                         "schemas/note.schema.json", "templates/plain.adoc.tpl", "workflows/note.yaml", null), notes().schema(),
-                notes().workflow(), template());
+                TestWorkflow.of(NOTE_WORKFLOW), template());
         var sameCollection = DocumentTransitionsTest.defined(new Kind("memo", "register", "annotations",
                         "schemas/note.schema.json", "templates/plain.adoc.tpl", "workflows/note.yaml", null), notes().schema(),
-                notes().workflow(), template());
+                TestWorkflow.of(NOTE_WORKFLOW), template());
         var catalogs = new TestCatalogs();
         try (var search = open(remote, catalogs)) {
             var index = search.index();
             var clone = search.fixture().bareClone();
-            List<DocumentTransitions.Definition> none = List.of();
+            List<DocumentDefinition> none = List.of();
             var twice = List.of(items(), items());
             var twoRepositories = List.of(items(), elsewhere);
             var oneCollection = List.of(notes(), sameCollection);

@@ -23,6 +23,7 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.perDocumentDefinition;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.stored;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static org.easymock.EasyMock.anyObject;
@@ -90,17 +91,40 @@ class AccessCheckTest {
      * needs the same right, {@code submit} and {@code approve} each their own, and {@code edit} none.
      */
     static final String RIGHTS = """
-            states:
-              - { name: draft, right: edit }
-              - { name: review, notify: quality/reviewer }
-              - { name: approved, finalized: true }
-            transitions:
-              - { id: edit,    from: draft,  to: draft, mechanism: intermediate-save }
-              - { id: amend,   from: draft,  to: draft, mechanism: save, right: edit }
-              - { id: submit,  from: draft,  to: review, right: submit }
-              - { id: approve, from: review, to: approved, right: approve }
-              - { id: rework,  from: review, to: draft, right: approve }
-              - { id: note,    from: review, to: review }
+            start draft
+
+            state draft
+                right edit
+                link next edit [noop] ()
+                    mechanism intermediate-save
+                    do doc.perform
+                        performed -> draft
+                link next amend [noop] ()
+                    mechanism save
+                    right edit
+                    do doc.perform
+                        performed -> draft
+                link next submit [noop] ()
+                    right submit
+                    do doc.perform
+                        performed -> review
+
+            state review
+                notify quality/reviewer
+                link next approve [noop] ()
+                    right approve
+                    do doc.perform
+                        performed -> approved
+                link next rework [noop] ()
+                    right approve
+                    do doc.perform
+                        performed -> draft
+                link next note [noop] ()
+                    do doc.perform
+                        performed -> review
+
+            state approved terminal done success
+                finalized
             """;
 
     @TempDir
@@ -134,10 +158,8 @@ class AccessCheckTest {
         }
     }
 
-    static Workflow rights() {
-        var parsed = Workflow.parse("workflows/rights.yaml", bytes(RIGHTS));
-        assertTrue(parsed.isOk(), () -> "the workflow is read: " + parsed.detail());
-        return Objects.requireNonNull(parsed.value());
+    static TestWorkflow rights() {
+        return TestWorkflow.of(RIGHTS);
     }
 
     private Fixture open(Path directory, LocalRemote remote, @Nullable IdentityVerifier verifier, AccessCheck check) {
@@ -153,12 +175,12 @@ class AccessCheckTest {
     private static ObjectId inReview(LocalRemote remote, DocumentKey key) {
         var main = seedMain(remote);
         return commit(remote.repository(), StoreReferences.target(key),
-                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "review")), main);
+                stored(directory(key) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "review"), main);
     }
 
     /** The edits of a complete document: its fields and the fragment the template inserts. */
     private static List<GitTreeEdit> complete(DocumentKey key) {
-        return List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
+        return List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner")),
                 new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
     }
 
@@ -381,8 +403,8 @@ class AccessCheckTest {
     }
 
     /** The stages of {@link StageOperationsTest} with a right on both operations of triage. */
-    private static Workflow stageRights() {
-        var parsed = Workflow.parse("workflows/stage-rights.yaml", bytes(StageOperationsTest.TRANSITIONS + """
+    private static TestWorkflow stageRights() {
+        return TestWorkflow.of(StageOperationsTest.TRANSITIONS, """
                 stages:
                   - name: triage
                     part: triage
@@ -390,9 +412,7 @@ class AccessCheckTest {
                     reopen: { right: triage-reopen }
                   - { name: assessment, part: assessment, after: [triage] }
                   - { name: response, part: response, after: [assessment] }
-                """));
-        assertTrue(parsed.isOk(), () -> "the workflow is read: " + parsed.detail());
-        return Objects.requireNonNull(parsed.value());
+                """);
     }
 
     @Test
@@ -436,19 +456,31 @@ class AccessCheckTest {
     @DisplayName("GDR-FORMS-5: a workflow that declares a right is refused without a check, one without is not")
     void missingCheckRefusedAtConstruction(@Remote LocalRemote remote) {
         seedMain(remote);
-        var onState = Objects.requireNonNull(Workflow.parse("workflows/state.yaml", bytes("""
-                states: [{ name: draft, right: edit }, review]
-                transitions:
-                  - { id: submit, from: draft, to: review }
-                """)).value());
-        var onTransition = Objects.requireNonNull(Workflow.parse("workflows/transition.yaml", bytes("""
-                states: [draft, review]
-                transitions:
-                  - { id: submit, from: draft, to: review, right: submit }
-                """)).value());
+        var onState = TestWorkflow.of("""
+                start draft
+
+                state draft
+                    right edit
+                    link next submit [noop] ()
+                        do doc.perform
+                            performed -> review
+
+                state review terminal done success
+                """);
+        var onTransition = TestWorkflow.of("""
+                start draft
+
+                state draft
+                    link next submit [noop] ()
+                        right submit
+                        do doc.perform
+                            performed -> review
+
+                state review terminal done success
+                """);
         try (var fixture = DocumentTransitionsTest.open(temp, remote,
-                     perDocumentDefinition(Workflow.defaultWorkflow()), new TestSigning(Integer.MAX_VALUE))) {
-            var definition = perDocumentDefinition(Workflow.defaultWorkflow());
+                     perDocumentDefinition(TestWorkflow.defaults()), new TestSigning(Integer.MAX_VALUE))) {
+            var definition = perDocumentDefinition(TestWorkflow.defaults());
             var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index());
             var writer = fixture.writer();
             var bareClone = fixture.bareClone();
@@ -471,7 +503,7 @@ class AccessCheckTest {
                     () -> assertEquals("access: the stage triage declares a right and no access check was passed",
                             stage.getMessage(), "the stage is named"),
                     () -> assertEquals(Optional.empty(), DocumentTransitions.undecidedRight(
-                            Workflow.defaultWorkflow()), "the default workflow declares no right and needs no check"));
+                            DocumentUnits.defaultUnits(), StageSet.defaultStages()), "the default workflow declares no right and needs no check"));
         }
     }
 }

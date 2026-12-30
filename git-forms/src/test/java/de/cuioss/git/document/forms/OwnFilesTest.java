@@ -24,6 +24,8 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.stored;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.storedWith;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
@@ -112,7 +114,7 @@ class OwnFilesTest {
 
     /** An edit of the file of a document or entry the call does not name. */
     private static GitTreeEdit foreign(DocumentKey other) {
-        return new GitTreeEdit.Put(file(other), data("Changed", "someone", "draft"));
+        return new GitTreeEdit.Put(file(other), data("Changed", "someone"));
     }
 
     @Nested
@@ -128,10 +130,11 @@ class OwnFilesTest {
 
         private ObjectId seed(LocalRemote remote, String state) {
             var main = seedMain(remote);
-            return commit(remote.repository(), branch, Map.of("README.adoc", bytes("= Register\n"),
-                    COLLECTION + "/.counter", new CounterCodec().encode(1L),
-                    file(entry), data("First", "owner", state),
-                    file(frozen), data("Released", "owner", "released")), main);
+            Map<String, byte[]> files = storedWith(file(frozen), "Released", "owner", "released",
+                    Map.of("README.adoc", bytes("= Register\n"),
+                            COLLECTION + "/.counter", new CounterCodec().encode(1L)));
+            files.putAll(stored(file(entry), "First", "owner", state));
+            return commit(remote.repository(), branch, files, main);
         }
 
         private Fixture open(LocalRemote remote) {
@@ -149,7 +152,7 @@ class OwnFilesTest {
             var seeded = seed(remote, "draft");
             try (var fixture = open(remote)) {
                 var result = fixture.perform(AUTHOR, ATTESTATION, entry, "submit", List.of(
-                        new GitTreeEdit.Put(file(entry), data("Second", "owner", null)), foreign(frozen)));
+                        new GitTreeEdit.Put(file(entry), data("Second", "owner")), foreign(frozen)));
 
                 assertAll(
                         () -> assertEquals(EDIT_REFUSED, result, "refused, naming no path"),
@@ -165,7 +168,7 @@ class OwnFilesTest {
         void draftOfAnotherEntry(@Remote LocalRemote remote) {
             var seeded = seed(remote, "draft");
             try (var fixture = open(remote)) {
-                autosave(fixture, AUTHOR, entry, new GitTreeEdit.Put(file(entry), data("Second", "owner", "draft")),
+                autosave(fixture, AUTHOR, entry, new GitTreeEdit.Put(file(entry), data("Second", "owner")),
                         foreign(frozen));
 
                 var result = perform(fixture, AUTHOR, entry, "submit");
@@ -216,7 +219,7 @@ class OwnFilesTest {
                 autosave(fixture, AUTHOR, created, summary(created, "Written in the draft.\n"));
 
                 var result = performed(fixture.perform(AUTHOR, ATTESTATION, created, "submit",
-                        List.of(new GitTreeEdit.Put(file(created), data("New", "owner", null)))));
+                        List.of(new GitTreeEdit.Put(file(created), data("New", "owner")))));
 
                 var saved = files(remote.repository(), branch);
                 assertAll(
@@ -243,10 +246,10 @@ class OwnFilesTest {
 
         /** Main with a document in a frozen state, and the document of the call in {@code review} on its branch. */
         private ObjectId seed(LocalRemote remote) {
-            Map<String, byte[]> onMain = new LinkedHashMap<>(Map.of("README.adoc", bytes("= Register\n"),
-                    file(frozen), data("Released", "owner", "released")));
+            Map<String, byte[]> onMain = new LinkedHashMap<>(storedWith(file(frozen), "Released", "owner", "released",
+                    Map.of("README.adoc", bytes("= Register\n"))));
             var main = commit(remote.repository(), StoreReferences.MAIN, onMain);
-            onMain.put(file(key), data("First", "owner", "review"));
+            onMain.putAll(stored(file(key), "First", "owner", "review"));
             onMain.put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n"));
             return commit(remote.repository(), target, onMain, main);
         }
@@ -296,7 +299,7 @@ class OwnFilesTest {
             try (var fixture = open(remote)) {
                 autosave(fixture, REVIEWER, key, foreign(frozen));
                 autosave(fixture, REVIEWER, key,
-                        new GitTreeEdit.Put(file(frozen), data("Released", "owner", "released")),
+                        new GitTreeEdit.Put(file(frozen), data("Released", "owner")),
                         summary(key, "Own content.\n"));
 
                 performed(perform(fixture, REVIEWER, key, "note"));
@@ -311,7 +314,7 @@ class OwnFilesTest {
                     attempted.key(), foreign(attempted.other()));
             BiConsumer<Fixture, Attempted> mode = (fixture, attempted) -> autosave(fixture, attempted.caller(),
                     attempted.key(), new GitTreeEdit.Put(file(attempted.other()),
-                            data("Released", "owner", "released"), GitTreeEdit.Mode.EXECUTABLE_FILE));
+                            data("Released", "owner"), GitTreeEdit.Mode.EXECUTABLE_FILE));
             BiConsumer<Fixture, Attempted> removal = (fixture, attempted) -> autosave(fixture, attempted.caller(),
                     attempted.key(), new GitTreeEdit.Delete(file(attempted.other())));
             BiConsumer<Fixture, Attempted> binary = (fixture, attempted) -> {
@@ -339,8 +342,8 @@ class OwnFilesTest {
             var main = tip(remote.repository(), StoreReferences.MAIN);
             var caller = TestPersons.caller("p-late");
             try (var fixture = open(remote)) {
-                // the lookups are the resolution, the draft write and the save: the write lands before the save
-                TestPersons.beforeLookup(caller, 2, () -> write.accept(fixture, new Attempted(caller, key, frozen)));
+                // the lookups are the resolution and the save: the write lands before the save
+                TestPersons.beforeLookup(caller, 1, () -> write.accept(fixture, new Attempted(caller, key, frozen)));
 
                 var result = perform(fixture, caller, key, "approve");
 
@@ -385,7 +388,7 @@ class OwnFilesTest {
                 var draft = value(StoreReferences.draft("p-author", key));
                 var drafted = tip(fixture.bareClone(), draft);
                 var attachments = new Attachments(fixture.writer(), DocumentTransitionsTest.perDocument(),
-                        DocumentTransitionsTest.schema(), IntegrityFixtures.workflow(WORKFLOW), null);
+                        DocumentTransitionsTest.schema(), IntegrityFixtures.workflow(WORKFLOW).units(), null);
                 var attachment = Objects.requireNonNull(Attachment.of(Ulid.next(), "offer.txt", "text/plain",
                         content.length).value());
                 var stream = new ByteArrayInputStream(content);
@@ -450,8 +453,8 @@ class OwnFilesTest {
             seed(remote);
             var check = new Recording(Map.of());
             List<VerificationRequest> verifications = new ArrayList<>();
-            var guarded = IntegrityFixtures.workflow(WORKFLOW.replace("to: approved, step-up: false",
-                    "to: approved, step-up: true, right: approve"));
+            var guarded = IntegrityFixtures.workflow(IntegrityFixtures.withClauses(WORKFLOW, "approve",
+                    "step-up yes", "right approve"));
             try (var fixture = DocumentTransitionsTest.openChecked(temp, remote,
                          DocumentTransitionsTest.perDocumentDefinition(guarded), new TestSigning(Integer.MAX_VALUE),
                          request -> {

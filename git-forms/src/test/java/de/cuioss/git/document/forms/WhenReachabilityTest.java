@@ -24,7 +24,6 @@ import java.util.Objects;
 import java.util.stream.Stream;
 
 
-import de.cuioss.git.document.forms.DocumentTransitions.Definition;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import org.junit.jupiter.api.DisplayName;
@@ -34,14 +33,14 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The check of {@link Definition#of} on the {@code when} of a stage and of a deadline (GDR-FORMS-5, GDR-FORMS-6): a
+ * The check of {@link DocumentDefinition#of} on the {@code when} of a stage and of a deadline (GDR-FORMS-5, GDR-FORMS-6): a
  * condition on a field the structure of the schema rules out could never hold, so the stage would never apply and
  * leave the gate of the finalize. Such a workflow is refused as {@code MALFORMED} naming the stage by its position; a
  * schema that permits further properties rules no field out, and its workflow loads.
  * <p>
  * The schemas, the pointers and the details are the contract and kept as literals.
  */
-@DisplayName("Definition.of, a when on a field the schema cannot hold (GDR-FORMS-5)")
+@DisplayName("DocumentDefinition.of, a when on a field the schema cannot hold (GDR-FORMS-5)")
 class WhenReachabilityTest {
 
     /** The part {@code triage}, closed, in the schema of the staged kind. */
@@ -65,33 +64,45 @@ class WhenReachabilityTest {
         return Objects.requireNonNull(parsed.value());
     }
 
-    private static Workflow workflow(String pointer, String deadlines) {
+    /** The body of the unit of the kind: {@code draft}, {@code review} and {@code approved}. */
+    private static final String UNIT = """
+            start draft
+
+            state draft
+                link next submit [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next approve [noop] ()
+                    mechanism finalize
+                    do doc.perform
+                        performed -> approved
+
+            state approved terminal done success
+            """;
+
+    private static TestWorkflow workflow(String pointer, String deadlines) {
         return workflowWhen("{ field: %s, equals: true }".formatted(pointer), deadlines);
     }
 
-    private static Workflow workflowWhen(String when, String deadlines) {
-        var parsed = Workflow.parse("workflows/stages.yaml", bytes("""
-                states: [draft, review, approved]
-                transitions:
-                  - { id: submit,  from: draft,  to: review,   mechanism: save }
-                  - { id: approve, from: review, to: approved, mechanism: finalize }
+    private static TestWorkflow workflowWhen(String when, String deadlines) {
+        return TestWorkflow.of(UNIT, """
                 stages:
                   - { name: triage, part: triage }
                   - name: assessment
                     part: assessment
                     after: [triage]
                     when: %s
-                """.formatted(when) + deadlines));
-        assertTrue(parsed.isOk(), () -> "the workflow is read: " + parsed.detail());
-        return Objects.requireNonNull(parsed.value());
+                """.formatted(when) + deadlines);
     }
 
-    private static FormsResult<Definition> defined(FormSchema schema, Workflow workflow) {
-        return Definition.of(DocumentTransitionsTest.perDocument(), schema, workflow,
-                DocumentTransitionsTest.template());
+    private static FormsResult<DocumentDefinition> defined(FormSchema schema, TestWorkflow workflow) {
+        return workflow.definition(DocumentTransitionsTest.perDocument(), schema, DocumentTransitionsTest.template());
     }
 
-    private static FormsResult<Definition> refused(String detail) {
+    private static FormsResult<DocumentDefinition> refused(String detail) {
         return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, detail));
     }
 

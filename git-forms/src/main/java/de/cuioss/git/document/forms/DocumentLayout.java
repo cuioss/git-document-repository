@@ -91,8 +91,8 @@ public final class DocumentLayout {
 
     /**
      * The directory of a document or entry that is reserved to the library (GDR-FORMS-3), of the name of the reserved
-     * key: only the library writes below it, a file below it is no content of the document, and the index never reads
-     * one.
+     * key: only the library writes below it, a file below it is no content of the document, and the index reads
+     * the status of the document there and no other file.
      */
     public static final String RESERVED_DIRECTORY = RESERVED_KEY;
 
@@ -181,6 +181,22 @@ public final class DocumentLayout {
     static boolean isReserved(String path, String directory) {
         String reserved = directory + "/" + RESERVED_DIRECTORY;
         return path.equals(reserved) || path.startsWith(reserved + "/");
+    }
+
+    /**
+     * The files of a directory whose change a commit records for the document: its content and its status
+     * ({@link DocumentStatus}), which a transition changes.
+     *
+     * @param files     the entries of the files of the directory, by their paths
+     * @param directory the directory of the document or entry, without a trailing {@code /}
+     * @param <V>       what an entry holds of its file
+     * @return the entries outside the reserved directory and that of the status, in the order of {@code files}
+     */
+    static <V> Map<String, V> recorded(Map<String, V> files, String directory) {
+        String status = DocumentStatus.inDirectory(directory);
+        Map<String, V> recorded = new LinkedHashMap<>(files);
+        recorded.keySet().removeIf(path -> isReserved(path, directory) && !path.equals(status));
+        return recorded;
     }
 
     /**
@@ -399,12 +415,14 @@ public final class DocumentLayout {
 
     /**
      * Whether an index contributor of the kind reads a file: every file but an attached one, which it never holds in
-     * memory, and one of the reserved directory, which is no data of the document
+     * memory, and one of the reserved directory other than the status ({@link DocumentStatus}), which is no data of
+     * the document
      * ({@link de.cuioss.git.document.store.IndexContributor#reads(String)}).
      *
      * @param path a repository-relative path of a document or entry
      * @return {@code false} for a file below the directory {@value #FILES_DIRECTORY} and for one in the directory
-     *         {@value #RESERVED_DIRECTORY} of a document or entry of the collection of the kind
+     *         {@value #RESERVED_DIRECTORY} of a document or entry of the collection of the kind, the status of the
+     *         document excepted
      */
     boolean isRead(String path) {
         String prefix = collectionDirectory() + "/";
@@ -412,8 +430,12 @@ public final class DocumentLayout {
             return true;
         }
         int slash = path.indexOf('/', prefix.length());
-        return slash < 0 || !path.startsWith(FILES_DIRECTORY + "/", slash + 1)
-                && !isReserved(path, path.substring(0, slash));
+        if (slash < 0) {
+            return true;
+        }
+        String directory = path.substring(0, slash);
+        return !path.startsWith(FILES_DIRECTORY + "/", slash + 1)
+                && (!isReserved(path, directory) || path.equals(DocumentStatus.inDirectory(directory)));
     }
 
     /**

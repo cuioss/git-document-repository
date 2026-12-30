@@ -141,7 +141,7 @@ class PersonFieldCheckTest {
     private Checking open(LocalRemote remote, PersonDirectory persons, FormSchema schema) {
         DocumentTransitionsTest.seedMain(remote);
         var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema,
-                Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
+                TestWorkflow.defaults(), DocumentTransitionsTest.template());
         var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                 new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
         var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index());
@@ -403,7 +403,7 @@ class PersonFieldCheckTest {
             // saved under an earlier schema: the title is no string
             DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
                     Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                            bytes("title: 7\nowner: owner\nreviewer: " + leaving + "\ngdr: {state: draft}\n")),
+                            bytes("title: 7\nowner: owner\nreviewer: " + leaving + "\n")),
                     tip(remote.repository(), StoreReferences.MAIN));
             value(fixture.fixture().writer().fetch());
 
@@ -437,7 +437,7 @@ class PersonFieldCheckTest {
         try (var fixture = open(remote, persons, schema)) {
             var seeded = DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
                     Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                            bytes("title: Reviewed\nowner: owner\ngdr: {state: draft}\n"),
+                            bytes("title: Reviewed\nowner: owner\n"),
                             details, bytes("note: [unterminated\n")),
                     tip(remote.repository(), StoreReferences.MAIN));
             value(fixture.fixture().writer().fetch());
@@ -465,7 +465,7 @@ class PersonFieldCheckTest {
     void withoutDirectory(@Remote LocalRemote remote) {
         DocumentTransitionsTest.seedMain(remote);
         var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(),
-                Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
+                TestWorkflow.defaults(), DocumentTransitionsTest.template());
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             var writer = fixture.writer();

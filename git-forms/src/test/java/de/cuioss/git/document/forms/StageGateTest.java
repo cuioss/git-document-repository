@@ -27,18 +27,15 @@ import static de.cuioss.git.document.forms.StageOperationsTest.AUTHOR;
 import static de.cuioss.git.document.forms.StageOperationsTest.completed;
 import static de.cuioss.git.document.forms.StageOperationsTest.seed;
 import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
@@ -79,13 +76,19 @@ class StageGateTest {
      * The transitions of {@link StageOperationsTest#TRANSITIONS} with a finalize of {@code approved} to
      * {@code approved}, whose draft changes nothing on a document already in {@code approved}.
      */
-    private static final String REFINALIZE = StageOperationsTest.TRANSITIONS
-            + "  - { id: refinalize, from: approved, to: approved, mechanism: finalize, step-up: false }\n";
+    private static final String REFINALIZE = StageOperationsTest.TRANSITIONS.replace(StageOperationsTest.APPROVED, """
+            state approved
+                link next refinalize [noop] ()
+                    mechanism finalize
+                    step-up no
+                    do doc.perform
+                        performed -> approved
+            """);
 
     @TempDir
     Path temp;
 
-    private Fixture open(LocalRemote remote, DocumentTransitions.Definition definition) {
+    private Fixture open(LocalRemote remote, DocumentDefinition definition) {
         var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE));
         value(fixture.writer().fetch());
         return fixture;
@@ -193,13 +196,7 @@ class StageGateTest {
         var key = document();
         var seeded = seed(remote, key, "approved", completed(Map.of("relevant", true)), Map.of("finding", "x"),
                 completed(Map.of("answer", "y")));
-        Map<String, @Nullable Object> drafted = new LinkedHashMap<>();
-        drafted.put("title", "A title");
-        drafted.put("owner", "owner");
-        drafted.put("gdr", Map.of("state", "approved"));
-        assertArrayEquals(DocumentTransitionsTest.data("A title", "owner", "approved"),
-                new YamlDocumentCodec(StageOperationsTest.schema()).encode(drafted),
-                "precondition: the draft of refinalize changes nothing, so the store runs no step");
+        // refinalize brings no edit and the caller has no draft, so the transition is checked on the saved commit
         try (var fixture = open(remote, StageOperationsTest.definition(
                      StageOperationsTest.workflow(REFINALIZE, false)))) {
             var mainBefore = tip(remote.repository(), StoreReferences.MAIN);
@@ -223,8 +220,8 @@ class StageGateTest {
                 completed(Map.of("answer", "y")));
         Map<String, byte[]> approved = new LinkedHashMap<>();
         files(remote.repository(), target).forEach((path, content) -> approved.put(path, bytes(content)));
-        approved.put(directory(key) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("A title", "owner",
-                "approved"));
+        approved.putAll(DocumentTransitionsTest.stored(directory(key) + DocumentLayout.DOCUMENT_FILE, "A title",
+                "owner", "approved"));
         var saved = DocumentTransitionsTest.savedThrough(remote.repository(), target, "approve", approved, inReview);
         try (var fixture = open(remote)) {
             var mainBefore = tip(remote.repository(), StoreReferences.MAIN);
@@ -252,9 +249,8 @@ class StageGateTest {
     void withoutStagesWholeDocument(@Remote LocalRemote remote) {
         var key = document();
         seed(remote, key, Map.of("relevant", false), Map.of(), null);
-        var parsed = Workflow.parse("workflows/plain.yaml", bytes(StageOperationsTest.TRANSITIONS));
-        assertTrue(parsed.isOk(), () -> "the workflow is read: " + parsed.detail());
-        try (var fixture = open(remote, StageOperationsTest.definition(Objects.requireNonNull(parsed.value())))) {
+        try (var fixture = open(remote,
+                     StageOperationsTest.definition(TestWorkflow.of(StageOperationsTest.TRANSITIONS)))) {
 
             var result = perform(fixture, "submit", key);
 

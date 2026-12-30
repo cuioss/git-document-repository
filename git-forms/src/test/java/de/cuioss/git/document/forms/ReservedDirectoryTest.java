@@ -105,6 +105,7 @@ class ReservedDirectoryTest {
 
     private static final String RESERVED_DRAFT = "draft: a changed file below the reserved directory of the document";
 
+    private static final String RESERVED_FILE = "further.yaml";
     private static final String STATUS = "a: 1\n";
     private static final String CONTENT = "Content.\n";
     private static final String NOTE = "note";
@@ -128,9 +129,9 @@ class ReservedDirectoryTest {
     @TempDir
     Path temp;
 
-    /** A file below the reserved directory of a document or entry. */
+    /** A file below the reserved directory of a document or entry, beside the status the library keeps there. */
     private static String reserved(DocumentKey key) {
-        return directory(key) + "gdr/status.yaml";
+        return directory(key) + "gdr/" + RESERVED_FILE;
     }
 
     private static GitTreeEdit reservedPut(DocumentKey key, String text) {
@@ -143,7 +144,7 @@ class ReservedDirectoryTest {
     }
 
     private static GitTreeEdit entry(DocumentKey key, String title) {
-        return new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data(title, "owner", null));
+        return new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data(title, "owner"));
     }
 
     private static void autosave(Fixture fixture, Caller caller, DocumentKey key, GitTreeEdit... edits) {
@@ -279,8 +280,8 @@ class ReservedDirectoryTest {
                 var key = inReview(fixture, numbered);
                 var target = StoreReferences.target(key);
                 var before = tip(remote.repository(), target);
-                // the lookups are the resolution, the draft write and the save: the write lands before the save
-                TestPersons.beforeLookup(caller, 2, () -> autosave(fixture, caller, key,
+                // the lookups are the resolution and the save: the write lands before the save
+                TestPersons.beforeLookup(caller, 1, () -> autosave(fixture, caller, key,
                         reservedFile ? reservedPut(key, STATUS) : content(key, "Written meanwhile.\n")));
 
                 var result = perform(fixture, caller, key, APPROVE);
@@ -316,7 +317,7 @@ class ReservedDirectoryTest {
                 var draft = value(StoreReferences.draft("p-reviewer", key));
                 var drafted = tip(fixture.bareClone(), draft);
                 var attachments = new Attachments(fixture.writer(), kind(numbered), schema(),
-                        IntegrityFixtures.workflow(WORKFLOW), null);
+                        IntegrityFixtures.workflow(WORKFLOW).units(), null);
                 var attachment = Objects.requireNonNull(Attachment.of(Ulid.next(), FILE_NAME, MEDIA_TYPE,
                         bytes.length).value());
                 var stream = new ByteArrayInputStream(bytes);
@@ -607,7 +608,8 @@ class ReservedDirectoryTest {
             Files.createDirectories(configuration.resolve("workflows"));
             Files.writeString(configuration.resolve(KindConfiguration.FILE), KINDS);
             Files.writeString(configuration.resolve("schemas/item.schema.json"), DocumentTransitionsTest.SCHEMA);
-            Files.writeString(configuration.resolve("workflows/approval.yaml"), FourEyesTest.DISTINCT);
+            Files.writeString(configuration.resolve("workflows/approval.yaml"),
+                    TestWorkflow.text(FourEyesTest.DISTINCT));
             var out = new ByteArrayOutputStream();
             var err = new ByteArrayOutputStream();
             int code;
@@ -676,7 +678,7 @@ class ReservedDirectoryTest {
                 var saved = files(remote.repository(), branch);
                 assertAll(
                         () -> assertEquals("R-002", result.key().id(), "the number"),
-                        () -> assertEquals(STATUS, saved.get(COLLECTION + "/R-002/gdr/status.yaml"),
+                        () -> assertEquals(STATUS, saved.get(COLLECTION + "/R-002/gdr/" + RESERVED_FILE),
                                 "the file of the library below the number"),
                         () -> assertEquals(List.of(), saved.keySet().stream()
                                         .filter(path -> path.startsWith(directory(created))).toList(),

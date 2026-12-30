@@ -28,7 +28,6 @@ import java.util.function.Predicate;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Change;
-import de.cuioss.git.document.forms.DocumentTransitions.Definition;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
@@ -89,7 +88,7 @@ final class TransitionRunner {
      * @param access     the check of the rights the workflow declares, {@code null} only when it declares none
      * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout})
      */
-    TransitionRunner(StoreWriter writer, Repository repository, Definition definition, LinkTargets links,
+    TransitionRunner(StoreWriter writer, Repository repository, DocumentDefinition definition, LinkTargets links,
             PersonDirectory persons, @Nullable IdentityVerifier verifier, @Nullable AccessCheck access) {
         this.writer = writer;
         this.context = new TransitionContext(repository, definition, links, persons);
@@ -299,7 +298,7 @@ final class TransitionRunner {
      * Answers what a caller may do with a document or entry in its current state, see
      * {@link DocumentTransitions#possible}: the pseudonym of the caller, the current state, then one call of the
      * {@link AccessCheck} per distinct right, first the right of the state, then the rights of the transitions that
-     * leave the state, in the order of the workflow file. For a state the workflow does not declare nothing is offered
+     * leave the state, in the order of the unit. For a state the workflow does not declare nothing is offered
      * and no right is asked: no transition, and no change of the content. Nothing is written, fetched or logged.
      *
      * @param caller the caller
@@ -557,7 +556,7 @@ final class TransitionRunner {
      *         state, no tip without a version exists, its state was not entered through that transition or a version
      *         holds the commit that entered it, the refusal
      *         of the access check, of the draft or of the verification, the passed-on failure of the fetch or of the history, the failed state read of the file of
-     *         the tip or of an older revision of it ({@link TransitionStep#readState}), checked before the entering of
+     *         the tip or of an older revision of it ({@link DocumentStatus#read}), checked before the entering of
      *         the state, the refusal of a rule of {@link TransitionGuards}, or the read failure of the clone
      */
     private Resolution resume(Invocation caller, String transition, String state, Change change,

@@ -43,7 +43,7 @@ class AttachmentChecksTest {
     private static final Attachment PLAIN = new Attachment(Ulid.next(), "scan", "image/png", 3);
 
     private static Map<String, Object> data(Object files) {
-        return Map.of("title", "First", "gdr", Map.of("state", "draft", "files", files));
+        return Map.of("title", "First", "gdr", Map.of("kind", "item", "files", files));
     }
 
     private static Map<String, Object> entries(Attachment... attachments) {
