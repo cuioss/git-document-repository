@@ -2,10 +2,10 @@
   "id": "PLAN-60",
   "slug": "faults-are-visible",
   "workstream": "WS-08",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "rb-60-faults-are-visible",
-  "pr": "",
-  "landing": "",
+  "pr": "#308",
+  "landing": "landings/PLAN-60.md",
   "seq": 60
 }

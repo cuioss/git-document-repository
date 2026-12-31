@@ -2,10 +2,10 @@
   "id": "PLAN-62",
   "slug": "ci-checks-read-what-they-judge",
   "workstream": "WS-08",
-  "status": "running",
+  "status": "shipped",
   "lane": "runbook",
   "plan_marshall_plan_id": "rb-62-ci-checks-read-what-they-judge",
-  "pr": "",
-  "landing": "",
+  "pr": "#310",
+  "landing": "landings/PLAN-62.md",
   "seq": 62
 }

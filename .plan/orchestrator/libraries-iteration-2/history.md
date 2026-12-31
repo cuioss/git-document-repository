@@ -3426,3 +3426,38 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
   over an unverified commit is the owner's. No plan.
   [decided 2026-12-29, handle-open (3), operator: a verification by commit id, no setting; staged 2026-12-30 as deliverable 4 of PLAN-61]
   [keep: open_item — retire with its landing]
+
+## Queue annotations settled up to the landings of PLAN-60, PLAN-62 and PLAN-63 (2026-12-31)
+
+- **PLAN-59 shipped 2026-12-30** (#302 `6267af63` and #307 `978046c2`, landings/PLAN-59.md): step 2 of ADR-0019. No blocker, one major (Open Defects). Steps 3 to 5 are free, one after the other.
+- **PLAN-61 shipped 2026-12-30** (#305 `4cbf983f`, landings/PLAN-61.md): no blocker, no major. STORE-A-1, NEW-STORE-A-1, STORE-A-5 and STORE-A-9 are closed; a signature can be verified by commit id.
+- **PLAN-60 runs since 2026-12-30** (WS-08, 6 deliverables), open as #308. Its branch has taken in #302, #305 and #307 (read 2026-12-30), so the overlap with PLAN-59 and PLAN-61 is settled.
+- **PLAN-62 and PLAN-63 run since 2026-12-30** (operator: "CI checks + engine step 3"). PLAN-62 (WS-08, 5 deliverables): the major of PLAN-59, SEC-B-4, SEC-B-8, m1 of PLAN-49, m1 of PLAN-58. PLAN-63 (WS-09, 5): step 3 of ADR-0019. They share `TransitionGuards.java` and documents of `git-forms`; PLAN-63 shares `TransitionRunner.java` with PLAN-60.
+- #306 `2bf0201d` (operator, outside the epic) changes the skill `/land-spec` and moves the build server to 0.1.2369.
+
+## PLAN-60 closed the empty answer after an open that could not check main (#308)
+
+- **After an open that could not check `main`, the library answers "there is nothing" as a success** (landings/PLAN-56.md M1, major): the open takes the branch out of the clone, and the person directory, the catalogs, the index and an inbox then read as
+  empty; only `StoreWriter.branchFaults()` tells. Decided by the operator on 2026-12-30: the deletion stays and becomes visible, see Decisions.
+  PLAN-60, deliverable 1.
+  [keep: open_item — retire with the landing of PLAN-60]
+
+## PLAN-60 closed the calls that end at the fault of another branch (#308)
+
+- **Calls above `git-store` end at the fault of another branch** (landings/PLAN-56.md M2, major): `TransitionRunner`, `TransitionSave`, `PersonSave`, `Inbox` and `OpenMessages` call `writer.fetch()`, which fails while any branch has a fault. GDR-STORE-26 promises otherwise.
+  PLAN-60, deliverable 2.
+  [keep: open_item — retire with the landing of PLAN-60]
+
+## PLAN-62 closed the refusal of the clauses of an application (#310)
+
+- **The checks for CI refuse every unit that holds a clause of an application** (landings/PLAN-59.md M1, major): `ListDocuments`, `VerifyOutput` and `VerifyFourEyes` read the standard dialect and end with `2`, while ADR-0016 tells the application to use such clauses.
+  [decided 2026-12-30, handle-open (1); staged 2026-12-30 as deliverable 1 of PLAN-62]
+  [keep: open_item — retire with the landing of PLAN-62]
+
+## PLAN-60 closed the cost of opening an index (#308)
+
+- **`StoreIndex.open` grows with the square of the documents that have a working branch:** 4.4 s for 1,000, 45 to 51 s for 3,000, measured by
+  the run of PLAN-43 (landings/PLAN-43.md); in no finding of the report. The design states the growth and no numbers (`git-store/doc/design.adoc:4063-4066`). No plan.
+  Cause: for each working branch the refresh lists every file of the whole collection and then keeps one document (`StoreIndex.java:985`, `files` and `contribute`).
+  [decided 2026-12-29, handle-open (1); staged 2026-12-30 as deliverable 5 of PLAN-60]
+  [keep: open_item — retire with its landing]
