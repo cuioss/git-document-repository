@@ -1,11 +1,11 @@
 {
-  "id": "PLAN-62",
-  "slug": "ci-checks-read-what-they-judge",
-  "workstream": "WS-08",
+  "id": "PLAN-64",
+  "slug": "review-of-one-revision",
+  "workstream": "WS-09",
   "status": "staged",
   "lane": "runbook",
   "plan_marshall_plan_id": "",
   "pr": "",
   "landing": "",
-  "seq": 62
+  "seq": 64
 }

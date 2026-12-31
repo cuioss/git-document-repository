@@ -1,11 +1,11 @@
 {
-  "id": "PLAN-63",
-  "slug": "rights-on-acts-and-the-offer",
-  "workstream": "WS-09",
+  "id": "PLAN-66",
+  "slug": "proofs-read-once-and-refusals-tested",
+  "workstream": "WS-08",
   "status": "staged",
   "lane": "runbook",
   "plan_marshall_plan_id": "",
   "pr": "",
   "landing": "",
-  "seq": 63
+  "seq": 66
 }
