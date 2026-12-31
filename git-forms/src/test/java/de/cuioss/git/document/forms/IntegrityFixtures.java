@@ -65,6 +65,10 @@ final class IntegrityFixtures {
             start draft
 
             state draft
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
                 link next edit [noop] ()
                     mechanism intermediate-save
                     do doc.perform
@@ -74,6 +78,10 @@ final class IntegrityFixtures {
                         performed -> review
 
             state review
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
                 link next note [noop] ()
                     do doc.perform
                         performed -> review

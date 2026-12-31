@@ -95,9 +95,9 @@ class ReopenOnSaveTest {
 
             assertAll(
                     () -> assertEquals(1, Objects.requireNonNull(first.version()).number(), "the first version"),
-                    () -> assertEquals(List.of(new PossibleTransitions.Entry("revise", "draft", null, false, false,
-                                    true), new PossibleTransitions.Entry("gdr-reopen", "draft", null, false, false,
-                                    true)), possible.transitions(),
+                    () -> assertEquals(List.of(new PossibleTransitions.Entry("revise", "draft", null, false, false),
+                                    new PossibleTransitions.Entry("gdr-reopen", "draft", null, false, false)),
+                            possible.transitions(),
                             "the declared transition, then the one the option adds"),
                     () -> assertEquals(reopened.commitId(), Objects.requireNonNull(saved).name(), "one save commit"),
                     () -> assertNull(reopened.version(), "a save, no version"),
@@ -202,12 +202,20 @@ class ReopenOnSaveTest {
                 start draft
 
                 state draft
+                    link next save [noop] ()
+                        mechanism save
+                        do doc.perform
+                            performed -> draft
                     link next submit [noop] ()
                         mechanism save
                         do doc.perform
                             performed -> review
 
                 state review
+                    link next save [noop] ()
+                        mechanism save
+                        do doc.perform
+                            performed -> review
                     link next approve [noop] ()
                         mechanism finalize
                         step-up no

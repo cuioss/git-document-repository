@@ -79,6 +79,10 @@ class VersionRulesTest {
             start draft
 
             state draft
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
                 link next store [noop] ()
                     mechanism save
                     do doc.perform
@@ -88,6 +92,10 @@ class VersionRulesTest {
                         performed -> review
 
             state review
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
                 link next approve [noop] ()
                     step-up no
                     do doc.perform
@@ -95,6 +103,10 @@ class VersionRulesTest {
 
             state approved
                 finalized
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> approved
                 link next annotate [noop] ()
                     mechanism save
                     do doc.perform

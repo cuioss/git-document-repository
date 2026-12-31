@@ -149,9 +149,12 @@ class DocumentUnitsTest {
                     () -> assertEquals(List.of(Optional.empty(), Optional.empty(), Optional.empty(),
                                     Optional.empty()), units.states().stream().map(units::notify).toList(),
                             "no state notifies"),
-                    () -> assertEquals(List.of(Optional.empty(), Optional.empty(), Optional.empty(),
-                                    Optional.empty()), units.states().stream().map(units::right).toList(),
-                            "no state declares a right"),
+                    () -> assertEquals(List.of(Optional.of("save"), Optional.of("save"), Optional.empty(),
+                                    Optional.empty()), units.states().stream()
+                                    .map(state -> units.save(state).map(Transition::id)).toList(),
+                            "draft and review offer the transition save"),
+                    () -> assertTrue(units.transitions().stream().allMatch(declared -> declared.right() == null),
+                            "no transition declares a right"),
                     () -> assertEquals("default@1", units.reference(), "the id and the version of the unit"));
         }
 
@@ -160,6 +163,8 @@ class DocumentUnitsTest {
                 + " identity verification")
         void transitions() {
             var units = DocumentUnits.defaultUnits();
+            var save = new Transition("save", "draft", "draft", Mechanism.SAVE, false, null);
+            var amend = new Transition("save", "review", "review", Mechanism.SAVE, false, null);
             var edit = new Transition("edit", "draft", "draft", Mechanism.INTERMEDIATE_SAVE, false, null);
             var submit = new Transition("submit", "draft", "review", Mechanism.SAVE, false, null);
             var approve = new Transition("approve", "review", "approved", Mechanism.FINALIZE, true, null);
@@ -168,10 +173,16 @@ class DocumentUnitsTest {
             var supersede = new Transition("supersede", "approved", "superseded", Mechanism.FINALIZE, true, null);
 
             assertAll(
-                    () -> assertEquals(List.of(edit, submit, approve, rework, revise, supersede),
+                    () -> assertEquals(List.of(save, edit, submit, amend, approve, rework, revise, supersede),
                             units.transitions(), "the transitions in the order of the unit"),
-                    () -> assertEquals(List.of(edit, submit), units.transitions("draft"), "out of draft"),
-                    () -> assertEquals(List.of(approve, rework), units.transitions("review"), "out of review"),
+                    () -> assertEquals(List.of(save, edit, submit), units.transitions("draft"), "out of draft"),
+                    () -> assertEquals(List.of(amend, approve, rework), units.transitions("review"),
+                            "out of review"),
+                    () -> assertEquals(List.of(Optional.of(save), Optional.of(amend), Optional.empty()),
+                            List.of(units.save("draft"), units.save("review"), units.save("approved")),
+                            "the transition save of each state"),
+                    () -> assertEquals(Optional.of(save), units.transition("save"),
+                            "by its id alone the one of the first state"),
                     () -> assertEquals(List.of(revise, supersede), units.transitions("approved"),
                             "out of approved"),
                     () -> assertEquals(List.of(), units.transitions("superseded"), "none out of superseded"),

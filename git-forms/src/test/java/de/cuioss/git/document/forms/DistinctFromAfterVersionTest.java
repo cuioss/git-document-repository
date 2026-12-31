@@ -63,11 +63,19 @@ class DistinctFromAfterVersionTest {
             start draft
 
             state draft
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
                 link next submit [noop] ()
                     do doc.perform
                         performed -> in-review
 
             state in-review
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> in-review
                 link next approve [noop] ()
                     distinct-from submit
                     do doc.perform
@@ -93,7 +101,8 @@ class DistinctFromAfterVersionTest {
 
     private static boolean reported(DocumentTransitionsTest.Fixture fixture, Caller caller, DocumentKey key) {
         return Objects.requireNonNull(fixture.transitions().possible(caller, key).value()).transitions().stream()
-                .filter(entry -> "publish".equals(entry.id())).findFirst().orElseThrow().samePerson();
+                .filter(entry -> "publish".equals(entry.id())).findFirst().orElseThrow()
+                .reason() == PossibleTransitions.Reason.PERFORMER_EXCLUDED;
     }
 
     @Test

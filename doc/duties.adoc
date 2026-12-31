@@ -465,7 +465,8 @@ The libraries know pseudonyms, roles and the names of rights. Who may do what is
 
 |Decide who may read a draft and a document, and who may write one.
 |application
-|The libraries check no reader; a transition without a right is open to every caller.
+|The libraries check no reader; a transition without a right is open to every caller, and so is the content of a
+document in a state whose transition `save` declares none.
 |xref:concepts/identity-and-signing.adoc#_one_technical_user[Identity and Signing, One Technical User]
 
 |Decide who may write the entry of another person, and who may set whose tags.

@@ -42,7 +42,7 @@ the planning, places each:
 |===
 
 xref:0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019] moves the document workflows onto the shared workflow engine. The states and transitions of a workflow are a unit
-of that engine (<<_one_workflow_file>>). The same decision replaces the right of a state, `reopen-on-save`, the
+of that engine (<<_one_workflow_file>>). The same decision replaces `reopen-on-save`, the
 reviewed commit and `distinct-from`, and amends the frozen state, the request to finalize and the assignment to a
 person, each with the step it names. Until that step has landed, each holds as it stands here. The placement rule
 itself stays.
@@ -102,7 +102,7 @@ operation
 |xref:../requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6]
 
 |Withdraw from review, approval in several steps
-|configuration: more transitions and states, each with its right
+|configuration: more states and transitions, each transition with its right
 |no code
 
 |A request to finalize by a user without the right
@@ -146,6 +146,11 @@ scope document
 start draft
 
 state draft
+    link next save [noop] ()
+        mechanism save
+        right edit
+        do doc.perform
+            performed -> draft
     link next submit [noop] ()
         right edit
         do doc.perform
@@ -186,16 +191,24 @@ Design: xref:../../git-forms/doc/design.adoc#workflow-unit[`git-forms` Design, T
 
 === Rights are declared and asked, never decided
 
-A right, declared with `right` on a transition, a stage operation or a state, is an opaque name. The library asks the application's
-`AccessCheck` with the user's pseudonym, the document and the name, before the identity verification and before
+A right, declared with `right` on a transition or a stage operation, is an opaque name. The library asks the
+application's `AccessCheck` with the user's pseudonym, the document and the name, before the identity verification and before
 anything is written.
 
 * A denial is the outcome `ACCESS_DENIED`. A check that cannot decide is `UNAVAILABLE` and never a denial.
-* The right of a transition or stage operation is asked on every call of it. The right of a state is asked for a
-  call that changes the content of the document in that state: a transition or stage operation that carries edits or
-  would save changed content from the draft of its caller, whoever wrote that draft, and attaching or detaching a
-  file (owner, 2026-12-23). The answer holds for the content the call saves: content that reaches the draft after the
-  check is not saved under it.
+* The right of a transition or stage operation is asked on every call of it.
+* Saving the content of a document in a state is the transition `save` of that state, and its right is the right to
+  change the content there. The id is reserved for it and may stand once in each state; every other id is unique in
+  the unit. It requires no identity verification and declares no `distinct-from` (owner, 2026-12-30).
+* Another transition or a stage operation that changes the content asks its own right and the right of the
+  transition `save` of the state (owner, 2026-12-30): a call that carries edits or would save changed content from
+  the draft of its caller, whoever wrote that draft (owner, 2026-12-23). Attaching or detaching a file asks the
+  right of the transition `save`. In a state without that transition each of them is refused. The answer holds for
+  the content the call saves: content that reaches the draft after the check is not saved under it.
+* The query (`DocumentTransitions.possible`) says of each transition whether the user may perform it, yes, no or
+  unknown, with the reason when not: the right is denied, the check could not decide, or a rule on the performer
+  excludes the user. A check that cannot decide one right leaves the transitions of that right unknown and fails
+  nothing else.
 * A workflow that declares a right cannot be used without a check.
 * The library lists the holders of a role (`PersonDirectory.find`), never the holders of a right: which role in which
   team holds a right is the application's model.
@@ -215,7 +228,7 @@ Four features of the placement must hold whoever writes and however many writers
 workflow unit; the fourth, the reviewed commit, is passed with the call and declared nowhere. `DocumentTransitions`
 checks each before anything is written and again on every attempt of a save, against the tip that attempt commits on, so
 a writer that races another is refused and nothing is saved. `Attachments` writes into the draft of the caller and saves
-nothing: it checks the frozen state and the right of the state once, before it writes the draft.
+nothing: it checks the frozen state and the right of the transition `save` once, before it writes the draft.
 
 [source]
 ----
@@ -224,6 +237,10 @@ reopen-on-save draft
 start draft
 
 state draft
+    link next save [noop] ()
+        mechanism save
+        do doc.perform
+            performed -> draft
     link next submit [noop] ()
         do doc.perform
             performed -> in-review

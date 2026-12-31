@@ -60,14 +60,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The right of a state for the attached files of a document (GDR-FORMS-5, GDR-FORMS-3): {@link Attachments#attach}
- * and {@link Attachments#detach} change the content of a document in its current state, so they ask the
- * {@link AccessCheck} for the right that state declares, before a byte is read and before anything is written; a
- * state without a right asks nothing, and a workflow whose state declares a right is refused without a check.
+ * The right of the transition {@code save} for the attached files of a document (GDR-FORMS-5, GDR-FORMS-3):
+ * {@link Attachments#attach} and {@link Attachments#detach} change the content of a document in its current state, so
+ * they ask the {@link AccessCheck} for the right of the transition {@code save} of that state, before a byte is read
+ * and before anything is written; a transition {@code save} without a right asks nothing, a state that offers none
+ * takes no attached file and loses none, and a workflow whose transition {@code save} declares a right is refused
+ * without a check.
  * <p>
  * The workflow, the right, the outcomes and the details are the contract and kept as literals.
  */
-@DisplayName("Attachments, the right of the state (GDR-FORMS-5)")
+@DisplayName("Attachments, the right of the transition save (GDR-FORMS-5)")
 class AttachmentsAccessTest {
 
     private static final Caller AUTHOR = TestPersons.caller("p-author");
@@ -115,7 +117,7 @@ class AttachmentsAccessTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: attach in a state whose right is denied is ACCESS_DENIED, nothing read or written")
+    @DisplayName("GDR-FORMS-5: attach in a state whose transition save is denied is ACCESS_DENIED, nothing read or written")
     void attachDenied(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
@@ -127,9 +129,9 @@ class AttachmentsAccessTest {
 
             assertAll(
                     () -> assertEquals(FormsResult.of(FormsOutcome.ACCESS_DENIED,
-                            "access: denied in the current state"), result, "refused by the check"),
+                            "access: denied for changed content"), result, "refused by the check"),
                     () -> assertEquals(List.of(new AccessRequest("p-author", key, "edit")), check.requests,
-                            "asked once, for the right of the initial state of a new document"),
+                            "asked once, for the right of the transition save of the initial state of a new document"),
                     () -> assertEquals(0, unread.reads(), "nothing read"),
                     () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key))),
                             "no draft written"));
@@ -137,7 +139,7 @@ class AttachmentsAccessTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: attach and detach ask the right of the state on every call; a denied detach keeps the file")
+    @DisplayName("GDR-FORMS-5: attach and detach ask the right of the transition save on every call; a denied detach keeps the file")
     void attachAndDetach(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
@@ -160,7 +162,7 @@ class AttachmentsAccessTest {
 
             assertAll(
                     () -> assertEquals(FormsOutcome.ACCESS_DENIED, denied.outcome(), "the detach refused"),
-                    () -> assertEquals("access: denied in the current state", denied.detail(), "the detail"),
+                    () -> assertEquals("access: denied for changed content", denied.detail(), "the detail"),
                     () -> assertEquals(1, afterDenial, "the denied detach keeps the file"),
                     () -> assertTrue(detached.isOk(), "the granted detach"),
                     () -> assertEquals(0, attachedFiles(fixture, key), "the file removed"),
@@ -170,7 +172,7 @@ class AttachmentsAccessTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: a state without a right asks nothing; a check that cannot decide is UNAVAILABLE")
+    @DisplayName("GDR-FORMS-5: a transition save without a right asks nothing; a check that cannot decide is UNAVAILABLE")
     void stateWithoutRightAndUnavailable(@Remote LocalRemote remote) {
         var main = seedMain(remote);
         var inReview = document();
@@ -190,10 +192,49 @@ class AttachmentsAccessTest {
 
             assertAll(
                     () -> assertTrue(open.isOk(), () -> "attached in review: " + open.outcome() + " " + open.detail()),
-                    () -> assertEquals(0, asked, "the state review declares no right: the check is not called"),
+                    () -> assertEquals(0, asked, "the transition save of review declares no right: the check is not called"),
                     () -> assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.UNAVAILABLE,
                             "access: the check could not decide")), unavailable, "passed on, not a denial"),
                     () -> assertEquals(0, unread.reads(), "nothing read"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: attach and detach in a state without the transition save are TRANSITION_REFUSED,"
+            + " nothing asked, read or written")
+    void stateWithoutSave(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var finalized = document();
+        var moving = document();
+        commit(remote.repository(), StoreReferences.target(finalized),
+                stored(directory(finalized) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "approved"), main);
+        var inReview = commit(remote.repository(), StoreReferences.target(moving),
+                stored(directory(moving) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "review"), main);
+        var check = new Recording(Map.of());
+        var unread = new Unread();
+        var refused = FormsResult.of(FormsOutcome.TRANSITION_REFUSED, "content: the current state offers no save");
+        try (var fixture = open(remote, check)) {
+            value(fixture.writer().fetch());
+            var attachments = attachments(fixture, check);
+            var attached = attachments.attach(AUTHOR, moving, "offer.pdf", PDF, new ByteArrayInputStream(CONTENT),
+                    CONTENT.length, "Attach");
+            assertTrue(attached.isOk(), () -> "attached in review: " + attached.outcome() + " " + attached.detail());
+            commit(remote.repository(), StoreReferences.target(moving),
+                    stored(directory(moving) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "approved"), inReview);
+            value(fixture.writer().fetch());
+
+            var attach = attachments.attach(AUTHOR, finalized, "offer.pdf", PDF, unread, CONTENT.length, "Attach");
+            var detach = attachments.detach(AUTHOR, moving, Objects.requireNonNull(attached.value()), "Detach");
+
+            assertAll(
+                    () -> assertEquals(refused, attach, "attach"),
+                    () -> assertEquals(0, unread.reads(), "nothing read"),
+                    () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-author", finalized))),
+                            "no draft written"),
+                    () -> assertEquals(refused.outcome(), detach.outcome(), "detach"),
+                    () -> assertEquals(refused.detail(), detach.detail(), "the detail of the detach"),
+                    () -> assertEquals(1, attachedFiles(fixture, moving), "the refused detach keeps the file"),
+                    () -> assertEquals(List.of(), check.requests, "no right is asked"));
         }
     }
 
@@ -219,13 +260,17 @@ class AttachmentsAccessTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: a workflow whose state declares a right is refused without a check; rights elsewhere are not")
+    @DisplayName("GDR-FORMS-5: a workflow whose transition save declares a right is refused without a check; rights elsewhere are not")
     void missingCheckRefusedAtConstruction(@Remote LocalRemote remote) {
         seedMain(remote);
         var onTransitionOnly = TestWorkflow.of("""
                 start draft
 
                 state draft
+                    link next save [noop] ()
+                        mechanism save
+                        do doc.perform
+                            performed -> draft
                     link next submit [noop] ()
                         right submit
                         do doc.perform
@@ -245,9 +290,9 @@ class AttachmentsAccessTest {
                     "offer.pdf", PDF, new ByteArrayInputStream(CONTENT), CONTENT.length, "Attach");
 
             assertAll(
-                    () -> assertEquals("access: the state draft declares a right and no access check was passed",
+                    () -> assertEquals("access: the transition save of the state draft declares a right and no access check was passed",
                             refused.getMessage(), "the state is named"),
-                    () -> assertTrue(attached.isOk(), "no state declares a right: no check is needed"));
+                    () -> assertTrue(attached.isOk(), "no transition save declares a right: no check is needed"));
         }
     }
 }

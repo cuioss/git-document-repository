@@ -22,24 +22,27 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What a user may do with a document or entry in its current state (GDR-FORMS-5), as
- * {@link DocumentTransitions#possible} computes it: whether the user may change its content, and every transition the
- * workflow has from that state, each with whether the user holds its right. A transition the user does not hold the
- * right of is listed with {@code granted} {@code false}, and one whose {@code distinct-from} names the user with
- * {@code samePerson} {@code true}, so an application shows each with its reason.
+ * The offer (GDR-FORMS-5, ADR-0019): what a user may do with a document or entry in its current state, as
+ * {@link DocumentTransitions#possible} computes it. It names every transition the workflow engine offers a document in
+ * that state, each with what it needs, whether the user may perform it and the reason when not, and whether the user
+ * may change the content, which follows from the transition {@code save} of the state.
+ * <p>
+ * A reason is one of a closed set and names neither a person nor a right (GDR-NFR-3). An answer of
+ * {@link Granted#YES} says that the call is not refused for one of these reasons while nothing moved: the access
+ * check is asked again by the call, and the branch may move between the two.
  *
  * @param state       the current state of the document or entry
- * @param editable    whether the user may change the content in that state: {@code false} for a frozen state, else
- *                    {@code true} for a state without a right and the decision of the {@link AccessCheck} about the
- *                    right of the state
+ * @param editable    whether the user may change the content in that state: what the transition that saves the content
+ *                    of the state says ({@link DocumentUnits#save}), and {@link Granted#NO} for a state that offers
+ *                    none and for a frozen state
  * @param frozen      whether the state is marked {@code frozen} (GDR-FORMS-17): nothing writes the document or
  *                    entry any more, and no transition leaves the state
- * @param transitions the transitions whose {@code from} is the current state, in the order of the unit, the
+ * @param transitions the transitions the engine offers in the current state, in the order of the unit, the
  *                    transition {@value DocumentUnits#REOPEN_ID} of a workflow with {@code reopen-on-save} last,
  *                    unmodifiable
  * @since 0.1
  */
-public record PossibleTransitions(String state, boolean editable, boolean frozen, List<Entry> transitions) {
+public record PossibleTransitions(String state, Granted editable, boolean frozen, List<Entry> transitions) {
 
     /**
      * Checks and copies the components.
@@ -48,23 +51,62 @@ public record PossibleTransitions(String state, boolean editable, boolean frozen
      * @param editable    whether the user may change the content
      * @param frozen      whether the state is frozen
      * @param transitions the transitions
-     * @throws NullPointerException if {@code state}, {@code transitions} or one of them is {@code null}
+     * @throws NullPointerException if {@code state}, {@code editable}, {@code transitions} or one of them is
+     *                              {@code null}
      */
     public PossibleTransitions {
         Objects.requireNonNull(state, "state");
+        Objects.requireNonNull(editable, "editable");
         transitions = List.copyOf(Objects.requireNonNull(transitions, "transitions"));
     }
 
     /**
-     * Creates the answer for a state that is not frozen.
+     * Whether a user may perform a transition, or change the content.
      *
-     * @param state       the current state
-     * @param editable    whether the user may change the content
-     * @param transitions the transitions
-     * @throws NullPointerException if {@code state}, {@code transitions} or one of them is {@code null}
+     * @since 0.1
      */
-    public PossibleTransitions(String state, boolean editable, List<Entry> transitions) {
-        this(state, editable, false, transitions);
+    public enum Granted {
+
+        /** The user may: no right is needed or the access check granted it, and no rule on the performer excludes the user. */
+        YES,
+
+        /** The user may not, for the {@link Reason} beside it. */
+        NO,
+
+        /** The access check could not decide about the right, so the library does not know. */
+        UNKNOWN
+    }
+
+    /**
+     * Why a transition is not granted. The set is closed, and no value names a person or a right.
+     *
+     * @since 0.1
+     */
+    public enum Reason {
+
+        /** The access check denied the right of the transition; performing it ends {@link FormsOutcome#ACCESS_DENIED}. */
+        RIGHT_DENIED,
+
+        /**
+         * The access check could not decide about the right of the transition; performing it ends as the passed-on
+         * {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} while the check stays undecided.
+         */
+        CHECK_UNDECIDED,
+
+        /**
+         * The rule on the performer of the transition ({@code distinct-from}, GDR-FORMS-20) names the user; performing
+         * it ends {@link FormsOutcome#SAME_PERSON}.
+         */
+        PERFORMER_EXCLUDED;
+
+        /**
+         * What the offer says about a transition with this reason.
+         *
+         * @return {@link Granted#UNKNOWN} for {@link #CHECK_UNDECIDED}, {@link Granted#NO} for every other reason
+         */
+        public Granted granted() {
+            return this == CHECK_UNDECIDED ? Granted.UNKNOWN : Granted.NO;
+        }
     }
 
     /**
@@ -75,15 +117,12 @@ public record PossibleTransitions(String state, boolean editable, boolean frozen
      * @param right     the right the transition declares, or {@code null} for a transition open to every caller
      * @param stepUp    whether the transition requires identity verification (GDR-FORMS-7)
      * @param finalizes whether the transition is on the mechanism {@code finalize} and so creates a version
-     * @param granted   whether the user may perform it as far as its right goes: {@code true} for a transition
-     *                  without a right, else the decision of the {@link AccessCheck}
-     * @param samePerson whether the {@code distinct-from} of the transition names the user (GDR-FORMS-20), so
-     *                  performing it ends {@link FormsOutcome#SAME_PERSON}; {@code false} for a transition without
-     *                  the rule
+     * @param granted   whether the user may perform it
+     * @param reason    why not, {@code null} exactly when {@code granted} is {@link Granted#YES}
      * @since 0.1
      */
     public record Entry(String id, String to, @Nullable String right, boolean stepUp, boolean finalizes,
-    boolean granted, boolean samePerson) {
+    Granted granted, @Nullable Reason reason) {
 
         /**
          * Checks the components.
@@ -93,29 +132,48 @@ public record PossibleTransitions(String state, boolean editable, boolean frozen
          * @param right     the right, or {@code null}
          * @param stepUp    whether identity verification is required
          * @param finalizes whether the transition finalizes
-         * @param granted   whether the right is granted
-         * @param samePerson whether the rule {@code distinct-from} names the user
-         * @throws NullPointerException if {@code id} or {@code to} is {@code null}
+         * @param granted   whether the user may perform it
+         * @param reason    why not, or {@code null}
+         * @throws NullPointerException     if {@code id}, {@code to} or {@code granted} is {@code null}
+         * @throws IllegalArgumentException if {@code granted} is not what the reason says ({@link Reason#granted()}),
+         *                                  {@link Granted#YES} without one
          */
         public Entry {
             Objects.requireNonNull(id, "id");
             Objects.requireNonNull(to, "to");
+            Objects.requireNonNull(granted, "granted");
+            if (granted != (reason == null ? Granted.YES : reason.granted())) {
+                throw new IllegalArgumentException("granted: not what the reason says");
+            }
         }
 
         /**
-         * Creates the entry of a transition whose {@code distinct-from} does not name the user.
+         * Creates the entry of a transition the user may perform.
          *
          * @param id        the id
          * @param to        the state entered
          * @param right     the right, or {@code null}
          * @param stepUp    whether identity verification is required
          * @param finalizes whether the transition finalizes
-         * @param granted   whether the right is granted
          * @throws NullPointerException if {@code id} or {@code to} is {@code null}
          */
-        public Entry(String id, String to, @Nullable String right, boolean stepUp, boolean finalizes,
-                boolean granted) {
-            this(id, to, right, stepUp, finalizes, granted, false);
+        public Entry(String id, String to, @Nullable String right, boolean stepUp, boolean finalizes) {
+            this(id, to, right, stepUp, finalizes, Granted.YES, null);
+        }
+
+        /**
+         * The entry of a transition of a unit.
+         *
+         * @param transition the transition
+         * @param reason     why the user may not perform it, or {@code null} for a transition the user may perform
+         * @return the entry
+         * @throws NullPointerException if {@code transition} is {@code null}
+         */
+        public static Entry of(Transition transition, @Nullable Reason reason) {
+            Objects.requireNonNull(transition, "transition");
+            return new Entry(transition.id(), transition.to(), transition.right(), transition.stepUp(),
+                    transition.mechanism() == Mechanism.FINALIZE, reason == null ? Granted.YES : reason.granted(),
+                    reason);
         }
     }
 }

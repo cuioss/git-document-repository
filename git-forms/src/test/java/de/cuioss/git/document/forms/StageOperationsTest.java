@@ -140,6 +140,10 @@ class StageOperationsTest {
             start draft
 
             state draft
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
                 link next edit [noop] ()
                     mechanism intermediate-save
                     do doc.perform
@@ -154,6 +158,10 @@ class StageOperationsTest {
                         performed -> review
 
             state review
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
                 link next approve [noop] ()
                     mechanism finalize
                     step-up no

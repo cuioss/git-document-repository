@@ -211,9 +211,10 @@ class DocumentTransitionsFinalizeRetryTest {
             value(fixture.writer().fetch());
             var incomplete = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
             var firstVersion = Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN));
-            performed(fixture.perform(AUTHOR, ATTESTATION, key, "revise",
+            // approved offers no transition save: the content changes with the submit out of draft
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "revise", List.of()));
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit",
                     List.of(new GitTreeEdit.Put(document, data("Second", "owner")))));
-            performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
 
             var notFinalized = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
             var saved = tip(remote.repository(), target);
@@ -263,8 +264,8 @@ class DocumentTransitionsFinalizeRetryTest {
             var v1 = tip(remote.repository(), StoreReferences.version(key, 1));
             List<GitTreeEdit> edits = changed ? List.of(new GitTreeEdit.Put(document, data("Second", "owner")))
                     : List.of();
-            performed(fixture.perform(AUTHOR, ATTESTATION, key, "revise", edits));
-            performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "revise", List.of()));
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", edits));
             operations.fail(call, failure, 1);
 
             var first = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
@@ -357,6 +358,10 @@ class DocumentTransitionsFinalizeRetryTest {
             start draft
 
             state draft
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
                 link next submit [noop] ()
                     mechanism save
                     do doc.perform
@@ -367,6 +372,10 @@ class DocumentTransitionsFinalizeRetryTest {
                         performed -> approved
 
             state review
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
                 link next approve [noop] ()
                     mechanism finalize
                     do doc.perform
@@ -443,18 +452,30 @@ class DocumentTransitionsFinalizeRetryTest {
             start draft
 
             state draft
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
                 link next submit [noop] ()
                     mechanism save
                     do doc.perform
                         performed -> review
 
             state review
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
                 link next approve [noop] ()
                     mechanism finalize
                     do doc.perform
                         performed -> approved
 
             state approved
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> approved
                 link next amend [noop] ()
                     mechanism save
                     do doc.perform
@@ -570,6 +591,10 @@ class DocumentTransitionsFinalizeRetryTest {
             start draft
 
             state draft
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
                 link next approve [noop] ()
                     mechanism finalize
                     do doc.perform
@@ -809,10 +834,10 @@ class DocumentTransitionsFinalizeRetryTest {
                 COLLECTION + "/" + draft.id() + "/document.yaml", data(title, "owner"))))).key();
     }
 
-    /** Performs {@code revise} with the edits and {@code submit}, each asserted performed. */
+    /** Performs {@code revise} and {@code submit} with the edits, each asserted performed. */
     private static void cycle(Fixture fixture, DocumentKey key, List<GitTreeEdit> edits) {
-        performed(fixture.perform(AUTHOR, ATTESTATION, key, "revise", edits));
-        performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of()));
+        performed(fixture.perform(AUTHOR, ATTESTATION, key, "revise", List.of()));
+        performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", edits));
     }
 
     /** The parents of a commit, in order. */

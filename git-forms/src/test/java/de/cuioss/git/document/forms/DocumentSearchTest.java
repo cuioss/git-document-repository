@@ -103,12 +103,20 @@ class DocumentSearchTest {
             start draft
 
             state draft
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
                 link next submit [noop] ()
                     mechanism save
                     do doc.perform
                         performed -> review
 
             state review
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
                 link next close [noop] ()
                     mechanism save
                     do doc.perform
@@ -135,6 +143,10 @@ class DocumentSearchTest {
             start open
 
             state open
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> open
                 link next finish [noop] ()
                     mechanism save
                     do doc.perform

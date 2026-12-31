@@ -41,7 +41,10 @@ public enum FormsOutcome implements FormsResult.Outcome {
     /** Mismatch: raised by the check of the generated output against its data. */
     MISMATCH,
 
-    /** Transition refused: raised by the workflow for a transition it does not allow. */
+    /**
+     * Transition refused: raised by the workflow for a transition it does not allow, and for a change of the content
+     * in a state that offers no transition {@code save} (GDR-FORMS-5).
+     */
     TRANSITION_REFUSED,
 
     /**

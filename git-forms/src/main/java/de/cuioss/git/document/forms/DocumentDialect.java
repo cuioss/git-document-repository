@@ -63,8 +63,7 @@ import org.jspecify.annotations.Nullable;
  * The clauses carry what a state and a transition declare:
  * <ul>
  * <li>on a state {@value #FINALIZED} (a transition into the state finalizes), {@value #FROZEN} (a document finalized
- * into the state is never written again, GDR-FORMS-17), {@value #NOTIFIED} with {@code <team>/<role>} and
- * {@value #RIGHT} with the right a caller needs to change the content of a document in the state;</li>
+ * into the state is never written again, GDR-FORMS-17) and {@value #NOTIFIED} with {@code <team>/<role>};</li>
  * <li>in the header {@value #REOPEN_ON_SAVE} with a state that is not marked {@value #FINALIZED} (GDR-FORMS-18);</li>
  * <li>on a transition {@value #MECHANISM} with {@code intermediate-save}, {@code save} or {@code finalize} (without
  * it a transition into a state marked {@value #FINALIZED} is on {@code finalize} and every other on {@code save}),
@@ -73,6 +72,9 @@ import org.jspecify.annotations.Nullable;
  * {@value #DISTINCT_FROM} with ids of transitions of the unit and the word
  * {@value Transition.Distinct#EVERY_EDITOR} (GDR-FORMS-20).</li>
  * </ul>
+ * A right stands on a transition and never on a state. The content of a document in a state is saved by the
+ * transition {@value DocumentUnits#SAVE_ID} of that state, which stays in the state on the mechanism {@code save}; its
+ * right is the right a caller needs to change the content there (GDR-FORMS-5).
  * A clause stands at most once at its place. A value of {@value #RIGHT} and of {@value #NOTIFIED} is written without a
  * blank, in the characters the text format of the engine takes in a clause.
  * <p>
@@ -105,7 +107,7 @@ public final class DocumentDialect {
     /** The clause of a state that names the holders of a role in a team a document in the state is brought to. */
     public static final String NOTIFIED = "notify";
 
-    /** The clause of a state and of a transition that names a right. */
+    /** The clause of a transition that names the right a caller needs to perform it. */
     public static final String RIGHT = "right";
 
     /** The clause of the header that names the state a save of a finalized document reopens it into. */
@@ -191,7 +193,7 @@ public final class DocumentDialect {
                 .clause(new Mark(FINALIZED))
                 .clause(new Mark(FROZEN))
                 .clause(new Notified())
-                .clause(new Value(RIGHT, Set.of(Place.STATE, Place.ACT)))
+                .clause(new Value(RIGHT, Set.of(Place.ACT)))
                 .clause(new OneWord(REOPEN_ON_SAVE, Set.of(Place.HEADER), Set.of()))
                 .clause(new OneWord(MECHANISM, Set.of(Place.ACT),
                         Arrays.stream(Mechanism.values()).map(Mechanism::fileName)

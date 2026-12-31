@@ -76,10 +76,14 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("DocumentTransitions and Attachments, a status the unit has no place for")
 class UndeclaredStateTest {
 
-    /** The states of the unit after its frozen state {@code released}, which declared the right {@code archive}. */
+    /** The states of the unit after its frozen state {@code released}. */
     private static final String STATES = """
 
             state draft
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
                 link next edit [noop] ()
                     mechanism intermediate-save
                     do doc.perform
@@ -90,6 +94,10 @@ class UndeclaredStateTest {
                         performed -> review
 
             state review
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
                 link next rework [noop] ()
                     mechanism save
                     do doc.perform
@@ -103,7 +111,6 @@ class UndeclaredStateTest {
             state published terminal done success
                 finalized
                 frozen
-                right archive
             """;
 
     /** The unit after its frozen state {@code released} was renamed, without a migration. */
@@ -202,7 +209,8 @@ class UndeclaredStateTest {
                         if (readable) {
                             assertEquals(List.of(), Objects.requireNonNull(possible.value(),
                                     "the state is reported").transitions(), "nothing offered");
-                            assertFalse(Objects.requireNonNull(possible.value()).editable(), "not editable");
+                            assertEquals(PossibleTransitions.Granted.NO, Objects.requireNonNull(possible.value()).editable(),
+                                    "not editable");
                         } else {
                             assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), possible.outcome(),
                                     "the query is refused");
@@ -217,9 +225,9 @@ class UndeclaredStateTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-17: after its frozen state with a right was renamed, reopen, complete, attach and a"
+    @DisplayName("GDR-FORMS-17: after its frozen state was renamed, reopen, complete, attach and a"
             + " transition are refused, nothing is written, and the possible transitions offer nothing")
-    void renamedFrozenStateWithARight(@Remote LocalRemote remote) {
+    void renamedFrozenState(@Remote LocalRemote remote) {
         var key = document();
         var seeded = StageOperationsTest.seed(remote, key, "released",
                 StageOperationsTest.completed(Map.of("relevant", false)), null, null);
@@ -245,7 +253,7 @@ class UndeclaredStateTest {
                     () -> assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, DETAIL)), attached,
                             "attach"),
                     () -> assertEquals(UNDECLARED, released, "a transition"),
-                    () -> assertEquals(FormsResult.ok(new PossibleTransitions("released", false, false, List.of())),
+                    () -> assertEquals(FormsResult.ok(new PossibleTransitions("released", PossibleTransitions.Granted.NO, false, List.of())),
                             possible, "not editable and no transition"),
                     () -> assertEquals(List.of(), check.rights(), "no right is asked for a state without rules"),
                     () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)), "nothing saved"),
@@ -315,7 +323,7 @@ class UndeclaredStateTest {
 
             assertAll(
                     () -> assertEquals("draft", possible.state(), "the initial state"),
-                    () -> assertEquals(List.of("edit", "submit"),
+                    () -> assertEquals(List.of("save", "edit", "submit"),
                             possible.transitions().stream().map(PossibleTransitions.Entry::id).toList(),
                             "with its transitions"));
         }
@@ -338,7 +346,7 @@ class UndeclaredStateTest {
 
             assertAll(
                     () -> assertEquals("review", possible.state(), "the state the migration leads to"),
-                    () -> assertEquals(List.of("rework", "release"),
+                    () -> assertEquals(List.of("save", "rework", "release"),
                             possible.transitions().stream().map(PossibleTransitions.Entry::id).toList(),
                             "with its transitions"),
                     () -> assertNull(reworked.version(), "the transition saved, as a save does"),
