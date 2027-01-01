@@ -264,7 +264,14 @@ the content of each file by path. It returns the value the index keeps, never th
 document out. The default method `reads(path)` answers `true`; a contributor that overrides it with `false` for a
 path receives no content of that file, and the index does not open it. So a large file a contributor does not need,
 an attached file of `git-forms` for example, is never held in memory. Such a file still counts as content of the
-document: a change of it calls the contributor again (`StoreIndexTest.unreadFileIsNotOpened`). It runs on the refresh thread under the index lock, so it returns within milliseconds, decoding the
+document: a change of it calls the contributor again (`StoreIndexTest.unreadFileIsNotOpened`).
+
+`document.withheld()` names the paths the contributor reads whose content the index does not hand over: an entry that
+is no regular file, such as a symbolic link, and a file above 16 MiB. Look at it first: a contributor that ignores it
+takes the document for one without that file. Answer a marker value, as `git-forms` does with
+`DocumentEntry.unreadable()`, when your finder is to report the document, or `null` to leave it out.
+
+The contributor runs on the refresh thread under the index lock, so it returns within milliseconds, decoding the
 files it is given and calling no remote service. A save, finalize or fetch it makes never waits for a
 `CommitListener`: the thread that holds the listener's subscription delivers the move.
 
@@ -409,7 +416,8 @@ Source: `CommitListenerTest.throwingListenerPropagatesToTheSave`, whose message 
 unsubscribes. Nothing about a subscription is kept, so derive work that must not be lost from the Git state at start.
 A subscription to a branch that does not exist yet throws `UncheckedIOException`, cause `ReferenceListingException`
 of `git-core`, and registers nothing while the branches of the clone cannot be listed in full
-(xref:usage.adoc#_listen_to_new_commits[Usage, Listen to new commits]).
+(xref:usage.adoc#_listen_to_new_commits[Usage, Listen to new commits]). `subscribe` from inside a `SaveStep` or an
+`AnchorProvider` throws an `IllegalStateException` and registers nothing (`NestedWriterCallTest`).
 
 *Failure behaviour.* A listener handles its own failures. An exception it throws propagates out of the save, finalize
 or fetch that triggered the call, or out of `subscribe` when the subscription delivers while it starts.

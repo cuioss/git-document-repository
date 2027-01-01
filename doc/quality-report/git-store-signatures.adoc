@@ -216,6 +216,8 @@ A test with hand-built blobs showed that the code refuses all these cases today.
 
 *Recommendation:* Add one parameterised test over hand-built blobs with the expected reason per case. Assert the reason in `malformed` too.
 
+*Fixed:* #314, `SshSignaturesTest.handBuiltBlob` holds a hand-built blob per case, each with its expected reason: a wrong preamble, version 0 and 2, bytes after the blob and after the signature, an unknown hash name, another signature type, a longer and a shorter signature, and the accepted hash `sha256`. `malformed` asserts the reason of each input. The signature length has no reason of its own: the JDK refuses such a signature as well, so a test cannot tell which of the two refused it.
+
 [#STORE-D-4]
 === STORE-D-4: The store accepts keys that OpenSSH rejects
 

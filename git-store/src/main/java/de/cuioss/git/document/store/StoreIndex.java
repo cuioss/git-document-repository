@@ -83,8 +83,8 @@ import org.jspecify.annotations.Nullable;
  * kept as suppressed instead, and one instance thrown by both propagates as the cause of an
  * {@link IllegalArgumentException} ({@link StoreEvents}). Before it leaves, a
  * {@code finally} records the document on its source together with the content it failed with, the blob id of each of
- * its paths and whether it is a regular file, and the commit the source was read at. The next refresh, which the next save, finalize or fetch of the
- * writer runs because the index is stale, also one that moves nothing, does not call the contributor for that document
+ * its paths and whether it is a regular file, and the commit the source was read at. The next refresh, which the next
+ * save, finalize or fetch of the writer runs because the index is stale, also one that moves nothing, does not call the contributor for that document
  * while its content on that source is unchanged and the source is at that commit: the document keeps the entry it had
  * on that source before, or stays out of the index when it had none, the skip is logged ({@code GIT_STORE-117}, with
  * the alias, the source and the key of the document, on every refresh that skips it), and the other documents of the
@@ -137,8 +137,7 @@ import org.jspecify.annotations.Nullable;
  * the document is without it. A path the contributor does not read ({@link IndexContributor#reads}), such as an
  * attached binary, is not opened. Every path counts as content of its document, with its blob id and with whether it is
  * a regular file, so a symbolic link that is replaced by a file passes the document again, also when both have one
- * blob id. A source commit JGit cannot
- * parse, or a source tree that ends inside an entry, is read as a {@code CorruptObjectException} (checked against JGit
+ * blob id. A source commit JGit cannot parse, or a source tree that ends inside an entry, is read as a {@code CorruptObjectException} (checked against JGit
  * 8.0.0.202612020050-r) and makes its source unreadable the same way.
  * <p>
  * Refreshes are serialised by the lock of the index, the one lock of the writer's {@link StoreEvents} shared by every

@@ -316,7 +316,7 @@ Checked on 2026-12-24 in the GitHub Advisory Database and in OSV.
 
 |A large blob is loaded into memory
 |Its size is asked before it is opened (`RepositoryReader.readBlob`); the index keeps the source as it was
-|`RepositoryReaderTest#looseBlobAboveTheLimitIsNeverOpened`, `StoreIndexTest#oversizedBlobKeepsPreviousEntries`
+|`RepositoryReaderTest#looseBlobAboveTheLimitIsNeverOpened`, `StoreIndexTest#pathWithoutContentIsTold`
 
 |An upload is larger than allowed or than declared
 |The bound applies to the declared length before a byte is read; another length is refused

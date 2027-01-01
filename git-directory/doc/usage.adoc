@@ -1009,7 +1009,7 @@ The person directory and the catalogs answer the same way in two more cases, wit
   of its clone, as with a commit in the history of `main` that cannot be read
   (xref:../../git-store/doc/usage.adoc#_fetch[Using `git-store`, Fetch]). The instance then reads no `main` and would
   answer as a repository without persons and catalogs; it answers `UNAVAILABLE` instead, while
-  `writer.takenOut()` names `refs/heads/main`. The first fetch that can check `main` again clears it, without a new
+  `writer.takenOut()` names `refs/heads/main`. So is a read during which `main` was out, also when it has returned. The first fetch that can check `main` again clears it, without a new
   open. A repository whose `main` was never pushed is empty and answers `OK`.
 * *New commits of `main` could not be read for a moment.* The store keeps them queued and tells the listener
   (`CommitListener.missed`, `GIT_STORE-127`); the instance logs `GIT_DIRECTORY-102` and answers `UNAVAILABLE` until

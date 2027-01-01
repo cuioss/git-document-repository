@@ -1357,7 +1357,8 @@ collection and key branch; a save re-reads only changed documents. `StoreIndex.s
 date's index.
 
 *Contributor.* `IndexContributor<E>` receives an `IndexContributor.Document`: the `DocumentKey`, its source, and each
-file's content by path, grouped by `DocumentPaths` (<<GDR-STORE-2>>). It returns the entry value, or `null` to leave
+file's content by path, grouped by `DocumentPaths` (<<GDR-STORE-2>>), and the paths it reads whose content is not
+handed over (_A file that is not handed over_ below). It returns the entry value, or `null` to leave
 the document out; the index keeps only the value. `StoreIndex.open(writer, contributors)` takes one contributor per
 `DocumentCollection` and returns a `StoreResult<StoreIndex<E>>`: `MALFORMED` for two collections of one name, the
 passed-on `FAILED`, detail `index: <exception class>`, when the clone cannot be read. A branch whose reference file is
@@ -1402,6 +1403,15 @@ its previous entries (a new one stays out), marks the index stale, and is logged
 source class (`main`, `working branch`, `collection branch` or `key branch`) and the exception's class name. Its reference name,
 which may carry a document id, is never logged. Every other source is published fresh. Only a failure to read the
 clone's references keeps the whole previous index.
+
+*A file that is not handed over.* `IndexContributor.Document.withheld()` holds the paths the contributor reads whose
+content it does not get: an entry that is no regular or executable file, a symbolic link or a gitlink, whose object is
+not opened, and a file above `ExplicitSave.BLOB_LIMIT` (<<GDR-STORE-21>>), whose size is asked before it is opened.
+The source and a snapshot stay readable, and the contributor decides what its document is without the file: one that
+ignored it would take a document for one without that file (`StoreIndexTest.pathWithoutContentIsTold`,
+`snapshotTellsWhatItDoesNotHandOver`). A path the contributor does not read is not told. The index keeps every path of
+a document with its object id and whether it is a regular file, also a path that is neither read nor told, and compares
+both when it decides whether the record of a failed document still holds (`StoreIndexTest.repairedLinkDropsTheRecord`).
 
 *Fetch.* `StoreWriter.fetch()` fetches the remote through the hold of the clone with `FETCH_REF_SPECS`, pruning, and
 the technical user's credentials, under the shared maintenance side and the transport lock (<<GDR-STORE-3>>). The
@@ -1454,12 +1464,12 @@ writer; whether it calls the listeners depends on whether the document failed be
 * *Record.* The contributor of each document is called twice, for the paths it reads (`reads`) and, once their blobs
   were read, for the entry (`contribute`), each in a `try`/`finally` with a completion flag (`StoreIndex.recording`).
   When a call does not complete, the `finally` records the document on its source with the content it failed with,
-  the blob id of each of its files, and the commit the source was read at. When both complete, the document's record
+  the object id of each of its paths and whether it is a regular file, and the commit the source was read at. When both complete, the document's record
   is dropped (`StoreIndexTest.throwingReadsIsRecordedForItsDocument` for `reads`: it is called once for that content
   and commit, the next refresh at the same commit skips the document, and a save that moves another source does not
   throw again). The blobs are read between the two calls and outside both, so an `IOException` of a blob read is
   none of the contributor: it writes no record and leaves the source unread
-  (`StoreIndexTest.oversizedBlobKeepsPreviousEntries`).
+  (`PerKeyCollectionTest.unreadableBranchIsLoggedByClass`).
 * *Once per commit.* The refresh that ended so publishes nothing and marks the previous index stale, so the next save,
   finalize or fetch, even one that moves nothing, refreshes again. That refresh does not call the contributor for a recorded document
   while its content on that source is unchanged and the source is at the recorded commit: the document keeps the entry
@@ -1576,7 +1586,8 @@ publish out of order. So the index lock serialises refreshes, which rebuild from
 * The published index is an immutable value swapped atomically: a reader sees it before or after a refresh, never a mix.
 * The lock is taken only after the transport lock is released. A thread still holding a clone lock, inside a save step
   or an anchor provider call, is refused: `snapshot` and `open` return `REFUSED` without waiting.
-* So no thread waits for the index lock while holding a clone lock, and the lock order of <<GDR-STORE-3>> gains no
+* A subscription from such a thread is refused as well (<<GDR-STORE-10>>), so no listener runs under a clone lock.
+* So no thread waits for the index lock or for the lock of a subscription while holding a clone lock, and the lock order of <<GDR-STORE-3>> gains no
   cycle, also not between a contributor that fetches and another thread's save step snapshotting another index.
 * A snapshot calls contributors under the same lock, so no contributor runs on two threads at once.
 
@@ -1680,6 +1691,12 @@ The caller subscribes again once the file is repaired
 (`CommitListenerTest.subscriptionWithoutAStartIsRefused`, `subscriptionToADamagedBranchIsRefused`). Any other
 `IOException` of that listing is the cause in the same way. A subscription refused so is closed under its lock before
 the exception leaves, so an emission that reached it meanwhile delivers nothing.
+
+*Refused inside a callback.* `subscribe` throws an `IllegalStateException` on a thread that holds a lock of the clone,
+inside a `SaveStep` or an anchor provider (`RepositoryGuard.insideCallback`), before it registers the listener or
+reads a start. It has no result to answer the refusal with, as `fetch` and `save` do. A subscription may hand its
+listener a move that was queued meanwhile, and the listener may ask for any lock of the clone, so it would wait under
+the locks of the running operation (`NestedWriterCallTest`).
 
 *Triggers.* The dispatch is the last observer of the writer's `StoreEvents` (<<GDR-STORE-9>>), after a save that pushed
 onto the branch, a finalize that pushed `main`, or a fetch that moved the branch. It runs on that operation's thread
@@ -2495,8 +2512,26 @@ Proofs are Git notes on their subjects, so the pending work is read from Git. Wr
 * *Cost of the report:* the verification keeps one time per verified proof and one id per proven commit, beside the
   ids of the stored notes, so its memory grows with the number of proofs; the proofs themselves are not kept.
 * *Cost of the notes:* a due check reads the whole notes tree several times, and once more for every note it writes.
-  The verification reads the notes of every notes commit to find the note it added, and the store writes one note per
-  notes commit, so its work grows with the square of the number of proofs.
+* *Cost of the verification:* it reads each notes commit against the one before (`NotesChain` of `git-core`,
+  xref:../../git-core/doc/design.adoc#GDR-CORE-10[`git-core` Design, GDR-CORE-10]): a subtree both hold at the same
+  place is passed over, so a notes commit costs the trees on the way to the notes it changed, and each note is read
+  once. The state kept from one commit to the next is the ids of the stored notes, not their content.
+  `AnchorVerificationCostTest.readsGrowWithTheProofs` counts the trees for n and 2n proofs. The proofs, their order and
+  every finding are those of a full read of each notes commit, also for an added, changed, removed and rewritten note
+  and a rearranged fan-out (`NotesChainTest`, `AnchorVerificationCostTest`). A notes tree that names one object at
+  several paths is read in full at its commit, which the store never writes; a history of such trees costs what full
+  reads cost.
++
+Measured with one proof per notes commit in a local bare repository on the build machine (2027-01-01,
+`AnchorVerificationCostTest` with `-Dgdr.measure.anchors=true`):
++
+[cols="1,1,1,1,1"]
+|===
+|Proofs |Trees read, every notes commit in full |Trees read, against the one before |Time, in full |Time, against the one before
+
+|1,000 |171,688 |3,549 |0.7 s |0.2 s
+|3,000 |682,695 |11,541 |7.3 s |0.4 s
+|===
 
 [#GDR-STORE-18]
 == GDR-STORE-18: Own Timestamp
@@ -2857,10 +2892,11 @@ A save and a finalize copy the files of a document by blob id and read none of t
 above the bound is saved and finalized. A fetched branch, Git tag or note controls every listed read except the files
 of the draft a save step reads. Those are bounded as well, so one rule holds.
 
-A larger blob ends the operation as an unreadable object does:
+A larger blob is answered so:
 
 * a save whose step reads it as the passed-on `FAILED` naming the exception class;
-* an index refresh by keeping the source's previous entries (`GIT_STORE-113`);
+* an index refresh and a snapshot by telling the contributor the path without its content (<<GDR-STORE-9>>); they
+  are no failure, and the other documents of the source are read;
 * a due check as `INCOMPLETE`;
 * the anchor verification as the passed-on `FAILED`.
 
@@ -3275,7 +3311,13 @@ What a fault stops:
   from it. The first fetch whose hold can check the branch again removes the name and emits the branch as returned,
   so the indexes refresh and the listeners are called also when the branch returns at the tip they read before
   (<<GDR-STORE-10>>). A branch the remote never held is in no such list and is read as absent
-  (`TakenOutBranchTest`). A branch whose first fetch failed is told as well, although the clone holds no reference
+  (`TakenOutBranchTest`). The guard also counts how often each branch came into that list
+  (`RepositoryGuard.timesTakenOut`, `StoreWriter.timesTakenOut(branch)`), for every writer of the clone and as long as
+  the JVM runs. The list tells only whether a branch is out now. A component that answers from a state it read before
+  reads the count, then asks whether the branch is out, then reads the branch, and keeps the count with the state. It
+  compares the count before and after it computes an answer, each time after the question whether the branch is out:
+  the count changes while the branch is out, so a reader that meets the branch as returned meets the new count
+  (`RepositoryGuardTest`). A branch whose first fetch failed is told as well, although the clone holds no reference
   of it. The open of a further writer, which fetches nothing and so does not visit that branch, keeps the name
   (`branchNeverFetchedStaysToldAfterAnotherOpen`). The names are kept in the process: after a restart such a branch
   is told again with the first fetch, which meets its fault again.
@@ -4118,8 +4160,8 @@ adds to the test compilation only (`--add-modules jdk.jfr`, `--add-reads`); it i
   is held whole on download and by each save and finalize that copies it. Their type check of the blob id opens it
   (`RepositoryReader.findBlobSize`).
 * The index hands each file of a document whole to its contributors, bounded at 16 MiB (<<GDR-STORE-21>>). With
-  `store.binaries.max-size` above 16 MiB, a larger binary leaves the index of its source stale (`GIT_STORE-113`), and
-  every smaller binary is loaded on each refresh.
+  `store.binaries.max-size` above 16 MiB, a larger binary is told without its content (<<GDR-STORE-9>>), and every
+  smaller binary the contributor reads is loaded when its document is read.
 * `git-forms` restores the earlier files of a transition through `CloneReader`, whole and bounded at 16 MiB. A larger
   binary ends such a restore as `FAILED` (xref:../../git-forms/doc/design.adoc[`git-forms` Design]).
 * Every binary stays in every clone and in the remote's history; an erasure cannot remove it.
