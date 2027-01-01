@@ -372,54 +372,11 @@ final class CloneReader {
     }
 
     /**
-     * The newest commit in the history of a commit that changed the content of the directory of a document or entry,
-     * in the order of the walk, newest commit time first: a commit that changed nothing but files of its reserved
-     * directory other than its status ({@link #changesContent}) is passed over. The walk is one and ends at that
-     * commit, so it
-     * parses no commit beyond it and the author and committer line of none.
-     *
-     * @param commitId  the full id of the commit whose history is read
-     * @param directory the directory of the document or entry, without a trailing {@code /}
-     * @return the full id of that commit; empty when no commit of the history changed the content of the directory
-     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
-     */
-    Optional<String> newestContentChange(String commitId, String directory) {
-        ObjectId id = ObjectId.fromString(commitId);
-        try (RevWalk walk = RepositoryReader.walk(repository)) {
-            walk.markStart(RepositoryReader.parseCommit(walk, id));
-            Optional<RevCommit> next = RepositoryReader.next(walk, id);
-            while (next.isPresent()) {
-                commitsRead++;
-                RevCommit commit = next.get();
-                if (changes(walk, commit, directory) && changesContent(commit.name(), directory)) {
-                    return Optional.of(commit.name());
-                }
-                next = RepositoryReader.next(walk, id);
-            }
-            return Optional.empty();
-        } catch (IOException e) {
-            throw new ReadFailure(e);
-        }
-    }
-
-    /**
      * Whether a commit that changed the directory of a document or entry changed a file of it outside its reserved
      * directory, or its status ({@link DocumentStatus}): a root commit when it holds such a file, any other commit
      * when the blob id or the mode of such a file differs from that of at least one parent. A transition is such a
-     * commit also when it changed the status alone, so the rules that read who performed what find it.
-     *
-     * @param commitId  the full id of the commit
-     * @param directory the directory of the document or entry, without a trailing {@code /}
-     * @return whether the commit changed the content of the directory or the status
-     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
-     */
-    boolean changesContent(String commitId, String directory) {
-        return changesContent(commitId, parents(commitId), directory, new HashMap<>());
-    }
-
-    /**
-     * {@link #changesContent(String, String)} for a commit whose parents are read, over the listings of the commits
-     * read so far, to which those of the commit and of its parents are added.
+     * commit also when it changed the status alone. The listings of the commits read so far are passed, and those of
+     * the commit and of its parents are added.
      */
     private boolean changesContent(String commitId, List<String> parents, String directory,
             Map<String, Map<String, String>> listed) {

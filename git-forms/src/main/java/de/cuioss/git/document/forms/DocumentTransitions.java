@@ -111,10 +111,9 @@ import org.jspecify.annotations.Nullable;
  * {@link StoreWriter#finalizeVersion(Caller, Attestation, DocumentKey, String)}, pinned to the commit the transition
  * saved, so a new version commit is written only from that commit. When an earlier version of the document is merged
  * into {@code main} but its reference is missing, the store only completes that earlier version, whose commit holds the
- * state of an earlier save. The transition is then {@link FormsOutcome#SAVED_NOT_FINALIZED} when the store reports
- * {@link Version#newerSaveExists()}, and, for a numbered entry, also when the version's {@code Source-Commit} does not
- * have in its history the newest commit of the saved commit that changed the entry's file, although the entry's file
- * has the same bytes: the store compares only those bytes for a numbered entry. {@link Result.Performed} is returned
+ * state of an earlier save; the transition then finalizes once more, pinned to the same commit, so both versions exist.
+ * It is {@link FormsOutcome#SAVED_NOT_FINALIZED} when no version holds its commit after that. {@link Result.Performed}
+ * is returned
  * only for a version of the saved state. A finalize that fails after the save is passed on and leaves the saved state
  * in place; a branch that moved
  * after the save refuses the finalize with the passed-on outcome of the store, the saved state stays in place, and no

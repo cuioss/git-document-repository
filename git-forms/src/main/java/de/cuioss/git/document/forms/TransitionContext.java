@@ -412,25 +412,9 @@ final class TransitionContext {
     }
 
     /**
-     * The commit a resumed finalize finalizes, when the clone shows no version of the saved state: the tip of the local
-     * target branch of the key, whose file of the document or entry carries the {@code to} of the transition as its
-     * state, unless a version of the key already holds that tip.
-     * <p>
-     * For a per-document key the saved state has its version when a version of the key points at a commit that has the
-     * tip in its history ({@link CloneReader#contains}): the store writes a version commit with the saved tip as its
-     * second parent, or onto an absent {@code main} as its only parent, so the version of the saved state is decided by
-     * commit ancestry. A cycle that returns to data byte-identical to an earlier version, such as {@code approved} to
-     * {@code draft} and back to {@code approved} unchanged, is a new saved commit and is finalized again.
-     * <p>
-     * For a numbered key the version commit has only {@code main} as its parent, so its ancestry does not name the
-     * saved commit; its trailer {@value #SOURCE_COMMIT}, which the store writes with the full id of the finalized
-     * source commit, does. The target branch of a numbered kind is shared by every entry, so the tip moves without the
-     * entry changing. The saved state has its version when the newest commit of the tip's history that changed the
-     * entry's file is in the history of that trailer's commit of the highest version, older versions being ignored; so a
-     * cycle whose data is byte-identical to the highest version but that was never finalized changed the file after that
-     * commit and is finalized on retry, and a save of another entry changes nothing. Only a version commit without the
-     * trailer falls back to the byte comparison: its saved state has its version when the file of the highest version is
-     * byte for byte the file of the tip.
+     * The commit a resumed finalize finalizes: the tip of the local target branch of the key, whose status names the
+     * {@code to} of the transition. Whether the finalize that entered that state is complete is decided by the commit
+     * that entered it ({@link #enteredThrough}, {@link #finalizeComplete}).
      * <p>
      * The caller fetches first, so the clone mirrors the remote's branches and Git tags, an unpushed local version of a
      * failed finalize attempt pruned; the finalize of the store fetches again and refuses, by its pin, a branch that
@@ -441,14 +425,13 @@ final class TransitionContext {
      * @param key          the document or entry
      * @param documentPath the path of its file
      * @param transition   the transition on {@code finalize} that is resumed
-     * @return {@link FormsOutcome#OK} with the full id of the tip to finalize, or with empty when there is no target
-     *         branch, its tip holds no file of the document or entry or its status names another state, or a version
-     *         of the key already holds that tip; the result of {@link DocumentStatus#state} when the status of the tip
-     *         cannot be read, which ends the resumed finalize with that outcome passed on (GDR-FORMS-5)
-     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a version or source commit the clone
-     *                                 does not hold included
+     * @return {@link FormsOutcome#OK} with the full id of the tip, or with empty when there is no target branch or its
+     *         tip holds no file of the document or entry or its status names another state; the result of
+     *         {@link DocumentStatus#state} when the status of the tip cannot be read, which ends the resumed finalize
+     *         with that outcome passed on (GDR-FORMS-5)
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
      */
-    FormsResult<Optional<String>> tipWithoutVersion(DocumentKey key, String documentPath, Transition transition) {
+    FormsResult<Optional<String>> savedTip(DocumentKey key, String documentPath, Transition transition) {
         Optional<String> tip = clone.tip(StoreReferences.target(key));
         if (tip.isEmpty()) {
             return FormsResult.ok(Optional.empty());
@@ -463,16 +446,7 @@ final class TransitionContext {
         if (!state.isOk()) {
             return new FormsResult<>(state.outcome(), null, state.detail());
         }
-        if (!transition.to().equals(state.value())) {
-            return FormsResult.ok(Optional.empty());
-        }
-        FormsResult<Boolean> finalized = definition.kind().isNumbered()
-                ? latestVersionHolds(key, tip.get())
-                : FormsResult.ok(anyVersionContains(key, tip.get()));
-        if (!finalized.isOk()) {
-            return new FormsResult<>(finalized.outcome(), null, finalized.detail());
-        }
-        return FormsResult.ok(Boolean.TRUE.equals(finalized.value()) ? Optional.empty() : tip);
+        return FormsResult.ok(transition.to().equals(state.value()) ? tip : Optional.empty());
     }
 
     /**
@@ -530,7 +504,7 @@ final class TransitionContext {
      * finalize transition, so that the transition has no finalize of its own to resume, whatever a fetch brings: the
      * history of a branch only grows. The versions of the key are not read. Before a fetch the clone may hold the
      * reference of a version whose push failed, which says nothing about the remote
-     * ({@link #tipWithoutVersion} is read after the fetch).
+     * ({@link #finalizeComplete} is read after the fetch).
      *
      * @param key          the document or entry
      * @param documentPath the path of its file
@@ -559,58 +533,29 @@ final class TransitionContext {
 
     /**
      * Whether the finalize that entered a state is complete (GDR-FORMS-5): a version of the key holds the commit that
-     * entered the state. For a per-document key a version commit has that commit in its history; for a numbered key a
-     * version holds it by the rule of {@link #versionHolds}. A save within the finalized state, a stage operation or a
-     * transition that stays there, moves the tip and leaves the entering commit where it is, so the finalize stays
-     * complete; a finalize that failed wrote no version that holds its entering commit and stays resumable. A version
-     * without the trailer {@value #SOURCE_COMMIT}, which only the bytes of its file can be compared for, counts only
-     * as the highest one: an earlier one with the same bytes says nothing about a later save.
+     * entered the state ({@link #versionHolds}). A save within the finalized state, a stage operation, a commit of the
+     * reserved directory or a transition that stays there moves the tip and leaves the entering commit where it is, so
+     * the finalize stays complete; a finalize that failed wrote no version that holds its entering commit and stays
+     * resumable, also when its content is byte for byte that of an earlier version. A version without the trailer
+     * {@value #SOURCE_COMMIT}, which only the bytes of its file can be compared for, counts only as the highest one: an
+     * earlier one with the same bytes says nothing about a later save.
      *
      * @param key      the document or entry
      * @param entering the full id of the commit that entered the state ({@link #enteredThrough})
-     * @return {@link FormsOutcome#OK} with whether a version holds it
+     * @return whether a version holds it
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
      */
-    FormsResult<Boolean> finalizeComplete(DocumentKey key, String entering) {
+    boolean finalizeComplete(DocumentKey key, String entering) {
         List<String> versions = clone.versionTargets(key);
-        if (!definition.kind().isNumbered()) {
-            return FormsResult.ok(versions.stream().anyMatch(version -> clone.contains(version, entering)));
-        }
         for (int index = 0; index < versions.size(); index++) {
             String versionCommit = versions.get(index);
-            boolean compared = index == versions.size() - 1
+            boolean compared = !numbered() || index == versions.size() - 1
                     || !clone.trailerIds(versionCommit, SOURCE_COMMIT).isEmpty();
-            FormsResult<Boolean> holds = compared ? versionHolds(versionCommit, key, entering)
-                    : FormsResult.ok(false);
-            if (!holds.isOk() || Boolean.TRUE.equals(holds.value())) {
-                return holds;
-            }
-        }
-        return FormsResult.ok(false);
-    }
-
-    /** Whether a version of a per-document key points at a commit that has the tip in its history. */
-    private boolean anyVersionContains(DocumentKey key, String tipCommitId) {
-        for (String versionCommit : clone.versionTargets(key)) {
-            if (clone.contains(versionCommit, tipCommitId)) {
+            if (compared && versionHolds(versionCommit, key, entering)) {
                 return true;
             }
         }
         return false;
-    }
-
-    /**
-     * Whether the highest version of a numbered key holds the saved state of the tip, by the rule of
-     * {@link #versionHolds}.
-     *
-     * @return {@link FormsOutcome#OK} with whether it does, {@code false} for a key without a version
-     */
-    private FormsResult<Boolean> latestVersionHolds(DocumentKey key, String tipCommitId) {
-        Optional<String> latest = clone.latestVersionTarget(key);
-        if (latest.isEmpty()) {
-            return FormsResult.ok(false);
-        }
-        return versionHolds(latest.get(), key, tipCommitId);
     }
 
     /**
@@ -623,35 +568,32 @@ final class TransitionContext {
     }
 
     /**
-     * Whether a version commit of a numbered entry holds the saved state of a commit (GDR-FORMS-5): the newest commit
-     * of the saved commit's history that changed a file of the entry's directory is in the history of the commit the
-     * trailer {@value #SOURCE_COMMIT} of the version commit names. The target branch of a numbered kind is shared by
-     * every entry, so the saved commit may be the save of another entry, and the trailer is never compared with it for
-     * equality. Only for a version commit without that trailer, the file {@value DocumentLayout#DOCUMENT_FILE} of the
-     * version is byte for byte that of the saved commit. A commit that changed nothing but files of the reserved
-     * directory of the entry is no content and is passed over; one walk finds the newest other one and reads no
-     * commit beyond it ({@link CloneReader#newestContentChange}).
+     * Whether a version holds a commit of a document or entry (GDR-FORMS-5). A version commit of a document has the
+     * finalized commit as a parent, so it holds the commits of its history. One of a numbered entry has only
+     * {@code main} as its parent; it holds the history of the commit its trailer {@value #SOURCE_COMMIT} names. The
+     * branch of a numbered kind is shared by every entry, so that commit may be the save of another entry and is not
+     * compared for equality. Only for a version commit of an entry without that trailer, the file
+     * {@value DocumentLayout#DOCUMENT_FILE} of the version is byte for byte that of the commit.
      *
      * @param versionCommitId the full id of the version commit, or of a Git tag of it
-     * @param key             the entry
-     * @param savedCommitId   the full id of the saved commit, which holds the entry's directory
-     * @return {@link FormsOutcome#OK} with whether it does, {@code false} when no commit of the saved commit's history
-     *         changed a file of the entry outside its reserved directory
+     * @param key             the document or entry
+     * @param commitId        the full id of the commit
+     * @return whether the version holds it
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a version or source commit the clone
      *                                 does not hold and a trailer that names no commit id included
      */
-    FormsResult<Boolean> versionHolds(String versionCommitId, DocumentKey key, String savedCommitId) {
+    boolean versionHolds(String versionCommitId, DocumentKey key, String commitId) {
+        if (!numbered()) {
+            return clone.contains(versionCommitId, commitId);
+        }
         List<String> sources = clone.trailerIds(versionCommitId, SOURCE_COMMIT);
         if (sources.isEmpty()) {
             String documentPath = documentPath(key);
             Optional<byte[]> finalized = clone.readAt(versionCommitId, documentPath);
-            Optional<byte[]> saved = clone.readAt(savedCommitId, documentPath);
-            return FormsResult.ok(finalized.isPresent() && saved.isPresent()
-                    && Arrays.equals(finalized.get(), saved.get()));
+            Optional<byte[]> saved = clone.readAt(commitId, documentPath);
+            return finalized.isPresent() && saved.isPresent() && Arrays.equals(finalized.get(), saved.get());
         }
-        Optional<String> changed = clone.newestContentChange(savedCommitId, directory(key));
-        return FormsResult.ok(changed.isPresent()
-                && sources.stream().anyMatch(source -> clone.contains(source, changed.get())));
+        return sources.stream().anyMatch(source -> clone.contains(source, commitId));
     }
 
     /**

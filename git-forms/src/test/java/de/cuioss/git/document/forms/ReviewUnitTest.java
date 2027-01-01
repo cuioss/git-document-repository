@@ -83,8 +83,6 @@ class ReviewUnitTest {
     /** The name of a case, the unit, the start of the line of the finding and the rule. */
     static Stream<Arguments> refused() {
         String submit = "    link next submit [noop] ()\n";
-        String approvedSave = "            do doc.reopen\n                reopened -> draft\n".replace("            ",
-                "        ").replace("                ", "            ");
         return Stream.of(
                 Arguments.of("three approvals", REVIEWED.replace("approvals = 2", "approvals = 3"), "call ",
                         "verify.calls"),
@@ -145,8 +143,8 @@ class ReviewUnitTest {
                                 do doc.reopen
                                     reopened -> draft
                         """ + submit), "link next back", "document.save"),
-                Arguments.of("a reopening into a finalized state", REVIEWED.replace(approvedSave,
-                        approvedSave.replace("draft", "approved")), "link next save", "document.save"),
+                Arguments.of("a reopening into a finalized state", REVIEWED.replace("reopened -> draft",
+                        "reopened -> approved"), "link next save", "document.save"),
                 Arguments.of("a reopening into a state without the act save", REVIEWED.replace("""
                             link next save [noop] ()
                                 mechanism save
@@ -154,17 +152,11 @@ class ReviewUnitTest {
                                     performed -> draft
                         """, ""), "link next save", "document.save"),
                 Arguments.of("a save beside the reopening that stays finalized", IntegrityFixtures.REOPENING.replace(
-                        "    finalized\n    link next save [noop] ()\n        do doc.reopen", """
-                            finalized
-                            link next keep [noop] ()
-                                mechanism save
-                                do doc.perform
-                                    performed -> approved
-                            link next save [noop] ()
-                                do doc.reopen""".indent(0).stripTrailing()), "link next keep", "document.save"),
+                        "    finalized\n    link next save", "    finalized\n    link next keep [noop] ()\n"
+                                + "        mechanism save\n        do doc.perform\n            performed -> approved\n"
+                                + "    link next save"), "link next keep", "document.save"),
                 Arguments.of("a save that leaves its state without reopening", IntegrityFixtures.WORKFLOW.replace(
-                        "link next revise", "link next save"), "link next save [noop] ()\n        do doc.perform\n"
-                        + "            performed -> draft\n\nstate released", "document.save"));
+                        "link next revise", "link next save"), "link next save", "document.save"));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -173,21 +165,8 @@ class ReviewUnitTest {
     void refusedUnits(String description, String body, String place, String rule) {
         assertTrue(Arrays.stream(new String[]{REVIEWED, REVIEWED_ONCE, IntegrityFixtures.REOPENING,
                 IntegrityFixtures.WORKFLOW}).noneMatch(body::equals), "the case changes the unit");
-        var parsed = TestWorkflow.parse(body, null);
 
-        assertAll(description,
-                () -> assertTrue(!parsed.isOk(), "refused"),
-                () -> assertTrue(Objects.requireNonNull(parsed.detail()).contains(
-                                lineOf(body, place) + ":") && parsed.detail().contains(rule),
-                        () -> "the place " + lineOf(body, place) + " and the rule " + rule + ": " + parsed.detail()));
-    }
-
-    /** The line of a text in the file of a unit, the last one that matches it. */
-    private static int lineOf(String body, String place) {
-        String text = TestWorkflow.text(body);
-        int at = text.lastIndexOf(place);
-        assertTrue(at >= 0, () -> "the unit holds the place: " + place);
-        return (int) text.substring(0, at).lines().count() + (text.charAt(at - 1) == '\n' ? 1 : 0);
+        assertFinding(TestWorkflow.parse(body, null), body, place, rule, description);
     }
 
     @Test
@@ -205,14 +184,5 @@ class ReviewUnitTest {
                         () -> "the scope: " + ofTheScope.detail()),
                 () -> assertTrue(Objects.requireNonNull(ofTheId.detail()).contains("document.scope"),
                         () -> "the id: " + ofTheId.detail()));
-    }
-
-    @Test
-    @DisplayName("GDR-FORMS-18: a finding of the reopening names the line of the transition")
-    void findingOfTheReopening() {
-        String body = REVIEWED.replace("reopened -> draft", "reopened -> approved");
-
-        assertFinding(TestWorkflow.parse(body, null), body.replace("        mechanism save\n", ""), "", "document.save",
-                "a reopening that stays finalized");
     }
 }

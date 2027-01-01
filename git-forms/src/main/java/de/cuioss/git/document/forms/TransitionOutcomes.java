@@ -158,11 +158,8 @@ final class TransitionOutcomes {
     }
 
     /**
-     * The result of a finalize that completed only an earlier, incomplete finalize of another save: the store reports
-     * that the branch moved on since ({@link de.cuioss.git.document.store.Version#newerSaveExists()}), or, for a
-     * numbered entry, the completed version commit does not hold the saved state, although the files of the entry have
-     * the same bytes ({@link TransitionContext#versionHolds}). The state the transition saved has no version
-     * (GDR-FORMS-5).
+     * The result of a finalize after which no version holds the saved state, since the store completed earlier,
+     * incomplete finalizes only ({@link TransitionContext#versionHolds}, GDR-FORMS-5).
      *
      * @param allocatedKey the key of the running number the save of this call allocated (GDR-FORMS-9), under which the
      *                     caller performs the transition again; {@code null} when the save allocated none
