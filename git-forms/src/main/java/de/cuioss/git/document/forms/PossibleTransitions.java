@@ -94,10 +94,28 @@ public record PossibleTransitions(String state, Granted editable, boolean frozen
         CHECK_UNDECIDED,
 
         /**
-         * The rule on the performer of the transition ({@code distinct-from}, GDR-FORMS-20) names the user; performing
-         * it ends {@link FormsOutcome#SAME_PERSON}.
+         * The user saved content since the last version, so the user gives no verdict on it (GDR-FORMS-20);
+         * performing the transition ends {@link FormsOutcome#SAME_PERSON}.
          */
-        PERFORMER_EXCLUDED;
+        SAVED_CONTENT,
+
+        /**
+         * The user has given a verdict on this revision (GDR-FORMS-20); performing the transition ends
+         * {@link FormsOutcome#VERDICT_GIVEN}.
+         */
+        VERDICT_GIVEN,
+
+        /**
+         * Fewer persons than the workflow asks approved this revision (GDR-FORMS-20); performing the transition ends
+         * {@link FormsOutcome#APPROVALS_MISSING}.
+         */
+        APPROVALS_MISSING,
+
+        /**
+         * Somebody asks for changes on this revision (GDR-FORMS-20); performing the transition ends
+         * {@link FormsOutcome#CHANGES_REQUESTED}.
+         */
+        CHANGES_REQUESTED;
 
         /**
          * What the offer says about a transition with this reason.

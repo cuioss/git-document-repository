@@ -24,8 +24,8 @@ import java.io.PrintStream;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -40,10 +40,10 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RefusingFS;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.ListDocuments.Configured;
-import de.cuioss.git.document.forms.VersionHistory.Reading;
 import de.cuioss.git.document.forms.VersionHistory.Saved;
 import de.cuioss.git.document.store.AllowedSigners;
 import de.cuioss.git.document.store.Attestation;
+import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.SignatureVerification;
 import de.cuioss.git.document.store.SignatureVerification.UnverifiedCommit;
 import de.cuioss.git.document.store.StoreReferences;
@@ -54,9 +54,9 @@ import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Checks the versions of a repository against the rule {@code distinct-from} of their workflow (GDR-FORMS-20), for a
- * run in CI beside the check of the signatures: every version is reported whose version commit, or a commit between
- * the version before and it, names a transition that declares the rule and a performer the rule names.
+ * Checks the versions of a repository against the review their workflow asks (GDR-FORMS-20), for a run in CI beside
+ * the check of the signatures: every version of a kind that asks approvals is reported whose commits do not bear out
+ * the persons, the verdicts and the revision its review rests on.
  * <p>
  * It is called as
  * {@code VerifyFourEyes [--path <path>]... [--clause <place>:<keyword>]... [--since <commit>]
@@ -84,18 +84,18 @@ import org.jspecify.annotations.Nullable;
  * <strong>A run passes only what it saw.</strong> The check needs the whole history and every tag. A repository with
  * a shallow boundary (JGit 8.0.0 {@code ObjectDatabase.getShallowCommits}) ends the run with {@value #FAILED} and the
  * line {@value #SHALLOW}, since the commits behind the boundary cannot be read. Before any finding the run prints on
- * standard output what it checks, as {@code kinds=<n> versions=<n>}: the kinds of the alias whose workflow declares
- * the rule, and their versions; with {@value #SINCE} the versions the option leaves out follow as
- * {@code left-out=<n>}. A run over kinds with the rule that finds no version of any of them, as on a clone made without its
+ * standard output what it checks, as {@code kinds=<n> versions=<n>}: the kinds of the alias whose workflow asks
+ * approvals, and their versions; with {@value #SINCE} the versions the option leaves out follow as
+ * {@code left-out=<n>}. A kind that asks approvals and has no version is named on standard error as
+ * {@code INCOMPLETE <kind>}{@value #KIND_WITHOUT_VERSION}, which changes no exit code. A run over kinds with the rule that finds no version of any of them, as on a clone made without its
  * tags, prints {@value #NO_VERSION} on standard error and ends with {@value #FAILED}, or with {@value #SAME_PERSON}
  * when it has a finding; versions that {@value #SINCE} leaves out are no such case. An alias of which no kind
- * declares the rule ends with {@value #DISTINCT} and {@code kinds=0 versions=0}.
+ * asks approvals ends with {@value #DISTINCT} and {@code kinds=0 versions=0}.
  * <p>
  * <strong>The rule reads trailers, and only a signature says who wrote them.</strong> With
  * {@value #ALLOWED_SIGNERS} the run verifies the commits of {@code refs/heads/main} once
  * ({@link SignatureVerification#verify}, which follows every parent and every source commit a version names), and
- * a version whose rule read a commit without a valid signature, the version commit and the commit that names the
- * transition included, is printed on standard output as
+ * a version whose check read a commit without a valid signature, the version commit included, is printed on standard output as
  * {@code <reference> <version commit> }{@value #UNVERIFIED}{@code  <transition>} and ends the run with
  * {@value #SAME_PERSON}: such a commit may name any performer. A version that breaks the rule is printed as breaking
  * it whatever its signatures say. A key restricted to paths counts as the verification of the signatures counts it
@@ -105,42 +105,39 @@ import org.jspecify.annotations.Nullable;
  * cannot be read, and signatures that cannot be verified, end the run with {@value #FAILED}. Without the option the
  * run applies the rule to the trailers as they are and prints {@value #SIGNATURES_NOT_READ} on standard error.
  * <p>
- * The check reads the versions of every kind whose workflow declares {@code distinct-from} on a transition. The
+ * The check reads the versions of every kind whose workflow calls the review of the library and asks at least one
+ * approval ({@link DocumentUnits#reviewApprovals()}). The
  * workflow of every kind of the alias is read; of a kind without the rule neither the schema nor a version is. A
  * version is a reference {@code refs/tags/<collection>/<id>/v<n>} that points at the version commit of that document
- * and number on {@code main} ({@link VersionTags}). Its version commit names the transition that finalized it in
- * the trailer {@value Attestation#TRANSITION} and its performer in the trailer {@value VersionHistory#ACTOR}. The
- * rule is applied to the commits that changed the directory of the document or entry between the version before and
- * the commit the version finalized, the same commits {@link DocumentTransitions} reads when the transition is
- * performed: the performer must not be the {@code Actor} of the newest commit that carries one of the listed
- * transitions, nor, with {@value Transition.Distinct#EVERY_EDITOR}, of any commit that is no save of the transition of
- * the version itself. A commit that carries the id of that transition is such a save only while it changed no content
- * against its first parent, so content a writer saved under the id of the transition makes its author an editor.
- * What counts as content is decided as for a save ({@link ContentChange}), with the stages and the template of the
- * configuration directory.
- * <p>
- * The rule is applied in the same way to every commit that changed that directory between the version before and the
- * commit the version finalized and that names a transition with the rule, so one declared on a transition on
- * {@code save} is checked too: its performer is the {@code Actor} of that commit, and the commits it is held against
- * are those before it. For a transition that leaves a finalized state the commits count from the version before the
- * one that state made, as when the transition is performed. The commits such a rule is held against are those in
- * the history of the commit that names the transition. The commits of a version are read once, and every rule of
- * the version is answered from that reading. A version is printed once per transition whose rule one
- * of its commits breaks. The commits after the highest version of a document belong to no version yet and are checked
- * with the version that will hold them.
+ * and number on {@code main} ({@link VersionTags}). Its tree holds the status with the list of the persons who saved
+ * content and the records of the verdicts, which the library decided by when it finalized; the commits are what those
+ * files are held against, since whoever may push can write a file:
+ * <ul>
+ * <li>every {@value VersionHistory#ACTOR} of a commit that changed content since the version before must be in the
+ * list, else the version is {@value #EDITOR_MISSING}, and so is one with such a commit that names nobody;</li>
+ * <li>every record must have been brought in by a commit whose {@value VersionHistory#ACTOR} is the person it names,
+ * else the version is {@value #REVIEWER_UNKNOWN};</li>
+ * <li>the approvals of persons who changed no content, by the list and by the commits, on the revision the version
+ * holds must be as many as the workflow asks, and nobody may ask for changes of it: else the version is
+ * {@code APPROVALS_MISSING} or {@code CHANGES_REQUESTED};</li>
+ * <li>a status or a record the library cannot read makes the version {@value #UNREADABLE}.</li>
+ * </ul>
+ * What counts as content is decided as for a save ({@link ContentChange}), and the revision is that of
+ * {@link DocumentTransitions#revision}, with the stages and the template of the configuration directory. The commits
+ * after the highest version of a document belong to no version yet and are checked with the version that will hold
+ * them.
  * <p>
  * <strong>The check applies the workflow of the configuration directory, not the workflow that was in force when a
- * version was finalized.</strong> A version finalized before the rule was declared, or under another list, is judged
- * by the rule as it is configured now. {@value #SINCE} with the full id of a commit leaves out every version whose
- * version commit is that commit or one of its ancestors, so a repository that declares the rule later passes the
- * commit of {@code main} from which the rule holds; without the option every version is checked. A transition the
- * workflow no longer declares has no rule to apply.
+ * version was finalized.</strong> A version finalized before the workflow asked approvals, or fewer, is judged by what
+ * it asks now. {@value #SINCE} with the full id of a commit leaves out every version whose
+ * version commit is that commit or one of its ancestors, so a repository that asks approvals later passes the
+ * commit of {@code main} from which the rule holds; without the option every version is checked.
  * <p>
- * A version with a commit whose performer the rule names is printed on standard output as
- * {@code <reference> <version commit> SAME_PERSON <transition>}, one line per transition, kinds in the order of the
- * configuration, documents and entries in the order of their ids, versions in the order of their numbers. A version
- * whose version commit names no transition of the workflow, or no performer, cannot be checked and is printed on
- * standard error as {@code <reference> <version commit> not checked: <reason>}; it does not change the exit code.
+ * A version that breaks the rule is printed on standard output as
+ * {@code <reference> <version commit> <problem> <transition>}, one line per problem, kinds in the order of the
+ * configuration, documents and entries in the order of their ids, versions in the order of their numbers. The
+ * transition is the one the version commit names in its trailer {@value Attestation#TRANSITION}, {@code -} when it
+ * names none of the workflow.
  * <p>
  * Three things the run did not check are reported and end it with {@value #SAME_PERSON}, so no run passes over a
  * version it never read. A version whose version commit holds no directory of its document or entry at a path of the
@@ -172,7 +169,7 @@ public final class VerifyFourEyes {
     public static final int DISTINCT = 0;
 
     /**
-     * The exit code of a check that found a version whose performer the rule names, a version whose rule a commit
+     * The exit code of a check that found a version its commits do not bear out, a version whose rule a commit
      * without a valid signature decided, a version it could not read at exactly one path of the run, or a reference
      * that has the name of a version and is none.
      */
@@ -208,8 +205,20 @@ public final class VerifyFourEyes {
     /** What is printed for a version whose rule a commit without a valid signature decided. */
     static final String UNVERIFIED = "UNVERIFIED";
 
-    /** The reason of a version commit that names no transition of the workflow. */
-    static final String NO_TRANSITION = "not checked: names no transition of the workflow";
+    /** The end of the line of a kind that asks approvals and has no version. */
+    static final String KIND_WITHOUT_VERSION = ": no version to check";
+
+    /** What is printed for a version whose list leaves out a person who changed content. */
+    static final String EDITOR_MISSING = "EDITOR_MISSING";
+
+    /** What is printed for a version with a record of a person whose commit did not bring it in. */
+    static final String REVIEWER_UNKNOWN = "REVIEWER_UNKNOWN";
+
+    /** What is printed for a version whose status or whose records cannot be read. */
+    static final String UNREADABLE = "UNREADABLE";
+
+    /** What stands for the transition of a version commit that names none of the workflow. */
+    private static final String NO_TRANSITION = "-";
 
     /**
      * The reason of a version whose version commit holds no directory of its document or entry at a path of the
@@ -227,9 +236,6 @@ public final class VerifyFourEyes {
 
     /** What is printed for a reference that has the name of a version and is none. */
     static final String NOT_A_VERSION = "NOT_A_VERSION";
-
-    /** The reason of a version commit that names no performer. */
-    static final String NO_PERFORMER = "not checked: names no performer";
 
     private static final int ARGUMENTS = 3;
 
@@ -350,7 +356,7 @@ public final class VerifyFourEyes {
         // every path is one the option accepted, so a kind the first path places is placed at the others as well
         FormsResult<List<Configured>> kinds = ListDocuments.kindsWith(arguments.configuration(), arguments.alias(),
                 placed,
-                workflow -> workflow.transitions().stream().anyMatch(declared -> declared.distinct().declared()));
+                workflow -> workflow.reviewApprovals().orElse(0) > 0);
         if (!kinds.isOk()) {
             return VerifyOutput.failed(err, kinds);
         }
@@ -402,11 +408,8 @@ public final class VerifyFourEyes {
      * @param commitId  the full id of its version commit
      * @param id        the id of the document or entry, a name segment of a directory
      * @param before    the full id of the version commit of the version before it, or {@code null} for the first one
-     * @param earlier   the full id of the version commit of the version before that one, or {@code null} for the first
-     *                  two
      */
-    private record Version(String reference, String commitId, String id, @Nullable String before,
-    @Nullable String earlier) {
+    private record Version(String reference, String commitId, String id, @Nullable String before) {
     }
 
     /**
@@ -468,6 +471,9 @@ public final class VerifyFourEyes {
             int leftOut = found.stream().mapToInt(Found::leftOut).sum();
             out.println("kinds=" + kinds.size() + " versions=" + versions
                     + (source.since() == null ? "" : " left-out=" + leftOut));
+            found.stream().filter(kind -> kind.versions().isEmpty() && kind.undirected().isEmpty()
+                    && kind.leftOut() == 0).forEach(kind -> err.println(VerifyOutput.printable("INCOMPLETE "
+                    + kind.configured().kind().id() + KIND_WITHOUT_VERSION)));
             @Nullable AllowedSigners signers = source.signers();
             if (signers == null) {
                 err.println(SIGNATURES_NOT_READ);
@@ -533,16 +539,14 @@ public final class VerifyFourEyes {
         private int versions(List<Version> versions, String prefix, String id, TreeMap<Integer, String> numbered) {
             @Nullable String since = source.since();
             @Nullable String before = null;
-            @Nullable String earlier = null;
             int leftOut = 0;
             for (Map.Entry<Integer, String> version : numbered.entrySet()) {
                 String commitId = version.getValue();
                 if (since == null || !source.files().contains(since, commitId)) {
-                    versions.add(new Version(prefix + version.getKey(), commitId, id, before, earlier));
+                    versions.add(new Version(prefix + version.getKey(), commitId, id, before));
                 } else {
                     leftOut++;
                 }
-                earlier = before;
                 before = commitId;
             }
             return leftOut;
@@ -589,12 +593,7 @@ public final class VerifyFourEyes {
             }
         }
 
-        /**
-         * One version under the rules of its transitions: the transitions its version commit names, and every
-         * transition a commit between the version before and the commit the version finalized names, each against
-         * the commits its rule reads. The commits of the version are read once per bounding version, and every rule
-         * is answered from that reading.
-         */
+        /** One version, its list, its records and its revision held against its commits. */
         private final class Judged {
 
             private final Placed placement;
@@ -602,10 +601,8 @@ public final class VerifyFourEyes {
             private final Version version;
             private final String directory;
             private final List<String> tips;
-            /** The verdict by the id of a transition, in the order found; a broken rule replaces a missing signature. */
-            private final Map<String, String> verdicts = new LinkedHashMap<>();
-            private final Map<String, Reading> readings = new HashMap<>();
-            private final Map<String, Boolean> contentChanges = new HashMap<>();
+            private final Set<String> problems = new LinkedHashSet<>();
+            private final Set<String> read = new HashSet<>();
 
             Judged(Placed placement, DocumentUnits workflow, Version version) {
                 this.placement = placement;
@@ -618,86 +615,100 @@ public final class VerifyFourEyes {
             }
 
             /**
-             * Judges the version and prints it once per transition whose rule one of its commits breaks, or whose
-             * rule read a commit without a valid signature.
+             * Judges the version and prints it once per problem, or as not verified when its check read a commit
+             * without a valid signature.
              *
              * @throws ReadFailure for an I/O failure while reading the repository
              */
             void print() {
-                CloneReader clone = source.files();
-                List<Transition> named = declared(clone.trailerValues(version.commitId(), Attestation.TRANSITION));
-                List<String> performers = clone.trailerValues(version.commitId(), VersionHistory.ACTOR);
-                if (named.isEmpty() || performers.isEmpty()) {
-                    err.println(VerifyOutput.printable(version.reference() + " " + version.commitId() + " "
-                            + (named.isEmpty() ? NO_TRANSITION : NO_PERFORMER)));
+                judge();
+                read.add(version.commitId());
+                read.addAll(tips);
+                if (problems.isEmpty() && read.stream().anyMatch(unverifiedCommits::contains)) {
+                    problems.add(UNVERIFIED);
                 }
-                for (Transition transition : ruled(named)) {
-                    judge(transition, performers, reading(bound(transition)).commits(), version.commitId());
-                }
-                for (Saved saved : reading(version.before()).commits()) {
-                    for (Transition transition : ruled(declared(saved.transitions()))) {
-                        judge(transition, saved.actors(), upTo(saved, bound(transition)), saved.commitId());
-                    }
-                }
-                verdicts.forEach((transition, verdict) -> {
+                String transition = source.files().trailerValues(version.commitId(), Attestation.TRANSITION).stream()
+                        .filter(id -> workflow.transition(id).isPresent()).findFirst().orElse(NO_TRANSITION);
+                problems.forEach(problem -> {
                     finding = true;
-                    out.println(VerifyOutput.printable(version.reference() + " " + version.commitId() + " " + verdict
+                    out.println(VerifyOutput.printable(version.reference() + " " + version.commitId() + " " + problem
                             + " " + transition));
                 });
             }
 
-            /**
-             * Holds the performers of a commit that names a transition against the commits its rule reads: the
-             * transition breaks the rule when the rule names one of them, and is not verified when the naming
-             * commit, the version commit or one of the read commits has no valid signature.
-             */
-            private void judge(Transition transition, List<String> performers, List<Saved> commits, String naming) {
-                if (performers.stream().anyMatch(performer -> placement.rules().names(transition, performer, commits,
-                        directory, contentChanges))) {
-                    verdicts.put(transition.id(), FormsOutcome.SAME_PERSON.toString());
-                } else if (unverifiedCommits.contains(naming) || unverifiedCommits.contains(version.commitId())
-                        || commits.stream().map(Saved::commitId).anyMatch(unverifiedCommits::contains)) {
-                    verdicts.putIfAbsent(transition.id(), UNVERIFIED);
+            private void judge() {
+                SaveStep.Attempt held = source.files().savedCommit(version.commitId());
+                String statusPath = DocumentStatus.inDirectory(directory);
+                FormsResult<List<String>> listed = held.content(statusPath)
+                        .map(content -> editors(DocumentStatus.decode(content, statusPath)))
+                        .orElseGet(() -> FormsResult.ok(List.of()));
+                FormsResult<List<ReviewRecord>> records = ReviewRecords.read(held, directory);
+                if (!listed.isOk() || !records.isOk()) {
+                    problems.add(UNREADABLE);
+                    return;
                 }
+                Set<String> editors = new LinkedHashSet<>(Objects.requireNonNull(listed.value()));
+                if (!listsEveryEditor(editors)) {
+                    problems.add(EDITOR_MISSING);
+                }
+                List<ReviewRecord> borneOut = borneOut(Objects.requireNonNull(records.value()),
+                        held.blobIds(ReviewRecords.inDirectory(directory)));
+                String revision = ContentRevision.of(ContentChange.Side.of(held, directory),
+                        placement.rules().scope(directory));
+                new ReviewUnit.Subject("", List.copyOf(editors), borneOut, revision, false)
+                        .finalizeRefused(workflow.reviewApprovals().orElse(0))
+                        .ifPresent(refusal -> problems.add(refusal.name()));
             }
 
-            /** The commits of the version since a bounding version commit, read once per bound. */
-            private Reading reading(@Nullable String bound) {
-                return readings.computeIfAbsent(bound == null ? "" : bound,
-                        _ -> source.history().read(holding(bound), directory, tips));
-            }
-
-            /**
-             * The commits the rule of a transition reads that a commit between two versions names: those of the
-             * reading in the history of that commit. A commit the reading does not hold, which only a version
-             * outside the history of the one after it leaves, is read from the repository.
-             */
-            private List<Saved> upTo(Saved saved, @Nullable String bound) {
-                return reading(bound).upTo(saved.commitId()).orElseGet(
-                        () -> source.history().since(holding(bound), directory, saved.commitId()));
-            }
-
-            /** The transitions of the workflow that ids name, in the order of the ids. */
-            private List<Transition> declared(List<String> ids) {
-                return ids.stream()
-                        .flatMap(id -> workflow.transitions().stream().filter(declared -> declared.id().equals(id)))
-                        .toList();
+            private static FormsResult<List<String>> editors(FormsResult<DocumentStatus.Held> status) {
+                return status.isOk() ? FormsResult.ok(Objects.requireNonNull(status.value()).editors())
+                        : new FormsResult<>(status.outcome(), null, status.detail());
             }
 
             /**
-             * The version commit that bounds the commits the rule of a transition reads: the version before, or the
-             * one before that for a transition that leaves a finalized state, as {@link VersionHistory} bounds them
-             * when the transition is performed.
-             *
-             * @return the full id of the version commit, or {@code null} for no bound
+             * Whether the list names every person whose commit changed content since the version before; the persons
+             * it leaves out are added, so none of their approvals counts.
              */
-            private @Nullable String bound(Transition transition) {
-                return placement.rules().leavesVersion(transition) ? version.earlier() : version.before();
+            private boolean listsEveryEditor(Set<String> editors) {
+                boolean complete = true;
+                for (Saved saved : source.history().read(holding(version.before()), directory, tips).commits()) {
+                    read.add(saved.commitId());
+                    if (placement.rules().changesContent(directory, saved.commitId())) {
+                        complete &= !saved.actors().isEmpty() && editors.containsAll(saved.actors());
+                        editors.addAll(saved.actors());
+                    }
+                }
+                return complete;
             }
 
-            /** The transitions among given ones that declare the rule. */
-            private static List<Transition> ruled(List<Transition> transitions) {
-                return transitions.stream().filter(declared -> declared.distinct().declared()).toList();
+            /**
+             * The records a commit of the person they name brought in, sought in the commits since the version before
+             * and, for the records a version took over from that one, in the whole history.
+             */
+            private List<ReviewRecord> borneOut(List<ReviewRecord> records, Map<String, String> blobIds) {
+                List<ReviewRecord> sought = new ArrayList<>(records);
+                List<ReviewRecord> borneOut = new ArrayList<>();
+                for (List<String> bound : List.of(holding(version.before()), List.<String>of())) {
+                    if (sought.isEmpty()) {
+                        break;
+                    }
+                    List<CloneReader.Introduced> introduced = tips.stream().flatMap(tip -> source.files()
+                            .introduced(tip, bound, ReviewRecords.inDirectory(directory)).stream()).toList();
+                    for (ReviewRecord held : List.copyOf(sought)) {
+                        String path = ReviewRecords.path(directory, held.id());
+                        introduced.stream().filter(file -> file.path().equals(path)
+                                && file.blobId().equals(blobIds.get(path)) && file.actors().contains(held.by()))
+                                .findFirst().ifPresent(file -> {
+                                    read.add(file.commitId());
+                                    borneOut.add(held);
+                                    sought.remove(held);
+                                });
+                    }
+                }
+                if (!sought.isEmpty()) {
+                    problems.add(REVIEWER_UNKNOWN);
+                }
+                return borneOut;
             }
 
             /** The commits whose history a bounding version holds; none for no bound. */

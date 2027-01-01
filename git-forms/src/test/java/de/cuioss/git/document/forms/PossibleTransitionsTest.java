@@ -89,8 +89,8 @@ class PossibleTransitionsTest {
     private static final PossibleTransitions.Granted UNKNOWN = PossibleTransitions.Granted.UNKNOWN;
 
     /**
-     * A unit whose state {@code review} has a transition for each answer of the offer: three rights, a rule on the
-     * performer, and transitions without either.
+     * A unit whose state {@code review} has a transition for each answer of the offer: three rights, and a
+     * transition without one.
      */
     private static final String OFFER = """
             start draft
@@ -130,11 +130,6 @@ class PossibleTransitionsTest {
                     right approve
                     do doc.perform
                         performed -> approved
-                link next countersign [noop] ()
-                    mechanism save
-                    distinct-from submit
-                    do doc.perform
-                        performed -> review
                 link next note [noop] ()
                     mechanism save
                     do doc.perform
@@ -252,14 +247,12 @@ class PossibleTransitionsTest {
                                     entry("rework", "draft", "rework", false, PossibleTransitions.Reason.RIGHT_DENIED),
                                     entry("release", "approved", "approve", true,
                                             PossibleTransitions.Reason.CHECK_UNDECIDED),
-                                    entry("countersign", "review", null, false,
-                                            PossibleTransitions.Reason.PERFORMER_EXCLUDED),
                                     entry("note", "review", null, false, null)))), possible,
                             "OK: the transitions of the undecided right unknown, every other decided"),
-                    () -> assertEquals(List.of(UNKNOWN, NO, UNKNOWN, NO),
+                    () -> assertEquals(List.of(UNKNOWN, NO, UNKNOWN),
                             Objects.requireNonNull(possible.value()).transitions().stream()
                                     .map(PossibleTransitions.Entry::granted).filter(granted -> granted != YES)
-                                    .toList(), "unknown for the undecided right, no for the two other reasons"),
+                                    .toList(), "unknown for the undecided right, no for the denied one"),
                     () -> assertEquals(List.of("amend", "approve", "rework"), deciding.rights(),
                             "one question per distinct right"),
                     () -> assertEquals(target, tip(remote.repository(), StoreReferences.target(key)),
@@ -296,7 +289,10 @@ class PossibleTransitionsTest {
         return switch (reason) {
             case RIGHT_DENIED -> FormsOutcome.ACCESS_DENIED;
             case CHECK_UNDECIDED -> new FormsResult.PassedOn(StoreOutcome.UNAVAILABLE);
-            case PERFORMER_EXCLUDED -> FormsOutcome.SAME_PERSON;
+            case SAVED_CONTENT -> FormsOutcome.SAME_PERSON;
+            case VERDICT_GIVEN -> FormsOutcome.VERDICT_GIVEN;
+            case APPROVALS_MISSING -> FormsOutcome.APPROVALS_MISSING;
+            case CHANGES_REQUESTED -> FormsOutcome.CHANGES_REQUESTED;
         };
     }
 
@@ -344,21 +340,25 @@ class PossibleTransitionsTest {
 
         agreements.add(() -> assertEquals(List.of("draft/save NO", "draft/edit YES", "draft/submit YES",
                 "review/save YES", "review/approve UNKNOWN", "review/rework NO", "review/release UNKNOWN",
-                "review/countersign NO", "review/note YES"), compared, "every transition of the unit, each answer"));
+                "review/note YES"), compared, "every transition of the unit, each answer"));
         assertAll(agreements);
     }
 
     @Test
-    @DisplayName("ADR-0019: the engine offers in every state the transitions the unit has from it, gdr-reopen included")
+    @DisplayName("ADR-0019: the engine offers in every state the transitions the unit has from it, those of the review"
+            + " and the reopening included")
     void engineOffersEveryTransition() {
-        var reopening = TestWorkflow.of("reopen-on-save draft\n" + OFFER).units();
+        var reopening = TestWorkflow.of(IntegrityFixtures.REVIEWED).units();
         var now = Instant.now();
 
         assertAll(Stream.of(DocumentUnits.defaultUnits(), TestWorkflow.of(OFFER).units(), reopening)
                 .flatMap(units -> units.states().stream().map(state -> (Executable) () -> assertEquals(
                         units.transitions(state), units.offered(state, now), units.reference() + " " + state))));
-        assertEquals(List.of(DocumentUnits.REOPEN_ID),
-                reopening.offered("approved", now).stream().map(Transition::id).toList(), "the added transition");
+        assertAll(
+                () -> assertEquals(List.of("save"), reopening.offered("approved", now).stream().map(Transition::id)
+                        .toList(), "the reopening"),
+                () -> assertEquals(List.of("save", "approve", "changes", "finalize", "withdraw"),
+                        reopening.offered("review", now).stream().map(Transition::id).toList(), "the review"));
     }
 
     @Test

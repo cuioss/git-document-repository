@@ -15,20 +15,21 @@
  */
 package de.cuioss.git.document.forms;
 
+import java.time.Instant;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Change;
-import de.cuioss.git.document.forms.VersionHistory.Saved;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -40,7 +41,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The rules of a workflow that hold for the commit a call saves, whoever else writes meanwhile: the frozen state
- * (GDR-FORMS-17), the reviewed revision (GDR-FORMS-19), the persons a performer must differ from (GDR-FORMS-20) and the
+ * (GDR-FORMS-17), the reviewed revision (GDR-FORMS-19), the conditions of the review (GDR-FORMS-20) and the
  * right to save changed content (GDR-FORMS-5). {@link TransitionRunner} applies them to the clone before
  * anything is written, so a call that saves and breaks one is refused before the verifier is called (a resumed
  * finalize, which saves nothing, is verified and fetched first), and {@link TransitionStep} applies them again to every attempt of the save, against the tip the attempt commits on: a document another writer
@@ -76,15 +77,15 @@ final class TransitionGuards {
     /** The detail of a reviewed commit passed to a transition that writes no commit. */
     static final String NOT_REVIEWABLE = "review: not for the mechanism intermediate-save";
 
-    /** The detail of a transition whose performer the rule {@code distinct-from} names. */
-    static final String SAME_PERSON = "distinct-from: the performer wrote a commit the transition names";
+    /** The detail of a verdict that names no revision. */
+    static final String VERDICT_UNNAMED = "review: a verdict names the revision it is given on";
 
-    /** The detail of a transition a {@code distinct-from} lists whose save wrote no commit. */
-    static final String NOT_RECORDED =
-            "distinct-from: the save changed nothing, so it records no performer";
+    /** The detail of a note passed to a transition that records no verdict. */
+    static final String NOTE_OF_NO_VERDICT = "review: only a verdict carries a note";
 
-    /** The detail of a transition distinct from the editors that would save content of its own. */
-    static final String EDITOR_CONTENT = "distinct-from: the call saves content of its own";
+    /** The detail of a note that is blank or too long. */
+    static final String NOT_A_NOTE = "review: a note is not blank and has at most " + ReviewRecords.MAX_NOTE_LENGTH
+            + " characters";
 
     /** The detail of a repeat after a lost answer whose entry holds a file somebody changed since. */
     static final String ENTRY_CHANGED = "entry: a file the repeat writes was changed since the first call";
@@ -203,17 +204,6 @@ final class TransitionGuards {
             return transition().from().equals(state) ? Optional.empty() : Optional.of(elsewhere());
         }
 
-        /**
-         * Sets the status an attempt writes ({@link AttemptWrite#advance}): advanced by the transition of the call, at
-         * the time of the call, or as it is for a stage operation, which is no transition.
-         *
-         * @param content what the attempt read
-         * @return {@link FormsOutcome#OK} with the content, or the refusal of the engine
-         */
-        FormsResult<AttemptWrite> advance(AttemptWrite content) {
-            return content.advance(call.stageOperation() != null ? null : transition().id(), call.at());
-        }
-
         /** Whether the transition of the call has the mechanism {@code finalize}. */
         boolean finalizes() {
             return transition().mechanism() == Mechanism.FINALIZE;
@@ -274,9 +264,10 @@ final class TransitionGuards {
             }
         }
 
-        /** {@link TransitionGuards#attempt(TransitionCall, SaveStep.Attempt, String, byte[])} for the call. */
-        Optional<Refused> attempt(SaveStep.Attempt attempt, String directory, byte[] written) {
-            return guards.attempt(call, attempt, directory, written);
+        /** {@link TransitionGuards#attempt(TransitionCall, SaveStep.Attempt, String, AttemptWrite, boolean)}. */
+        FormsResult<AttemptWrite> attempt(SaveStep.Attempt attempt, String directory, AttemptWrite content,
+                boolean repeated) {
+            return guards.attempt(call, attempt, directory, content, repeated);
         }
     }
 
@@ -317,32 +308,33 @@ final class TransitionGuards {
     }
 
     /**
-     * The stage operation on a finalized document of a workflow with {@code reopen-on-save} (GDR-FORMS-18): such an
+     * The stage operation on a finalized document that {@code save} reopens (GDR-FORMS-18): such an
      * operation would save a finalized document and leave it finalized, so it waits until the document is reopened.
      *
      * @param state the current state of the document
-     * @return {@link FormsOutcome#TRANSITION_REFUSED} for a finalized state of a workflow with the option, else empty
+     * @return {@link FormsOutcome#TRANSITION_REFUSED} for a finalized state the transition {@code save}
+     *         reopens, else empty
      */
     Optional<Refused> finalizedBeforeReopening(String state) {
-        return workflow.reopenOnSave().isPresent() && workflow.isFinalized(state)
+        return workflow.save(state).filter(workflow::reopens).isPresent()
                 ? Optional.of(new Refused(FormsOutcome.TRANSITION_REFUSED, TransitionOutcomes.STAGE_AFTER_REOPENING))
                 : Optional.empty();
     }
 
     /**
-     * The form of what a call names as reviewed (GDR-FORMS-19).
+     * The form of what a call names as reviewed (GDR-FORMS-19) and of a verdict (GDR-FORMS-20).
      *
-     * @param change    the revision and the commit of the call, each of which may be absent
-     * @param mechanism the mechanism of the transition
-     * @return the passed-on {@link StoreOutcome#MALFORMED} for a revision or a commit id of another form, and for
-     *         either passed to a transition on {@code intermediate-save}, which writes no commit; else empty
+     * @param change     the revision, the commit and the note of the call, each of which may be absent
+     * @param transition the transition
+     * @return the passed-on {@link StoreOutcome#MALFORMED} for a revision or a commit id of another form, for
+     *         either passed to a transition on {@code intermediate-save}, which writes no commit, for a verdict that
+     *         names neither, and for a note of another transition or of another form; else empty
      */
-    static Optional<Refused> reviewedForm(Change change, Mechanism mechanism) {
-        if (!change.namesReview()) {
-            return Optional.empty();
-        }
+    Optional<Refused> reviewedForm(Change change, Transition transition) {
         @Nullable String revision = change.reviewedRevision();
         @Nullable String commit = change.reviewedCommitId();
+        @Nullable String note = change.note();
+        boolean verdict = workflow.verdict(transition).isPresent();
         var malformed = new FormsResult.PassedOn(StoreOutcome.MALFORMED);
         if (revision != null && !ContentRevision.isRevision(revision)) {
             return Optional.of(new Refused(malformed, NOT_A_REVISION));
@@ -350,8 +342,17 @@ final class TransitionGuards {
         if (commit != null && !isCommitId(commit)) {
             return Optional.of(new Refused(malformed, NOT_A_COMMIT_ID));
         }
-        return mechanism == Mechanism.INTERMEDIATE_SAVE ? Optional.of(new Refused(malformed, NOT_REVIEWABLE))
-                : Optional.empty();
+        if (change.namesReview() && transition.mechanism() == Mechanism.INTERMEDIATE_SAVE) {
+            return Optional.of(new Refused(malformed, NOT_REVIEWABLE));
+        }
+        if (verdict && !change.namesReview()) {
+            return Optional.of(new Refused(malformed, VERDICT_UNNAMED));
+        }
+        if (note != null && !verdict) {
+            return Optional.of(new Refused(malformed, NOTE_OF_NO_VERDICT));
+        }
+        return note == null || ReviewRecords.isNote(note) ? Optional.empty()
+                : Optional.of(new Refused(malformed, NOT_A_NOTE));
     }
 
     /**
@@ -405,39 +406,183 @@ final class TransitionGuards {
 
     /**
      * The rules of one attempt of a save, applied once its file is merged: first that the key names an entry
-     * ({@link #unknownEntry}), on every attempt.
+     * ({@link #unknownEntry}), on every attempt, then the named review, then the step of the engine, whose conditions
+     * read the review on the tip of the attempt.
      *
      * @param call      the transition or stage operation
      * @param attempt   the attempt
      * @param directory the directory of the document or entry the attempt writes
-     * @param written   the content of its {@value DocumentLayout#DOCUMENT_FILE} as the step writes it
-     * @return the refusal of the first rule the attempt breaks, or empty
+     * @param content   what the attempt read, with the content of its {@value DocumentLayout#DOCUMENT_FILE} as the
+     *                  step writes it
+     * @param repeated  whether the call repeats a former save that advanced the status: the state then stays
+     * @return {@link FormsOutcome#OK} with the content, its status set, or the refusal of the first rule the attempt
+     *         breaks
      */
-    Optional<Refused> attempt(TransitionCall call, SaveStep.Attempt attempt, String directory, byte[] written) {
-        boolean changed = ContentChange.of(attempt, written, scope(directory));
+    FormsResult<AttemptWrite> attempt(TransitionCall call, SaveStep.Attempt attempt, String directory,
+            AttemptWrite content, boolean repeated) {
+        boolean changed = ContentChange.of(attempt, content.document(), scope(directory));
         if (changed && call.contentUnchecked()) {
-            return Optional.of(new Refused(
-                    new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)), DRAFT_CONTENT));
+            return new Refused(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)), DRAFT_CONTENT)
+                    .result();
         }
         Change change = call.change();
         @Nullable String tip = attempt.tip();
         try {
             Optional<Refused> unknown = unknownEntry(call.key(), !attempt.tipBlobIds(directory).isEmpty());
             if (unknown.isPresent()) {
-                return unknown;
+                return unknown.get().result();
             }
             if (change.namesReview()) {
                 if (changed) {
-                    return Optional.of(new Refused(FormsOutcome.CHANGED_SINCE_REVIEW, OWN_CONTENT));
+                    return new Refused(FormsOutcome.CHANGED_SINCE_REVIEW, OWN_CONTENT).result();
                 }
                 if (tip == null || !holdsReviewed(call.key(), change, tip)) {
-                    return Optional.of(changedSinceReview(change));
+                    return changedSinceReview(change).result();
                 }
             }
-            return samePerson(call.transition(), call.pseudonym(), call.key(), tip, changed);
+            return advance(call, attempt, directory, content, new Attempted(changed, repeated));
         } catch (ReadFailure e) {
-            return Optional.of(readFailed(e));
+            return readFailed(e).result();
         }
+    }
+
+    /**
+     * What an attempt is.
+     *
+     * @param changed  whether it writes changed content
+     * @param repeated whether it repeats a former save
+     */
+    private record Attempted(boolean changed, boolean repeated) {
+    }
+
+    /**
+     * Advances the status of an attempt, keeps the list of the persons who saved content since the last version and
+     * writes the record of a verdict (GDR-FORMS-20). The list starts anew with the first content that is saved after
+     * a version, and when a document is reopened; the records of that version leave the branch then. A finalize whose
+     * version was never made ends neither, since the saves before it are in no version yet.
+     */
+    private FormsResult<AttemptWrite> advance(TransitionCall call, SaveStep.Attempt attempt, String directory,
+            AttemptWrite content, Attempted attempted) {
+        Transition transition = call.transition();
+        boolean operation = call.stageOperation() != null || attempted.repeated();
+        boolean reopened = !operation && workflow.leavesFinalized(transition);
+        boolean anew = (reopened || attempted.changed()) && !attempted.repeated()
+                && startsAnew(call.key(), directory, attempt.tip());
+        Set<String> editors = new LinkedHashSet<>(anew ? List.of() : content.editors());
+        if (attempted.changed()) {
+            editors.add(call.pseudonym());
+        }
+        FormsResult<ReviewUnit.Subject> subject = subject(call.key(), attempt, directory,
+                new Performer(call.pseudonym(), List.copyOf(editors), attempted.changed()));
+        if (!subject.isOk()) {
+            return new FormsResult<>(subject.outcome(), null, subject.detail());
+        }
+        ReviewUnit.Subject read = Objects.requireNonNull(subject.value());
+        FormsResult<AttemptWrite> advanced = content.advance(operation ? null : transition.id(), call.at(), read,
+                DocumentStatus.inDirectory(directory));
+        if (!advanced.isOk()) {
+            return advanced;
+        }
+        if (reopened && anew) {
+            attempt.tipBlobIds(ReviewRecords.inDirectory(directory)).keySet()
+                    .forEach(path -> content.record(new GitTreeEdit.Delete(path)));
+        }
+        if (!operation) {
+            workflow.verdict(transition).ifPresent(verdict -> content.record(new GitTreeEdit.Put(
+                    ReviewRecords.path(directory, call.recordId()),
+                    ReviewRecords.encode(new ReviewRecord(call.recordId(), call.pseudonym(), call.at(), verdict,
+                            call.change().note(), Objects.requireNonNull(read.revision(), "a reviewed document"))))));
+        }
+        return advanced;
+    }
+
+    /** Whether no commit since the last version of a document or entry changed its content. */
+    private boolean startsAnew(DocumentKey key, String directory, @Nullable String tip) {
+        return history.since(key, directory, tip).stream()
+                .noneMatch(saved -> changesContent(directory, saved.commitId()));
+    }
+
+    /**
+     * Who performs a transition.
+     *
+     * @param pseudonym the pseudonym of the performer
+     * @param editors   the persons who saved content since the last version, the performer of a content save included
+     * @param changed   whether the call saves changed content
+     */
+    private record Performer(String pseudonym, List<String> editors, boolean changed) {
+    }
+
+    /**
+     * What the conditions of the review read on a tip; for a unit without review no record and no revision is read.
+     */
+    private FormsResult<ReviewUnit.Subject> subject(DocumentKey key, SaveStep.Attempt files, String directory,
+            Performer performer) {
+        @Nullable String tip = files.tip();
+        if (workflow.reviewApprovals().isEmpty() || tip == null) {
+            return FormsResult.ok(new ReviewUnit.Subject(performer.pseudonym(), performer.editors(), List.of(), null,
+                    performer.changed()));
+        }
+        FormsResult<List<ReviewRecord>> records = ReviewRecords.read(files, directory);
+        return records.isOk()
+                ? FormsResult.ok(new ReviewUnit.Subject(performer.pseudonym(), performer.editors(),
+                Objects.requireNonNull(records.value()), revisionAt(key, tip).orElse(null), performer.changed()))
+                : new FormsResult<>(records.outcome(), null, records.detail());
+    }
+
+    /**
+     * Holds a transition against the conditions of the review on a commit of the clone (GDR-FORMS-20), before anything
+     * is written: the step of the engine asks them again on every attempt.
+     *
+     * @param transition the transition
+     * @param pseudonym  the pseudonym of the performer
+     * @param key        the document or entry
+     * @param tip        the full id of the commit, or {@code null} for an absent branch
+     * @return {@link FormsOutcome#OK} with the refusal, empty for a transition the review lets pass; the passed-on
+     *         {@link StoreOutcome#MALFORMED} for a status or a record that cannot be read
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    FormsResult<Optional<ReviewUnit.Refusal>> reviewed(Transition transition, String pseudonym, DocumentKey key,
+            @Nullable String tip) {
+        if (workflow.reviewApprovals().isEmpty() || tip == null) {
+            return FormsResult.ok(Optional.empty());
+        }
+        String directory = directory(key);
+        SaveStep.Attempt files = clone.savedCommit(tip);
+        String statusPath = DocumentStatus.inDirectory(directory);
+        FormsResult<DocumentStatus.Held> status = DocumentStatus.of(files.tipContent(statusPath), statusPath,
+                workflow);
+        if (!status.isOk()) {
+            return new FormsResult<>(status.outcome(), null, status.detail());
+        }
+        FormsResult<ReviewUnit.Subject> subject = subject(key, files, directory,
+                new Performer(pseudonym, Objects.requireNonNull(status.value()).editors(), false));
+        return subject.isOk()
+                ? FormsResult.ok(workflow.refused(transition, Objects.requireNonNull(subject.value()), Instant.now()))
+                : new FormsResult<>(subject.outcome(), null, subject.detail());
+    }
+
+    /**
+     * {@link #reviewed} as a rule of a call.
+     *
+     * @return the refusal of a condition or of a file that cannot be read, else empty
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    Optional<Refused> unreviewed(Transition transition, String pseudonym, DocumentKey key, @Nullable String tip) {
+        FormsResult<Optional<ReviewUnit.Refusal>> read = reviewed(transition, pseudonym, key, tip);
+        return read.isOk() ? Objects.requireNonNull(read.value()).map(ReviewUnit.Refusal::refused)
+                : Optional.of(new Refused(read.outcome(), Objects.requireNonNull(read.detail())));
+    }
+
+    /**
+     * The verdicts on a document or entry at a commit ({@link ReviewRecords#read}).
+     *
+     * @param key      the document or entry
+     * @param commitId the full id of a commit the clone holds
+     * @return the records, or the refusal of a file that is none
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    FormsResult<List<ReviewRecord>> records(DocumentKey key, String commitId) {
+        return ReviewRecords.read(clone.savedCommit(commitId), directory(key));
     }
 
     /**
@@ -515,7 +660,7 @@ final class TransitionGuards {
      * Whether a commit changed the content of a directory against its first parent ({@link ContentChange}); a root
      * commit is compared with a directory without files.
      */
-    private boolean changesContent(String directory, String commitId) {
+    boolean changesContent(String directory, String commitId) {
         ContentChange.Side before = clone.firstParent(commitId).map(clone::savedCommit)
                 .map(parent -> ContentChange.Side.of(parent, directory)).orElse(ContentChange.Side.EMPTY);
         return ContentChange.between(before, ContentChange.Side.of(clone.savedCommit(commitId), directory),
@@ -536,110 +681,6 @@ final class TransitionGuards {
         ContentChange.Scope scope = scope(directory);
         return side.blobIds().containsKey(scope.documentPath()) ? Optional.of(ContentRevision.of(side, scope))
                 : Optional.empty();
-    }
-
-    /**
-     * The persons the performer of a transition must differ from (GDR-FORMS-20, {@link Transition.Distinct}), read
-     * from the commits of the document or entry since its last version ({@link VersionHistory}). A transition that
-     * leaves a finalized state is performed right after the version that state made, so its commits are read since
-     * the version before the highest one: the persons who wrote, submitted and finalized that version count.
-     *
-     * @param transition the performed transition
-     * @param pseudonym  the pseudonym of the performer
-     * @param key        the document or entry
-     * @param tip        the full id of the tip the commits are read from, or {@code null} for an absent tip
-     * @param changed    whether the call saves changed content, which makes its performer an editor
-     * @return {@link FormsOutcome#SAME_PERSON} when the rule names the performer, else empty
-     * @throws ReadFailure for an I/O failure while reading the clone
-     */
-    Optional<Refused> samePerson(Transition transition, String pseudonym, DocumentKey key, @Nullable String tip,
-            boolean changed) {
-        Transition.Distinct distinct = transition.distinct();
-        if (!distinct.declared()) {
-            return Optional.empty();
-        }
-        if (distinct.editors() && changed) {
-            return Optional.of(new Refused(FormsOutcome.SAME_PERSON, EDITOR_CONTENT));
-        }
-        String directory = directory(key);
-        return names(transition, pseudonym, history.since(key, directory, tip, leavesVersion(transition)), directory)
-                ? Optional.of(new Refused(FormsOutcome.SAME_PERSON, SAME_PERSON)) : Optional.empty();
-    }
-
-    /**
-     * Whether a transition leaves a finalized state, so the rule {@code distinct-from} reads its commits since the
-     * version before the highest one ({@link VersionHistory}).
-     *
-     * @param transition the transition
-     * @return whether its {@code from} is a state marked {@code finalized}
-     */
-    boolean leavesVersion(Transition transition) {
-        return workflow.isFinalized(transition.from());
-    }
-
-    /**
-     * Whether a call must leave a commit that names its performer (GDR-FORMS-20): a transition on {@code save} that the
-     * {@code distinct-from} of another one lists. The rule reads the performer from that commit, so a save that
-     * changes nothing would be a performed transition the rule never sees. A stage operation is no transition, whatever
-     * its name. A listed {@code finalize} is not held to it: its save writes a commit whenever it enters another
-     * state.
-     *
-     * @param call the call
-     * @return whether a save without a commit refuses the call
-     */
-    boolean mustBeRecorded(TransitionCall call) {
-        Transition transition = call.transition();
-        return call.stageOperation() == null && transition.mechanism() == Mechanism.SAVE
-                && workflow.transitions().stream()
-                .anyMatch(other -> other.distinct().transitions().contains(transition.id()));
-    }
-
-    /**
-     * Whether the {@code distinct-from} of a transition names a person among commits (GDR-FORMS-20): the person is
-     * the {@code Actor} of the one newest commit that carries any of the listed transition ids, or, with
-     * {@value Transition.Distinct#EVERY_EDITOR}, of any commit that is no save of the transition itself. A commit that
-     * carries the id of the transition itself is such a save, of an earlier call of it, as the unfinished finalize a
-     * retry resumes, only while it changed no content against its first parent ({@link ContentChange}): with content
-     * it is the commit of an editor like every other.
-     *
-     * @param transition the performed transition
-     * @param pseudonym  the pseudonym of its performer
-     * @param commits    the commits of the document or entry since its last version, newest first
-     * @param directory  the directory of the document or entry
-     * @return whether the rule names the performer
-     * @throws ReadFailure for an I/O failure while reading the clone
-     */
-    boolean names(Transition transition, String pseudonym, List<Saved> commits, String directory) {
-        return names(transition, pseudonym, commits, saved -> changesContent(directory, saved.commitId()));
-    }
-
-    /**
-     * {@link #names(Transition, String, List, String)} for a caller that asks about the same commits several times,
-     * as a check of a whole version does: whether a commit changed content is read once per commit.
-     *
-     * @param transition     the performed transition
-     * @param pseudonym      the pseudonym of its performer
-     * @param commits        the commits of the document or entry, newest first
-     * @param directory      the directory of the document or entry
-     * @param contentChanges whether a commit changed content, by its id, for the commits asked so far; it is added to
-     * @return whether the rule names the performer
-     * @throws ReadFailure for an I/O failure while reading the clone
-     */
-    boolean names(Transition transition, String pseudonym, List<Saved> commits, String directory,
-            Map<String, Boolean> contentChanges) {
-        return names(transition, pseudonym, commits, saved -> contentChanges.computeIfAbsent(saved.commitId(),
-                commitId -> changesContent(directory, commitId)));
-    }
-
-    private static boolean names(Transition transition, String pseudonym, List<Saved> commits,
-            Predicate<Saved> changedContent) {
-        Transition.Distinct distinct = transition.distinct();
-        boolean named = commits.stream()
-                .filter(saved -> saved.transitions().stream().anyMatch(distinct.transitions()::contains)).findFirst()
-                .filter(saved -> saved.actors().contains(pseudonym)).isPresent();
-        return named || distinct.editors() && commits.stream()
-                .anyMatch(saved -> saved.actors().contains(pseudonym)
-                        && (!saved.transitions().contains(transition.id()) || changedContent.test(saved)));
     }
 
     /**

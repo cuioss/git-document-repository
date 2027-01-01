@@ -407,8 +407,8 @@ final class TransitionContext {
      * @return the transition, or empty when the workflow has no such transition
      */
     Optional<Transition> resumable(String name, String state) {
-        return definition.units().transition(name)
-                .filter(found -> found.mechanism() == Mechanism.FINALIZE && found.to().equals(state));
+        return definition.units().transitions().stream().filter(found -> found.id().equals(name)
+                && found.mechanism() == Mechanism.FINALIZE && found.to().equals(state)).findFirst();
     }
 
     /**

@@ -92,15 +92,27 @@ public enum FormsOutcome implements FormsResult.Outcome {
     CHANGED_SINCE_REVIEW,
 
     /**
-     * Same person: raised by a transition that declares {@code distinct-from} (GDR-FORMS-20) when its performer wrote a
-     * commit the rule names since the last version; the detail names no pseudonym, and nothing is saved.
+     * Same person: raised by a verdict of a review (GDR-FORMS-20) whose performer saved content of the document or
+     * entry since its last version; the detail names no pseudonym, and nothing is saved.
      */
     SAME_PERSON,
 
     /**
-     * Nothing recorded: raised by a transition on {@code save} that a {@code distinct-from} of the workflow lists
-     * (GDR-FORMS-20) when its save changed nothing, so that no commit names its performer and the rule could not see
-     * it; the detail names the rule, never data, and nothing is saved. The same transition with a change is performed.
+     * Verdict given: raised by a verdict of a review (GDR-FORMS-20) whose performer has given one on this revision
+     * already; nothing is saved.
      */
-    NOTHING_RECORDED
+    VERDICT_GIVEN,
+
+    /**
+     * Approvals missing: raised by the finalize of a review (GDR-FORMS-20) when fewer persons than the workflow asks
+     * approved the current revision, those who saved content since the last version not counted; and by any other
+     * finalize of such a workflow that would save changed content, which nobody reviewed. Nothing is saved.
+     */
+    APPROVALS_MISSING,
+
+    /**
+     * Changes requested: raised by the finalize of a review (GDR-FORMS-20) while somebody asks for changes on the
+     * current revision; nothing is saved.
+     */
+    CHANGES_REQUESTED
 }

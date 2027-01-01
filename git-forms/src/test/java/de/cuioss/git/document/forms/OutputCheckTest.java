@@ -177,7 +177,7 @@ class OutputCheckTest {
 
     private static OutputCheck check(Kind kind) {
         @Nullable DocumentTemplate template = kind.template() == null ? null : DocumentTemplateTest.template(TEMPLATE);
-        return new OutputCheck(kind, schema(), DocumentUnits.defaultUnits(), template);
+        return new OutputCheck(kind, schema(), TestWorkflow.defaults().units(), template);
     }
 
     @Test
@@ -386,7 +386,7 @@ class OutputCheckTest {
                 return files.keySet().stream().filter(path -> path.startsWith(directory + "/")).sorted().toList();
             }
         };
-        return new OutputCheck(perDocument(), schema(), DocumentUnits.defaultUnits(), template).generate(view,
+        return new OutputCheck(perDocument(), schema(), TestWorkflow.defaults().units(), template).generate(view,
                 document.ulid());
     }
 
@@ -394,7 +394,7 @@ class OutputCheckTest {
     @DisplayName("GDR-GEN-3: a template must be given exactly when the kind declares one")
     void templatePresence() {
         var schema = schema();
-        var units = DocumentUnits.defaultUnits();
+        var units = TestWorkflow.defaults().units();
         var template = DocumentTemplateTest.template(TEMPLATE);
         var perDocument = perDocument();
         var numbered = numbered(false);
@@ -477,7 +477,7 @@ class OutputCheckTest {
             """;
 
     private static OutputCheck stateCheck() {
-        return new OutputCheck(perDocument(), schema(), DocumentUnits.defaultUnits(),
+        return new OutputCheck(perDocument(), schema(), TestWorkflow.defaults().units(),
                 DocumentTemplateTest.template(STATE_TEMPLATE));
     }
 

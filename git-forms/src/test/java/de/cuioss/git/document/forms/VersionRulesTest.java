@@ -237,7 +237,7 @@ class VersionRulesTest {
     void versionsOfAnotherPathAreReported(boolean numbered, @Remote LocalRemote remote) {
         seedMain(remote);
         Kind kind = PlacedFixtures.placed(numbered);
-        String ruled = PlacedFixtures.configuration(temp, "ruled", kind, FourEyesTest.DISTINCT);
+        String ruled = PlacedFixtures.configuration(temp, "ruled", kind, IntegrityFixtures.REVIEWED_ONCE);
         DocumentKey key;
         try (var fixture = PlacedFixtures.open(temp, remote, kind,
                      IntegrityFixtures.workflow(IntegrityFixtures.WORKFLOW))) {
@@ -258,19 +258,23 @@ class VersionRulesTest {
                         "without the path the version is not checked, and the run says so"),
                 () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(), List.of(notChecked)), wrongPath,
                         "with another path too"),
-                () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(version + " SAME_PERSON approve"),
+                () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(version + " APPROVALS_MISSING approve"),
                         List.of()), rightPath, "with the path of the alias the version is checked"));
     }
 
     /**
-     * Writes, submits and finalizes a document of a kind as the author, the finalize performed by the given caller;
-     * returns the start of every line a run prints for its version, {@code <reference> <version commit>}.
+     * Writes, submits and finalizes a document of a kind, with the approval of another person or without one; returns
+     * the start of every line a run prints for its version, {@code <reference> <version commit>}.
      */
-    private String finalized(LocalRemote remote, Kind kind, Caller approver) {
-        try (var fixture = PlacedFixtures.open(temp, remote, kind,
-                     IntegrityFixtures.workflow(IntegrityFixtures.WORKFLOW))) {
+    private String finalized(LocalRemote remote, Kind kind, boolean approved) {
+        try (var fixture = PlacedFixtures.open(temp, remote, kind, IntegrityFixtures.workflow(
+                approved ? IntegrityFixtures.REVIEWED_ONCE : IntegrityFixtures.WORKFLOW))) {
             DocumentKey key = ForeignVersionTagTest.submitted(fixture, kind).key();
-            performed(perform(fixture, approver, key, "approve"));
+            if (approved) {
+                IntegrityFixtures.approved(fixture, REVIEWER, key);
+            } else {
+                performed(perform(fixture, AUTHOR, key, "approve"));
+            }
             return StoreReferences.version(key, 1) + " "
                     + Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN)).name();
         }
@@ -283,9 +287,9 @@ class VersionRulesTest {
         seedMain(remote);
         Kind earlier = PlacedFixtures.placed(false);
         Kind later = earlier.at(LATER_PATH);
-        String ruled = PlacedFixtures.configuration(temp, "ruled", earlier, FourEyesTest.DISTINCT);
-        finalized(remote, earlier, REVIEWER);
-        String broken = finalized(remote, later, AUTHOR);
+        String ruled = PlacedFixtures.configuration(temp, "ruled", earlier, IntegrityFixtures.REVIEWED_ONCE);
+        finalized(remote, earlier, true);
+        String broken = finalized(remote, later, false);
 
         var both = PlacedFixtures.fourEyes(PathOption.NAME, PATH, PathOption.NAME, LATER_PATH, gitDir(remote), ruled,
                 ALIAS);
@@ -293,7 +297,7 @@ class VersionRulesTest {
                 ruled, ALIAS);
         var earlierAlone = PlacedFixtures.fourEyes(PathOption.NAME, PATH, gitDir(remote), ruled, ALIAS);
 
-        var reported = new Ran(VerifyFourEyes.SAME_PERSON, List.of(broken + " SAME_PERSON approve"), List.of());
+        var reported = new Ran(VerifyFourEyes.SAME_PERSON, List.of(broken + " APPROVALS_MISSING approve"), List.of());
         assertAll(
                 () -> assertEquals(reported, both, "the version at the later path is checked and reported"),
                 () -> assertEquals(reported, laterFirst, "in whichever order the paths are given"),
@@ -313,16 +317,16 @@ class VersionRulesTest {
         DocumentTransitionsTest.commit(remote.repository(), StoreReferences.MAIN, Map.of("README.adoc",
                 bytes("= Register\n"), later.documentCollection().directory() + "/" + key.id() + "/"
                 + DocumentLayout.DOCUMENT_FILE, data("Other", "owner")));
-        String ruled = PlacedFixtures.configuration(temp, "ruled", earlier, FourEyesTest.DISTINCT);
+        String ruled = PlacedFixtures.configuration(temp, "ruled", earlier, IntegrityFixtures.REVIEWED_ONCE);
         String directory = earlier.documentCollection().directory() + "/" + key.id() + "/";
         String version;
         try (var fixture = PlacedFixtures.open(temp, remote, earlier,
-                     IntegrityFixtures.workflow(IntegrityFixtures.WORKFLOW))) {
+                     IntegrityFixtures.workflow(IntegrityFixtures.REVIEWED_ONCE))) {
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", List.of(
                     new GitTreeEdit.Put(directory + DocumentLayout.DOCUMENT_FILE, data("First", "owner")),
                     new GitTreeEdit.Put(directory + "narrative/summary.adoc", bytes("A summary.\n")))));
             performed(perform(fixture, AUTHOR, key, "submit"));
-            performed(perform(fixture, REVIEWER, key, "approve"));
+            IntegrityFixtures.approved(fixture, REVIEWER, key);
             version = StoreReferences.version(key, 1) + " "
                     + Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN)).name();
         }
@@ -347,32 +351,32 @@ class VersionRulesTest {
         seedMain(remote);
         Kind earlier = PlacedFixtures.placed(false);
         Kind later = earlier.at(LATER_PATH);
-        String ruled = PlacedFixtures.configuration(temp, "ruled", earlier, FourEyesTest.DISTINCT);
+        String ruled = PlacedFixtures.configuration(temp, "ruled", earlier, IntegrityFixtures.REVIEWED_ONCE);
         String[] both = {PathOption.NAME, PATH, PathOption.NAME, LATER_PATH, gitDir(remote), ruled, ALIAS};
-        String keptEarlier = finalized(remote, earlier, REVIEWER);
-        String keptLater = finalized(remote, later, REVIEWER);
+        String keptEarlier = finalized(remote, earlier, true);
+        String keptLater = finalized(remote, later, true);
 
         var kept = PlacedFixtures.fourEyes(both);
-        String brokenEarlier = finalized(remote, earlier, AUTHOR);
+        String brokenEarlier = finalized(remote, earlier, false);
         var oneBroken = PlacedFixtures.fourEyes(both);
-        String brokenLater = finalized(remote, later, AUTHOR);
+        String brokenLater = finalized(remote, later, false);
         var twoBroken = PlacedFixtures.fourEyes(both);
         var onePath = PlacedFixtures.fourEyes(PathOption.NAME, PATH, gitDir(remote), ruled, ALIAS);
         var wrongPath = PlacedFixtures.fourEyes(PathOption.NAME, "other", gitDir(remote), ruled, ALIAS);
 
-        String samePerson = " SAME_PERSON approve";
+        String missing = " APPROVALS_MISSING approve";
         String notChecked = " " + VerifyFourEyes.NO_DIRECTORY;
         assertAll(
                 () -> assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), List.of()), kept,
                         "versions at both paths that keep the rule pass"),
-                () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(brokenEarlier + samePerson),
+                () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(brokenEarlier + missing),
                         List.of()), oneBroken, "a version that breaks the rule at the earlier path"),
                 () -> assertEquals(VerifyFourEyes.SAME_PERSON, twoBroken.code(), "and one at the later path"),
-                () -> assertEquals(Set.of(brokenEarlier + samePerson, brokenLater + samePerson),
+                () -> assertEquals(Set.of(brokenEarlier + missing, brokenLater + missing),
                         Set.copyOf(twoBroken.out()), "both are reported"),
                 () -> assertEquals(List.of(), twoBroken.err(), "and every version was checked"),
                 () -> assertEquals(VerifyFourEyes.SAME_PERSON, onePath.code(), "a run over one of the paths"),
-                () -> assertEquals(List.of(brokenEarlier + samePerson), onePath.out(),
+                () -> assertEquals(List.of(brokenEarlier + missing), onePath.out(),
                         "checks the versions of that path"),
                 () -> assertEquals(Set.of(keptLater + notChecked, brokenLater + notChecked),
                         Set.copyOf(onePath.err()), "and reports those of the other one as not checked"),

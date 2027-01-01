@@ -16,7 +16,9 @@
 package de.cuioss.git.document.forms;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -27,6 +29,8 @@ import java.util.function.Function;
 
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.workflow.model.ArgValue;
+import de.cuioss.workflow.model.Frame;
 import de.cuioss.workflow.model.Instance;
 import de.cuioss.workflow.model.UnitRef;
 import org.jspecify.annotations.Nullable;
@@ -39,16 +43,27 @@ import org.jspecify.annotations.Nullable;
  * The file is the instance of the workflow engine, written as YAML within the JSON data model of ADR-0008:
  * <pre>
  * unit: default@1
- * state: review
+ * state: asked
+ * calls:
+ *   - unit: document.review@1
+ *     entry: review
+ *     state: review
+ *     args:
+ *       approvals: 2
+ * editors:
+ *   - p-4711
  * </pre>
- * {@code unit} is the id of the unit with its version and {@code state} the state the document is in. A unit of
- * {@link DocumentDialect} makes no call, so the instance has no open call: the file may name them as the empty list
- * {@code calls} and holds no other key. A file is at most {@value #MAX_BYTES} bytes. The step of a save writes the
+ * {@code unit} is the id of the unit with its version and {@code state} the state the instance is in. {@code calls}
+ * are its open calls, the first one made by the unit itself; the file leaves them out when there is none. A document
+ * in review is in the state that made the first call ({@link DocumentUnits#documentState}). {@code editors} are the
+ * pseudonyms of the persons who saved content since the last version (GDR-FORMS-20), left out when there is none. The
+ * file holds no other key and is at most {@value #MAX_BYTES} bytes, which several hundred persons fit in; a list that
+ * does not fit refuses the save, and no name is dropped. The step of a save writes the
  * file ({@link TransitionStep}); no draft holds it.
  * <p>
  * A document without the file is in the initial state of the unit. A file that cannot be decoded (too large, not
  * UTF-8, not YAML of the data model, no mapping, another key, a {@code unit} that is not {@code <id>@<version>}, a
- * {@code state} that is no string, open calls) is the passed-on {@link StoreOutcome#MALFORMED}, its detail naming the
+ * {@code state} that is no string, calls or editors of another form) is the passed-on {@link StoreOutcome#MALFORMED}, its detail naming the
  * file and the rule. A status of another version of the unit is read through the migrations the unit declares: a
  * state the unit has stays, a state it declares a migration from moves. A status the unit has no place for, another
  * unit or a state it neither has nor migrates, is the passed-on {@link StoreOutcome#MALFORMED} with
@@ -63,7 +78,7 @@ final class DocumentStatus {
     static final String FILE = "status.yaml";
 
     /** The largest status file that is read, in bytes. */
-    static final int MAX_BYTES = 4096;
+    static final int MAX_BYTES = 65_536;
 
     /** The rule of a status file above its bound, after its path in the detail of a refusal. */
     static final String TOO_LARGE = "too large, more than " + MAX_BYTES + " bytes";
@@ -81,7 +96,14 @@ final class DocumentStatus {
     private static final String UNIT = "unit";
     private static final String STATE = "state";
     private static final String CALLS = "calls";
-    private static final Set<String> KEYS = Set.of(UNIT, STATE, CALLS);
+    private static final String EDITORS = "editors";
+    private static final Set<String> KEYS = Set.of(UNIT, STATE, CALLS, EDITORS);
+    private static final String ENTRY = "entry";
+    private static final String ARGS = "args";
+    private static final Set<String> CALL_KEYS = Set.of(UNIT, ENTRY, STATE, ARGS);
+
+    /** The deepest chain of open calls a status holds; a document calls the review, which calls nothing. */
+    private static final int MAX_CALLS = 1;
 
     private static final YamlReader YAML = new YamlReader();
     private static final YamlWriter WRITER = new YamlWriter();
@@ -110,16 +132,61 @@ final class DocumentStatus {
     }
 
     /**
-     * Writes an instance as the content of a status file.
+     * What a status file holds.
      *
-     * @param instance the instance, without an open call
-     * @return the content
+     * @param instance the instance of the workflow engine
+     * @param editors  the pseudonyms of the persons who saved content since the last version, each once
      */
-    static byte[] encode(Instance instance) {
+    record Held(Instance instance, List<String> editors) {
+
+        Held {
+            editors = List.copyOf(editors);
+        }
+
+        /** The state of the document ({@link DocumentUnits#documentState}). */
+        String state() {
+            return DocumentUnits.documentState(instance);
+        }
+    }
+
+    /**
+     * Writes the content of a status file.
+     *
+     * @param held what the file holds
+     * @return the content, which may be above {@value #MAX_BYTES} bytes
+     */
+    static byte[] encode(Held held) {
+        Instance instance = held.instance();
         Map<String, Object> keys = new LinkedHashMap<>();
-        keys.put(UNIT, instance.unit().id() + "@" + instance.unit().version());
+        keys.put(UNIT, reference(instance.unit()));
         keys.put(STATE, instance.state());
+        if (!instance.frames().isEmpty()) {
+            keys.put(CALLS, instance.frames().stream().map(DocumentStatus::call).toList());
+        }
+        if (!held.editors().isEmpty()) {
+            keys.put(EDITORS, held.editors());
+        }
         return WRITER.write(keys).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static Map<String, Object> call(Frame frame) {
+        Map<String, Object> call = new LinkedHashMap<>();
+        call.put(UNIT, reference(frame.unit()));
+        call.put(ENTRY, frame.entry());
+        call.put(STATE, frame.callerState());
+        Map<String, Object> args = new LinkedHashMap<>();
+        frame.args().forEach((name, value) -> {
+            // the rules of the dialect let a call of the review alone pass, whose one input is a number
+            if (value instanceof ArgValue.IntValue(int number)) {
+                args.put(name, number);
+            }
+        });
+        call.put(ARGS, args);
+        return call;
+    }
+
+    private static String reference(UnitRef unit) {
+        return unit.id() + "@" + unit.version();
     }
 
     /**
@@ -127,9 +194,9 @@ final class DocumentStatus {
      *
      * @param content the content
      * @param path    the path of the file, named in the detail of a refusal
-     * @return {@link FormsOutcome#OK} with the instance, or the passed-on {@link StoreOutcome#MALFORMED}
+     * @return {@link FormsOutcome#OK} with what the file holds, or the passed-on {@link StoreOutcome#MALFORMED}
      */
-    static FormsResult<Instance> decode(byte[] content, String path) {
+    static FormsResult<Held> decode(byte[] content, String path) {
         if (content.length > MAX_BYTES) {
             return malformed(path + ": " + TOO_LARGE);
         }
@@ -153,10 +220,60 @@ final class DocumentStatus {
         if (!(keys.get(STATE) instanceof String state) || state.isBlank()) {
             return malformed(path + ": " + STATE + ": not a non-blank string");
         }
-        if (keys.containsKey(CALLS) && !(keys.get(CALLS) instanceof List<?> calls && calls.isEmpty())) {
-            return malformed(path + ": " + CALLS + ": a document has no open call");
+        Optional<List<Frame>> frames = frames(keys.getOrDefault(CALLS, List.of()));
+        if (frames.isEmpty()) {
+            return malformed(path + ": " + CALLS + ": not the open calls of a document");
         }
-        return FormsResult.ok(new Instance(unit, state, List.of()));
+        Optional<List<String>> editors = names(keys.getOrDefault(EDITORS, List.of()));
+        return editors.isEmpty() ? malformed(path + ": " + EDITORS + ": not a list of non-blank strings, each once")
+                : FormsResult.ok(new Held(new Instance(unit, state, frames.get()), editors.get()));
+    }
+
+    /** The open calls a file names, empty for a value of another form. */
+    private static Optional<List<Frame>> frames(@Nullable Object value) {
+        if (!(value instanceof List<?> calls) || calls.size() > MAX_CALLS) {
+            return Optional.empty();
+        }
+        List<Frame> frames = new ArrayList<>();
+        for (Object each : calls) {
+            Optional<Frame> frame = each instanceof Map<?, ?> call ? frame(call) : Optional.empty();
+            if (frame.isEmpty()) {
+                return Optional.empty();
+            }
+            frames.add(frame.get());
+        }
+        return Optional.of(frames);
+    }
+
+    private static Optional<Frame> frame(Map<?, ?> call) {
+        @Nullable UnitRef unit = call.get(UNIT) instanceof String named ? unitRef(named) : null;
+        if (unit == null || !CALL_KEYS.equals(call.keySet()) || !(call.get(ENTRY) instanceof String entry)
+                || !(call.get(STATE) instanceof String state) || !(call.get(ARGS) instanceof Map<?, ?> written)) {
+            return Optional.empty();
+        }
+        Map<String, ArgValue> args = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> arg : written.entrySet()) {
+            if (!(arg.getKey() instanceof String name) || !(arg.getValue() instanceof Long number)
+                    || number != number.intValue()) {
+                return Optional.empty();
+            }
+            args.put(name, new ArgValue.IntValue(number.intValue()));
+        }
+        return Optional.of(new Frame(unit, entry, state, args));
+    }
+
+    /** The names a file lists, empty for a value of another form. */
+    private static Optional<List<String>> names(@Nullable Object value) {
+        if (!(value instanceof List<?> listed)) {
+            return Optional.empty();
+        }
+        Set<String> names = new LinkedHashSet<>();
+        for (Object each : listed) {
+            if (!(each instanceof String name) || name.isBlank() || !names.add(name)) {
+                return Optional.empty();
+            }
+        }
+        return Optional.of(List.copyOf(names));
     }
 
     private static @Nullable UnitRef unitRef(String text) {
@@ -181,13 +298,13 @@ final class DocumentStatus {
      * @param documentPath the path of {@value DocumentLayout#DOCUMENT_FILE}, named in the detail of a refusal
      * @param kind         the id of the kind of the collection, which the file may record as {@code gdr.kind}
      * @param units        the unit of the kind
-     * @return {@link FormsOutcome#OK} with the instance of the status, moved to the unit as it is
+     * @return {@link FormsOutcome#OK} with what the status holds, its instance moved to the unit as it is
      *         ({@link DocumentUnits#current}), the start of the unit without a status; the passed-on
      *         {@link StoreOutcome#MALFORMED} for a file of the document that cannot be read, that records another
      *         kind than the kind of the collection (GDR-FORMS-15) or that holds a state of its own, for a status
      *         that cannot be decoded and for one the unit has no place for
      */
-    static FormsResult<Instance> read(YamlDocumentCodec codec, Function<String, Optional<byte[]>> files,
+    static FormsResult<Held> read(YamlDocumentCodec codec, Function<String, Optional<byte[]>> files,
             String documentPath, String kind, DocumentUnits units) {
         Optional<String> refused = refusedDocument(codec, files.apply(documentPath), kind);
         if (refused.isPresent()) {
@@ -228,15 +345,22 @@ final class DocumentStatus {
      * @param status     the content of the status file, empty for none
      * @param statusPath the path of the file, named in the detail of a refusal
      * @param units      the unit of the kind
-     * @return {@link FormsOutcome#OK} with the instance, the start of the unit without a status; the passed-on
+     * @return {@link FormsOutcome#OK} with what it holds, the start of the unit without a status; the passed-on
      *         {@link StoreOutcome#MALFORMED} for a status that cannot be decoded and for one the unit has no place for
      */
-    static FormsResult<Instance> of(Optional<byte[]> status, String statusPath, DocumentUnits units) {
+    static FormsResult<Held> of(Optional<byte[]> status, String statusPath, DocumentUnits units) {
         if (status.isEmpty()) {
-            return FormsResult.ok(units.start());
+            return FormsResult.ok(new Held(units.start(), List.of()));
         }
-        FormsResult<Instance> decoded = decode(status.get(), statusPath);
-        return decoded.isOk() ? units.current(Objects.requireNonNull(decoded.value())) : decoded;
+        FormsResult<Held> decoded = decode(status.get(), statusPath);
+        if (!decoded.isOk()) {
+            return decoded;
+        }
+        Held held = Objects.requireNonNull(decoded.value());
+        FormsResult<Instance> current = units.current(held.instance());
+        return current.isOk()
+                ? FormsResult.ok(new Held(Objects.requireNonNull(current.value()), held.editors()))
+                : new FormsResult<>(current.outcome(), null, current.detail());
     }
 
     /**
@@ -278,17 +402,16 @@ final class DocumentStatus {
         if (status.isEmpty()) {
             return FormsResult.ok(units.initialState());
         }
-        FormsResult<Instance> decoded = decode(status.get(), statusPath);
+        FormsResult<Held> decoded = decode(status.get(), statusPath);
         if (!decoded.isOk()) {
             return new FormsResult<>(decoded.outcome(), null, decoded.detail());
         }
-        Instance instance = Objects.requireNonNull(decoded.value());
-        FormsResult<Instance> current = units.current(instance);
+        Held held = Objects.requireNonNull(decoded.value());
+        FormsResult<Instance> current = units.current(held.instance());
         if (current.isOk()) {
-            return FormsResult.ok(Objects.requireNonNull(current.value()).state());
+            return FormsResult.ok(DocumentUnits.documentState(Objects.requireNonNull(current.value())));
         }
-        return FormsResult.ok(units.states().contains(instance.state()) ? ELSEWHERE + instance.state()
-                : instance.state());
+        return FormsResult.ok(units.states().contains(held.state()) ? ELSEWHERE + held.state() : held.state());
     }
 
     /**

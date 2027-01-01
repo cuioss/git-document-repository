@@ -27,6 +27,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -52,7 +53,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * <p>
  * The default unit and the ids of the rules are literals, being the contract; the names of states and transitions of
  * a unit are generated from lower-case letters, the only letters the text format admits in a name. The rules of the
- * frozen state are held in {@link FrozenStateTest}, those of {@code reopen-on-save} in {@link ReopenOnSaveTest}, those
+ * frozen state are held in {@link FrozenStateTest}, those of the reopening in {@link ReopeningTest}, those
  * of the stages and deadlines in {@link StageSetTest}.
  */
 @EnableGeneratorController
@@ -145,14 +146,14 @@ class DocumentUnitsTest {
                     () -> assertEquals(List.of(false, false, false, false),
                             units.states().stream().map(units::isFrozen).toList(), "no frozen state"),
                     () -> assertFalse(units.hasFrozenState(), "no frozen state at all"),
-                    () -> assertEquals(Optional.empty(), units.reopenOnSave(), "no reopening on save"),
+                    () -> assertEquals(OptionalInt.of(0), units.reviewApprovals(), "a review without approvals"),
                     () -> assertEquals(List.of(Optional.empty(), Optional.empty(), Optional.empty(),
                                     Optional.empty()), units.states().stream().map(units::notify).toList(),
                             "no state notifies"),
-                    () -> assertEquals(List.of(Optional.of("save"), Optional.of("save"), Optional.empty(),
+                    () -> assertEquals(List.of(Optional.of("save"), Optional.of("save"), Optional.of("save"),
                                     Optional.empty()), units.states().stream()
                                     .map(state -> units.save(state).map(Transition::id)).toList(),
-                            "draft and review offer the transition save"),
+                            "every state but the last offers the transition save"),
                     () -> assertTrue(units.transitions().stream().allMatch(declared -> declared.right() == null),
                             "no transition declares a right"),
                     () -> assertEquals("default@1", units.reference(), "the id and the version of the unit"));
@@ -167,23 +168,26 @@ class DocumentUnitsTest {
             var amend = new Transition("save", "review", "review", Mechanism.SAVE, false, null);
             var edit = new Transition("edit", "draft", "draft", Mechanism.INTERMEDIATE_SAVE, false, null);
             var submit = new Transition("submit", "draft", "review", Mechanism.SAVE, false, null);
-            var approve = new Transition("approve", "review", "approved", Mechanism.FINALIZE, true, null);
-            var rework = new Transition("rework", "review", "draft", Mechanism.SAVE, false, null);
-            var revise = new Transition("revise", "approved", "draft", Mechanism.SAVE, false, null);
+            var approve = new Transition("approve", "review", "review", Mechanism.SAVE, false, null);
+            var changes = new Transition("changes", "review", "review", Mechanism.SAVE, false, null);
+            var finalize = new Transition("finalize", "review", "approved", Mechanism.FINALIZE, true, null);
+            var withdraw = new Transition("withdraw", "review", "draft", Mechanism.SAVE, false, null);
+            var reopen = new Transition("save", "approved", "draft", Mechanism.SAVE, false, null);
             var supersede = new Transition("supersede", "approved", "superseded", Mechanism.FINALIZE, true, null);
 
             assertAll(
-                    () -> assertEquals(List.of(save, edit, submit, amend, approve, rework, revise, supersede),
+                    () -> assertEquals(List.of(save, edit, submit, amend, approve, changes, finalize, withdraw, reopen,
+                                    supersede),
                             units.transitions(), "the transitions in the order of the unit"),
                     () -> assertEquals(List.of(save, edit, submit), units.transitions("draft"), "out of draft"),
-                    () -> assertEquals(List.of(amend, approve, rework), units.transitions("review"),
+                    () -> assertEquals(List.of(amend, approve, changes, finalize, withdraw), units.transitions("review"),
                             "out of review"),
-                    () -> assertEquals(List.of(Optional.of(save), Optional.of(amend), Optional.empty()),
+                    () -> assertEquals(List.of(Optional.of(save), Optional.of(amend), Optional.of(reopen)),
                             List.of(units.save("draft"), units.save("review"), units.save("approved")),
                             "the transition save of each state"),
                     () -> assertEquals(Optional.of(save), units.transition("save"),
                             "by its id alone the one of the first state"),
-                    () -> assertEquals(List.of(revise, supersede), units.transitions("approved"),
+                    () -> assertEquals(List.of(reopen, supersede), units.transitions("approved"),
                             "out of approved"),
                     () -> assertEquals(List.of(), units.transitions("superseded"), "none out of superseded"),
                     () -> assertEquals(Optional.of(approve), units.transition("approve"), "by its id"),
@@ -388,18 +392,10 @@ class DocumentUnitsTest {
                             "document.intermediate-save"),
                     Arguments.of("an intermediate-save with identity verification", TestWorkflow.text(loop.formatted(
                             a, b, t, u, "step-up yes")), "link next " + t, "document.intermediate-save"),
-                    Arguments.of("an intermediate-save that names a person", TestWorkflow.text(loop.formatted(a, b, t,
-                            u, "distinct-from " + u)), "link next " + t, "document.intermediate-save"),
-                    Arguments.of("a distinct-from without a name", TestWorkflow.text(base.replace("mechanism save",
-                            "distinct-from")), "distinct-from", "document.clause"),
-                    Arguments.of("a distinct-from that names no transition", TestWorkflow.text(base.replace(
-                            "mechanism save", "distinct-from " + c)), "link next " + t, "document.distinct-from"),
-                    Arguments.of("a distinct-from that names its own transition", TestWorkflow.text(base.replace(
-                            "mechanism save", "distinct-from " + t)), "link next " + t, "document.distinct-from"),
-                    Arguments.of("a distinct-from that names an intermediate-save", TestWorkflow.text(loop.formatted(
-                                    a, b, t, u, "step-up no").replace("link next " + u + " [noop] ()\n",
-                                    "link next " + u + " [noop] ()\n        distinct-from " + t + "\n")), "link next " + u,
-                            "document.distinct-from"),
+                    Arguments.of("a clause distinct-from", TestWorkflow.text(base.replace("mechanism save",
+                            "distinct-from " + u)), "distinct-from", "dsl.structure"),
+                    Arguments.of("a header clause reopen-on-save", TestWorkflow.text("reopen-on-save " + a + "\n" + base),
+                            "reopen-on-save", "dsl.structure"),
                     Arguments.of("a transition that leads to an exit of the unit, no state", """
                             ---
                             type: document

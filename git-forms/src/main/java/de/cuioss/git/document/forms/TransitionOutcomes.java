@@ -24,7 +24,6 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.DocumentKey;
-import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.SaveResult;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
@@ -42,7 +41,7 @@ final class TransitionOutcomes {
     static final String STAGE_NOT_IN_WORKFLOW = "stage: not in the workflow";
 
     /**
-     * The detail of a stage operation on a finalized document of a workflow with {@code reopen-on-save}
+     * The detail of a stage operation on a finalized document the transition {@code save} reopens
      * (GDR-FORMS-18): no save keeps such a document finalized, so it is reopened first.
      */
     static final String STAGE_AFTER_REOPENING = "stage: a finalized document is reopened by its first save";
@@ -69,20 +68,6 @@ final class TransitionOutcomes {
      */
     static Result stageNotInWorkflow() {
         return new Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED, STAGE_NOT_IN_WORKFLOW);
-    }
-
-    /**
-     * The result of a transition a {@code distinct-from} lists whose save wrote no commit (GDR-FORMS-20). The receipt
-     * of the call then names no commit either.
-     *
-     * @param call    the call
-     * @param receipt the receipt of the call
-     * @return {@link FormsOutcome#NOTHING_RECORDED} with {@value TransitionGuards#NOT_RECORDED}
-     */
-    static Result nothingRecorded(TransitionCall call, SaveReceipt receipt) {
-        receipt.clear();
-        receipt.recordKey(call.key());
-        return new Result.NotPerformed(FormsOutcome.NOTHING_RECORDED, TransitionGuards.NOT_RECORDED);
     }
 
     /**

@@ -388,9 +388,6 @@ class ReservedDirectoryTest {
         private static final Result MOVED = refused(FormsOutcome.CHANGED_SINCE_REVIEW,
                 "review: the branch has moved since the reviewed commit");
 
-        private static final Result SAME_PERSON = refused(FormsOutcome.SAME_PERSON,
-                "distinct-from: the performer wrote a commit the transition names");
-
         private static final String KINDS = """
                 kinds:
                   - id: item
@@ -432,25 +429,18 @@ class ReservedDirectoryTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-20: distinct-from: editors names nobody for a commit of the reserved directory alone,"
-                + " and names the writer of a content file")
-        void editorsNamesNobody(@Remote LocalRemote remote) {
+        @DisplayName("GDR-FORMS-20: who wrote the reserved directory alone saved no content and gives a verdict")
+        void reservedCommitMakesNoEditor(@Remote LocalRemote remote) {
             seedMain(remote);
             var key = document();
-            var other = document();
-            try (var fixture = open(remote, false, FourEyesTest.DISTINCT)) {
+            try (var fixture = open(remote, false, IntegrityFixtures.REVIEWED_ONCE)) {
                 submitted(fixture, key);
-                submitted(fixture, other);
                 library(fixture, REVIEWER, key, reservedPut(key, STATUS));
-                library(fixture, REVIEWER, other, content(other, CONTENT));
 
-                var released = perform(fixture, REVIEWER, key, RELEASE);
-                var control = perform(fixture, REVIEWER, other, RELEASE);
+                var finalized = IntegrityFixtures.approved(fixture, REVIEWER, key);
 
-                assertAll(
-                        () -> assertEquals(1, Objects.requireNonNull(performed(released).version()).number(),
-                                "the writer of the reserved directory alone is no editor"),
-                        () -> assertEquals(SAME_PERSON, control, "the writer of a content file is one"));
+                assertEquals(1, Objects.requireNonNull(finalized.version()).number(),
+                        "the writer of the reserved directory alone approves");
             }
         }
 
@@ -586,19 +576,19 @@ class ReservedDirectoryTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-20: VerifyFourEyes passes a version whose finalizer wrote the reserved directory alone"
-                + " before it, and reports one whose finalizer wrote a content file")
+        @DisplayName("GDR-FORMS-20: VerifyFourEyes passes a version whose reviewer wrote the reserved directory alone"
+                + " before it, and reports one whose content a commit changed that no list names")
         void verifyFourEyesPasses(@Remote LocalRemote remote) throws Exception {
             seedMain(remote);
             var key = document();
             var other = document();
-            try (var fixture = open(remote, false, WORKFLOW)) {
+            try (var fixture = open(remote, false, IntegrityFixtures.REVIEWED_ONCE)) {
                 submitted(fixture, key);
                 submitted(fixture, other);
                 library(fixture, REVIEWER, key, reservedPut(key, STATUS));
-                library(fixture, REVIEWER, other, content(other, CONTENT));
-                performed(perform(fixture, REVIEWER, key, RELEASE));
-                performed(perform(fixture, REVIEWER, other, RELEASE));
+                library(fixture, THIRD, other, content(other, CONTENT));
+                IntegrityFixtures.approved(fixture, REVIEWER, key);
+                IntegrityFixtures.approved(fixture, REVIEWER, other);
             }
             Path configuration = temp.toRealPath().resolve("configuration");
             Files.createDirectories(configuration.resolve("schemas"));
@@ -606,7 +596,7 @@ class ReservedDirectoryTest {
             Files.writeString(configuration.resolve(KindConfiguration.FILE), KINDS);
             Files.writeString(configuration.resolve("schemas/item.schema.json"), DocumentTransitionsTest.SCHEMA);
             Files.writeString(configuration.resolve("workflows/approval.yaml"),
-                    TestWorkflow.text(FourEyesTest.DISTINCT));
+                    TestWorkflow.text(IntegrityFixtures.REVIEWED_ONCE));
             var ran = PlacedFixtures.fourEyes(remote.repository().getDirectory().toString(),
                     configuration.toString(), "register");
 
@@ -615,7 +605,7 @@ class ReservedDirectoryTest {
                     () -> assertEquals(VerifyFourEyes.SAME_PERSON, ran.code(), "the control breaks the rule"),
                     () -> assertEquals(List.of(reference + " "
                             + Objects.requireNonNull(tip(remote.repository(), reference)).name()
-                            + " SAME_PERSON release"), ran.out(), "only the version whose finalizer wrote content"),
+                            + " EDITOR_MISSING finalize"), ran.out(), "only the version whose list leaves out the writer of a content file"),
                     () -> assertEquals(List.of(), ran.err(), "no failure"));
         }
     }

@@ -64,7 +64,7 @@ class DocumentStatusTest {
 
     private static final FormsResult.Outcome MALFORMED = new FormsResult.PassedOn(StoreOutcome.MALFORMED);
 
-    private static final DocumentUnits UNITS = DocumentUnits.defaultUnits();
+    private static final DocumentUnits UNITS = TestWorkflow.defaults().units();
 
     private static byte[] bytes(String text) {
         return text.getBytes(StandardCharsets.UTF_8);
@@ -94,8 +94,22 @@ class DocumentStatusTest {
         return new YamlDocumentCodec(DocumentTransitionsTest.schema());
     }
 
+    /** The instance alone of what a status holds, or the refusal. */
+    private static FormsResult<Instance> instance(FormsResult<DocumentStatus.Held> held) {
+        return held.isOk() ? FormsResult.ok(Objects.requireNonNull(held.value()).instance())
+                : new FormsResult<>(held.outcome(), null, held.detail());
+    }
+
+    private static byte[] encode(Instance instance) {
+        return DocumentStatus.encode(new DocumentStatus.Held(instance, List.of()));
+    }
+
+    private static FormsResult<Instance> decode(byte[] content) {
+        return instance(DocumentStatus.decode(content, STATUS));
+    }
+
     private static FormsResult<Instance> read(@Nullable String document, @Nullable String status) {
-        return DocumentStatus.read(codec(), files(document, status), DOCUMENT, KIND, UNITS);
+        return instance(DocumentStatus.read(codec(), files(document, status), DOCUMENT, KIND, UNITS));
     }
 
     private static FormsResult<String> state(@Nullable String document, @Nullable String status) {
@@ -119,19 +133,55 @@ class DocumentStatusTest {
         @Test
         @DisplayName("GDR-FORMS-5: the status holds the unit with its version and the state, and is read back as written")
         void roundTrip() {
-            var written = DocumentStatus.encode(instance("default", 1, "review"));
+            var written = encode(instance("default", 1, "review"));
 
             assertAll(
                     () -> assertEquals("unit: default@1\nstate: review\n", new String(written, StandardCharsets.UTF_8),
                             "the unit and the state, no other key"),
                     () -> assertEquals(FormsResult.ok(instance("default", 1, "review")),
-                            DocumentStatus.decode(written, STATUS), "read back"),
+                            decode(written), "read back"),
                     () -> assertEquals(FormsResult.ok(instance("orders.intake", 12, "in-review")),
-                            DocumentStatus.decode(DocumentStatus.encode(instance("orders.intake", 12, "in-review")),
-                                    STATUS), "another unit, version and state"),
+                            decode(encode(instance("orders.intake", 12, "in-review"))), "another unit, version and state"),
                     () -> assertEquals(FormsResult.ok(instance("default", 1, "review")),
-                            DocumentStatus.decode(bytes("unit: default@1\nstate: review\ncalls: []\n"), STATUS),
+                            decode(bytes("unit: default@1\nstate: review\ncalls: []\n")),
                             "no open call, named as the empty list"));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-20: the status holds the open review and the persons who saved, and is read back")
+        void openReviewAndEditors() {
+            var review = DocumentUnitsTest.units(IntegrityFixtures.REVIEWED).instanceIn("review");
+            var held = new DocumentStatus.Held(review, List.of("p-author", "p-third"));
+
+            var written = DocumentStatus.encode(held);
+
+            assertAll(
+                    () -> assertEquals("""
+                            unit: default@1
+                            state: asked
+                            calls:
+                              - unit: document.review@1
+                                entry: review
+                                state: review
+                                args:
+                                  approvals: 2
+                            editors:
+                              - p-author
+                              - p-third
+                            """, new String(written, StandardCharsets.UTF_8), "the form of the file"),
+                    () -> assertEquals(FormsResult.ok(held), DocumentStatus.decode(written, STATUS), "read back"),
+                    () -> assertEquals("review", held.state(), "the state of the document"));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-20: a status in the state of the review without the open call has no place")
+        void callingStateWithoutItsCall() {
+            var units = DocumentUnitsTest.units(IntegrityFixtures.REVIEWED);
+
+            assertAll(Stream.of("unit: default@1\nstate: review\n", "unit: default@1\nstate: asked\n",
+                    "unit: default@1\nstate: asked\ncalls:\n  - { unit: other@1, entry: review, state: review, args: {} }\n")
+                    .map(status -> () -> assertEquals(malformed("state: not declared by the workflow"),
+                            instance(DocumentStatus.of(Optional.of(bytes(status)), STATUS, units)), status)));
         }
 
         static Stream<Arguments> undecodable() {
@@ -163,15 +213,28 @@ class DocumentStatusTest {
                     Arguments.of("a blank state", "unit: default@1\nstate: \" \"\n",
                             STATUS + ": state: not a non-blank string"),
                     Arguments.of("an open call", "unit: default@1\nstate: review\ncalls: [" + MARKER + "]\n",
-                            STATUS + ": calls: a document has no open call"),
+                            STATUS + ": calls: not the open calls of a document"),
+                    Arguments.of("two open calls", "unit: default@1\nstate: asked\ncalls:\n"
+                                    + "  - { unit: a@1, entry: e, state: s, args: {} }\n".repeat(2),
+                            STATUS + ": calls: not the open calls of a document"),
+                    Arguments.of("a call without its entry", "unit: default@1\nstate: asked\ncalls:\n"
+                                    + "  - { unit: a@1, state: s, args: {} }\n",
+                            STATUS + ": calls: not the open calls of a document"),
+                    Arguments.of("an argument that is no number", "unit: default@1\nstate: asked\ncalls:\n"
+                                    + "  - { unit: a@1, entry: e, state: s, args: { approvals: " + MARKER + " } }\n",
+                            STATUS + ": calls: not the open calls of a document"),
+                    Arguments.of("editors that are no list", "unit: default@1\nstate: review\neditors: " + MARKER + "\n",
+                            STATUS + ": editors: not a list of non-blank strings, each once"),
+                    Arguments.of("an editor named twice", "unit: default@1\nstate: review\neditors: [" + MARKER + ", "
+                            + MARKER + "]\n", STATUS + ": editors: not a list of non-blank strings, each once"),
                     Arguments.of("calls that are no list", "unit: default@1\nstate: review\ncalls: " + MARKER + "\n",
-                            STATUS + ": calls: a document has no open call"));
+                            STATUS + ": calls: not the open calls of a document"));
         }
 
         @ParameterizedTest(name = "GDR-FORMS-5: a status with {0} is MALFORMED, naming the file and the rule")
         @MethodSource("undecodable")
         void undecodableRefused(String description, String content, String detail) {
-            var decoded = DocumentStatus.decode(bytes(content), STATUS);
+            var decoded = decode(bytes(content));
 
             assertAll(
                     () -> assertEquals(MALFORMED, decoded.outcome(), description),
@@ -189,14 +252,14 @@ class DocumentStatusTest {
             byte[] aboveBound = bytes("unit: default@1\nstate: review\n" + "#".repeat(DocumentStatus.MAX_BYTES - 29));
 
             assertAll(
-                    () -> assertEquals(4096, DocumentStatus.MAX_BYTES, "the bound"),
+                    () -> assertEquals(65_536, DocumentStatus.MAX_BYTES, "the bound, which several hundred persons fit in"),
                     () -> assertEquals(malformed(STATUS + ": not UTF-8"),
-                            DocumentStatus.decode(new byte[]{(byte) 0xC3, (byte) 0x28}, STATUS), "not UTF-8"),
+                            decode(new byte[]{(byte) 0xC3, (byte) 0x28}), "not UTF-8"),
                     () -> assertEquals(DocumentStatus.MAX_BYTES, atBound.length, "a file at the bound"),
                     () -> assertEquals(FormsResult.ok(instance("default", 1, "review")),
-                            DocumentStatus.decode(atBound, STATUS), "is read"),
-                    () -> assertEquals(malformed(STATUS + ": too large, more than 4096 bytes"),
-                            DocumentStatus.decode(aboveBound, STATUS), "one byte more is refused"));
+                            decode(atBound), "is read"),
+                    () -> assertEquals(malformed(STATUS + ": too large, more than 65536 bytes"),
+                            decode(aboveBound), "one byte more is refused"));
         }
     }
 
@@ -216,7 +279,7 @@ class DocumentStatusTest {
                     () -> assertEquals(FormsResult.ok("draft"), DocumentStatus.stated(Optional.empty(), STATUS, UNITS),
                             "from no content"),
                     () -> assertEquals(FormsResult.ok(instance("default", 1, "draft")),
-                            DocumentStatus.of(Optional.empty(), STATUS, UNITS), "the instance from no content"));
+                            instance(DocumentStatus.of(Optional.empty(), STATUS, UNITS)), "the instance from no content"));
         }
 
         @Test
@@ -230,7 +293,7 @@ class DocumentStatusTest {
                             "the instance of the status"),
                     () -> assertEquals(FormsResult.ok("review"), state(document, status), "its state"),
                     () -> assertEquals(FormsResult.ok(instance("default", 1, "review")),
-                            DocumentStatus.of(Optional.of(bytes(status)), STATUS, UNITS), "from the content"),
+                            instance(DocumentStatus.of(Optional.of(bytes(status)), STATUS, UNITS)), "from the content"),
                     () -> assertEquals(FormsResult.ok("review"),
                             DocumentStatus.stated(Optional.of(bytes(status)), STATUS, UNITS), "the state from it"));
         }
@@ -253,7 +316,7 @@ class DocumentStatusTest {
             assertAll(
                     () -> assertEquals(malformed("state: not declared by the workflow"), read,
                             "the rule, neither the unit nor the state: " + description),
-                    () -> assertEquals(read, DocumentStatus.of(Optional.of(bytes(status)), STATUS, UNITS),
+                    () -> assertEquals(read, instance(DocumentStatus.of(Optional.of(bytes(status)), STATUS, UNITS)),
                             "the same from the content"),
                     () -> assertEquals(FormsResult.ok(reported), stated, "a name the unit does not declare"),
                     () -> assertFalse(UNITS.states().contains(reported), "so the rule of the undeclared state answers"));

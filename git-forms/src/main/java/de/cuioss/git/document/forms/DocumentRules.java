@@ -26,17 +26,17 @@ import java.util.function.BiConsumer;
 
 
 import de.cuioss.workflow.model.Act;
+import de.cuioss.workflow.model.ArgValue;
 import de.cuioss.workflow.model.Clause;
 import de.cuioss.workflow.model.Form;
 import de.cuioss.workflow.model.Location;
+import de.cuioss.workflow.model.Route;
 import de.cuioss.workflow.model.State;
 import de.cuioss.workflow.model.StateBody;
-import de.cuioss.workflow.model.Token;
 import de.cuioss.workflow.model.Unit;
 import de.cuioss.workflow.spi.Check;
 import de.cuioss.workflow.spi.Finding;
 import de.cuioss.workflow.spi.UnitLookup;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The rules of {@link DocumentDialect} that the verifier of the engine holds a unit against, beside its own
@@ -61,7 +61,7 @@ final class DocumentRules {
     static final String ROUTE_TARGET = "document.route-target";
 
     /**
-     * A transition id that another transition of the unit has, with the reserved prefix or longer than allowed. The id
+     * A transition id that another transition of the unit or its review has, or that is longer than allowed. The id
      * {@value DocumentUnits#SAVE_ID} may stand in several states.
      */
     static final String TRANSITION_ID = "document.transition-id";
@@ -69,23 +69,23 @@ final class DocumentRules {
     /** A frozen state that is not finalized, is the start state, is left, or is entered on another mechanism. */
     static final String FROZEN_STATE = "document.frozen";
 
-    /** A transition on intermediate-save that changes the state, requires identity verification or names persons. */
+    /** A transition on intermediate-save that changes the state, or requires identity verification. */
     static final String INTERMEDIATE_SAVE = "document.intermediate-save";
 
-    /** A {@code distinct-from} that names no transition, its own or one on intermediate-save. */
-    static final String DISTINCT = "document.distinct-from";
-
     /**
-     * A {@code reopen-on-save} that names no state, a finalized one or one without the transition
-     * {@value DocumentUnits#SAVE_ID}, or a save that stays finalized with it.
-     */
-    static final String REOPEN = "document.reopen-on-save";
-
-    /**
-     * A transition {@value DocumentUnits#SAVE_ID} that leaves its state, is on another mechanism than save, requires
-     * identity verification or declares {@code distinct-from}.
+     * A transition {@value DocumentUnits#SAVE_ID} that leaves its state without reopening a finalized one, is on another
+     * mechanism than save or requires identity verification; and a reopening ({@value DocumentDialect#REOPEN_ACTION})
+     * by another transition, of a state that is not finalized or frozen, or into one that is finalized or offers no
+     * transition {@value DocumentUnits#SAVE_ID}.
      */
     static final String SAVE_ACT = "document.save";
+
+    /**
+     * A second state that calls the review, a call marked finalized or frozen, with a condition, or whose ends lead
+     * to other states than a finalized and a not finalized one; a {@value DocumentDialect#REVIEW_RIGHT} on another
+     * state; and, in a unit that asks approvals, another transition that finalizes a document.
+     */
+    static final String REVIEW = "document.review";
 
     private DocumentRules() {
     }
@@ -100,7 +100,7 @@ final class DocumentRules {
                 rule(TRANSITION_FORM, DocumentRules::transitionForm), rule(ROUTE_TARGET, DocumentRules::routeTarget),
                 rule(TRANSITION_ID, DocumentRules::transitionId), rule(SAVE_ACT, DocumentRules::saveAct),
                 rule(FROZEN_STATE, DocumentRules::frozen), rule(INTERMEDIATE_SAVE, DocumentRules::intermediateSave),
-                rule(DISTINCT, DocumentRules::distinct), rule(REOPEN, DocumentRules::reopen));
+                rule(REVIEW, DocumentRules::review));
     }
 
     private static Check rule(String id, BiConsumer<Unit, Found> body) {
@@ -114,7 +114,9 @@ final class DocumentRules {
             @Override
             public List<Finding> check(Unit unit, UnitLookup units) {
                 Found found = new Found(id);
-                body.accept(unit, found);
+                if (DocumentDialect.SCOPE.equals(unit.scope())) {
+                    body.accept(unit, found);
+                }
                 return found.findings;
             }
         };
@@ -217,27 +219,44 @@ final class DocumentRules {
     }
 
     /**
-     * The entries of the clause {@value DocumentDialect#DISTINCT_FROM} of a transition.
+     * The call of the review of a state.
      *
-     * @param act a transition
-     * @return the words of the clause, empty without it
+     * @param state a state
+     * @return the call, or empty for a state that calls none
      */
-    static List<String> distinctFrom(Act act) {
-        return clause(act.clauses(), DocumentDialect.DISTINCT_FROM)
-                .map(clause -> clause.tokens().stream().map(Token::text).toList()).orElse(List.of());
+    static Optional<StateBody.Call> call(State state) {
+        return state.body() instanceof StateBody.Call call ? Optional.of(call) : Optional.empty();
     }
 
     /**
-     * Whether an act is the transition the library adds for {@value DocumentDialect#REOPEN_ON_SAVE}: it has the
-     * reserved id and stands at the place of that clause, where no text declares an act.
+     * The state a call leads to when the review ends.
      *
-     * @param unit a unit
-     * @param act  an act of it
-     * @return whether the library added the act
+     * @param call the call
+     * @param exit {@value ReviewUnit#FINALIZED} or {@value ReviewUnit#WITHDRAWN}
+     * @return the id of the state, or empty for an end that is not routed
      */
-    static boolean isReopening(Unit unit, Act act) {
-        return DocumentUnits.REOPEN_ID.equals(act.id()) && clause(unit.header(), DocumentDialect.REOPEN_ON_SAVE)
-                .filter(clause -> clause.location().equals(act.location())).isPresent();
+    static Optional<String> target(StateBody.Call call, String exit) {
+        return call.routes().stream().filter(route -> route.outcome().equals(exit)).map(Route::target).findFirst();
+    }
+
+    /**
+     * The approvals a call of the review asks.
+     *
+     * @param call the call
+     * @return the number, {@code 0} for a call the verifier refuses
+     */
+    static int approvals(StateBody.Call call) {
+        return call.args().get(ReviewUnit.APPROVALS) instanceof ArgValue.IntValue(int approvals) ? approvals : 0;
+    }
+
+    /**
+     * Whether an act reopens a finalized document (GDR-FORMS-18).
+     *
+     * @param act a transition
+     * @return whether it runs the action {@value DocumentDialect#REOPEN_ACTION}
+     */
+    static boolean isReopening(Act act) {
+        return DocumentDialect.REOPEN_ACTION.equals(act.action().id());
     }
 
     private static Map<String, State> statesById(Unit unit) {
@@ -267,7 +286,10 @@ final class DocumentRules {
     private static void repeated(List<Clause> clauses, Found found) {
         Set<String> seen = new HashSet<>();
         for (Clause clause : clauses) {
-            if (!seen.add(clause.keyword())) {
+            // the rights of a review stand once per act
+            String place = DocumentDialect.REVIEW_RIGHT.equals(clause.keyword())
+                    ? clause.keyword() + " " + DocumentDialect.text(clause).split(" ", -1)[0] : clause.keyword();
+            if (!seen.add(place)) {
                 found.at(clause.location(), "A clause stands once at its place");
             }
         }
@@ -275,8 +297,11 @@ final class DocumentRules {
 
     private static void stateBody(Unit unit, Found found) {
         for (State state : unit.states()) {
-            if (!(state.body() instanceof StateBody.Wait) && !(state.body() instanceof StateBody.Terminal)) {
-                found.at(state.location(), "A state of a document waits for its transitions or is terminal");
+            boolean reviews = call(state).filter(call -> ReviewUnit.ID.equals(call.unit())).isPresent();
+            if (!reviews && !(state.body() instanceof StateBody.Wait)
+                    && !(state.body() instanceof StateBody.Terminal)) {
+                found.at(state.location(),
+                        "A state of a document waits for its transitions, calls the review or is terminal");
             }
         }
     }
@@ -307,17 +332,16 @@ final class DocumentRules {
     }
 
     private static void transitionId(Unit unit, Found found) {
-        Set<String> seen = new HashSet<>();
+        // the acts of the review are transitions of the unit that calls it
+        Set<String> seen = new HashSet<>(unit.states().stream().anyMatch(state -> call(state).isPresent())
+                ? ReviewUnit.ACTS : List.of());
         for (State state : unit.states()) {
-            acts(state).stream().filter(act -> !isReopening(unit, act)).forEach(act -> transitionId(act, seen, found));
+            acts(state).forEach(act -> transitionId(act, seen, found));
         }
     }
 
     /** Holds the id of one declared transition against the rule; the id of the transition save may stand again. */
     private static void transitionId(Act act, Set<String> seen, Found found) {
-        if (act.id().startsWith(DocumentUnits.RESERVED_ID_PREFIX)) {
-            found.at(act.location(), "The prefix of the id of a transition is reserved");
-        }
         if (act.id().length() > DocumentUnits.MAX_NAME_LENGTH) {
             found.at(act.location(), "The id of a transition is too long");
         }
@@ -330,29 +354,48 @@ final class DocumentRules {
         Map<String, State> states = statesById(unit);
         for (State state : unit.states()) {
             for (Act act : acts(state)) {
-                if (!DocumentUnits.SAVE_ID.equals(act.id())) {
-                    continue;
+                if (isReopening(act)) {
+                    reopening(states, state, act, found);
+                } else if (DocumentUnits.SAVE_ID.equals(act.id())) {
+                    String target = target(act, state);
+                    if (!target.equals(state.id()) || mechanism(act, isFinalized(states, target)) != Mechanism.SAVE) {
+                        found.at(act.location(), "The transition save stays in its state on the mechanism save");
+                    }
                 }
-                String target = target(act, state);
-                if (!target.equals(state.id()) || mechanism(act, isFinalized(states, target)) != Mechanism.SAVE) {
-                    found.at(act.location(), "The transition save stays in its state on the mechanism save");
-                }
-                if (stepUp(act, Mechanism.SAVE) || clause(act.clauses(), DocumentDialect.DISTINCT_FROM).isPresent()) {
-                    found.at(act.location(),
-                            "The transition save requires no identity verification and declares no distinct-from");
+                if (DocumentUnits.SAVE_ID.equals(act.id()) && stepUp(act, Mechanism.SAVE)) {
+                    found.at(act.location(), "The transition save requires no identity verification");
                 }
             }
         }
     }
 
-    /**
-     * The transition {@value DocumentUnits#SAVE_ID} of a state, which saves the content of a document in it.
-     *
-     * @param state a state
-     * @return the act, or empty for a state that offers none
-     */
-    static Optional<Act> saveOf(State state) {
-        return acts(state).stream().filter(act -> DocumentUnits.SAVE_ID.equals(act.id())).findFirst();
+    /** Holds a transition that reopens a document against the rule, and the other saves of the state it leaves. */
+    private static void reopening(Map<String, State> states, State state, Act act, Found found) {
+        if (!DocumentUnits.SAVE_ID.equals(act.id())) {
+            found.at(act.location(), "Only the transition save reopens a document");
+        }
+        if (!isMarked(state, DocumentDialect.FINALIZED) || isMarked(state, DocumentDialect.FROZEN)) {
+            found.at(act.location(), "Only a document in a finalized state that is not frozen is reopened");
+        }
+        String target = target(act, state);
+        State entered = states.get(target);
+        if (isFinalized(states, target) || entered == null || !offersSave(entered)) {
+            found.at(act.location(), "A document is reopened into a state in which its content is saved");
+        }
+        if (mechanism(act, false) != Mechanism.SAVE) {
+            found.at(act.location(), "A document is reopened on the mechanism save");
+        }
+        for (Act other : acts(state)) {
+            if (other != act && isFinalized(states, target(other, state)) && mechanism(other, true) == Mechanism.SAVE) {
+                found.at(other.location(), "A save of a finalized document reopens it");
+            }
+        }
+    }
+
+    /** Whether the content of a document is saved in a state: by a transition of the state or of its review. */
+    private static boolean offersSave(State state) {
+        return call(state).isPresent()
+                || acts(state).stream().anyMatch(act -> DocumentUnits.SAVE_ID.equals(act.id()));
     }
 
     private static void frozen(Unit unit, Found found) {
@@ -391,71 +434,60 @@ final class DocumentRules {
                 if (stepUp(act, Mechanism.INTERMEDIATE_SAVE)) {
                     found.at(act.location(), "An intermediate-save requires no identity verification");
                 }
-                if (!distinctFrom(act).isEmpty()) {
-                    found.at(act.location(), "An intermediate-save names no person");
-                }
             }
         }
     }
 
-    private static void distinct(Unit unit, Found found) {
-        Map<String, Mechanism> mechanisms = mechanismsById(unit);
-        boolean reopens = clause(unit.header(), DocumentDialect.REOPEN_ON_SAVE).isPresent();
-        for (State state : unit.states()) {
-            for (Act act : acts(state)) {
-                distinctFrom(act).stream()
-                        .filter(id -> !Transition.Distinct.EVERY_EDITOR.equals(id))
-                        .filter(id -> !(reopens && DocumentUnits.REOPEN_ID.equals(id)))
-                        .forEach(id -> listed(act, id, mechanisms.get(id), found));
-            }
-        }
-    }
-
-    /** The mechanism of every transition of a unit by its id, of the first one for an id that stands twice. */
-    private static Map<String, Mechanism> mechanismsById(Unit unit) {
+    private static void review(Unit unit, Found found) {
         Map<String, State> states = statesById(unit);
-        Map<String, Mechanism> mechanisms = new HashMap<>();
+        boolean called = false;
+        boolean approved = false;
         for (State state : unit.states()) {
-            for (Act act : acts(state)) {
-                mechanisms.putIfAbsent(act.id(), mechanism(act, isFinalized(states, target(act, state))));
+            Optional<StateBody.Call> call = call(state);
+            if (call.isEmpty()) {
+                clause(state.clauses(), DocumentDialect.REVIEW_RIGHT).ifPresent(right -> found.at(right.location(),
+                        "The right of an act of the review stands on the state that calls it"));
+                continue;
             }
+            if (called) {
+                found.at(state.location(), "One state of a unit calls the review");
+            }
+            called = true;
+            approved |= approvals(call.get()) > 0;
+            called(states, state, call.get(), found);
         }
-        return mechanisms;
-    }
-
-    /** Holds one id a {@code distinct-from} lists against the transitions of the unit. */
-    private static void listed(Act act, String id, @Nullable Mechanism listed, Found found) {
-        if (listed == null) {
-            found.at(act.location(), "A distinct-from names a transition of the unit");
-        } else if (id.equals(act.id())) {
-            found.at(act.location(), "A distinct-from names another transition");
-        } else if (listed == Mechanism.INTERMEDIATE_SAVE) {
-            found.at(act.location(), "A distinct-from names a transition that a commit records");
+        if (approved) {
+            finalizedOtherwise(unit, states, found);
         }
     }
 
-    private static void reopen(Unit unit, Found found) {
-        Optional<Clause> declared = clause(unit.header(), DocumentDialect.REOPEN_ON_SAVE);
-        if (declared.isEmpty()) {
-            return;
+    /** Holds one call of the review against the rule. */
+    private static void called(Map<String, State> states, State state, StateBody.Call call, Found found) {
+        if (isMarked(state, DocumentDialect.FINALIZED) || isMarked(state, DocumentDialect.FROZEN)) {
+            found.at(state.location(), "A document in review is not finalized");
         }
-        Clause clause = declared.get();
-        Map<String, State> states = statesById(unit);
-        String target = DocumentDialect.text(clause);
-        if (!states.containsKey(target)) {
-            found.at(clause.location(), "The clause names a state of the unit");
-        } else if (isFinalized(states, target)) {
-            found.at(clause.location(), "The clause names a state that is not finalized");
-        } else if (saveOf(states.get(target)).isEmpty()) {
-            found.at(clause.location(), "The clause names a state that offers the transition save");
+        if (call.routes().stream().anyMatch(route -> route.guard() != null)) {
+            found.at(state.location(), "The ends of the review have no condition");
         }
+        if (target(call, ReviewUnit.FINALIZED).filter(target -> !isFinalized(states, target)).isPresent()) {
+            found.at(state.location(), "A finalized review leads to a finalized state");
+        }
+        if (target(call, ReviewUnit.WITHDRAWN).filter(target -> target.equals(state.id())
+                || !states.containsKey(target) || isFinalized(states, target)).isPresent()) {
+            found.at(state.location(), "A withdrawn review leads to another state that is not finalized");
+        }
+    }
+
+    /** Refuses the transitions of a unit that asks approvals which finalize a document past its review. */
+    private static void finalizedOtherwise(Unit unit, Map<String, State> states, Found found) {
         for (State state : unit.states()) {
+            if (isMarked(state, DocumentDialect.FINALIZED)) {
+                continue;
+            }
             for (Act act : acts(state)) {
-                String entered = target(act, state);
-                if (!isReopening(unit, act) && isMarked(state, DocumentDialect.FINALIZED)
-                        && isFinalized(states, entered)
-                        && mechanism(act, true) == Mechanism.SAVE) {
-                    found.at(act.location(), "With the clause, a save of a finalized document reopens it");
+                boolean finalized = isFinalized(states, target(act, state));
+                if (finalized || mechanism(act, false) == Mechanism.FINALIZE) {
+                    found.at(act.location(), "Only the review finalizes a document");
                 }
             }
         }

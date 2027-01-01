@@ -406,12 +406,11 @@ class OwnFilesTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-22: a transition a distinct-from names, called with an edit outside the directory only,"
+        @DisplayName("GDR-FORMS-22: a transition that stays in its state, called with an edit outside the directory only,"
                 + " is refused, nothing pushed")
-        void listedTransitionWithForeignEditOnly(@Remote LocalRemote remote) {
+        void stayingTransitionWithForeignEditOnly(@Remote LocalRemote remote) {
             var main = seedMain(remote);
-            var listing = FourEyesTest.DISTINCT.replace("[submit]", "[note]");
-            try (var fixture = IntegrityFixtures.open(temp, remote, listing)) {
+            try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.WORKFLOW)) {
                 var submitted = submitted(fixture, key);
 
                 var signedOff = fixture.perform(REVIEWER, ATTESTATION, key, "note", List.of(foreign(frozen)));

@@ -342,6 +342,18 @@ class DocumentTransitionsTest {
         }
     }
 
+    /** Moves a reference to a commit the repository holds, forcing it. */
+    static void move(Repository repository, String ref, ObjectId commit) {
+        try {
+            RefUpdate update = repository.updateRef(ref);
+            update.setNewObjectId(commit);
+            update.setForceUpdate(true);
+            update.update();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     static @Nullable ObjectId tip(Repository repository, String ref) {
         try {
             Ref found = repository.exactRef(ref);
@@ -900,7 +912,7 @@ class DocumentTransitionsTest {
                     () -> assertEquals("= Second\nOwner: owner\nState: review\n\nA concurrent summary.\n", output,
                             "the data of the commit and the fragment of the moved tip"),
                     () -> assertEquals(FormsOutcome.OK,
-                            new OutputCheck(perDocument(), schema(), DocumentUnits.defaultUnits(), template()).check(remote.repository(), target)
+                            new OutputCheck(perDocument(), schema(), TestWorkflow.defaults().units(), template()).check(remote.repository(), target)
                                     .outcome(), "the committed output matches its data"));
         }
     }

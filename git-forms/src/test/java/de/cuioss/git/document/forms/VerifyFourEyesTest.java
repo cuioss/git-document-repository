@@ -34,18 +34,23 @@ import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
 import static de.cuioss.git.document.forms.IntegrityFixtures.REVIEWER;
 import static de.cuioss.git.document.forms.IntegrityFixtures.THIRD;
 import static de.cuioss.git.document.forms.IntegrityFixtures.WORKFLOW;
+import static de.cuioss.git.document.forms.IntegrityFixtures.approved;
+import static de.cuioss.git.document.forms.IntegrityFixtures.onRevision;
 import static de.cuioss.git.document.forms.IntegrityFixtures.perform;
 import static de.cuioss.git.document.forms.IntegrityFixtures.performed;
 import static de.cuioss.git.document.forms.IntegrityFixtures.submitted;
 import static de.cuioss.git.document.forms.IntegrityFixtures.summary;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +64,7 @@ import de.cuioss.git.document.forms.DocumentTransitionsTest.Performed;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import org.junit.jupiter.api.DisplayName;
@@ -66,13 +72,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The check of the versions of a repository against the rule {@code distinct-from} (GDR-FORMS-20), run against the
- * repository of a {@code git-testing} local remote whose versions the transitions of a workflow without the rule
- * finalized: {@link VerifyFourEyes} applies the workflow of its configuration directory and reports every version
- * whose performer that rule names, by the listed transitions and by {@code editors}, for a per-document and a
- * numbered kind; {@code --since} leaves out the versions up to a commit; a workflow without the rule is not read; a
- * version commit that names no transition is reported as not checked; and a usage error and a non-success end the
- * run with one line.
+ * The check of the versions of a repository against the review their workflow asks (GDR-FORMS-20), run against the
+ * repository of a {@code git-testing} local remote: {@link VerifyFourEyes} applies the workflow of its configuration
+ * directory and reports every version whose list of persons leaves out one who changed content, whose records name a
+ * person who did not commit them, and whose revision fewer persons approved than the workflow asks, for a
+ * per-document and a numbered kind; {@code --since} leaves out the versions up to a commit; a kind without approvals
+ * is not read; and a usage error and a non-success end the run with one line.
  * <p>
  * The arguments, the lines and the exit codes are the contract and kept as literals; ULIDs are generated.
  */
@@ -80,6 +85,8 @@ import org.junit.jupiter.api.io.TempDir;
 class VerifyFourEyesTest {
 
     private static final String ALIAS = "register";
+
+    private static final String NO_VERSION_OF_ITEM = "INCOMPLETE item: no version to check";
 
     private static final String PER_DOCUMENT = """
             kinds:
@@ -147,181 +154,284 @@ class VerifyFourEyesTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-20: every version whose performer the rule names is reported; --since leaves out the"
-            + " versions up to a commit")
+    @DisplayName("GDR-FORMS-20: every version fewer persons approved than the workflow asks is reported; --since leaves"
+            + " out the versions up to a commit")
     void reportsVersionsThatBreakTheRule(@Remote LocalRemote remote) throws Exception {
         seedMain(remote);
-        var selfApproved = document();
-        var approvedByAnother = document();
-        var releasedByEditor = document();
-        var releasedByThird = document();
-        String beforeTheLast;
-        try (var fixture = withoutRule(remote)) {
-            submitted(fixture, selfApproved);
-            performed(perform(fixture, AUTHOR, selfApproved, "approve"));
-            submitted(fixture, approvedByAnother);
-            performed(perform(fixture, REVIEWER, approvedByAnother, "approve"));
-            submitted(fixture, releasedByThird);
-            performed(fixture.perform(REVIEWER, ATTESTATION, releasedByThird, "note",
-                    List.of(summary(releasedByThird, "Reviewed.\n"))));
-            performed(perform(fixture, THIRD, releasedByThird, "release"));
-            beforeTheLast = Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN)).name();
-            submitted(fixture, releasedByEditor);
-            performed(fixture.perform(REVIEWER, ATTESTATION, releasedByEditor, "note",
-                    List.of(summary(releasedByEditor, "Reviewed.\n"))));
-            performed(perform(fixture, REVIEWER, releasedByEditor, "release"));
+        var reviewed = document();
+        var notApproved = document();
+        String afterTheReviewed;
+        try (var fixture = IntegrityFixtures.open(Files.createDirectories(temp.resolve("reviewed")), remote,
+                     IntegrityFixtures.REVIEWED_ONCE)) {
+            submitted(fixture, reviewed);
+            approved(fixture, REVIEWER, reviewed);
+            afterTheReviewed = Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN)).name();
         }
-        String ruled = configuration("ruled", PER_DOCUMENT, FourEyesTest.DISTINCT);
+        try (var fixture = withoutRule(remote)) {
+            submitted(fixture, notApproved);
+            performed(perform(fixture, REVIEWER, notApproved, "approve"));
+        }
+        String ruled = configuration("ruled", PER_DOCUMENT, IntegrityFixtures.REVIEWED_ONCE);
+        String twoApprovals = configuration("two", PER_DOCUMENT, IntegrityFixtures.REVIEWED);
         String plain = configuration("plain", PER_DOCUMENT, WORKFLOW);
+        String noApproval = configuration("none", PER_DOCUMENT,
+                IntegrityFixtures.REVIEWED.replace("approvals = 2", "approvals = 0"));
         String head = Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN)).name();
         var before = DocumentTransitionsTest.files(remote.repository(), StoreReferences.MAIN);
 
         var whole = run(gitDir(remote), ruled, ALIAS);
-        var sinceLast = run(VerifyFourEyes.SINCE, beforeTheLast, gitDir(remote), ruled, ALIAS);
+        var two = run(gitDir(remote), twoApprovals, ALIAS);
+        var sinceTheReviewed = run(VerifyFourEyes.SINCE, afterTheReviewed, gitDir(remote), twoApprovals, ALIAS);
         var sinceHead = run(VerifyFourEyes.SINCE, head, gitDir(remote), ruled, ALIAS);
         var withoutRule = run(gitDir(remote), plain, ALIAS);
+        var withoutApprovals = run(gitDir(remote), noApproval, ALIAS);
 
+        String missing = line(remote, notApproved, "APPROVALS_MISSING approve");
         assertAll(
-                () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, sorted(
-                                line(remote, selfApproved, "SAME_PERSON approve"),
-                                line(remote, releasedByEditor, "SAME_PERSON release")), List.of()), whole,
-                        "the version its submitter approved and the one an editor released, in the order of the ids;"
-                                + " no line names a person"),
-                () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(
-                                line(remote, releasedByEditor, "SAME_PERSON release")), List.of()), sinceLast,
+                () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(missing), List.of()), whole,
+                        "the version nobody approved; no line names a person"),
+                () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, sorted(missing,
+                                line(remote, reviewed, "APPROVALS_MISSING finalize")), List.of()), two,
+                        "one approval where the workflow asks two, in the order of the ids"),
+                () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(missing), List.of()), sinceTheReviewed,
                         "only the version finalized after the commit"),
                 () -> assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), List.of()), sinceHead,
                         "no version after the tip of main"),
                 () -> assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), List.of()), withoutRule,
-                        "a workflow without the rule reports nothing"),
+                        "a workflow without a review reports nothing"),
+                () -> assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), List.of()), withoutApprovals,
+                        "and so does one whose review asks no approval"),
                 () -> assertEquals(before, DocumentTransitionsTest.files(remote.repository(), StoreReferences.MAIN),
                         "nothing written"));
     }
 
-    private static String line(LocalRemote remote, DocumentKey key, int number, String rest) {
-        String reference = StoreReferences.version(key, number);
-        return reference + " " + Objects.requireNonNull(tip(remote.repository(), reference)).name() + " " + rest;
+    /** Commits files onto the working branch of a document by hand, as whoever may push can. */
+    private static void pushed(LocalRemote remote, Fixture fixture, DocumentKey key, Performed performed,
+            Map<String, byte[]> changed) {
+        var target = StoreReferences.target(key);
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        files(remote.repository(), target).forEach((path, content) -> files.put(path, bytes(content)));
+        files.putAll(changed);
+        savedBy(remote.repository(), target, performed, files,
+                Objects.requireNonNull(tip(remote.repository(), target)));
+        value(fixture.writer().fetch());
+    }
+
+    private static String revision(Fixture fixture, DocumentKey key) {
+        return Objects.requireNonNull(fixture.transitions().revision(key).value()).revision();
+    }
+
+    /** The file of an approval with its path. */
+    private static Map<String, byte[]> approval(DocumentKey key, String by, String revision) {
+        String id = Ulid.next();
+        return Map.of(directory(key) + "gdr/reviews/" + id + ".yaml", ReviewRecords.encode(new ReviewRecord(id, by,
+                Instant.parse("2026-12-01T09:00:00Z"), ReviewRecord.Verdict.APPROVAL, null, revision)));
     }
 
     @Test
-    @DisplayName("GDR-FORMS-20: a rule on a transition out of a finalized state is checked against the commits since"
-            + " the version before: the workflow of ADR 0016, published by its author")
-    void transitionOutOfAFinalizedState(@Remote LocalRemote remote) throws Exception {
+    @DisplayName("GDR-FORMS-20: a version whose list leaves out a person who changed content is EDITOR_MISSING, and an"
+            + " approval of that person does not count")
+    void listThatLeavesOutAPerson(@Remote LocalRemote remote) throws Exception {
         seedMain(remote);
-        var byAuthor = document();
-        var byThird = document();
-        String withoutRule = IntegrityFixtures.withClauses(
-                IntegrityFixtures.withClauses(DistinctFromAfterVersionTest.ADR_0016, "approve"), "publish");
-        try (var fixture = IntegrityFixtures.open(temp, remote, withoutRule)) {
-            for (DocumentKey key : List.of(byAuthor, byThird)) {
-                performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", IntegrityFixtures.complete(key, "First")));
-                performed(perform(fixture, REVIEWER, key, "approve"));
+        var approvedByAnother = document();
+        var approvedByTheEditor = document();
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.REVIEWED_ONCE)) {
+            for (DocumentKey key : List.of(approvedByAnother, approvedByTheEditor)) {
+                submitted(fixture, key);
+                pushed(remote, fixture, key, new Performed("p-third", "save"),
+                        Map.of(directory(key) + "narrative/summary.adoc", bytes("Changed past the library.\n")));
             }
-            performed(perform(fixture, AUTHOR, byAuthor, "publish"));
-            performed(perform(fixture, THIRD, byThird, "publish"));
+            approved(fixture, REVIEWER, approvedByAnother);
+            approved(fixture, THIRD, approvedByTheEditor);
         }
 
-        var ran = run(gitDir(remote), configuration("adr", PER_DOCUMENT, DistinctFromAfterVersionTest.ADR_0016), ALIAS);
+        var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, IntegrityFixtures.REVIEWED_ONCE), ALIAS);
 
-        assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(line(remote, byAuthor, 2, "SAME_PERSON publish")),
-                List.of()), ran, "the version its author published, not the one a third person published, and no"
-                + " first version, which another person approved");
+        List<String> expected = new ArrayList<>(List.of(line(remote, approvedByTheEditor, "EDITOR_MISSING finalize"),
+                line(remote, approvedByTheEditor, "APPROVALS_MISSING finalize")));
+        expected.add(approvedByAnother.id().compareTo(approvedByTheEditor.id()) < 0 ? 0 : 2,
+                line(remote, approvedByAnother, "EDITOR_MISSING finalize"));
+        assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, expected, List.of()), ran,
+                "the commits say who changed content, whatever the list holds");
     }
 
     @Test
-    @DisplayName("GDR-FORMS-20: a rule on a transition on save is checked on every commit between two versions that"
-            + " names it")
-    void ruleOnASave(@Remote LocalRemote remote) throws Exception {
+    @DisplayName("GDR-FORMS-20: a version with a record of a person whose commit did not bring it in is"
+            + " REVIEWER_UNKNOWN, and the record does not count")
+    void recordOfAPersonNoCommitNames(@Remote LocalRemote remote) throws Exception {
         seedMain(remote);
-        var signedOffBySubmitter = document();
-        var signedOffByAnother = document();
-        try (var fixture = withoutRule(remote)) {
-            submitted(fixture, signedOffBySubmitter);
-            performed(fixture.perform(AUTHOR, ATTESTATION, signedOffBySubmitter, "note",
-                    List.of(summary(signedOffBySubmitter, "Signed off.\n"))));
-            performed(perform(fixture, REVIEWER, signedOffBySubmitter, "approve"));
-            submitted(fixture, signedOffByAnother);
-            performed(fixture.perform(REVIEWER, ATTESTATION, signedOffByAnother, "note",
-                    List.of(summary(signedOffByAnother, "Signed off.\n"))));
-            performed(perform(fixture, THIRD, signedOffByAnother, "approve"));
+        var forged = document();
+        var changed = document();
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.REVIEWED_ONCE)) {
+            submitted(fixture, forged);
+            pushed(remote, fixture, forged, new Performed("p-author", "approve"),
+                    approval(forged, "p-reviewer", revision(fixture, forged)));
+            performed(perform(fixture, AUTHOR, forged, "finalize"));
+            submitted(fixture, changed);
+            performed(onRevision(fixture, REVIEWER, changed, "approve"));
+            performed(fixture.perform(AUTHOR, ATTESTATION, changed, "save", List.of(summary(changed, "Later.\n"))));
+            // the author rewrites the approval of the reviewer to the revision of the later save
+            String path = files(remote.repository(), StoreReferences.target(changed)).keySet().stream()
+                    .filter(name -> name.contains("gdr/reviews/")).findFirst().orElseThrow();
+            byte[] rewritten = approval(changed, "p-reviewer", revision(fixture, changed)).values().iterator().next();
+            pushed(remote, fixture, changed, new Performed("p-author", "save"), Map.of(path, rewritten));
+            performed(perform(fixture, AUTHOR, changed, "finalize"));
         }
-        String signOff = IntegrityFixtures.withClauses(WORKFLOW, "note", "distinct-from submit");
 
-        var ran = run(gitDir(remote), configuration("sign-off", PER_DOCUMENT, signOff), ALIAS);
+        var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, IntegrityFixtures.REVIEWED_ONCE), ALIAS);
 
-        assertEquals(new Ran(VerifyFourEyes.SAME_PERSON,
-                        List.of(line(remote, signedOffBySubmitter, 1, "SAME_PERSON note")), List.of()), ran,
-                "the version whose sign-off its submitter saved, named with the transition on save");
+        List<String> expected = Stream.of(forged, changed).sorted(Comparator.comparing(DocumentKey::id))
+                .flatMap(key -> Stream.of(line(remote, key, "REVIEWER_UNKNOWN finalize"),
+                        line(remote, key, "APPROVALS_MISSING finalize"))).toList();
+        assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, expected, List.of()), ran,
+                "an added record and one rewritten to another revision");
     }
 
     @Test
-    @DisplayName("GDR-FORMS-20: with editors, the commit of the transition itself counts when it changed content")
-    void contentInTheCommitOfTheTransitionItself(@Remote LocalRemote remote) throws Exception {
+    @DisplayName("GDR-FORMS-20: an approval of another revision than the version holds does not count")
+    void approvalOfAnotherRevision(@Remote LocalRemote remote) throws Exception {
         seedMain(remote);
-        var releasedWithContent = document();
-        var releasedAsItWas = document();
-        try (var fixture = withoutRule(remote)) {
-            submitted(fixture, releasedWithContent);
-            performed(fixture.perform(THIRD, ATTESTATION, releasedWithContent, "release",
-                    List.of(summary(releasedWithContent, "Written by the one who releases.\n"))));
-            submitted(fixture, releasedAsItWas);
-            performed(perform(fixture, THIRD, releasedAsItWas, "release"));
+        var key = document();
+        String noApproval = IntegrityFixtures.REVIEWED.replace("approvals = 2", "approvals = 0");
+        try (var fixture = IntegrityFixtures.open(temp, remote, noApproval)) {
+            submitted(fixture, key);
+            performed(onRevision(fixture, REVIEWER, key, "approve"));
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "save", List.of(summary(key, "Later.\n"))));
+            performed(onRevision(fixture, AUTHOR, key, "finalize"));
         }
-        String ruled = configuration("ruled", PER_DOCUMENT, FourEyesTest.DISTINCT);
 
-        var ran = run(gitDir(remote), ruled, ALIAS);
+        var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, IntegrityFixtures.REVIEWED_ONCE), ALIAS);
 
-        assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(
-                        line(remote, releasedWithContent, "SAME_PERSON release")), List.of()), ran,
-                "the save of the release carries its id and the content of its performer; a release that only"
-                        + " moved the state is none of an editor");
+        assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(line(remote, key, "APPROVALS_MISSING finalize")),
+                List.of()), ran, "approved before the last save");
     }
 
     @Test
-    @DisplayName("GDR-FORMS-20: a commit of the transition itself that changed only the completion of a stage is no"
-            + " content of an editor")
+    @DisplayName("GDR-FORMS-20: a version with a request for changes of its revision is CHANGES_REQUESTED, one whose"
+            + " record cannot be read is UNREADABLE")
+    void requestedChangesAndUnreadableRecords(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var requested = document();
+        var unreadable = document();
+        try (var fixture = withoutRule(remote)) {
+            submitted(fixture, requested);
+            String id = Ulid.next();
+            pushed(remote, fixture, requested, new Performed("p-reviewer", "changes"),
+                    Map.of(directory(requested) + "gdr/reviews/" + id + ".yaml", ReviewRecords.encode(new ReviewRecord(
+                            id, "p-reviewer", Instant.parse("2026-12-01T09:00:00Z"), ReviewRecord.Verdict.CHANGES,
+                            "Not yet.", revision(fixture, requested)))));
+            performed(perform(fixture, AUTHOR, requested, "approve"));
+            submitted(fixture, unreadable);
+            pushed(remote, fixture, unreadable, new Performed("p-reviewer", "approve"),
+                    Map.of(directory(unreadable) + "gdr/reviews/" + Ulid.next() + ".yaml", bytes("by: [\n")));
+            performed(perform(fixture, AUTHOR, unreadable, "approve"));
+        }
+
+        var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, IntegrityFixtures.REVIEWED_ONCE), ALIAS);
+
+        assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, sorted(line(remote, requested, "CHANGES_REQUESTED approve"),
+                line(remote, unreadable, "UNREADABLE approve")), List.of()), ran, "neither is a sound version");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a version made by supersede of an approved one keeps the approvals, and a reopened"
+            + " document needs its own")
+    void laterVersions(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var key = document();
+        String superseding = IntegrityFixtures.REVIEWED_ONCE + """
+                    link next supersede [noop] ()
+                        step-up no
+                        do doc.perform
+                            performed -> superseded
+
+                state superseded terminal done success
+                    finalized
+                """;
+        try (var fixture = IntegrityFixtures.open(temp, remote, superseding)) {
+            submitted(fixture, key);
+            approved(fixture, REVIEWER, key);
+            performed(fixture.perform(THIRD, ATTESTATION, key, "save", List.of(summary(key, "Second.\n"))));
+            performed(perform(fixture, THIRD, key, "submit"));
+            // the author of the first version wrote nothing of the second
+            approved(fixture, AUTHOR, key);
+            performed(perform(fixture, THIRD, key, "supersede"));
+        }
+
+        var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, superseding), ALIAS);
+
+        assertAll(
+                () -> assertNotNull(tip(remote.repository(), StoreReferences.version(key, 3)), "three versions"),
+                () -> assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), List.of()), ran, "all of them sound"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a kind that asks approvals and has no version is named beside the count, and the exit"
+            + " code stays")
+    void kindWithoutAVersionIsNamed(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var key = document();
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.REVIEWED_ONCE)) {
+            submitted(fixture, key);
+            approved(fixture, REVIEWER, key);
+        }
+        String two = configuration("two-kinds", PER_DOCUMENT + """
+                  - id: other
+                    repository: register
+                    collection: others
+                    schema: schemas/item.schema.json
+                    template: templates/other.adoc.tpl
+                    workflow: workflows/approval.yaml
+                """, IntegrityFixtures.REVIEWED_ONCE);
+
+        var ran = run(gitDir(remote), two, ALIAS);
+
+        assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), List.of("INCOMPLETE other: no version to check")), ran,
+                "the kind without a version, and the other one is sound");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a commit that changed only the completion of a stage makes no editor and voids no"
+            + " approval")
     void completionOfAStageIsNoContent(@Remote LocalRemote remote) throws Exception {
         seedMain(remote);
         var key = document();
-        var target = StoreReferences.target(key);
         String part = directory(key) + "parts/triage.yaml";
-        try (var fixture = withoutRule(remote)) {
+        var staged = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(),
+                TestWorkflow.of(IntegrityFixtures.REVIEWED_ONCE, "stages:\n  - { name: triage, part: triage }\n"),
+                DocumentTransitionsTest.template());
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, staged, new TestSigning(Integer.MAX_VALUE))) {
             submitted(fixture, key);
-            Map<String, byte[]> files = new LinkedHashMap<>();
-            files(remote.repository(), target).forEach((path, content) -> files.put(path, bytes(content)));
-            files.put(part, bytes("relevant: true\n"));
-            var opened = savedBy(remote.repository(), target, new Performed("p-author", "note"), files,
-                    Objects.requireNonNull(tip(remote.repository(), target)));
-            files.put(part, bytes("""
+            pushed(remote, fixture, key, new Performed("p-author", "save"), Map.of(part, bytes("relevant: true\n")));
+            performed(onRevision(fixture, REVIEWER, key, "approve"));
+            pushed(remote, fixture, key, new Performed("p-third", "complete"), Map.of(part, bytes("""
                     relevant: true
                     gdr:
                       completion:
                         at: "2026-12-01T09:00:00Z"
                         by: p-third
-                    """));
-            savedBy(remote.repository(), target, new Performed("p-third", "release"), files, opened);
-            value(fixture.writer().fetch());
-            performed(perform(fixture, THIRD, key, "release"));
+                    """)));
+            performed(onRevision(fixture, AUTHOR, key, "finalize"));
         }
-        String staged = configuration("staged", PER_DOCUMENT + "    stages: workflows/stages.yaml\n",
-                FourEyesTest.DISTINCT);
-        Files.writeString(Path.of(staged, "workflows/stages.yaml"), "stages:\n  - { name: triage, part: triage }\n");
-        String unstaged = configuration("unstaged", PER_DOCUMENT, FourEyesTest.DISTINCT);
+        String withStages = configuration("staged", PER_DOCUMENT + "    stages: workflows/stages.yaml\n",
+                IntegrityFixtures.REVIEWED_ONCE);
+        Files.writeString(Path.of(withStages, "workflows/stages.yaml"), "stages:\n  - { name: triage, part: triage }\n");
+        String unstaged = configuration("unstaged", PER_DOCUMENT, IntegrityFixtures.REVIEWED_ONCE);
 
-        var ran = run(gitDir(remote), staged, ALIAS);
+        var ran = run(gitDir(remote), withStages, ALIAS);
         var withoutStages = run(gitDir(remote), unstaged, ALIAS);
 
         assertAll(
                 () -> assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), List.of()), ran,
-                        "the completion of a stage is written by the library, so its commit is a save of the"
-                                + " release itself"),
-                () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON,
-                                List.of(line(remote, key, "SAME_PERSON release")), List.of()), withoutStages,
+                        "the completion of a stage is written by the library"),
+                () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(
+                                line(remote, key, "EDITOR_MISSING finalize"),
+                                line(remote, key, "APPROVALS_MISSING finalize")), List.of()), withoutStages,
                         "for a kind without the stage the part is content like any other"));
     }
 
     @Test
-    @DisplayName("GDR-FORMS-20: the schema of a kind is read only when its workflow declares the rule")
+    @DisplayName("GDR-FORMS-20: the schema of a kind is read only when its workflow asks approvals")
     void kindWithoutTheRuleIsNotRead(@Remote LocalRemote remote) throws Exception {
         seedMain(remote);
         String other = """
@@ -333,16 +443,16 @@ class VerifyFourEyesTest {
                     workflow: workflows/%s.yaml
                 """;
         String withoutRule = configuration("plain-other", PER_DOCUMENT + other.formatted("plain"),
-                FourEyesTest.DISTINCT);
+                IntegrityFixtures.REVIEWED_ONCE);
         Files.writeString(Path.of(withoutRule, "workflows/plain.yaml"), TestWorkflow.text(WORKFLOW));
         String withRule = configuration("ruled-other", PER_DOCUMENT + other.formatted("approval"),
-                FourEyesTest.DISTINCT);
+                IntegrityFixtures.REVIEWED_ONCE);
 
         var skipped = run(gitDir(remote), withoutRule, ALIAS);
         var read = run(gitDir(remote), withRule, ALIAS);
 
         assertAll(
-                () -> assertEquals(new Ran(VerifyFourEyes.FAILED, List.of(), List.of(VerifyFourEyes.NO_VERSION)),
+                () -> assertEquals(new Ran(VerifyFourEyes.FAILED, List.of(), List.of(NO_VERSION_OF_ITEM, VerifyFourEyes.NO_VERSION)),
                         skipped, "the kind without the rule is left out before its schema is read; the run then"
                         + " ends on the kind with the rule, which has no version"),
                 () -> assertEquals(VerifyFourEyes.FAILED, read.code(), "a kind with the rule needs its schema"),
@@ -354,7 +464,8 @@ class VerifyFourEyesTest {
     void numberedKind(@Remote LocalRemote remote) throws Exception {
         seedMain(remote);
         List<DocumentKey> entries = new ArrayList<>();
-        var definition = defined(numbered(), schema(), IntegrityFixtures.workflow(WORKFLOW), null);
+        String noApproval = IntegrityFixtures.REVIEWED.replace("approvals = 2", "approvals = 0");
+        var definition = defined(numbered(), schema(), IntegrityFixtures.workflow(noApproval), null);
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new TestSigning(Integer.MAX_VALUE))) {
             for (int entry = 0; entry < 2; entry++) {
@@ -363,20 +474,21 @@ class VerifyFourEyesTest {
                         new GitTreeEdit.Put(COLLECTION + "/" + draft.id() + "/document.yaml",
                                 data("An entry", "owner"))))).key());
             }
-            performed(perform(fixture, AUTHOR, entries.get(0), "approve"));
-            performed(perform(fixture, REVIEWER, entries.get(1), "approve"));
+            performed(perform(fixture, AUTHOR, entries.get(0), "finalize"));
+            approved(fixture, REVIEWER, entries.get(1));
         }
-        var selfApproved = entries.get(0);
+        var notApproved = entries.get(0);
 
-        var ran = run(gitDir(remote), configuration("numbered", NUMBERED, FourEyesTest.DISTINCT), ALIAS);
+        var ran = run(gitDir(remote), configuration("numbered", NUMBERED, IntegrityFixtures.REVIEWED_ONCE), ALIAS);
 
-        assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(line(remote, selfApproved, "SAME_PERSON approve")),
-                List.of()), ran, "the entry its submitter approved, not the one another person approved");
+        assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(line(remote, notApproved, "APPROVALS_MISSING finalize")),
+                List.of()), ran, "the entry nobody approved, not the one another person approved");
     }
 
     @Test
-    @DisplayName("GDR-FORMS-20: a version commit that names no transition of the workflow is reported as not checked")
-    void versionWithoutTransitionIsNotChecked(@Remote LocalRemote remote) throws Exception {
+    @DisplayName("GDR-FORMS-20: a version commit that names no transition of the workflow is judged like any other, with"
+            + " - for the transition")
+    void versionThatNamesNoTransition(@Remote LocalRemote remote) throws Exception {
         seedMain(remote);
         var key = document();
         DocumentTransitionsTest.versionOnMain(remote.repository(), key, 1, "",
@@ -386,12 +498,13 @@ class VerifyFourEyesTest {
                 "Actor: p-fixture\nTransition: sign-off\n",
                 stored(directory(unknown) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "approved"));
 
-        var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, FourEyesTest.DISTINCT), ALIAS);
+        var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, IntegrityFixtures.REVIEWED_ONCE), ALIAS);
 
-        List<String> expected = sorted(line(remote, key, "not checked: names no transition of the workflow"),
-                line(remote, unknown, "not checked: names no transition of the workflow"));
-        assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), expected), ran,
-                "one line each on standard error, and no failure of the check");
+        List<String> expected = Stream.of(key, unknown).sorted(Comparator.comparing(DocumentKey::id))
+                .flatMap(each -> Stream.of(line(remote, each, "EDITOR_MISSING -"),
+                        line(remote, each, "APPROVALS_MISSING -"))).toList();
+        assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, expected, List.of()), ran,
+                "a commit that names nobody, and one that names a person the list leaves out");
     }
 
     @Test
@@ -404,7 +517,7 @@ class VerifyFourEyesTest {
                 "Actor: p-third\nTransition: release\nSource-Commit: not-an-id\n",
                 stored(directory(key) + DocumentLayout.DOCUMENT_FILE, "First", "owner", "released"));
 
-        var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, FourEyesTest.DISTINCT), ALIAS);
+        var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, IntegrityFixtures.REVIEWED_ONCE), ALIAS);
 
         assertEquals(new Ran(VerifyFourEyes.FAILED, List.of(),
                         List.of("FAILED read: org.eclipse.jgit.errors.CorruptObjectException")), ran,
@@ -416,14 +529,14 @@ class VerifyFourEyesTest {
             + " and the exit code 2, not as a repository without that version")
     void versionTagThatIsNoReference(@Remote LocalRemote remote) throws Exception {
         seedMain(remote);
-        var selfApproved = document();
+        var notApproved = document();
         try (var fixture = withoutRule(remote)) {
-            submitted(fixture, selfApproved);
-            performed(perform(fixture, AUTHOR, selfApproved, "approve"));
+            submitted(fixture, notApproved);
+            performed(perform(fixture, AUTHOR, notApproved, "approve"));
         }
-        String ruled = configuration("ruled", PER_DOCUMENT, FourEyesTest.DISTINCT);
-        String reported = line(remote, selfApproved, "SAME_PERSON approve");
-        Path tag = remote.repository().getDirectory().toPath().resolve(StoreReferences.version(selfApproved, 1));
+        String ruled = configuration("ruled", PER_DOCUMENT, IntegrityFixtures.REVIEWED_ONCE);
+        String reported = line(remote, notApproved, "APPROVALS_MISSING approve");
+        Path tag = remote.repository().getDirectory().toPath().resolve(StoreReferences.version(notApproved, 1));
         boolean loose = Files.isRegularFile(tag);
 
         var whole = run(gitDir(remote), ruled, ALIAS);
@@ -434,7 +547,7 @@ class VerifyFourEyesTest {
         assertAll(
                 () -> assertTrue(loose, "the tag of the version is a loose reference of the repository"),
                 () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(reported), List.of()), whole,
-                        "the version its submitter approved is reported while its tag is listed"),
+                        "the version nobody approved is reported while its tag is listed"),
                 () -> assertEquals(new Ran(VerifyFourEyes.FAILED, List.of(),
                                 List.of("FAILED read: de.cuioss.git.document.core.ReferenceListingException")), damaged,
                         "a failure of the read, not a run that passes over the version"));
@@ -445,7 +558,7 @@ class VerifyFourEyesTest {
     void usageAndFailures(@Remote LocalRemote remote) throws Exception {
         var main = seedMain(remote);
         String gitDir = gitDir(remote);
-        String ruled = configuration("ruled", PER_DOCUMENT, FourEyesTest.DISTINCT);
+        String ruled = configuration("ruled", PER_DOCUMENT, IntegrityFixtures.REVIEWED_ONCE);
         var usage = new Ran(VerifyFourEyes.FAILED, List.of(), List.of(VerifyFourEyes.USAGE));
         var notACommit = new Ran(VerifyFourEyes.FAILED, List.of(), List.of(VerifyFourEyes.NOT_A_COMMIT));
         String tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -474,7 +587,8 @@ class VerifyFourEyesTest {
                         run(temp.resolve("absent").toString(), ruled, ALIAS), "a directory that holds no repository"),
                 () -> assertEquals(new Ran(VerifyFourEyes.FAILED, List.of(), List.of("MALFORMED "
                         + ListDocuments.NO_KIND)), run(gitDir, ruled, "unknown"), "an alias without a kind"),
-                () -> assertEquals(new Ran(VerifyFourEyes.FAILED, List.of(), List.of(VerifyFourEyes.NO_VERSION)),
+                () -> assertEquals(new Ran(VerifyFourEyes.FAILED, List.of(), List.of(NO_VERSION_OF_ITEM,
+                                VerifyFourEyes.NO_VERSION)),
                         run(VerifyFourEyes.SINCE, main.name(), gitDir, ruled, ALIAS),
                         "a repository without versions is no passed check"));
     }

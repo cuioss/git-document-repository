@@ -703,6 +703,22 @@ public final class DocumentTransitions {
         return runner.revision(Objects.requireNonNull(key, "key"));
     }
 
+    /**
+     * Reads the verdicts given on a document or entry since its last version (GDR-FORMS-20), on the clone as it is:
+     * those of earlier revisions included, in the order in which they were given.
+     *
+     * @param key the document or entry
+     * @return {@link FormsOutcome#OK} with the records; the passed-on
+     *         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a record that cannot be read, its detail
+     *         naming the file and the rule; the passed-on {@link GitOutcome#NOT_FOUND} for a document or entry the
+     *         branch does not hold; the passed-on {@link GitOutcome#FAILED} for an I/O failure
+     * @throws NullPointerException     if {@code key} is {@code null}
+     * @throws IllegalArgumentException if the key is not of the collection of the kind
+     */
+    public FormsResult<List<ReviewRecord>> reviews(DocumentKey key) {
+        return runner.reviews(Objects.requireNonNull(key, "key"));
+    }
+
     private Result operate(Caller caller, Attestation attestation, DocumentKey key, String stage, Change change,
             TransitionCall.Operation operation, SaveReceipt receipt) {
         Objects.requireNonNull(receipt, RECEIPT).clear();
@@ -733,10 +749,13 @@ public final class DocumentTransitions {
      * @param reviewedCommitId the full id of the commit a reviewer saw, or {@code null}: the commit must lie in the
      *                        history of the tip and hold the reviewed revision; without a {@code reviewedRevision}
      *                        the revision that commit holds is the reviewed one
+     * @param note            the note of a verdict ({@link ReviewRecord#note()}), or {@code null}; a call of any other
+     *                        transition with a note is the passed-on
+     *                        {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED}
      * @since 0.1
      */
     public record Change(List<GitTreeEdit> edits, Map<String, String> expectedBlobIds, String message,
-    @Nullable String reviewedRevision, @Nullable String reviewedCommitId) {
+    @Nullable String reviewedRevision, @Nullable String reviewedCommitId, @Nullable String note) {
 
         /**
          * Checks and copies the components.
@@ -748,7 +767,8 @@ public final class DocumentTransitions {
          *                         returns a text that is no revision as the passed-on
          *                         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED}
          * @param reviewedCommitId the reviewed commit, or {@code null}; its form is checked as that of the revision
-         * @throws NullPointerException if a component other than the two of the review, an edit, a path or a blob id
+         * @param note             the note of a verdict, or {@code null}
+         * @throws NullPointerException if a component other than the last three, an edit, a path or a blob id
          *                              is {@code null}
          */
         public Change {
@@ -766,7 +786,7 @@ public final class DocumentTransitions {
          * @throws NullPointerException if an argument, an edit, a path or a blob id is {@code null}
          */
         public Change(List<GitTreeEdit> edits, Map<String, String> expectedBlobIds, String message) {
-            this(edits, expectedBlobIds, message, null, null);
+            this(edits, expectedBlobIds, message, null, null, null);
         }
 
         /**
@@ -778,7 +798,7 @@ public final class DocumentTransitions {
          */
         public Change reviewed(String commitId) {
             return new Change(edits, expectedBlobIds, message, reviewedRevision,
-                    Objects.requireNonNull(commitId, "commitId"));
+                    Objects.requireNonNull(commitId, "commitId"), note);
         }
 
         /**
@@ -790,7 +810,19 @@ public final class DocumentTransitions {
          */
         public Change ofRevision(String revision) {
             return new Change(edits, expectedBlobIds, message, Objects.requireNonNull(revision, "revision"),
-                    reviewedCommitId);
+                    reviewedCommitId, note);
+        }
+
+        /**
+         * The same input for a verdict with a note (GDR-FORMS-20).
+         *
+         * @param text what the person writes about the revision
+         * @return the input with the note
+         * @throws NullPointerException if {@code text} is {@code null}
+         */
+        public Change withNote(String text) {
+            return new Change(edits, expectedBlobIds, message, reviewedRevision, reviewedCommitId,
+                    Objects.requireNonNull(text, "text"));
         }
 
         /** Whether the call names what its reviewer saw, a revision or a commit. */

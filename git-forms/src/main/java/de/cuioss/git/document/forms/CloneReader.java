@@ -306,6 +306,58 @@ final class CloneReader {
         }
     }
 
+    /**
+     * A file of a directory a commit brought in: none of its parents holds that content at the path.
+     *
+     * @param path     the path of the file
+     * @param blobId   the full blob id of its content
+     * @param commitId the full id of the commit
+     * @param actors   the values of its trailer {@value VersionHistory#ACTOR}
+     */
+    record Introduced(String path, String blobId, String commitId, List<String> actors) {
+    }
+
+    /**
+     * The files of a directory the commits in the history of a tip outside the history of given commits brought in,
+     * those of a reserved directory included. A merge brings in a file no parent holds, and none it took over.
+     *
+     * @param tipCommitId the full id of the commit whose history is read
+     * @param holding     the full ids of the commits whose history is left out; empty for the whole history of the tip
+     * @param directory   the directory, without a trailing {@code /}
+     * @return the files, those of the newest commit first
+     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
+     */
+    List<Introduced> introduced(String tipCommitId, List<String> holding, String directory) {
+        ObjectId tipId = ObjectId.fromString(tipCommitId);
+        List<Introduced> introduced = new ArrayList<>();
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            walk.markStart(RepositoryReader.parseCommit(walk, tipId));
+            for (String held : holding) {
+                walk.markUninteresting(RepositoryReader.parseCommit(walk, ObjectId.fromString(held)));
+            }
+            Optional<RevCommit> next = RepositoryReader.next(walk, tipId);
+            while (next.isPresent()) {
+                commitsRead++;
+                RevCommit commit = next.get();
+                if (changes(walk, commit, directory)) {
+                    List<String> actors = RepositoryReader.read(commit, "commit",
+                            () -> List.copyOf(commit.getFooterLines(VersionHistory.ACTOR)));
+                    List<Map<String, String>> before = Arrays.stream(commit.getParents())
+                            .map(parent -> savedCommit(parent.name()).blobIds(directory)).toList();
+                    savedCommit(commit.name()).blobIds(directory).forEach((path, blobId) -> {
+                        if (before.stream().noneMatch(parent -> blobId.equals(parent.get(path)))) {
+                            introduced.add(new Introduced(path, blobId, commit.name(), actors));
+                        }
+                    });
+                }
+                next = RepositoryReader.next(walk, tipId);
+            }
+            return List.copyOf(introduced);
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+    }
+
     /** One commit of a walk, with what {@link #walkedOutside} reads of it. */
     private Walked walked(RevWalk walk, RevCommit commit, String directory, Map<String, Map<String, String>> listed)
             throws IOException {
