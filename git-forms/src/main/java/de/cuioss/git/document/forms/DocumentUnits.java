@@ -341,7 +341,7 @@ public final class DocumentUnits {
         }
         return new Unit(unit.ref(), unit.format(), unit.headerLine(), unit.verbatim(), unit.scope(), unit.type(),
                 unit.frontmatter(), unit.header(), unit.inputs(), unit.entries(), unit.exits(), unit.start(), states,
-                unit.migrations(), unit.location());
+                unit.migrations(), unit.location(), unit.startsAt());
     }
 
     /**
