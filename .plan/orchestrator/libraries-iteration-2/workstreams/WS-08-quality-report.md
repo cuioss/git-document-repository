@@ -38,8 +38,8 @@ grouped by their shared cause; a low one is fixed only where a plan rewrites the
 | PLAN-60-faults-are-visible | shipped | #308, landings/PLAN-60.md; the majors of PLAN-56; STORE-C-1, STORE-C-3, STORE-C-4; the cost of opening an index |
 | PLAN-61-lost-answer-repeats-nothing | shipped | #305, landings/PLAN-61.md; STORE-A-1, NEW-STORE-A-1, STORE-A-5, STORE-A-9; a signature verified by commit id |
 | PLAN-62-ci-checks-read-what-they-judge | shipped | #310, landings/PLAN-62.md; the major of PLAN-59; SEC-B-4, SEC-B-8; m1 of PLAN-49, m1 of PLAN-58 |
-| PLAN-65-what-a-save-and-a-finalize-take | staged | STORE-A-2, A-3, A-4, B-2, B-3, D-2, NEW-CORE-B-1, SEC-B-2 |
-| PLAN-66-proofs-read-once-and-refusals-tested | staged | the cost of `VerifyAnchors`; STORE-D-3, TEST-2; small gaps of PLAN-59 and PLAN-60 |
+| PLAN-65-what-a-save-and-a-finalize-take | running | STORE-A-2, A-3, A-4, B-2, B-3, D-2, NEW-CORE-B-1, SEC-B-2 |
+| PLAN-66-proofs-read-once-and-refusals-tested | running | the cost of `VerifyAnchors`; STORE-D-3, TEST-2; small gaps of PLAN-59 and PLAN-60 |
 
 ## Sequencing and Surface Notes
 

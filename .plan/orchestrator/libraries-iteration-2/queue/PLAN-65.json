@@ -2,9 +2,9 @@
   "id": "PLAN-65",
   "slug": "what-a-save-and-a-finalize-take",
   "workstream": "WS-08",
-  "status": "staged",
+  "status": "running",
   "lane": "runbook",
-  "plan_marshall_plan_id": "",
+  "plan_marshall_plan_id": "rb-65-what-a-save-and-a-finalize-take",
   "pr": "",
   "landing": "",
   "seq": 65
