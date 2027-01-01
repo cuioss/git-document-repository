@@ -2524,15 +2524,15 @@ Proofs are Git notes on their subjects, so the pending work is read from Git. Wr
   several paths is read in full at its commit, which the store never writes; a history of such trees costs what full
   reads cost.
 +
-Measured with one proof per notes commit in a local bare repository on the build machine (2027-01-01,
+Measured with one proof per notes commit in a local bare repository on the build machine (2027-01-02,
 `AnchorVerificationCostTest` with `-Dgdr.measure.anchors=true`):
 +
 [cols="1,1,1,1,1"]
 |===
 |Proofs |Trees read, every notes commit in full |Trees read, against the one before |Time, in full |Time, against the one before
 
-|1,000 |171,688 |3,549 |0.7 s |0.2 s
-|3,000 |682,695 |11,541 |7.3 s |0.4 s
+|1,000 |173,374 |3,548 |0.9 s |0.4 s
+|3,000 |681,262 |11,557 |6.4 s |0.6 s
 |===
 
 [#GDR-STORE-18]
