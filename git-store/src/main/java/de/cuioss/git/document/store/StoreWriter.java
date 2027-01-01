@@ -1170,8 +1170,9 @@ public final class StoreWriter implements AutoCloseable {
      *                                      listener is not registered
      * @throws IllegalStateException        if the calling thread holds a lock of the clone, inside a {@link SaveStep}
      *                                      or an {@link AnchorProvider} call of a writer of the clone: the subscription
-     *                                      may call the listener before it returns, and a listener is called under no
-     *                                      lock of the store. The listener is neither registered nor called; subscribe
+     *                                      may call the listener before it returns, and a listener may ask for the
+     *                                      maintenance, draft, transport and anchoring locks, one of which the
+     *                                      operation around the callback holds. The listener is neither registered nor called; subscribe
      *                                      outside the callback
      */
     public CommitListener.Subscription subscribe(String branch, CommitListener listener) {

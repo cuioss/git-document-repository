@@ -603,6 +603,25 @@ class DocumentSearchTest {
         }
     }
 
+    /** A file the entry of a document is not built from fails no search, whatever the index tells of it. */
+    @ParameterizedTest
+    @ValueSource(strings = {"README", "narrative/summary.adoc", "report.adoc"})
+    @DisplayName("GDR-FORMS-11: a symbolic link beside the files of its data leaves a document found with its state")
+    void linkBesideTheData(String beside, @Remote LocalRemote remote) throws Exception {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var key = item();
+        var path = directory(key) + beside;
+        Map<String, byte[]> files = new LinkedHashMap<>(files(key, REVIEW, List.of(GIP), false));
+        files.put(path, bytes(DocumentLayout.DOCUMENT_FILE));
+        commitWithMode(remote.repository(), StoreReferences.target(key), files, path, FileMode.SYMLINK, main);
+
+        try (var search = open(remote, new TestCatalogs())) {
+            var found = value(search.find(DocumentQuery.kind("item")));
+
+            assertEquals(List.of(REVIEW), found.stream().map(hit -> hit.entry().state()).toList());
+        }
+    }
+
     /**
      * The schema of the item with fields marked as personal data (GDR-FORMS-21): the name field, the field
      * {@code name} of every item of {@code people}, behind a reference, and the values of the free-form map

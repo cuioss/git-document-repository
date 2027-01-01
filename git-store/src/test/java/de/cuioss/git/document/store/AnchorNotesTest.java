@@ -707,9 +707,9 @@ class AnchorNotesTest {
         try (var fixture = open(remote)) {
             List<String> delivered = new ArrayList<>();
             AtomicReference<@Nullable IllegalStateException> refused = new AtomicReference<>();
+            var writer = fixture.writer();
             fixture.provider().beforeNextObtain(() -> refused.set(assertThrows(IllegalStateException.class,
-                    () -> fixture.writer().subscribe(StoreReferences.MAIN,
-                            (branch, commitId) -> delivered.add(commitId)))));
+                    () -> writer.subscribe(StoreReferences.MAIN, (branch, commitId) -> delivered.add(commitId)))));
 
             var anchoring = fixture.anchor();
             var checkpoint = checkpoint(repository, 1);

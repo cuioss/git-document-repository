@@ -30,8 +30,11 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -51,12 +54,15 @@ import java.util.function.Supplier;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.store.Caller;
+import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.IndexContributor;
 import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.SigningKeySource;
 import de.cuioss.git.document.store.StoreIndex;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.TagCriteria;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -424,6 +430,8 @@ class MainFaultTest {
             value(persons.attach(first.writer(), first.repository(), catalogs));
             var caller = bound(persons, word(), membership);
             var pseudonym = value(persons.pseudonym(caller.authority(), caller.subject()));
+            var image = RealImages.encoded(RealImages.picture(BufferedImage.TYPE_INT_ARGB), "png");
+            value(persons.saveImage(caller, attestation(), pseudonym, new ByteArrayInputStream(image), image.length));
             var older = main(first.repository());
             bound(persons, word(), new Membership(word(), word()));
             var name = word();
@@ -432,12 +440,14 @@ class MainFaultTest {
             readers.put("login", () -> persons.login(caller.authority(), caller.subject()).outcome());
             readers.put("entry", () -> persons.entry(pseudonym).outcome());
             readers.put("find", () -> holdersOf(persons, membership.team(), membership.role()).outcome());
-            readers.put("image", () -> persons.image(pseudonym).outcome());
+            readers.put("image", () -> outcomeOfImage(persons, pseudonym));
             readers.put("catalogs.current", () -> catalogs.current().outcome());
             readers.put("catalogs.resolve", () -> catalogs.resolve("role", name).outcome());
             readers.put("catalogs.retired", () -> catalogs.retired("role", name).outcome());
             readers.put("catalogs.entry", () -> catalogs.entry("catalogs/role/" + name).outcome());
             readers.put("catalogs.find", () -> catalogs.find(CatalogQuery.of("role")).outcome());
+            readers.put("catalogs.find, refused tag", () -> catalogs
+                    .find(CatalogQuery.of("role").withTags(TagCriteria.allOf("catalogs/" + name + "/" + name))).outcome());
             readers.put("catalogs.texts", () -> catalogs.texts("role").outcome());
 
             Map<String, Object> answers = new LinkedHashMap<>();
@@ -463,6 +473,49 @@ class MainFaultTest {
 
             assertAll(answers.entrySet().stream().map(answer -> () -> assertTrue(isUnavailable(answer.getValue()),
                     () -> answer.getKey() + " does not answer from before the cycle: " + answer.getValue())));
+        }
+    }
+
+    /** Reads the image and closes its content, so nothing of a reader stays open. */
+    private static Object outcomeOfImage(GitPersonDirectory persons, String pseudonym) {
+        var image = persons.image(pseudonym);
+        try (var content = image.value()) {
+            assertEquals(image.isOk(), content != null, "an answer without success carries no content");
+            return image.outcome();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: an attach from inside a save step is refused, leaves the instance detached, and succeeds afterwards")
+    void attachInsideAStepIsRefused(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var signing = signing();
+        var tree = configuration(alias, signing);
+        var persons = directoryOf(tree);
+        var late = value(Catalogs.from(tree));
+        var latePersons = directoryOf(tree);
+
+        try (var opened = openPersonsAt(remote, alias, tree, temp.resolve(word() + ".git"), persons, signing)) {
+            var writer = opened.writer();
+            var repository = opened.repository();
+            var catalogs = catalogs(opened);
+            value(persons.attach(writer, repository, catalogs));
+            var caller = bound(persons, word(), new Membership(word(), word()));
+            var key = new DocumentKey(PersonSave.PERSONS, value(persons.pseudonym(caller.authority(), caller.subject())));
+            writer.saveFromStep(caller, attestation(), key, word(), attempt -> {
+                assertThrows(IllegalStateException.class, () -> late.attach(writer, repository));
+                assertThrows(IllegalStateException.class, () -> latePersons.attach(writer, repository, catalogs));
+                return new SaveStep.Edits(List.of());
+            });
+            var detached = late.current();
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, Catalogs.NOT_ATTACHED), detached),
+                    () -> assertEquals(DirectoryOutcome.OK, late.attach(writer, repository).outcome()),
+                    () -> assertEquals(DirectoryOutcome.OK, latePersons.attach(writer, repository, catalogs).outcome()));
         }
     }
 

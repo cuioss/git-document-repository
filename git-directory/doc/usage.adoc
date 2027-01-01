@@ -1009,8 +1009,8 @@ The person directory and the catalogs answer the same way in two more cases, wit
   of its clone, as with a commit in the history of `main` that cannot be read
   (xref:../../git-store/doc/usage.adoc#_fetch[Using `git-store`, Fetch]). The instance then reads no `main` and would
   answer as a repository without persons and catalogs; it answers `UNAVAILABLE` instead, while
-  `writer.takenOut()` names `refs/heads/main`. So is a read during which `main` was out, also when it has returned. The first fetch that can check `main` again clears it, without a new
-  open. A repository whose `main` was never pushed is empty and answers `OK`.
+  `writer.takenOut()` names `refs/heads/main`. A read during which `main` was out answers `UNAVAILABLE` too, also when
+  `main` has returned by then. The first fetch that can check `main` again clears it, without a new open. A repository whose `main` was never pushed is empty and answers `OK`.
 * *New commits of `main` could not be read for a moment.* The store keeps them queued and tells the listener
   (`CommitListener.missed`, `GIT_STORE-127`); the instance logs `GIT_DIRECTORY-102` and answers `UNAVAILABLE` until
   the store delivers them, with its next save, finalize or fetch.
@@ -1038,7 +1038,8 @@ The exceptions of each read: xref:design.adoc#failure-analysis[`git-directory` D
 * A failed read after a new commit of `main` marks the instance stale; a failed result logs `GIT_DIRECTORY-102`, an
   exception propagates unlogged. Every read then answers `UNAVAILABLE` with `directory: stale, the last read of main
   failed` until a later commit of `main` is read successfully (<<_unavailable_after_a_failed_read>>).
-* A rewind or deletion of `main` delivers no commit and leaves the last published state.
+* A rewind or deletion of `main` delivers no commit and leaves the last published state; after a deletion while
+  `writer.takenOut()` named `main`, every read answers `UNAVAILABLE` until the next commit of `main`.
 * A contact value is at most 320 characters; a profile image at most 262144 bytes and 4096 pixels wide and high;
   initials 2 to 6 letters `A`-`Z`.
 * The text of a person or catalog search is at most 128 characters; an icon name at most 64.

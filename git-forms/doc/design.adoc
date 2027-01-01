@@ -3199,9 +3199,11 @@ and keeps the components above, never other data. A condition of a stage or a de
 `gdr.state`. It reads no attached file (<<attached-files>>) and no other file of the reserved directory
 (<<reserved-directory>>). A document without its file is left out. A file or part that cannot be
 decoded, that records another kind (<<GDR-FORMS-15>>) or holds a state of its own, and a status that cannot be
-decoded, is kept as `DocumentEntry.unreadable()`, so that a search reports it. So is a document with one of these files
-the index does not hand over (`IndexContributor.Document.withheld()`), a symbolic link or a file above 16 MiB: without
-its status it would be answered in its initial state (`DocumentSearchTest.statusThatIsNotHandedOver`). The contributor throws for no content.
+decoded, is kept as `DocumentEntry.unreadable()`, so that a search reports it. So is a document whose
+`document.yaml`, status or part the index does not hand over (`IndexContributor.Document.withheld()`), a symbolic link
+or a file above 16 MiB: without its status it would be answered in its initial state
+(`DocumentSearchTest.statusThatIsNotHandedOver`). Any other such file beside them, a text or the report, changes nothing
+(`DocumentSearchTest.linkBesideTheData`). The contributor throws for no content.
 
 The tag fields and the marked fields are found in one walk over the structure of the schema and the joined data
 (`SchemaFields`, <<field-lookup>>), without a validation. So a document that no longer matches its schema, because a

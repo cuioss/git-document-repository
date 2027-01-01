@@ -708,7 +708,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         Optional<StoreResult<List<CatalogEntry>>> refusedTag = EntryTags.checkQuery(query.tags(),
                 configuration::tagCatalog, snapshot);
         if (refusedTag.isPresent()) {
-            return refusedTag.get();
+            return answered(current, refusedTag.get());
         }
         return answered(current, snapshot.listed(query.catalog(), query.includeRetired(),
                 text == null ? null : SearchText.fold(text), query.tags()));

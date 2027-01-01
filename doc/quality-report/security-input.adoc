@@ -315,7 +315,7 @@ Checked on 2026-12-24 in the GitHub Advisory Database and in OSV.
 |`MainTipTest#shouldStopCollectingOneBeyondTheBound`, `CatalogsTest#shouldRefuseDirectoryAboveCeiling`
 
 |A large blob is loaded into memory
-|Its size is asked before it is opened (`RepositoryReader.readBlob`); the index keeps the source as it was
+|Its size is asked before it is opened (`RepositoryReader.readBlob`); the index tells its contributor the path without the content
 |`RepositoryReaderTest#looseBlobAboveTheLimitIsNeverOpened`, `StoreIndexTest#pathWithoutContentIsTold`
 
 |An upload is larger than allowed or than declared

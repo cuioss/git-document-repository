@@ -787,6 +787,8 @@ remote service. A step that calls back into the writer meets locks its own threa
 * An open of the same clone is refused the same way, `REFUSED` with the detail
   `open: refused inside a callback that holds a lock of the clone`: its hold would hand the branches it moves to the
   listeners of the other writers under the lock of the outer operation (`NestedWriterCallTest.openFromAStepIsRefused`).
+* A subscription is refused by an `IllegalStateException`, since `subscribe` has no result (<<GDR-STORE-10>>,
+  `NestedWriterCallTest.subscribeFromAStepIsRefused`, `AnchorNotesTest.subscribeFromTheProviderIsRefused`).
 * A close of a subscription does not wait for a call of its listener in progress, as from within a call of an index
   (<<GDR-STORE-10>>): that listener may wait for the transport lock (`NestedWriterCallTest.closeFromAStepDoesNotWait`).
 * The draft expiry needs the exclusive maintenance side, which a thread holding the shared side cannot get. It is

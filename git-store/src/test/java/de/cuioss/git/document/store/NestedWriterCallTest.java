@@ -246,10 +246,11 @@ class NestedWriterCallTest {
             var author = draft(writer, layout);
             List<String> delivered = Collections.synchronizedList(new ArrayList<>());
             AtomicReference<@Nullable IllegalStateException> refused = new AtomicReference<>();
+            var target = layout.target();
 
             var saved = writer.save(author, ATTESTATION, layout.key(), Map.of(), word(), attempt -> {
                 refused.set(assertThrows(IllegalStateException.class,
-                        () -> writer.subscribe(layout.target(), (branch, commitId) -> delivered.add(commitId))));
+                        () -> writer.subscribe(target, (branch, commitId) -> delivered.add(commitId))));
                 return new SaveStep.Edits(List.of());
             });
 

@@ -159,9 +159,9 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
      * workflow, keeping its state, its name (GDR-FORMS-14), the status per stage, what the deadlines of the workflow
      * need, its tags and the JSON Pointers of the fields marked as personal data that hold a value (GDR-FORMS-21), never
      * other data. A document without its file is left out; one that cannot be read is kept
-     * as {@link DocumentEntry#unreadable()}, so that a search and {@link Deadlines#statuses} report it. So is one with a
-     * file it needs, its status among them, that is no regular file, such as a symbolic link, or is larger than 16 MiB. The
-     * contributor reads no attached file.
+     * as {@link DocumentEntry#unreadable()}, so that a search and {@link Deadlines#statuses} report it. So is one whose
+     * file, status or part is no regular file, such as a symbolic link, or is larger than 16 MiB; any other such file
+     * beside them changes nothing. The contributor reads no attached file.
      *
      * @param definition the kind, its schema and its workflow
      * @return the contributor
@@ -169,28 +169,45 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
      * @throws IllegalArgumentException if the collection or the layout of the kind cannot be created
      */
     public static IndexContributor<DocumentEntry> contributor(DocumentDefinition definition) {
-        return new Told(new DocumentEntries(Objects.requireNonNull(definition, "definition")));
+        return Told.of(Objects.requireNonNull(definition, "definition"));
     }
 
     /**
      * The contributor of a kind that also answers for the paths the index tells without their content
-     * ({@link IndexContributor.Document#withheld()}): a document with one of them is there and cannot be read, never one
-     * without that file, which for its status would be the initial state.
+     * ({@link IndexContributor.Document#withheld()}): a document whose entry is built from one of them is there and
+     * cannot be read, never one without that file, which for its status would be the initial state.
      *
      * @param entries the contributor of the documents whose every file is handed over
+     * @param layout  the layout of the kind
+     * @param parts   the properties a document keeps in a file of their own
      */
-    private record Told(DocumentEntries entries) implements IndexContributor<DocumentEntry> {
+    private record Told(DocumentEntries entries, DocumentLayout layout, List<String> parts)
+            implements IndexContributor<DocumentEntry> {
+
+        static Told of(DocumentDefinition definition) {
+            return new Told(new DocumentEntries(definition),
+                    new DocumentLayout(definition.kind(), definition.schema()), definition.schema().splitProperties());
+        }
 
         @Override
         public @Nullable DocumentEntry contribute(Document document) {
             if (document.withheld().isEmpty() || !document.key().collection().equals(entries.collection())) {
                 return entries.contribute(document);
             }
-            String file = entries.collection().directory() + "/" + document.key().id() + "/"
-                    + DocumentLayout.DOCUMENT_FILE;
+            @Nullable String file = layout.document(document.key().id()).value();
+            if (file != null && document.withheld().contains(file)) {
+                return DocumentEntry.unreadable();
+            }
+            @Nullable DocumentEntry entry = entries.contribute(document);
             // without its file it is no document, whatever lies beside
-            return document.files().containsKey(file) || document.withheld().contains(file)
-                    ? DocumentEntry.unreadable() : null;
+            return entry == null || file == null || !lacksAFile(document, file) ? entry : DocumentEntry.unreadable();
+        }
+
+        /** Whether the status or a part of a document is one of the paths told without their content. */
+        private boolean lacksAFile(Document document, String file) {
+            return document.withheld().contains(DocumentStatus.path(file)) || parts.stream()
+                    .map(property -> layout.part(document.key().id(), property).value())
+                    .anyMatch(path -> path != null && document.withheld().contains(path));
         }
 
         @Override
@@ -213,8 +230,8 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
         Objects.requireNonNull(definitions, "definitions");
         Map<DocumentCollection, IndexContributor<DocumentEntry>> contributors = new LinkedHashMap<>();
         for (DocumentDefinition definition : definitions) {
-            DocumentEntries entries = new DocumentEntries(Objects.requireNonNull(definition, "definition"));
-            if (contributors.put(entries.collection(), new Told(entries)) != null) {
+            Told told = Told.of(Objects.requireNonNull(definition, "definition"));
+            if (contributors.put(told.entries().collection(), told) != null) {
                 throw new IllegalArgumentException("definitions: two kinds of one collection");
             }
         }

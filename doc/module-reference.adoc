@@ -361,7 +361,7 @@ fields that hold personal data), built by
 and then key with each due deadline named. It answers from an index known to be current (`DocumentIndex.current`): a
 stale index, one a refresh changed while the search asked, an unreadable tag catalog and an unreadable state history
 are `UNAVAILABLE`; a malformed or unknown criterion is `MALFORMED` naming its position, and a document that cannot be
-decoded fails the whole search as `MALFORMED` naming its key; one that no longer matches its schema stays searchable
+decoded, or whose `document.yaml`, status or part is a symbolic link or larger than 16 MiB, fails the whole search as `MALFORMED` naming its key; one that no longer matches its schema stays searchable
 (GDR-FORMS-11).
 Workflow: `DocumentDialect`, `DocumentUnits`, `StageSet`, `DocumentDefinition`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `AccessCheck`, `LinkTargets` and
 `CatalogResolver` for the link fields (each a `TypedLink` of `git-store`; a text of neither form is `INVALID` at its
@@ -589,7 +589,7 @@ which starts empty; the collection `inbox` is of the kind `PER_KEY`. Every write
 carries what a failed one left. A delivery saves with a `SaveReceipt`: when a listener or an index contributor throws
 after the save, the `Inbox` records the delivery as made and the `SendReceipt` of the send reports it. `Inbox` is the `Finder` of messages over `InboxQuery` (recipient, status, received after
 and before), oldest first, from a `StoreIndex` it owns: a stale index, or one a refresh changed while the search asked, is `UNAVAILABLE`, as it is while the reference file of an inbox is no reference and while an inbox is missing from the clone because the open could not check it (`StoreWriter.takenOut()`), which no call answers as an inbox without messages; each call fetches the branches it uses alone (`markDone` and `erase` one inbox, `expire` and `carryOpen` every inbox, those missing included) and ends as `FAILED` at a fault of one of them only, a file that is no message fails
-the searches of its recipient as `MALFORMED` naming its id. `markDone` takes the blob id the caller read, serves the
+the searches of its recipient as `MALFORMED` naming its id, one that is a symbolic link or larger than 16 MiB included. `markDone` takes the blob id the caller read, serves the
 caller's own inbox only, and is `OK` without a write for a message already done. `expire(caller, attestation, now)`
 (`messaging.inbox.retention`, default `P90D`, counted from done; one save per inbox, open messages and unreadable files
 kept), `erase(caller, attestation, recipient)` and `carryOpen(caller, attestation, target)` (a rotation: one signed root

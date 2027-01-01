@@ -778,7 +778,9 @@ older than the returned branch.
 . Read the count, then ask whether `takenOut()` names the branch, then read the branch. Keep the count with the state.
 . Before you answer, and once more when the answer is computed, ask whether the branch is out and then compare the
   count. When the branch is out or the count differs, answer that you cannot tell.
-. The `CommitListener` of the branch is called with the returned branch. Read it there, with the new count.
+. The `CommitListener` of the branch is called with the returned branch. Read it there, with the new count. A branch the
+  remote deleted while it was out does not return and calls no listener: the component cannot tell until the branch has
+  a new commit.
 
 A component that uses some branches only fetches with `writer.fetchFor(uses)`, `uses` a predicate over full branch
 names: it ends as `FAILED` only at the fault of a branch it names, so a fault of another branch does not end its
