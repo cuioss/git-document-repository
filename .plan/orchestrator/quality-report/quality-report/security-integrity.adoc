@@ -253,7 +253,7 @@ At run time the setting of <<SEC-B-5,SEC-B-5>> closes it.
 
 *Severity:* medium. *Category:* security claim. *Verified:* by reading.
 
-*Fixed:* #285 for the documentation: _Signatures at Run Time_ of xref:../duties.adoc[Duties of the Application and the Operator] says what the libraries check of a signature at run time and what they do not, when an application calls `SignatureVerification.verify` (after each fetch and before a finalize) and what it does with a finding; the concept on identity links it. The setting that refuses a finalize over an unverified commit stays a question for the owner.
+*Fixed:* #285 for the documentation: _Signatures at Run Time_ of xref:../../../../doc/duties.adoc[Duties of the Application and the Operator] says what the libraries check of a signature at run time and what they do not, when an application calls `SignatureVerification.verify` (after each fetch and before a finalize) and what it does with a finding; the concept on identity links it. The setting that refuses a finalize over an unverified commit stays a question for the owner.
 
 *Attacker:* a person who may push.
 
@@ -412,7 +412,7 @@ PocSECB7Test.aShallowCloneAndACloneWithoutTagsAreNotChecked
 *Recommendation:* Exit with `2` on a shallow repository. Print the number of checked versions.
 Say in the guide that the job needs the whole history and all tags.
 
-*Fixed:* #310, `VerifyFourEyes` ends with `2` on a repository with a shallow boundary, prints `kinds=<n> versions=<n>` first, with the versions `--since` leaves out counted apart, and ends with `2` when the kinds with the rule have no version at all, as on a clone without tags, or with `1` when that run has a finding. A clone that holds only some of the tags still passes with a lower count, which the operator compares (xref:../duties.adoc#_the_repository_and_the_configuration_of_verifyfoureyes[Duties, The Repository and the Configuration of `VerifyFourEyes`]).
+*Fixed:* #310, `VerifyFourEyes` ends with `2` on a repository with a shallow boundary, prints `kinds=<n> versions=<n>` first, with the versions `--since` leaves out counted apart, and ends with `2` when the kinds with the rule have no version at all, as on a clone without tags, or with `1` when that run has a finding. A clone that holds only some of the tags still passes with a lower count, which the operator compares (xref:../../../../doc/duties.adoc#_the_repository_and_the_configuration_of_verifyfoureyes[Duties, The Repository and the Configuration of `VerifyFourEyes`]).
 
 *Related:* xref:git-store-anchoring.adoc#STORE-E-4[STORE-E-4] is the same gap of `VerifyAnchors` for a clone without tags.
 

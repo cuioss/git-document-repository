@@ -341,7 +341,7 @@ and rendering without includes and passthroughs. This is the documentation side 
 === DOCS-2: No document lists all duties of the application and the operator, among them the protection of the server
 *Severity:* medium. *Category:* security claim. *Verified:* by reading.
 
-*Fixed:* #285, the page xref:../duties.adoc[Duties of the Application and the Operator] lists the duties of all modules, each with who has it, what fails without it and the one place that describes it; the rows of the tables above were checked against the code and the documents of that commit, and several are corrected or dropped. The usage guide of every module links the page in its setup, the lists in `identity-and-signing.adoc`, `data-protection.adoc` and the guide of `git-directory` link it, and `RefusingFS.systemReader` is a step of the setup in the guides of `git-core` and `git-store`.
+*Fixed:* #285, the page xref:../../../../doc/duties.adoc[Duties of the Application and the Operator] lists the duties of all modules, each with who has it, what fails without it and the one place that describes it; the rows of the tables above were checked against the code and the documents of that commit, and several are corrected or dropped. The usage guide of every module links the page in its setup, the lists in `identity-and-signing.adoc`, `data-protection.adoc` and the guide of `git-directory` link it, and `RefusingFS.systemReader` is a step of the setup in the guides of `git-core` and `git-store`.
 
 *Where:* `git-store/doc/usage.adoc`, `git-store/README.adoc`; partial lists in `identity-and-signing.adoc:236-262`,
 `data-protection.adoc:153-208` and `git-directory/doc/usage.adoc:838-860`.
@@ -475,7 +475,7 @@ library.
 === DOCS-23: The module section of `AGENTS.md` is a second design document
 *Severity:* low. *Category:* duplication. *Verified:* by script.
 
-*Fixed:* #296, the module section moved from `AGENTS.md` to xref:../module-reference.adoc[Module Reference], which is read per module before a change; `AGENTS.md` keeps one row per module. The entries keep their length.
+*Fixed:* #296, the module section moved from `AGENTS.md` to xref:../../../../doc/module-reference.adoc[Module Reference], which is read per module before a change; `AGENTS.md` keeps one row per module. The entries keep their length.
 
 *Where:* `AGENTS.md:38-330`.
 

@@ -1,0 +1,11 @@
+{
+  "kind": "orchestrator",
+  "title": "Findings of the quality report",
+  "phase": "init",
+  "workstreams": [],
+  "metadata": {
+    "parallelization_scope": "3",
+    "plan_profile": "consolidating"
+  },
+  "created": "2027-01-01T22:09:29Z"
+}
