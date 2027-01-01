@@ -17,7 +17,7 @@ The open findings of `git-directory`, `git-messaging` and `git-messaging-inbox`.
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-09-messaging-and-inbox | staged | message model and inbox |
+| PLAN-09-messaging-and-inbox | running | message model and inbox |
 | PLAN-08-directory-persons-and-catalogs | staged | persons, catalogs, names and subjects |
 
 ## Sequencing and Surface Notes

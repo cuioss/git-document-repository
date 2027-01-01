@@ -21,7 +21,7 @@ that up to three plans run at once. It is done when every finding is fixed, refu
 ## Queue annotations
 
 - PLAN-01, PLAN-05, PLAN-07 — ready when PLAN-64, PLAN-65 and PLAN-66 of `libraries-iteration-2` have landed; each names which of them it needs.
-- PLAN-09 — shares no code with the running plans; the first that can start.
+- PLAN-09 — running (operator, 2027-01-01); do not edit its spec.
 - PLAN-04, PLAN-10 — the last two; PLAN-10 rewrites documents above all modules, so it follows the modules.
 - Cross-epic waits are stated in prose in each spec: the field `Depends on` resolves ids of this epic only.
 
