@@ -90,6 +90,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The finalizing of a document or numbered entry into a version against a {@code git-testing} local remote
@@ -1153,6 +1154,42 @@ class FinalizeVersionTest {
                                 "the retry is the conflict of the pin check"),
                         () -> assertEquals(versionCommit, tip(remote.repository(), StoreReferences.MAIN),
                                 "main unchanged by the repair and the retry"));
+            }
+        }
+
+        /**
+         * The branch of a numbered collection holds every entry, so the repair of v1 reports a newer save for a save of
+         * its own entry only, not for one of a neighbour.
+         */
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        @DisplayName("GDR-STORE-6: a numbered repair reports a newer save when the entry was saved again, not when another was")
+        void numberedRepairAfterAnotherSave(boolean sameEntry, @Remote LocalRemote remote) throws Exception {
+            var collection = collection(Kind.NUMBERED);
+            var key = entry(collection);
+            var path = collection.name() + "/" + key.id() + ".json";
+            var savedAgain = sameEntry ? path : collection.name() + "/" + entry(collection).id() + ".json";
+            var reference = StoreReferences.version(key, 1);
+            var base = files(word());
+            var start = commit(remote.repository(), StoreReferences.MAIN, base);
+            var first = merged(base, files(path));
+            var saved = commit(remote.repository(), StoreReferences.target(key), first, start);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.operations().failPushTo(reference, GitOutcome.UNREACHABLE);
+                var incomplete = fixture.finalizeVersion(author, key);
+                var versionCommit = requiredTip(remote.repository(), StoreReferences.MAIN);
+                commit(remote.repository(), StoreReferences.target(key), merged(first, files(savedAgain)), saved);
+
+                var repaired = fixture.finalizeVersion(author, key);
+
+                assertAll(
+                        () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "first incomplete"),
+                        () -> assertEquals(StoreResult.ok(new Version(reference, versionCommit.name(), 1, sameEntry)),
+                                repaired, "v1 completed"),
+                        () -> assertEquals(versionCommit, tip(remote.repository(), reference),
+                                "the reference on the remote"));
             }
         }
 

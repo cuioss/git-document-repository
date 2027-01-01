@@ -65,17 +65,23 @@ import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import de.cuioss.tools.logging.LogRecord;
+import org.easymock.EasyMock;
 import org.eclipse.jgit.errors.LargeObjectException;
+import org.eclipse.jgit.internal.storage.dfs.DfsRepositoryDescription;
+import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectIdRef;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
+import org.eclipse.jgit.lib.RefDatabase;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.SymbolicRef;
 import org.eclipse.jgit.lib.TagBuilder;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.notes.NoteMap;
@@ -1114,6 +1120,37 @@ class AnchorVerificationTest {
                     () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), result.outcome(), "a failure"),
                     () -> assertEquals("anchors: MissingObjectException", result.detail(),
                             "the target is missing"));
+        }
+
+        /**
+         * {@code Ref.getObjectId} may answer {@code null}, the value of a symbolic reference to a reference that does
+         * not exist. The reference databases of JGit 8.0.0 leave such a reference out of a listing, so this one of a
+         * double answers it.
+         */
+        @Test
+        @DisplayName("GDR-STORE-16: a checkpoint tag that names no object is unreadable, and the verification goes on")
+        void checkpointTagWithoutAnObject() throws Exception {
+            var tag = StoreReferences.checkpoint(1);
+            Ref dangling = new SymbolicRef(tag,
+                    new ObjectIdRef.Unpeeled(Ref.Storage.NEW, Constants.R_HEADS + word(), null));
+            RefDatabase references = EasyMock.createNiceMock(RefDatabase.class);
+            EasyMock.expect(references.getRefsByPrefix(EasyMock.anyString())).andAnswer(
+                    () -> tag.startsWith(EasyMock.<String>getCurrentArgument(0)) ? List.of(dangling) : List.of())
+                    .anyTimes();
+            EasyMock.replay(references);
+            try (var repository = new InMemoryRepository(new DfsRepositoryDescription(word())) {
+
+                @Override
+                public RefDatabase getRefDatabase() {
+                    return references;
+                }
+            }) {
+                var report = value(AnchorVerification.verifyAnchors(repository,
+                        SignedAnchorProvider.verifier(anchorSigners())));
+
+                assertEquals(List.of(new Finding(Kind.CHECKPOINT_UNREADABLE, tag, tag, null)), report.findings(),
+                        "the tag is the finding");
+            }
         }
 
         @Test

@@ -31,6 +31,7 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -45,6 +46,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -184,17 +186,125 @@ class SshSignaturesTest {
                     "the foreign key does not verify the signature");
         }
 
-        static Stream<String> malformedArmor() {
+        static Stream<Arguments> malformedArmor() {
             String valid = sign(TestKeys.ed25519(), SshSignatures.NAMESPACE_GIT, message());
             List<String> lines = valid.lines().toList();
             String truncatedBody = SshSignatures.BEGIN + "\n" + lines.get(1).substring(0, 40) + "\n"
                     + SshSignatures.END + "\n";
-            String randomBlob = SshSignatures.BEGIN + "\n"
-                    + Base64.getEncoder().encodeToString(Generators.letterStrings(10, 80).next().getBytes(UTF_8))
-                    + "\n" + SshSignatures.END + "\n";
-            return Stream.of("", "not a signature", valid.substring(0, valid.length() / 2),
-                    SshSignatures.BEGIN + "\n!!!!\n" + SshSignatures.END, truncatedBody, randomBlob,
-                    SshSignatures.BEGIN + SshSignatures.END);
+            String randomBlob = armored(Generators.letterStrings(10, 80).next().getBytes(UTF_8));
+            return Stream.of(Arguments.of("", "armor missing"), Arguments.of("not a signature", "armor missing"),
+                    Arguments.of(valid.substring(0, valid.length() / 2), "armor missing"),
+                    Arguments.of(SshSignatures.BEGIN + SshSignatures.END, "armor missing"),
+                    Arguments.of(SshSignatures.BEGIN + "\n!!!!\n" + SshSignatures.END, "base64 malformed"),
+                    Arguments.of(randomBlob, "preamble missing"), Arguments.of(truncatedBody, "blob truncated"));
+        }
+
+        /** The fields of a signature blob, which the format writes one after the other. */
+        private record Blob(String preamble, int version, String hashAlgorithm, byte[] signatureType,
+        byte[] signature, byte[] afterSignature, byte[] afterBlob) {
+
+            private static final byte[] NONE = new byte[0];
+
+            /** The blob the store writes, but for the hash name. */
+            static Blob of(String hashAlgorithm, byte[] signature) {
+                return new Blob("SSHSIG", 1, hashAlgorithm, SshSignatures.KEY_TYPE.getBytes(US_ASCII), signature,
+                        NONE, NONE);
+            }
+
+            Blob withPreamble(String other) {
+                return new Blob(other, version, hashAlgorithm, signatureType, signature, afterSignature, afterBlob);
+            }
+
+            Blob withVersion(int other) {
+                return new Blob(preamble, other, hashAlgorithm, signatureType, signature, afterSignature, afterBlob);
+            }
+
+            Blob withSignatureType(String other) {
+                return new Blob(preamble, version, hashAlgorithm, other.getBytes(US_ASCII), signature, afterSignature,
+                        afterBlob);
+            }
+
+            Blob withAfterSignature(byte[] bytes) {
+                return new Blob(preamble, version, hashAlgorithm, signatureType, signature, bytes, afterBlob);
+            }
+
+            Blob withAfterBlob(byte[] bytes) {
+                return new Blob(preamble, version, hashAlgorithm, signatureType, signature, afterSignature, bytes);
+            }
+
+            String armored(TestKeys.Ed25519 key) {
+                byte[] signatureBlob = concat(string(signatureType), string(signature), afterSignature);
+                return Refusal.armored(concat(preamble.getBytes(US_ASCII),
+                        ByteBuffer.allocate(Integer.BYTES).putInt(version).array(), string(key.publicKeyBlob()),
+                        string(SshSignatures.NAMESPACE_GIT.getBytes(US_ASCII)), string(NONE),
+                        string(hashAlgorithm.getBytes(US_ASCII)), string(signatureBlob), afterBlob));
+            }
+        }
+
+        private static byte[] concat(byte[]... parts) {
+            var out = new ByteArrayOutputStream();
+            for (byte[] part : parts) {
+                out.writeBytes(part);
+            }
+            return out.toByteArray();
+        }
+
+        private static byte[] string(byte[] value) {
+            return concat(ByteBuffer.allocate(Integer.BYTES).putInt(value.length).array(), value);
+        }
+
+        private static String armored(byte[] blob) {
+            return SshSignatures.BEGIN + "\n" + Base64.getEncoder().encodeToString(blob) + "\n" + SshSignatures.END
+                    + "\n";
+        }
+
+        /** A genuine signature over a message hashed with the JDK algorithm, under any hash name. */
+        private static Blob signed(TestKeys.Ed25519 key, String hashAlgorithm, String jdkName, byte[] message)
+                throws NoSuchAlgorithmException {
+            return Blob.of(hashAlgorithm, key.sign(concat("SSHSIG".getBytes(US_ASCII),
+                    string(SshSignatures.NAMESPACE_GIT.getBytes(US_ASCII)), string(new byte[0]),
+                    string(hashAlgorithm.getBytes(US_ASCII)),
+                    string(MessageDigest.getInstance(jdkName).digest(message)))));
+        }
+
+        static Stream<Arguments> handBuiltBlobs() throws NoSuchAlgorithmException {
+            var key = TestKeys.ed25519();
+            byte[] message = message();
+            var valid = signed(key, "sha512", "SHA-512", message);
+            byte[] more = Generators.letterStrings(1, 20).next().getBytes(US_ASCII);
+            byte[] longer = concat(valid.signature(), more);
+            byte[] shorter = Arrays.copyOf(valid.signature(), valid.signature().length - 1);
+            return Stream.of(
+                    Arguments.of("the blob of the store", valid, "verifies"),
+                    Arguments.of("the hash sha256", signed(key, "sha256", "SHA-256", message), "verifies"),
+                    Arguments.of("a wrong preamble", valid.withPreamble("SSHSIH"), "preamble missing"),
+                    Arguments.of("version 0", valid.withVersion(0), "version not supported"),
+                    Arguments.of("version 2", valid.withVersion(2), "version not supported"),
+                    Arguments.of("bytes after the blob", valid.withAfterBlob(more), "blob truncated"),
+                    Arguments.of("bytes after the signature", valid.withAfterSignature(more), "signature truncated"),
+                    Arguments.of("an unknown hash name", signed(key, "sha1", "SHA-512", message), "does not verify"),
+                    Arguments.of("another signature type", valid.withSignatureType("ssh-rsa"), "does not verify"),
+                    Arguments.of("a longer signature", Blob.of("sha512", longer), "does not verify"),
+                    Arguments.of("a shorter signature", Blob.of("sha512", shorter), "does not verify"))
+                    .map(Arguments::get)
+                    .map(of -> Arguments.of(of[0], ((Blob) of[1]).armored(key), message, of[2]));
+        }
+
+        /** What the store answers for an armored signature: the reason of the decoder, else whether it verifies. */
+        private static String answer(String armored, byte[] message) {
+            return switch (SshSignatures.decode(armored)) {
+                case SshSignatures.Decoding.Malformed(String reason) -> reason;
+                case SshSignatures.DecodedSignature decoded ->
+                        SshSignatures.verify(decoded, SshSignatures.NAMESPACE_GIT, message) ? "verifies"
+                                : "does not verify";
+            };
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("handBuiltBlobs")
+        @DisplayName("GDR-STORE-12: a blob that departs from the format in one field is refused for that field")
+        void handBuiltBlob(String name, String armored, byte[] message, String expected) {
+            assertEquals(expected, answer(armored, message), name);
         }
 
         static Stream<String> markerNotOnItsOwnLine() {
@@ -218,9 +328,10 @@ class SshSignaturesTest {
         @ParameterizedTest
         @MethodSource("malformedArmor")
         @DisplayName("GDR-STORE-12: a truncated or garbage armor is reported as malformed, never thrown")
-        void malformed(String armored) {
-            assertInstanceOf(SshSignatures.Decoding.Malformed.class, SshSignatures.decode(armored),
+        void malformed(String armored, String reason) {
+            var malformed = assertInstanceOf(SshSignatures.Decoding.Malformed.class, SshSignatures.decode(armored),
                     "the input is malformed");
+            assertEquals(reason, malformed.reason(), "the reason");
         }
 
         @ParameterizedTest
