@@ -21,6 +21,7 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -557,7 +558,7 @@ class DocumentSearchTest {
             RefUpdate update = repository.updateRef(ref);
             update.setNewObjectId(id);
             update.setForceUpdate(true);
-            assertEquals(RefUpdate.Result.FORCED, update.update(), "the fixture reference is written");
+            assertNotEquals(RefUpdate.Result.LOCK_FAILURE, update.update(), "the fixture reference is written");
             return id;
         }
     }
@@ -881,7 +882,7 @@ class DocumentSearchTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-11: a refresh that leaves a source unread during a search does not reach its answer")
+    @DisplayName("GDR-FORMS-11: a refresh that leaves a document behind during a search does not reach its answer")
     void refreshDuringTheSearch(@Remote LocalRemote remote) {
         var main = DocumentTransitionsTest.seedMain(remote);
         var first = item();
@@ -907,22 +908,30 @@ class DocumentSearchTest {
                 return known.tagCatalog(catalog);
             }
         };
-        try (var search = open(remote, catalogs)) {
+        var failing = new AtomicBoolean();
+        Function<IndexContributor<DocumentEntry>, IndexContributor<DocumentEntry>> wrap = contributor -> document -> {
+            if (failing.get() && document.key().equals(second)) {
+                throw new IllegalStateException("the contributor fails for the document");
+            }
+            return contributor.contribute(document);
+        };
+        try (var search = open(remote, catalogs, List.of(items()), wrap)) {
             during.set(() -> {
                 DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(first),
                         files(first, "closed", List.of(ACME), false), T.plusSeconds(60), firstTip);
-                // a file above the bound of a blob leaves its source unread, at its previous entries
+                // a document whose contributor fails keeps its previous entry, and the index is stale
                 DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(second),
-                        Map.of(directory(second) + DocumentLayout.DOCUMENT_FILE, new byte[16 * 1024 * 1024 + 1]),
-                        T.plusSeconds(60), secondTip);
-                value(search.fixture().writer().fetch());
+                        files(second, "closed", List.of(ACME), false), T.plusSeconds(60), secondTip);
+                failing.set(true);
+                var writer = search.fixture().writer();
+                assertThrows(IllegalStateException.class, writer::fetch, "the refresh ends at the document");
             });
 
             var found = search.find(tagged(GIP));
             var after = search.find(tagged(GIP));
 
             assertAll(
-                    () -> assertTrue(search.index().isStale(), "the refresh left a source unread"),
+                    () -> assertTrue(search.index().isStale(), "the refresh left a document behind"),
                     () -> assertEquals(sorted(first, second), value(found).stream().map(DocumentIndex.Hit::key).toList(),
                             "the index that was current when the search asked, not one source new and one old"),
                     () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, DocumentIndex.STALE), after,

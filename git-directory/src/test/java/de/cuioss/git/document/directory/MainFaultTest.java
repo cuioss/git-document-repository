@@ -36,6 +36,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -44,6 +46,7 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -65,6 +68,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * A {@code main} the clone lacks because the store could not check it is told by every reader of it, never read as a
@@ -384,6 +389,121 @@ class MainFaultTest {
                                 "a reader asked before the returned main is read is not answered the entries of"
                                         + " before"),
                         () -> assertTrue(afterwards.isOk(), "and the directory answers again after that read"));
+            }
+        }
+    }
+
+    /**
+     * A reader is stopped where it has asked whether {@code main} is out and has not compared how often it was, before
+     * and after it computes its answer, for a whole cycle: the open of a second writer takes {@code main} out, the
+     * object is put back, and a fetch returns {@code main} and reads it.
+     *
+     * @param stoppedAt at which of its questions the reader is stopped
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    @DisplayName("GDR-STORE-26: a reader stopped while main is taken out, repaired and fetched does not give the answer of before")
+    void readerStoppedForAWholeCycleDoesNotAnswerFromBefore(int stoppedAt, @Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var signing = signing();
+        var tree = configuration(alias, signing);
+        var gitDir = temp.resolve(word() + ".git");
+        var aside = temp.resolve(word());
+        var membership = new Membership(word(), word());
+        var cycle = new Cycle();
+        var persons = value(GitPersonDirectory.from(tree, new Pseudonyms()::next, () -> {
+        }, Clock.systemUTC(), () -> {
+        }, cycle));
+        var catalogs = value(Catalogs.from(tree, () -> {
+        }, () -> {
+        }, cycle));
+
+        try (var first = openPersonsAt(remote, alias, tree, gitDir, persons, signing)) {
+            value(catalogs.attach(first.writer(), first.repository()));
+            value(persons.attach(first.writer(), first.repository(), catalogs));
+            var caller = bound(persons, word(), membership);
+            var pseudonym = value(persons.pseudonym(caller.authority(), caller.subject()));
+            var older = main(first.repository());
+            bound(persons, word(), new Membership(word(), word()));
+            var name = word();
+            Map<String, Supplier<Object>> readers = new LinkedHashMap<>();
+            readers.put("pseudonym", () -> persons.pseudonym(caller.authority(), caller.subject()).outcome());
+            readers.put("login", () -> persons.login(caller.authority(), caller.subject()).outcome());
+            readers.put("entry", () -> persons.entry(pseudonym).outcome());
+            readers.put("find", () -> holdersOf(persons, membership.team(), membership.role()).outcome());
+            readers.put("image", () -> persons.image(pseudonym).outcome());
+            readers.put("catalogs.current", () -> catalogs.current().outcome());
+            readers.put("catalogs.resolve", () -> catalogs.resolve("role", name).outcome());
+            readers.put("catalogs.retired", () -> catalogs.retired("role", name).outcome());
+            readers.put("catalogs.entry", () -> catalogs.entry("catalogs/role/" + name).outcome());
+            readers.put("catalogs.find", () -> catalogs.find(CatalogQuery.of("role")).outcome());
+            readers.put("catalogs.texts", () -> catalogs.texts("role").outcome());
+
+            Map<String, Object> answers = new LinkedHashMap<>();
+            for (var reader : readers.entrySet()) {
+                var before = reader.getValue().get();
+                cycle.arm(stoppedAt, () -> {
+                    Files.move(objectFile(gitDir, older), aside);
+                    try (var second = openPersonsAt(remote, alias, tree, gitDir, directoryOf(tree), signing)) {
+                        assertEquals(List.of(MainTip.MAIN), second.writer().takenOut(), "the second open takes main out");
+                    }
+                    Files.move(aside, objectFile(gitDir, older));
+                    value(first.writer().fetch());
+                    assertEquals(List.of(), first.writer().takenOut(), "main has returned");
+                });
+
+                var stopped = reader.getValue().get();
+
+                assertTrue(cycle.ran(), () -> reader.getKey() + " was stopped for the cycle");
+                assertFalse(isUnavailable(before), () -> reader.getKey() + " answers while main is healthy");
+                assertEquals(before, reader.getValue().get(), () -> reader.getKey() + " answers again after the cycle");
+                answers.put(reader.getKey(), stopped);
+            }
+
+            assertAll(answers.entrySet().stream().map(answer -> () -> assertTrue(isUnavailable(answer.getValue()),
+                    () -> answer.getKey() + " does not answer from before the cycle: " + answer.getValue())));
+        }
+    }
+
+    private static boolean isUnavailable(Object outcome) {
+        return StoreOutcome.UNAVAILABLE.equals(outcome)
+                || new DirectoryResult.PassedOn(StoreOutcome.UNAVAILABLE).equals(outcome);
+    }
+
+    /** What a stopped reader meets: an armed action, run once at the given question of the reader. */
+    private static final class Cycle implements Runnable {
+
+        /** An action of the fixture. */
+        @FunctionalInterface
+        interface Action {
+
+            void run() throws IOException;
+        }
+
+        private @Nullable Action action;
+        private int questions;
+
+        void arm(int stoppedAt, Action armed) {
+            questions = stoppedAt;
+            action = armed;
+        }
+
+        boolean ran() {
+            return action == null;
+        }
+
+        @Override
+        public void run() {
+            @Nullable Action armed = action;
+            if (armed == null || --questions > 0) {
+                return;
+            }
+            action = null;
+            try {
+                armed.run();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
             }
         }
     }
