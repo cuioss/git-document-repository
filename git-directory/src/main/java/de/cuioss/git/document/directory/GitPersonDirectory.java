@@ -962,6 +962,19 @@ public final class GitPersonDirectory implements PersonDirectory {
         return meanwhile == null ? answer : meanwhile;
     }
 
+    /**
+     * {@link #answered(Published, StoreResult)} for an answer that also comes from the catalogs, which may lie in
+     * another clone, whose {@code main} is taken out on its own.
+     *
+     * @param source      the catalogs the answer comes from, or {@code null} for none
+     * @param catalogsOut how often their {@code main} had been taken out before the answer was computed
+     */
+    private <V> StoreResult<V> answered(@Nullable Published current, @Nullable Catalogs source, long catalogsOut,
+            StoreResult<V> answer) {
+        return source == null || source.timesMainTakenOut() == catalogsOut ? answered(current, answer)
+                : StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+    }
+
     /** {@link #answered(Published, StoreResult)} for an answer of this module. */
     private <V> DirectoryResult<V> answered(@Nullable Published current, DirectoryResult<V> answer) {
         @Nullable StoreResult<V> meanwhile = unavailable(current);
@@ -1228,11 +1241,15 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (unavailable != null) {
             return unavailable;
         }
-        return answered(current, entry(Objects.requireNonNull(current).index(), pseudonym));
+        Catalogs source = catalogs();
+        long catalogsOut = source == null ? 0 : source.timesMainTakenOut();
+        return answered(current, source, catalogsOut,
+                entry(Objects.requireNonNull(current).index(), source, pseudonym));
     }
 
     /** The answer of {@link #entry(String)} from a published index. */
-    private StoreResult<PersonEntry> entry(PersonIndex published, String pseudonym) {
+    private static StoreResult<PersonEntry> entry(PersonIndex published, @Nullable Catalogs source,
+            String pseudonym) {
         if (!Pseudonyms.isValid(pseudonym)) {
             return StoreResult.of(StoreOutcome.MALFORMED, NOT_A_PSEUDONYM);
         }
@@ -1248,7 +1265,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                     .orElseGet(() -> StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, NO_ENTRY)));
         }
         if (entry.get() instanceof PersonEntry.Member member) {
-            return StoreResult.ok(holding(member, catalogs()));
+            return StoreResult.ok(holding(member, source));
         }
         return StoreResult.ok(entry.get());
     }
@@ -1315,11 +1332,9 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (source == null) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
         }
-        // the catalogs may lie in another clone, whose main is taken out on its own
         long catalogsOut = source.timesMainTakenOut();
-        StoreResult<List<PersonEntry.Member>> found = find(Objects.requireNonNull(current).index(), source, query);
-        return source.timesMainTakenOut() == catalogsOut ? answered(current, found)
-                : StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+        return answered(current, source, catalogsOut,
+                find(Objects.requireNonNull(current).index(), source, query));
     }
 
     /** The answer of {@link #find(PersonQuery)} from a published index and the catalogs. */
