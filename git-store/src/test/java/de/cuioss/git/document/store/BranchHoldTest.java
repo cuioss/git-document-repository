@@ -533,7 +533,7 @@ class BranchHoldTest {
         var documentKey = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.PER_DOCUMENT)),
                 Ulid.next()));
         var working = commit(remote.repository(), StoreReferences.target(documentKey), keys.unrestricted(),
-                files(history.inside(), paths.other(), word()), history.second());
+                files(history.inside(), InputFixture.below(documentKey, word()), word()), history.second());
         var author = persons.caller(word() + "P0");
         var refused = "refs/heads/main: outside the paths of its key or above 16 MiB, not pushed";
 
@@ -573,12 +573,14 @@ class BranchHoldTest {
     @DisplayName("GDR-STORE-26: a save and a finalize of a writer key restricted to paths succeed inside them")
     void ownCommitInsidePathsPushed(@Remote LocalRemote remote) throws Exception {
         var keys = Keys.generate();
-        var paths = Paths.generate();
-        var history = history(remote.repository(), keys, paths);
         var mainKey = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.MAIN)), "R-" + word()));
         var documentKey = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.PER_DOCUMENT)),
                 Ulid.next()));
         var texts = GitGenerators.distinctTexts();
+        // the directory the key of the store is restricted to is that of the document
+        var directory = InputFixture.below(documentKey, "");
+        var paths = new Paths(directory, directory + texts.next(), texts.next() + "/" + texts.next(), texts.next());
+        var history = history(remote.repository(), keys, paths);
         commit(remote.repository(), StoreReferences.target(documentKey), keys.unrestricted(),
                 files(history.inside(), paths.directory() + texts.next(), word()), history.second());
         var author = persons.caller(word() + "P0");
@@ -779,7 +781,7 @@ class BranchHoldTest {
         var documentKey = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.PER_DOCUMENT)),
                 Ulid.next()));
         commit(remote.repository(), StoreReferences.target(documentKey), keys.unrestricted(),
-                files(history.inside(), paths.other(), word()), history.second());
+                files(history.inside(), InputFixture.below(documentKey, word()), word()), history.second());
         var author = persons.caller(word() + "P0");
         var gitDir = temp.resolve(word() + ".git");
         ObjectId pushed;
@@ -1242,7 +1244,7 @@ class BranchHoldTest {
         var documentKey = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.PER_DOCUMENT)),
                 Ulid.next()));
         var working = commit(remote.repository(), StoreReferences.target(documentKey), keys.unrestricted(),
-                files(history.inside(), paths.other(), word()), history.second());
+                files(history.inside(), InputFixture.below(documentKey, word()), word()), history.second());
         var author = persons.caller(word() + "P0");
         var refused = "refs/heads/main: outside the paths of its key or above 16 MiB, not pushed";
         var file = signersFile(keys.lines(paths));

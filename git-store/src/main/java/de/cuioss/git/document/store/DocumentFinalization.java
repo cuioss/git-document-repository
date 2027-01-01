@@ -17,6 +17,7 @@ package de.cuioss.git.document.store;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -38,6 +39,7 @@ import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.MissingObjectException;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
@@ -100,7 +102,13 @@ import org.jspecify.annotations.Nullable;
  * set to a gitlink (a submodule entry, mode {@code 160000}), and onto an absent {@code main} a gitlink anywhere in the
  * tree of the working branch the version commit keeps, ends the finalize with {@link StoreOutcome#MALFORMED} and the
  * detail {@value #GITLINK}, before any blob is read: {@link GitTreeEdit.Mode} carries no gitlink, so {@code git-core}
- * cannot write one. A conflicting merge ends the finalize with the passed-on {@link GitOutcome#CONFLICT} naming the
+ * cannot write one. A path the finalize would write or delete, and onto an absent {@code main} any path, whose name is
+ * no UTF-8 ends it the same way with {@value #NOT_UTF_8}: the edits carry a path as text, which would give the file
+ * another name. A version of a per-document collection holds the paths of its document only ({@link DocumentPaths}):
+ * where the merge would change another path of {@code main}, or the tree of the working branch holds another path while
+ * {@code main} is absent, the finalize ends with {@link StoreOutcome#REFUSED} and the detail
+ * {@code <branch>: <number>}{@value #OUTSIDE_DOCUMENT}, nothing written, so a commit that reached the working branch
+ * past the application brings no such path onto {@code main}. A conflicting merge ends the finalize with the passed-on {@link GitOutcome#CONFLICT} naming the
  * number of conflicting paths. The commit is written by {@link InCoreWriter} with the author and committer of
  * {@link CommitIdentities}, the trailers, and the signing of {@link CommitSignatures} (GDR-STORE-12); {@link #metadata}
  * is the one place that builds its metadata. The signing is prepared at most once per finalize, by the first attempt
@@ -211,6 +219,18 @@ final class DocumentFinalization {
     static final String GITLINK = "entry: a gitlink path cannot be finalized";
 
     /**
+     * The detail of a finalize that would write or delete a file whose name is no UTF-8; it names the class of the
+     * path, never the path.
+     */
+    static final String NOT_UTF_8 = "entry: a name that is not UTF-8 cannot be finalized";
+
+    /**
+     * The detail of a finalize that would carry paths outside its document, after the working branch and the number of
+     * these paths.
+     */
+    static final String OUTSIDE_DOCUMENT = " changed paths outside the document";
+
+    /**
      * The detail of a finalize whose next version would exceed {@link StoreReferences#MAX_VERSION_NUMBER}; it names the
      * rule, never the key.
      */
@@ -297,7 +317,10 @@ final class DocumentFinalization {
      *         on since that version;
      *         {@link StoreOutcome#INCOMPLETE} when {@code main} moved and the version reference is missing or held at
      *         another commit; {@link StoreOutcome#MALFORMED} for content without versions, an invalid pseudonym, an
-     *         expected commit id that is no full commit id or a gitlink among the paths ({@value #GITLINK});
+     *         expected commit id that is no full commit id, a gitlink among the paths ({@value #GITLINK}) or a name
+     *         that is no UTF-8 among them ({@value #NOT_UTF_8}); {@link StoreOutcome#REFUSED} with
+     *         {@code <branch>: <number>}{@value #OUTSIDE_DOCUMENT} for a working branch that would change paths
+     *         outside its document, nothing written;
      *         {@link StoreOutcome#REFUSED} with {@value #VERSIONS_EXHAUSTED} when the next version would exceed
      *         {@link StoreReferences#MAX_VERSION_NUMBER}, nothing written; {@link StoreOutcome#REFUSED} with
      *         {@code <branch>}{@value BranchHold#HELD_BEFORE}{@code <commit id>} for a held branch and with
@@ -617,11 +640,11 @@ final class DocumentFinalization {
     /**
      * The edits of the version commit: for a per-document collection those from {@code main} to the merge of the
      * working branch into it (none onto an absent {@code main}, whose version commit keeps the tree of the working
-     * branch, so a gitlink anywhere in that tree ends the finalize as {@link StoreOutcome#MALFORMED}), for a numbered
+     * branch, so that whole tree is checked as a change of an empty one), for a numbered
      * collection the entry's paths of the collection branch onto {@code main}, each first checked against the previous
      * version.
      *
-     * @return {@link StoreOutcome#OK} with the edits; {@link StoreOutcome#MALFORMED} with {@value #GITLINK}; or the
+     * @return {@link StoreOutcome#OK} with the edits; the refusal of a changed path ({@link #changes}); or the
      *         passed-on {@link GitOutcome#CONFLICT} of a conflicting merge or of entry paths {@code main} changed since
      *         the previous version, or the passed-on outcome of a merge that did not run
      */
@@ -633,18 +656,16 @@ final class DocumentFinalization {
         }
         if (main == null) {
             // the version commit keeps the tree of the working branch, so that whole tree is what is finalized
-            if (holdsGitlink(repository, commitTree(repository, state.source()))) {
-                LOGGER.debug("A finalize would write a gitlink, which git-core cannot carry");
-                return StoreResult.of(StoreOutcome.MALFORMED, GITLINK);
-            }
-            return StoreResult.ok(List.of());
+            var changes = changes(repository, null, commitTree(repository, state.source()), request);
+            return changes.isOk() ? StoreResult.ok(List.of())
+                    : new StoreResult<>(changes.outcome(), null, changes.detail());
         }
         // the merger of git-core parses both tips and walks their history to the merge base
         MergeResult merge = RepositoryReader.read(state.source(), "commit",
                 () -> merger.merge(repository, main.name(), state.source().name()));
         return switch (merge) {
             case MergeResult.Merged(String treeId) -> puts(
-                    changes(repository, commitTree(repository, main), ObjectId.fromString(treeId), null));
+                    changes(repository, commitTree(repository, main), ObjectId.fromString(treeId), request));
             case MergeResult.Conflicting(List<String> paths) -> passedOn(GitOutcome.CONFLICT,
                     request.source() + ": " + paths.size() + " conflicting paths");
             case MergeResult.NotMerged(GitOutcome outcome, String reason) -> notWritten(outcome, reason);
@@ -688,7 +709,7 @@ final class DocumentFinalization {
             throws IOException {
         @Nullable ObjectId main = state.main();
         @Nullable ObjectId mainTree = main == null ? null : commitTree(repository, main);
-        var changes = changes(repository, mainTree, commitTree(repository, state.source()), request.key());
+        var changes = changes(repository, mainTree, commitTree(repository, state.source()), request);
         if (!changes.isOk()) {
             return new StoreResult<>(changes.outcome(), null, changes.detail());
         }
@@ -737,17 +758,25 @@ final class DocumentFinalization {
 
     /**
      * The changed paths from one tree to another: a put of every file that differs or is new, a delete of every file
-     * the second tree lacks; with a key, only the paths that belong to it. No blob is read: a put of a gitlink ends the
-     * changes as {@link StoreOutcome#MALFORMED} with {@value #GITLINK} before {@link #puts} builds an edit.
+     * the second tree lacks. Of a numbered collection, whose branch its entries share, only the paths that belong to
+     * the entry are taken; for a per-document collection a changed path outside the document ends the finalize. No blob
+     * is read.
+     *
+     * @return {@link StoreOutcome#OK} with the changes; {@link StoreOutcome#MALFORMED} with {@value #GITLINK} for a put
+     *         of a gitlink and with {@value #NOT_UTF_8} for a changed name that is no UTF-8;
+     *         {@link StoreOutcome#REFUSED} with the branch and the number of the changed paths outside the document
      */
     private static StoreResult<List<Change>> changes(Repository repository, @Nullable ObjectId from, ObjectId to,
-            @Nullable DocumentKey key) throws IOException {
-        return RepositoryReader.read(to, TREE, () -> walkChanges(repository, from, to, key));
+            Request request) throws IOException {
+        return RepositoryReader.read(to, TREE, () -> walkChanges(repository, from, to, request));
     }
 
     /** The walk of {@link #changes}, whose tree reads {@link #changes} converts. */
     private static StoreResult<List<Change>> walkChanges(Repository repository, @Nullable ObjectId from, ObjectId to,
-            @Nullable DocumentKey key) throws IOException {
+            Request request) throws IOException {
+        DocumentKey key = request.key();
+        boolean shared = key.collection().kind() == DocumentCollection.Kind.NUMBERED;
+        int outside = 0;
         List<Change> changes = new ArrayList<>();
         try (TreeWalk walk = RepositoryReader.treeWalk(repository)) {
             if (from == null) {
@@ -761,36 +790,28 @@ final class DocumentFinalization {
                 String path = walk.getPathString();
                 int mode = walk.getRawMode(1);
                 boolean unchanged = walk.getRawMode(0) == mode && walk.idEqual(0, 1);
-                if (key != null && !DocumentPaths.belongs(key, path) || unchanged) {
+                boolean belongs = DocumentPaths.belongs(key, path);
+                if (unchanged || shared && !belongs) {
                     continue;
                 }
                 if (FileMode.GITLINK.equals(mode)) {
                     LOGGER.debug("A finalize would write a gitlink, which git-core cannot carry");
                     return StoreResult.of(StoreOutcome.MALFORMED, GITLINK);
                 }
+                if (!Arrays.equals(Constants.encode(path), walk.getRawPath())) {
+                    LOGGER.debug("A finalize would change a file whose name is no UTF-8, which an edit cannot name");
+                    return StoreResult.of(StoreOutcome.MALFORMED, NOT_UTF_8);
+                }
+                if (!belongs) {
+                    outside++;
+                }
                 changes.add(new Change(path, mode == FileMode.MISSING.getBits() ? null : walk.getObjectId(1), mode));
             }
         }
+        if (outside > 0) {
+            return StoreResult.of(StoreOutcome.REFUSED, request.source() + ": " + outside + OUTSIDE_DOCUMENT);
+        }
         return StoreResult.ok(changes);
-    }
-
-    /**
-     * Whether a tree holds a gitlink (mode {@code 160000}) at any depth. A recursive {@link TreeWalk} of JGit 8.0.0
-     * enters only subtrees and returns a gitlink as an entry; no blob is read and no change list is built.
-     */
-    private static boolean holdsGitlink(Repository repository, ObjectId tree) throws IOException {
-        return RepositoryReader.read(tree, TREE, () -> {
-            try (TreeWalk walk = RepositoryReader.treeWalk(repository)) {
-                walk.addTree(tree);
-                walk.setRecursive(true);
-                while (walk.next()) {
-                    if (FileMode.GITLINK.equals(walk.getRawMode(0))) {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        });
     }
 
     /**

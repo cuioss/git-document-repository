@@ -248,10 +248,11 @@ class DebugRecordReferencesTest {
 
     @Test
     @DisplayName("a finalize that loses its lease of main names the alias, not the branch or the version reference")
-    void finalizeLosingItsLease(@Remote LocalRemote remote) {
+    void finalizeLosingItsLease(@Remote LocalRemote remote) throws Exception {
         commit(remote.repository(), StoreReferences.MAIN, time());
         var key = key();
-        commit(remote.repository(), StoreReferences.target(key), time());
+        BranchHoldTest.commit(remote.repository(), StoreReferences.target(key), time(), null,
+                Map.of(InputFixture.below(key, word()), word()));
         var author = Author.of(pseudonym());
 
         try (var fixture = open(remote)) {
@@ -268,10 +269,11 @@ class DebugRecordReferencesTest {
 
     @Test
     @DisplayName("a finalize that only completes its version reference names the alias, not the reference")
-    void finalizeCompletingItsVersionReference(@Remote LocalRemote remote) {
+    void finalizeCompletingItsVersionReference(@Remote LocalRemote remote) throws Exception {
         commit(remote.repository(), StoreReferences.MAIN, time());
         var key = key();
-        commit(remote.repository(), StoreReferences.target(key), time());
+        BranchHoldTest.commit(remote.repository(), StoreReferences.target(key), time(), null,
+                Map.of(InputFixture.below(key, word()), word()));
         var author = Author.of(pseudonym());
 
         try (var fixture = open(remote)) {

@@ -55,15 +55,10 @@ import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
-import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
-import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
-import org.eclipse.jgit.lib.PersonIdent;
-import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
@@ -155,25 +150,7 @@ class WritePathSecretsTest {
 
     /** Writes a commit holding one file onto a reference of the remote. */
     private static void commit(Repository repository, String ref, String path, String content) throws IOException {
-        try (ObjectInserter inserter = repository.newObjectInserter()) {
-            var tree = new TreeFormatter();
-            tree.append(path, FileMode.REGULAR_FILE,
-                    inserter.insert(Constants.OBJ_BLOB, content.getBytes(StandardCharsets.UTF_8)));
-            var commit = new CommitBuilder();
-            var ident = new PersonIdent(pseudonym(), "");
-            commit.setTreeId(inserter.insert(tree));
-            commit.setAuthor(ident);
-            commit.setCommitter(ident);
-            commit.setMessage(word());
-            var id = inserter.insert(commit);
-            inserter.flush();
-            RefUpdate update = repository.updateRef(ref);
-            update.setNewObjectId(id);
-            update.setForceUpdate(true);
-            var result = update.update();
-            assertTrue(result == RefUpdate.Result.NEW || result == RefUpdate.Result.FORCED,
-                    () -> "the fixture reference is written: " + result);
-        }
+        BranchHoldTest.commit(repository, ref, null, Map.of(path, content));
     }
 
     /** Every text a captured log record carries: message, parameters and the chain of its throwable. */
@@ -542,7 +519,7 @@ class WritePathSecretsTest {
     @DisplayName("GDR-NFR-3: no detail, rendering or log record names an attestation value or a message of trailers()")
     void attestationValuesStayOut(@Remote LocalRemote remote) throws Exception {
         var key = key();
-        commit(remote.repository(), StoreReferences.target(key), word(), word());
+        commit(remote.repository(), StoreReferences.target(key), InputFixture.below(key, word()), word());
         var attested = secret();
         var reservedValue = secret();
         var controlValue = secret();
@@ -571,7 +548,7 @@ class WritePathSecretsTest {
                      new StoreProviders(TestKeys.ed25519().source(), persons, null),
                      new JGitRepositoryOperations(RemotePolicy.localOnly()),
                      Clock.fixed(now, ZoneOffset.UTC)))) {
-            value(writer.draft(persons.caller(author), key, put(word() + "x", word()), word()));
+            value(writer.draft(persons.caller(author), key, put(InputFixture.below(key, word() + "x"), word()), word()));
             for (Attestation refused : List.of(reserved, controlled)) {
                 refusedSaves.add(writer.save(persons.caller(author), refused, key, Map.of(), word()));
                 refusedFinalizes.add(writer.finalizeVersion(persons.caller(author), refused, key));
@@ -688,7 +665,7 @@ class WritePathSecretsTest {
     private AnchoringRun anchoringRun(LocalRemote remote) throws IOException {
         var key = key();
         var target = StoreReferences.target(key);
-        var path = word();
+        var path = InputFixture.below(key, word());
         var personName = new FullNameGenerator().next();
         commit(remote.repository(), target, path, word() + " " + personName);
         var signing = TestKeys.ed25519().source();

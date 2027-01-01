@@ -102,10 +102,10 @@ import org.jspecify.annotations.Nullable;
  * DocumentFinalization#isFinalizeSubject}) or has the form of a finalize subject of any document ({@link
  * DocumentFinalization#isAnyFinalizeSubject}), onto whichever branch, is {@link StoreOutcome#MALFORMED} with the detail
  * {@value #FINALIZE_SUBJECT}, so the recovery of a finalize never takes a save commit for a version commit and no save
- * commit that reaches the chain of {@code main} carries such a subject. A message with a line that starts with {@code
- * ---}, which {@code git interpret-trailers} reads as the end of the message, is {@link StoreOutcome#MALFORMED} with
- * the detail {@value IdentityTrailers#MESSAGE_DIVIDER} ({@link IdentityTrailers#checkMessage}), before anything is read
- * or written. The signing is prepared at most once per save, by the first attempt that writes a commit, and re-used by
+ * commit that reaches the chain of {@code main} carries such a subject. A message that would hide or imitate the
+ * trailers of the store, by a line that starts with {@code ---}, a control character, the scissors line of Git or a
+ * line in the form of a reserved trailer, is {@link StoreOutcome#MALFORMED} with the detail of
+ * {@link IdentityTrailers#checkMessage}, before anything is read or written. The signing is prepared at most once per save, by the first attempt that writes a commit, and re-used by
  * the later attempts, so the public key is fetched once and a save of an unchanged draft never asks the source; a
  * source that refuses or cannot be reached ends the save with {@link StoreOutcome#REFUSED} or {@link
  * StoreOutcome#UNAVAILABLE} before anything is written or pushed, and a signature that fails while an attempt writes
@@ -114,7 +114,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * An optional {@link SaveStep} runs on every attempt, after the conflict check and before the commit is written, with
  * a read-only view of the base and of the tree the draft's edits produce on it. The edits it returns are added to the
- * draft's edits of the same commit, an edit on a path the draft also changed replacing the draft's edit. The edits
+ * draft's edits of the same commit, an edit on a path the draft also changed replacing the draft's edit. An expected blob id of a path the step writes, moves or deletes is compared with the base
+ * of the attempt as one of a path the draft changed is, and the difference is a conflict. The edits
  * together are checked once more for a file and a directory overlap, against the base and between two puts, every path
  * of the edits counting as changed, so a step put that would replace a directory of the base, or turn a file into a
  * directory, is a conflict as well, while a step edit disjoint from the base's files, such as a counter, stays valid;
@@ -396,7 +397,9 @@ final class ExplicitSave {
      *                        attestation, written after {@code Actor}; a blank message is replaced by
      *                        {@link SaveMessage#defaultSubject}
      * @param key             the document or entry
-     * @param expectedBlobIds the blob id the caller loaded per path; the zero id expects the path to be absent
+     * @param expectedBlobIds the blob id the caller loaded per path; the zero id expects the path to be absent. It is
+     *                        compared for every path the draft changed or the step writes, moves or deletes; one of
+     *                        another path has no effect
      * @param step            the per-attempt step; {@code null} for none
      * @param receipt         the receipt of the call: the key is recorded before anything is read from the clone,
      *                        after the caller resolved the pseudonym and checked the trailers, the commit of a
@@ -405,9 +408,10 @@ final class ExplicitSave {
      * @return {@link SaveResult.Saved} with the commit the target branch points at; {@link SaveResult.Conflicting}
      *         with every path whose blob on the fetched tip differs from its expected id; {@link SaveResult.NotSaved}
      *         with {@link StoreOutcome#MALFORMED} for an invalid pseudonym, an expected blob id that is no full object
-     *         id (detail {@code expectedBlobIds: not a full object id}, never the value), a finalize subject as the
-     *         message (of any document, onto whichever branch), a message with a line that starts with
-     *         {@code ---} (detail {@value IdentityTrailers#MESSAGE_DIVIDER}, never the message), or a draft that holds
+     *         id (detail {@code expectedBlobIds: not a full object id}, never the value), an expected path that is no
+     *         path of a repository (detail {@value Binaries#INVALID_EXPECTED_PATH}, never the path), a finalize
+     *         subject as the message (of any document, onto whichever branch), a message
+     *         {@link IdentityTrailers#checkMessage} refuses (its detail, never the message), or a draft that holds
      *         a gitlink among its changed paths (detail {@value #GITLINK}),
      *         the outcome a refusal of the step carries ({@link StoreOutcome#REFUSED} by default, detail
      *         {@code <target>}{@value SaveAttempt#STEP_REFUSED}), {@link StoreOutcome#REFUSED} for a refusal of the
@@ -440,6 +444,10 @@ final class ExplicitSave {
         }
         Map<String, ObjectId> expected = new HashMap<>();
         for (Map.Entry<String, String> expectation : expectations.entrySet()) {
+            if (!RepositoryReader.isRepositoryPath(expectation.getKey())) {
+                return report(target,
+                        new SaveResult.NotSaved(StoreOutcome.MALFORMED, Binaries.INVALID_EXPECTED_PATH));
+            }
             if (!GitIdentity.isFullCommitId(expectation.getValue())) {
                 return report(target, new SaveResult.NotSaved(StoreOutcome.MALFORMED, INVALID_EXPECTED_BLOB_ID));
             }

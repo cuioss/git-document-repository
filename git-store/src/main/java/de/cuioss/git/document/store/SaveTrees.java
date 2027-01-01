@@ -194,6 +194,30 @@ final class SaveTrees {
     }
 
     /**
+     * The paths of the edits of a step that the base holds with another blob than the caller expects, by the rule of
+     * {@link #conflicts}: the blob a former save of the caller gave the path is no conflict.
+     *
+     * @param repository the clone
+     * @param edits      the edits of the step, those of its moves and binaries included
+     * @param expected   the expected blob id per path; the zero id expects the path to be absent
+     * @param base       the base commit; {@code null} for none
+     * @param own        the save commits of former saves of the draft that the base holds unsettled, possibly none
+     * @return the paths that are not as expected
+     * @throws IOException if a tree of the base or of a save commit cannot be read
+     */
+    static List<String> unexpected(Repository repository, List<GitTreeEdit> edits, Map<String, ObjectId> expected,
+            @Nullable RevCommit base, List<RevCommit> own) throws IOException {
+        List<String> unexpected = new ArrayList<>();
+        for (GitTreeEdit edit : edits) {
+            ObjectId expectation = expected.get(edit.path());
+            if (expectation != null && !asExpected(repository, edit.path(), expectation, base, own)) {
+                unexpected.add(edit.path());
+            }
+        }
+        return unexpected;
+    }
+
+    /**
      * Whether the base holds a path as the caller expects it: with the expected blob, or with the blob the newest of
      * the caller's own save commits that wrote the path gave it.
      */

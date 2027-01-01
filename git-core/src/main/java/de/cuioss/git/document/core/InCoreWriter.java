@@ -86,10 +86,12 @@ import org.jspecify.annotations.Nullable;
  * The paths are compared after Unicode normalization (form NFC) and without case, a simple per-code-point fold and
  * no full Unicode case folding: two edits with equal paths are
  * refused, except a delete and a put that spell the path differently, a rename that changes only case or composition
- * (a delete of {@code readme} with a put of {@code README}); and so are two edits of which one is a directory of the
- * other's path, except a delete of a directory of a
- * put's path (a delete of the file {@code a} with a put of {@code a/b}, which JGit 8.0.0 {@code DirCacheEditor} applies
- * as a file replaced by a directory). Two puts that name one directory in two spellings are refused as well (a put of
+ * (a delete of {@code readme} with a put of {@code README}); and so are two edits of one kind of which one names a
+ * directory of the other's path. A delete and a put may overlap in both directions: a delete of the file {@code a}
+ * with a put of {@code a/b} replaces a file by a directory, and a put of {@code a} with the delete of every file the
+ * first parent's tree holds below {@code a}, in whichever spelling, replaces a directory by a file; JGit 8.0.0
+ * {@code DirCacheEditor} applies both. Such a put is refused when the tree holds a file below it that no delete of the
+ * same write names in its exact spelling. Two puts that name one directory in two spellings are refused as well (a put of
  * {@code Docs/x} with a put of {@code docs/y}), also below a deleted file. A put whose path, or a directory of it,
  * equals an entry or a directory of the first parent's tree in this comparison but is spelled differently is refused
  * too (a put of {@code README} onto a tree holding {@code readme}), unless a delete of the same write names that entry
@@ -114,6 +116,9 @@ public final class InCoreWriter {
     /** The input field of the edits. */
     private static final String EDITS = "edits";
 
+    /** The detail of an edit whose path overlaps another path as a file and a directory. */
+    private static final String OVERLAPPING = EDITS + ": overlapping path";
+
     /** Creates the writer. It holds no state, so one instance may serve every repository and thread. */
     public InCoreWriter() {
         // stateless
@@ -132,8 +137,9 @@ public final class InCoreWriter {
      * NFC) and without case, unless one is a delete and the other a put spelled differently, or a put a path that
      * equals an entry or a directory of the first parent's tree in that comparison but is spelled differently, an entry
      * a delete of the write names exactly left aside, or two puts that name one directory, or one path, in two spellings
-     * ({@code edits: duplicate path}); or a path of which another edit's path is a directory, compared the same way,
-     * unless the directory is a delete's path and the other a put's path ({@code edits: overlapping path}). The detail
+     * ({@code edits: duplicate path}); or a path of which the path of another edit of the same kind, a put or a
+     * delete, is a directory, compared the same way, or a put with a delete below it while the first parent's tree
+     * holds another file below it that no delete of the write names exactly ({@code edits: overlapping path}). The detail
      * names the field ({@code parents} or {@code edits}) and the reason. A {@link GitTreeEdit.PutBlob} whose id is no
      * full, 40-digit hexadecimal object id is {@code edits: not a full blob id}, one whose id names no blob of the
      * repository {@code edits: blob not found}. Nothing is written;</li>
@@ -314,13 +320,11 @@ public final class InCoreWriter {
      * {@link GitTreeEdit.Delete} with a plain {@link ObjectChecker}, which applies only the rules JGit 8.0.0 applies on
      * every host; then the paths against each other, compared after Unicode normalization and without case: a path
      * named twice is refused, unless by a delete and a put in two spellings (a rename of case or composition), and so is
-     * a path that is a directory of another edit's path, unless the directory is the path of a delete only and the
-     * other path that of a put ({@link #overlaps(Set, boolean, Set, Set)}); last, the puts that reach one comparison
-     * key, a directory
-     * they share included, under two spellings are refused ({@link #checkSpellings(Map, List)}). The comparison key is
+     * a path that is a directory of the path of another edit of the same kind ({@link #nested(Set)}); last, the puts
+     * that reach one comparison key, a directory they share included, under two spellings are refused ({@link #checkSpellings(Map, List)}). The comparison key is
      * {@link #comparisonKey(String)}, so the NFC and the NFD spelling of one name collide as they do on HFS+, which
-     * stores names decomposed; the edit keeps its own path. The comparison with the first parent's tree follows when
-     * that tree is read ({@link #checkAgainstTree(DirCache, List)}).
+     * stores names decomposed; the edit keeps its own path. The comparison with the first parent's tree, which also
+     * decides a put with a delete below it, follows when that tree is read ({@link #checkAgainstTree(DirCache, List)}).
      */
     private static Optional<String> checkPaths(List<GitTreeEdit> edits) {
         ObjectChecker strict = new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
@@ -334,9 +338,8 @@ public final class InCoreWriter {
                 return refusal;
             }
         }
-        if (overlaps(deletedByKey.keySet(), false, deletedByKey.keySet(), putByKey.keySet())
-                || overlaps(putByKey.keySet(), true, deletedByKey.keySet(), putByKey.keySet())) {
-            return Optional.of(EDITS + ": overlapping path");
+        if (nested(deletedByKey.keySet()) || nested(putByKey.keySet())) {
+            return Optional.of(OVERLAPPING);
         }
         return checkSpellings(new HashMap<>(), edits);
     }
@@ -372,21 +375,9 @@ public final class InCoreWriter {
         return Optional.empty();
     }
 
-    /**
-     * Whether a directory of one of the keys is the key of another edit: always for a put's key, and for a delete's key
-     * unless the edit is a put ({@code put}), since a delete of the file {@code a} with a put of {@code a/b} replaces a
-     * file by a directory.
-     */
-    private static boolean overlaps(Set<String> keys, boolean put, Set<String> deletedKeys, Set<String> putKeys) {
-        for (String path : keys) {
-            for (int slash = path.indexOf('/'); slash > 0; slash = path.indexOf('/', slash + 1)) {
-                String directory = path.substring(0, slash);
-                if (putKeys.contains(directory) || (!put && deletedKeys.contains(directory))) {
-                    return true;
-                }
-            }
-        }
-        return false;
+    /** Whether one of the keys is a directory of another one: two puts, or two deletes, of which one lies below the other. */
+    private static boolean nested(Set<String> keys) {
+        return keys.stream().anyMatch(key -> directories(key).stream().anyMatch(keys::contains));
     }
 
     /**
@@ -416,7 +407,9 @@ public final class InCoreWriter {
     /**
      * Compares the path of every {@link GitTreeEdit.Put}, and each directory of it, with the entries and directories of
      * the first parent's tree by the comparison key: a path whose key an entry or a directory of the tree shares
-     * under another spelling is refused as {@code edits: duplicate path}. An entry a {@link GitTreeEdit.Delete} of the
+     * under another spelling is refused as {@code edits: duplicate path}. An entry below the path of a put that has a
+     * delete below it is refused as {@code edits: overlapping path}: the put replaces a directory only when the write
+     * deletes every file of it ({@link #replacedDirectories(List)}). An entry a {@link GitTreeEdit.Delete} of the
      * same write names in its exact spelling is left out, since JGit 8.0.0 {@code DirCacheEditor} removes it, so a
      * case-only rename ({@code readme} deleted, {@code README} put) passes. The spelling is compared as the bytes the
      * editor compares: the raw path of the entry with the UTF-8 bytes of the delete's path ({@code Constants.encode},
@@ -435,6 +428,7 @@ public final class InCoreWriter {
                 deleted.add(ByteBuffer.wrap(Constants.encode(path)));
             }
         }
+        Set<String> replaced = replacedDirectories(edits);
         Map<String, Set<String>> spellingsByKey = new HashMap<>();
         for (int index = 0; index < tree.getEntryCount(); index++) {
             DirCacheEntry treeEntry = tree.getEntry(index);
@@ -442,6 +436,9 @@ public final class InCoreWriter {
                 continue;
             }
             String entry = treeEntry.getPathString();
+            if (directories(comparisonKey(entry)).stream().anyMatch(replaced::contains)) {
+                return Optional.of(OVERLAPPING);
+            }
             for (String name : prefixes(entry)) {
                 spellingsByKey.computeIfAbsent(comparisonKey(name), key -> new HashSet<>()).add(name);
             }
@@ -449,13 +446,35 @@ public final class InCoreWriter {
         return checkSpellings(spellingsByKey, edits);
     }
 
+    /** The comparison key of every put that has a delete of the same write below its path. */
+    private static Set<String> replacedDirectories(List<GitTreeEdit> edits) {
+        Set<String> puts = new HashSet<>();
+        Set<String> deletedBelow = new HashSet<>();
+        for (GitTreeEdit edit : edits) {
+            String key = comparisonKey(edit.path());
+            if (edit instanceof GitTreeEdit.Delete) {
+                deletedBelow.addAll(directories(key));
+            } else {
+                puts.add(key);
+            }
+        }
+        puts.retainAll(deletedBelow);
+        return puts;
+    }
+
     /** Every directory of the path, from the outermost, and then the path itself. */
     private static List<String> prefixes(String path) {
+        List<String> names = directories(path);
+        names.add(path);
+        return names;
+    }
+
+    /** Every directory of the path, from the outermost, in a list of its own. */
+    private static List<String> directories(String path) {
         List<String> names = new ArrayList<>();
         for (int slash = path.indexOf('/'); slash > 0; slash = path.indexOf('/', slash + 1)) {
             names.add(path.substring(0, slash));
         }
-        names.add(path);
         return names;
     }
 

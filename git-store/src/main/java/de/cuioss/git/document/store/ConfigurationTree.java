@@ -21,9 +21,12 @@ import java.time.Duration;
 import java.time.Period;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 
 /**
  * A typed reader over an already-parsed configuration tree: nested maps as a YAML or JSON parser delivers them, keys
@@ -92,6 +95,57 @@ final class ConfigurationTree {
      */
     <V> StoreResult<V> malformed(String key) {
         return StoreResult.of(StoreOutcome.MALFORMED, name(key) + " is malformed");
+    }
+
+    /**
+     * The refusal of the first key that no reader of this tree reads.
+     * <p>
+     * A section is every prefix of a known key. A key below a section that is neither a known key nor a section is
+     * unknown, and so is one that holds a dot or is no string, which no lookup finds. At the root of an open tree a key
+     * is left alone unless its first segment is a section. A section that holds no map is left to the readers, which
+     * name the key they miss.
+     *
+     * @param known the dotted keys the readers know, relative to this tree
+     * @param open  whether the root of this tree holds sections of other readers too
+     * @param <V>   the value type
+     * @return a {@link StoreOutcome#MALFORMED} result naming the key, never the value; empty when every key is known
+     */
+    <V> Optional<StoreResult<V>> unknownKey(Set<String> known, boolean open) {
+        Set<String> sections = new HashSet<>();
+        for (String key : known) {
+            for (int dot = key.indexOf('.'); dot > 0; dot = key.indexOf('.', dot + 1)) {
+                sections.add(key.substring(0, dot));
+            }
+        }
+        return unknownKey(root, "", known, sections, open)
+                .map(key -> StoreResult.of(StoreOutcome.MALFORMED, name(key) + " is unknown"));
+    }
+
+    private static Optional<String> unknownKey(Map<?, ?> section, String path, Set<String> known,
+            Set<String> sections, boolean open) {
+        for (Map.Entry<?, ?> entry : section.entrySet()) {
+            String segment = String.valueOf(entry.getKey());
+            String key = path + segment;
+            boolean found = entry.getKey() instanceof String && segment.indexOf('.') < 0;
+            if (found && sections.contains(key)) {
+                Optional<String> below = entry.getValue() instanceof Map<?, ?> nested
+                        ? unknownKey(nested, key + ".", known, sections, false)
+                        : Optional.empty();
+                if (below.isPresent()) {
+                    return below;
+                }
+            } else if (!(found && known.contains(key)) && !(open && isOfAnother(segment, known, sections))) {
+                return Optional.of(key);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Whether the first segment of a key at the root is neither a section nor a known key. */
+    private static boolean isOfAnother(String key, Set<String> known, Set<String> sections) {
+        int dot = key.indexOf('.');
+        String first = dot < 0 ? key : key.substring(0, dot);
+        return !sections.contains(first) && !known.contains(first);
     }
 
     /**

@@ -869,7 +869,6 @@ class InCoreWriterTest {
                     List.of(put(directory, content), put(below, content)),
                     List.of(put(below, content), put(directory, content)),
                     List.of(put(directory, content), put(deeper, content)),
-                    List.of(put(directory, content), new GitTreeEdit.Delete(below)),
                     List.of(new GitTreeEdit.Delete(directory), new GitTreeEdit.Delete(below), put(deeper, content)),
                     List.of(put(directory.toUpperCase(Locale.ROOT), content), put(below, content)),
                     List.of(new GitTreeEdit.Delete(directory), put(directory.toUpperCase(Locale.ROOT), content),
@@ -1082,22 +1081,92 @@ class InCoreWriterTest {
         }
 
         @Test
-        @DisplayName("GDR-CORE-4: a put of a file with a delete or a put below it stays refused")
-        void putWithEditBelowStaysRefused(@InMemory Repository repository) {
+        @DisplayName("GDR-CORE-4: a put of a file with the deletes of every file below its path replaces the directory by the file")
+        void putReplacesDirectory(@InMemory Repository repository) throws Exception {
+            var directory = TestCommits.name();
+            var first = directory + "/" + TestCommits.name();
+            var second = directory + "/" + TestCommits.name() + "/" + TestCommits.name();
+            // these names sort between the file and the files below the directory of its name
+            var siblings = Map.of(directory + "-s", content(), directory + ".s", content(), directory + "0", content());
+            Map<String, String> files = new TreeMap<>(siblings);
+            files.put(first, content());
+            files.put(second, content());
+            var parent = writeRoot(repository, files);
+            var content = distinctContent();
+            Map<String, String> expected = new TreeMap<>(siblings);
+            expected.put(directory, content);
+
+            var putFirst = writer.write(repository, List.of(parent), metadata(), List.of(put(directory, content),
+                    new GitTreeEdit.Delete(second), new GitTreeEdit.Delete(first)));
+            var putLast = writer.write(repository, List.of(parent), metadata(), List.of(new GitTreeEdit.Delete(first),
+                    new GitTreeEdit.Delete(second), put(directory, content)));
+
+            assertAll(Stream.of(putFirst, putLast).<Executable>map(result -> () -> assertEquals(expected,
+                    files(repository, parse(repository, Objects.requireNonNull(result.value(), result::detail))),
+                    "the file and its siblings")));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: a put in another case than the directory whose files are all deleted replaces it")
+        void putReplacesDirectoryInAnotherCase(@InMemory Repository repository) throws Exception {
             var directory = TestCommits.name();
             var below = directory + "/" + TestCommits.name();
+            var upper = directory.toUpperCase(Locale.ROOT);
             var parent = writeRoot(repository, Map.of(below, content()));
             var content = distinctContent();
 
-            var withDelete = writer.write(repository, List.of(parent), metadata(),
+            var result = writer.write(repository, List.of(parent), metadata(),
+                    List.of(put(upper, content), new GitTreeEdit.Delete(below)));
+
+            assertEquals(Map.of(upper, content),
+                    files(repository, parse(repository, Objects.requireNonNull(result.value(), result::detail))));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: a delete below a put is accepted where the parent holds no file there")
+        void putWithDeleteOfAbsentFile(@InMemory Repository repository) throws Exception {
+            var directory = TestCommits.name();
+            var other = TestCommits.name();
+            var otherContent = content();
+            var parent = writeRoot(repository, Map.of(other, otherContent));
+            var content = distinctContent();
+            var edits = List.of(put(directory, content), new GitTreeEdit.Delete(directory + "/" + TestCommits.name()));
+
+            var onParent = writer.write(repository, List.of(parent), metadata(), edits);
+            var root = writer.write(repository, List.of(), metadata(), edits);
+
+            assertAll(
+                    () -> assertEquals(Map.of(directory, content, other, otherContent),
+                            files(repository, parse(repository, Objects.requireNonNull(onParent.value())))),
+                    () -> assertEquals(Map.of(directory, content),
+                            files(repository, parse(repository, Objects.requireNonNull(root.value())))));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: a put of a file stays refused with a put below it, and with deletes that leave a file below it")
+        void putAboveKeptFileStaysRefused(@InMemory Repository repository) {
+            var directory = TestCommits.name();
+            var below = directory + "/a" + TestCommits.name();
+            var kept = directory + "/b" + TestCommits.name() + "/" + TestCommits.name();
+            var parent = writeRoot(repository, Map.of(below, content(), kept, content()));
+            var content = distinctContent();
+
+            var oneKept = writer.write(repository, List.of(parent), metadata(),
                     List.of(put(directory, content), new GitTreeEdit.Delete(below)));
+            var anotherCase = writer.write(repository, List.of(parent), metadata(),
+                    List.of(put(directory, content), new GitTreeEdit.Delete(below),
+                            new GitTreeEdit.Delete(kept.toUpperCase(Locale.ROOT))));
+            var upperPut = writer.write(repository, List.of(parent), metadata(),
+                    List.of(put(directory.toUpperCase(Locale.ROOT), content), new GitTreeEdit.Delete(below)));
             var withPut = writer.write(repository, List.of(parent), metadata(),
                     List.of(put(directory, content), put(below, "below-" + content)));
             var putAndDelete = writer.write(repository, List.of(parent), metadata(),
                     List.of(put(below, content), new GitTreeEdit.Delete(below)));
 
             assertAll(
-                    () -> NotFound.assertNothingWritten(repository, withDelete, "edits: overlapping path", content),
+                    () -> NotFound.assertNothingWritten(repository, oneKept, "edits: overlapping path", content),
+                    () -> NotFound.assertNothingWritten(repository, anotherCase, "edits: overlapping path", content),
+                    () -> NotFound.assertNothingWritten(repository, upperPut, "edits: overlapping path", content),
                     () -> NotFound.assertNothingWritten(repository, withPut, "edits: overlapping path", content),
                     () -> NotFound.assertNothingWritten(repository, putAndDelete, "edits: duplicate path", content));
         }
