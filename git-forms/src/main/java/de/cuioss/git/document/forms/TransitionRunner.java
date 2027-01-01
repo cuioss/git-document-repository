@@ -260,7 +260,7 @@ final class TransitionRunner {
         String mechanism = Mechanism.SAVE.fileName();
         Optional<TransitionGuards.Refused> barred = context.guards().notWritableIn(state)
                 .or(() -> context.guards().finalizedBeforeReopening(state))
-                .or(() -> TransitionGuards.reviewedForm(change.reviewedCommitId(), Mechanism.SAVE));
+                .or(() -> TransitionGuards.reviewedForm(change, Mechanism.SAVE));
         if (barred.isPresent()) {
             return report(mechanism, TransitionOutcomes.notPerformed(barred.get().result()));
         }
@@ -345,6 +345,26 @@ final class TransitionRunner {
                 : entries.stream().filter(entry -> saving.filter(entry.id()::equals).isPresent()).findFirst()
                 .map(PossibleTransitions.Entry::granted).orElse(PossibleTransitions.Granted.NO);
         return FormsResult.ok(new PossibleTransitions(state, editable, frozen, entries));
+    }
+
+    /**
+     * Reads the revision of a document or entry on the tip of the clone, see {@link DocumentTransitions#revision}.
+     *
+     * @param key the document or entry
+     * @return the revision and the commit it was read from, or the non-success
+     * @throws IllegalArgumentException if the key is not of the collection of the kind
+     */
+    FormsResult<DocumentRevision> revision(DocumentKey key) {
+        context.requireCollection(key);
+        try {
+            @Nullable String tip = context.tipOf(key);
+            Optional<String> revision = tip == null ? Optional.empty() : context.guards().revisionAt(key, tip);
+            return revision.map(held -> FormsResult.ok(new DocumentRevision(held, Objects.requireNonNull(tip))))
+                    .orElseGet(() -> new FormsResult<>(new FormsResult.PassedOn(
+                            new StoreResult.PassedOn(GitOutcome.NOT_FOUND)), null, TransitionGuards.NOT_ON_TIP));
+        } catch (ReadFailure e) {
+            return TransitionGuards.readFailed(e).result();
+        }
     }
 
     /**
@@ -457,7 +477,7 @@ final class TransitionRunner {
     }
 
     /**
-     * Admits a transition found in the current state: the form of its reviewed commit (GDR-FORMS-19), the refusal of
+     * Admits a transition found in the current state: the form of what it names as reviewed (GDR-FORMS-19), the refusal of
      * changed content in a state without the transition {@code save}, its own right, then the right of that
      * transition when the call saves changed content, then, on the clone and before the verifier,
      * the files the draft of the caller changes (GDR-FORMS-22), the reviewed commit and the persons its performer must
@@ -465,14 +485,13 @@ final class TransitionRunner {
      *
      * @param invocation the caller, its pseudonym and the key of the call
      * @param found      the transition
-     * @param change     the edits and the reviewed commit of the call
+     * @param change     the edits of the call and what it names as reviewed
      * @return {@link Allowed} with the transition, or {@link Ended} with the refusal, logged with the mechanism of the
      *         transition
      */
     private Resolution admit(Invocation invocation, Transition found, Change change) {
         String mechanism = found.mechanism().fileName();
-        @Nullable String reviewed = change.reviewedCommitId();
-        Optional<TransitionGuards.Refused> malformed = TransitionGuards.reviewedForm(reviewed, found.mechanism());
+        Optional<TransitionGuards.Refused> malformed = TransitionGuards.reviewedForm(change, found.mechanism());
         if (malformed.isPresent()) {
             return new Ended(mechanism, TransitionOutcomes.notPerformed(malformed.get().result()));
         }
@@ -491,8 +510,8 @@ final class TransitionRunner {
         try {
             @Nullable String tip = context.tipOf(key);
             barred = context.foreignDraft(pseudonym, key);
-            if (barred.isEmpty() && reviewed != null) {
-                barred = context.guards().movedOn(key, reviewed, tip);
+            if (barred.isEmpty()) {
+                barred = context.guards().movedOn(key, change, tip);
             }
             if (barred.isEmpty()) {
                 barred = context.guards().samePerson(found, pseudonym, key, tip, false);
@@ -571,7 +590,7 @@ final class TransitionRunner {
      * @param caller     the caller, its pseudonym, the attestation and the key of the call, without a transition yet
      * @param transition the id of the transition, which the current state does not have
      * @param state      the current state
-     * @param change     the edits and the reviewed commit of the call
+     * @param change     the edits of the call and what it names as reviewed
      * @param found      the failed lookup of the transition in the current state
      * @return {@link Allowed} with the finalize transition, the tip without a version and whether it was verified;
      *         otherwise {@link Ended} with the lookup failure, or {@link FormsOutcome#DOCUMENT_FROZEN} in a frozen
@@ -596,7 +615,7 @@ final class TransitionRunner {
             return new Ended(notResumed);
         }
         Optional<TransitionGuards.Refused> malformed = TransitionGuards
-                .reviewedForm(change.reviewedCommitId(), finalizing.mechanism());
+                .reviewedForm(change, finalizing.mechanism());
         if (malformed.isPresent()) {
             return new Ended(finalizing.mechanism().fileName(),
                     TransitionOutcomes.notPerformed(malformed.get().result()));
@@ -629,7 +648,7 @@ final class TransitionRunner {
             return new Ended(TransitionOutcomes.passOn(fetched));
         }
         try {
-            return located(caller, change.reviewedCommitId(), finalizing, verified, notResumed);
+            return located(caller, change, finalizing, verified, notResumed);
         } catch (ReadFailure e) {
             return new Ended(TransitionOutcomes.readFailed(e));
         }
@@ -663,7 +682,7 @@ final class TransitionRunner {
      * finalized state), and the rules of {@link TransitionGuards} on them.
      *
      * @param caller     the caller, its pseudonym and the key of the call
-     * @param reviewed   the reviewed commit of the call, or {@code null}
+     * @param change     the revision and the commit the call names as reviewed, each of which may be absent
      * @param finalizing the transition on {@code finalize} a retry may resume, its right and its identity
      *                   verification passed
      * @param verified   whether its identity verification ran
@@ -671,7 +690,7 @@ final class TransitionRunner {
      * @return {@link Allowed} with the tip without a version, or {@link Ended}
      * @throws ReadFailure for an I/O failure while reading the clone
      */
-    private Resolution located(Invocation caller, @Nullable String reviewed, Transition finalizing, boolean verified,
+    private Resolution located(Invocation caller, Change change, Transition finalizing, boolean verified,
             Result notResumed) {
         DocumentKey key = caller.key();
         String documentPath = context.documentPath(key);
@@ -699,8 +718,8 @@ final class TransitionRunner {
         if (Boolean.TRUE.equals(complete.value())) {
             return new Ended(notResumed);
         }
-        Optional<TransitionGuards.Refused> barred = reviewed == null ? Optional.empty()
-                : context.guards().resumesReviewed(key, reviewed, entering.get(), unfinalized);
+        Optional<TransitionGuards.Refused> barred = context.guards()
+                .resumesReviewed(key, change, entering.get(), unfinalized);
         if (barred.isEmpty()) {
             barred = context.guards().samePerson(finalizing, caller.pseudonym(), key, unfinalized, false);
         }

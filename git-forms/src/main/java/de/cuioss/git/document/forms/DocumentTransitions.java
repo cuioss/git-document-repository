@@ -686,6 +686,23 @@ public final class DocumentTransitions {
         return runner.possible(caller, key);
     }
 
+    /**
+     * Reads the revision of a document or entry (GDR-FORMS-19), for a user interface that shows a document and sends
+     * the revision its user saw with a verdict or a finalize ({@link Change#ofRevision(String)}). It is read on the
+     * tip of the clone as it is, without a fetch; a caller that reads the files at the commit of the answer shows what
+     * the revision names. Nothing is written or logged, and no right is asked.
+     *
+     * @param key the document or entry, of the collection of the kind
+     * @return {@link FormsOutcome#OK} with the revision and its commit; the passed-on {@link GitOutcome#NOT_FOUND}
+     *         for a document or entry the tip does not hold; the passed-on {@link GitOutcome#FAILED} for an I/O
+     *         failure while reading the clone
+     * @throws NullPointerException     if {@code key} is {@code null}
+     * @throws IllegalArgumentException if the key is not of the collection of the kind
+     */
+    public FormsResult<DocumentRevision> revision(DocumentKey key) {
+        return runner.revision(Objects.requireNonNull(key, "key"));
+    }
+
     private Result operate(Caller caller, Attestation attestation, DocumentKey key, String stage, Change change,
             TransitionCall.Operation operation, SaveReceipt receipt) {
         Objects.requireNonNull(receipt, RECEIPT).clear();
@@ -709,14 +726,17 @@ public final class DocumentTransitions {
      * @param expectedBlobIds the full blob id the caller loaded per repository-relative path, checked by a save
      *                        (GDR-STORE-4); the zero id expects the path to be absent; empty for no check
      * @param message         the message of the draft and the save commit
-     * @param reviewedCommitId the full id of the commit a reviewer saw (GDR-FORMS-19), or {@code null} for a call
-     *                        that follows no review: the save then commits only onto that commit and saves no content
-     *                        of the call, else the call ends {@link FormsOutcome#CHANGED_SINCE_REVIEW}; on the shared
-     *                        branch of a numbered kind the tip may have moved on with the saves of other entries
+     * @param reviewedRevision the revision a reviewer saw (GDR-FORMS-19, {@link #revision(DocumentKey)}), or
+     *                        {@code null}: the save then commits only onto a tip that holds that revision and saves no
+     *                        content of the call or its draft, else the call ends
+     *                        {@link FormsOutcome#CHANGED_SINCE_REVIEW}
+     * @param reviewedCommitId the full id of the commit a reviewer saw, or {@code null}: the commit must lie in the
+     *                        history of the tip and hold the reviewed revision; without a {@code reviewedRevision}
+     *                        the revision that commit holds is the reviewed one
      * @since 0.1
      */
     public record Change(List<GitTreeEdit> edits, Map<String, String> expectedBlobIds, String message,
-    @Nullable String reviewedCommitId) {
+    @Nullable String reviewedRevision, @Nullable String reviewedCommitId) {
 
         /**
          * Checks and copies the components.
@@ -724,11 +744,12 @@ public final class DocumentTransitions {
          * @param edits            the edits
          * @param expectedBlobIds  the expected blob ids
          * @param message          the message
-         * @param reviewedCommitId the reviewed commit, or {@code null}; its form is checked by the call, which
-         *                         returns a text that is no full commit id as the passed-on
+         * @param reviewedRevision the reviewed revision, or {@code null}; its form is checked by the call, which
+         *                         returns a text that is no revision as the passed-on
          *                         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED}
-         * @throws NullPointerException if a component other than {@code reviewedCommitId}, an edit, a path or a blob
-         *                              id is {@code null}
+         * @param reviewedCommitId the reviewed commit, or {@code null}; its form is checked as that of the revision
+         * @throws NullPointerException if a component other than the two of the review, an edit, a path or a blob id
+         *                              is {@code null}
          */
         public Change {
             edits = List.copyOf(Objects.requireNonNull(edits, "edits"));
@@ -745,7 +766,7 @@ public final class DocumentTransitions {
          * @throws NullPointerException if an argument, an edit, a path or a blob id is {@code null}
          */
         public Change(List<GitTreeEdit> edits, Map<String, String> expectedBlobIds, String message) {
-            this(edits, expectedBlobIds, message, null);
+            this(edits, expectedBlobIds, message, null, null);
         }
 
         /**
@@ -756,7 +777,25 @@ public final class DocumentTransitions {
          * @throws NullPointerException if {@code commitId} is {@code null}
          */
         public Change reviewed(String commitId) {
-            return new Change(edits, expectedBlobIds, message, Objects.requireNonNull(commitId, "commitId"));
+            return new Change(edits, expectedBlobIds, message, reviewedRevision,
+                    Objects.requireNonNull(commitId, "commitId"));
+        }
+
+        /**
+         * The same input for a transition that follows a review of a revision (GDR-FORMS-19).
+         *
+         * @param revision the revision the reviewer saw ({@link DocumentRevision#revision()})
+         * @return the input with the reviewed revision
+         * @throws NullPointerException if {@code revision} is {@code null}
+         */
+        public Change ofRevision(String revision) {
+            return new Change(edits, expectedBlobIds, message, Objects.requireNonNull(revision, "revision"),
+                    reviewedCommitId);
+        }
+
+        /** Whether the call names what its reviewer saw, a revision or a commit. */
+        boolean namesReview() {
+            return reviewedRevision != null || reviewedCommitId != null;
         }
 
         /**

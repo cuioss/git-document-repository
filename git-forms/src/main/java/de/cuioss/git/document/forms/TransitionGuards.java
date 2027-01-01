@@ -27,6 +27,7 @@ import java.util.stream.Collectors;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
+import de.cuioss.git.document.forms.DocumentTransitions.Change;
 import de.cuioss.git.document.forms.VersionHistory.Saved;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SaveStep;
@@ -39,7 +40,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The rules of a workflow that hold for the commit a call saves, whoever else writes meanwhile: the frozen state
- * (GDR-FORMS-17), the reviewed commit (GDR-FORMS-19), the persons a performer must differ from (GDR-FORMS-20) and the
+ * (GDR-FORMS-17), the reviewed revision (GDR-FORMS-19), the persons a performer must differ from (GDR-FORMS-20) and the
  * right to save changed content (GDR-FORMS-5). {@link TransitionRunner} applies them to the clone before
  * anything is written, so a call that saves and breaks one is refused before the verifier is called (a resumed
  * finalize, which saves nothing, is verified and fetched first), and {@link TransitionStep} applies them again to every attempt of the save, against the tip the attempt commits on: a document another writer
@@ -57,8 +58,14 @@ final class TransitionGuards {
     /** The detail of a write to a document or entry whose state the workflow does not declare. */
     static final String UNDECLARED = "state: not declared by the workflow";
 
-    /** The detail of a reviewed transition whose branch no longer points at the reviewed commit. */
+    /** The detail of a reviewed transition whose branch no longer holds what the reviewed commit holds. */
     static final String TIP_MOVED = "review: the branch has moved since the reviewed commit";
+
+    /** The detail of a reviewed transition whose tip or whose named commit holds another revision than the named one. */
+    static final String OTHER_REVISION = "review: the document is not at the reviewed revision";
+
+    /** The detail of a reviewed revision of another form. */
+    static final String NOT_A_REVISION = "review: not a revision";
 
     /** The detail of a reviewed transition that would save content of its own. */
     static final String OWN_CONTENT = "review: the call saves content of its own";
@@ -87,6 +94,9 @@ final class TransitionGuards {
 
     /** The detail of a key of a numbered kind that is no draft of a new entry and names no entry. */
     static final String NO_ENTRY = "key: names no entry of the kind";
+
+    /** The detail of the revision of a document or entry the tip does not hold. */
+    static final String NOT_ON_TIP = "key: the branch holds no such document";
 
     private static final int COMMIT_ID_LENGTH = 40;
 
@@ -320,19 +330,24 @@ final class TransitionGuards {
     }
 
     /**
-     * The form of the reviewed commit of a call (GDR-FORMS-19).
+     * The form of what a call names as reviewed (GDR-FORMS-19).
      *
-     * @param reviewed  the id the caller passed, or {@code null}
+     * @param change    the revision and the commit of the call, each of which may be absent
      * @param mechanism the mechanism of the transition
-     * @return the passed-on {@link StoreOutcome#MALFORMED} for an id that is no full commit id, and for one passed to
-     *         a transition on {@code intermediate-save}, which writes no commit; else empty
+     * @return the passed-on {@link StoreOutcome#MALFORMED} for a revision or a commit id of another form, and for
+     *         either passed to a transition on {@code intermediate-save}, which writes no commit; else empty
      */
-    static Optional<Refused> reviewedForm(@Nullable String reviewed, Mechanism mechanism) {
-        if (reviewed == null) {
+    static Optional<Refused> reviewedForm(Change change, Mechanism mechanism) {
+        if (!change.namesReview()) {
             return Optional.empty();
         }
+        @Nullable String revision = change.reviewedRevision();
+        @Nullable String commit = change.reviewedCommitId();
         var malformed = new FormsResult.PassedOn(StoreOutcome.MALFORMED);
-        if (!isCommitId(reviewed)) {
+        if (revision != null && !ContentRevision.isRevision(revision)) {
+            return Optional.of(new Refused(malformed, NOT_A_REVISION));
+        }
+        if (commit != null && !isCommitId(commit)) {
             return Optional.of(new Refused(malformed, NOT_A_COMMIT_ID));
         }
         return mechanism == Mechanism.INTERMEDIATE_SAVE ? Optional.of(new Refused(malformed, NOT_REVIEWABLE))
@@ -346,7 +361,17 @@ final class TransitionGuards {
      * @return whether it has that form
      */
     static boolean isCommitId(String text) {
-        return text.length() == COMMIT_ID_LENGTH && text.chars().allMatch(TransitionGuards::isHexDigit);
+        return text.length() == COMMIT_ID_LENGTH && isLowerCaseHex(text);
+    }
+
+    /**
+     * Whether a text holds hexadecimal digits in lower case only.
+     *
+     * @param text the text
+     * @return whether it holds no other character
+     */
+    static boolean isLowerCaseHex(String text) {
+        return text.chars().allMatch(TransitionGuards::isHexDigit);
     }
 
     private static boolean isHexDigit(int character) {
@@ -394,19 +419,19 @@ final class TransitionGuards {
             return Optional.of(new Refused(
                     new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)), DRAFT_CONTENT));
         }
-        @Nullable String reviewed = call.change().reviewedCommitId();
+        Change change = call.change();
         @Nullable String tip = attempt.tip();
         try {
             Optional<Refused> unknown = unknownEntry(call.key(), !attempt.tipBlobIds(directory).isEmpty());
             if (unknown.isPresent()) {
                 return unknown;
             }
-            if (reviewed != null) {
+            if (change.namesReview()) {
                 if (changed) {
                     return Optional.of(new Refused(FormsOutcome.CHANGED_SINCE_REVIEW, OWN_CONTENT));
                 }
-                if (tip == null || !unchangedSince(call.key(), reviewed, tip)) {
-                    return Optional.of(new Refused(FormsOutcome.CHANGED_SINCE_REVIEW, TIP_MOVED));
+                if (tip == null || !holdsReviewed(call.key(), change, tip)) {
+                    return Optional.of(changedSinceReview(change));
                 }
             }
             return samePerson(call.transition(), call.pseudonym(), call.key(), tip, changed);
@@ -416,62 +441,74 @@ final class TransitionGuards {
     }
 
     /**
-     * Whether a tip still holds what a reviewer saw (GDR-FORMS-19): the tip is the reviewed commit. The branch of a
-     * numbered kind is shared by its entries, so there the tip may have moved on with the saves of other entries: the
-     * reviewed commit must be in its history and the directory of the entry hold the same files at both.
+     * Whether a tip holds what a reviewer saw (GDR-FORMS-19): the document or entry is there at the named revision,
+     * and a named commit lies in the history of the tip and holds the revision of the tip. What the library writes
+     * itself changes no revision, so a commit that changes nothing else leaves the review valid, as the save of
+     * another entry does on the shared branch of a numbered kind.
      *
-     * @param key      the document or entry
-     * @param reviewed the full id of the commit the reviewer saw
-     * @param tip      the full id of the tip
-     * @return whether the tip holds the reviewed state
+     * @param key    the document or entry
+     * @param change the revision and the commit the call names, at least one of them
+     * @param tip    the full id of the tip
+     * @return whether the tip holds the reviewed content
      * @throws ReadFailure for an I/O failure while reading the clone
      */
-    boolean unchangedSince(DocumentKey key, String reviewed, String tip) {
-        if (tip.equals(reviewed)) {
-            return true;
-        }
-        if (!numbered || !clone.holdsCommit(reviewed) || !clone.contains(tip, reviewed)) {
+    private boolean holdsReviewed(DocumentKey key, Change change, String tip) {
+        Optional<String> held = revisionAt(key, tip);
+        @Nullable String revision = change.reviewedRevision();
+        if (held.isEmpty() || revision != null && !revision.equals(held.get())) {
             return false;
         }
-        return sameDirectory(key, reviewed, tip);
+        @Nullable String commit = change.reviewedCommitId();
+        return commit == null || clone.holdsCommit(commit) && clone.contains(tip, commit)
+                && held.equals(revisionAt(key, commit));
+    }
+
+    private static Refused changedSinceReview(Change change) {
+        return new Refused(FormsOutcome.CHANGED_SINCE_REVIEW,
+                change.reviewedRevision() == null ? TIP_MOVED : OTHER_REVISION);
     }
 
     /**
      * Whether the clone shows that a branch moved on from what a reviewer saw: the reviewed commit is in the history
-     * of the tip and the tip no longer holds the reviewed state. A clone that does not hold the reviewed commit, or
-     * whose tip is behind it, decides nothing: the save then decides against the tip it commits on.
+     * of the tip and the tip no longer holds the reviewed content. A call that names no commit, and a clone that does
+     * not hold the commit or whose tip is behind it, decide nothing: the clone may be behind the remote, and the save
+     * then decides against the tip it commits on.
      *
-     * @param key      the document or entry
-     * @param reviewed the full id of the commit the reviewer saw
-     * @param tip      the full id of the tip of the clone, or {@code null} for an absent branch
+     * @param key    the document or entry
+     * @param change the revision and the commit the call names, each of which may be absent
+     * @param tip    the full id of the tip of the clone, or {@code null} for an absent branch
      * @return {@link FormsOutcome#CHANGED_SINCE_REVIEW} when the clone shows the move, else empty
      * @throws ReadFailure for an I/O failure while reading the clone
      */
-    Optional<Refused> movedOn(DocumentKey key, String reviewed, @Nullable String tip) {
-        boolean moved = tip != null && !tip.equals(reviewed) && clone.holdsCommit(reviewed)
-                && clone.contains(tip, reviewed) && !unchangedSince(key, reviewed, tip);
-        return moved ? Optional.of(new Refused(FormsOutcome.CHANGED_SINCE_REVIEW, TIP_MOVED)) : Optional.empty();
+    Optional<Refused> movedOn(DocumentKey key, Change change, @Nullable String tip) {
+        @Nullable String commit = change.reviewedCommitId();
+        boolean moved = commit != null && tip != null && clone.holdsCommit(commit) && clone.contains(tip, commit)
+                && !holdsReviewed(key, change, tip);
+        return moved ? Optional.of(changedSinceReview(change)) : Optional.empty();
     }
 
     /**
      * Whether a resumed finalize finalizes what a reviewer saw (GDR-FORMS-19): the commit that entered the state was
-     * saved onto the reviewed state and changed no content of it ({@link ContentChange}), as the save of a finalize
-     * with a reviewed commit does and the save of one without may not, and the tip holds the document or entry as
-     * that commit does.
+     * saved onto the reviewed content and changed none of it ({@link ContentChange}), as the save of a finalize that
+     * follows a review does and the save of one without may not, and the tip holds the revision of that commit.
      *
      * @param key      the document or entry
-     * @param reviewed the full id of the commit the reviewer saw
+     * @param change   the revision and the commit the call names, each of which may be absent
      * @param entering the full id of the commit that entered the state the finalize leads to
      * @param tip      the full id of the tip the resumed finalize is pinned to
-     * @return {@link FormsOutcome#CHANGED_SINCE_REVIEW} when it does not, else empty
+     * @return {@link FormsOutcome#CHANGED_SINCE_REVIEW} when it does not, else empty, also for a call that names
+     *         neither
      * @throws ReadFailure for an I/O failure while reading the clone
      */
-    Optional<Refused> resumesReviewed(DocumentKey key, String reviewed, String entering, String tip) {
+    Optional<Refused> resumesReviewed(DocumentKey key, Change change, String entering, String tip) {
+        if (!change.namesReview()) {
+            return Optional.empty();
+        }
         Optional<String> saved = clone.firstParent(entering);
-        boolean held = saved.isPresent() && unchangedSince(key, reviewed, saved.get())
+        boolean held = saved.isPresent() && holdsReviewed(key, change, saved.get())
                 && !changesContent(directory(key), entering)
-                && (entering.equals(tip) || numbered && sameDirectory(key, entering, tip));
-        return held ? Optional.empty() : Optional.of(new Refused(FormsOutcome.CHANGED_SINCE_REVIEW, TIP_MOVED));
+                && (entering.equals(tip) || revisionAt(key, entering).equals(revisionAt(key, tip)));
+        return held ? Optional.empty() : Optional.of(changedSinceReview(change));
     }
 
     /**
@@ -485,14 +522,20 @@ final class TransitionGuards {
                 scope(directory));
     }
 
-    private boolean sameDirectory(DocumentKey key, String one, String other) {
+    /**
+     * The revision of a document or entry at a commit ({@link ContentRevision}).
+     *
+     * @param key      the document or entry
+     * @param commitId the full id of a commit the clone holds
+     * @return the revision, empty for a commit that does not hold the document or entry
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    Optional<String> revisionAt(DocumentKey key, String commitId) {
         String directory = directory(key);
-        SaveStep.Attempt first = clone.savedCommit(one);
-        SaveStep.Attempt second = clone.savedCommit(other);
-        return DocumentLayout.content(first.blobIds(directory), directory)
-                .equals(DocumentLayout.content(second.blobIds(directory), directory))
-                && DocumentLayout.content(first.modes(directory), directory)
-                .equals(DocumentLayout.content(second.modes(directory), directory));
+        var side = ContentChange.Side.of(clone.savedCommit(commitId), directory);
+        ContentChange.Scope scope = scope(directory);
+        return side.blobIds().containsKey(scope.documentPath()) ? Optional.of(ContentRevision.of(side, scope))
+                : Optional.empty();
     }
 
     /**
