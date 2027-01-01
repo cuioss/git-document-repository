@@ -622,6 +622,34 @@ class AnchorNotesTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-10: a subscription from the anchor provider is refused, and its listener is never called")
+    void subscribeFromTheProviderIsRefused(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+
+        try (var fixture = open(remote)) {
+            List<String> delivered = new ArrayList<>();
+            AtomicReference<@Nullable IllegalStateException> refused = new AtomicReference<>();
+            fixture.provider().beforeNextObtain(() -> refused.set(assertThrows(IllegalStateException.class,
+                    () -> fixture.writer().subscribe(StoreReferences.MAIN,
+                            (branch, commitId) -> delivered.add(commitId)))));
+
+            var anchoring = fixture.anchor();
+            var checkpoint = checkpoint(repository, 1);
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(200_000));
+            var fetched = fixture.writer().fetch();
+
+            assertAll(
+                    () -> assertEquals("subscribe: refused inside a callback that holds a lock of the clone",
+                            Objects.requireNonNull(refused.get(), "the provider was refused").getMessage(),
+                            "the detail"),
+                    () -> assertEquals(List.of(checkpoint.name()), anchoring.anchored(), "the due check completes"),
+                    () -> assertTrue(fetched.isOk(), () -> "a fetch moves main: " + fetched.detail()),
+                    () -> assertEquals(List.of(), delivered, "the refused listener is not called with its commit"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-STORE-17: a kept proof whose tip moved is dropped and a new proof is obtained on the new tip")
     void keptProofOfMovedTipRerequested(@Remote LocalRemote remote) throws Exception {
         var repository = remote.repository();

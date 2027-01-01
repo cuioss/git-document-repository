@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -202,6 +203,35 @@ class RepositoryGuardTest {
         }
 
         assertEquals(0, guard.draftLocks(), "the failed save left no lock");
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: each time a branch is taken out counts once, a withdrawn take-out and a branch that stays out do not")
+    void countsHowOftenABranchWasTakenOut() {
+        var guard = guard();
+        var branch = StoreReferences.HEADS + Generators.strings("abcdefghijklmnopqrstuvwxyz", 6, 12).next();
+        var other = branch + "/other";
+
+        long never = guard.timesTakenOut(branch);
+        guard.takeOut(branch);
+        guard.keep(branch);
+        long withdrawn = guard.timesTakenOut(branch);
+        guard.takenOut(Set.of(branch));
+        long once = guard.timesTakenOut(branch);
+        guard.takenOut(Set.of(branch, other));
+        long stayed = guard.timesTakenOut(branch);
+        guard.takenOut(Set.of());
+        long returned = guard.timesTakenOut(branch);
+        guard.takenOut(Set.of(branch));
+
+        assertAll(
+                () -> assertEquals(0, never, "never taken out"),
+                () -> assertEquals(0, withdrawn, "a branch that could not be taken out stayed"),
+                () -> assertEquals(1, once, "taken out once"),
+                () -> assertEquals(1, stayed, "a branch that stays out is not taken out again"),
+                () -> assertEquals(1, returned, "its return leaves the count"),
+                () -> assertEquals(2, guard.timesTakenOut(branch), "taken out again"),
+                () -> assertEquals(1, guard.timesTakenOut(other), "each branch has its own count"));
     }
 
     @Test

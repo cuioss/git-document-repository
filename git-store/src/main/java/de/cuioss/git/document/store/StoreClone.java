@@ -115,6 +115,16 @@ final class StoreClone {
     }
 
     /**
+     * Returns how often a branch was taken out of the clone (GDR-STORE-26); see {@link StoreWriter#timesTakenOut}.
+     *
+     * @param branch the full name of the branch
+     * @return the count
+     */
+    long timesTakenOut(String branch) {
+        return clone.guard().timesTakenOut(branch);
+    }
+
+    /**
      * Returns the entry of the registry the clone was opened for.
      *
      * @return the entry
@@ -208,9 +218,16 @@ final class StoreClone {
 
     /**
      * Subscribes a listener to a branch, by its full name or its name below {@code refs/heads/}; see
-     * {@link StoreWriter#subscribe}.
+     * {@link StoreWriter#subscribe}. A thread that holds a lock of the guard is refused before the listener is
+     * registered, since the subscription may call it before it returns.
+     *
+     * @throws IllegalStateException with the detail {@value RepositoryGuard#SUBSCRIBE_IN_CALLBACK} for a thread that
+     *                               holds a lock of the guard ({@link RepositoryGuard#insideCallback()})
      */
     CommitListener.Subscription subscribe(String branch, CommitListener listener) {
+        if (clone.guard().insideCallback()) {
+            throw new IllegalStateException(RepositoryGuard.SUBSCRIBE_IN_CALLBACK);
+        }
         String full = branch.startsWith(StoreReferences.HEADS) ? branch : StoreReferences.HEADS + branch;
         return listeners.subscribe(full, listener);
     }

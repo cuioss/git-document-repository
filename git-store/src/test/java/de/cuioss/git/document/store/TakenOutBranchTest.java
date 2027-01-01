@@ -182,10 +182,12 @@ class TakenOutBranchTest {
              var index = value(StoreIndex.open(writer, contributors(key)));
              var _ = writer.subscribe(StoreReferences.MAIN, (branch, commitId) -> delivered.add(commitId))) {
             var indexedBefore = index.commitId(StoreReferences.MAIN);
+            var timesBefore = writer.timesTakenOut(StoreReferences.MAIN);
             damage(gitDir, FETCHED_MAIN);
 
             try (var second = value(open(remote, gitDir))) {
                 var outOfSecond = second.takenOut();
+                var timesWhileOut = writer.timesTakenOut(StoreReferences.MAIN);
                 var outOfFirst = writer.takenOut();
                 var staleWhileOut = index.isStale();
                 Files.delete(file(writer.repository(), FETCHED_MAIN));
@@ -195,6 +197,10 @@ class TakenOutBranchTest {
                         () -> assertEquals(Optional.of(first.name()), indexedBefore, "the first writer read main"),
                         () -> assertEquals(List.of(StoreReferences.MAIN), outOfSecond, "the second open took it out"),
                         () -> assertEquals(outOfSecond, outOfFirst, "and the first writer tells the same"),
+                        () -> assertEquals(0, timesBefore, "main was never out before"),
+                        () -> assertEquals(1, timesWhileOut, "and was taken out once"),
+                        () -> assertEquals(1, writer.timesTakenOut(StoreReferences.MAIN),
+                                "which the first writer still tells once main returned"),
                         () -> assertTrue(staleWhileOut, "its index is stale while the branch is out"),
                         () -> assertTrue(fetched.isOk(), () -> "the fetch of the second writer: " + fetched.detail()),
                         () -> assertEquals(List.of(), writer.takenOut(), "which brings the branch back for both"),
