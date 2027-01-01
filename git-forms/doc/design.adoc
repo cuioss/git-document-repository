@@ -1900,8 +1900,8 @@ passes the blob id the user loaded it at as its expected blob id; the call is th
 onto the branch when the file changed meanwhile. The draft of the caller keeps the edits of the call, as after every
 save that did not succeed (`LoadedFileEditTest#withTheLoadedBlobId`).
 
-The store compares an expected blob id only at a path the draft changed
-(xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]), and a transition that moves the state
+The store compares an expected blob id only at a path the save writes
+(xref:../../git-store/doc/design.adoc#GDR-STORE-5[design of GDR-STORE-5]), and a transition that moves the state
 changes the status and not `document.yaml`. So the step compares the expected blob id of `document.yaml` itself
 (`ExpectedDocument`), on every attempt, with the file on the attempt's tip, for a transition that moves the state,
 with or without a draft: a call that names the blob id its user loaded is `Conflicting` at that path when the file

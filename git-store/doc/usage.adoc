@@ -91,7 +91,10 @@ Configuration].
 |`store.binaries.max-size` |no |16 MiB, a positive number of bytes
 |===
 
-Keys outside this list are ignored, because the tree is shared with the modules above `git-store`.
+A key outside this list stops the start in the sections `save`, `drafts`, `fetch`, `signing`, `commit`, `anchor` and
+`store` and in an entry of `repositories`: `MALFORMED`, detail `<key> is unknown`, such as
+`signing.allowed-signer is unknown`. Keys of every other section are ignored, because the tree is shared with the modules
+above `git-store` and the application; a misspelled name of a section is ignored too.
 
 == Wiring order
 
@@ -295,6 +298,10 @@ record that cannot be written ends the call as the passed-on `FAILED` with the d
 A save and a finalize copy binaries by blob id (xref:design.adoc#GDR-STORE-27[GDR-STORE-27]). They read no content of
 a binary stored whole; for a deltified one see the known limits below.
 
+WARNING: `open` does not check a commit id. It opens the file at every commit the clone holds, the content of a held
+branch and the draft of another user included. Never pass on a commit id from a request unchecked: open the tip or a
+version, or compare the id with those the application gave out to that user.
+
 WARNING: Every binary stays in every clone and in the remote's history. An erasure cannot remove it from history.
 
 [cols="2,3"]
@@ -323,8 +330,17 @@ SaveResult result = writer.save(caller, attestation, key, Map.of(), message);
 ----
 
 Source: `CommitListenerTest.save`. The map holds the expected blob id per path the caller loaded: the zero id expects
-the path absent, an empty map checks nothing. A lost lease is retried up to `save.max-attempts`. A message with a line
-that starts with `---` is `MALFORMED`, nothing written.
+the path absent, an empty map checks nothing. It is compared at every path the save writes, by the draft or by a step,
+and has no effect at another path. A path that is no path of a repository, such as one with a leading `/`, is
+`MALFORMED`. A lost lease is retried up to `save.max-attempts`.
+
+A message that could hide or imitate the trailers of the store is `MALFORMED`, nothing written: one with a control
+character other than a line break or a tab, a line that starts with `---`, the scissors line of Git, or a line that
+starts with a reserved key and a colon, such as `Actor:`. Check a message a user typed before the save, or show the
+detail, which names the rule (xref:design.adoc#_message_rules[Design, GDR-STORE-13], _Message_).
+
+To put a file in the place of a directory, delete every file of the directory in the same draft, or in an earlier save
+(`ReplacedDirectoryTest`).
 
 The `SaveResult` is branched on with a `switch`:
 
@@ -471,6 +487,14 @@ branch
 (`FinalizeVersionTest`). The returned `Version` holds the reference, the commit id,
 the number and `newerSaveExists`. A document has at most 999999999 versions; the finalize after `v999999999` is
 `REFUSED`, nothing written (`FinalizeVersionTest`).
+
+The finalize of a document with its own branch takes only paths of that document onto `main`. When the branch changes
+another path, as after a push past the application, it is `REFUSED`, detail
+`<branch>: <n> changed paths outside the document`, nothing written. The document is finalized again once a commit took
+those changes back on the branch. So do not stage files outside the document in its draft: the save accepts them, the
+finalize does not. A changed file whose name is not UTF-8 is `MALFORMED`, detail
+`entry: a name that is not UTF-8 cannot be finalized`, also when the branch deletes a file of such a name that `main`
+holds (`FinalizedPathsTest`).
 
 The pinned form finalizes the commit a `Saved` returned, with one exception (see
 <<_a_pinned_finalize_can_complete_an_earlier_finalize>>):

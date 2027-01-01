@@ -183,6 +183,8 @@ Name the collection branches in the guide: verify them, and protect them against
 
 *Severity:* medium. *Category:* security claim. *Verified:* reproduced.
 
+*Fixed:* #313, by the owner's decision of 2027-01-01: a finalize of a document whose branch changes paths outside it is `REFUSED` with their number, nothing written (GDR-STORE-6, `FinalizedPathsTest`). Left: what a pushed commit changes in the document itself reaches `main` with the next finalize.
+
 *Attacker:* a person who may push to the working branch of a document. A reviewer has to approve the document.
 
 *Class:* CWE-441, CWE-862; OWASP 2025 A01, A08; CVSS 4.0: 5.9 (`CVSS:4.0/AV:N/AC:L/AT:P/PR:L/UI:P/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N`).
