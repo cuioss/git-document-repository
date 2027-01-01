@@ -171,8 +171,7 @@ public final class DocumentUnits {
     /** The subject of a question no condition answers. */
     private static final ReviewUnit.Subject NOBODY = new ReviewUnit.Subject("", List.of(), List.of(), null, false);
 
-    private static final DocumentUnits DEFAULT = Objects.requireNonNull(
-            parse(DEFAULT_PATH, DEFAULT_TEXT.getBytes(StandardCharsets.UTF_8)).value(), "the default unit");
+    private static final DocumentUnits DEFAULT = shipped();
 
     private final Unit unit;
     private final Unit review;
@@ -318,6 +317,11 @@ public final class DocumentUnits {
                     new DocumentUnits(unit, review, Runtime.of(verified.units(), dialect.engine())));
             case Verification.Refused refused -> malformed(places(refused.findings()));
         };
+    }
+
+    private static DocumentUnits shipped() {
+        FormsResult<DocumentUnits> parsed = parse(DEFAULT_PATH, DEFAULT_TEXT.getBytes(StandardCharsets.UTF_8));
+        return Objects.requireNonNull(parsed.value(), () -> "the default unit: " + parsed.detail());
     }
 
     /** The places and the rules of findings, as the detail of a refusal names them. */

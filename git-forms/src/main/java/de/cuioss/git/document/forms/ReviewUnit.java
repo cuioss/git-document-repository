@@ -83,7 +83,6 @@ final class ReviewUnit {
     private static final String TEXT = """
             ---
             type: review
-            name: Review of one revision
             input: approvals
             input_type: int[0..2]
             exit: finalized
