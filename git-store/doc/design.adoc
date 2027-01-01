@@ -883,7 +883,7 @@ An addition below an existing directory is no overlap. A draft or a step that de
 puts a file at its path resolves the second overlap: the save writes the file in the place of the directory, in one
 draft or over two saves, and the finalize carries both onto `main` (`ReplacedDirectoryTest`). A directory at a path with
 the zero id is as expected, since the caller saw no file there; a file of it nobody deleted is the overlap above. The
-draft write with expected ids (<<GDR-STORE-27>>) takes it as absent only when the write itself deletes files of it.
+draft write with expected ids (<<GDR-STORE-27>>) takes it as absent only when the write itself puts the file and deletes files of the directory.
 
 Two malformed arguments end the save as `NotSaved`, `StoreOutcome.MALFORMED`, naming neither value nor path. Nothing is
 fetched, written or pushed:

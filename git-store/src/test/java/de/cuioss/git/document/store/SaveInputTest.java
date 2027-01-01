@@ -151,7 +151,7 @@ class SaveInputTest {
     class Expected {
 
         @ParameterizedTest(name = "[{0}]")
-        @ValueSource(strings = {"/", "//", "../", "./"})
+        @ValueSource(strings = {"/", "//", "../", "./", "\0"})
         @DisplayName("GDR-STORE-5: an expected path that is no repository path is MALFORMED, nothing pushed")
         void noRepositoryPath(String prefix, @Remote LocalRemote remote) throws Exception {
             var file = word();

@@ -347,8 +347,8 @@ final class DraftReferences {
     /**
      * Whether a tree holds the expected blobs: per path the blob with the expected id, or nothing at a path expected
      * absent by the zero id. A directory at an expected path holds no such blob, and it counts as nothing only when the
-     * write deletes files of it: the writer then refuses a put that leaves one of them
-     * ({@link de.cuioss.git.document.core.InCoreWriter}), and a write that deletes none would drop them unseen.
+     * write puts a file there and deletes files of the directory: the writer then refuses the put when one of them is
+     * left ({@link de.cuioss.git.document.core.InCoreWriter}). A write that deletes none would drop them unseen.
      *
      * @param tree    the tree, or {@code null} for none, which holds no path
      * @param content the write, whose expected blob ids are compared; without one the tree holds them
@@ -365,7 +365,7 @@ final class DraftReferences {
                 Optional<ObjectId> held = tree == null ? Optional.empty()
                         : RepositoryReader.findEntry(reader, expectation.getKey(), tree)
                         .filter(entry -> !FileMode.TREE.equals(entry.rawMode())
-                                || !deletesBelow(content.edits(), expectation.getKey()))
+                                || !replaces(content.edits(), expectation.getKey()))
                         .map(RepositoryReader.PathEntry::objectId);
                 if (!held.orElse(ObjectId.zeroId()).equals(expectation.getValue())) {
                     return false;
@@ -375,9 +375,11 @@ final class DraftReferences {
         return true;
     }
 
-    /** Whether one of the edits deletes a file below a path. */
-    private static boolean deletesBelow(List<GitTreeEdit> edits, String path) {
-        return edits.stream().anyMatch(edit -> edit instanceof GitTreeEdit.Delete && edit.path().startsWith(path + "/"));
+    /** Whether the edits put a file at a path and delete one below it. */
+    private static boolean replaces(List<GitTreeEdit> edits, String path) {
+        return edits.stream().anyMatch(edit -> !(edit instanceof GitTreeEdit.Delete) && edit.path().equals(path))
+                && edits.stream().anyMatch(edit -> edit instanceof GitTreeEdit.Delete
+                && edit.path().startsWith(path + "/"));
     }
 
     /**

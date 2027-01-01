@@ -224,8 +224,9 @@ Source: `InCoreWriterTest.commitOnParent`, `metadata` and `put`.
 
 * The value is the full id of the new commit; no reference moves.
 * `GitTreeEdit.Put` takes an optional mode (`Mode.EXECUTABLE_FILE`, `Mode.SYMLINK`); the default is a regular file.
-* To put a file in the place of a directory, delete every file of the directory in the same write. A delete that is
-  missing is refused, `edits: overlapping path` (`InCoreWriterTest`).
+* To put a file in the place of a directory, delete every file of the directory in the same write. A write that deletes
+  some of them and leaves one out is refused, `edits: overlapping path` (`InCoreWriterTest`). A put at the directory
+  without any delete below it is not refused: it replaces the directory with all its files.
 * A `GitCommitSigning` in place of `null` signs the commit with the caller's JGit `Signer`.
 
 === Stream a blob in and out

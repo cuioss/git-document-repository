@@ -54,8 +54,8 @@ reads `log` and `readFile` through it, `log` also the author and committer of ev
 asks the size before it opens a blob. Its `treeWalk` is the one walk over trees: it ends with a `TreeTooLargeException`
 above the bound of a tree (`TreeBound`: 200,000 entries, 64 levels, no setting), and `InCoreWriter` and `InCoreMerger`
 measure a tree before JGit reads it, and the tree they write. A write of `InCoreWriter` replaces a directory by a file
-when it deletes every file the first parent holds below the put's path; with one left out it is refused
-(`edits: overlapping path`). Its `mergeBases` and `mergeBase` are the one merge-base read of every module
+when it deletes every file the first parent holds below the put's path; with some deleted and one left out it is
+refused (`edits: overlapping path`), and a put without a delete below it replaces the directory unasked. Its `mergeBases` and `mergeBase` are the one merge-base read of every module
 (no base is an ancestor of another, whatever the commit times; several bases: newest commit time, then lowest id;
 none: `NO_COMMON_ANCESTOR`), its `readIndex` reads a tree into an in-core index and answers one that holds a name
 twice as `FAILED` naming the class of JGit's `IllegalStateException`, for `InCoreWriter.write` and `worktreeAdd`, its `blame` follows renames while

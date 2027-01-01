@@ -38,6 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.logging.LogRecord;
 
 
@@ -447,7 +448,7 @@ class WritePathSecretsTest {
     void signingFailureCarriesNoSecretAndNoThrowable(@Remote LocalRemote remote) throws Exception {
         var key = key();
         var target = StoreReferences.target(key);
-        var path = word();
+        var path = InputFixture.below(key, word());
         commit(remote.repository(), target, path, word());
         var tipBefore = Objects.requireNonNull(remote.repository().exactRef(target), "the target").getObjectId();
         var keys = TestKeys.ed25519().source();
@@ -456,32 +457,33 @@ class WritePathSecretsTest {
         var authorAddress = address();
         List<String> secrets = List.of(keyReference, sourceDetail, authorAddress,
                 Base64.getEncoder().encodeToString(keys.key().publicKey()));
-        List<SigningKeySource> sources = List.of(
-                new SecretDetailSource(keys, StoreOutcome.REFUSED, StoreOutcome.OK, sourceDetail),
-                new SecretDetailSource(keys, StoreOutcome.UNAVAILABLE, StoreOutcome.OK, sourceDetail),
-                new SecretDetailSource(keys, StoreOutcome.OK, StoreOutcome.REFUSED, sourceDetail),
-                new SecretDetailSource(keys, StoreOutcome.OK, StoreOutcome.UNAVAILABLE, sourceDetail));
+        Map<SigningKeySource, StoreOutcome> outcomes = new LinkedHashMap<>();
+        for (StoreOutcome outcome : List.of(StoreOutcome.REFUSED, StoreOutcome.UNAVAILABLE)) {
+            outcomes.put(new SecretDetailSource(keys, outcome, StoreOutcome.OK, sourceDetail), outcome);
+            outcomes.put(new SecretDetailSource(keys, StoreOutcome.OK, outcome, sourceDetail), outcome);
+        }
         int firstRecord = TestLoggerFactory.getTestHandler().getRecords().size();
         List<String> texts = new ArrayList<>();
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
 
-        for (SigningKeySource source : sources) {
+        for (SigningKeySource source : outcomes.keySet()) {
             var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
             try (var writer = value(StoreWriter.open(storeRepository, temp.resolve(word() + ".git"), user,
                          configuration(null, keyReference), List.of(), new StoreProviders(source, persons, null),
                          new JGitRepositoryOperations(RemotePolicy.localOnly()),
                          Clock.fixed(now, ZoneOffset.UTC)))) {
                 var author = new Author(pseudonym(), authorAddress);
-                value(writer.draft(persons.caller(author), key, put(word() + "x", word()), word()));
+                value(writer.draft(persons.caller(author), key, put(InputFixture.below(key, word() + "x"), word()),
+                        word()));
                 var saved = writer.save(persons.caller(author), attestation(), key, Map.of(), word());
                 var finalized = writer.finalizeVersion(persons.caller(author), attestation(), key);
                 assertAll(
                         () -> assertInstanceOf(SaveResult.NotSaved.class, saved, "the save is not saved"),
-                        () -> assertTrue(saved.outcome() == StoreOutcome.REFUSED
-                                || saved.outcome() == StoreOutcome.UNAVAILABLE, "the outcome of the source"),
-                        () -> assertTrue(finalized.outcome() == StoreOutcome.REFUSED
-                                || finalized.outcome() == StoreOutcome.UNAVAILABLE, "the outcome of the source"));
+                        () -> assertEquals(outcomes.get(source), saved.outcome(), "the outcome of the source"),
+                        () -> assertEquals(outcomes.get(source), finalized.outcome(), "the outcome of the source"),
+                        () -> assertEquals(saved.detail(), Optional.ofNullable(finalized.detail()),
+                                "the finalize ends at the source as the save does"));
                 texts.add(String.valueOf(saved));
                 saved.detail().ifPresent(texts::add);
                 texts.add(String.valueOf(finalized));

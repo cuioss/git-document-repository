@@ -306,11 +306,14 @@ class ExpectedDraftTest {
             var absent = Map.of(file, ObjectId.zeroId().name());
 
             var kept = binaries.draft(caller, key, List.of(put), Map.of(), absent, word());
+            var beside = binaries.draft(caller, key, List.of(new GitTreeEdit.Put(pathOf(key), content()),
+                    new GitTreeEdit.Delete(file + "/0")), Map.of(), absent, word());
             var replaced = binaries.draft(caller, key, List.of(put, new GitTreeEdit.Delete(below)), Map.of(), absent,
                     word());
 
             assertAll(
                     () -> assertEquals(CONFLICT, kept.outcome(), "a directory with a file nobody deletes"),
+                    () -> assertEquals(CONFLICT, beside.outcome(), "a directory no put replaces"),
                     () -> assertTrue(replaced.isOk(), () -> "a directory the write deletes: " + replaced.detail()));
         }
     }

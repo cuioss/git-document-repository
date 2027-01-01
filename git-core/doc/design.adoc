@@ -1230,7 +1230,7 @@ link:{jgit-src}/treewalk/TreeWalk.java[`TreeWalk`]).
   an annotated tag or a tree is `NOT_FOUND`.
 * A detail names the input field (`revision`, `other`, `path`, `pathPrefix`, `range`, `from` or `to`) and the reason,
   never a path or content; a failure detail names the exception class.
-* A path keeps one rule, `RepositoryReader.isRepositoryPath`: repository-relative with `/` separators, not blank,
+* A path keeps one rule, `RepositoryReader.isRepositoryPath`: repository-relative with `/` separators, not blank, without a NUL,
   neither starting nor ending with `/`, without an empty, `.` or `..` segment. `history` and `blame` refuse another
   path as `NOT_FOUND` with the detail `path: not a valid path`, `snapshot` another prefix with
   `pathPrefix: not a valid path`. The rule reads the text only (`outsideThePathRule`, `withinThePathRule` of
