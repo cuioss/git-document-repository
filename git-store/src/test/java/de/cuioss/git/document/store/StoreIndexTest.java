@@ -3200,9 +3200,10 @@ class StoreIndexTest {
         }
 
         /**
-         * The record of a document that failed holds every path as the tree lists it. Without the kind of a path, or
-         * without the paths the contributor does not read, the repaired document keeps its record at the same commit
-         * tree and is skipped.
+         * The record of a document that failed holds every path as the tree lists it, also one the contributor does not
+         * read. The next commit changes the kind of such a path alone, which drops the record, and its refresh ends at
+         * another document, so nothing is published. The branch then returns to the commit the document failed at: no
+         * record is left to skip it, and the contributor, which accepts it by now, is called.
          */
         @Test
         @DisplayName("GDR-STORE-9: a link the contributor does not read that becomes a file drops the record of its failed document")
@@ -3211,38 +3212,46 @@ class StoreIndexTest {
             var layout = layout(repository);
             var recorder = new Recorder();
             var suffix = "/" + word() + ".bin";
-            var beside = path(layout.working(), suffix);
             recorder.unreadSuffix = suffix;
+            var failing = layout.finalized();
+            var beside = path(failing, suffix);
             var poison = content();
-            var tree = merged(layout.workingTree(), Map.of(path(layout.working(), ".json"), poison, beside, content()));
+            var poisonOfOther = content();
+            var other = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            var tree = merged(layout.main(), Map.of(path(failing, ".json"), poison, beside, content()));
             var events = new StoreEvents(updates -> {
                 // no listeners
             });
 
             try (var index = direct(repository, layout, recorder, events)) {
-                var before = tip(index, layout.workingBranch());
                 recorder.poison = poison;
-                var failing = commit(repository, layout.workingBranch(), tree, Map.of(beside, FileMode.SYMLINK), before);
-                var toFailing = List.of(
-                        new StoreEvents.Update(layout.workingBranch(), before.name(), failing.name()));
-                assertThrows(IllegalStateException.class, () -> events.emit(toFailing), "the document is recorded");
-                events.emit(toFailing);
-                recorder.withheld.clear();
-                var repaired = commit(repository, layout.workingBranch(), tree, failing);
-                var toRepaired = List.of(
-                        new StoreEvents.Update(layout.workingBranch(), failing.name(), repaired.name()));
+                var failed = commit(repository, StoreReferences.MAIN, tree, Map.of(beside, FileMode.SYMLINK),
+                        layout.mainTip());
+                var toFailed = update(layout.mainTip(), failed);
+                assertThrows(IllegalStateException.class, () -> events.emit(toFailed), "the document is recorded");
+                recorder.poison = poisonOfOther;
+                var repaired = commit(repository, StoreReferences.MAIN,
+                        merged(tree, Map.of(path(other, ".json"), poisonOfOther)), failed);
+                var toRepaired = update(failed, repaired);
+                assertThrows(IllegalStateException.class, () -> events.emit(toRepaired),
+                        "another document ends the refresh at the repaired link");
                 recorder.poison = null;
+                forceTo(repository, StoreReferences.MAIN, failed);
+                recorder.withheld.clear();
 
-                events.emit(toRepaired);
+                events.emit(update(repaired, failed));
 
                 assertAll(
-                        () -> assertEquals(List.of(Set.of()), List.copyOf(recorder.withheld),
+                        () -> assertEquals(Set.of(Set.of()), Set.copyOf(recorder.withheld),
                                 "the document is passed again, and a path it does not read is not told"),
-                        () -> assertEquals(poison,
-                                index.entries(layout.workingBranch(), layout.documents()).get(layout.working()),
-                                "and has its entry"),
+                        () -> assertTrue(String.valueOf(index.entries(StoreReferences.MAIN, layout.documents())
+                                .get(failing)).contains(poison), "and has the entry of its content"),
                         () -> assertFalse(index.isStale(), "the index holds no record"));
             }
+        }
+
+        private static List<StoreEvents.Update> update(ObjectId before, ObjectId after) {
+            return List.of(new StoreEvents.Update(StoreReferences.MAIN, before.name(), after.name()));
         }
 
         /**
