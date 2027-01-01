@@ -83,7 +83,7 @@ import org.jspecify.annotations.Nullable;
  * kept as suppressed instead, and one instance thrown by both propagates as the cause of an
  * {@link IllegalArgumentException} ({@link StoreEvents}). Before it leaves, a
  * {@code finally} records the document on its source together with the content it failed with, the blob id of each of
- * its files, and the commit the source was read at. The next refresh, which the next save, finalize or fetch of the
+ * its paths and whether it is a regular file, and the commit the source was read at. The next refresh, which the next save, finalize or fetch of the
  * writer runs because the index is stale, also one that moves nothing, does not call the contributor for that document
  * while its content on that source is unchanged and the source is at that commit: the document keeps the entry it had
  * on that source before, or stays out of the index when it had none, the skip is logged ({@code GIT_STORE-117}, with
@@ -131,10 +131,13 @@ import org.jspecify.annotations.Nullable;
  * from the clone, keeps the entries it was indexed with before (a new source stays out of the index), is logged
  * ({@code GIT_STORE-113}) with the alias and the class of the source ({@code main}, {@code working branch},
  * {@code collection branch} or {@code key branch}), never its reference name, and the other sources are published fresh. Every blob handed to
- * a contributor is read bounded by {@link ExplicitSave#BLOB_LIMIT}, so a document with a larger blob among the files
- * its contributor reads makes its source unreadable in that sense, and makes a snapshot the passed-on
- * {@link GitOutcome#FAILED}; a file the contributor does not read ({@link IndexContributor#reads}), such as an
- * attached binary, is not opened and counts with its blob id only. A source commit JGit cannot
+ * a contributor is read bounded by {@link ExplicitSave#BLOB_LIMIT}. A path the contributor reads whose content is not
+ * handed over, a larger file or an entry that is no regular file, such as a symbolic link, leaves its source and a
+ * snapshot readable: the contributor is told the path ({@link IndexContributor.Document#withheld()}) and decides what
+ * the document is without it. A path the contributor does not read ({@link IndexContributor#reads}), such as an
+ * attached binary, is not opened. Every path counts as content of its document, with its blob id and with whether it is
+ * a regular file, so a symbolic link that is replaced by a file passes the document again, also when both have one
+ * blob id. A source commit JGit cannot
  * parse, or a source tree that ends inside an entry, is read as a {@code CorruptObjectException} (checked against JGit
  * 8.0.0.202612020050-r) and makes its source unreadable the same way.
  * <p>
@@ -789,12 +792,9 @@ public final class StoreIndex<E> implements AutoCloseable {
             return StoreResult.passOn(snapshot);
         }
         RepositoryReader.Snapshot read = Objects.requireNonNull(snapshot.value());
-        Map<String, ObjectId> files = new LinkedHashMap<>();
+        Map<String, Listed> files = new LinkedHashMap<>();
         for (SnapshotFile file : read.files()) {
-            // a symbolic link and a gitlink are no file of a document: their object is no content to index
-            if (file.kind().isFile()) {
-                files.put(file.path(), ObjectId.fromString(file.blobId()));
-            }
+            files.put(file.path(), new Listed(ObjectId.fromString(file.blobId()), file.kind().isFile()));
         }
         lock.lock();
         try {
@@ -803,8 +803,8 @@ public final class StoreIndex<E> implements AutoCloseable {
             // no failure record: a snapshot calls the contributor of every document, so it leaves none out silently
             return StoreResult.ok(new Snapshot<>(commitId, contribute(scope, files, (key, blobs) -> {
                 IndexContributor<? extends E> contributor = contributor(key);
-                return contributor.contribute(new IndexContributor.Document(key, commitId,
-                        contents(readPaths(contributor, blobs.keySet()), blobs)));
+                return contributor.contribute(
+                        document(key, commitId, readPaths(contributor, blobs.keySet()), blobs));
             })));
         } catch (IOException e) {
             String type = e.getClass().getSimpleName();
@@ -1022,7 +1022,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             LOGGER.debug("The changes of a source of %s since its indexed commit were not read: %s", alias,
                     changes.outcome());
         }
-        Map<String, ObjectId> files = files(commit.getTree(), scope);
+        Map<String, Listed> files = files(commit.getTree(), scope);
         var entries = contribute(scope, files,
                 (key, blobs) -> contributeRecorded(key, source, blobs, previous(indexed, key), commit));
         return new Source<>(commit.copy(), entries, held(source));
@@ -1064,10 +1064,10 @@ public final class StoreIndex<E> implements AutoCloseable {
      * The files of one document in a tree, by path, from the enumeration of its collection within the scope of the
      * source; empty when it has none.
      */
-    private Map<String, ObjectId> documentFiles(Map<DocumentCollection, CollectionFiles> enumerated, Scope scope,
+    private Map<String, Listed> documentFiles(Map<DocumentCollection, CollectionFiles> enumerated, Scope scope,
             RevTree tree, DocumentKey key) throws IOException {
         CollectionFiles collectionFiles = collectionFiles(enumerated, scope, tree, key.collection());
-        Map<String, ObjectId> files = new LinkedHashMap<>();
+        Map<String, Listed> files = new LinkedHashMap<>();
         for (String path : collectionFiles.documents().getOrDefault(key, List.of())) {
             files.put(path, collectionFiles.files().get(path));
         }
@@ -1104,7 +1104,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             if (!scope.covers(key)) {
                 continue;
             }
-            Map<String, ObjectId> files = documentFiles(enumerated, scope, commit.getTree(), key);
+            Map<String, Listed> files = documentFiles(enumerated, scope, commit.getTree(), key);
             Map<DocumentKey, E> values = entries.computeIfAbsent(key.collection(), _ -> new LinkedHashMap<>());
             @Nullable E value = files.isEmpty() ? null
                     : contributeRecorded(key, source, files, values.get(key), commit);
@@ -1137,13 +1137,13 @@ public final class StoreIndex<E> implements AutoCloseable {
      */
     private CollectionFiles enumerate(Scope scope, RevTree tree, DocumentCollection collection) throws IOException {
         @Nullable DocumentKey only = scope.only();
-        Map<String, ObjectId> files = files(tree,
+        Map<String, Listed> files = files(tree,
                 new Scope(List.of(collection), only != null && only.collection().equals(collection) ? only : null, null));
         return new CollectionFiles(files, DocumentPaths.documents(List.of(collection), files.keySet()));
     }
 
     /** Takes the entry value of every document of the scope among the files from the given call. */
-    private Map<DocumentCollection, Map<DocumentKey, E>> contribute(Scope scope, Map<String, ObjectId> files,
+    private Map<DocumentCollection, Map<DocumentKey, E>> contribute(Scope scope, Map<String, Listed> files,
             DocumentCall<E> call) throws IOException {
         Map<DocumentKey, List<String>> documents = DocumentPaths.documents(scope.collections(), files.keySet());
         Map<DocumentCollection, Map<DocumentKey, E>> entries = new LinkedHashMap<>();
@@ -1152,7 +1152,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             if (!scope.covers(key)) {
                 continue;
             }
-            Map<String, ObjectId> own = new LinkedHashMap<>();
+            Map<String, Listed> own = new LinkedHashMap<>();
             document.getValue().forEach(path -> own.put(path, files.get(path)));
             @Nullable E value = call.contribute(key, own);
             if (value != null) {
@@ -1185,7 +1185,7 @@ public final class StoreIndex<E> implements AutoCloseable {
      * @return the entry value of the document, or {@code null} to leave it out
      * @throws IOException if a blob of the document cannot be read; the document is then not recorded
      */
-    private @Nullable E contributeRecorded(DocumentKey key, String source, Map<String, ObjectId> blobs,
+    private @Nullable E contributeRecorded(DocumentKey key, String source, Map<String, Listed> blobs,
             @Nullable E previous, RevCommit commit) throws IOException {
         @Nullable Failure recorded = failures.getOrDefault(source, Map.of()).get(key);
         if (recorded != null && blobs.equals(recorded.blobs()) && recorded.commit().equals(commit)) {
@@ -1197,9 +1197,8 @@ public final class StoreIndex<E> implements AutoCloseable {
         var failure = new Failure(Map.copyOf(blobs), commit.copy());
         List<String> read = recording(source, key, failure, () -> readPaths(contributor, blobs.keySet()));
         // a blob that cannot be read is no failure of the contributor: its source is unread, the document not recorded
-        Map<String, byte[]> contents = contents(read, blobs);
-        @Nullable E value = recording(source, key, failure,
-                () -> contributor.contribute(new IndexContributor.Document(key, source, contents)));
+        IndexContributor.Document document = document(key, source, read, blobs);
+        @Nullable E value = recording(source, key, failure, () -> contributor.contribute(document));
         if (recorded != null) {
             accepted.computeIfAbsent(source, _ -> new HashSet<>()).add(key);
         }
@@ -1266,10 +1265,11 @@ public final class StoreIndex<E> implements AutoCloseable {
     /**
      * The record of a document whose contributor threw during a refresh.
      *
-     * @param blobs  the blob id of each file of the document as it was handed to the contributor, by path
+     * @param blobs  each path of the document as the tree listed it, whether or not its content was handed to the
+     *               contributor
      * @param commit the commit the source was read at
      */
-    private record Failure(Map<String, ObjectId> blobs, ObjectId commit) {
+    private record Failure(Map<String, Listed> blobs, ObjectId commit) {
     }
 
     /**
@@ -1287,15 +1287,29 @@ public final class StoreIndex<E> implements AutoCloseable {
     }
 
     /**
-     * Reads the blobs of one document at the paths its contributor reads ({@link #readPaths}), each bounded by
-     * {@link ExplicitSave#BLOB_LIMIT}; a file the contributor does not read is not opened.
+     * Reads one document at the paths its contributor reads ({@link #readPaths}), each blob bounded by
+     * {@link ExplicitSave#BLOB_LIMIT}: a path that is no regular file, whose object is not opened, and a file above the
+     * bound are told without their content. A file the contributor does not read is not opened.
+     *
+     * @throws IOException if a blob cannot be read
      */
-    private Map<String, byte[]> contents(List<String> read, Map<String, ObjectId> blobs) throws IOException {
+    private IndexContributor.Document document(DocumentKey key, String source, List<String> read,
+            Map<String, Listed> blobs) throws IOException {
         Map<String, byte[]> contents = new LinkedHashMap<>();
+        Set<String> withheld = new LinkedHashSet<>();
         for (String path : read) {
-            contents.put(path, ExplicitSave.readBlob(repository, Objects.requireNonNull(blobs.get(path))));
+            Listed listed = Objects.requireNonNull(blobs.get(path));
+            if (!listed.regular()) {
+                withheld.add(path);
+                continue;
+            }
+            try {
+                contents.put(path, ExplicitSave.readBlob(repository, listed.id()));
+            } catch (ExplicitSave.BlobTooLargeException _) {
+                withheld.add(path);
+            }
         }
-        return contents;
+        return new IndexContributor.Document(key, source, contents, withheld);
     }
 
     private IndexContributor<? extends E> contributor(DocumentKey key) {
@@ -1312,11 +1326,11 @@ public final class StoreIndex<E> implements AutoCloseable {
     private interface DocumentCall<E> {
 
         @Nullable
-        E contribute(DocumentKey key, Map<String, ObjectId> blobs) throws IOException;
+        E contribute(DocumentKey key, Map<String, Listed> blobs) throws IOException;
     }
 
     /**
-     * The regular and executable files of a tree below the directories of the collections of a scope, by path. For
+     * The entries of a tree below the directories of the collections of a scope that are no directory, by path. For
      * the scope of one document, that of a working branch, the walk enters the directories on the way to the
      * document and takes the paths of that document only ({@link DocumentPaths.Within}), so the read of a working
      * branch costs the files of its document, not those of its collection, which holds every document {@code main}
@@ -1330,8 +1344,8 @@ public final class StoreIndex<E> implements AutoCloseable {
      * @throws CorruptObjectException if a tree is malformed, named by the walked tree
      * @throws IOException            if a tree cannot be read
      */
-    private Map<String, ObjectId> files(RevTree tree, Scope scope) throws IOException {
-        Map<String, ObjectId> files = new LinkedHashMap<>();
+    private Map<String, Listed> files(RevTree tree, Scope scope) throws IOException {
+        Map<String, Listed> files = new LinkedHashMap<>();
         if (scope.collections().isEmpty()) {
             return files;
         }
@@ -1360,7 +1374,7 @@ public final class StoreIndex<E> implements AutoCloseable {
      * Walks a tree for the paths of one document: the walk is not recursive (JGit 8.0.0 {@code TreeWalk}), it enters
      * a directory only when the document lies in or below it and passes over every other entry without reading it.
      */
-    private void takeDocument(TreeWalk walk, DocumentPaths.Within document, Map<String, ObjectId> files)
+    private void takeDocument(TreeWalk walk, DocumentPaths.Within document, Map<String, Listed> files)
             throws IOException {
         while (walk.next()) {
             if (!document.takes(walk.getPathString(), walk.isSubtree())) {
@@ -1374,13 +1388,15 @@ public final class StoreIndex<E> implements AutoCloseable {
         }
     }
 
-    /** Counts an entry a walk listed and keeps it when it is a regular or an executable file. */
-    private void takeFile(TreeWalk walk, Map<String, ObjectId> files) {
+    /**
+     * Counts an entry a walk listed and keeps it with whether it is a regular or an executable file: any other entry is
+     * told to the contributor that reads its path, and one that becomes a file is a change of its document.
+     */
+    private void takeFile(TreeWalk walk, Map<String, Listed> files) {
         filesListed.incrementAndGet();
         FileMode mode = walk.getFileMode(0);
-        if (FileMode.REGULAR_FILE.equals(mode) || FileMode.EXECUTABLE_FILE.equals(mode)) {
-            files.put(walk.getPathString(), walk.getObjectId(0));
-        }
+        files.put(walk.getPathString(), new Listed(walk.getObjectId(0),
+                FileMode.REGULAR_FILE.equals(mode) || FileMode.EXECUTABLE_FILE.equals(mode)));
     }
 
     private static <E> Map<DocumentCollection, Map<DocumentKey, E>> immutable(
@@ -1456,12 +1472,22 @@ public final class StoreIndex<E> implements AutoCloseable {
     }
 
     /**
+     * One path of a document as a tree lists it.
+     *
+     * @param id      the id of its object
+     * @param regular whether it is a regular or an executable file, whose object is its content; {@code false} for a
+     *                symbolic link and a gitlink
+     */
+    private record Listed(ObjectId id, boolean regular) {
+    }
+
+    /**
      * The files of one collection of a tree, enumerated once.
      *
-     * @param files     the regular and executable files below the collection's directory, by path
+     * @param files     the entries below the collection's directory that are no directory, by path
      * @param documents the paths of every document of the collection among them, by key
      */
-    private record CollectionFiles(Map<String, ObjectId> files, Map<DocumentKey, List<String>> documents) {
+    private record CollectionFiles(Map<String, Listed> files, Map<DocumentKey, List<String>> documents) {
     }
 
     /**

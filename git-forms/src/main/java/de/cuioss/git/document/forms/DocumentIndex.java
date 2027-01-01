@@ -159,7 +159,8 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
      * workflow, keeping its state, its name (GDR-FORMS-14), the status per stage, what the deadlines of the workflow
      * need, its tags and the JSON Pointers of the fields marked as personal data that hold a value (GDR-FORMS-21), never
      * other data. A document without its file is left out; one that cannot be read is kept
-     * as {@link DocumentEntry#unreadable()}, so that a search and {@link Deadlines#statuses} report it. The
+     * as {@link DocumentEntry#unreadable()}, so that a search and {@link Deadlines#statuses} report it. So is one with a
+     * file it needs, its status among them, that is no regular file, such as a symbolic link, or is larger than 16 MiB. The
      * contributor reads no attached file.
      *
      * @param definition the kind, its schema and its workflow
@@ -168,7 +169,34 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
      * @throws IllegalArgumentException if the collection or the layout of the kind cannot be created
      */
     public static IndexContributor<DocumentEntry> contributor(DocumentDefinition definition) {
-        return new DocumentEntries(Objects.requireNonNull(definition, "definition"));
+        return new Told(new DocumentEntries(Objects.requireNonNull(definition, "definition")));
+    }
+
+    /**
+     * The contributor of a kind that also answers for the paths the index tells without their content
+     * ({@link IndexContributor.Document#withheld()}): a document with one of them is there and cannot be read, never one
+     * without that file, which for its status would be the initial state.
+     *
+     * @param entries the contributor of the documents whose every file is handed over
+     */
+    private record Told(DocumentEntries entries) implements IndexContributor<DocumentEntry> {
+
+        @Override
+        public @Nullable DocumentEntry contribute(Document document) {
+            if (document.withheld().isEmpty() || !document.key().collection().equals(entries.collection())) {
+                return entries.contribute(document);
+            }
+            String file = entries.collection().directory() + "/" + document.key().id() + "/"
+                    + DocumentLayout.DOCUMENT_FILE;
+            // without its file it is no document, whatever lies beside
+            return document.files().containsKey(file) || document.withheld().contains(file)
+                    ? DocumentEntry.unreadable() : null;
+        }
+
+        @Override
+        public boolean reads(String path) {
+            return entries.reads(path);
+        }
     }
 
     /**
@@ -186,7 +214,7 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
         Map<DocumentCollection, IndexContributor<DocumentEntry>> contributors = new LinkedHashMap<>();
         for (DocumentDefinition definition : definitions) {
             DocumentEntries entries = new DocumentEntries(Objects.requireNonNull(definition, "definition"));
-            if (contributors.put(entries.collection(), entries) != null) {
+            if (contributors.put(entries.collection(), new Told(entries)) != null) {
                 throw new IllegalArgumentException("definitions: two kinds of one collection");
             }
         }

@@ -17,8 +17,10 @@ package de.cuioss.git.document.store;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 
 import org.jspecify.annotations.Nullable;
@@ -105,10 +107,12 @@ public interface IndexContributor<E> {
 
     /**
      * Tells whether the index reads a file of a document for this contributor. Every file the contributor reads is
-     * read whole into memory before {@link #contribute} is called, each bounded at 16 MiB; a contributor answers
+     * read whole into memory before {@link #contribute} is called, each bounded at 16 MiB; a file above that bound and a
+     * path that is no regular file, such as a symbolic link, are told without their content
+     * ({@link Document#withheld()}). A contributor answers
      * {@code false} for the files it never decodes, such as an attached binary, so the index does not open them. A
-     * file left unread is missing from {@link Document#files()} and still counts as content of the document: a changed
-     * blob id of it passes the document to the contributor again.
+     * file left unread is missing from {@link Document#files()} and from {@link Document#withheld()} and still counts
+     * as content of the document: a changed blob id of it passes the document to the contributor again.
      * <p>
      * The answer depends on the path only and is the same on every call. The method throws nothing; an exception it
      * throws during a refresh is held to the document like one of {@link #contribute}.
@@ -123,20 +127,24 @@ public interface IndexContributor<E> {
     /**
      * One document or entry as the index read it.
      *
-     * @param key    the key of the document or entry
-     * @param source the full name of the reference, or the full commit id of a snapshot, the document was read from
-     * @param files  the content of every file of the document the contributor reads ({@link IndexContributor#reads}),
-     *               by repository-relative path, in the order of the tree
+     * @param key      the key of the document or entry
+     * @param source   the full name of the reference, or the full commit id of a snapshot, the document was read from
+     * @param files    the content of the files of the document the contributor reads ({@link IndexContributor#reads}),
+     *                 by repository-relative path, in the order of the tree
+     * @param withheld the repository-relative paths the contributor reads whose content the index does not hand over, in
+     *                 the order of the tree: a file above 16 MiB, and an entry that is no regular file, such as a
+     *                 symbolic link. Such a path is there, so a contributor must not take it for absent
      * @since 0.1
      */
-    record Document(DocumentKey key, String source, Map<String, byte[]> files) {
+    record Document(DocumentKey key, String source, Map<String, byte[]> files, Set<String> withheld) {
 
         /**
-         * Checks the components and copies the files.
+         * Checks the components and copies the files and the paths.
          *
-         * @param key    the key
-         * @param source the source
-         * @param files  the files
+         * @param key      the key
+         * @param source   the source
+         * @param files    the files
+         * @param withheld the paths without their content
          * @throws NullPointerException if a component, a path or a content is {@code null}
          */
         public Document {
@@ -147,16 +155,31 @@ public interface IndexContributor<E> {
                 Objects.requireNonNull(path, "path");
                 Objects.requireNonNull(content, "content");
             });
+            withheld = Collections.unmodifiableSet(new LinkedHashSet<>(Objects.requireNonNull(withheld, "withheld")));
+            withheld.forEach(path -> Objects.requireNonNull(path, "path"));
         }
 
         /**
-         * Renders the key and the source only, never a path or a content (GDR-NFR-3).
+         * Creates a document whose every file the contributor reads is handed over.
+         *
+         * @param key    the key
+         * @param source the source
+         * @param files  the files
+         * @throws NullPointerException if an argument, a path or a content is {@code null}
+         */
+        public Document(DocumentKey key, String source, Map<String, byte[]> files) {
+            this(key, source, files, Set.of());
+        }
+
+        /**
+         * Renders the key, the source and the numbers of paths only, never a path or a content (GDR-NFR-3).
          *
          * @return the rendering
          */
         @Override
         public String toString() {
-            return "Document[key=" + key + ", source=" + source + ", files=" + files.size() + "]";
+            return "Document[key=" + key + ", source=" + source + ", files=" + files.size() + ", withheld="
+                    + withheld.size() + "]";
         }
     }
 }
