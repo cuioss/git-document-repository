@@ -99,7 +99,7 @@ pair of calls reads checkpoint files in `AnchorVerification.java:571-574`; corre
 
 *Severity:* medium. *Category:* security-claim. *Verified:* reproduced.
 
-*Fixed:* #313, answered by the documents: `Binaries.open`, the design, the guide and the duties say that a commit id is not checked, opens held and draft content and must not be taken from a request unchecked. Left: `open` still serves every commit of the clone.
+*Fixed:* #314, answered by the documents: `Binaries.open`, the design, the guide and the duties say that a commit id is not checked, opens held and draft content and must not be taken from a request unchecked. Left: `open` still serves every commit of the clone.
 
 *Where:* `CloneWrites.java:196-237`, `:257-260`; `Binaries.java:250-251`; `git-store/doc/usage.adoc:260-261`;
 `git-store/doc/design.adoc:3121-3130`.
@@ -133,7 +133,7 @@ that the target branch or a version of the document reaches.
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #313, an unknown key in a section only `git-store` reads, or in an entry of `repositories`, stops the start as `MALFORMED` and is named (GDR-STORE-20, `StoreConfigurationTest`). Left: a misspelled name of a section, and a misspelled key of `directory`, are ignored, since the tree is shared with other modules and the application.
+*Fixed:* #314, an unknown key in a section only `git-store` reads, or in an entry of `repositories`, stops the start as `MALFORMED` and is named (GDR-STORE-20, `StoreConfigurationTest`). Left: a misspelled name of a section, and a misspelled key of `directory`, are ignored, since the tree is shared with other modules and the application.
 
 *Where:* `StoreConfiguration.java:43-44`, `git-store/doc/usage.adoc:86`, `git-store/doc/design.adoc:2177-2178`.
 

@@ -160,7 +160,7 @@ Add the case to the design and to the Javadoc of `write`, and name `receive.fsck
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
 
-*Fixed:* #313, a finalize that would put or delete a path whose name is not UTF-8 is `MALFORMED` with nothing written (GDR-STORE-6, `FinalizedPathsTest`).
+*Fixed:* #314, a finalize that would put or delete a path whose name is not UTF-8 is `MALFORMED` with nothing written (GDR-STORE-6, `FinalizedPathsTest`).
 
 *Where:* `store/DocumentFinalization.java:719`, `:759-773`.
 

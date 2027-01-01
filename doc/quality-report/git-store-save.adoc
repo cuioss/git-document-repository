@@ -177,7 +177,7 @@ The Javadoc of `StoreWriter.save` and the outcome table of the guide (`git-store
 
 *Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
 
-*Fixed:* #313, an expected path that is no path of a repository is `MALFORMED`, and an expected id is compared at the paths of the step, its moves and binaries included (GDR-STORE-5, `SaveInputTest`). An id for a path the save does not write has no effect, as the requirement and the `@param` say.
+*Fixed:* #314, an expected path that is no path of a repository is `MALFORMED`, and an expected id is compared at the paths of the step, its moves and binaries included (GDR-STORE-5, `SaveInputTest`). An id for a path the save does not write has no effect, as the requirement and the `@param` say.
 
 *Where:* `store/ExplicitSave.java:410-416`; `store/SaveTrees.java:160-162`.
 
@@ -244,7 +244,7 @@ The returned version has `newerSaveExists` `true`, so a careful caller can notic
 
 *Severity:* medium. *Category:* security claim. *Verified:* reproduced.
 
-*Fixed:* #313, a save refuses a message with a control character other than a line break or a tab, the scissors line of Git or a line of the form of a reserved trailer as `MALFORMED`, nothing pushed (GDR-STORE-13, `SaveInputTest`, `IdentityTrailersTest`).
+*Fixed:* #314, a save refuses a message with a control character other than a line break or a tab, the scissors line of Git or a line of the form of a reserved trailer as `MALFORMED`, nothing pushed (GDR-STORE-13, `SaveInputTest`, `IdentityTrailersTest`).
 
 *Where:* `store/IdentityTrailers.java:450-458`, called by `store/SaveMessage.java:59-69`.
 
@@ -277,7 +277,7 @@ A NUL character also makes the commit malformed for Git. A clone with `transfer.
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
 
-*Fixed:* #313, `InCoreWriter` accepts the put when the same write deletes every file the parent holds below it, so the draft, the save and the finalize replace a directory by a file, in one draft and over two saves (`ReplacedDirectoryTest`). A put at a directory with a file nobody deleted stays refused.
+*Fixed:* #314, `InCoreWriter` accepts the put when the same write deletes every file the parent holds below it, so the draft, the save and the finalize replace a directory by a file, in one draft and over two saves (`ReplacedDirectoryTest`). A put at a directory with a file nobody deleted stays refused.
 
 *Where:* `store/SaveTrees.java:172-204`, `:302-323`; `store/DocumentFinalization.java:759-773`; `git-core/src/main/java/de/cuioss/git/document/core/InCoreWriter.java:317-320`.
 

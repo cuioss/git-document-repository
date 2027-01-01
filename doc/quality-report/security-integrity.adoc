@@ -183,7 +183,7 @@ Name the collection branches in the guide: verify them, and protect them against
 
 *Severity:* medium. *Category:* security claim. *Verified:* reproduced.
 
-*Fixed:* #313, by the owner's decision of 2027-01-01: a finalize of a document whose branch changes paths outside it is `REFUSED` with their number, nothing written (GDR-STORE-6, `FinalizedPathsTest`). Left: what a pushed commit changes in the document itself reaches `main` with the next finalize.
+*Fixed:* #314, by the owner's decision of 2027-01-01: a finalize of a document whose branch changes paths outside it is `REFUSED` with their number, nothing written (GDR-STORE-6, `FinalizedPathsTest`). Left: what a pushed commit changes in the document itself reaches `main` with the next finalize.
 
 *Attacker:* a person who may push to the working branch of a document. A reviewer has to approve the document.
 
