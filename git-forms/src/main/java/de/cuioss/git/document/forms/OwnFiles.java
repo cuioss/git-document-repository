@@ -33,8 +33,8 @@ import de.cuioss.git.document.store.StoreResult;
 /**
  * The files a call may write (GDR-FORMS-22): those below the directory of the document or entry it names, outside the
  * directory reserved to the library there ({@link DocumentLayout#isReserved}). The checks of a call read the directory
- * of its document only, so a file outside it would be saved without the frozen state, the rights, the reviewed commit
- * and the four-eyes rule of the document it belongs to. A file of the reserved directory is no content, so none of
+ * of its document only, so a file outside it would be saved without the frozen state, the rights, the reviewed
+ * revision and the review of the document it belongs to. A file of the reserved directory is no content, so none of
  * those rules would see a caller's change of it.
  * <p>
  * A call is checked at three points: its own edits as it passes them ({@link #edits}), the files the draft of its

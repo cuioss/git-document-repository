@@ -142,57 +142,47 @@ import org.jspecify.annotations.Nullable;
  * the verifier, each with the passed-on {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED}, nothing written
  * and no path named. Every attempt of a save checks the files the draft changes again.
  * <p>
- * A workflow with {@code reopen-on-save} has, in every finalized state that is not frozen, the transition
- * {@value DocumentUnits#REOPEN_ID} on {@code save} (GDR-FORMS-18), which the application performs for the first save of
- * a finalized document: its one commit holds the edits and the status in the state the clause names and carries the
- * trailer
- * {@code Transition: gdr-reopen}, and the next finalize gives the next version. It needs the right of the transition
- * {@code save} of the state it enters and no identity verification. In such a workflow no other save keeps a finalized document finalized:
- * {@link #complete} and {@link #reopen} on a document in a finalized state are
- * {@link FormsOutcome#TRANSITION_REFUSED} with the detail {@value TransitionOutcomes#STAGE_AFTER_REOPENING}, and the
- * workflow declares no transition on {@code save} from a finalized state into a finalized state.
+ * A finalized document is reopened by the transition {@value DocumentUnits#SAVE_ID} of its state (GDR-FORMS-18), which
+ * the application performs for the first save: its one commit holds the edits and the status in the state the transition
+ * leads to, with or without a change of content, and the next finalize gives the next version. In a finalized state
+ * with such a transition {@link #complete} and {@link #reopen} are {@link FormsOutcome#TRANSITION_REFUSED} with the
+ * detail {@value TransitionOutcomes#STAGE_AFTER_REOPENING}.
  * <p>
- * A {@link Change} may name the commit its reviewer saw ({@link Change#reviewed(String)}, GDR-FORMS-19). Such a call
- * saves no content of its own and is performed only while the branch still holds what was reviewed: the tip of the
- * target branch is that commit, or, on the branch a numbered kind shares, has it in its history with the directory of
- * the entry unchanged. It is checked on the clone before the verifier is called and on every attempt of the save
- * against the tip the attempt commits on; a branch that moved on, and a call that would save changed content, is
- * {@link FormsOutcome#CHANGED_SINCE_REVIEW}, nothing saved. The finalize is pinned to the commit that save wrote.
+ * A {@link Change} may name the revision its reviewer saw ({@link #revision(DocumentKey)},
+ * {@link Change#ofRevision(String)}) and a commit that holds it ({@link Change#reviewed(String)}), GDR-FORMS-19. Such a
+ * call saves no content of its own and is performed only while the tip of the target branch holds that revision; the
+ * commit must lie in the history of that tip and hold the revision too. It is checked on the clone before the verifier
+ * is called and on every attempt of the save against the tip the attempt commits on; other content there, and a call
+ * that would save changed content, is {@link FormsOutcome#CHANGED_SINCE_REVIEW}, nothing saved. The finalize is pinned
+ * to the commit that save wrote.
  * <p>
- * A transition that declares {@code distinct-from} is performed only by a person the rule does not name
- * (GDR-FORMS-20, {@link Transition.Distinct}): not by the {@code Actor} of the one newest commit since the last
- * version of the document or entry that carries any of the listed transitions, and, with {@code editors}, not by the
- * {@code Actor} of any save since the last version, nor by a call that saves changed content itself. The commits are
- * those that changed the directory of the document or entry and that its highest version does not hold. For a call
- * that saves, the rule is checked on the clone after the rights and before the verifier, and on every attempt of the
- * save; a call it names is {@link FormsOutcome#SAME_PERSON}, nothing saved. The listed transition must leave the commit
- * the rule reads: on {@code save} it is {@link FormsOutcome#NOTHING_RECORDED} when its save changes nothing. A commit
- * that changed the status alone is such a commit. A workflow without the clause asks nothing.
+ * A state that calls the review (GDR-FORMS-20) has the acts of the review as its transitions. {@code approve} and
+ * {@code changes} record a verdict ({@link ReviewRecord}, {@link #reviews(DocumentKey)}) and must name the revision or
+ * the commit it is given on; the {@link Change#note(String)} of a call belongs to them alone. A person who saved
+ * content since the last version gives none ({@link FormsOutcome#SAME_PERSON}), and nobody gives a second one on a
+ * revision ({@link FormsOutcome#VERDICT_GIVEN}). {@code finalize} needs the approvals the call of the review asks, of
+ * that many persons who saved nothing, on the revision it finalizes ({@link FormsOutcome#APPROVALS_MISSING}), and no
+ * request for changes on it ({@link FormsOutcome#CHANGES_REQUESTED}). These conditions are checked on the clone after
+ * the rights and before the verifier, on every attempt of a save and for a finalize that is resumed. The persons who
+ * saved are a list in the status, which every save of changed content extends by its caller.
  * <p>
  * A transition on {@code finalize} whose save succeeded and whose finalize did not is resumed by performing it again:
  * its {@code from} is not the current state, but when the workflow has a transition of that id on
  * {@code finalize} whose {@code to} is the current state, its right is asked and its identity verification runs
- * first, once, before the
- * fetch and before anything is written; then, when the clone, fetched through {@link StoreWriter#fetch()} (a failed
- * fetch passed on), shows no version of the saved state and that state entered from the transition's
- * {@code from} (the newest commit of the target branch that changed the status to another state holds {@code from}; a
- * document without a status counts as in the initial state) by a commit that carries the id of the transition in its
- * trailer
- * {@code Transition}, the tip is finalized into a version, pinned to it, without a second state
- * write and without the caller's edits. A state reached by another transition, such as a save that leads to the same
- * state or another finalize transition with the same {@code from} and {@code to}, and a state saved by a commit that
- * names no transition, is not resumed. A resumed call that names a reviewed commit finalizes only when the commit
- * that entered the state was saved onto what was reviewed and the tip still holds the document or entry as that
- * commit does; the rule {@code distinct-from} is applied to the resumed call on the fetched clone, after its
- * identity verification. The saved state has no version when the tip of the target branch holds the file in that state
- * and, for a document, no version of the key points at a commit that has the tip in its history, so the version is
- * decided by commit ancestry and a cycle back to data byte-identical to an earlier version is finalized again; for a
- * numbered entry, whose version commit has only {@code main} as its parent, when the commit the trailer
- * {@code Source-Commit} of the highest version's commit names, the finalized source commit the store records, does not
- * have in its history the newest commit of the tip that changed the entry's file, so a cycle byte-identical to that
- * version that was never finalized is finalized on retry, and a save of another entry does not lead to a second
- * version; only a version commit without that trailer falls back to the comparison of the file of the highest version
- * with the file of the tip, byte for byte.
+ * first, once, before the fetch and before anything is written. On the fetched clone (a failed fetch passed on) the
+ * transition is resumed when the state was entered from the transition's {@code from} (the newest commit of the target
+ * branch that changed the status to another state holds {@code from}; a document without a status counts as in the
+ * initial state) by a commit that carries the id of the transition in its trailer {@code Transition}, and no version
+ * holds that commit. A version of a document holds the commits of its history; a version of a numbered entry, whose
+ * version commit has only {@code main} as its parent, holds the history of the commit its trailer
+ * {@code Source-Commit} names, and only a version commit without that trailer is compared by the bytes of its file.
+ * So a cycle back to data byte-identical to an earlier version is finalized again, and a save of another entry or of
+ * the reserved directory leads to no second version. The tip is then finalized into a version, pinned to it, without a
+ * second state write and without the caller's edits. A state reached by another transition, such as a save that leads
+ * to the same state or another finalize transition with the same {@code from} and {@code to}, and a state saved by a
+ * commit that names no transition, is not resumed. A resumed call that names a reviewed revision or commit finalizes
+ * only when the commit that entered the state was saved onto what was reviewed and the tip still holds that revision;
+ * the conditions of the review are applied to it on the tip.
  * A branch that moved since is refused by the pin with nothing written.
  * Any other transition whose {@code from} is not the current state stays {@link FormsOutcome#TRANSITION_REFUSED}, and
  * so does a finalize transition whose saved state already has its version.
@@ -445,12 +435,12 @@ public final class DocumentTransitions {
      *         the content, the right of the transition {@code save} of the current state (detail
      *         {@value #CONTENT_ACCESS_DENIED_DETAIL}),
      *         {@link FormsOutcome#DOCUMENT_FROZEN} for a document or entry in a frozen state,
-     *         {@link FormsOutcome#CHANGED_SINCE_REVIEW} for a call that names a reviewed commit the branch moved on
-     *         from, {@link FormsOutcome#SAME_PERSON} for a performer the rule {@code distinct-from} names,
-     *         {@link FormsOutcome#NOTHING_RECORDED} for a transition on {@code save} that a {@code distinct-from} lists
-     *         and whose save changed nothing, {@link FormsOutcome#IDENTITY_NOT_VERIFIED} when the verifier
+     *         {@link FormsOutcome#CHANGED_SINCE_REVIEW} for a call that names a revision or a commit and finds other
+     *         content, {@link FormsOutcome#SAME_PERSON}, {@link FormsOutcome#VERDICT_GIVEN},
+     *         {@link FormsOutcome#APPROVALS_MISSING} and {@link FormsOutcome#CHANGES_REQUESTED} for the conditions of
+     *         the review, {@link FormsOutcome#IDENTITY_NOT_VERIFIED} when the verifier
      *         returned {@link VerificationResult#NOT_VERIFIED}, {@link FormsOutcome#SAVED_NOT_FINALIZED} for a
-     *         finalize that only completed an earlier finalize of another save, the saved state staying on the branch
+     *         finalize that completed earlier finalizes of other saves only, the saved state staying on the branch
      *         until the transition is performed again, or the passed-on outcome of the store or of Git, for example
      *         the non-success of the person directory that resolves the pseudonym of the caller,
      *         {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} when the access check or the verifier
@@ -662,8 +652,8 @@ public final class DocumentTransitions {
      * per distinct right, in the order of the transitions; a transition without a right is granted without a call. A
      * denied right is no refusal of the query: the transition is listed with {@link PossibleTransitions.Granted#NO}.
      * A check that could not decide is none either: every transition of that right is listed with
-     * {@link PossibleTransitions.Granted#UNKNOWN}, and the others are decided. The rule {@code distinct-from} of a
-     * transition the access check granted is read on the tip of the clone. What the offer grants, {@link #perform}
+     * {@link PossibleTransitions.Granted#UNKNOWN}, and the others are decided. The conditions of the
+     * review are read on the tip of the clone for an act the access check granted. What the offer grants, {@link #perform}
      * does not refuse for one of these reasons while nothing moved; it asks the check again. A finalize that a retry
      * would resume is not listed, since its {@code from} is not the current state. For a state the workflow does not
      * declare the answer holds no transition and no change of the content, and no right is asked. Nothing is written,

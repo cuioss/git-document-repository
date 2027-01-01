@@ -37,8 +37,7 @@ import org.jspecify.annotations.Nullable;
  *                    none and for a frozen state
  * @param frozen      whether the state is marked {@code frozen} (GDR-FORMS-17): nothing writes the document or
  *                    entry any more, and no transition leaves the state
- * @param transitions the transitions the engine offers in the current state, in the order of the unit, the
- *                    transition {@value DocumentUnits#REOPEN_ID} of a workflow with {@code reopen-on-save} last,
+ * @param transitions the transitions the engine offers in the current state, in the order of the unit,
  *                    unmodifiable
  * @since 0.1
  */
