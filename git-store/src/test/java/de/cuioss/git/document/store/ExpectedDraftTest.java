@@ -293,6 +293,29 @@ class ExpectedDraftTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-3: a file expected absent takes the place of a directory the write deletes, and of no other one")
+    void absenceAtADirectory(@Remote LocalRemote remote) throws Exception {
+        var key = key();
+        var file = pathOf(key);
+        var below = file + "/" + word();
+        startMain(remote.repository(), below, content());
+        var caller = persons.caller(Author.of("p" + word()));
+        try (var fixture = open(remote)) {
+            var binaries = fixture.writer().binaries();
+            var put = new GitTreeEdit.Put(file, content());
+            var absent = Map.of(file, ObjectId.zeroId().name());
+
+            var kept = binaries.draft(caller, key, List.of(put), Map.of(), absent, word());
+            var replaced = binaries.draft(caller, key, List.of(put, new GitTreeEdit.Delete(below)), Map.of(), absent,
+                    word());
+
+            assertAll(
+                    () -> assertEquals(CONFLICT, kept.outcome(), "a directory with a file nobody deletes"),
+                    () -> assertTrue(replaced.isOk(), () -> "a directory the write deletes: " + replaced.detail()));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-STORE-3: an expected blob id that is no object id and an expected path that is no path are MALFORMED")
     void malformedExpectations(@Remote LocalRemote remote) throws Exception {
         var key = key();

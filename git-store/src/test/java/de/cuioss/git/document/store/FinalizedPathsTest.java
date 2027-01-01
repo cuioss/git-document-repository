@@ -188,6 +188,24 @@ class FinalizedPathsTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-6: what the branch of a numbered collection changed outside the entry stays there and refuses nothing")
+    void foreignPathOnASharedBranch(@Remote LocalRemote remote) throws Exception {
+        var key = InputFixture.key(Kind.NUMBERED);
+        var onMain = Map.of("workflows/" + word(), word());
+        var main = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, null, onMain);
+        var path = InputFixture.below(key, word());
+        var content = word();
+        BranchHoldTest.commit(remote.repository(), StoreReferences.target(key), null,
+                Map.of(onMain.keySet().iterator().next(), word(), "schemas/" + word(), word(), path, content), main);
+        try (var fixture = InputFixture.open(remote, temp, key)) {
+            InputFixture.value(fixture.finalizeVersion());
+
+            assertEquals(BranchHoldTest.files(onMain, path, content), fixture.files(StoreReferences.MAIN),
+                    "the entry, and what main held");
+        }
+    }
+
+    @Test
     @DisplayName("GDR-STORE-6: a path outside the document that the branch took back and one main changed since do not count")
     void restoredPathAndChangeOfMain(@Remote LocalRemote remote) throws Exception {
         var key = InputFixture.key(Kind.PER_DOCUMENT);

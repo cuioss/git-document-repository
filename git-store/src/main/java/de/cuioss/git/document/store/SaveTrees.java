@@ -384,13 +384,19 @@ final class SaveTrees {
         return (mode.getBits() & FileMode.TYPE_MASK) == FileMode.TYPE_TREE;
     }
 
-    /** The blob id of a path on a commit; the zero id when the commit or the path is absent. */
+    /**
+     * The blob id of a path on a commit; the zero id when the commit or the path is absent, and for a directory, since a
+     * caller that expects no file at the path expects nothing else of it. Whether a written file may replace the
+     * directory is decided by {@link #overlaps}.
+     */
     private static ObjectId blob(Repository repository, String path, @Nullable RevCommit commit) throws IOException {
         if (commit == null) {
             return ObjectId.zeroId();
         }
         try (ObjectReader objects = repository.newObjectReader()) {
-            return RepositoryReader.findObjectId(objects, path, commit.getTree()).orElse(ObjectId.zeroId());
+            return RepositoryReader.findEntry(objects, path, commit.getTree())
+                    .filter(entry -> !FileMode.TREE.equals(entry.rawMode()))
+                    .map(RepositoryReader.PathEntry::objectId).orElse(ObjectId.zeroId());
         }
     }
 

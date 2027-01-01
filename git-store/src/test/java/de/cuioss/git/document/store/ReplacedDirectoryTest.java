@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -31,6 +32,7 @@ import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.eclipse.jgit.lib.ObjectId;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -85,6 +87,47 @@ class ReplacedDirectoryTest {
                     () -> assertEquals(Map.of(InputFixture.below(fixture.key(), directory), content),
                             fixture.files(fixture.target()), "the file alone"));
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Replacement.class)
+    @DisplayName("GDR-STORE-5: a caller that loaded the files of the directory and no file at its path replaces it")
+    void withTheExpectationsOfTheCaller(Replacement replacement, @Remote LocalRemote remote) throws Exception {
+        var directory = word();
+        try (var fixture = open(remote, Kind.PER_DOCUMENT, directory)) {
+            var file = InputFixture.below(fixture.key(), directory);
+            Map<String, String> expected = new TreeMap<>();
+            for (GitTreeEdit delete : deletes(fixture, directory)) {
+                expected.put(delete.path(), fixture.loaded(fixture.target(), delete.path()));
+            }
+            expected.put(file, ObjectId.zeroId().name());
+            var content = word();
+            var beside = InputFixture.below(fixture.key(), "z" + word());
+
+            var saved = switch (replacement) {
+                case DRAFT -> {
+                    fixture.draft(deletes(fixture, directory).getFirst(), deletes(fixture, directory).getLast(),
+                            InputFixture.put(file, content), InputFixture.put(beside, content));
+                    yield fixture.save(expected, word());
+                }
+                case STEP -> {
+                    fixture.draft(InputFixture.put(beside, content));
+                    yield fixture.save(expected, _ -> new SaveStep.Edits(List.of(
+                            deletes(fixture, directory).getFirst(), deletes(fixture, directory).getLast(),
+                            InputFixture.put(file, content))));
+                }
+            };
+
+            assertAll(
+                    () -> assertInstanceOf(SaveResult.Saved.class, saved, saved::toString),
+                    () -> assertEquals(Map.of(file, content, beside, content), fixture.files(fixture.target()),
+                            "the file in the place of the directory"));
+        }
+    }
+
+    /** What replaces the directory: the draft of the caller, or the step of the save. */
+    enum Replacement {
+        DRAFT, STEP
     }
 
     @Test

@@ -532,9 +532,12 @@ class DocumentTransitionsTest {
         return open(temp, remote, perDocumentDefinition(TestWorkflow.defaults()), new TestSigning(Integer.MAX_VALUE));
     }
 
-    /** Seeds {@code main} on the remote, which every finalize merges into. */
+    /**
+     * Seeds {@code main} on the remote, which every finalize merges into, without a file: a branch a test writes onto it
+     * holds the files of its document only, and would delete any other one.
+     */
     static ObjectId seedMain(LocalRemote remote) {
-        return commit(remote.repository(), StoreReferences.MAIN, Map.of("README.adoc", bytes("= Register\n")));
+        return commit(remote.repository(), StoreReferences.MAIN, Map.of());
     }
 
     private static List<GitTreeEdit> complete(DocumentKey key, String title) {

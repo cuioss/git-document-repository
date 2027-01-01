@@ -881,7 +881,9 @@ way the draft did not resolve:
 
 An addition below an existing directory is no overlap. A draft or a step that deletes every file of a directory and
 puts a file at its path resolves the second overlap: the save writes the file in the place of the directory, in one
-draft or over two saves, and the finalize carries both onto `main` (`ReplacedDirectoryTest`).
+draft or over two saves, and the finalize carries both onto `main` (`ReplacedDirectoryTest`). A directory at a path with
+the zero id is as expected, since the caller saw no file there; a file of it nobody deleted is the overlap above. The
+draft write with expected ids (<<GDR-STORE-27>>) takes it as absent only when the write itself deletes files of it.
 
 Two malformed arguments end the save as `NotSaved`, `StoreOutcome.MALFORMED`, naming neither value nor path. Nothing is
 fetched, written or pushed:
@@ -964,7 +966,8 @@ working or collection branch and the document's versions once. A missing branch 
   changes on `main` counts: a file of another document the branch holds as `main` does is no change. Onto an absent
   `main` every path of the branch counts. To finalize the document, a commit takes the foreign changes back on the
   branch. A gitlink or a name that is not UTF-8 is reported first. A numbered finalize copies the paths of its entry
-  only, so what else the shared branch changed stays there and refuses nothing (`FinalizedPathsTest`).
+  only, so what else the shared branch changed stays there and refuses nothing (`FinalizedPathsTest`). The merge is
+  computed first, so objects no reference reaches may stay in the clone after a refusal; no commit is written.
 * *File modes.* Every put keeps the source mode (`GitTreeEdit.Mode`): an executable stays `100755`, a symbolic link
   `120000`, a mode change alone is an edit, every other file is regular.
 * *Copy by id.* Every put is a `GitTreeEdit.PutBlob` of the blob id the source tree holds. The finalize reads no file,
@@ -2111,7 +2114,8 @@ Version tags stay lightweight; the source commit is named in the version commit,
 
 [#_message_rules]
 *Message.* `IdentityTrailers.checkMessage` refuses a caller's save message as `MALFORMED` before anything is written
-(<<GDR-STORE-3>>), in this order. Each detail names the rule, never the message:
+(<<GDR-STORE-3>>). It looks for a control character in the whole message first, then goes line by line through the other
+rules in this order. Each detail names the rule, never the message:
 
 [cols="3,3,4"]
 |===

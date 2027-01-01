@@ -173,15 +173,16 @@ class SaveInputTest {
 
         /** The ways a step touches a file the draft did not change. */
         enum Touch {
-            PUT, DELETE, MOVE_AWAY, MOVE_ONTO
+            PUT, DELETE, MOVE_AWAY, MOVE_ONTO, BINARY
         }
 
-        private SaveStep step(Touch touch, String path, String other) {
+        private SaveStep step(InputFixture fixture, Touch touch, String path, String other) {
             return _ -> switch (touch) {
                 case PUT -> new SaveStep.Edits(List.of(InputFixture.put(path, word())));
                 case DELETE -> new SaveStep.Edits(List.of(new GitTreeEdit.Delete(path)));
                 case MOVE_AWAY -> new SaveStep.Edits(List.of(), Map.of(), Map.of(path, other + "moved"));
                 case MOVE_ONTO -> new SaveStep.Edits(List.of(), Map.of(), Map.of(other, path));
+                case BINARY -> new SaveStep.Edits(List.of(), Map.of(path, fixture.upload(word())), Map.of());
             };
         }
 
@@ -211,7 +212,7 @@ class SaveInputTest {
                 var theirs = fixture.theirs(fixture.target(), path, word());
 
                 var result = fixture.save(Map.of(path, loaded),
-                        step(touch, path, InputFixture.below(fixture.key(), other)));
+                        step(fixture, touch, path, InputFixture.below(fixture.key(), other)));
 
                 assertAll(
                         () -> assertEquals(new SaveResult.Conflicting(List.of(path)), result, "their change"),
@@ -230,7 +231,7 @@ class SaveInputTest {
                 var path = InputFixture.below(fixture.key(), touched);
 
                 var result = fixture.save(Map.of(path, fixture.loaded(fixture.target(), path)),
-                        step(touch, path, InputFixture.below(fixture.key(), other)));
+                        step(fixture, touch, path, InputFixture.below(fixture.key(), other)));
 
                 assertInstanceOf(SaveResult.Saved.class, result);
             }

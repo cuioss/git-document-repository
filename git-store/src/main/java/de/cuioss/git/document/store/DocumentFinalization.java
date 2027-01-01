@@ -794,13 +794,10 @@ final class DocumentFinalization {
                 if (unchanged || shared && !belongs) {
                     continue;
                 }
-                if (FileMode.GITLINK.equals(mode)) {
-                    LOGGER.debug("A finalize would write a gitlink, which git-core cannot carry");
-                    return StoreResult.of(StoreOutcome.MALFORMED, GITLINK);
-                }
-                if (!Arrays.equals(Constants.encode(path), walk.getRawPath())) {
-                    LOGGER.debug("A finalize would change a file whose name is no UTF-8, which an edit cannot name");
-                    return StoreResult.of(StoreOutcome.MALFORMED, NOT_UTF_8);
+                @Nullable String refusal = refusal(path, walk.getRawPath(), mode);
+                if (refusal != null) {
+                    LOGGER.debug("A finalize ends at a changed path: %s", refusal);
+                    return StoreResult.of(StoreOutcome.MALFORMED, refusal);
                 }
                 if (!belongs) {
                     outside++;
@@ -812,6 +809,14 @@ final class DocumentFinalization {
             return StoreResult.of(StoreOutcome.REFUSED, request.source() + ": " + outside + OUTSIDE_DOCUMENT);
         }
         return StoreResult.ok(changes);
+    }
+
+    /** The detail of a changed path no edit can carry, a gitlink or a name that is no UTF-8; {@code null} for another. */
+    private static @Nullable String refusal(String path, byte[] rawPath, int mode) {
+        if (FileMode.GITLINK.equals(mode)) {
+            return GITLINK;
+        }
+        return Arrays.equals(Constants.encode(path), rawPath) ? null : NOT_UTF_8;
     }
 
     /**

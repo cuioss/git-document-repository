@@ -18,6 +18,7 @@ package de.cuioss.git.document.store;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -101,6 +102,12 @@ DocumentKey key, Repository remote) implements AutoCloseable {
 
     void draft(GitTreeEdit... edits) {
         value(writer.draft(caller, key, List.of(edits), word()));
+    }
+
+    /** Uploads a content for a draft or a step. */
+    BinaryRef upload(String content) {
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        return value(writer.binaries().upload(new ByteArrayInputStream(bytes), bytes.length));
     }
 
     SaveResult save(Map<String, String> expected, String message) {

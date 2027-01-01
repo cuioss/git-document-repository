@@ -436,7 +436,7 @@ public final class InCoreWriter {
                 continue;
             }
             String entry = treeEntry.getPathString();
-            if (directories(comparisonKey(entry)).stream().anyMatch(replaced::contains)) {
+            if (!replaced.isEmpty() && directories(comparisonKey(entry)).stream().anyMatch(replaced::contains)) {
                 return Optional.of(OVERLAPPING);
             }
             for (String name : prefixes(entry)) {

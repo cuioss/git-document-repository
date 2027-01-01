@@ -1082,7 +1082,7 @@ class InCoreWriterTest {
 
         @Test
         @DisplayName("GDR-CORE-4: a put of a file with the deletes of every file below its path replaces the directory by the file")
-        void putReplacesDirectory(@InMemory Repository repository) throws Exception {
+        void putReplacesDirectory(@InMemory Repository repository) {
             var directory = TestCommits.name();
             var first = directory + "/" + TestCommits.name();
             var second = directory + "/" + TestCommits.name() + "/" + TestCommits.name();
@@ -1124,7 +1124,7 @@ class InCoreWriterTest {
 
         @Test
         @DisplayName("GDR-CORE-4: a delete below a put is accepted where the parent holds no file there")
-        void putWithDeleteOfAbsentFile(@InMemory Repository repository) throws Exception {
+        void putWithDeleteOfAbsentFile(@InMemory Repository repository) {
             var directory = TestCommits.name();
             var other = TestCommits.name();
             var otherContent = content();

@@ -45,6 +45,7 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitions.Change;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.Binaries;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -220,6 +221,25 @@ class LoadedFileEditTest {
                     () -> assertEquals(new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
                                     "expectedBlobIds: not a full object id"), result,
                             "the detail names the rule, never the value"),
+                    () -> assertEquals(before, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-5: a transition without content whose expected path is no path of a repository ends MALFORMED")
+    void stateAloneWithNoRepositoryPath(@Remote LocalRemote remote) {
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.WORKFLOW)) {
+            var key = loadedThenChanged(remote, fixture);
+            var before = tip(remote.repository(), StoreReferences.target(key));
+
+            var result = fixture.transitions().perform(AUTHOR, ATTESTATION, key, "submit",
+                    new Change(List.of(), Map.of("/" + documentPath(key), blobId(data("Loaded", "owner"))),
+                            "Transition submit"));
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
+                            Binaries.INVALID_EXPECTED_PATH), result, "the detail names the rule, never the path"),
                     () -> assertEquals(before, tip(remote.repository(), StoreReferences.target(key)),
                             "nothing saved"));
         }

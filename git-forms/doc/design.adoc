@@ -4454,8 +4454,10 @@ the file back through `StoreWriter.draft`, or discards the draft.
 
 *Limits.*
 
-* A save an application makes through `StoreWriter` directly runs no step of `git-forms` and is not checked. A file it
-  puts on the working branch of a document reaches `main` with the finalize of that document.
+* A save an application makes through `StoreWriter` directly runs no step of `git-forms` and is not checked. A file of
+  the document it puts on the working branch reaches `main` with the finalize of that document, one below the reserved
+  directory included; a file outside the document refuses that finalize
+  (xref:../../git-store/doc/design.adoc#GDR-STORE-6[design of GDR-STORE-6]).
 * The check of a draft before a write and the write itself are two steps. A file written into the same draft in between
   is refused by the attempt of a save. `Attachments.attach` and `detach` and an `intermediate-save` write the draft of
   the clone only: they can succeed onto such a draft, and the next save refuses it.

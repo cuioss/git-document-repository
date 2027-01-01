@@ -127,15 +127,17 @@ final class ConfigurationTree {
             String segment = String.valueOf(entry.getKey());
             String key = path + segment;
             boolean found = entry.getKey() instanceof String && segment.indexOf('.') < 0;
-            if (found && sections.contains(key)) {
-                Optional<String> below = entry.getValue() instanceof Map<?, ?> nested
-                        ? unknownKey(nested, key + ".", known, sections, false)
-                        : Optional.empty();
-                if (below.isPresent()) {
-                    return below;
-                }
-            } else if (!(found && known.contains(key)) && !(open && isOfAnother(segment, known, sections))) {
-                return Optional.of(key);
+            Optional<String> unknown;
+            if (!found || !sections.contains(key)) {
+                boolean read = (found && known.contains(key)) || (open && isOfAnother(segment, known, sections));
+                unknown = read ? Optional.empty() : Optional.of(key);
+            } else if (entry.getValue() instanceof Map<?, ?> nested) {
+                unknown = unknownKey(nested, key + ".", known, sections, false);
+            } else {
+                unknown = Optional.empty();
+            }
+            if (unknown.isPresent()) {
+                return unknown;
             }
         }
         return Optional.empty();
