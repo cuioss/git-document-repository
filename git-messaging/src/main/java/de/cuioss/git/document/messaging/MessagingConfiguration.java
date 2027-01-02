@@ -82,7 +82,8 @@ Map<CommunicationType, String> channels) {
 
     private static final String IS_MISSING = " is missing";
     private static final String IS_MALFORMED = " is malformed";
-    private static final String UNKNOWN_KEY = ": unknown key";
+    private static final String IS_UNKNOWN = " is unknown";
+    private static final String UNNAMED_KEY = ": a key";
 
     /**
      * Copies the fallback chain and the mapping immutably, keeping their order.
@@ -115,10 +116,10 @@ Map<CommunicationType, String> channels) {
         }
         for (Object key : section.keySet()) {
             if (!(key instanceof String text)) {
-                return malformed(SECTION + UNKNOWN_KEY);
+                return malformed(SECTION + UNNAMED_KEY + IS_UNKNOWN);
             }
             if (!KNOWN.contains(text)) {
-                return malformed((NAMED.matcher(text).matches() ? SECTION + "." + text : SECTION) + UNKNOWN_KEY);
+                return malformed(SECTION + (NAMED.matcher(text).matches() ? "." + text : UNNAMED_KEY) + IS_UNKNOWN);
             }
         }
         var template = linkTemplate(section);

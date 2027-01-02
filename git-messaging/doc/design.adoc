@@ -261,10 +261,10 @@ channel
 |`messaging.inbox` |no |not read: the section of `git-messaging-inbox`
 |===
 
-*An unknown key is refused*, as `messaging.<key>: unknown key`. A misspelt `fallback` would otherwise leave the default
+*An unknown key is refused*, as `messaging.<key> is unknown`. A misspelt `fallback` would otherwise leave the default
 chain in force and send over a channel the operator excluded. The keys are checked before their values, so a misspelt
 `link-template` is named and not reported as missing. A key that is no text of up to 64 letters, digits, `_`, `.` and
-`-` is not repeated: the detail is `messaging: unknown key`.
+`-` is not repeated: the detail is `messaging: a key is unknown`.
 
 === Opening and selection
 
