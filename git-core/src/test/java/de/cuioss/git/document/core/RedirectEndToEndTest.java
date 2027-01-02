@@ -47,8 +47,6 @@ import de.cuioss.test.mockwebserver.dispatcher.ModuleDispatcherElement;
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
 import mockwebserver3.RecordedRequest;
-import okhttp3.tls.HandshakeCertificates;
-import okhttp3.tls.HeldCertificate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
@@ -215,11 +213,11 @@ class RedirectEndToEndTest {
         assertTrue(operations.initCache(cache).isOk(), "the cache repository is initialised");
         var commit = Generators.strings("0123456789abcdef", 40, 40).next();
         var credential = GitGenerators.credentials().next();
-        var certificate = new HeldCertificate.Builder().addSubjectAlternativeName(ADMITTED_HOST).build();
+        var certificate = TrustedServerCertificate.issue(ADMITTED_HOST);
         try (var other = new MockWebServer();
              var _ = TrustedServerCertificate.trust(TrustedServerCertificate.presentedBy(server, context),
                      certificate.certificate())) {
-            other.useHttps(new HandshakeCertificates.Builder().heldCertificate(certificate).build().sslSocketFactory());
+            other.useHttps(TrustedServerCertificate.serving(certificate));
             other.start();
             otherPort.set(other.getPort());
 

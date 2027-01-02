@@ -29,9 +29,12 @@ import java.util.Map;
 import java.util.UUID;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 
 
 import mockwebserver3.MockWebServer;
+import okhttp3.tls.HandshakeCertificates;
+import okhttp3.tls.HeldCertificate;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -103,6 +106,36 @@ final class TrustedServerCertificate implements AutoCloseable {
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /**
+     * Issues a certificate for a server of a test.
+     *
+     * @param host the host name the certificate is for
+     * @return the certificate with its key
+     */
+    static HeldCertificate issue(String host) {
+        return new HeldCertificate.Builder().addSubjectAlternativeName(host).build();
+    }
+
+    /**
+     * Returns the sockets of a server that presents a certificate.
+     *
+     * @param certificate the certificate with its key
+     * @return the socket factory of the server
+     */
+    static SSLSocketFactory serving(HeldCertificate certificate) {
+        return new HandshakeCertificates.Builder().heldCertificate(certificate).build().sslSocketFactory();
+    }
+
+    /**
+     * Returns a context that accepts every certificate of a host.
+     *
+     * @param host the host name
+     * @return the context
+     */
+    static SSLContext acceptingAll(String host) {
+        return new HandshakeCertificates.Builder().addInsecureHost(host).build().sslContext();
     }
 
     /**

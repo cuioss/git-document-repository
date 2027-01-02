@@ -53,8 +53,6 @@ import de.cuioss.test.mockwebserver.dispatcher.ModuleDispatcherElement;
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
 import mockwebserver3.RecordedRequest;
-import okhttp3.tls.HandshakeCertificates;
-import okhttp3.tls.HeldCertificate;
 import org.eclipse.jgit.lib.Config;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.Repository;
@@ -278,8 +276,7 @@ class CertificateCheckEndToEndTest {
 
         PermissiveDefaults() throws NoSuchAlgorithmException {
             context = SSLContext.getDefault();
-            SSLContext permissive = new HandshakeCertificates.Builder().addInsecureHost(ADMITTED_HOST).build()
-                    .sslContext();
+            var permissive = TrustedServerCertificate.acceptingAll(ADMITTED_HOST);
             SSLContext.setDefault(permissive);
             HttpsURLConnection.setDefaultSSLSocketFactory(permissive.getSocketFactory());
             HttpsURLConnection.setDefaultHostnameVerifier((_, _) -> true);
@@ -343,12 +340,11 @@ class CertificateCheckEndToEndTest {
     @ValueSource(booleans = {false, true})
     @DisplayName("GDR-CORE-2: a trusted certificate of another host is refused although the defaults of the JVM accept every host name")
     void permissiveDefaultsDoNotTrustTheHostName(boolean proxied) throws Exception {
-        var certificate = new HeldCertificate.Builder().addSubjectAlternativeName("other.example.invalid").build();
+        var certificate = TrustedServerCertificate.issue("other.example.invalid");
         try (var server = new MockWebServer();
              var _ = TrustedServerCertificate.trust(certificate.certificate());
              var _ = new PermissiveDefaults()) {
-            server.useHttps(new HandshakeCertificates.Builder().heldCertificate(certificate).build()
-                    .sslSocketFactory());
+            server.useHttps(TrustedServerCertificate.serving(certificate));
             // the answers to the plain connection, then those to the fetch
             enqueueUnauthorized(server, proxied, 1);
             enqueueUnauthorized(server, proxied, 4);
