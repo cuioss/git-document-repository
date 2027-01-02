@@ -20,24 +20,16 @@ that up to three plans run at once. It is done when every finding is fixed, refu
 
 ## Queue annotations
 
-- PLAN-01, PLAN-05, PLAN-07 — ready when PLAN-64, PLAN-65 and PLAN-66 of `libraries-iteration-2` have landed; each names which of them it needs.
-- PLAN-09 — running (operator, 2027-01-01); do not edit its spec.
+- PLAN-09 — shipped 2027-01-02 (#316 `7dded25e`, landings/PLAN-09.md), no blocker. What it left is deliverable 5 of PLAN-08.
+- PLAN-01, PLAN-05, PLAN-07 — ready: PLAN-64 (#317), PLAN-65 (#314) and PLAN-66 (#315) of `libraries-iteration-2` have landed.
 - PLAN-04, PLAN-10 — the last two; PLAN-10 rewrites documents above all modules, so it follows the modules.
-- Cross-epic waits are stated in prose in each spec: the field `Depends on` resolves ids of this epic only.
 
 ## Questions for the owner
 
-Left out of every plan; each needs a word or a setting of the owner:
+- SEC-D-6 — may dependency updates merge without a person? Recommended: not for JGit, snakeyaml-engine, json-schema, cui-http, the parent POM and plugins. #287 (the Maven wrapper) is open and carries the label `automerge`.
+- BUILD-6 — require resolved review threads (GitHub setting)? Recommended: yes. Read 2027-01-02: `required_review_thread_resolution` is `false`.
 
-- SEC-A-1 — limit the wait for the transport lock? Recommended: accept the documented limit.
-- SEC-B-5 — a setting that refuses a finalize over an unverified commit? Recommended: not now.
-- FORMS-C-4 — shall a template placeholder refuse a line feed? Recommended: no.
-- SEC-D-6 — may dependency updates merge without a person? Recommended: not for JGit, snakeyaml-engine, json-schema, cui-http, the parent POM and plugins.
-- BUILD-6 — require resolved review threads (GitHub setting)? Recommended: yes. Not read again on the server.
-- SEC-D-7/1 — switch on secret scanning and push protection (GitHub setting)? Recommended: yes. Not read again on the server.
-- SEC-D-7/2 — an SBOM and a build attestation? Recommended: in the parent POM, not here.
-
-Asked by the plan that needs the answer: FORMS-C-9 (PLAN-07), MSG-18 (PLAN-08), MSG-14 (PLAN-09), DOCS-18, DOCS-23, TEST-4 and SEC-C-8 (PLAN-10).
+Asked by the plan that needs the answer: FORMS-C-9 (PLAN-07), MSG-18 (PLAN-08), DOCS-18, DOCS-23, TEST-4 and SEC-C-8 (PLAN-10).
 
 ## Decisions
 
@@ -46,11 +38,20 @@ Asked by the plan that needs the answer: FORMS-C-9 (PLAN-07), MSG-18 (PLAN-08), 
 - 2027-01-01 — Three checks that several modules copy (path, colliding names, direction characters) are built once, in PLAN-01; the other plans call them.
 - 2027-01-01 — `git-store` has three plans in sequence (PLAN-05, 03, 04), because they share its design and usage guide.
 
+- 2027-01-02 — **MSG-14: attachments of messages are wanted** (owner, in the run of PLAN-09). No plan yet, see Watches.
+- 2027-01-02 — **handle-open, seven items decided by the orchestrator** (threshold 70, the knob; read at `7dded25e`).
+  (1) *SEC-A-1 is an accepted limit* (95): decided on 2026-12-29 in `libraries-iteration-2` (`epic.md`, handle-open (2)); the usage guide of `git-store` states it. No follow-up.
+  (2) *SEC-B-5: no setting refuses a finalize over an unverified commit* (95): not chosen by the operator on 2026-12-29 (there, handle-open (3)); a signature can be verified by commit id since #305.
+  (3) *SEC-D-7/1 is closed* (97): the GitHub API reads `secret_scanning` and `secret_scanning_push_protection` as `enabled`.
+  (4) *FORMS-C-4: a placeholder does not refuse a line feed* (85): `git-forms/doc/usage.adoc:1050-1056` states the effect and the remedy, a `pattern` on the field. No follow-up.
+  (5) *SEC-D-7/2: no SBOM plugin in this repository* (80): it belongs in the parent POM, for all projects. The operator can raise it there.
+  (6) *The marks of PLAN-64 to PLAN-66 are in the moved report* (95): the lines of #314 and #315 are copied, #317 wrote none, and a trial merge with `main` has no conflict and leaves no file in `doc/quality-report/`.
+  (7) *FORMS-A-5, FORMS-C-16 and MSG-5 are closed* (90): `distinct-from` is gone (#317); #315 closed the other two but for one test each, in PLAN-07 and PLAN-08.
+
 ## Open Defects
 
-- `doc/duties.adoc` links into `doc/quality-report/` at three places. They dangle from the land that carries the move until PLAN-01 has landed. — the move of 2027-01-01
+- `doc/duties.adoc` links into `doc/quality-report/` at three places. They dangle from the land that carries the move until PLAN-01 has landed (its deliverable 5). — the move of 2027-01-01
 
 ## Watches
 
-- PLAN-65 of `libraries-iteration-2` writes `*Fixed:*` lines into `doc/quality-report/`, and PLAN-64 and PLAN-66 are told to. Git follows the rename in a merge; check after each of the three landings that the lines arrived in `quality-report/` and that `doc/quality-report/` did not come back.
-- FORMS-A-5 (PLAN-64) and FORMS-C-16, MSG-5 (PLAN-66) count as in flight on the word of their specs. Check them at those landings.
+- **Attachments of messages are wanted and have no plan** (owner, 2027-01-02). How a body names them and what a channel receives is open (`doc/concepts/messaging.adoc`, _Open Questions_). It is a new feature, not a finding of the report.

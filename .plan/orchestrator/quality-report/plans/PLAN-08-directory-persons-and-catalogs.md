@@ -32,6 +32,9 @@ change expected, the files and the test.
    Findings: DIR-A-11, DIR-A-6, DIR-A-7, DIR-A-15, DIR-A-16, DIR-A-17, DIR-A-19, DIR-B-3, DIR-B-5, DIR-B-9, DIR-B-6, DIR-B-7/1, DIR-B-7/2, DIR-B-7/3, DIR-B-7/4, DIR-B-7/5, DIR-B-7/6, DIR-B-7/7, DIR-B-8, DIR-B-14, DIR-B-13, DIR-B-16, DOCS-6, DOCS-7, BUILD-1.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
+5. What the landing of PLAN-09 left in messaging (landings/PLAN-09.md). (a) No test holds the bound a message file is read with: without `isWithinBound` in `MessageFile.isSendable` every test passes, because `MessageBody.refusal()` already refuses the one case; decode a file with a link, and one with a document link, longer than `MAX_LENGTH`. (b) `git-messaging-inbox/doc/usage.adoc` says an empty list of holders means that nobody holds the role; it is also empty when only entries without a login hold it, and when the state names no role. (c) ADR-0014 D28 and the Javadoc of `Dispatch` say that a dropped delivery has a channel that serves the recipient; the delivery on that channel can have failed. Say what the design says. (d) 'No message' has two meanings in the inbox design, in `doc/module-reference.adoc` and in the text of `GIT_MESSAGING_INBOX-103`: a file that cannot be read, and one no send writes; the record counts both. (e) MSG-5: one inbox test that a truncated tree on one recipient branch stops only that inbox. (f) The sentence on mail headers in `git-messaging/doc/extending.adoc` cites RFC 5322 or goes
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-documents:ref-documentation
+   - Persona: implementer
 
 ## Questions to the Owner
 
@@ -64,6 +67,7 @@ change expected, the files and the test.
 - The pull request changes at most 80 files.
 - `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+- A message file with a link longer than the bound is foreign, and the test fails without the bound
 
 ## Claim Labels
 
@@ -114,6 +118,15 @@ change expected, the files and the test.
 - OBSERVED: `git-messaging/src/main/java/de/cuioss/git/document/messaging/MessageBody.java`
 - OBSERVED: `git-messaging/src/test/java/de/cuioss/git/document/messaging/MessageModelTest.java`
 - OBSERVED: `git-store/src/main/java/de/cuioss/git/document/store/PersonQuery.java`
+- OBSERVED: `git-messaging-inbox/src/test/java/de/cuioss/git/document/messaging/inbox/MessageFileTest.java`
+- OBSERVED: `git-messaging-inbox/src/test/java/de/cuioss/git/document/messaging/inbox/InboxBranchFaultTest.java`
+- OBSERVED: `git-messaging-inbox/src/main/java/de/cuioss/git/document/messaging/inbox/GitMessagingInboxLogMessages.java`
+- OBSERVED: `git-messaging-inbox/doc/LogMessages.adoc`
+- OBSERVED: `git-messaging-inbox/doc/design.adoc`
+- OBSERVED: `git-messaging-inbox/doc/usage.adoc`
+- OBSERVED: `git-messaging/src/main/java/de/cuioss/git/document/messaging/Dispatch.java`
+- OBSERVED: `git-messaging/doc/extending.adoc`
+- OBSERVED: `doc/adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc`
 
 ## Dependencies and Sequencing
 

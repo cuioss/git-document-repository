@@ -670,7 +670,7 @@ and `UNAVAILABLE` (raised by no operation of `git-core`). The texts are in `git-
 |[[DOCS-12]]DOCS-12
 |`git-messaging-inbox/doc/design.adoc:423`
 |The link goes to an anchor that does not exist.
-|`usage.adoc#_read_what_a_save_or_finalize_wrote`
+|`usage.adoc#_read_what_a_save_or_finalize_wrote` *Fixed:* #316.
 
 |[[DOCS-13]]DOCS-13
 |`git-as-document-persistence.adoc:171`, `schema-driven-documents.adoc:72`
@@ -713,7 +713,7 @@ not on its list.
 |ADR-0014:52-53, `:126`; `messaging.adoc:283`; `git-as-document-persistence.adoc:186-187`
 |Finished work is called open: the resolved sender, the binary content service, "seven modules".
 |ADR-0014:52-53: remove the sentence "That section records that `git-store` does not do this yet". Attachments: "Deferred
-(D16)", with the present reason. "the eight modules".
+(D16)", with the present reason. "the eight modules". *Fixed:* #316.
 
 |[[DOCS-21]]DOCS-21
 |ADR-0012:58; ADR-0015:146; ADR-0004:28-35; ADR-0017

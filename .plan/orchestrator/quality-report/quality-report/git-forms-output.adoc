@@ -359,6 +359,8 @@ A search without criteria and `ListDocuments` still show it. The guide has the c
 
 *Severity:* low. *Category:* consistency. *Verified:* reproduced.
 
+*Fixed in part:* #315, a document whose `document.yaml`, status or part is a link or above 16 MiB is unreadable and the search reports it (`DocumentSearchTest.statusThatIsNotHandedOver`). Left: no test with a linked `document.yaml`; PLAN-07 of this epic.
+
 *Where:* `git-store/src/main/java/de/cuioss/git/document/store/StoreIndex.java:1167-1172`, `DocumentEntries.java:114-118`, `DocumentIndex.java:418-433`.
 
 *Claimed:* For a document that cannot be decoded, "the search fails as a whole and returns no partial list" (`DocumentIndex.java:73-74`).

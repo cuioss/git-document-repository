@@ -292,6 +292,8 @@ Consider an operation that discards the drafts of a pseudonym.
 
 *Severity:* info. *Category:* consistency. *Verified:* by reading.
 
+*Fixed in part:* #316, for the first observation: the Javadoc of `Inbox.deliver`.
+
 * `Inbox.deliver` is public and stores the sender of the delivery without comparing it with the caller (`Inbox.java:241-262`).
   `Messaging` always passes the right pair, and the commit names the true author. The Javadoc could say that only `Messaging` calls it.
 * `doc/concepts/identity-and-signing.adoc:90-91` says that a commit erases the hash that links pseudonym and login. The history keeps it.
