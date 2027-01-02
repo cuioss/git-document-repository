@@ -65,6 +65,7 @@ import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.DisplayName;
@@ -86,6 +87,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>
  * The workflows, the outcomes and the details are the contract and kept as literals; ULIDs are generated.
  */
+@EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
 @DisplayName("The reserved directory of a document (GDR-FORMS-3, -5, -19, -20, -22)")
 class ReservedDirectoryTest {

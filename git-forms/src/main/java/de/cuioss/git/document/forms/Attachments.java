@@ -144,8 +144,10 @@ public final class Attachments {
      *
      * @param caller    the caller, whose draft receives the file and its entry
      * @param key       the document or entry; the ULID of the draft of a new entry of a numbered kind
-     * @param name      the display name: 1 to 255 characters without a control character
-     * @param mediaType the media type the uploader declares: 1 to 255 characters without a control character
+     * @param name      the display name: 1 to 255 characters without a control character or an
+     *                  unpaired surrogate
+     * @param mediaType the media type the uploader declares: 1 to 255 characters without a control character or an
+     *                  unpaired surrogate
      * @param content   the content, read up to one byte past the declared size; the caller closes it
      * @param size      the size of the content in bytes, declared before it is read
      * @param message   the message of the draft commit
@@ -385,7 +387,10 @@ public final class Attachments {
         }
     }
 
-    /** The content of {@value DocumentLayout#DOCUMENT_FILE} with the change of the entries applied. */
+    /**
+     * The content of {@value DocumentLayout#DOCUMENT_FILE} with the change of the entries applied. A reserved block or
+     * an entry of the files that is no mapping is refused: the change would replace what it holds.
+     */
     private FormsResult<byte[]> changed(Optional<byte[]> content, String documentPath,
             Consumer<Map<String, @Nullable Object>> entry) {
         Map<String, @Nullable Object> document = new LinkedHashMap<>();
@@ -399,6 +404,11 @@ public final class Attachments {
             if (!Reserved.recordsNoOtherKind(document, kind.id())) {
                 return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
                         documentPath + ": " + Reserved.OTHER_KIND));
+            }
+            Optional<String> noMapping = Reserved.noMappingOfFiles(document);
+            if (noMapping.isPresent()) {
+                return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                        documentPath + ": " + noMapping.get()));
             }
         }
         entry.accept(document);

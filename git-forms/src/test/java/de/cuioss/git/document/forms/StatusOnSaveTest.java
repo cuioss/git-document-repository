@@ -60,6 +60,7 @@ import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.lib.ObjectId;
@@ -79,6 +80,7 @@ import org.junit.jupiter.api.io.TempDir;
  * The workflows, the transitions, the states and the details are the contract and kept as literals; ULIDs are
  * generated.
  */
+@EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
 @DisplayName("DocumentTransitions, the status on a save (GDR-FORMS-3, GDR-FORMS-5)")
 class StatusOnSaveTest {

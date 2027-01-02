@@ -35,10 +35,10 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The file itself is stored as {@code files/<id>.<ext>} ({@link DocumentLayout#file}); its path holds the ULID and the
  * extension only, never the display name, which is content like every other field. The display name is one to
- * {@value #MAX_NAME_LENGTH} characters (code points) without a control character, otherwise free text. The extension
+ * {@value #MAX_NAME_LENGTH} characters (code points) without a control character or an unpaired surrogate, otherwise free text. The extension
  * is the text after the last {@code .} of the display name, lower-cased, when it is one to ten characters of
  * {@code [a-z0-9]}; a name without such an extension gives a file without one. The media type is what the uploader
- * declared: one to {@value #MAX_NAME_LENGTH} characters without a control character, not checked against the content.
+ * declared: one to {@value #MAX_NAME_LENGTH} characters without a control character or an unpaired surrogate, not checked against the content.
  * {@link #toString()} renders the id and the size only, never the name (GDR-NFR-3).
  *
  * @param id        the ULID of the attached file
@@ -63,6 +63,9 @@ public record Attachment(String id, String name, String mediaType, long size) {
 
     /** The detail of data whose attached files cannot be listed. */
     static final String NOT_A_LIST = "gdr.files: not a mapping of attached files";
+
+    private static final String NOT_A_TEXT =
+            ": not 1 to 255 characters without a control character or an unpaired surrogate";
 
     private static final Pattern EXTENSION = Pattern.compile("[a-z0-9]{1,10}");
 
@@ -94,8 +97,8 @@ public record Attachment(String id, String name, String mediaType, long size) {
      * @param size      the size in bytes
      * @return {@link FormsOutcome#OK} with the attached file, or {@link FormsOutcome#INVALID} whose detail names the
      *         argument and the rule, never a value: {@code id: not a ULID}, {@code name: not 1 to 255 characters
-     *         without a control character}, {@code mediaType: not 1 to 255 characters without a control character} or
-     *         {@code size: negative}
+     *         without a control character or an unpaired surrogate}, {@code mediaType: not 1 to 255 characters without
+     *         a control character or an unpaired surrogate} or {@code size: negative}
      * @throws NullPointerException if {@code id}, {@code name} or {@code mediaType} is {@code null}
      */
     public static FormsResult<Attachment> of(String id, String name, String mediaType, long size) {
@@ -196,18 +199,22 @@ public record Attachment(String id, String name, String mediaType, long size) {
             return Optional.of("id: not a ULID");
         }
         if (!isText(name)) {
-            return Optional.of("name: not 1 to 255 characters without a control character");
+            return Optional.of("name" + NOT_A_TEXT);
         }
         if (!isText(mediaType)) {
-            return Optional.of("mediaType: not 1 to 255 characters without a control character");
+            return Optional.of("mediaType" + NOT_A_TEXT);
         }
         return size < 0 ? Optional.of("size: negative") : Optional.empty();
     }
 
-    /** Whether a text is one to {@value #MAX_NAME_LENGTH} code points without a control character. */
+    /**
+     * Whether a text is one to {@value #MAX_NAME_LENGTH} code points without a control character or an unpaired
+     * surrogate, which UTF-8 cannot hold, so that no file could carry it.
+     */
     private static boolean isText(String text) {
         return !text.isEmpty() && text.codePointCount(0, text.length()) <= MAX_NAME_LENGTH
-                && text.codePoints().noneMatch(Character::isISOControl);
+                && text.codePoints().noneMatch(codePoint -> Character.isISOControl(codePoint)
+                        || Character.getType(codePoint) == Character.SURROGATE);
     }
 
     /**

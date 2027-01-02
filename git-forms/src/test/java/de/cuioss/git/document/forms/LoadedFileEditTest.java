@@ -50,6 +50,8 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,6 +64,7 @@ import org.junit.jupiter.api.io.TempDir;
  * <p>
  * The titles and owners are the contract of the two cases and kept as literals; ULIDs are generated.
  */
+@EnableGeneratorController
 @DisplayName("DocumentTransitions, a loaded file sent back whole after another writer's save (GDR-FORMS-5)")
 class LoadedFileEditTest {
 
@@ -73,6 +76,14 @@ class LoadedFileEditTest {
 
     private static String documentPath(DocumentKey key) {
         return directory(key) + DocumentLayout.DOCUMENT_FILE;
+    }
+
+    /** The file of a document with another title, every other key as it is. */
+    private static byte[] retitled(String document, String title) {
+        var codec = new YamlDocumentCodec(DocumentTransitionsTest.schema());
+        Map<String, @Nullable Object> data = new LinkedHashMap<>(value(codec.decode(bytes(document))));
+        data.put("title", title);
+        return codec.encode(data);
     }
 
     /** A document the user loaded, and the save of another writer that changes its title afterwards. */
@@ -166,7 +177,7 @@ class LoadedFileEditTest {
             Map<String, byte[]> changed = new LinkedHashMap<>();
             loaded.forEach((path, content) -> changed.put(path, bytes(content)));
             changed.put(documentPath(key),
-                    bytes(loaded.get(documentPath(key)).replace("First", "Title of the other writer")));
+                    retitled(loaded.get(documentPath(key)), "Title of the other writer"));
             var before = commit(remote.repository(), target, changed, tip(remote.repository(), target));
             value(fixture.writer().fetch());
             var summary = directory(key) + "narrative/summary.adoc";

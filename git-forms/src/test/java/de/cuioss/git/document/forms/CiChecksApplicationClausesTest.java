@@ -46,6 +46,7 @@ import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.workflow.model.Clause;
 import de.cuioss.workflow.spi.ClauseSpec;
 import de.cuioss.workflow.spi.Finding;
@@ -64,6 +65,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * <p>
  * The option, the places, the lines and the exit codes are the contract and kept as literals; ULIDs are generated.
  */
+@EnableGeneratorController
 @DisplayName("The checks for CI read a unit with clauses of the application (GDR-FORMS-4, GDR-FORMS-16, GDR-FORMS-20)")
 class CiChecksApplicationClausesTest {
 
@@ -120,7 +122,7 @@ class CiChecksApplicationClausesTest {
         return switch (main) {
             case "list" -> new Call(ListDocuments::run, List.of(gitDir(remote), configuration, ALIAS));
             case "output" -> new Call(VerifyOutput::run, List.of(gitDir(remote), StoreReferences.target(key),
-                    VerifyOutput.PER_DOCUMENT, DocumentTransitionsTest.COLLECTION,
+                    DocumentTransitionsTest.COLLECTION,
                     directory.resolve("schemas/item.schema.json").toString(),
                     Files.writeString(directory.resolve("item.adoc.tpl"), DocumentTransitionsTest.TEMPLATE).toString(),
                     directory.resolve("workflows/approval.yaml").toString()));

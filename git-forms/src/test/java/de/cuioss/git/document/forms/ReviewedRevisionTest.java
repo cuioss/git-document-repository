@@ -64,6 +64,7 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.lib.ObjectId;
@@ -80,6 +81,7 @@ import org.junit.jupiter.api.io.TempDir;
  * <p>
  * The workflow, the outcome and its details are the contract and kept as literals; ULIDs are generated.
  */
+@EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
 @DisplayName("DocumentTransitions, the reviewed revision (GDR-FORMS-19)")
 class ReviewedRevisionTest {

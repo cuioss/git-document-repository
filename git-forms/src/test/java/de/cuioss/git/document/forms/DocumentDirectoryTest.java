@@ -45,6 +45,7 @@ import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -190,6 +191,24 @@ class DocumentDirectoryTest {
                     () -> assertNull(tip(remote.repository(), StoreReferences.target(invalid)), "nothing saved"),
                     () -> assertEquals("reason: late\n", stored(remote, valid).get(valid.id() + "/parts/details.yaml"),
                             "the part is stored below parts/"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-4: a save over a split part that is a symbolic link is MALFORMED, nothing committed")
+    void linkedSplitPart(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var part = directory(key) + "parts/details.yaml";
+        try (var fixture = open(remote, schema(false))) {
+            var refused = fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of(
+                    put(key, "document.yaml", FIELDS),
+                    new GitTreeEdit.Put(part, bytes("reason: late\n"), GitTreeEdit.Mode.SYMLINK)));
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
+                            part + ": not a regular file"), refused, "refused as the check of the output refuses it"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing committed"));
         }
     }
 

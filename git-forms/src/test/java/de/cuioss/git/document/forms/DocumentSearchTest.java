@@ -563,6 +563,29 @@ class DocumentSearchTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-FORMS-11: a document whose document.yaml is a symbolic link cannot be read, and is found once repaired")
+    void linkedDocumentFile(@Remote LocalRemote remote) throws Exception {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var key = item();
+        var ref = StoreReferences.target(key);
+        var whole = files(key, REVIEW, List.of(GIP), false);
+        var tip = commitWithMode(remote.repository(), ref, whole, directory(key) + DocumentLayout.DOCUMENT_FILE,
+                FileMode.SYMLINK, main);
+        try (var search = open(remote, new TestCatalogs())) {
+            var whileLinked = search.find(DocumentQuery.kind("item"));
+            DeadlineBoundariesTest.commitAt(remote.repository(), ref, whole, T, tip);
+
+            value(search.fixture().writer().fetch());
+
+            var repaired = search.keys(DocumentQuery.kind("item"));
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "documents: " + COLLECTION + "/" + key.id()
+                            + ": " + DocumentIndex.UNDECODABLE), whileLinked, "there, and not readable"),
+                    () -> assertEquals(List.of(key), repaired, "the repaired document is found"));
+        }
+    }
+
     /**
      * Without the paths the index tells, a status that is a symbolic link reads as no status, so the document is
      * answered in the initial state, and one above 16 MiB leaves its whole branch unread. The link and the file that
@@ -1003,8 +1026,13 @@ class DocumentSearchTest {
             var twoRepositories = List.of(items(), elsewhere);
             var oneCollection = List.of(notes(), sameCollection);
             var documents = search.documents();
+            var notIndexed = List.of(items(), notes());
 
             assertAll(
+                    () -> assertEquals("index: opened without a collection of the kinds",
+                            assertThrows(IllegalArgumentException.class,
+                                    () -> new DocumentIndex(notIndexed, index, clone, catalogs),
+                                    "an index without the collection of one kind").getMessage(), "the rule only"),
                     () -> assertThrows(IllegalArgumentException.class,
                             () -> new DocumentIndex(none, index, clone, catalogs), "no kind"),
                     () -> assertThrows(IllegalArgumentException.class,

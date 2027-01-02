@@ -976,16 +976,17 @@ The record `Attachment` (`id`, `name`, `mediaType`, `size`) is one such entry:
 |Component |Rule
 
 |`id` |a ULID, drawn by `attach`
-|`name` |1 to 255 characters (code points) without a control character, otherwise free text
-|`mediaType` |what the uploader declared, 1 to 255 characters without a control character; not checked against the
-content
+|`name` |1 to 255 characters (code points) without a control character or an unpaired surrogate, otherwise free text
+|`mediaType` |what the uploader declared, 1 to 255 characters without a control character or an unpaired surrogate; not
+checked against the content
 |`size` |the size of the content in bytes, not negative
 |===
 
 `extension()` is the text after the last `.` of the name, lower-cased, when it matches `[a-z0-9]{1,10}`; a name
 without such an extension gives the file `files/<ulid>`. `Attachment.of` returns a component outside its rule as
-`INVALID`, naming the argument (`name: not 1 to 255 characters without a control character`). `Attachment.list(data)`
-reads the entries of decoded data, and `toString()` renders the id and the size, never the name
+`INVALID`, naming the argument (`name: not 1 to 255 characters without a control character or an unpaired surrogate`).
+UTF-8 cannot hold an unpaired surrogate, so no file could carry such a name. `Attachment.list(data)` reads the entries
+of decoded data, and `toString()` renders the id and the size, never the name
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 `Attachments`, created per kind over a `StoreWriter` with the kind's `DocumentUnits` and the application's `AccessCheck`
@@ -1060,6 +1061,10 @@ its last writer left it, and the caller repeats the call (`AttachmentsTest.overt
 `changedBeforeEveryWrite`). So no write of `attach` or `detach` replaces a draft write it did not read, and the file
 and its entry are written in one commit or not at all. An application that writes `document.yaml` into a draft keeps
 the key `gdr` as it read it.
+
+A `gdr` or a `gdr.files` of the draft that is no mapping is refused as the passed-on `MALFORMED` with the detail
+`<path>: gdr: no mapping` or `<path>: gdr.files: no mapping`. Nothing is written, since the change would replace what
+the key holds (`AttachmentsTest.malformedReservedBlock`).
 
 *Removal.* A removed file is gone from the tip and stays in the history of every branch and version that held it
 (xref:../../doc/concepts/data-protection.adoc[Data Protection]).
@@ -1195,7 +1200,12 @@ The attempt is refused:
   whose UTF-8 size exceeds 16 MiB, the bound the check reads a file to, worded as the check words a file it refuses
   unread. So the save never commits an output the check could not read back;
 * with the passed-on `MALFORMED` of `DocumentLayout.join` (<<GDR-FORMS-3>>) for data nested deeper than 128 levels once
-  joined with their parts, so the save ends with that result, not a step failure.
+  joined with their parts, so the save ends with that result, not a step failure;
+* with the passed-on `MALFORMED` and the detail `<path>: not a regular file` for a split part or a fragment that
+  the attempt holds as a symbolic link, as the check of the commit refuses it (`DocumentTransitionsTest.linkedFragment`,
+  `DocumentDirectoryTest.linkedSplitPart`). The save writes `document.yaml` and the status itself, as regular files.
+  A kind without a template
+  generates nothing and reads no fragment, so a linked fragment of such a kind is saved.
 
 The step reads the attempt's files through the store's view, which bounds every blob by `ExplicitSave.BLOB_LIMIT`
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21]). That bound is 16 MiB, equal to
@@ -1244,11 +1254,12 @@ The main class `VerifyOutput` runs the check from CI, without the application an
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.VerifyOutput [--path <path>] [--clause <place>:<keyword>]... <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file> <workflow-file>
+java ... de.cuioss.git.document.forms.VerifyOutput [--path <path>] [--clause <place>:<keyword>]... <git-dir> <revision> <collection> <schema-file> <template-file> <workflow-file>
 ----
 
 The arguments describe the one kind to check, so the class reads neither `kinds.yaml` nor the repository registry: the
-layout (`per-document` or `numbered`), the collection, and the schema, template and workflow files. The workflow
+collection, and the schema, template and workflow files. The documents of a per-document kind and the entries of a
+numbered one lie in directories of the same form, so no argument tells the two apart. The workflow
 file is the unit of the kind, read in the standard dialect with the clauses of the application the run declares
 (<<ci-clauses>>). It is given no id of a
 kind, so it is the one read that does not compare the recorded kind (<<GDR-FORMS-15>>): it checks the output of
@@ -1279,14 +1290,17 @@ first one is saved (`VerifyOutputTest#mistypedCollection`). The repository at `<
 | `1` | An output mismatches or is missing; each such output path is printed on one line of standard output.
 | `2` | A run that checked no output; a usage error; an argument that is no valid path; a schema, template or
 workflow file that is missing, a symbolic link or reached through one, too large or refused;
-a collection that is no name segment; a repository that cannot be opened;
+a collection that is no name segment; a split property of the schema that is no name segment, named as `gdr-split`;
+a repository that cannot be opened;
 any other non-success. Printed to standard error as `<outcome> <detail>`.
 |===
 
 Data nested too deep is such a non-success: `MALFORMED` with the detail of the join. Only the opening of the repository
 maps to `NOT_A_REPOSITORY git-dir: not a repository`. Every printed line is one line: a backslash of a path or detail
-is printed as `\\`, and a control character, line separator or paragraph separator as `\uXXXX`. So a commit path
-holding a line feed is printed on one line, and a CI consumer reads one path per line. Nothing printed names data, a
+is printed as `\\`. A control character, a format character such as a bidirectional override, a line or paragraph
+separator and an unpaired surrogate are printed as `\uXXXX`, per UTF-16 unit. So a commit path
+holding a line feed is printed on one line, and a CI consumer reads one path per line. Two paths that differ in
+such a character only are printed differently (`VerifyOutputTest.printable`). Nothing printed names data, a
 pseudonym or a secret (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 [#GDR-FORMS-5]
@@ -1970,7 +1984,9 @@ library writes nothing to it (`TransitionGuards.notWritableIn`):
 * `possible` answers `OK` with no transition, `editable()` `NO` and `frozen()` `false`, and asks no right;
 * reading, `ListDocuments`, the index and the search still answer the document (`DocumentStatus.state`). They show a
   state the unit does not declare: the state the status names, or that name behind `?` where the unit declares a
-  state of the same name, since the document is not in that state of the unit.
+  state of the same name, since the document is not in that state of the unit;
+* such a document has no deadline, since a deadline belongs to a declared state. It is in neither the due search nor
+  `Deadlines.statuses`.
 
 The document is written again once the unit has a place for its status: the state is added back, the unit declares a
 migration for it, or the status is moved by a writer outside `DocumentTransitions`. A state that was frozen under its
@@ -2670,7 +2686,8 @@ deadlines are `StageSet.deadlines(state)` minus those whose `when` the entry rec
 evaluated by their rule below. The enum `Deadlines.Status` is computed on every call and never stored:
 
 * `MET`: the document holds a value in the `met-by` field of the deadline, whatever the value and whenever it was
-  entered. A value is anything but an absent key, `null` and the empty string;
+  entered. A value is anything but an absent key, `null` and the empty string, so `false`, an empty list and an empty
+  mapping meet the deadline (`DeadlineRulesTest.metByCountsEveryValueButNullAndAnEmptyText`);
 * `MISSED`: not met, and due at or before `at`;
 * `OPEN`: not met, and due after `at`.
 
@@ -2686,12 +2703,12 @@ deadlines with their due instants (<<GDR-FORMS-11>>). A deadline that is met is 
 The instant a document entered its current state comes from the state's history, not the index. An index entry holds
 what the contributor kept from the files at one commit, so it cannot hold when the state was entered. That instant is
 the commit time of the oldest commit of the trailing run of commits whose status names that state. It is read with
-`RepositoryReader.history` of `git-core`, for the directory of the document, from the commit the index holds for the
-source (`StoreIndex.commitId`). A save of content alone leaves the status as it is, so it lies within the run and
-moves nothing (`DeadlinesTest#contentAloneKeepsTheEnteringInstant`). A state left and entered again starts a new
-run, so `within` restarts. A document without a status is in the initial state (<<status>>) since the first commit
-of its file (`DeadlinesTest#withoutAStatus`). The walk is over the directory and not the status alone, because a
-commit that removes `document.yaml` beside its status changes no status and still ends the run
+`RepositoryReader.history` of `git-core`, for the directory of the document. It starts at the commit the published view
+of the index names for the source of the entry (`StoreIndex.View`). A save of content alone leaves the status as it is,
+so it lies within the run and moves nothing (`DeadlinesTest#contentAloneKeepsTheEnteringInstant`). A state left and
+entered again starts a new run, so `within` restarts. A document without a status is in the initial state (<<status>>)
+since the first commit of its file (`DeadlinesTest#withoutAStatus`). The walk is over the directory and not the status
+alone, because a commit that removes `document.yaml` beside its status changes no status and still ends the run
 (`DeadlinesTest#documentRemovedBesideItsStatus`).
 
 The walk ends at the first commit whose status names another state
@@ -2745,16 +2762,18 @@ occurrence that leaves that range, or whose multiple of a `Period` leaves the ra
 search thus ends on the latest occurrence that exists, and a due `review-interval` is never dropped, however close
 `at` lies to the end of the range.
 
-`due` and `statuses` read the index and the clone only; they write no file, reference or object and keep nothing
-between calls. Both answer only from an index known to be current, by one rule in one order (`DocumentIndex.current`,
-<<GDR-FORMS-11>>): `statuses` asks it before it reads a document, and a stale index, a closed one included, or one a
-refresh changed while the call asked ends it as the passed-on `UNAVAILABLE` with the detail
+`statuses` and the due search read the index and the clone only; they write no file, reference or object and keep
+nothing between calls. Both answer only from an index known to be current, by one rule in one order
+(`DocumentIndex.current`, <<GDR-FORMS-11>>): `statuses` asks it before it reads a document, and a stale index, a closed
+one included, or one a refresh changed while the call asked ends it as the passed-on `UNAVAILABLE` with the detail
 `documents: the index is stale` and no list, since such an index may lack a document or hold an earlier state
 (`DeadlinesTest.NotCurrent`). A
 document whose current file cannot be read ends the call with the passed-on `MALFORMED`
 (`deadlines: <id>: the file cannot be read`); a history or an earlier version Git cannot read ends it with its Git
-outcome passed on; never an exception. By the lane design decision of PLAN-29 the first such failure ends the whole listing, so a caller never
-takes an incomplete listing for a complete one. A detail names the key and the problem, never a data value or a pseudonym
+outcome passed on; never an exception. The first such failure ends the whole listing, so a caller never
+takes an incomplete listing for a complete one. An index opened without the collection of the kind is a mistake of the
+program: `statuses` throws `IllegalArgumentException`, since the index would list no deadline of the kind
+(`DeadlinesTest.indexWithoutTheCollection`). A detail names the key and the problem, never a data value or a pseudonym
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 [#GDR-FORMS-7]
@@ -3228,8 +3247,8 @@ decoded, that records another kind (<<GDR-FORMS-15>>) or holds a state of its ow
 decoded, is kept as `DocumentEntry.unreadable()`, so that a search reports it. So is a document whose
 `document.yaml`, status or part the index does not hand over (`IndexContributor.Document.withheld()`), a symbolic link
 or a file above 16 MiB: without its status it would be answered in its initial state
-(`DocumentSearchTest.statusThatIsNotHandedOver`). Any other such file beside them, a text or the report, changes nothing
-(`DocumentSearchTest.linkBesideTheData`). The contributor throws for no content.
+(`DocumentSearchTest.statusThatIsNotHandedOver`, `linkedDocumentFile`). Any other such file beside them, a text or the
+report, changes nothing (`DocumentSearchTest.linkBesideTheData`). The contributor throws for no content.
 
 The tag fields and the marked fields are found in one walk over the structure of the schema and the joined data
 (`SchemaFields`, <<field-lookup>>), without a validation. So a document that no longer matches its schema, because a
@@ -3246,7 +3265,8 @@ tags and of marked fields; the name, the field values, the tags and the pointers
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-22[GDR-STORE-22]). The application builds it from the
 definitions of the kinds it keeps in that repository, the `StoreIndex<DocumentEntry>` opened with their contributors,
 the writer's bare clone and the `CatalogResolver`. Two definitions with one kind id or one collection, kinds of more
-than one repository and an empty list are an `IllegalArgumentException`.
+than one repository and an empty list are an `IllegalArgumentException`. So is an index opened without the collection
+of a kind, which would answer every search for that kind with nothing (`DocumentSearchTest.construction`).
 
 `DocumentQuery` is the query record. Every criterion narrows the match, and an unset one restricts nothing:
 
@@ -3547,8 +3567,7 @@ The recorded kind is the `id` of the kind in `kinds.yaml`, so that `id` is fixed
 The library keeps no former id of a kind. A kind whose `id` is changed there:
 
 * no longer matches the files saved under the earlier id, and each is `MALFORMED`: no transition, stage operation or
-  attached file, an unreadable entry in the indexes of the stages and the deadlines, a line left out of
-  `ListDocuments`;
+  attached file, an unreadable entry in the library index, a line left out of `ListDocuments`;
 * is not repaired by rewriting `gdr.kind` at the tip: the reads of the history check the kind too. The deadlines of a
   state pass over a revision of another kind and count from the oldest revision of the state run that can be read
   (`Deadlines.run`, <<GDR-FORMS-6>>), which can be later than the state was entered. A resumed finalize reads back to
@@ -3564,7 +3583,7 @@ The collection of the kind, which names its branches and directories, is as fixe
 The tests are `RecordedKindTest`, `StateMergeTest.kindOfTheSaveIsRecorded`, `AttachmentsTest.otherKindRefused` and
 `OutputCheckTest.otherKindRecorded`: every save writes the kind, also over a draft that names another one; a tip that
 records another kind, or one that is no string, refuses the transition with the tip unchanged; an attach onto such a
-file writes no draft; both contributors keep such a file as unreadable; the output check refuses such a file.
+file writes no draft; the index contributor keeps such a file as unreadable; the output check refuses such a file.
 
 [#GDR-FORMS-16]
 == GDR-FORMS-16: Listing the Documents of a Repository
@@ -3728,8 +3747,9 @@ kind has printed the lines of the earlier ones: the exit code 2 says that the ou
 it loaded, are no output of the class: they go where the logging of the run sends them, which for the default of
 `java.util.logging` is standard error too
 (link:https://docs.oracle.com/en/java/javase/25/docs/api/java.logging/java/util/logging/ConsoleHandler.html[`ConsoleHandler`]).
-Every printed line is one line: a backslash is printed as `\\`, and a control character, line separator or paragraph
-separator as `\uXXXX`, so a name that holds a tabulator or a line feed stays one column of one line.
+Every printed line is one line, escaped as `VerifyOutput` escapes it (<<GDR-FORMS-4>>). So a name that holds a
+tabulator or a line feed stays one column of one line, and a format character is visible
+(`ListDocumentsTest.invisibleCharactersOfAName`).
 
 The tests are `ListDocumentsTest`: the lines of a repository with a per-document and a numbered kind, the name with
 and without `--names` and in no log record, the escaping, the unreadable documents, the content that is no document,

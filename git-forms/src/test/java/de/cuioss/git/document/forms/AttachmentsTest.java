@@ -63,11 +63,14 @@ import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.lib.ObjectId;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * The attached files of a document (GDR-FORMS-3): {@link Attachments#attach} streams the content into the draft under
@@ -78,6 +81,7 @@ import org.junit.jupiter.api.io.TempDir;
  * <p>
  * Display names, media types and the texts of the refusals are the contract and kept as literals.
  */
+@EnableGeneratorController
 @DisplayName("Attachments (GDR-FORMS-3)")
 class AttachmentsTest {
 
@@ -165,7 +169,7 @@ class AttachmentsTest {
     /** The edits of a complete document: its fields and the fragment the template inserts. */
     private static List<GitTreeEdit> fields(DocumentKey key, String title) {
         return List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data(title, "owner")),
-                new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
+                new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes(UserTexts.fragments().next())));
     }
 
     @Test
@@ -173,9 +177,10 @@ class AttachmentsTest {
     void attachThenSave(@Remote LocalRemote remote) throws Exception {
         seedMain(remote);
         var key = document();
+        var title = UserTexts.titles().next();
         try (var fixture = open(remote)) {
             var attachments = attachments(fixture);
-            performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", fields(key, "First")));
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", fields(key, title)));
             ObjectId before = Objects.requireNonNull(tip(fixture.bareClone(), draftOf(AUTHOR, key)));
 
             var attachment = attached(attachments.attach(AUTHOR, key, "Offer 2026 (final).PDF", PDF, stream(CONTENT),
@@ -201,7 +206,7 @@ class AttachmentsTest {
                             "the content, byte for byte"),
                     () -> assertEquals(FormsResult.ok(List.of(attachment)), Attachment.list(decoded(
                             inDraft.get(directory(key) + DocumentLayout.DOCUMENT_FILE))), "the entry in the draft"),
-                    () -> assertEquals("First", decoded(inDraft.get(directory(key) + DocumentLayout.DOCUMENT_FILE))
+                    () -> assertEquals(title, decoded(inDraft.get(directory(key) + DocumentLayout.DOCUMENT_FILE))
                             .get("title"), "the fields of the draft kept"),
                     () -> assertArrayEquals(CONTENT, fromDraft, "opened at the draft commit"),
                     () -> assertEquals(key, saved.key(), "saved"),
@@ -305,7 +310,7 @@ class AttachmentsTest {
                 Ulid.next());
         var unread = new Unread();
         var attachment = new Attachment(Ulid.next(), "a.pdf", PDF, 1);
-        var name = "name: not 1 to 255 characters without a control character";
+        var name = "name: not 1 to 255 characters without a control character or an unpaired surrogate";
         try (var fixture = open(remote)) {
             var attachments = attachments(fixture);
 
@@ -319,7 +324,7 @@ class AttachmentsTest {
                             attachments.attach(AUTHOR, key, "a".repeat(256), PDF, unread, 1, "Attach"),
                             "256 characters"),
                     () -> assertEquals(FormsResult.of(FormsOutcome.INVALID,
-                                    "mediaType: not 1 to 255 characters without a control character"),
+                                    "mediaType: not 1 to 255 characters without a control character or an unpaired surrogate"),
                             attachments.attach(AUTHOR, key, "a.pdf", "", unread, 1, "Attach"), "no media type"),
                     () -> assertEquals(FormsResult.of(FormsOutcome.INVALID, "size: negative"),
                             attachments.attach(AUTHOR, key, "a.pdf", PDF, unread, -1, "Attach"), "a negative size"),
@@ -501,6 +506,32 @@ class AttachmentsTest {
                                     documentPath + ": gdr.kind: not the kind of the collection")), attached,
                             "the path and the rule, neither the recorded kind nor the kind of the collection"),
                     () -> assertNull(tip(fixture.bareClone(), draftOf(AUTHOR, key)), "no draft written"));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"'gdr: text', 'gdr: no mapping'", "'gdr: {files: text}', 'gdr.files: no mapping'",
+            "'gdr: {files: [a]}', 'gdr.files: no mapping'"})
+    @DisplayName("GDR-FORMS-3: attach and detach on a draft whose reserved block or files are no mapping are MALFORMED, the draft unchanged")
+    void malformedReservedBlock(String line, String problem, @Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var documentPath = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        var attachment = new Attachment(Ulid.next(), "a.pdf", PDF, 1);
+        try (var fixture = open(remote)) {
+            value(fixture.writer().draft(AUTHOR, key,
+                    List.of(new GitTreeEdit.Put(documentPath, bytes("title: a\n" + line + "\n"))), "Autosave"));
+            var before = tip(fixture.bareClone(), draftOf(AUTHOR, key));
+            var attachments = attachments(fixture);
+
+            var detached = attachments.detach(AUTHOR, key, attachment, "Remove");
+            var attached = attachments.attach(AUTHOR, key, "a.pdf", PDF, stream(CONTENT), CONTENT.length, "Attach");
+
+            var refused = FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, documentPath + ": " + problem));
+            assertAll(
+                    () -> assertEquals(refused, detached, "detach names the file and the key"),
+                    () -> assertEquals(refused, attached, "attach names the file and the key"),
+                    () -> assertEquals(before, tip(fixture.bareClone(), draftOf(AUTHOR, key)), "the draft unchanged"));
         }
     }
 

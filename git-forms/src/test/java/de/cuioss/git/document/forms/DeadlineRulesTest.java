@@ -28,11 +28,13 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 
@@ -248,6 +250,8 @@ class DeadlineRulesTest {
                          Map.of(DocumentTransitionsTest.collection(definition.kind()), DocumentIndex.contributor(definition))))) {
 
                 var before = statusesOf(deadlines.statuses(index, fixture.bareClone(), reportDue.minusMillis(1)));
+                var listed = Objects.requireNonNull(
+                        deadlines.statuses(index, fixture.bareClone(), reportDue).value());
                 var atDue = statusesOf(deadlines.statuses(index, fixture.bareClone(), reportDue));
                 var due = DueSearch.due(definition, index, fixture.bareClone(), reportDue);
 
@@ -266,6 +270,11 @@ class DeadlineRulesTest {
                                         new Tracked(reported, "review", report, reportDue, Status.MET), true,
                                         new Tracked(emptyReport, "review", report, reportDue, Status.MISSED), true),
                                 atDue, "at the due instant: missed, the bound inclusive; a met deadline stays met"),
+                        () -> assertEquals(Stream.concat(Stream.of(open),
+                                        Stream.of(open, reported, emptyReport)
+                                                .sorted(Comparator.comparing(DocumentKey::id))).toList(),
+                                listed.stream().map(Tracked::key).toList(),
+                                "the answer, due first, then the reports of one due instant by key"),
                         () -> assertEquals(3, Objects.requireNonNull(due.value()).size(), "the missed deadlines"),
                         () -> assertTrue(Objects.requireNonNull(due.value()).stream().noneMatch(
                                 found -> found.key().equals(reported)), "a met deadline is not due"),
@@ -494,6 +503,21 @@ class DeadlineRulesTest {
                         define(schema, workflow), what),
                 () -> assertTrue(define(schema, workflow.replace("{ state: review, field: " + pointer + " }",
                         "{ state: review, within: P3D }")).isOk(), "met-by may be marked: the index holds no value"));
+    }
+
+    @ParameterizedTest(name = "GDR-FORMS-6: a met-by field that holds {0} is set: {1}")
+    @CsvSource({"false, true", "0, true", "[], true", "{}, true", "text, true", "'\"\"', false", "null, false"})
+    void metByCountsEveryValueButNullAndAnEmptyText(String written, boolean met) {
+        String schema = SCHEMA.replace("\"note\": {\"type\": \"string\"}", "\"note\": {}");
+        var definition = Objects.requireNonNull(define(schema,
+                WORKFLOW.replace("met-by: reported-at", "met-by: note")).value());
+        var key = document();
+        var path = directory(key) + DocumentLayout.DOCUMENT_FILE;
+
+        var entry = DocumentIndex.contributor(definition).contribute(new IndexContributor.Document(key,
+                StoreReferences.target(key), TestWorkflow.stored(path, bytes("note: " + written + "\n"), "review")));
+
+        assertEquals(met ? Set.of(0) : Set.of(), Objects.requireNonNull(entry).met(), "the position of the deadline");
     }
 
     private static Map<Tracked, Boolean> statusesOf(FormsResult<List<Tracked>> statuses) {

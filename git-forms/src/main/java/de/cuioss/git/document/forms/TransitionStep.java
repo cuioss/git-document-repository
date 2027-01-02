@@ -981,7 +981,8 @@ final class TransitionStep implements SaveStep {
 
     /**
      * The files of an attempt, with the file of the document or entry replaced by the content the step writes, and the
-     * part of a stage operation by the part the step writes.
+     * part of a stage operation by the part the step writes. A symbolic link the attempt holds at any other path is no
+     * regular file, as for the check of a commit.
      */
     private static final class Overlay implements OutputCheck.DocumentFiles {
 
@@ -1016,6 +1017,32 @@ final class TransitionStep implements SaveStep {
         @Override
         public List<String> paths(String directory) {
             return attempt.paths(directory);
+        }
+
+        @Override
+        public boolean irregular(String requested) {
+            return !written(requested)
+                    && attempt.mode(requested).filter(GitTreeEdit.Mode.SYMLINK::equals).isPresent();
+        }
+
+        @Override
+        public List<String> irregularPaths(String directory) {
+            return attempt.modes(directory).entrySet().stream()
+                    .filter(file -> file.getValue() == GitTreeEdit.Mode.SYMLINK && !written(file.getKey()))
+                    .map(Map.Entry::getKey).toList();
+        }
+
+        /**
+         * Whether the step writes a path, as a regular file whatever the attempt holds there. Without a status the
+         * step takes the file of the document as the attempt holds it and writes neither.
+         */
+        private boolean written(String requested) {
+            if (content.status() != null
+                    && (path.equals(requested) || AttemptWrite.statusPath(path).equals(requested))) {
+                return true;
+            }
+            GitTreeEdit.@Nullable Put put = part;
+            return put != null && put.path().equals(requested);
         }
     }
 }

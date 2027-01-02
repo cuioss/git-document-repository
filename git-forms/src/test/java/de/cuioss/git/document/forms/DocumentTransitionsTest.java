@@ -79,6 +79,7 @@ import de.cuioss.git.document.store.Trailer;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -117,6 +118,7 @@ import org.junit.jupiter.api.io.TempDir;
  * The schema, the template, the workflows and the attestation are literals, being the contract; ULIDs and the values
  * of the data are generated or fixed per test.
  */
+@EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
 @DisplayName("DocumentTransitions (GDR-FORMS-4, GDR-FORMS-5)")
 class DocumentTransitionsTest {
@@ -554,7 +556,8 @@ class DocumentTransitionsTest {
 
     private static List<GitTreeEdit> complete(DocumentKey key, String title) {
         return List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data(title, "owner")),
-                new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
+                new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc",
+                        bytes(UserTexts.fragments().next())));
     }
 
     private static DocumentTransitions.Result.Performed performed(DocumentTransitions.Result result) {
@@ -575,7 +578,8 @@ class DocumentTransitionsTest {
             String... transitions) {
         DocumentTransitions.Result.@Nullable Performed last = null;
         for (String transition : transitions) {
-            List<GitTreeEdit> edits = "edit".equals(transition) ? complete(key, "First") : List.of();
+            List<GitTreeEdit> edits = "edit".equals(transition) ? complete(key, UserTexts.titles().next())
+                    : List.of();
             last = performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, transition, edits));
         }
         return Objects.requireNonNull(last, "at least one transition");
@@ -1090,6 +1094,32 @@ class DocumentTransitionsTest {
                     () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
                             notPerformed.outcome(), "the passed-on FAILED of the bounded blob read of the store"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing committed"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-4: a save over a fragment that is a symbolic link is MALFORMED, nothing committed")
+    void linkedFragment(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var fragment = directory(key) + "narrative/summary.adoc";
+        var author = TestPersons.caller("p-author");
+        try (var fixture = open(remote)) {
+            perform(fixture, key, "edit");
+
+            var refused = fixture.perform(author, ATTESTATION, key, "submit",
+                    List.of(new GitTreeEdit.Put(fragment, bytes("other.adoc"), GitTreeEdit.Mode.SYMLINK)));
+            var untouched = tip(remote.repository(), StoreReferences.target(key));
+            var repaired = fixture.perform(author, ATTESTATION, key, "submit",
+                    List.of(new GitTreeEdit.Put(fragment, bytes("text\n"))));
+
+            assertAll(
+                    () -> assertEquals(new DocumentTransitions.Result.NotPerformed(
+                            new FormsResult.PassedOn(StoreOutcome.MALFORMED), fragment + ": not a regular file"),
+                            refused, "refused as the check of the output refuses it"),
+                    () -> assertNull(untouched, "nothing committed"),
+                    () -> assertInstanceOf(DocumentTransitions.Result.Performed.class, repaired,
+                            "a regular file in its place is saved"));
         }
     }
 
