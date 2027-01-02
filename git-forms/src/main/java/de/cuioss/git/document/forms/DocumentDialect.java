@@ -56,7 +56,6 @@ import org.jspecify.annotations.Nullable;
  *     notify quality/reviewer
  *     link next approve [noop] ()
  *         right approve
- *         distinct-from submit
  *         do doc.perform
  *             performed -&gt; approved
  * </pre>
@@ -64,17 +63,31 @@ import org.jspecify.annotations.Nullable;
  * <ul>
  * <li>on a state {@value #FINALIZED} (a transition into the state finalizes), {@value #FROZEN} (a document finalized
  * into the state is never written again, GDR-FORMS-17) and {@value #NOTIFIED} with {@code <team>/<role>};</li>
- * <li>in the header {@value #REOPEN_ON_SAVE} with a state that is not marked {@value #FINALIZED} (GDR-FORMS-18);</li>
+ * <li>on a state that calls the review {@value #REVIEW_RIGHT} with the id of an act of the review and the right a
+ * caller needs to perform it, once per act (GDR-FORMS-20);</li>
  * <li>on a transition {@value #MECHANISM} with {@code intermediate-save}, {@code save} or {@code finalize} (without
  * it a transition into a state marked {@value #FINALIZED} is on {@code finalize} and every other on {@code save}),
  * {@value #STEP_UP} with {@value #YES} or {@value #NO} (without it a transition on {@code finalize} requires
- * identity verification and every other does not), {@value #RIGHT} with the right a caller needs to perform it and
- * {@value #DISTINCT_FROM} with ids of transitions of the unit and the word
- * {@value Transition.Distinct#EVERY_EDITOR} (GDR-FORMS-20).</li>
+ * identity verification and every other does not) and {@value #RIGHT} with the right a caller needs to perform
+ * it.</li>
  * </ul>
- * A right stands on a transition and never on a state. The content of a document in a state is saved by the
- * transition {@value DocumentUnits#SAVE_ID} of that state, which stays in the state on the mechanism {@code save}; its
- * right is the right a caller needs to change the content there (GDR-FORMS-5).
+ * A state may call the review the library ships instead of waiting for transitions of its own (GDR-FORMS-20). The call
+ * names the approvals a finalize takes, {@code 0}, {@code 1} or {@code 2}, and routes the two ends of the review; the
+ * acts of the review are then the transitions of the state:
+ * <pre>
+ * state review
+ *     review-right approve approver
+ *     call document.review(approvals = 2)
+ *         finalized -&gt; approved
+ *         withdrawn -&gt; draft
+ * </pre>
+ * The transition {@value DocumentUnits#SAVE_ID} of a finalized state reopens the document (GDR-FORMS-18): it runs the
+ * action {@value #REOPEN_ACTION} and routes its one outcome {@value #REOPENED} to the state editing starts in.
+ * <p>
+ * A right stands on a transition and never on a state, but for the acts of a review, whose unit no application writes.
+ * The content of a document in a state is saved by the
+ * transition {@value DocumentUnits#SAVE_ID} of that state, which stays in the state on the mechanism {@code save}, or
+ * reopens a finalized one; its right is the right a caller needs to change the content there (GDR-FORMS-5).
  * A clause stands at most once at its place. A value of {@value #RIGHT} and of {@value #NOTIFIED} is written without a
  * blank, in the characters the text format of the engine takes in a clause.
  * <p>
@@ -92,11 +105,17 @@ public final class DocumentDialect {
     /** The relation of every transition to its state. */
     public static final String RELATION = "next";
 
-    /** The action every transition runs. */
+    /** The action every transition runs that does not reopen a document. */
     public static final String ACTION = "doc.perform";
 
     /** The one outcome of {@value #ACTION}, which a transition routes to the state it enters. */
     public static final String OUTCOME = "performed";
+
+    /** The action of the transition {@value DocumentUnits#SAVE_ID} that reopens a finalized document (GDR-FORMS-18). */
+    public static final String REOPEN_ACTION = "doc.reopen";
+
+    /** The one outcome of {@value #REOPEN_ACTION}, routed to the state editing starts in. */
+    public static final String REOPENED = "reopened";
 
     /** The clause of a state a transition into which finalizes. */
     public static final String FINALIZED = "finalized";
@@ -110,17 +129,14 @@ public final class DocumentDialect {
     /** The clause of a transition that names the right a caller needs to perform it. */
     public static final String RIGHT = "right";
 
-    /** The clause of the header that names the state a save of a finalized document reopens it into. */
-    public static final String REOPEN_ON_SAVE = "reopen-on-save";
+    /** The clause of a state that calls the review that names an act of it and the right a caller needs for the act. */
+    public static final String REVIEW_RIGHT = "review-right";
 
     /** The clause of a transition that names its mechanism. */
     public static final String MECHANISM = "mechanism";
 
     /** The clause of a transition that says whether it requires identity verification. */
     public static final String STEP_UP = "step-up";
-
-    /** The clause of a transition that names the persons its performer must differ from. */
-    public static final String DISTINCT_FROM = "distinct-from";
 
     /** The word of {@value #STEP_UP} for a transition that requires identity verification. */
     public static final String YES = "yes";
@@ -188,19 +204,22 @@ public final class DocumentDialect {
 
     private static Dialect.Builder<Object, Object> standardBuilder() {
         return Dialect.<Object, Object>builder()
-                .words(Words.builder().scope(SCOPE, Scope.Terminal.OPTIONAL, false).unitTypes(SCOPE)
-                        .relations(RELATION).build())
+                .words(Words.builder().scope(SCOPE, Scope.Terminal.OPTIONAL, false)
+                        .scope(ReviewUnit.SCOPE, Scope.Terminal.FORBIDDEN, true)
+                        .unitTypes(SCOPE, ReviewUnit.SCOPE).relations(RELATION).build())
                 .clause(new Mark(FINALIZED))
                 .clause(new Mark(FROZEN))
                 .clause(new Notified())
                 .clause(new Value(RIGHT, Set.of(Place.ACT)))
-                .clause(new OneWord(REOPEN_ON_SAVE, Set.of(Place.HEADER), Set.of()))
+                .clause(new ReviewRight())
                 .clause(new OneWord(MECHANISM, Set.of(Place.ACT),
                         Arrays.stream(Mechanism.values()).map(Mechanism::fileName)
                                 .collect(Collectors.toUnmodifiableSet())))
                 .clause(new OneWord(STEP_UP, Set.of(Place.ACT), Set.of(YES, NO)))
-                .clause(new Listed(DISTINCT_FROM))
-                .action(new Perform())
+                .atom(new ReviewUnit.Independent())
+                .atom(new ReviewUnit.Enough())
+                .action(new Perform(ACTION, OUTCOME))
+                .action(new Perform(REOPEN_ACTION, REOPENED))
                 .ruleSet(DocumentRules.all());
     }
 
@@ -294,31 +313,29 @@ public final class DocumentDialect {
         }
     }
 
-    /** A clause of a transition with a list of words, separated by blanks. */
-    private record Listed(String keyword) implements ClauseSpec {
+    /** The clause of a state that names an act of the review it calls and the right of that act. */
+    private record ReviewRight() implements ClauseSpec {
+
+        @Override
+        public String keyword() {
+            return REVIEW_RIGHT;
+        }
 
         @Override
         public Set<Place> places() {
-            return Set.of(Place.ACT);
+            return Set.of(Place.STATE);
         }
 
         @Override
         public List<Finding> check(Clause clause) {
-            if (clause.tokens().isEmpty()) {
-                return broken(clause, "takes at least one word");
-            }
-            return text(clause).split(" ").length == clause.tokens().size() ? List.of()
-                    : broken(clause, "takes words separated by blanks");
+            String[] words = text(clause).split(" ", -1);
+            return words.length == 2 && ReviewUnit.ACTS.contains(words[0]) ? List.of()
+                    : broken(clause, "takes an act of the review and a right");
         }
     }
 
-    /** The action of every transition: it changes nothing and has the one outcome a transition routes. */
-    private static final class Perform implements Action<Object, Object> {
-
-        @Override
-        public String id() {
-            return ACTION;
-        }
+    /** The action of a transition: it changes nothing and has the one outcome a transition routes. */
+    private record Perform(String id, String outcome) implements Action<Object, Object> {
 
         @Override
         public List<ParameterDeclaration> parameters() {
@@ -327,13 +344,13 @@ public final class DocumentDialect {
 
         @Override
         public Map<String, OutcomeClass> outcomes() {
-            return Map.of(OUTCOME, OutcomeClass.Core.SUCCESS);
+            return Map.of(outcome, OutcomeClass.Core.SUCCESS);
         }
 
         @Override
         public ActionResult<Object> run(Object subject, Arguments args, Parameters params, Instance instance,
                 Instant now) {
-            return new ActionResult.Outcome<>(OUTCOME, List.of());
+            return new ActionResult.Outcome<>(outcome, List.of());
         }
     }
 }

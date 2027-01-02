@@ -38,7 +38,10 @@ public enum FormsOutcome implements FormsResult.Outcome {
     /** Mandatory fields missing: raised by a transition that checks {@code required} (GDR-FORMS-2). */
     MANDATORY_FIELDS_MISSING,
 
-    /** Mismatch: raised by the check of the generated output against its data. */
+    /**
+     * Mismatch: raised by the check of the generated output against its data, and by a resumed finalize whose tip holds
+     * another output than the library generated (GDR-FORMS-5); no version is made then.
+     */
     MISMATCH,
 
     /**
@@ -60,11 +63,9 @@ public enum FormsOutcome implements FormsResult.Outcome {
     ACCESS_DENIED,
 
     /**
-     * Saved, not finalized: raised by a transition on {@code finalize} whose save succeeded but whose finalize only
-     * completed an earlier, incomplete finalize of another save: the store reports {@code Version.newerSaveExists()},
-     * or, for a numbered entry, the completed version's {@code Source-Commit} does not hold the saved state although the
-     * files of the entry have the same bytes. The saved state stays on the working or collection branch, and
-     * performing the transition again finalizes it into a version (GDR-FORMS-5).
+     * Saved, not finalized: raised by a transition on {@code finalize} whose save succeeded and whose finalize
+     * completed earlier, incomplete finalizes only, so no version holds the saved state. That state stays on the
+     * working or collection branch, and performing the transition again finalizes it into a version (GDR-FORMS-5).
      */
     SAVED_NOT_FINALIZED,
 
@@ -85,22 +86,36 @@ public enum FormsOutcome implements FormsResult.Outcome {
     DOCUMENT_FROZEN,
 
     /**
-     * Changed since the review: raised by a transition performed with the commit its reviewer saw (GDR-FORMS-19) when
-     * the tip of the branch is no longer that commit, or when the call would save content of its own; the detail names
-     * the rule, never data, and nothing is saved.
+     * Changed since the review: raised by a transition that names the revision or the commit its actor saw
+     * (GDR-FORMS-19) when the document is not at that revision or no longer holds the content of that commit, when the
+     * commit is not in the history of the tip, or when the call would save content of its own. A later commit that
+     * leaves the content as it is raises nothing. The detail names the rule, never data, and nothing is saved.
      */
     CHANGED_SINCE_REVIEW,
 
     /**
-     * Same person: raised by a transition that declares {@code distinct-from} (GDR-FORMS-20) when its performer wrote a
-     * commit the rule names since the last version; the detail names no pseudonym, and nothing is saved.
+     * Same person: raised by a verdict of a review (GDR-FORMS-20) whose performer saved content of the document or
+     * entry since its last version; the detail names no pseudonym, and nothing is saved.
      */
     SAME_PERSON,
 
     /**
-     * Nothing recorded: raised by a transition on {@code save} that a {@code distinct-from} of the workflow lists
-     * (GDR-FORMS-20) when its save changed nothing, so that no commit names its performer and the rule could not see
-     * it; the detail names the rule, never data, and nothing is saved. The same transition with a change is performed.
+     * Verdict given: raised by a verdict of a review (GDR-FORMS-20) whose performer has given one on this revision
+     * already; nothing is saved.
      */
-    NOTHING_RECORDED
+    VERDICT_GIVEN,
+
+    /**
+     * Approvals missing: raised by the finalize of a review (GDR-FORMS-20) when fewer persons than the workflow asks
+     * approved the current revision, those who saved content since the last version not counted; and by any other
+     * finalize of such a workflow that would save changed content, which nobody reviewed. Nothing is saved.
+     */
+    APPROVALS_MISSING,
+
+    /**
+     * Changes requested: raised by the finalize of a review (GDR-FORMS-20) while somebody asks for changes on the
+     * current revision, and, by a finalize that would save changed content, while a request on any revision stands,
+     * since that content may be the one it was made on. Nothing is saved.
+     */
+    CHANGES_REQUESTED
 }

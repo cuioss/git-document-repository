@@ -104,6 +104,21 @@ class WorkflowTasksTest {
     }
 
     @Test
+    @DisplayName("GDR-INBOX-6: a document whose review is open is a task of the state that calls the review")
+    void isATaskDuringAReview(@Remote LocalRemote remote) throws Exception {
+        var document = new Versions(remote, reviewed()).saveInReview(START, "title: \"a\"\n");
+        var reviewer = pseudonym();
+        try (var searches = Searches.open(remote, temp, reviewed())) {
+            searches.persons().hold(REVIEWER, reviewer);
+
+            var tasks = value(searches.tasks().find(TaskQuery.all()));
+
+            assertEquals(List.of(new WorkflowTask(link(reviewed(), document.key()), document.key(), REVIEW, REVIEWER,
+                    List.of(reviewer))), tasks, "no state of the review");
+        }
+    }
+
+    @Test
     @DisplayName("GDR-INBOX-6: an overdue deadline and an open stage create no task")
     void aDeadlineAndAStageAreNoTask(@Remote LocalRemote remote) throws Exception {
         var overdue = new Versions(remote, notes()).save(START, content(DRAFT, "answer-by: \"2026-11-01\""));

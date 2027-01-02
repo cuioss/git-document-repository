@@ -62,7 +62,8 @@ class DocumentDialectTest {
 
     private static final Instant NOW = Instant.parse("2026-11-23T12:00:00Z");
 
-    private static final Invocation<Object> INVOCATION = new Invocation<>(new Object(), NOW);
+    private static final Invocation<Object> INVOCATION = new Invocation<>(
+            new ReviewUnit.Subject("p-reviewer", List.of("p-author"), List.of(), "0".repeat(64), false), NOW);
 
     /** A unit with a clause of the application on a state and one on a transition. */
     private static final String WITH_APPLICATION_CLAUSES = """
@@ -115,7 +116,8 @@ class DocumentDialectTest {
         var kit = kit();
 
         Unit unit = kit.printsBack("default workflow", DocumentUnits.defaultText());
-        kit.verifies(List.of(unit));
+        Unit review = kit.printsBack("review", ReviewUnit.text());
+        kit.verifies(List.of(unit, review));
 
         assertAll(
                 () -> assertEquals(DocumentUnits.defaultUnits().unit().ref(), unit.ref(), "the unit the library ships"),
@@ -137,8 +139,8 @@ class DocumentDialectTest {
     void offersWhatItChecks(String state) {
         var kit = kit();
         Unit unit = kit.reads("default workflow", DocumentUnits.defaultText());
-        Run<Object, Object> run = kit.runs(kit.verifies(List.of(unit))).repeating();
-        var instance = new Instance(unit.ref(), state, List.of());
+        Run<Object, Object> run = kit.runs(kit.verifies(List.of(unit, kit.reads("review", ReviewUnit.text())))).repeating();
+        var instance = DocumentUnits.defaultUnits().instanceIn(state);
 
         run.offersWhatAdvanceChecks(instance, INVOCATION, _ -> Map.of());
 
@@ -153,20 +155,21 @@ class DocumentDialectTest {
     void runsTheDefaultUnit() {
         var kit = kit();
         Unit unit = kit.reads("default workflow", DocumentUnits.defaultText());
-        Run<Object, Object> run = kit.runs(kit.verifies(List.of(unit))).repeating();
+        Run<Object, Object> run = kit.runs(kit.verifies(List.of(unit, kit.reads("review", ReviewUnit.text())))).repeating();
         var draft = new Instance(unit.ref(), "draft", List.of());
 
         var edited = Run.resting(run.advance(draft, new Event.Act("draft", "edit", Map.of()), INVOCATION));
         var review = Run.resting(run.advance(edited, new Event.Act("draft", "submit", Map.of()), INVOCATION));
-        var approved = Run.resting(run.advance(review, new Event.Act("review", "approve", Map.of()), INVOCATION));
+        var approved = Run.resting(run.advance(review, new Event.Act("asked", "finalize", Map.of()), INVOCATION));
         var ended = Run.ended(run.advance(approved, new Event.Act("approved", "supersede", Map.of()), INVOCATION));
         var stale = Run.refused(run.advance(review, new Event.Act("draft", "submit", Map.of()), INVOCATION));
         var unknown = Run.refused(run.advance(draft, new Event.Act("draft", "approve", Map.of()), INVOCATION));
 
         assertAll(
                 () -> assertEquals("draft", edited.state(), "an intermediate-save keeps the state"),
-                () -> assertEquals("review", review.state(), "submitted"),
-                () -> assertEquals("approved", approved.state(), "approved"),
+                () -> assertEquals("review", DocumentUnits.documentState(review), "submitted, with the review open"),
+                () -> assertEquals("asked", review.state(), "in the state of the review"),
+                () -> assertEquals("approved", approved.state(), "finalized"),
                 () -> assertEquals("superseded", ended.instance().state(), "the last state"),
                 () -> assertEquals("superseded", ended.outcome(), "the outcome of the terminal state"),
                 () -> assertEquals(Refusal.Code.STALE_STATE, stale.code(), "an event of another state is stale"),
@@ -181,9 +184,8 @@ class DocumentDialectTest {
             + " dialect, the one of the application")
     void furtherUnits() throws Exception {
         var kit = kit();
-        String every = TestWorkflow.text("reopen-on-save draft\n" + IntegrityFixtures.withClauses(
-                IntegrityFixtures.WORKFLOW, "approve", "mechanism finalize", "step-up no", "right approve",
-                "distinct-from submit editors").replace("state approved\n    finalized\n",
+        String every = TestWorkflow.text(IntegrityFixtures.withClauses(
+                IntegrityFixtures.REOPENING, "approve", "mechanism finalize", "step-up no", "right approve").replace("state approved\n    finalized\n",
                 "state approved\n    finalized\n    notify quality/reviewer\n"));
         String application = new String(WorkflowApplicationFileTest.applicationFile(), StandardCharsets.UTF_8);
 
@@ -199,10 +201,8 @@ class DocumentDialectTest {
                 () -> assertEquals(DocumentUnitsTest.units(every.substring(TestWorkflow.HEAD.length())).transitions(),
                         Objects.requireNonNull(units.value()).transitions(),
                         "the printed unit declares the transitions of the written one"),
-                () -> assertEquals(Optional.of("draft"), Objects.requireNonNull(units.value()).reopenOnSave(),
-                        "with its header clause"),
                 () -> assertEquals(9, read.states().stream().mapToInt(state -> DocumentRules.acts(state).size())
-                        .sum(), "the transitions the unit declares, without the one the header clause adds"));
+                        .sum(), "the transitions the unit declares"));
     }
 
     @Test

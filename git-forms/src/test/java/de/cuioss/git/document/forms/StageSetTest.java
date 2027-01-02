@@ -86,7 +86,7 @@ class StageSetTest {
 
     private static FormsResult<DocumentDefinition> defined(StageSet stages) {
         return DocumentDefinition.of(DocumentTransitionsTest.perDocument(), DocumentTransitionsTest.schema(),
-                DocumentUnits.defaultUnits(), stages, DocumentTransitionsTest.template());
+                TestWorkflow.defaults().units(), stages, DocumentTransitionsTest.template());
     }
 
     @Test

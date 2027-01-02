@@ -47,7 +47,7 @@ class OutputCheckForgedReportTest {
 
     private static OutputCheck check() {
         return new OutputCheck(OutputCheckTest.perDocument(), OutputCheckTest.schema(),
-                DocumentUnits.defaultUnits(), DocumentTemplateTest.template(OutputCheckTest.TEMPLATE));
+                TestWorkflow.defaults().units(), DocumentTemplateTest.template(OutputCheckTest.TEMPLATE));
     }
 
     private static FormsResult<Object> malformed(String path, String problem) {

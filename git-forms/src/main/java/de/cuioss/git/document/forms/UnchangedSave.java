@@ -62,20 +62,19 @@ final class UnchangedSave {
      * {@code approved} to {@code approved} writes identical content): the checks of the step are applied to the saved
      * commit through the view {@link CloneReader#savedCommit(String)}. A refusal ends the transition as the refusal of
      * a step would, before anything is finalized or written. When the step's edits equal the files of the saved commit,
-     * the commit stands, and a transition a {@code distinct-from} lists is refused, since no commit names its performer
-     * ({@link TransitionGuards#mustBeRecorded}); otherwise the status or the output is stale, and the edits are written
-     * through a save from a fresh step alone, whose commit the transition continues with. When another call
+     * the commit stands; otherwise the status, the record of a verdict or the output is stale, and the edits are
+     * written through a save from a fresh step alone, whose commit the transition continues with. When another call
      * regenerated the output meanwhile, that second save changes nothing either, whether or not it runs the step, and
-     * the commit it returns is the one of the other call. The checks run outside a save of the store, with the failures a
-     * save of the store maps: a {@link ReadFailure} of the clone reader, an I/O failure reading the saved commit, and an
-     * {@link UncheckedIOException} of the checks, for example of a {@link CatalogResolver} for its own I/O failure, end
-     * the transition as the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}, the detail of the latter
-     * naming the class of the exception only; every other exception of the checks propagates unchanged to the caller of
-     * the transition, the saved commit staying on the branch and nothing being finalized. The second save records its
-     * commit in a receipt of its own before its events are emitted, which {@link TransitionSave#takeOver} carries over
-     * into the receipt of the call whether the save returned or threw, so the receipt holds the rewrite's commit also
-     * when a listener or an index contributor throws after its push, and the commit the first save recorded when the
-     * second save saved nothing.
+     * the commit it returns is the one of the other call. The checks run outside a save of the store, with the failures
+     * a save of the store maps: a {@link ReadFailure} of the clone reader, an I/O failure reading the saved commit, and
+     * an {@link UncheckedIOException} of the checks, for example of a {@link CatalogResolver} for its own I/O failure,
+     * end the transition as the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}, the detail of the
+     * latter naming the class of the exception only; every other exception of the checks propagates unchanged to the
+     * caller of the transition, the saved commit staying on the branch and nothing being finalized. The second save
+     * records its commit in a receipt of its own before its events are emitted, which {@link TransitionSave#takeOver}
+     * carries over into the receipt of the call whether the save returned or threw, so the receipt holds the rewrite's
+     * commit also when a listener or an index contributor throws after its push, and the commit the first save recorded
+     * when the second save saved nothing.
      *
      * @param call     the transition
      * @param commitId the full id of the saved commit
@@ -103,9 +102,6 @@ final class UnchangedSave {
             return TransitionOutcomes.fromCapture(check);
         }
         if (stale.isEmpty()) {
-            if (context.guards().mustBeRecorded(call)) {
-                return TransitionOutcomes.nothingRecorded(call, receipt);
-            }
             return new Result.Performed(commitId, call.key(), null);
         }
         return rewrite(call, receipt, null);
@@ -208,9 +204,7 @@ final class UnchangedSave {
             return conflict;
         }
         return switch (result) {
-            case SaveResult.Saved(String commitId) -> !step.wrote(commitId) && context.guards().mustBeRecorded(call)
-                    ? TransitionOutcomes.nothingRecorded(call, receipt)
-                    : new Result.Performed(commitId, call.key(), null);
+            case SaveResult.Saved(String commitId) -> new Result.Performed(commitId, call.key(), null);
             case SaveResult.Conflicting(List<String> paths) -> new Result.Conflicting(paths);
             case SaveResult.NotSaved notSaved -> TransitionOutcomes.refused(step, notSaved);
         };

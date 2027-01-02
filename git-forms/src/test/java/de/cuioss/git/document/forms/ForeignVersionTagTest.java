@@ -69,7 +69,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class ForeignVersionTagTest {
 
     private static final Result SAME_PERSON = refused(FormsOutcome.SAME_PERSON,
-            "distinct-from: the performer wrote a commit the transition names");
+            "review: the performer saved content since the last version");
 
     @TempDir
     Path temp;
@@ -102,35 +102,34 @@ class ForeignVersionTagTest {
     void pushedTagOnTheSubmitCommit(boolean numbered, @Remote LocalRemote remote) throws Exception {
         seedMain(remote);
         Kind kind = PlacedFixtures.placed(numbered);
-        String ruled = PlacedFixtures.configuration(temp, "ruled", kind, FourEyesTest.DISTINCT);
+        String ruled = PlacedFixtures.configuration(temp, "ruled", kind, IntegrityFixtures.REVIEWED_ONCE);
         String signers = anchorSigners();
         try (var fixture = PlacedFixtures.open(temp, remote, kind,
-                     IntegrityFixtures.workflow(FourEyesTest.DISTINCT))) {
+                     IntegrityFixtures.workflow(IntegrityFixtures.REVIEWED_ONCE))) {
             var submit = submitted(fixture, kind);
             DocumentKey key = submit.key();
             String foreign = StoreReferences.version(key, 1);
             PlacedFixtures.pushed(remote, foreign, submit.commitId());
             value(fixture.writer().fetch());
 
-            var approvedBySubmitter = perform(fixture, AUTHOR, key, "approve");
-            var releasedByEditor = perform(fixture, AUTHOR, key, "release");
+            var approvedByAuthor = IntegrityFixtures.onRevision(fixture, AUTHOR, key, "approve");
             var fourEyes = PlacedFixtures.fourEyes(PathOption.NAME, PATH, gitDir(remote), ruled, ALIAS);
             var anchors = PlacedFixtures.run(
                     (out, err) -> VerifyAnchors.run(new String[]{gitDir(remote), signers}, out, err));
-            var approvedByAnother = perform(fixture, REVIEWER, key, "approve");
+            var approvedByAnother = IntegrityFixtures.approved(fixture, REVIEWER, key);
             var afterTheVersion = PlacedFixtures.fourEyes(PathOption.NAME, PATH, gitDir(remote), ruled, ALIAS);
 
             String reported = foreign + " " + submit.commitId() + " NOT_A_VERSION";
             assertAll(
-                    () -> assertEquals(SAME_PERSON, approvedBySubmitter, "the submit still counts for its author"),
-                    () -> assertEquals(SAME_PERSON, releasedByEditor, "and so does the author as an editor"),
+                    () -> assertEquals(SAME_PERSON, approvedByAuthor, "the author still saved since the last version"),
                     () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(reported),
-                                    List.of(VerifyFourEyes.NO_VERSION)), fourEyes,
+                                    List.of("INCOMPLETE " + kind.id() + ": no version to check",
+                                            VerifyFourEyes.NO_VERSION)), fourEyes,
                             "VerifyFourEyes reports the tag, says that it found no version and exits 1"),
                     () -> assertEquals(VerifyAnchors.FINDINGS, anchors.code(), "VerifyAnchors exits 1"),
                     () -> assertTrue(anchors.out().contains("NOT_A_VERSION " + submit.commitId() + " " + foreign),
                             () -> "VerifyAnchors reports the tag: " + anchors.out()),
-                    () -> assertEquals(2, Objects.requireNonNull(performed(approvedByAnother).version()).number(),
+                    () -> assertEquals(2, Objects.requireNonNull(approvedByAnother.version()).number(),
                             "the next finalize takes the next free number"),
                     () -> assertEquals(tip(remote.repository(), StoreReferences.MAIN),
                             tip(remote.repository(), StoreReferences.version(key, 2)),
