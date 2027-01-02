@@ -533,7 +533,8 @@ class ReviewTest {
 
             assertAll(
                     () -> assertEquals(CHANGES_REQUESTED, restored, "the content changes are requested of"),
-                    () -> assertEquals(1, version(act(fixture, AUTHOR, key, "finalize")), "the saved content"));
+                    // the refused edit stays in the draft of the author
+                    () -> assertEquals(1, version(act(fixture, THIRD, key, "finalize")), "the saved content"));
         }
     }
 
@@ -585,8 +586,9 @@ class ReviewTest {
                                 .map(line -> line.split("\t")[3]).toList(), () -> "the listing: " + listed),
                         () -> assertEquals(List.of(key), value(documents.find(DocumentQuery.all().withState("review")))
                                 .stream().map(DocumentIndex.Hit::key).toList(), "found by the state"),
-                        () -> assertEquals(List.of(), value(documents.find(DocumentQuery.all().withState("asked"))),
-                                "no state of the review"));
+                        () -> assertEquals(StoreOutcome.MALFORMED,
+                                documents.find(DocumentQuery.all().withState("asked")).outcome(),
+                                "a state of the review is none of the kind"));
             }
         }
     }

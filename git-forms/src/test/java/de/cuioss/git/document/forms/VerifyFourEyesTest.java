@@ -272,7 +272,7 @@ class VerifyFourEyesTest {
             performed(fixture.perform(AUTHOR, ATTESTATION, changed, "save", List.of(summary(changed, "Later.\n"))));
             // the author rewrites the approval of the reviewer to the revision of the later save
             String path = files(remote.repository(), StoreReferences.target(changed)).keySet().stream()
-                    .filter(name -> name.contains("gdr/reviews/")).findFirst().orElseThrow();
+                    .filter(name -> name.startsWith(directory(changed) + "gdr/reviews/")).findFirst().orElseThrow();
             byte[] rewritten = approval(changed, "p-reviewer", revision(fixture, changed)).values().iterator().next();
             pushed(remote, fixture, changed, new Performed("p-author", "save"), Map.of(path, rewritten));
             performed(perform(fixture, AUTHOR, changed, "finalize"));
