@@ -904,7 +904,7 @@ commit which entered a finalized state completes its finalize whatever such comm
 
 *What reads the status.* The step of a save, the current state of a call, the resume rule and the deadlines
 (<<GDR-FORMS-5>>, <<GDR-FORMS-6>>), the index entry (<<GDR-FORMS-11>>), `OutputCheck` (<<GDR-FORMS-4>>) and
-`ListDocuments` (<<GDR-FORMS-16>>). Each refuses a status of more than 4,096 bytes.
+`ListDocuments` (<<GDR-FORMS-16>>). Each refuses a status of more than 65,536 bytes.
 
 *What still reads it as a file of the document.* The store knows no reserved directory. A finalize brings its files
 to `main` with the others, a save through `StoreWriter` directly may write there (<<GDR-FORMS-22>>, _Limits_), a
@@ -3209,7 +3209,11 @@ and keeps the components above, never other data. A condition of a stage or a de
 `gdr.state`. It reads no attached file (<<attached-files>>) and no other file of the reserved directory
 (<<reserved-directory>>). A document without its file is left out. A file or part that cannot be
 decoded, that records another kind (<<GDR-FORMS-15>>) or holds a state of its own, and a status that cannot be
-decoded, is kept as `DocumentEntry.unreadable()`, so that a search reports it. The contributor throws for no content.
+decoded, is kept as `DocumentEntry.unreadable()`, so that a search reports it. So is a document whose
+`document.yaml`, status or part the index does not hand over (`IndexContributor.Document.withheld()`), a symbolic link
+or a file above 16 MiB: without its status it would be answered in its initial state
+(`DocumentSearchTest.statusThatIsNotHandedOver`). Any other such file beside them, a text or the report, changes nothing
+(`DocumentSearchTest.linkBesideTheData`). The contributor throws for no content.
 
 The tag fields and the marked fields are found in one walk over the structure of the schema and the joined data
 (`SchemaFields`, <<field-lookup>>), without a validation. So a document that no longer matches its schema, because a
@@ -3617,7 +3621,7 @@ the same bound. A template is not read.
 A document or entry is read from its branch, and from `main` only when the branch does not hold it. A draft lies on no
 branch (xref:../../doc/adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]) and is not listed.
 Of a document only `document.yaml`, at most 16 MiB (`OutputCheck.MAX_FILE_BYTES`), and its status
-`gdr/status.yaml`, at most 4,096 bytes, are read, through `RepositoryReader` of `git-core`:
+`gdr/status.yaml`, at most 65,536 bytes, are read, through `RepositoryReader` of `git-core`:
 
 * `snapshot` reads the entries at the tip of `main` and of a collection branch, once per kind;
 * `parseCommit` and `findEntry` read the tip of the branch of a document at the path of its file alone, from the

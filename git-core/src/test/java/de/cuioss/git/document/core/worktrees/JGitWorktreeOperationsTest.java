@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -37,8 +38,11 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -49,6 +53,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -485,6 +490,58 @@ class JGitWorktreeOperationsTest {
                     () -> assertEquals("branch: already exists", existingBranch.detail(),
                             "the detail names the field"),
                     () -> assertEquals(2, listed(main).size(), "only the empty directory became a working tree"));
+        }
+
+        /**
+         * The addition looks the start point up after it found the target empty and before it claims it, and the lookup
+         * reads the reference it names. That one is a named pipe here: opening it to write waits for that read, so the
+         * foreign file is written between the two steps. A regular file takes the place of the pipe before the read
+         * ends, so each later read finds the reference.
+         */
+        @Test
+        @DisplayName("GDR-CORE-12: a file somebody writes into the target before it is claimed is kept, and the target already exists")
+        void foreignFileBeforeTheClaimIsKept(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var target = Files.createDirectories(main.root().resolve(name()));
+            var foreign = target.resolve(name());
+            var content = content();
+            var branch = name();
+            var startPoint = name();
+            var reference = main.head().name() + "\n";
+            var pipe = main.root().resolve(Constants.DOT_GIT).resolve(Constants.R_HEADS + startPoint);
+            var regular = Files.writeString(temp.resolve(name()), reference);
+            assumeTrue(madePipe(pipe), "mkfifo is not available");
+            var written = new FutureTask<Path>(() -> {
+                try (var opened = Files.newOutputStream(pipe, StandardOpenOption.WRITE)) {
+                    Files.writeString(foreign, content);
+                    Files.move(regular, pipe, StandardCopyOption.ATOMIC_MOVE);
+                    opened.write(reference.getBytes(StandardCharsets.US_ASCII));
+                }
+                return foreign;
+            });
+            Thread.ofPlatform().daemon().start(written);
+
+            var result = assertTimeoutPreemptively(Duration.ofSeconds(60),
+                    () -> operations.worktreeAdd(WorktreeAddInput.builder().root(main.root()).path(target)
+                            .branch(branch).createBranch(true).startPoint(startPoint).build()), "the addition ends");
+
+            assertAll(
+                    () -> assertEquals(foreign, written.get(60, TimeUnit.SECONDS), "the foreign file was written"),
+                    () -> assertEquals(GitResult.of(GitOutcome.ALREADY_EXISTS, target.toString()), result,
+                            "the target already exists"),
+                    () -> assertEquals(content, Files.readString(foreign), "the foreign file is kept"),
+                    () -> assertFalse(Files.exists(target.resolve(Constants.DOT_GIT)), "the claim is taken back"),
+                    () -> assertNull(refId(main.root(), Constants.R_HEADS + branch), "no branch is created"),
+                    () -> assertEquals(1, listed(main).size(), "no working tree is registered"));
+        }
+
+        private static boolean madePipe(Path pipe) throws InterruptedException {
+            try {
+                return new ProcessBuilder("mkfifo", pipe.toString()).redirectErrorStream(true)
+                        .redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor() == 0;
+            } catch (IOException _) {
+                return false;
+            }
         }
 
         @Test

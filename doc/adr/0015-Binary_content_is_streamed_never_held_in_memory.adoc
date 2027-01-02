@@ -183,8 +183,8 @@ The application lowers JGit's JVM-wide stream-file threshold, so every read stre
   packed, never loose.
 * Two reads of the store still hold every file whole, binaries included, bounded at 16 MiB. The index hands each file
   of a document to its contributors (`StoreIndex`). `git-forms` restores the earlier files of a transition
-  (`CloneReader`). With `store.binaries.max-size` above 16 MiB, a larger binary makes the index of its source stale and
-  such a restore `FAILED`. Both are open questions to the owner.
+  (`CloneReader`). With `store.binaries.max-size` above 16 MiB, the index tells its contributor a larger binary without
+  the content, and such a restore is `FAILED`. Both reads are open questions to the owner.
 
 === When this is revisited
 

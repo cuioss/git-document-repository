@@ -33,8 +33,11 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -186,6 +189,36 @@ class InboxQueryTest {
         var id = Ulid.next();
         commit(remote.repository(), branch(broken), Map.of("inbox/" + broken + "/" + id + suffix,
                 bytes("subject: " + word() + "\n")), START);
+        try (var instance = open(remote, temp)) {
+            var message = delivered(instance.inbox(), recipient);
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED,
+                                    "inbox: " + id + ": the file cannot be read as a message"),
+                            instance.inbox().find(InboxQuery.of(broken))),
+                    () -> assertEquals(List.of(message), value(instance.inbox().find(InboxQuery.of(recipient)))));
+        }
+    }
+
+    /** The index tells such a file without its content, so it is neither a missing message nor a source left unread. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-INBOX-2: a message file that is a symbolic link or larger than 16 MiB fails the search of its recipient only")
+    void namesTheMessageThatIsNotHandedOver(boolean link, @Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var broken = pseudonym();
+        var recipient = pseudonym();
+        var id = Ulid.next();
+        try (var inserter = repository.newObjectInserter()) {
+            var blob = inserter.insert(Constants.OBJ_BLOB, link ? bytes("other") : new byte[16 * 1024 * 1024 + 1]);
+            inserter.flush();
+            var messages = MalformedObjects.rawModeTree(repository, id + ".yaml",
+                    (link ? FileMode.SYMLINK : FileMode.REGULAR_FILE).getBits(), blob);
+            var directory = MalformedObjects.rawModeTree(repository, broken, FileMode.TREE.getBits(), messages);
+            var root = MalformedObjects.rawModeTree(repository, "inbox", FileMode.TREE.getBits(), directory);
+            MalformedObjects.writeLooseRef(repository, branch(broken),
+                    MalformedObjects.commit(repository, root, "fixture"));
+        }
         try (var instance = open(remote, temp)) {
             var message = delivered(instance.inbox(), recipient);
 

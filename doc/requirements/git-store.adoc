@@ -201,6 +201,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-8[GDR-STORE-8].
 * The store must fetch every `fetch.interval`, so outside changes reach the index.
 * The schedule of that fetch may end, when a run throws. Its end must be logged and its caller must be able to read
   that it ended and the exception that ended it.
+* A file the index cannot hand to the contributor must be told for its document, without its content: an entry that is
+  no regular file, such as a symbolic link, and a file above 16 MiB (<<GDR-STORE-21>>). Such a file must not keep the
+  other documents of its source from being read, and its repair must be read as a change of its document.
 * It must build an index from a version or commit for a reporting date, keeping the current index.
 * The moves of an operation must reach the indexes of every writer of the clone.
 * The read of a working branch must read the files of its own document only, whatever the layout of those files
@@ -227,6 +230,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-9[GDR-STORE-9].
   may lag and log a warning that names the alias and no reference. Such a move must hold back no move of another line
   of the branch.
 * The store must keep no listener progress; work that must not be lost must be derivable from the Git state at start.
+* A subscription from inside a save step or an anchor provider a due check calls must be refused before any listener is called.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-10[GDR-STORE-10].
 
@@ -343,6 +347,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-16[GDR-STORE-16].
   requested, so no proof forks the chain.
 * The proofs must be read with the limit of a notes tree (xref:git-core.adoc#GDR-CORE-10[GDR-CORE-10]), not with the
   bound of the tree of a branch: one more anchored subject must never make the stored proofs unreadable.
+* A verification must read what each notes commit changed, and each note once: the reads for one more proof must grow
+  with the depth of the notes tree only, never with the number of proofs. It must find the same proofs as a full
+  read of every notes commit.
 * A verification must check every stored proof and list every missing checkpoint number, every break of the
   checkpoint chain (<<GDR-STORE-16>>), and every reference a checkpoint lists whose object id is no longer reachable
   from it or, for a Git tag, no longer its target.
@@ -440,8 +447,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-20[GDR-STORE-20].
 ** notes the anchor verification reads;
 ** every commit the signature verification checks (<<GDR-STORE-14>>).
 * A save and a finalize copy the files of a document by blob id and read none of them (<<GDR-STORE-27>>).
-* A document file above 16 MiB can be written to a draft, saved and finalized, but not indexed or read by a save
-  step.
+* A document file above 16 MiB can be written to a draft, saved and finalized, but its content is neither handed to an
+  index contributor (<<GDR-STORE-9>>) nor read by a save step.
 
 NOTE: Met in part, a limit of JGit 8.0.0.202612020050-r. A blob within the bound stored as a delta against a larger
 object loads that object. The signature verification, and the hold of <<GDR-STORE-26>>, load a larger commit whole when
@@ -575,6 +582,8 @@ decision of 2026-12-26.
 ** a branch the clone lacks for that reason must be told and never read as a branch that does not exist: the store
    must name it, an index that reads it must be stale, and a component above the store must answer `UNAVAILABLE` for
    what it reads from it. This must hold for every writer of the clone, whichever of them was opened;
+** a component that answers from a state it read before must be able to tell that the branch was missing since, also
+   when it has returned by now: the store must count how often it took each branch out;
 ** it must end with the fetch that can check the branch again, without a new opening. The index and the listeners
    must read the branch then, also when its tip is the one they read before;
 ** a branch whose fault a fetch found must stay at the tip that was checked last, and its readers must go on with

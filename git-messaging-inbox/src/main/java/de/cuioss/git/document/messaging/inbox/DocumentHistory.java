@@ -19,10 +19,12 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 
 import de.cuioss.git.document.core.GitResult;
@@ -158,19 +160,25 @@ final class DocumentHistory {
         return key.collection().directory() + "/" + key.id();
     }
 
-    /** The entry the contributor of the kind builds from the files of a commit. */
+    /**
+     * The entry the contributor of the kind builds from the files of a commit, which are handed to it as the index
+     * hands them: a path that is no regular file and a file above the bound are told without their content.
+     */
     private @Nullable DocumentEntry entry(String commit) throws IOException {
         Map<String, byte[]> files = new LinkedHashMap<>();
+        Set<String> withheld = new LinkedHashSet<>();
         try (ObjectReader objects = clone.newObjectReader()) {
             for (RepositoryReader.SnapshotFile file : value(reader.snapshot(clone, commit, directory())).files()) {
-                if (file.kind().isFile() && kind.contributor().reads(file.path())) {
-                    files.put(file.path(), RepositoryReader
-                            .readBlob(objects, ObjectId.fromString(file.blobId()), MAX_FILE_BYTES)
-                            .orElseThrow(() -> new IOException("a file above the bound of the index")));
+                if (!kind.contributor().reads(file.path())) {
+                    continue;
                 }
+                Optional<byte[]> content = file.kind().isFile()
+                        ? RepositoryReader.readBlob(objects, ObjectId.fromString(file.blobId()), MAX_FILE_BYTES)
+                        : Optional.empty();
+                content.ifPresentOrElse(bytes -> files.put(file.path(), bytes), () -> withheld.add(file.path()));
             }
         }
-        return kind.contributor().contribute(new IndexContributor.Document(key, commit, files));
+        return kind.contributor().contribute(new IndexContributor.Document(key, commit, files, withheld));
     }
 
     private static <V> V value(GitResult<V> read) throws IOException {

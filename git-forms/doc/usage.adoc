@@ -773,7 +773,8 @@ What a search answers instead of a list:
   (`tags.allOf[0]: no entry of its tag catalog`): an unknown kind, state, stage or tag is never an empty list;
 * `MALFORMED` for a document that cannot be read as one of its kind, naming its key: a file or a part that cannot be
   decoded, a part whose property `document.yaml` holds as well, data nested too deep, a file whose reserved key `gdr` is
-  no mapping or holds a state, a status that cannot be decoded, and a file that records another kind. The search fails as a whole and
+  no mapping or holds a state, a status that cannot be decoded, one of these files that is a symbolic link or larger than
+  16 MiB, and a file that records another kind. The search fails as a whole and
   returns no partial list.
 
 A document whose data can be decoded but no longer match its schema, after a value left an enumeration for example, is
@@ -1767,7 +1768,7 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 * `kinds.yaml`, a workflow unit, a file of stages and deadlines and a template: at most 1 MiB each
   (`KindConfiguration.MAX_FILE_BYTES`, `DocumentUnits.MAX_FILE_BYTES`, `StageSet.MAX_FILE_BYTES`,
   `DocumentTemplate.MAX_TEMPLATE_BYTES`).
-* The status `gdr/status.yaml` of a document: at most 4,096 bytes. `git-forms` writes it; a larger one is
+* The status `gdr/status.yaml` of a document: at most 65,536 bytes. `git-forms` writes it; a larger one is
   `MALFORMED`.
 * A refusal of a workflow unit names at most five findings.
 * YAML and data: at most 128 nested levels, a number of at most 1,000 digits and an exponent of at most 1,000 in

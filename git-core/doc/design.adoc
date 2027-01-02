@@ -50,6 +50,7 @@ unchecked parse failures
 |`ReferenceListingException` |Thrown by `RepositoryReader.references` when the references cannot be listed in full
 (<<GDR-CORE-23>>)
 |`GitNotes` |Reads and writes the note of a commit under a caller-named notes reference
+|`NotesChain` |Reads the notes each notes commit of a chain changed against the one before (<<GDR-CORE-10>>)
 |`GitCoreLogMessages` |The `LogRecord` holder of the module, catalogued in `git-core/doc/LogMessages.adoc`
 (xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4])
 |===
@@ -1556,6 +1557,13 @@ bound of a branch tree (<<tree-bound>>) is not applied: 201,000 notes are read (
 The notes are returned in a sorted map, not a hash map: whoever writes a notes tree chooses its ids, and JGit 8.0.0
 `AnyObjectId.hashCode()` returns the second 32-bit word of an id (checked in the class file of `org.eclipse.jgit`
 8.0.0.202612020050-r), so ids that agree in those four bytes would land in one bucket (`#idsOfOneHash`).
+
+*A chain of notes commits.* `NotesChain` reads the notes commits of one reference in the order it is given them and
+answers for each the notes it holds otherwise than the commit before. A fan-out directory both trees hold at the same
+place under one id is not entered, so a commit that adds one note costs the trees on its way. Only the ids of the
+notes are kept from one commit to the next. The answer is that of comparing two full reads: a rearranged fan-out moves a
+note and changes none, and a tree that names one object at several paths is read in full (`NotesChainTest`). The limit
+of a notes tree holds for every commit of the chain.
 
 `write` measures the tree its `NoteMap` wrote with the same walk before it returns it to the compare-and-swap, so a
 note that would put the tree above the limit is `FAILED` with the detail `TreeTooLargeException`, and the reference
