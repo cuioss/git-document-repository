@@ -114,8 +114,8 @@ final class Reserved {
     }
 
     /**
-     * The problem of a file whose block, or whose attached files in it, are no mapping, so that {@link #files} and
-     * {@link #block} read nothing of what is there.
+     * The problem of a file whose block, or whose attached files in it, are no mapping: {@link #block} and
+     * {@link #files} read nothing of what is there. Attached files of {@code null} hold nothing and are no problem.
      *
      * @param data the decoded file
      * @return the problem, naming the key and never a value, or empty
@@ -124,8 +124,9 @@ final class Reserved {
         if (data.containsKey(KEY) && !(data.get(KEY) instanceof Map<?, ?>)) {
             return Optional.of(KEY + NO_MAPPING);
         }
-        return has(data, FILES_KEY) && !(get(data, FILES_KEY) instanceof Map<?, ?>)
-                ? Optional.of(KEY + "." + FILES_KEY + NO_MAPPING) : Optional.empty();
+        @Nullable Object files = get(data, FILES_KEY);
+        return files == null || files instanceof Map<?, ?> ? Optional.empty()
+                : Optional.of(KEY + "." + FILES_KEY + NO_MAPPING);
     }
 
     /**

@@ -35,10 +35,12 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The file itself is stored as {@code files/<id>.<ext>} ({@link DocumentLayout#file}); its path holds the ULID and the
  * extension only, never the display name, which is content like every other field. The display name is one to
- * {@value #MAX_NAME_LENGTH} characters (code points) without a control character or an unpaired surrogate, otherwise free text. The extension
+ * {@value #MAX_NAME_LENGTH} characters (code points) without a control character or an unpaired surrogate, otherwise
+ * free text. The extension
  * is the text after the last {@code .} of the display name, lower-cased, when it is one to ten characters of
  * {@code [a-z0-9]}; a name without such an extension gives a file without one. The media type is what the uploader
- * declared: one to {@value #MAX_NAME_LENGTH} characters without a control character or an unpaired surrogate, not checked against the content.
+ * declared: one to {@value #MAX_NAME_LENGTH} characters without a control character or an unpaired surrogate,
+ * not checked against the content.
  * {@link #toString()} renders the id and the size only, never the name (GDR-NFR-3).
  *
  * @param id        the ULID of the attached file
@@ -209,7 +211,7 @@ public record Attachment(String id, String name, String mediaType, long size) {
 
     /**
      * Whether a text is one to {@value #MAX_NAME_LENGTH} code points without a control character or an unpaired
-     * surrogate, which UTF-8 cannot hold, so that no file could carry it.
+     * surrogate. UTF-8 cannot hold such a surrogate, so no file could carry it.
      */
     private static boolean isText(String text) {
         return !text.isEmpty() && text.codePointCount(0, text.length()) <= MAX_NAME_LENGTH

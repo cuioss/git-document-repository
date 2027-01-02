@@ -346,9 +346,8 @@ owner's decisions D6 and D7 of 2026-12-08, the owner's answer of 2026-12-08 on t
   xref:git-store.adoc#GDR-STORE-23[GDR-STORE-23].
 * The search must find the documents with a deadline due at or before an instant.
 * Each match must carry the document's key with its library index entry.
-* A search must answer from an index known to be current, and otherwise answer unavailable. An index that was opened
-  without the collection of a kind asked about must be refused, by the search and by the status of the deadlines
-  (<<GDR-FORMS-6>>).
+* A search must answer from an index known to be current, and otherwise answer unavailable. The search and the
+  status of the deadlines (<<GDR-FORMS-6>>) must refuse an index opened without the collection of a kind asked about.
 * A match of a search for due deadlines must also name each due deadline and its due instant. Such matches must be
   ordered by their earliest due instant, then key.
 * A search that meets a document it cannot decode must fail as a whole with `MALFORMED`, never return a partial list.

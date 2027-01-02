@@ -1062,9 +1062,10 @@ its last writer left it, and the caller repeats the call (`AttachmentsTest.overt
 and its entry are written in one commit or not at all. An application that writes `document.yaml` into a draft keeps
 the key `gdr` as it read it.
 
-A `gdr` or a `gdr.files` of the draft that is no mapping is refused as the passed-on `MALFORMED` with the detail
-`<path>: gdr: no mapping` or `<path>: gdr.files: no mapping`. Nothing is written, since the change would replace what
-the key holds (`AttachmentsTest.malformedReservedBlock`).
+A `gdr` or a `gdr.files` of the draft that is no mapping is refused as the passed-on `MALFORMED`. The detail is
+`<path>: gdr: no mapping` or `<path>: gdr.files: no mapping`. The draft stays as it is, since the change would replace
+what the key holds (`AttachmentsTest.malformedReservedBlock`). A `gdr.files` of `null` holds nothing and is taken for
+none.
 
 *Removal.* A removed file is gone from the tip and stays in the history of every branch and version that held it
 (xref:../../doc/concepts/data-protection.adoc[Data Protection]).
@@ -1201,8 +1202,8 @@ The attempt is refused:
   unread. So the save never commits an output the check could not read back;
 * with the passed-on `MALFORMED` of `DocumentLayout.join` (<<GDR-FORMS-3>>) for data nested deeper than 128 levels once
   joined with their parts, so the save ends with that result, not a step failure;
-* with the passed-on `MALFORMED` and the detail `<path>: not a regular file` for a split part or a fragment that
-  the attempt holds as a symbolic link, as the check of the commit refuses it (`DocumentTransitionsTest.linkedFragment`,
+* with the passed-on `MALFORMED` for a split part or a fragment that the attempt holds as a symbolic link. The detail is
+  `<path>: not a regular file`, as of the check of a commit (`DocumentTransitionsTest.linkedFragment`,
   `DocumentDirectoryTest.linkedSplitPart`). The save writes `document.yaml` and the status itself, as regular files.
   A kind without a template
   generates nothing and reads no fragment, so a linked fragment of such a kind is saved.
@@ -1258,8 +1259,8 @@ java ... de.cuioss.git.document.forms.VerifyOutput [--path <path>] [--clause <pl
 ----
 
 The arguments describe the one kind to check, so the class reads neither `kinds.yaml` nor the repository registry: the
-collection, and the schema, template and workflow files. The documents of a per-document kind and the entries of a
-numbered one lie in directories of the same form, so no argument tells the two apart. The workflow
+collection, and the schema, template and workflow files. Documents and numbered entries lie in directories of the
+same form, so no argument tells the two kinds apart. The workflow
 file is the unit of the kind, read in the standard dialect with the clauses of the application the run declares
 (<<ci-clauses>>). It is given no id of a
 kind, so it is the one read that does not compare the recorded kind (<<GDR-FORMS-15>>): it checks the output of
@@ -2686,8 +2687,8 @@ deadlines are `StageSet.deadlines(state)` minus those whose `when` the entry rec
 evaluated by their rule below. The enum `Deadlines.Status` is computed on every call and never stored:
 
 * `MET`: the document holds a value in the `met-by` field of the deadline, whatever the value and whenever it was
-  entered. A value is anything but an absent key, `null` and the empty string, so `false`, an empty list and an empty
-  mapping meet the deadline (`DeadlineRulesTest.metByCountsEveryValueButNullAndAnEmptyText`);
+  entered. A value is anything but an absent key, `null` and the empty string. So `false`, an empty list and an
+  empty mapping meet the deadline (`DeadlineRulesTest.metByCountsEveryValueButNullAndAnEmptyText`);
 * `MISSED`: not met, and due at or before `at`;
 * `OPEN`: not met, and due after `at`.
 
@@ -2772,7 +2773,7 @@ document whose current file cannot be read ends the call with the passed-on `MAL
 (`deadlines: <id>: the file cannot be read`); a history or an earlier version Git cannot read ends it with its Git
 outcome passed on; never an exception. The first such failure ends the whole listing, so a caller never
 takes an incomplete listing for a complete one. An index opened without the collection of the kind is a mistake of the
-program: `statuses` throws `IllegalArgumentException`, since the index would list no deadline of the kind
+program: it would list no deadline of the kind. So `statuses` throws `IllegalArgumentException`
 (`DeadlinesTest.indexWithoutTheCollection`). A detail names the key and the problem, never a data value or a pseudonym
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 

@@ -45,8 +45,8 @@ final class UserTexts {
     private static final List<String> CHARACTERS = Stream.concat(
             IntStream.rangeClosed('a', 'z').mapToObj(Character::toString),
             Stream.of("ä", "Ö", "ß", "\u0301", "漢", "\uD83D\uDCCE", "\uD834\uDD1E", "0", "7", " ", ":",
-                    "#", "-", "'", "\"", "\\", "{", "}", "[", "]", "&", "*", "!", "|", ">", "%", "@", "`", "=", "_", "+",
-                    "~", "<", ",", "?")).toList();
+                    "#", "-", "'", "\"", "\\", "{", "}", "[", "]", "&", "*", "!", "|", ">", "%", "@", "`", "=", "_",
+                    "+", "~", "<", ",", "?")).toList();
 
     private static final List<String> LINES = List.of("", "== A heading", "----", "---", "...", "====", "|===",
             "* an item", "- an item", ". a step", "a: b", "# a comment", "{{title}}", "{{>summary}}", "{{#items}}",

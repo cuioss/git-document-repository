@@ -993,8 +993,8 @@ Source: `AttachmentsTest#attachThenSave`; `content` is an `InputStream` of `size
 * The largest file is `store.binaries.max-size` of the store (default 16 MiB), lowered by `attachments.max-size` of
   the kind. A larger declared size is the passed-on `REFUSED_BY_POLICY`, with nothing read. `attach` applies the
   limit of the kind; a save measures no file again.
-* A name or media type outside 1 to 255 characters without a control character or an unpaired surrogate, and a
-  negative size, are `INVALID`, naming the argument.
+* A name and a media type have 1 to 255 characters, without a control character or an unpaired surrogate. Another one,
+  and a negative size, is `INVALID`, naming the argument.
 * The display name and the media type are words of the uploader, which the library does not check against the content.
   Serve the file as a download, and take the media type of the response from an allow-list. Encode the display name
   for the header, and never use it as a path.
@@ -1003,7 +1003,7 @@ Source: `AttachmentsTest#attachThenSave`; `content` is an `InputStream` of `size
 * `attach` and `detach` write only onto the `document.yaml` they read. When another draft write of the caller keeps
   changing it, they end as the passed-on `CONFLICT` with nothing written: call again.
 * An application that writes `document.yaml` into a draft keeps the key `gdr` as it read it. Onto a draft whose `gdr`
-  or `gdr.files` is no mapping, `attach` and `detach` are `MALFORMED` with nothing written.
+  or `gdr.files` is no mapping, `attach` and `detach` are `MALFORMED`, and the draft stays as it is.
 
 Details: xref:design.adoc#attached-files[Design, Attached Files].
 
@@ -1375,6 +1375,10 @@ failure that ends the comparison ends the run without that line. Exit codes:
   (`NOT_FOUND collection: the commit holds no document of it` after `checked: 0`,
   `VerifyOutputTest#mistypedCollection`), and every other failure, a non-success as one line `<outcome> <detail>` on
   standard error.
+
+In a printed line, a control or format character, a line separator and an unpaired surrogate read `\uXXXX`, and a
+backslash reads `\\`. A split property of the schema that is no name segment ends the run with `2` and names
+`gdr-split`.
 
 So a job that names a mistyped or renamed collection fails. A job for a collection that holds no document yet fails
 too: add it with the first document. A report whose `document.yaml` is missing, or is a symbolic link, and a part or
@@ -1891,7 +1895,7 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   fragment, can add headings, directives and passthroughs to the output. Restrict a one-line field with a `pattern`,
   render the output without includes and sanitise what the renderer returns (<<_write_a_template>>).
 * A changed template makes `VerifyOutput` and `OutputCheck` report every document not saved since, and a frozen one
-  for good (<<_check_the_output_from_ci>>): keep the template of a kind that has frozen documents, and use a new kind
+  for good (<<_check_the_output_from_ci>>). Keep the template of a kind that has frozen documents, and use a new kind
   for a new layout.
 * `Deadlines.statuses` and the due search answer from an index known to be current only: from a stale or closed one
   they are `UNAVAILABLE` and list nothing.

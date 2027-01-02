@@ -224,9 +224,12 @@ class DeadlineRulesTest {
     @DisplayName("GDR-FORMS-6: every deadline of a document has a computed status; due lists the missed ones")
     void statusOverTheIndex(@Remote LocalRemote remote) {
         var main = DocumentTransitionsTest.seedMain(remote);
-        var open = document();
-        var reported = document();
-        var emptyReport = document();
+        // the earliest due instant belongs to the last key, so the order of the keys is not that of the list
+        var keys = Stream.generate(DocumentTransitionsTest::document).limit(3)
+                .sorted(Comparator.comparing(DocumentKey::id)).toList();
+        var emptyReport = keys.getFirst();
+        var reported = keys.get(1);
+        var open = keys.getLast();
         DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(open),
                 incident(open, "2026-03-10T08:30:00Z", null, "2026-03-10"), AWARE, main);
         DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(reported),
@@ -270,9 +273,7 @@ class DeadlineRulesTest {
                                         new Tracked(reported, "review", report, reportDue, Status.MET), true,
                                         new Tracked(emptyReport, "review", report, reportDue, Status.MISSED), true),
                                 atDue, "at the due instant: missed, the bound inclusive; a met deadline stays met"),
-                        () -> assertEquals(Stream.concat(Stream.of(open),
-                                        Stream.of(open, reported, emptyReport)
-                                                .sorted(Comparator.comparing(DocumentKey::id))).toList(),
+                        () -> assertEquals(List.of(open, emptyReport, reported, open),
                                 listed.stream().map(Tracked::key).toList(),
                                 "the answer, due first, then the reports of one due instant by key"),
                         () -> assertEquals(3, Objects.requireNonNull(due.value()).size(), "the missed deadlines"),

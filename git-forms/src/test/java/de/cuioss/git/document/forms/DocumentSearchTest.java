@@ -1037,8 +1037,10 @@ class DocumentSearchTest {
                             () -> new DocumentIndex(none, index, clone, catalogs), "no kind"),
                     () -> assertThrows(IllegalArgumentException.class,
                             () -> new DocumentIndex(twice, index, clone, catalogs), "one kind twice"),
-                    () -> assertThrows(IllegalArgumentException.class,
-                            () -> new DocumentIndex(twoRepositories, index, clone, catalogs), "two repositories"),
+                    () -> assertEquals("definitions: kinds of more than one repository",
+                            assertThrows(IllegalArgumentException.class,
+                                    () -> new DocumentIndex(twoRepositories, index, clone, catalogs),
+                                    "two repositories").getMessage(), "refused for the repositories"),
                     () -> assertThrows(IllegalArgumentException.class,
                             () -> DocumentIndex.contributors(oneCollection), "two kinds of one collection"),
                     () -> assertThrows(NullPointerException.class, () -> documents.find(null), "a null query"));

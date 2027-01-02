@@ -144,8 +144,8 @@ public final class Attachments {
      *
      * @param caller    the caller, whose draft receives the file and its entry
      * @param key       the document or entry; the ULID of the draft of a new entry of a numbered kind
-     * @param name      the display name: 1 to 255 characters without a control character or an
-     *                  unpaired surrogate
+     * @param name      the display name: 1 to 255 characters without a control character or an unpaired
+     *                  surrogate
      * @param mediaType the media type the uploader declares: 1 to 255 characters without a control character or an
      *                  unpaired surrogate
      * @param content   the content, read up to one byte past the declared size; the caller closes it
@@ -160,7 +160,8 @@ public final class Attachments {
      *         {@link GitOutcome#FAILED} when it returned no result, nothing read or written; the
      *         passed-on {@link GitOutcome#REFUSED_BY_POLICY} of the upload for a size above the limit or a content
      *         shorter or longer than declared; the passed-on {@link StoreOutcome#MALFORMED} for a
-     *         {@value DocumentLayout#DOCUMENT_FILE} of the draft that cannot be decoded, and for a draft that changes a
+     *         {@value DocumentLayout#DOCUMENT_FILE} of the draft whose {@code gdr} or {@code gdr.files} is no mapping,
+     *         the draft left as it is; the same for one that cannot be decoded, and for a draft that changes a
      *         file outside the directory of the document or entry (GDR-FORMS-22), nothing read or written; the passed-on
      *         {@link GitOutcome#CONFLICT} when the draft was written again on every rewrite; the passed-on
      *         {@link GitOutcome#FAILED} for an I/O failure while reading the clone; or the non-success of the
@@ -388,8 +389,8 @@ public final class Attachments {
     }
 
     /**
-     * The content of {@value DocumentLayout#DOCUMENT_FILE} with the change of the entries applied. A reserved block or
-     * an entry of the files that is no mapping is refused: the change would replace what it holds.
+     * The content of {@value DocumentLayout#DOCUMENT_FILE} with the change of the entries applied. A reserved
+     * block, or attached files in it, that are no mapping are refused: the change would replace what they hold.
      */
     private FormsResult<byte[]> changed(Optional<byte[]> content, String documentPath,
             Consumer<Map<String, @Nullable Object>> entry) {

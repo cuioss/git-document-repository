@@ -156,8 +156,8 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
     }
 
     /**
-     * Refuses an index that was opened without one of the collections: it holds none of its documents, so an answer
-     * from it would say that there is none.
+     * Refuses an index that was opened without one of the collections. It holds none of the documents there, so an
+     * answer from it would say that there is none.
      *
      * @param index       the index
      * @param collections the collections an answer covers

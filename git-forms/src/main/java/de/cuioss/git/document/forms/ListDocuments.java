@@ -126,9 +126,9 @@ import org.jspecify.annotations.Nullable;
  * when every document and entry found is listed,
  * {@value #UNREADABLE} when one was left out, and {@value #FAILED} for a usage error, a configuration the library does
  * not accept, an alias without a kind, a directory that holds no repository and a read failure, each with one line on
- * standard error. Every printed line is one line: a backslash is printed as {@code \\}, a control character, a
- * format character, a line or a paragraph separator and an unpaired surrogate as {@code \}{@code uXXXX}. Standard output and standard error are written in UTF-8 and flushed
- * per line.
+ * standard error. Every printed line is one line: a backslash is printed as {@code \\}. A control character, a
+ * format character, a line or a paragraph separator and an unpaired surrogate are printed as
+ * {@code \}{@code uXXXX}. Standard output and standard error are written in UTF-8 and flushed per line.
  *
  * @since 0.1
  */

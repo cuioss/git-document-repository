@@ -536,6 +536,24 @@ class AttachmentsTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-3: a draft whose attached files are null holds none, and a file is attached")
+    void attachOntoFilesOfNull(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var documentPath = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        try (var fixture = open(remote)) {
+            value(fixture.writer().draft(AUTHOR, key,
+                    List.of(new GitTreeEdit.Put(documentPath, bytes("title: a\ngdr: {files: null}\n"))), "Autosave"));
+
+            var attachment = attached(attachments(fixture).attach(AUTHOR, key, "a.pdf", PDF, stream(CONTENT),
+                    CONTENT.length, "Attach"));
+
+            assertEquals(FormsResult.ok(List.of(attachment)),
+                    Attachment.list(decoded(drafted(fixture, AUTHOR, key).get(documentPath))), "the one entry");
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-3: an undecodable file of the document, an unknown caller and a missing file are passed on")
     void passedOn(@Remote LocalRemote remote) {
         var main = seedMain(remote);

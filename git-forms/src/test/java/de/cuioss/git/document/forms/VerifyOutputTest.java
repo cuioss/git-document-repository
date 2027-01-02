@@ -257,7 +257,8 @@ class VerifyOutputTest {
         var edited = OutputCheckTest.Document.generate();
         OutputCheckTest.commit(repository, edited.files(edited.output() + "x\n"));
 
-        var ran = run(repository.getDirectory().toString(), OutputCheckTest.BRANCH, OutputCheckTest.COLLECTION + "x", file("schema.json", SchemaValidatorTest.SCHEMA).toString(),
+        var ran = run(repository.getDirectory().toString(), OutputCheckTest.BRANCH,
+                OutputCheckTest.COLLECTION + "x", file("schema.json", SchemaValidatorTest.SCHEMA).toString(),
                 file("template.adoc.tpl", OutputCheckTest.TEMPLATE).toString(), workflow());
 
         assertEquals(new Ran(2, "", "checked: 0\nNOT_FOUND collection: the commit holds no document of it\n"), ran,

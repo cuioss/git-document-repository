@@ -41,8 +41,7 @@ import org.eclipse.jgit.lib.Repository;
  * </pre>
  *
  * It describes the kind to check by its arguments, so it needs neither the configuration of the kinds nor the
- * repository registry: the collection, and the schema, the
- * template and the workflow unit files (the unit names the state of a document, which a template may print; it is read
+ * repository registry: the collection, and the schema, the template and the workflow unit files (the unit names the state of a document, which a template may print; it is read
  * in the dialect of the library, {@link DocumentDialect#standard()}, with the clauses of the application the run
  * declares), read from
  * the file system, never through a symbolic link in any component of the path as given, the
@@ -73,9 +72,8 @@ import org.eclipse.jgit.lib.Repository;
  * It needs no network. Nothing printed names data, a pseudonym or a secret: a mismatch names the output path, a
  * refusal names the argument or a path of the commit and the problem; data nested deeper than the nesting limit of the
  * data model is such a refusal, {@code MALFORMED} naming the limit. Every printed line is one line: a backslash of a path
- * or a detail is printed as {@code \\}, a control character, a format
- * character, a line or a paragraph separator and an unpaired surrogate as {@code \}{@code uXXXX} per UTF-16 unit,
- * so a path that holds a line feed cannot split into two lines a CI consumer would read as two paths. Standard output
+ * or a detail is printed as {@code \\}. A control character, a format character, a line or a paragraph separator and an
+ * unpaired surrogate are printed as {@code \}{@code uXXXX} per UTF-16 unit, so a path that holds a line feed cannot split into two lines a CI consumer would read as two paths. Standard output
  * and standard error are written in UTF-8 and flushed per line.
  *
  * @since 0.1
@@ -256,9 +254,9 @@ public final class VerifyOutput {
     }
 
     /**
-     * The form of a text printed on one line: a backslash becomes {@code \\}, and a control character, a
-     * format character such as a bidirectional override, a line or a paragraph separator and an unpaired surrogate
-     * become {@code \}{@code uXXXX} with four hexadecimal digits, per UTF-16 unit. So a path that holds a line feed is
+     * The form of a text printed on one line: a backslash becomes {@code \\}. A control character, a format
+     * character such as a bidirectional override, a line or a paragraph separator and an unpaired surrogate become
+     * {@code \}{@code uXXXX} with four hexadecimal digits, per UTF-16 unit. So a path that holds a line feed is
      * printed on one line, and two paths that differ are printed differently.
      *
      * @param text the text, a path of the commit or a detail naming one
@@ -280,7 +278,7 @@ public final class VerifyOutput {
         return printed.toString();
     }
 
-    /** Whether a code point would break the line, is a format character, which shows nothing itself, or is no character. */
+    /** Whether a code point breaks the line, is a format character, which shows nothing itself, or is no character. */
     private static boolean isEscaped(int codePoint) {
         return switch (Character.getType(codePoint)) {
             case Character.CONTROL, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR, Character.FORMAT,
