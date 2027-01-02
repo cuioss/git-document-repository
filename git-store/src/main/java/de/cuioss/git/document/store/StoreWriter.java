@@ -1180,6 +1180,12 @@ public final class StoreWriter implements AutoCloseable {
      *                                      ({@link de.cuioss.git.document.core.ReferenceListingException}): the
      *                                      commits the clone holds could not be told from new ones, and the
      *                                      listener is not registered
+     * @throws IllegalStateException        if the calling thread holds a lock of the clone, inside a {@link SaveStep}
+     *                                      or an {@link AnchorProvider} call of a due check of the clone: the subscription
+     *                                      may call the listener before it returns, and a listener may ask for the
+     *                                      maintenance, draft, transport and anchoring locks, one of which the
+     *                                      operation around the callback holds. The listener is neither registered nor called; subscribe
+     *                                      outside the callback
      */
     public CommitListener.Subscription subscribe(String branch, CommitListener listener) {
         Objects.requireNonNull(branch, BRANCH);
@@ -1276,6 +1282,22 @@ public final class StoreWriter implements AutoCloseable {
      */
     public List<String> takenOut() {
         return binaries.storeClone().takenOut();
+    }
+
+    /**
+     * Returns how often a branch came into {@link #takenOut()} since the JVM first opened the clone, through whichever
+     * writer of the clone (GDR-STORE-26). A reader that answers from a state it derived from a branch uses it to notice
+     * that the branch was out in the meantime, also when it has returned by now: it reads the count, then the branch,
+     * and keeps the count with the state; before it answers it asks whether the branch is out and then compares the
+     * count, in this order. When the branch is out or the count differs, the state is not the current one, and the
+     * reader tells that it cannot answer until its {@link CommitListener} was called with the returned branch.
+     *
+     * @param branch the full name of the branch, {@code refs/heads/<branch>}
+     * @return the count, 0 for a branch never taken out; it never falls while the JVM runs
+     * @throws NullPointerException if {@code branch} is {@code null}
+     */
+    public long timesTakenOut(String branch) {
+        return binaries.storeClone().timesTakenOut(Objects.requireNonNull(branch, BRANCH));
     }
 
     /**

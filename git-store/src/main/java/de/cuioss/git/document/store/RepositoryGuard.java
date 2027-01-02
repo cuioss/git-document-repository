@@ -70,8 +70,13 @@ import de.cuioss.git.document.core.GitOutcome;
  * a finalize or a fetch from a thread that holds one is refused ({@link #insideCallback()}). A thread that holds the
  * lock of a subscription may wait for the index lock; one that holds the index lock never waits for a subscription.
  * <p>
+ * A subscription of a commit listener is refused to a thread that holds one of the locks above as well
+ * ({@link StoreClone#subscribe}): it would hand the listener a move queued meanwhile under that lock, and the listener
+ * may ask for any other.
+ * <p>
  * The guard also keeps the branches an open took out of the clone because it could not check them
- * ({@link #takenOut()}), so that every writer of the clone tells them, and the events of the writers open on it.
+ * ({@link #takenOut()}), so that every writer of the clone tells them, how often each was taken out
+ * ({@link #timesTakenOut}), and the events of the writers open on it.
  * <p>
  * The guard does not close the check-then-act window between reading a draft reference and moving it: that window is
  * closed by the lock-held expected-id comparison of {@link de.cuioss.git.document.core.ReferenceUpdater}, which also
@@ -104,8 +109,18 @@ final class RepositoryGuard {
      */
     static final String CLOSE_IN_CALLBACK = "close: refused inside a callback that holds a lock of the clone";
 
+    /**
+     * The detail of a subscription from a thread that holds a lock of the guard: a callback that subscribed a listener
+     * inside the operation that called it.
+     */
+    static final String SUBSCRIBE_IN_CALLBACK =
+            "subscribe: refused inside a callback that holds a lock of the clone";
+
     /** The name of the action argument, in the message of its null check. */
     private static final String ACTION = "action";
+
+    /** The name of the branch argument, in the message of its null check. */
+    private static final String BRANCH = "branch";
 
     private final ReentrantReadWriteLock maintenance = new ReentrantReadWriteLock();
     private final ReentrantLock transport = new ReentrantLock();
@@ -140,6 +155,13 @@ final class RepositoryGuard {
      * every reader of every writer of the clone, without a lock.
      */
     private final Set<String> takenOut = ConcurrentHashMap.newKeySet();
+
+    /**
+     * How often each branch came into {@link #takenOut} and stayed, by its full name; a branch never taken out has no
+     * entry. Written under the transport lock, after the branch was added to the set and before it can leave it; read
+     * without a lock. It only grows, by one entry for each branch ever taken out.
+     */
+    private final ConcurrentMap<String, Long> timesTakenOut = new ConcurrentHashMap<>();
 
     /** Whether a writer of the clone was opened in this JVM; read and set under the monitor of the guard. */
     private boolean opened;
@@ -234,17 +256,22 @@ final class RepositoryGuard {
         Set<String> now = Set.copyOf(branches);
         // first what ended, then what began: a branch that stays is in the set throughout
         takenOut.retainAll(now);
-        takenOut.addAll(now);
+        for (String branch : now) {
+            if (takenOut.add(branch)) {
+                countTakenOut(branch);
+            }
+        }
     }
 
     /**
-     * Adds a branch the hold of an open took out of the clone; called under the transport lock.
+     * Adds a branch the hold of an open is about to take out of the clone; called under the transport lock. Once the
+     * branch is out, {@link #countTakenOut} counts it; one that stays is withdrawn by {@link #keep}.
      *
      * @param branch the full name of the branch
      * @return whether the call added the branch; {@code false} for one an earlier hold told already
      */
     boolean takeOut(String branch) {
-        return takenOut.add(Objects.requireNonNull(branch, "branch"));
+        return takenOut.add(Objects.requireNonNull(branch, BRANCH));
     }
 
     /**
@@ -254,7 +281,30 @@ final class RepositoryGuard {
      * @param branch the full name of the branch
      */
     void keep(String branch) {
-        takenOut.remove(Objects.requireNonNull(branch, "branch"));
+        takenOut.remove(Objects.requireNonNull(branch, BRANCH));
+    }
+
+    /**
+     * Counts that a branch was taken out; called under the transport lock, after the branch was added to
+     * {@link #takenOut()} and before it can leave it.
+     *
+     * @param branch the full name of the branch
+     */
+    void countTakenOut(String branch) {
+        timesTakenOut.merge(Objects.requireNonNull(branch, BRANCH), 1L, Long::sum);
+    }
+
+    /**
+     * Returns how often a branch was taken out of the clone since the JVM started. A reader that keeps what it read of
+     * a branch reads the count first and the branch after it, and later asks whether the branch is out before it
+     * compares the count: the count changes while the branch is out, so a reader that meets the branch as returned
+     * meets the new count.
+     *
+     * @param branch the full name of the branch
+     * @return the count, 0 for a branch never taken out; it never falls
+     */
+    long timesTakenOut(String branch) {
+        return timesTakenOut.getOrDefault(branch, 0L);
     }
 
     /**

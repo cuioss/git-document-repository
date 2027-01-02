@@ -330,6 +330,9 @@ final class BranchHold {
         boolean added = clone.guard().takeOut(branch);
         try {
             if (takenOut(branch, updates)) {
+                if (added) {
+                    clone.guard().countTakenOut(branch);
+                }
                 return Optional.empty();
             }
         } catch (IOException e) {

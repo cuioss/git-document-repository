@@ -191,7 +191,7 @@ index lists the branches of the clone also when the fetch moved nothing, and is 
 (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23]; `InboxQueryTest#branchThatIsNoReference`)
 |`UNAVAILABLE`, `inbox: the index is stale`, never an inbox without the message
 |the recipient is no pseudonym a branch can be named by |`MALFORMED`, `recipient: invalid`
-|a file of the recipient is no message |`MALFORMED`, `inbox: <ulid>: the file cannot be read as a message`
+|a file of the recipient is no message, a symbolic link and a file above 16 MiB included |`MALFORMED`, `inbox: <ulid>: the file cannot be read as a message`
 |a file of the recipient is one no send writes (<<GDR-INBOX-1>>) |`OK`, without the file
 |===
 
@@ -361,9 +361,11 @@ end before the last fetch, with a margin (xref:usage.adoc#_notify_about_due_dead
 
 A document that cannot be decoded is `MALFORMED`, naming it. An earlier version that cannot be decoded is passed over by
 `DocumentHistory`: it neither ends the run of versions nor dates it, since a search made while it was the current one had
-no answer. The document search follows the same rule where it reads the history of a state for the rules `within` and
-`review-interval` (xref:../../git-forms/doc/design.adoc#GDR-FORMS-6[`git-forms`, GDR-FORMS-6]). A history that cannot be
-read is `UNAVAILABLE`.
+no answer. It reads a version as the index does, so one whose file is a symbolic link or larger than 16 MiB is such a
+version (`DocumentHistoryTest.passesOverAVersionThatIsNotHandedOver`). The document search passes over a version that
+cannot be decoded in the same way where it reads the history of a state for the rules `within` and `review-interval`
+(xref:../../git-forms/doc/design.adoc#GDR-FORMS-6[`git-forms`, GDR-FORMS-6]), but a version larger than 16 MiB makes
+that history unreadable and the search `UNAVAILABLE`. A history that cannot be read is `UNAVAILABLE`.
 
 The matches and the commits their histories start at come from one published index. A match that was saved while the
 search ran is `UNAVAILABLE`, `documents: a match changed during the search`, and the application searches the window again.

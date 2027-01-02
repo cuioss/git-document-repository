@@ -146,6 +146,8 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-9[GDR-CORE-9].
 * The library must read all notes of a notes commit, by the form of a notes tree, up to a limit of its own on the
   number of notes and on the number of entries that are no note. A notes tree above the limit must end the read with
   the failure of a tree above the bound (<<GDR-CORE-9>>), after a number of reads the limit bounds.
+* The library must read the notes a notes commit changed against the one before, with the result of comparing two full
+  reads, entering only the trees that differ.
 * A write that would put a notes tree above that limit must be refused before the notes reference moves, so no write
   of the library makes the notes of a reference unreadable.
 

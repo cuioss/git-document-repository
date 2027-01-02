@@ -34,11 +34,16 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** The versions of a document a due notification is dated by, where a search cannot place them (GDR-INBOX-7). */
 @EnableGeneratorController
@@ -90,6 +95,32 @@ class DocumentHistoryTest {
         var since = history(remote, note).carriedSince(draft("2026-11-01"), answerBy());
 
         assertEquals(StoreResult.ok(START.plus(DAY).plus(DAY)), since);
+    }
+
+    /** The index tells such a file without its content, and the history reads a version as the index did. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-INBOX-7: a version whose file is a symbolic link or larger than 16 MiB is passed over and ends no run")
+    void passesOverAVersionThatIsNotHandedOver(boolean link, @Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var note = new Versions(remote, notes()).save(START, content(DRAFT, PAST));
+        var branch = StoreReferences.target(note.key());
+        try (var inserter = repository.newObjectInserter()) {
+            var blob = inserter.insert(Constants.OBJ_BLOB, link ? bytes("other") : new byte[16 * 1024 * 1024 + 1]);
+            inserter.flush();
+            var document = MalformedObjects.rawModeTree(repository, "document.yaml",
+                    (link ? FileMode.SYMLINK : FileMode.REGULAR_FILE).getBits(), blob);
+            var directory = MalformedObjects.rawModeTree(repository, note.key().id(), FileMode.TREE.getBits(), document);
+            var root = MalformedObjects.rawModeTree(repository, "notes", FileMode.TREE.getBits(), directory);
+            MalformedObjects.writeLooseRef(repository, branch, MalformedObjects.commit(repository, root, "fixture",
+                    repository.resolve(branch)));
+        }
+        commit(repository, branch, Map.of("notes/" + note.key().id() + "/document.yaml",
+                bytes(content(DRAFT, PAST).text())), START.plus(DAY), repository.resolve(branch));
+
+        var since = history(remote, note).carriedSince(draft("2026-11-01"), answerBy());
+
+        assertEquals(StoreResult.ok(START), since);
     }
 
     @Test

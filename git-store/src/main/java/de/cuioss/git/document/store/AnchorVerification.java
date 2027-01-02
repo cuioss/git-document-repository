@@ -22,7 +22,6 @@ import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -39,6 +38,7 @@ import java.util.TreeSet;
 
 import de.cuioss.git.document.core.GitIdentity;
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.NotesChain;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.CorruptObjectException;
@@ -537,7 +537,7 @@ public final class AnchorVerification {
      * @param subject the anchored commit
      * @param note    the blob of the note that holds the proof
      */
-    private record StoredNote(ObjectId subject, ObjectId note) {
+    record StoredNote(ObjectId subject, ObjectId note) {
     }
 
     /**
@@ -564,27 +564,25 @@ public final class AnchorVerification {
 
     /**
      * Lists every proof of the notes reference in chain order, by the ids of its subject and its note, without reading
-     * the content of a note, and reports every subject without a note.
+     * the content of a note, and reports every subject without a note. The proofs of a notes commit are the notes it
+     * added or changed against its first parent, by subject id. Each commit is read by what its tree changed
+     * ({@link NotesChain}), so the trees read grow with the number of proofs. Package-private for the test of that cost.
      *
      * @return the stored proofs in chain order
      */
-    private static List<StoredNote> storedProofs(Repository repository, ObjectReader reader, RevWalk walk,
+    static List<StoredNote> storedProofs(Repository repository, ObjectReader reader, RevWalk walk,
             String notesRef, Set<ObjectId> subjects, List<Finding> findings) throws IOException {
         @Nullable Ref ref = RepositoryReader.reference(repository, notesRef).orElse(null);
         @Nullable ObjectId tipId = ref == null ? null : ref.getObjectId();
         @Nullable RevCommit tip = tipId == null ? null : RepositoryReader.parseCommit(walk, tipId);
-        Map<ObjectId, ObjectId> before = Map.of();
+        NotesChain chain = new NotesChain(reader);
         List<StoredNote> proofs = new ArrayList<>();
         for (RevCommit notesCommit : firstParents(walk, tip)) {
-            Map<ObjectId, ObjectId> after = AnchorNotes.notes(reader, notesCommit);
-            for (ObjectId subject : added(before, after)) {
-                proofs.add(new StoredNote(subject, Objects.requireNonNull(after.get(subject))));
-            }
-            before = after;
+            chain.advance(notesCommit).forEach((subject, note) -> proofs.add(new StoredNote(subject, note)));
         }
-        Map<ObjectId, ObjectId> current = tip == null ? Map.of() : AnchorNotes.notes(reader, tip);
+        // the chain stands at the tip now
         for (ObjectId subject : subjects) {
-            if (!current.containsKey(subject)) {
+            if (chain.note(subject) == null) {
                 findings.add(new Finding(Kind.NO_PROOF, subject.name(), null, null));
             }
         }
@@ -600,18 +598,6 @@ public final class AnchorVerification {
         }
         Collections.reverse(commits);
         return commits;
-    }
-
-    /** The subjects whose note a notes commit added or changed against its first parent, by subject id. */
-    private static List<ObjectId> added(Map<ObjectId, ObjectId> before, Map<ObjectId, ObjectId> after) {
-        List<ObjectId> added = new ArrayList<>();
-        after.forEach((subject, note) -> {
-            if (!note.equals(before.get(subject))) {
-                added.add(subject);
-            }
-        });
-        added.sort(Comparator.comparing(ObjectId::name));
-        return added;
     }
 
     /**
