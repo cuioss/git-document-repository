@@ -114,7 +114,7 @@ final class TrustedServerCertificate implements AutoCloseable {
      */
     static X509Certificate presentedBy(MockWebServer server, SSLContext context) {
         try (SSLSocket client = (SSLSocket) context.getSocketFactory()
-                .createSocket(InetAddress.getLoopbackAddress(), server.getPort())) {
+                     .createSocket(InetAddress.getLoopbackAddress(), server.getPort())) {
             client.startHandshake();
             return (X509Certificate) client.getSession().getPeerCertificates()[0];
         } catch (IOException e) {

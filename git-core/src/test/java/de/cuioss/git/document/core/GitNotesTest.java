@@ -41,13 +41,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 
-import de.cuioss.test.generator.Generators;
 import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
+import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.internal.storage.dfs.DfsRepository;
