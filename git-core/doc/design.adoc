@@ -465,7 +465,8 @@ normalization to NFC and without case:
    holds nothing below `a` has nothing to name.
 * Every other overlap stays refused, a put of `a` with a put of `a/b` included, and so does a put below a key that the
   write both deletes and puts. A put of `a` without any edit below it replaces a directory `a` of the tree, as
-  `DirCacheEditor` does; the store refuses that case as a conflict
+  `DirCacheEditor` does. `git-store` refuses it before it calls the writer, as a conflict: for a put of a draft in the
+  draft write (xref:../../git-store/doc/design.adoc#GDR-STORE-2[GDR-STORE-2]), for a put of a step in the save
   (xref:../../git-store/doc/design.adoc#GDR-STORE-5[GDR-STORE-5]).
 * Puts must spell alike every directory of their path, and the path itself, that reaches the same comparison key. Puts
   of `Docs/x` and `docs/y` are refused (`edits: duplicate path`), also when a delete of the file `a` admits puts of

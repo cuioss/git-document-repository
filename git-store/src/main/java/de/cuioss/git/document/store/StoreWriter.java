@@ -268,6 +268,9 @@ public final class StoreWriter implements AutoCloseable {
      * <p>
      * The pseudonym is resolved first through the active {@link PersonDirectory} ({@link #pseudonym(Caller)}); a
      * non-success of the directory is returned passed on, with nothing read or written.
+     * <p>
+     * A put drops no file the edits do not delete. To put a file in the place of a directory, delete every file of the
+     * directory in the same write or in an earlier one; to put a file below the path of another file, delete that file.
      *
      * @param caller  the caller, whose pseudonym names the draft reference and the commit's author
      * @param key     the document or entry
@@ -279,7 +282,10 @@ public final class StoreWriter implements AutoCloseable {
      *         an edit of a per-key collection outside its readable key (detail
      *         {@code edits: a path outside the readable key}), {@link StoreOutcome#REFUSED} for a draft whose tree would
      *         be above the bound of a tree (GDR-STORE-26, detail {@code draft: tree above 200000 entries or 64 levels,
-     *         not written}), or the passed-on Git outcome that prevented the write
+     *         not written}), the passed-on {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with nothing
+     *         written for a put that would drop a file the edits do not delete (detail
+     *         {@code edits: a put replaces a file the write does not delete}), or the passed-on Git outcome that
+     *         prevented the write
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
     public StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {
@@ -1290,7 +1296,9 @@ public final class StoreWriter implements AutoCloseable {
      * that the branch was out in the meantime, also when it has returned by now: it reads the count, then the branch,
      * and keeps the count with the state; before it answers it asks whether the branch is out and then compares the
      * count, in this order. When the branch is out or the count differs, the state is not the current one, and the
-     * reader tells that it cannot answer until its {@link CommitListener} was called with the returned branch.
+     * reader tells that it cannot answer until its {@link CommitListener} was called with the returned branch. A state
+     * read while the branch is out is not the current one either, although its count stays the same when the branch
+     * returns, so the reader asks whether the branch is out before it reads it, too.
      *
      * @param branch the full name of the branch, {@code refs/heads/<branch>}
      * @return the count, 0 for a branch never taken out; it never falls while the JVM runs

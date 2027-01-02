@@ -41,8 +41,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The rules of a workflow that hold for the commit a call saves, whoever else writes meanwhile: the frozen state
- * (GDR-FORMS-17), the reviewed revision (GDR-FORMS-19), the conditions of the review (GDR-FORMS-20) and the
- * right to save changed content (GDR-FORMS-5). {@link TransitionRunner} applies them to the clone before
+ * (GDR-FORMS-17), the content of a finalized document, which only its reopening changes (GDR-FORMS-18), the reviewed
+ * revision (GDR-FORMS-19), the conditions of the review (GDR-FORMS-20) and the right to save changed content
+ * (GDR-FORMS-5). {@link TransitionRunner} applies them to the clone before
  * anything is written, so a call that saves and breaks one is refused before the verifier is called (a resumed
  * finalize, which saves nothing, is verified and fetched first), and {@link TransitionStep} applies them again to every attempt of the save, against the tip the attempt commits on: a document another writer
  * froze, a branch that moved on, a commit another call added or a draft written since the first check refuses the
@@ -214,6 +215,11 @@ final class TransitionGuards {
             return guards.notWritableIn(state);
         }
 
+        /** {@link TransitionGuards#contentOfFinalized(String)} for the state on the tip of an attempt. */
+        Optional<Refused> contentOfFinalized(String state) {
+            return guards.contentOfFinalized(state);
+        }
+
         /**
          * Refuses the repeat of a call whose former save recorded another operation (GDR-FORMS-9): the commit of
          * that save names its operation in a trailer ({@link TransitionCall#operationTrailer()}), and a call of
@@ -322,6 +328,46 @@ final class TransitionGuards {
     }
 
     /**
+     * Whether only the transition {@code save} changes the content of a finalized document a transition leaves
+     * (GDR-FORMS-18): {@code save} reopens the document, and the transition is another one. A transition the conditions
+     * of the review decide is left to them, since changed content has no approvals ({@link #reviewed}).
+     *
+     * @param transition a transition of the unit
+     * @return whether a save of the transition takes no changed content; an {@code intermediate-save} saves none, it
+     *         writes the draft only
+     */
+    boolean contentWaitsForReopening(Transition transition) {
+        return !workflow.reopens(transition) && !workflow.asksReview(transition)
+                && workflow.save(transition.from()).filter(workflow::reopens).isPresent();
+    }
+
+    /**
+     * The refusal of changed content for a document or entry in a state, whichever transition brought it there
+     * (GDR-FORMS-18): a repeat after a lost answer names the transition that entered the state, not one that leaves it.
+     *
+     * @param state the state of the document or entry on the tip
+     * @return {@link #contentAfterReopening()} for a finalized state the transition {@code save} reopens,
+     *         {@link FormsOutcome#TRANSITION_REFUSED} with {@value DocumentTransitions#NO_SAVE} for a finalized one
+     *         without that transition, else empty
+     */
+    Optional<Refused> contentOfFinalized(String state) {
+        if (!workflow.isFinalized(state)) {
+            return Optional.empty();
+        }
+        return Optional.of(workflow.save(state).isPresent() ? contentAfterReopening()
+                : new Refused(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NO_SAVE));
+    }
+
+    /**
+     * The refusal of changed content by {@link #contentWaitsForReopening}.
+     *
+     * @return {@link FormsOutcome#TRANSITION_REFUSED} with {@value DocumentTransitions#CONTENT_AFTER_REOPENING}
+     */
+    static Refused contentAfterReopening() {
+        return new Refused(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.CONTENT_AFTER_REOPENING);
+    }
+
+    /**
      * The form of what a call names as reviewed (GDR-FORMS-19) and of a verdict (GDR-FORMS-20).
      *
      * @param change     the revision, the commit and the note of the call, each of which may be absent
@@ -405,9 +451,10 @@ final class TransitionGuards {
     }
 
     /**
-     * The rules of one attempt of a save, applied once its file is merged: first that the key names an entry
-     * ({@link #unknownEntry}), on every attempt, then the named review, then the step of the engine, whose conditions
-     * read the review on the tip of the attempt.
+     * The rules of one attempt of a save, applied once its file is merged: first that it writes no content its
+     * transition does not take ({@link #contentWaitsForReopening}) or its call was found to have none of, then that
+     * the key names an entry ({@link #unknownEntry}), on every attempt, then the named review, then the step of the
+     * engine, whose conditions read the review on the tip of the attempt.
      *
      * @param call      the transition or stage operation
      * @param attempt   the attempt
@@ -421,6 +468,9 @@ final class TransitionGuards {
     FormsResult<AttemptWrite> attempt(TransitionCall call, SaveStep.Attempt attempt, String directory,
             AttemptWrite content, boolean repeated) {
         boolean changed = ContentChange.of(attempt, content.document(), scope(directory));
+        if (changed && contentWaitsForReopening(call.transition())) {
+            return contentAfterReopening().result();
+        }
         if (changed && call.contentUnchecked()) {
             return new Refused(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)), DRAFT_CONTENT)
                     .result();

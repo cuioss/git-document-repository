@@ -41,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -299,27 +300,123 @@ class ReviewTest {
         }
     }
 
+    /**
+     * Two writers over clones of their own: an action of the rival lands between the fetch and the push of the first
+     * attempt of the other one, so that push is lost.
+     */
+    private final class Race implements AutoCloseable {
+
+        private final ScriptedOperations operations = new ScriptedOperations();
+        private final Fixture rival;
+        private final Fixture loser;
+        private int fetchesBeforeThePush = -1;
+
+        Race(LocalRemote remote, int approvals) throws IOException {
+            String workflow = REVIEWED.replace("approvals = 2", "approvals = " + approvals);
+            rival = IntegrityFixtures.open(Files.createDirectory(temp.resolve("rival")), remote, workflow);
+            loser = DocumentTransitionsTest.open(Files.createDirectory(temp.resolve("loser")), remote,
+                    perDocumentDefinition(IntegrityFixtures.workflow(workflow)), new TestSigning(Integer.MAX_VALUE),
+                    DocumentTransitionsTest.VERIFY_EVERY, operations);
+        }
+
+        /** Runs an action of the rival right before the next push of the branch of a document by the other writer. */
+        void beforePush(DocumentKey key, Runnable action) {
+            operations.beforePush(StoreReferences.target(key), () -> {
+                fetchesBeforeThePush = operations.fetches();
+                action.run();
+            });
+        }
+
+        /** The attempts of the save: the one whose push the rival overtook, and every fetch for a further one. */
+        int attempts() {
+            assertTrue(fetchesBeforeThePush >= 0, "the first attempt reached its push");
+            return 1 + operations.fetches() - fetchesBeforeThePush;
+        }
+
+        int pushes(DocumentKey key) {
+            return operations.pushes(StoreReferences.target(key));
+        }
+
+        @Override
+        public void close() {
+            rival.close();
+            loser.close();
+        }
+    }
+
     @Test
-    @DisplayName("GDR-FORMS-20: two approvals at the same time both count: none is lost")
-    void simultaneousApprovals(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-20: two approvals at the same time both count: the one whose push is lost is applied again")
+    void simultaneousApprovals(@Remote LocalRemote remote) throws Exception {
         seedMain(remote);
         var key = document();
-        var racing = TestPersons.caller("p-racing-review");
-        try (var fixture = open(remote, 2)) {
-            submitted(fixture, key);
-            var revision = revision(fixture, key);
-            TestPersons.beforeLookup(racing, 1,
-                    () -> performed(perform(fixture, REVIEWER, key, "approve", on(revision))));
+        try (var race = new Race(remote, 2)) {
+            submitted(race.rival, key);
+            value(race.loser.writer().fetch());
+            var revision = revision(race.loser, key);
+            race.beforePush(key, () -> performed(perform(race.rival, REVIEWER, key, "approve", on(revision))));
 
-            var later = perform(fixture, racing, key, "approve", on(revision));
+            var later = perform(race.loser, THIRD, key, "approve", on(revision));
+            var attempts = race.attempts();
 
             assertAll(
                     () -> performed(later),
-                    () -> assertEquals(List.of("p-racing-review", "p-reviewer"),
-                            reviews(fixture, key).stream().map(ReviewRecord::by).sorted().toList(), "both recorded"),
-                    () -> assertEquals(1, version(act(fixture, AUTHOR, key, "finalize")), "both counted"));
-        } finally {
-            TestPersons.forget(racing);
+                    () -> assertEquals(2, race.pushes(key), "the first push is lost, the second is taken"),
+                    () -> assertEquals(2, attempts, "two attempts of the save"),
+                    () -> assertEquals(List.of("p-reviewer", "p-third"),
+                            reviews(race.loser, key).stream().map(ReviewRecord::by).sorted().toList(), "both recorded"),
+                    () -> assertEquals(1, version(act(race.loser, AUTHOR, key, "finalize")), "both counted"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a request for changes that lands before the push of a finalize refuses it: no version")
+    void requestBeforeThePushOfAFinalize(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        var main = tip(remote.repository(), StoreReferences.MAIN);
+        try (var race = new Race(remote, 1)) {
+            submitted(race.rival, key);
+            performed(act(race.rival, REVIEWER, key, "approve"));
+            value(race.loser.writer().fetch());
+            var revision = revision(race.loser, key);
+            race.beforePush(key, () -> performed(perform(race.rival, THIRD, key, "changes", on(revision))));
+
+            var finalized = perform(race.loser, AUTHOR, key, "finalize", on(revision));
+            var attempts = race.attempts();
+
+            assertAll(
+                    () -> assertEquals(CHANGES_REQUESTED, finalized, "the second attempt reads the request"),
+                    () -> assertEquals(1, race.pushes(key), "the first push is lost, and no other one is made"),
+                    () -> assertEquals(2, attempts, "two attempts of the save"),
+                    () -> assertEquals(tip(race.rival.bareClone(), target), tip(remote.repository(), target),
+                            "the branch stays at the request"),
+                    () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a save that lands before the push of an approval refuses it: given on another revision")
+    void saveBeforeThePushOfAnApproval(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var key = document();
+        try (var race = new Race(remote, 1)) {
+            submitted(race.rival, key);
+            value(race.loser.writer().fetch());
+            var revision = revision(race.loser, key);
+            race.beforePush(key, () -> performed(race.rival.perform(THIRD, ATTESTATION, key, "save",
+                    List.of(summary(key, "Meanwhile.\n")))));
+
+            var approval = perform(race.loser, REVIEWER, key, "approve", on(revision));
+            var attempts = race.attempts();
+
+            assertAll(
+                    () -> assertEquals(refused(FormsOutcome.CHANGED_SINCE_REVIEW,
+                            "review: the document is not at the reviewed revision"), approval, "the second attempt"),
+                    () -> assertEquals(1, race.pushes(key), "the first push is lost, and no other one is made"),
+                    () -> assertEquals(2, attempts, "two attempts of the save"),
+                    () -> assertEquals(List.of(), reviews(race.rival, key), "no record"));
         }
     }
 

@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * A file of a document that takes the place of a directory of it, saved and finalized (GDR-STORE-3, GDR-STORE-6): in
@@ -150,13 +151,20 @@ class ReplacedDirectoryTest {
         }
     }
 
-    @Test
-    @DisplayName("GDR-STORE-6: a directory replaced in one draft is finalized, and main holds the file alone")
-    void inOneDraftAndFinalized(@Remote LocalRemote remote) throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("GDR-STORE-6: a directory replaced in one or two writes of a draft is finalized, and main holds the file alone")
+    void inOneDraftAndFinalized(boolean oneWrite, @Remote LocalRemote remote) throws Exception {
         var directory = word();
         try (var fixture = open(remote, Kind.PER_DOCUMENT, directory)) {
             var content = word();
-            fixture.draft(InputFixture.put(InputFixture.below(fixture.key(), directory), content));
+            var put = InputFixture.put(InputFixture.below(fixture.key(), directory), content);
+            if (oneWrite) {
+                fixture.draft(deletes(fixture, directory).getFirst(), deletes(fixture, directory).getLast(), put);
+            } else {
+                fixture.draft(deletes(fixture, directory).getFirst(), deletes(fixture, directory).getLast());
+                fixture.draft(put);
+            }
             assertInstanceOf(SaveResult.Saved.class, fixture.save(Map.of(), word()));
 
             var version = fixture.finalizeVersion();
@@ -197,7 +205,8 @@ class ReplacedDirectoryTest {
     void theirFileBelowTheDirectory(@Remote LocalRemote remote) throws Exception {
         var directory = word();
         try (var fixture = open(remote, Kind.PER_DOCUMENT, directory)) {
-            fixture.draft(InputFixture.put(InputFixture.below(fixture.key(), directory), word()));
+            fixture.draft(deletes(fixture, directory).getFirst(), deletes(fixture, directory).getLast(),
+                    InputFixture.put(InputFixture.below(fixture.key(), directory), word()));
             var theirs = fixture.theirs(fixture.target(), InputFixture.below(fixture.key(), directory + "/4"), word());
 
             var result = fixture.save(Map.of(), word());
@@ -220,7 +229,8 @@ class ReplacedDirectoryTest {
         var start = BranchHoldTest.commit(remote.repository(), StoreReferences.target(key), null, base);
         try (var fixture = InputFixture.open(remote, temp, key)) {
             var content = word();
-            fixture.draft(InputFixture.put(InputFixture.below(key, directory), content));
+            fixture.draft(new GitTreeEdit.Delete(InputFixture.below(key, directory + "/1")),
+                    InputFixture.put(InputFixture.below(key, directory), content));
             BranchHoldTest.commit(remote.repository(), fixture.target(), null, Map.of(kept, base.get(kept)), start);
 
             var result = fixture.save(Map.of(), word());

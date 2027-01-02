@@ -307,8 +307,10 @@ final class TransitionRunner {
      * the current state ({@link DocumentUnits#save}), when the call is another transition or a stage operation and
      * changes the content of the document, by its edits or by changed content its save takes from the caller's draft,
      * whoever wrote it there ({@link TransitionContext#draftHoldsContent}). A state that offers no such transition
-     * takes no changed content. A call that saves no changed content needs no further right; its save then refuses an
-     * attempt that writes changed content after all, as a draft written since this check would
+     * takes no changed content, and neither does the save of another transition of a finalized state that
+     * {@code save} reopens ({@link TransitionGuards#contentWaitsForReopening}). A call that saves no changed content
+     * needs no further right;
+     * its save then refuses an attempt that writes changed content after all, as a draft written since this check would
      * ({@link TransitionGuards#attempt}). The transition {@code save} itself, and a call whose own right is the right
      * of that transition, are covered by their own right.
      *
@@ -318,18 +320,21 @@ final class TransitionRunner {
      * @param operation the transition, or the self-loop of a stage operation, whose {@code from} is the current state
      * @return {@link FormsOutcome#OK} with the right to ask and whether the content was left unchecked;
      *         {@link FormsOutcome#TRANSITION_REFUSED} with {@value DocumentTransitions#NO_SAVE} for changed content
-     *         in a state without the transition; the passed-on outcome of a draft that cannot be named, or the
+     *         in a state without the transition, or with {@value DocumentTransitions#CONTENT_AFTER_REOPENING} in one
+     *         whose {@code save} reopens the document; the passed-on outcome of a draft that cannot be named, or the
      *         passed-on {@link GitOutcome#FAILED} of a clone that cannot be read
      */
     private FormsResult<ContentRight> contentRight(String pseudonym, DocumentKey key, Change change,
             Transition operation) {
         Optional<Transition> saveAct = context.saveOf(operation.from());
-        boolean covered = saveAct.filter(saving -> covers(saving, operation)).isPresent();
+        boolean reopenedFirst = operation.mechanism() != Mechanism.INTERMEDIATE_SAVE
+                && context.guards().contentWaitsForReopening(operation);
+        boolean covered = !reopenedFirst && saveAct.filter(saving -> covers(saving, operation)).isPresent();
         if (covered) {
             return FormsResult.ok(new ContentRight(null, false));
         }
-        FormsResult<ContentRight> needed = saveAct
-                .map(saving -> FormsResult.ok(new ContentRight(saving.right(), false)))
+        FormsResult<ContentRight> needed = reopenedFirst ? TransitionGuards.contentAfterReopening().result()
+                : saveAct.map(saving -> FormsResult.ok(new ContentRight(saving.right(), false)))
                 .orElseGet(() -> FormsResult.of(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NO_SAVE));
         if (!change.edits().isEmpty()) {
             return needed;
