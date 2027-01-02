@@ -3699,7 +3699,7 @@ A document or entry left out is reported on standard error as `MALFORMED <path>:
 * the detail of the codec for a file it cannot decode, naming a position and never content;
 * `gdr.kind: not the kind of the collection` (<<GDR-FORMS-15>>);
 * `gdr: no mapping, or it holds state, which lies in the status` (<<status>>);
-* for the status, with its path: `not a regular file`, `too large, more than 4096 bytes` and the detail of a status
+* for the status, with its path: `not a regular file`, `too large, more than 65536 bytes` and the detail of a status
   that cannot be decoded.
 
 Every other non-success is one line `<outcome> <detail>` on standard error, as for `VerifyOutput` (<<GDR-FORMS-4>>).
