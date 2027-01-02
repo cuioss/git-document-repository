@@ -54,7 +54,8 @@ public enum GitOutcome {
 
     /**
      * Unreachable: {@code fetch}, {@code push}, {@code cloneIfMissing} or {@code fetchCommit} could not reach the
-     * remote.
+     * remote, or could not use its answer. Such an answer is no repository at the URL, an incomplete one, or an object
+     * the check of {@code fetchCommit} refuses. A retry helps only when the remote did not answer.
      */
     UNREACHABLE,
 
@@ -65,17 +66,20 @@ public enum GitOutcome {
     CREDENTIALS_INVALID,
 
     /**
-     * Refused by policy: a remote outside the {@link RemotePolicy} or a push to more than one destination (refused
-     * before any contact), or a capability the
-     * {@link RefusingFS} refuses (a present hook or a process start), or a reference name that is not valid (JGit
-     * 8.0.0 {@code Repository.isValidRefName}), refused by compare-and-swap, compare-and-delete and the notes before
-     * any file is touched, or a blob larger than the size limit of {@code readFile} (16 MiB), refused before its
-     * content is read. The detail names the refused remote or capability, the field of the reference name, or the
-     * path and the limit. Raised for a remote only by the operations that contact one ({@code fetch}, {@code push},
-     * {@code cloneIfMissing} and {@code fetchCommit}), and for a capability by an operation that would run the hook or
-     * start the process. The working-tree operations also raise it for a linked working tree of a repository that
-     * keeps its references in the {@code reftable} format. {@code open} checks no configured remote: it reports a valid repository as {@link #OK}
-     * whatever its remotes are.
+     * Refused by policy: the library does not do what the input asks for, whatever the state of the repository. The
+     * detail names what was refused. The refusals are of these kinds, and each operation documents its own:
+     * <ul>
+     * <li>a remote or its URL, such as one outside the {@link RemotePolicy}, or one with user information. It is
+     * refused before any contact with the refused host, which for a redirect is its target. A server that does not
+     * speak the smart HTTP protocol is refused after its first answer;</li>
+     * <li>a destination or a reference name, such as one that is not valid or lies outside the namespace the
+     * operation writes to; refused before any file is touched;</li>
+     * <li>a capability {@link RefusingFS} refuses: a present hook or a process start;</li>
+     * <li>a directory, such as one of another account;</li>
+     * <li>a size above a limit, such as a file or a note larger than 16 MiB; refused before the content is read;</li>
+     * <li>a repository format the working-tree operations do not serve.</li>
+     * </ul>
+     * {@code open} checks no configured remote: it reports a valid repository as {@link #OK} whatever its remotes are.
      */
     REFUSED_BY_POLICY,
 

@@ -16,8 +16,10 @@ toc::[]
 * *Reading*: `RepositoryReader` (snapshot, history, changes, merge base, blame) and `GitIdentity`.
 * *Working trees* (package `worktrees`): `JGitWorktreeOperations`.
 
-Each operation returns a `GitResult`, with one exception: the merge returns a `MergeResult`. The methods of
-`GitIdentity` that read a repository return a `GitResult` too.
+Each operation returns a `GitResult`, with two exceptions. The merge returns a `MergeResult`. The building blocks for a
+caller's own read return a plain value and throw an `IOException` for a failure: the static members of
+`RepositoryReader`, `GitNotes.notes`, `InCoreMerger.mergedFiles` and `NotesChain.advance`. The methods of
+`GitIdentity` that read a repository return a `GitResult`.
 
 == Setup
 
@@ -126,7 +128,10 @@ var info = Objects.requireNonNull(opened.value(), "open yields the repository fa
 Source: `JGitRepositoryOperationsTest`, set-up and `initAndOpen`.
 
 * `init` creates a repository with a working tree on an unborn branch; `open` reports the same `RepositoryInfo`.
-* A path that holds no repository is `NOT_A_REPOSITORY`.
+* A path that holds no repository is `NOT_A_REPOSITORY`. `open` also accepts a directory below the root of a working
+  tree and opens the repository around it.
+* `log`, `fetch`, `advertised` and `push` take the root itself: a directory with a `.git` entry, or a git directory.
+  Another path is `NOT_A_REPOSITORY`, also one inside a working tree.
 
 === Clone a bare mirror
 
@@ -190,8 +195,8 @@ Source: `CredentialEndToEndTest`, helper `fetch`.
 
 * Credentials are sent over `https` only. With credentials, a URL of another scheme is `REFUSED_BY_POLICY` with the
   detail `credentials: sent over https only`, and nothing is sent.
-* Credentials go to the host of the URL only. A redirect to another host is `REFUSED_BY_POLICY`; it is not followed
-  without them.
+* Credentials go to the host and port of the URL only. A redirect to another host or port is `REFUSED_BY_POLICY`; it is
+  not followed without them.
 * A remote that refuses them, or asks for some when the call carries none, is `CREDENTIALS_INVALID`.
 
 `readFile` reads any git directory, not only a cache: a bare repository or the `.git` directory of a working tree
@@ -318,8 +323,9 @@ compare-and-swap of that reference.
 `GitNotes.notes(reader, notesCommit)` gives all notes of a notes commit, the id of each note's blob by the annotated
 object. A notes tree holds at most 1,000,000 notes (`GitNotes.MAX_NOTES`) and as many entries that are no note: a
 read above that limit throws a `TreeTooLargeException`, and a `write` that would pass it is `FAILED` with the detail
-`TreeTooLargeException` and leaves the reference where it was (`GitNotesLimitTest`). Every write measures the whole
-notes tree, so its cost grows with the number of notes.
+`TreeTooLargeException` and leaves the reference where it was (`GitNotesLimitTest`). A notes tree with two notes of one
+object is malformed: `notes` throws a `CorruptObjectException`, and a `write` onto it is `FAILED` with that detail.
+Every write measures the whole notes tree, so its cost grows with the number of notes.
 
 To read a history of notes commits, read each one with a `NotesChain`, oldest first, instead of `GitNotes.notes`: it
 answers the notes the commit changed and reads only the trees that differ from the commit before (`NotesChainTest`).
@@ -435,7 +441,7 @@ Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
   `MalformedObjects` (`JGitRepositoryOperationsTest.OpenInitLog#unreadableIdentitiesInTheWalk`). A commit the walk only
   parses to order the history, below the last listed one, is not read for its identities.
 * Reads JGit makes inside an API the reader does not wrap stay outside it, each with its own documented result for a
-  `LargeObjectException`: the note map and note blob of `GitNotes`, the merge and the walk of conflicting paths of
+  `LargeObjectException`: the merge and the walk of conflicting paths of
   `InCoreMerger`, the `GitTreeSource` of `InCoreWriter` and the `DirCacheCheckout` of `JGitWorktreeOperations`.
 * A commit, tree or blob JGit 8.0.0 cannot parse or hold in memory throws `CorruptObjectException`, an `IOException`,
   with the JGit exception as its cause. Report its class only, never its message.
@@ -501,10 +507,11 @@ of listed paths: resolve the conflict or conclude the merge first.
 |`LEASE_REFUSED` |The remote reference moved away from the lease: fetch, rebuild, push again.
 |`REJECTED` |The remote or JGit refused the update; also a lost race the remote reported in an unrecognised wording.
 Not retried automatically.
-|`UNREACHABLE`, `CREDENTIALS_INVALID` |Transport failures: retry later, or renew the credentials.
-|`REFUSED_BY_POLICY` |A remote outside the policy, a hook or process start, an invalid reference name or a blob above
-the read limit. For `BlobStreams.write` also a declared length above the limit or a stream of another length. Not
-retryable with the same input.
+|`UNREACHABLE` |The remote did not answer, or its answer cannot be used: no repository at the URL, an incomplete answer
+or a refused object. Retry later; when the detail stays the same, check the URL and the remote repository.
+|`CREDENTIALS_INVALID` |The remote refused the credentials: renew them.
+|`REFUSED_BY_POLICY` |The library does not do what the input asks for. The cause is a remote or URL, a destination or reference name, a hook or process start, a directory, or a size above a limit. The detail names it, and the Javadoc of
+each operation lists its own refusals. Not retryable with the same input.
 |`NOT_FOUND`, `PATH_NOT_FOUND`, `UNSERVED`, `AMBIGUOUS`, `IDENTITY_MISMATCH` |The input names nothing, or something
 other than meant; the detail names which. `PATH_NOT_FOUND` is `readFile` for a commit that exists and holds no file at
 the path.
@@ -533,6 +540,14 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
 * *Read limit of `readFile`.* A blob above 16 MiB (`JGitRepositoryOperations.READ_FILE_LIMIT_BYTES`) is
   `REFUSED_BY_POLICY` before its content is read. The bound covers the requested object only: a delta against a larger
   object still loads that object (xref:design.adoc#GDR-CORE-8[Design, GDR-CORE-8]).
+* *Read limit of a note.* `GitNotes.read` has the same limit: a larger note is `REFUSED_BY_POLICY`. `GitNotes.write`
+  does not check the size, so a caller that writes larger notes cannot read them back.
+* *Names that are not UTF-8.* A file name in a tree that is not UTF-8 is listed decoded. The listed path does not name
+  that file when it is passed back to a read, a put or a delete. A path with an unpaired surrogate is refused:
+  `NOT_FOUND` with the detail `edits: invalid path` by a write, `not a valid path` by a read.
+* *Detection of SHA-1 collisions.* `BlobStreams` relies on the SHA-1 of JGit, which detects a collision by default. The
+  user configuration `core.sha1Implementation = jdkNative`, or the system property
+  `org.eclipse.jgit.util.sha1.implementation` with that value, switches the detection off (JGit 8.0.0 `SHA1Native`).
 * *Bound of a tree.* A tree of more than 200,000 entries, files and directories together, or of more than 64 levels is
   neither read nor written (`TreeBound.MAX_ENTRIES`, `TreeBound.MAX_LEVELS`): `snapshot`, `changes`,
   `InCoreWriter` and `InCoreMerger` end as `FAILED` with the detail `TreeTooLargeException`. A lookup of one path and
@@ -544,16 +559,28 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
 * *Credentials in the JDK's HTTP log.* The library and JGit log no credential. The JDK's logger
   `sun.net.www.protocol.http.HttpURLConnection` writes the headers of every request, the `Authorization` header
   included, once it is enabled at the level `FINE` or below. That covers every fetch, push and clone with credentials.
-  Keep that logger above `FINE` (xref:design.adoc#GDR-NFR-3[Design, GDR-NFR-3]).
+  Keep that logger above `FINE` (xref:design.adoc#GDR-NFR-3[Design, GDR-NFR-3]). The system property
+  `javax.net.debug` prints the same header when it is empty or contains `all` or `plaintext`
+  (xref:../../doc/duties.adoc#_the_tls_debug_output_of_the_jdk[Duties, The TLS Debug Output of the JDK]).
+* *Headers and cookies of the configuration.* `http.extraHeader` and the cookies of `http.cookieFile` are sent with
+  every request when the repository or the user configures them. A `fetchCommit` without credentials sends them too
+  (xref:design.adoc#GDR-CORE-7[Design, GDR-CORE-7]).
 * *An authenticator of the JVM.* JGit connects through the JDK's `HttpURLConnection`, which answers a `401` of a
   server with the authenticator set by `java.net.Authenticator.setDefault` before JGit sees it. The remote then
   receives the user of the JVM instead of the credentials of the call, also for a call without credentials. The
   library sets and removes no authenticator. An application that sets one, as for the user of a proxy, makes it
   answer for `Authenticator.RequestorType.PROXY` only and return `null` for `SERVER`.
-* *Certificate check.* Every HTTPS connection verifies the certificate of its server against the trust store of the
-  JVM. `http.sslVerify=false` in a Git configuration is ignored, and the credentials provider is never asked to trust a
-  certificate. A server with a certificate of an authority of the operator's own needs that authority in the trust
-  store of the JVM (xref:design.adoc#certificate-check[Design, Certificate Check]).
+* *Kerberos of the JVM.* The JDK also answers a `401` that offers `Negotiate` or `Kerberos` itself, before JGit sees it
+  (JDK 25.0.3 `HttpURLConnection.getServerAuthentication`). It then uses a Kerberos login of the host, such as a ticket
+  cache, and not the credentials of the call. For HTTP it takes one from outside the current `Subject` unless the
+  system property `javax.security.auth.useSubjectCredsOnly` is `true` (`GSSUtil.useSubjectCredsOnly`). A process that
+  must not identify itself this way runs without a Kerberos login, or sets that property to `true`.
+* *Certificate check.* Every `HttpsURLConnection` of a transfer verifies the certificate and the host name of its server
+  against the trust store of the JVM. The defaults of the process have no effect: neither a default `SSLContext`, nor
+  the default socket factory or host name verifier of `HttpsURLConnection`. A client certificate of a default
+  `SSLContext` is not sent. `http.sslVerify=false` in a Git configuration is ignored, and the credentials provider is
+  never asked to trust a certificate. A server with a certificate of an authority of the operator's own needs that
+  authority in the trust store of the JVM (xref:design.adoc#certificate-check[Design, Certificate Check]).
 * *User information in a URL.* A fetch, a push or a clone whose transport URL carries a user or a password, written in
   the configuration or added through `url.<base>.insteadOf`, is `REFUSED_BY_POLICY` before any request
   (xref:design.adoc#url-user-information[Design, User Information in the URL of a Transport]).
@@ -564,6 +591,17 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
 * *Volume of `fetchCommit`.* The fetch is not shallow: the history of the commit comes along, and neither the number
   nor the size of the fetched objects is bounded. A commit without its pin `refs/pinned/<id>` is fetched again, so a
   call that is `OK` holds a commit `readFile` can read, in a cache only `fetchCommit` writes (xref:design.adoc#complete-fetch[Design, A Complete Fetch]).
+* *One domain of trust per cache.* A pinned commit is answered without contacting the remote. `OK` then does not show
+  that this URL serves the commit or that these credentials may read it. Callers with different rights do not share a
+  cache.
+* *Check of fetched objects.* Only `fetchCommit` has JGit check every object it receives
+  (`Transport.setCheckFetchedObjects`). `fetch` and a clone do not.
+* *Leftovers of a clone.* A clone is built in a directory `.<name>.staging-*` beside its git directory. A process that
+  ends during the clone leaves that directory, and a failed removal is logged as `GIT_CORE-108`. It may be deleted while
+  no clone runs.
+* *Automatic collection.* A fetch into an existing repository ends with the automatic garbage collection of JGit, by
+  default in the background. `gc.auto` and `gc.autoDetach` of its configuration control it. A new clone is published
+  without one under way (xref:design.adoc#GDR-CORE-7[Design, GDR-CORE-7]).
 * *Lost race of a leased push.* A remote reference that differs from the lease in the advertisement is always
   `LEASE_REFUSED`. A race the remote reports with a message is `LEASE_REFUSED` only for a wording
   `JGitRepositoryOperations` recognises, otherwise `REJECTED` (xref:design.adoc#GDR-CORE-7[Design, GDR-CORE-7]).

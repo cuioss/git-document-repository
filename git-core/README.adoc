@@ -11,9 +11,13 @@ image::../doc/resources/diagrams/incore-compare-and-swap.svg["Sequence of an in-
 
 == Scope
 
-Every expected outcome is a `GitResult` with one constant of the closed list `GitOutcome`, never an exception. One
-deviation: the in-core merge returns the sealed `MergeResult`, the merged tree, the conflicting paths, or the
-`GitOutcome` of a merge that did not run.
+Every expected outcome is a `GitResult` with one constant of the closed list `GitOutcome`, never an exception. There
+are two deviations:
+
+* The in-core merge returns the sealed `MergeResult`: the merged tree, the conflicting paths, or the `GitOutcome` of a
+  merge that did not run.
+* The building blocks for a caller's own read return a plain value and throw an `IOException` for a failure. These are
+  the static members of `RepositoryReader`, `GitNotes.notes`, `InCoreMerger.mergedFiles` and `NotesChain.advance`.
 
 `git-core` is not a document store. Documents, drafts, collections, store signatures and anchoring belong to
 `git-store` and the modules above it. No public type carries a domain term. It brings no signer: a signed commit uses
@@ -58,6 +62,8 @@ and `listing` with the names of the damaged files) and the one checked lookup of
 |`ReferenceListingException` |Thrown by `RepositoryReader.references` when the references cannot be listed in full,
 and by `reference` when the file of the asked name is no reference
 |`GitNotes` |Reads and writes Git notes
+|`NotesChain` |Reads a history of notes commits, each against the one before
+|`TextChecks` |Checks of single characters, such as the bidirectional formatting characters
 |`GitCoreLogMessages` |The log records of the module
 2+|*`de.cuioss.git.document.core.worktrees`*
 |`WorktreeOperations` |Linked working trees, commit from a working tree of every change or of listed paths, status,

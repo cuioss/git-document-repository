@@ -39,12 +39,14 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.KeyManager;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManager;
 
@@ -93,11 +95,11 @@ import org.jspecify.annotations.Nullable;
  * connection of the original URL and sees it first.</li>
  * <li>{@link HttpURLConnection#disconnect()} does not end a blocked write of an HTTPS connection: the JDK (25) closes a
  * TLS socket by sending an alert first, for which it waits for the lock the blocked writer holds
- * ({@code SSLSocketImpl.closeNotify}). So an {@link HttpsURLConnection} is given a socket factory around its own
+ * ({@code SSLSocketImpl.closeNotify}). So an {@link HttpsURLConnection} is given a socket factory of the transfer
  * ({@link TransferSockets}), which has the JDK open the TCP socket and layers the TLS socket of the wrapped factory
- * over it; closing the TCP socket needs no lock and ends the write at once. Certificate and host name are verified as
- * without it: the trust is that of the wrapped factory, and the JDK sets the endpoint identification on the socket
- * whatever factory created it ({@code HttpsClient.afterConnect}).</li>
+ * over it; closing the TCP socket needs no lock and ends the write at once. The wrapped factory is one on the trust
+ * store of the JVM, never the default of the process. The host name is checked by the JDK alone
+ * ({@link #verifying}).</li>
  * <li>The JDK reuses an idle connection only for the socket factory it was opened with, compared by identity
  * ({@code KeepAliveCache}), so a transfer reuses its own connections and never one whose socket it does not know.
  * The first request of a transfer therefore opens a connection of its own.</li>
@@ -139,8 +141,8 @@ final class TransferDeadline implements AutoCloseable {
 
     private final AtomicBoolean cancelled = new AtomicBoolean();
 
-    /** The socket factories of the transfer, one per factory of the JDK the connections came with. */
-    private final Map<SSLSocketFactory, TransferSockets> sockets = new ConcurrentHashMap<>();
+    /** The socket factory of the HTTPS connections of the transfer, set with the first one. */
+    private final AtomicReference<@Nullable TransferSockets> sockets = new AtomicReference<>();
 
     /**
      * The connections of the transfer that go through an HTTP proxy. The JDK (25) opens the socket to such a proxy
@@ -312,7 +314,10 @@ final class TransferDeadline implements AutoCloseable {
      * left to that: {@code disconnect} changes the state of a connection without its lock.
      */
     private void closeConnections() {
-        sockets.values().forEach(TransferSockets::close);
+        @Nullable TransferSockets opened = sockets.get();
+        if (opened != null) {
+            opened.close();
+        }
         for (Proxied connection : proxied) {
             connection.own().close();
             if (!connection.own().layered()) {
@@ -433,6 +438,46 @@ final class TransferDeadline implements AutoCloseable {
         }
     }
 
+    /**
+     * The socket factory of the transfer, created with its first HTTPS connection; JGit opens the connections of a
+     * transfer one after the other.
+     */
+    private TransferSockets transferSockets() throws SSLException {
+        @Nullable TransferSockets known = sockets.get();
+        if (known == null) {
+            known = new TransferSockets(trustStoreSockets());
+            sockets.set(known);
+        }
+        return known;
+    }
+
+    /**
+     * The TLS sockets of the trust store of the JVM. A context without trust managers of its own takes those of the
+     * installed providers ({@link SSLContext#init}), which read that trust store. It is neither the default context of
+     * the process ({@link SSLContext#getDefault()}) nor the default socket factory of {@link HttpsURLConnection}, which
+     * an application can replace by one that accepts every certificate.
+     */
+    private static SSLSocketFactory trustStoreSockets() throws SSLException {
+        try {
+            SSLContext context = SSLContext.getInstance("TLS");
+            context.init(null, null, null);
+            return context.getSocketFactory();
+        } catch (NoSuchAlgorithmException | KeyManagementException e) {
+            throw new SSLException("no TLS context on the trust store of the JVM", e);
+        }
+    }
+
+    /**
+     * Makes a connection verify its server whatever the defaults of the process are. It checks the certificate through
+     * the given sockets, and the host name by the check of the JDK alone. The JDK (25) asks the verifier only for a
+     * name its own check refused ({@code HttpsClient.checkURLSpoofing}), so a verifier that admits none leaves that
+     * refusal.
+     */
+    private static void verifying(HttpsURLConnection connection, TransferSockets sockets) {
+        connection.setSSLSocketFactory(sockets);
+        connection.setHostnameVerifier((_, _) -> false);
+    }
+
     /** Opens every connection as one of the deadline; the connections themselves come from the factory it wraps. */
     private final class BoundConnectionFactory implements HttpConnectionFactory2 {
 
@@ -458,10 +503,9 @@ final class TransferDeadline implements AutoCloseable {
         }
 
         /** Lets the transfer see a connection of the JDK before it is used: an HTTPS one opens its sockets through it. */
-        private URLConnection seen(URLConnection connection) {
+        private URLConnection seen(URLConnection connection) throws IOException {
             if (connection instanceof HttpsURLConnection https) {
-                https.setSSLSocketFactory(
-                        sockets.computeIfAbsent(https.getSSLSocketFactory(), TransferSockets::new));
+                verifying(https, transferSockets());
             }
             return connection;
         }
@@ -484,8 +528,8 @@ final class TransferDeadline implements AutoCloseable {
                         URLConnection connection = url.openConnection(proxy);
                         if (proxy.type() == Proxy.Type.HTTP && connection instanceof HttpsURLConnection https) {
                             // a factory of its own: the JDK reuses no connection of another factory for it
-                            var own = new TransferSockets(https.getSSLSocketFactory());
-                            https.setSSLSocketFactory(own);
+                            var own = new TransferSockets(transferSockets().delegate);
+                            verifying(https, own);
                             proxied.add(new Proxied(https, own));
                             return connection;
                         }

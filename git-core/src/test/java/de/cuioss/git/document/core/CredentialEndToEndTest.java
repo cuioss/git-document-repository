@@ -69,10 +69,10 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code 302} to the same server under the host {@value #REDIRECT_HOST}, and answers any other credentials with
  * {@code 401} again.
  * <p>
- * JGit 8.0.0 {@code TransportHttp.connect} keeps its authentication method across a redirect, so the request it would
- * send to the redirect target carries the {@code Authorization} header. The test asserts that this request is never
- * sent: the server records exactly the two requests to the admitted host, and the fetch ends
- * {@link GitOutcome#REFUSED_BY_POLICY} naming the host only.
+ * JGit 8.0.0 {@code TransportHttp} drops its authentication method when a redirect names another host, and a
+ * {@code 401} of that host would ask the provider again. The test asserts that no request is sent there. The server
+ * records exactly the two requests to the admitted host, and the fetch ends {@link GitOutcome#REFUSED_BY_POLICY} naming
+ * the host only.
  * <p>
  * The certificate and the configuration are those of {@link RedirectEndToEndTest}: the JVM trusts the generated
  * certificate for the duration of a test, and the redirect defaults stand in the configuration of the test's own cache
@@ -126,8 +126,8 @@ class CredentialEndToEndTest {
     }
 
     @BeforeEach
-    void createCache(SSLContext context) throws Exception {
-        trusted = TrustedServerCertificate.trust(context);
+    void createCache(MockWebServer server, SSLContext context) throws Exception {
+        trusted = TrustedServerCertificate.trust(server, context);
         cache = temp.resolve(TestCommits.name() + ".git");
         assertTrue(operations.initCache(cache).isOk(), "the cache repository is initialised");
         try (Repository repository = new FileRepositoryBuilder().setGitDir(cache.toFile()).setMustExist(true)

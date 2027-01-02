@@ -42,8 +42,9 @@ file of a branch; the message carries no argument, neither the branch name nor a
 |===
 |ID |Component |Message |Description
 |GIT_CORE-100 |GIT_CORE |Refused remote %s: outside the remote policy |Logged when a transport operation was refused
-before any contact because the remote policy does not admit the URL (shown without user information); the result is
-`REFUSED_BY_POLICY`.
+before any contact with the refused host because the remote policy does not admit the URL. The URL is shown without user
+information. A refused redirect is shown by its host only, and the host that sent it was contacted. A URL that is no URI
+is shown as `(not a URL)`. The result is `REFUSED_BY_POLICY`.
 |GIT_CORE-101 |GIT_CORE |Refused capability %s |Logged when the refusing file system refused a capability, a present
 hook (`repository_hook`) or a process start (`process_execution`); the result is `REFUSED_BY_POLICY`.
 |GIT_CORE-102 |GIT_CORE |Refused capability %s |Logged when the refusing file system refused a capability during a
@@ -68,6 +69,9 @@ carries the simple class name of the suppressed exception, neither the branch na
 a push, the fetch of a clone or `fetchCommit` was ended because the whole transfer took longer than its deadline; the
 message carries the URL of the remote without user information and the deadline as an ISO 8601 duration. The result is
 `UNREACHABLE`.
+|GIT_CORE-108 |GIT_CORE |Could not remove the clone staging directory %s: %s |Logged when `cloneIfMissing` could not
+remove the staging directory of an attempt that did not complete. The record holds its path and the simple class name of
+the failure. The result of the clone is unchanged. The operator deletes the directory while no clone runs.
 |===
 
 == ERROR Level (200-299)

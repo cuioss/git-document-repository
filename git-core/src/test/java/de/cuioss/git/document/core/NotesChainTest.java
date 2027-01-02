@@ -223,36 +223,40 @@ class NotesChainTest {
         return files;
     }
 
-    @Test
-    @DisplayName("GDR-CORE-10: two paths that name one object give the last of them, as in a full read, when one comes, changes or goes")
-    void twoPathsOfOneObject() throws Exception {
+    /** A flat path beside a fan-out, and one fan-out in the hex digits of either case. */
+    @ParameterizedTest(name = "the other path in upper case: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-CORE-10: two paths that name one object are refused as in a full read, and the chain stays where it was")
+    void twoPathsOfOneObject(boolean upperCase) throws Exception {
         String id = "ab" + Generators.strings("cdef", 38, 38).next();
-        String lower = path(id, 1);
-        String upper = path(id.toUpperCase(Locale.ROOT), 1);
-        String flat = id;
+        String other = upperCase ? path(id.toUpperCase(Locale.ROOT), 1) : id;
+        ObjectId note = blob();
         Map<String, ObjectId> files = new TreeMap<>();
         files.put(path(id(), 1), blob());
-        ObjectId first = blob();
-        files.put(lower, first);
+        files.put(path(id, 1), note);
+
+        // as the first commit of a chain
+        assertTwoNotesRefused(files, other);
         advance(files, "one path");
-        files.put(upper, blob());
-        advance(files, "a second path before it");
-        files.put(flat, blob());
-        advance(files, "a third path between them");
-        files.put(upper, blob());
-        advance(files, "another blob at a path that does not count");
-        files.put(path(id(), 1), blob());
-        advance(files, "another note beside the three paths");
-        files.remove(lower);
-        advance(files, "the path that counted is gone");
-        files.remove(flat);
-        advance(files, "one path is left");
-        files.remove(upper);
-        files.put(lower, first);
-        advance(files, "the object moved to the other path");
-        files.put(flat, blob());
-        files.remove(lower);
-        advance(files, "moved with another blob");
+        // as a commit that adds the second path
+        assertTwoNotesRefused(files, other);
+
+        assertEquals(note, chain.note(ObjectId.fromString(id)), "the note of the commit before");
+        files.remove(path(id, 1));
+        files.put(other, blob());
+        assertEquals(1, advance(files, "the object moved to the other path with another blob").size(), "goes on");
+    }
+
+    private void assertTwoNotesRefused(Map<String, ObjectId> files, String other) throws IOException {
+        Map<String, ObjectId> twice = new TreeMap<>(files);
+        twice.put(other, blob());
+        ObjectId tree = tree(twice);
+        inserter.flush();
+        var commit = RepositoryReader.parseCommit(walk,
+                MalformedObjects.commit(repository, tree, TestCommits.name()));
+        assertAll(
+                () -> assertThrows(CorruptObjectException.class, () -> GitNotes.notes(reader, commit), "the full read"),
+                () -> assertThrows(CorruptObjectException.class, () -> chain.advance(commit), "the chain"));
     }
 
     @Test
@@ -290,10 +294,9 @@ class NotesChainTest {
                 files.put(path(ids.getLast(), levels.next()), blob());
             } else {
                 String id = ids.get(Generators.integers(0, ids.size() - 1).next());
-                if (step < 7) {
-                    for (int level = 0; level <= 3; level++) {
-                        files.remove(path(id, level));
-                    }
+                // removed from every level first: two paths of one id are malformed (twoPathsOfOneObject)
+                for (int level = 0; level <= 3; level++) {
+                    files.remove(path(id, level));
                 }
                 if (step > 5) {
                     files.put(path(id, levels.next()), blob());

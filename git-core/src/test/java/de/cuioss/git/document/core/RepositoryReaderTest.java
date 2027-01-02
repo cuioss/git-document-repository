@@ -91,6 +91,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Reading without a working tree (GDR-CORE-9) against the in-memory fixture of {@code git-testing}: the snapshot of a
@@ -309,6 +310,15 @@ class RepositoryReaderTest {
                             "maxCount 1 returns the newest commit only"),
                     () -> assertEquals(1, Objects.requireNonNull(reader.history(fixture, tip, path, 0).value()).size(),
                             "maxCount below 1 counts as 1"));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"a\uD800", "\uDC00/b", "a/\uDC00\uD800"})
+        @DisplayName("GDR-CORE-9: a path with an unpaired surrogate names no file, one with a pair does")
+        void unpairedSurrogate(String path) {
+            assertAll(
+                    () -> assertFalse(RepositoryReader.isRepositoryPath(path), "the unpaired surrogate"),
+                    () -> assertTrue(RepositoryReader.isRepositoryPath("a/\uD83D\uDE00"), "the pair"));
         }
 
         @Test

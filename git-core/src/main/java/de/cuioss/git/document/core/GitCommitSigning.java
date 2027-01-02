@@ -36,9 +36,12 @@ import org.jspecify.annotations.Nullable;
  * {@link IllegalArgumentException}, and the signer is not called. The signer itself is the caller's code and runs on
  * the caller's contract: a checked exception it throws ({@code IOException} or a JGit {@code GitAPIException}) and a
  * {@code JGitInternalException} end the write as {@link GitOutcome#FAILED} with the class name; any other unchecked
- * exception propagates out of the writer unchanged, and no commit is inserted. The blobs and the tree the writer
- * inserted before it called the signer are not removed: a file-backed repository keeps them as unreferenced loose
- * objects.
+ * exception propagates out of the writer unchanged, and no commit is inserted. A signer that returns without setting a
+ * signature on the commit ends the write as {@link GitOutcome#FAILED} with the detail {@code signing: no signature}. An
+ * unsigned commit is never written for a caller that asked for a signed one. A signature is ASCII text: JGit 8.0.0
+ * {@code CommitBuilder.build} refuses another one with an {@link IllegalArgumentException}, which propagates like one
+ * of the signer. The blobs and the tree the writer inserted before it called the signer are not removed: a file-backed
+ * repository keeps them as unreferenced loose objects.
  * <p>
  * {@link #toString()} renders neither the signing key nor the credentials (GDR-NFR-3).
  *

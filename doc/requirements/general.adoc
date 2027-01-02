@@ -84,8 +84,8 @@ reported with a recognised text, compared whole: `failed to lock`, `invalid old 
 provided`, `failed to update refs`, `reference already exists`, `reference does not exist` (Git 2.56.1); `failed to
 update ref` (Git 2.49.0). A stale lock on the remote is reported the same way
 (xref:git-core.adoc#GDR-CORE-7[GDR-CORE-7]). The store retries, then reports rejected
-|`UNREACHABLE` |unreachable |fetch, push, bare clone or cache fetch when the remote cannot be reached; the save keeps
-the draft
+|`UNREACHABLE` |unreachable |fetch, push, bare clone or cache fetch when the remote cannot be reached or its answer
+cannot be used: no repository at the URL, an incomplete answer or a refused object; the save keeps the draft
 |`CREDENTIALS_INVALID` |credentials expired or invalid |fetch, push, bare clone, save
 |`REFUSED_BY_POLICY` |refused by policy a|
 * remote policy, refused capability (hook or process start); the detail names the refused remote or capability

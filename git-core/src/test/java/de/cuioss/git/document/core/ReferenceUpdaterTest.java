@@ -58,6 +58,8 @@ import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.easymock.EasyMock;
+import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheEditor;
 import org.eclipse.jgit.dircache.DirCacheEntry;
@@ -295,6 +297,38 @@ class ReferenceUpdaterTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-5: a packed reference without a loose file is moved")
+        void packedReference(@LocalRepository Repository repository) throws Exception {
+            var refName = GitIdentity.branchRef(TestCommits.name());
+            var initial = TestCommits.commitOn(repository, refName);
+            packReferences(repository, refName);
+
+            var result = updater.compareAndSwap(repository, refName, metadata(), new Recording(), 1);
+
+            var commit = Objects.requireNonNull(result.value(), "the reference is moved");
+            assertAll(
+                    () -> assertEquals(ObjectId.fromString(commit), refId(repository, refName), "it points at the commit"),
+                    () -> assertEquals(initial, parse(repository, commit).getParent(0).getId(), "on the packed one"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-5: a lock file held through every attempt is a conflict, the reference and the lock stay")
+        void lockNeverReleased(@LocalRepository Repository repository) throws Exception {
+            var refName = GitIdentity.branchRef(TestCommits.name());
+            var initial = TestCommits.commitOn(repository, refName);
+            var lock = Files.createFile(lockFile(repository, refName));
+            int attempts = 2;
+
+            var result = updater.compareAndSwap(repository, refName, metadata(), new Recording(), attempts);
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.CONFLICT,
+                            refName + ": LOCK_FAILURE on every attempt (" + attempts + ")"), result, "a conflict"),
+                    () -> assertTrue(Files.exists(lock), "the other writer's lock is left in place"),
+                    () -> assertEquals(initial, refId(repository, refName), "the reference is unchanged"));
+        }
+
+        @Test
         @DisplayName("GDR-CORE-5: a reference moved to an unrelated commit is never overwritten, the update never forces")
         void neverForces(@LocalRepository Repository repository) throws Exception {
             var refName = GitIdentity.branchRef(TestCommits.name());
@@ -479,7 +513,8 @@ class ReferenceUpdaterTest {
                             "the history holds exactly one commit per success on top of the initial commit"),
                     () -> assertEquals(succeeded, new HashSet<>(history),
                             "every successful commit is in the history of the reference"),
-                    () -> assertTrue(succeeded.isEmpty() || succeeded.contains(head.name()),
+                    () -> assertFalse(succeeded.isEmpty(), "one updater at least succeeds"),
+                    () -> assertTrue(succeeded.contains(head.name()),
                             "the reference points at the head of that history"));
         }
     }
@@ -926,6 +961,35 @@ class ReferenceUpdaterTest {
                     () -> assertEquals(GitOutcome.OK, result.outcome(), "the reference is deleted"),
                     () -> assertEquals(initial.name(), result.value(), "the value is the deleted id"),
                     () -> assertNull(refId(repository, refName), "the reference is gone"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-5: a packed reference without a loose file is deleted")
+        void deletesPackedReference(@LocalRepository Repository repository) throws Exception {
+            var refName = GitIdentity.branchRef(TestCommits.name());
+            var initial = TestCommits.commitOn(repository, refName);
+            packReferences(repository, refName);
+
+            var result = updater.compareAndDelete(repository, refName, initial.name(), 1);
+
+            assertAll(
+                    () -> assertEquals(GitResult.ok(initial.name()), result, "the reference is deleted"),
+                    () -> assertNull(refId(repository, refName), "the reference is gone"));
+        }
+
+        @ParameterizedTest(name = "the reference exists: {0}")
+        @ValueSource(booleans = {false, true})
+        @DisplayName("GDR-CORE-5: the zero id names no commit to delete and is not found, nothing is deleted")
+        void zeroExpectedId(boolean exists, @LocalRepository Repository repository) throws Exception {
+            var refName = GitIdentity.branchRef(TestCommits.name());
+            var initial = exists ? TestCommits.commitOn(repository, refName) : null;
+
+            var result = updater.compareAndDelete(repository, refName, ObjectId.zeroId().name(), 1);
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.NOT_FOUND, "expectedOldId: the zero id"), result,
+                            "the detail names the field"),
+                    () -> assertEquals(initial, refId(repository, refName), "the reference is unchanged"));
         }
 
         @Test
@@ -1459,6 +1523,12 @@ class ReferenceUpdaterTest {
 
     private static File directoryOf(Repository repository) {
         return Objects.requireNonNull(repository.getDirectory(), "a local repository has a directory");
+    }
+
+    /** Moves every reference into {@code packed-refs} and asserts that the given one has no loose file any more. */
+    private static void packReferences(Repository repository, String refName) throws GitAPIException {
+        Git.wrap(repository).packRefs().setAll(true).call();
+        assertFalse(Files.exists(directoryOf(repository).toPath().resolve(refName)), "the reference is packed only");
     }
 
     /** The {@code .lock} file JGit creates next to a loose reference while it updates or deletes it. */

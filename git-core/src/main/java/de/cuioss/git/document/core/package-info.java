@@ -14,7 +14,8 @@
  * limitations under the License.
  */
 /**
- * Hardened Git repositories, remote policy, identity, results, transport, reading, cache repository and in-core writing on JGit.
+ * Hardened Git repositories, remote policy, identity, results, transport, reading, cache repository, in-core writing,
+ * compare-and-swap, in-core merge, blob streams and notes on JGit.
  */
 @NullMarked
 package de.cuioss.git.document.core;

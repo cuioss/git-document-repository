@@ -40,6 +40,7 @@ import de.cuioss.git.document.core.RepositoryReader.LineRange;
 import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.MalformedObjects;
+import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.TypedGenerator;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -388,6 +389,21 @@ class RepositoryReaderBlameTest {
                 MalformedObjects.committerOutOfRangeCommit(repository, tree))
                 .<Executable>map(commit -> () -> assertEquals(failed,
                         reader.blame(repository, commit.name(), path, null), "a malformed commit")));
+    }
+
+    @ParameterizedTest(name = "{0}, in a directory: {1}")
+    @CsvSource({"IN_NAME, false", "IN_NAME, true", "IN_ID, false", "IN_ID, true"})
+    @DisplayName("GDR-CORE-18: a tree that ends inside an entry, the root or a directory of the path, is FAILED as CorruptObjectException")
+    void cutTree(TreeCut cut, boolean inDirectory, @InMemory Repository repository) throws Exception {
+        var directory = TestCommits.name();
+        var name = TestCommits.name();
+        var tree = inDirectory ? MalformedObjects.truncatedDirectoryTree(repository, directory, name, cut)
+                : MalformedObjects.truncatedTree(repository, name, cut);
+        var commit = MalformedObjects.commit(repository, tree, TestCommits.name());
+
+        assertEquals(GitResult.of(GitOutcome.FAILED, "CorruptObjectException"),
+                reader.blame(repository, commit.name(), inDirectory ? directory + "/" + name : name, null),
+                "the malformed tree");
     }
 
     @Test

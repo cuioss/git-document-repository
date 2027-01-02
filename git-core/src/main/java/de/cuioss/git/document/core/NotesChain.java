@@ -37,9 +37,8 @@ import org.jspecify.annotations.Nullable;
  * held before. The result is that of a comparison of {@link GitNotes#notes} of both commits. A note that a rearranged
  * fan-out moved to another path is told by its annotated object and its blob, so it counts as unchanged.
  * <p>
- * A notes tree of another writer can name one object at several paths, as with the hex digits in both cases; the last
- * of them in the order of the walk counts ({@link GitNotes#notes}). Which one that is cannot be told from the
- * difference, so a commit is read in full while its tree, or the one before it, holds such a pair.
+ * A notes tree of another writer can name one object at several paths, as with the hex digits in both cases. Such a
+ * tree is malformed, as it is for {@link GitNotes#notes}, and the advance to it fails.
  * <p>
  * The limit of a notes tree ({@link GitNotes#MAX_NOTES}) is applied to every commit, as {@link GitNotes#notes} applies
  * it, and a malformed tree is refused the same way. The chain holds the ids of the notes of the commit it stands at
@@ -79,8 +78,9 @@ public final class NotesChain {
      * @return the id of the note's blob by the annotated object, in the order of the object ids; a caller's own copy
      * @throws TreeTooLargeException                          if the tree holds more than {@link GitNotes#MAX_NOTES}
      *                                                        notes or more than as many entries that are no note
-     * @throws org.eclipse.jgit.errors.CorruptObjectException if JGit cannot parse a tree of the notes, named by the
-     *                                                        notes commit, with the JGit exception as its cause
+     * @throws org.eclipse.jgit.errors.CorruptObjectException if JGit cannot parse a tree of the notes, with the JGit
+     *                                                        exception as its cause, or the tree holds two notes of
+     *                                                        one object; named by the notes commit
      * @throws IOException                                    if a tree is missing or cannot be read
      * @throws NullPointerException                           if {@code notesCommit} is {@code null}
      */
@@ -92,19 +92,18 @@ public final class NotesChain {
             return new TreeMap<>();
         }
         Difference difference = new Difference();
-        boolean known = counted.notes() == notes.size();
-        if (known) {
-            RepositoryReader.read(notesCommit, "notes tree", () -> {
-                if (before == null) {
-                    GitNotes.walkLevel(reader, next, "", difference.more, difference.added::put);
-                } else {
-                    compare(before, next, "", difference);
-                }
-                return difference;
-            });
+        RepositoryReader.read(notesCommit, GitNotes.NOTES_TREE, () -> {
+            if (before == null) {
+                GitNotes.walkLevel(reader, next, "", difference.more, difference.added::put);
+            } else {
+                compare(before, next, "", difference);
+            }
+            return difference;
+        });
+        if (!difference.isUnambiguous(notes)) {
+            throw GitNotes.twoNotesOfOneObject(notesCommit);
         }
-        SortedMap<ObjectId, ObjectId> changed = known && difference.isUnambiguous(notes)
-                ? apply(difference) : readInFull(notesCommit, next);
+        SortedMap<ObjectId, ObjectId> changed = apply(difference);
         tree = next;
         return changed;
     }
@@ -129,23 +128,9 @@ public final class NotesChain {
         return changed;
     }
 
-    /** Reads every note of the next tree. */
-    private SortedMap<ObjectId, ObjectId> readInFull(RevCommit notesCommit, ObjectId next) throws IOException {
-        SortedMap<ObjectId, ObjectId> read = new TreeMap<>();
-        GitNotes.Counted entries = new GitNotes.Counted();
-        RepositoryReader.read(notesCommit, "notes tree", () -> {
-            GitNotes.walkLevel(reader, next, "", entries, read::put);
-            return entries;
-        });
-        SortedMap<ObjectId, ObjectId> changed = changes(read);
-        notes = read;
-        counted = entries;
-        return changed;
-    }
-
-    /** The notes among those of the next tree that the current one lacks or holds with another blob. */
-    private SortedMap<ObjectId, ObjectId> changes(SortedMap<ObjectId, ObjectId> read) {
-        SortedMap<ObjectId, ObjectId> changed = new TreeMap<>(read);
+    /** The notes among the added ones that the current tree lacks or holds with another blob. */
+    private SortedMap<ObjectId, ObjectId> changes(SortedMap<ObjectId, ObjectId> added) {
+        SortedMap<ObjectId, ObjectId> changed = new TreeMap<>(added);
         changed.entrySet().removeIf(note -> note.getValue().equals(notes.get(note.getKey())));
         return changed;
     }

@@ -13,8 +13,8 @@ holds the linked working trees (<<working-trees>>). It depends on no other modul
 JGit, `cui-java-tools`, Lombok and JSpecify (<<GDR-GEN-1>>).
 
 The code is a copy of the repository part of `pm-provider-git`
-(xref:../../doc/clients/pm-mcp-core.adoc#_what_moves_where[Client: `pm-mcp-core`, What Moves Where]). <<GDR-CORE-2>>
-to <<GDR-CORE-16>> are implemented; <<GDR-CORE-1>> is met with the one limit stated there. The JGit APIs named here are
+(xref:../../doc/clients/pm-mcp-core.adoc#_what_moves_where[Client: `pm-mcp-core`, What Moves Where]).
+<<GDR-CORE-1>> is met with the one limit stated there. The JGit APIs named here are
 checked against JGit 8.0.0 (tag `v8.0.0.202612020050-r` of https://github.com/eclipse-jgit/jgit). Requirements:
 xref:../../doc/requirements/git-core.adoc[`git-core` Requirements]. Rationale:
 xref:../../doc/concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation Modules] and
@@ -44,13 +44,16 @@ limit (<<GDR-CORE-16>>)
 |`InCoreMerger` |Merges two commits at path level, in core, without a working tree
 |`MergeResult` |The result of a merge: the merged tree, the conflicting paths as data, or the outcome that prevented the
 merge
-|`RepositoryReader` |Reads the files of a commit, the history of a path and the paths changed between two commits; the
+|`RepositoryReader` |Reads the files of a commit, the history of a path, the paths changed between two commits, the
+merge base of two revisions (<<GDR-CORE-17>>) and the blame of a file (<<GDR-CORE-18>>); the
 one reader of the commits, objects, blobs and paths a module reads itself, with the one conversion of JGit's
 unchecked parse failures
 |`ReferenceListingException` |Thrown by `RepositoryReader.references` when the references cannot be listed in full
 (<<GDR-CORE-23>>)
 |`GitNotes` |Reads and writes the note of a commit under a caller-named notes reference
 |`NotesChain` |Reads the notes each notes commit of a chain changed against the one before (<<GDR-CORE-10>>)
+|`TextChecks` |Checks of single characters that more than one module applies to the text of a caller
+(<<text-checks>>)
 |`GitCoreLogMessages` |The `LogRecord` holder of the module, catalogued in `git-core/doc/LogMessages.adoc`
 (xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4])
 |===
@@ -139,9 +142,14 @@ Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-2[GDR-CORE-2].
 
 `RemotePolicy` admits one HTTPS origin or local repositories only, and every connection, redirects included, is checked
 against it. Its canonical constructor validates the origin, so every construction path refuses an origin that is no
-absolute `https` URI with a host. A port is omitted, meaning 443, or explicit within 1 to 65535. An explicit port
-outside that range is refused on origin and remote: `URIish` keeps a parsed port 0 but omits it when formatting the
-transport URL, so the request would go to 443 (link:{jgit-src}/transport/URIish.java[`URIish`]).
+absolute `https` URI with a host. An origin with user information, a path other than `/`, a query or a fragment is
+refused as well. The policy compares scheme, host and port only, so such a part would promise a limit it does not set. A
+port is omitted, meaning 443, or explicit within 1 to 65535. An explicit port outside that range is refused on origin
+and remote: `URIish` keeps a parsed port 0 but omits it when formatting the transport URL, so the request would go to
+443 (link:{jgit-src}/transport/URIish.java[`URIish`]).
+
+A policy for local repositories refuses a path that starts with `//`, the POSIX and UNC form `//host/share` that can
+name another host. This holds for the remote of a fetch and a push as for a stored clone URL (<<GDR-CORE-3>>).
 
 The configured URLs are checked first, and every transport of a fetch, a push or the clone's fetch again through its
 `TransportConfigCallback` before it connects. `FetchCommand` and `PushCommand` resolve the remote name once more, and
@@ -155,6 +163,10 @@ link:{jgit-src}/transport/HttpConfig.java[`HttpConfig`]). An admitted remote cou
 host. Every HTTP transport the operations open therefore creates each connection through a policy-checking
 `HttpConnectionFactory`, set with `TransportHttp.setHttpConnectionFactory`, so a redirect target is checked before any
 request reaches it.
+
+That factory also refuses a URL that is no URI, such as one with a blank or a `|` in its path. The result is
+`REFUSED_BY_POLICY` with the detail `not a URL`. JGit 8.0.0 `URIish(URL)` would throw a raw `RuntimeException` for it
+(link:{jgit-src}/transport/URIish.java[`URIish`]; `JGitRepositoryOperationsTest`, `urlThatIsNoUri`).
 
 * The process-wide `HttpTransport.setConnectionFactory` is not touched.
 * `http.followRedirects` in a repository or user configuration cannot re-enable a refused redirect; the check ignores
@@ -171,10 +183,11 @@ policy admits `https://localhost:<port>` only. `fetchCommit` on a cache and `fet
 `REFUSED_BY_POLICY` with the detail `redirect to 127.0.0.1 is outside the remote policy`. The server receives exactly
 one request, and `REMOTE_REFUSED` is logged.
 
-The JVM trusts the extension's generated certificate for the duration of a test: the test class
-`TrustedServerCertificate` sets the socket factory of the extension's `SSLContext` as the default of
-`HttpsURLConnection` and restores the earlier one. `refusedRedirectLogged` of `JGitRepositoryOperationsTest` checks that the log message
-names the host only, without user information.
+The JVM trusts the extension's generated certificate for the duration of a test. The test class
+`TrustedServerCertificate` names a temporary trust store with that certificate in the system properties
+`javax.net.ssl.trustStore`, `trustStorePassword` and `trustStoreType`. It restores the earlier values.
+`refusedRedirectLogged` of `JGitRepositoryOperationsTest` checks that the log message names the host only, without user
+information.
 
 [#url-user-information]
 === User Information in the URL of a Transport
@@ -202,7 +215,8 @@ the detail carries neither the user nor the password.
 === Certificate Check
 
 Every HTTPS connection of the operations verifies the certificate of its server against the trust store of the JVM
-and the host name of the URL (owner's decision of 2026-12-25). Two things in JGit 8.0.0 would switch that check off:
+and the host name of the URL (owner's decision of 2026-12-25). Three things would switch that check off, two in JGit
+8.0.0 and one in the JDK:
 
 * `http.sslVerify=false`, also as `http.<url>.sslVerify`, in the configuration of the repository or the user.
   `TransportHttp.httpOpen` hands the value to `GitSession.configure(connection, sslVerify)` of the connection
@@ -214,20 +228,32 @@ and the host name of the URL (owner's decision of 2026-12-25). Two things in JGi
   informational message and up to three `CredentialItem.YesNoType` items: for this operation, for the repository and
   always. JGit writes the second answer as `http.<origin>.sslVerify=false` into the configuration of the repository
   and the third into the user configuration.
+* A permissive default of the process. A new `HttpsURLConnection` takes the socket factory of
+  `HttpsURLConnection.setDefaultSSLSocketFactory`, or else the one of `SSLContext.getDefault()`, and the verifier of
+  `setDefaultHostnameVerifier`. An application may have set each of them to accept everything.
 
-The credentials of a call would then go to whoever answers under the admitted host name. The operations ignore both.
+The credentials of a call would then go to whoever answers under the admitted host name. The operations ignore all
+three.
 The session of the policy-checking connection factory passes `true` to the session it wraps, whatever JGit hands it.
 The provider a transport holds wraps the caller's one (`JGitRepositoryOperations.CallCredentials`): a request with a
 yes/no item is answered as not supported and never reaches the caller's provider, so no answer is written to a
 configuration; every other request goes to the caller's provider unchanged. No other question of an HTTP transport of
-JGit 8.0.0 carries a yes/no item. A server with a certificate of the operator's own authority is reached by adding
-that authority to the trust store of the JVM.
+JGit 8.0.0 carries a yes/no item.
+
+`TransferDeadline` sets a socket factory and a verifier on each `HttpsURLConnection` (`verifying`). The factory
+comes from a new `SSLContext` initialised without trust managers, which takes those of the installed providers
+(link:https://docs.oracle.com/en/java/javase/25/docs/api/java.base/javax/net/ssl/SSLContext.html[JDK 25
+`SSLContext.init`]). These read the trust store of the JVM. The context also has no key manager, so a client certificate
+of the default context is not presented. The verifier admits no name: the JDK (25.0.3 `HttpsClient.checkURLSpoofing`)
+asks it only after its own check refused the host name. A server with a certificate of the operator's own authority is
+reached by adding that authority to the trust store of the JVM.
 
 `CertificateCheckEndToEndTest` runs against an HTTPS server whose certificate the JVM does not trust: `fetchCommit`
 with `http.sslVerify=false` in the configuration of the cache and of the user, `fetchCommit` with a provider that
 answers yes to each of the three questions, and `fetch` and `push` of a named remote with the setting. Each call is
 `UNREACHABLE`, no request carries credentials, the provider is not asked to trust, and neither configuration file
-changes.
+changes. Its nested class `PermissiveDefaults` sets the JVM defaults to accept every certificate and every host name. A
+plain connection of the JDK then reaches the server, and a fetch of the library does not.
 
 [#environment]
 === Git Variables of the Environment
@@ -302,8 +328,9 @@ Three forms are `REFUSED_BY_POLICY` with the detail `not a URL` before anything 
   local path, user information included, indistinguishable from the rest. A policy admitting local repositories would
   admit and store it.
 * *A value starting with `//` alone*, the POSIX and UNC form `//server/share/repo.git`. `URIish` parses it as a local
-  path without host, so a local-only policy would admit it, user information kept in the path. Refusing it is the
-  owner's decision; an absolute local path uses a single leading `/` or a `file:` URL.
+  path without host, with any user information in the path. Refusing it is the
+  owner's decision, and the policy refuses it for a fetch and a push as well (<<GDR-CORE-2>>). An absolute local path
+  uses a single leading `/` or a `file:` URL.
 
 Accepted exception: an existing bare repository is opened without comparing its `origin` with the URL of the call. The
 clone is a disposable cache owned by its caller
@@ -332,8 +359,14 @@ or a complete clone, never a partial one.
 
 * The move (POSIX `rename`) replaces the prepared empty directory, never a non-empty one, so a failed move leaves it as
   it was.
-* Each attempt removes only its own staging directory. An attempt that finds a clone published concurrently opens it,
-  also when its own move failed because of it.
+* The background collection of JGit does not run there. JGit 8.0.0 `Transport.fetch` ends with `Repository.autoGC`. Its
+  `GC` by default works on a thread of its own and takes `gc.log.lock` before it knows whether there is anything to
+  collect (link:{jgit-src}/internal/storage/file/GC.java[`GC`]). That thread would work in a directory the move takes
+  away. So the staging configuration holds `gc.autoDetach = false` for the fetch, and the value is removed before the
+  move (`noBackgroundCollection`).
+* Each attempt removes only its own staging directory. One that cannot be removed is logged as `GIT_CORE-108` with its
+  path. A process that ends during a clone leaves its directory `.<name>.staging-*` beside the git directory. An attempt
+  that finds a clone published concurrently opens it, also when its own move failed because of it.
 * A clone that could not be completed leaves the git directory as it was. Transport failures are reported, and the fetch
   is timed out and ended at its deadline, as in <<GDR-CORE-7>> (<<transfer-deadline>>).
 * An attempt that finds a clone published concurrently opens it by the rule of an existing directory
@@ -436,6 +469,8 @@ Every path of the edits is checked before anything is written. A `GitTreeEdit.Pu
 * *Deleted names.* A `GitTreeEdit.Delete` path is checked with a default `ObjectChecker`, which applies only what JGit
   refuses everywhere. A name valid on Linux but not on Windows, such as `aux.txt`, `trailing.` or `a:b`, that another
   tool left in the tree can thus be deleted. `GitTreeEdit` has no rename, so only a put creates a name.
+* *Unpaired surrogates.* A path of either kind that holds one is refused (`edits: invalid path`). It has no UTF-8
+  form: JGit 8.0.0 `Constants.encode` writes a `?` in its place, so the edit would reach another entry.
 * *Overwritten names.* A put onto an existing entry whose name the strict check refuses stays refused (`edits: invalid
   path`), because the put names the created name; owner's decision of 2026-11-30.
 
@@ -503,7 +538,15 @@ compare-and-swap does so on every attempt. No measurement of that cost exists.
 With a `GitCommitSigning` (a JGit `org.eclipse.jgit.lib.Signer`, the signing key and a `CredentialsProvider`), the commit
 is signed before insertion through `Signer.signObject(Repository, GpgConfig, ObjectBuilder, PersonIdent, String,
 CredentialsProvider)`, with `new GpgConfig(repository.getConfig())` and the metadata's committer
-(link:{jgit-src}/lib/Signer.java[`Signer`]). `git-core` brings no signer of its own.
+(link:{jgit-src}/lib/Signer.java[`Signer`]). `git-core` brings no signer of its own. A signer that returns without
+setting a signature ends the write `FAILED` with the detail `signing: no signature`. So no unsigned commit is written
+for a caller that asked for a signed one.
+
+Two static members give the modules above the same checks without a write, so that no module keeps a copy:
+
+* `InCoreWriter.isWritablePath(GitTreeEdit)` answers whether the path of one edit passes the check of a single path.
+* `InCoreWriter.collide(String, String)` answers whether two paths reach one name under two spellings, those of their
+  directories included.
 
 The writer creates objects only and touches no reference, so nothing outside the object database changes; moving a
 reference is <<GDR-CORE-5>>, which writes no reflog. The outcomes:
@@ -540,10 +583,9 @@ reference is <<GDR-CORE-5>>, which writes no reflog. The outcomes:
   such a tree (https://git-scm.com/docs/git-config#Documentation/git-config.txt-receivefsckObjects[git-config],
   `duplicateEntries` of https://git-scm.com/docs/git-fsck[git-fsck]).
 * A tree too large to read in one piece: `CanonicalTreeParser.reset` reads through `ObjectLoader.getCachedBytes()`,
-  which throws a `LargeObjectException`; likewise the notes tree of <<GDR-CORE-10>>, through `NoteMap.readTree` and
-  `NoteParser`. The first parent's tree of `write` is read through `RepositoryReader` (<<one-reader>>), so there the
-  detail is `CorruptObjectException`, as for a subtree that ends inside an entry; a `GitTreeSource` keeps
-  `LargeObjectException`.
+  which throws a `LargeObjectException`. The first parent's tree of `write` is read through `RepositoryReader`
+  (<<one-reader>>), so there the detail is `CorruptObjectException`, as for a subtree that ends inside an entry; a
+  `GitTreeSource` keeps `LargeObjectException`.
 * An invalid `gpg.format` when the commit is signed: `new GpgConfig(Config)` reads it with `Config.getEnum`, which
   throws an `IllegalArgumentException` for an unknown value (link:{jgit-src}/lib/GpgConfig.java[`GpgConfig`]); the
   signer is not called.
@@ -551,7 +593,20 @@ reference is <<GDR-CORE-5>>, which writes no reflog. The outcomes:
 The `Signer` is caller code on the caller's contract and maps to no outcome: its unchecked exceptions propagate
 unchanged. The exception is a `JGitInternalException`, for any cause, which is `FAILED`; JGit 8.0.0 `Signer.signObject`
 wraps an encoding failure in one. A checked exception of the `Signer` (`IOException`, a `GitAPIException`) is a signing
-failure, `FAILED`. Nothing is inserted in either case.
+failure, `FAILED`. No commit is inserted in either case. The blobs and the tree written before the signer was called
+stay as unreferenced loose objects (Javadoc of `GitCommitSigning`).
+
+[#text-checks]
+=== Checks of Characters
+
+`TextChecks` holds the checks of single characters that more than one module needs.
+
+* `isBidirectionalFormatting(int)` is public. It is true for the embeddings, overrides and isolates with their ends,
+  U+202A to U+202E and U+2066 to U+2069
+  (link:https://www.unicode.org/reports/tr9/#Directional_Formatting_Characters[Unicode Standard Annex #9, section 2]).
+  Each can show a line in another order than the stored one.
+* `hasUnpairedSurrogate(String)` is package-private. `InCoreWriter` and the path rule of `RepositoryReader`
+  (<<GDR-CORE-9>>) apply it.
 
 [#GDR-CORE-5]
 == GDR-CORE-5: Compare-and-Swap Reference Update
@@ -629,9 +684,9 @@ The outcomes:
   `REJECTED` for a name conflict, a reference at no commit and every other result. A lost attempt's commit stays
   unreferenced in the object database.
 * `compareAndDelete`: `OK` with the deleted id for `FORCED`; `REFUSED_BY_POLICY` for an invalid name and `NOT_FOUND`
-  when `expectedOldId` is no full commit id, both without reading or writing; `CONFLICT` when the reference moved away
-  or is gone, or every attempt met a held lock; `FAILED` for `IO_FAILURE` or an I/O failure; `REJECTED` for a name
-  conflict and every other result.
+  when `expectedOldId` is no full commit id or the zero id, both without reading or writing; `CONFLICT` when the
+  reference moved away or is gone, or every attempt met a held lock; `FAILED` for `IO_FAILURE` or an I/O failure;
+  `REJECTED` for a name conflict and every other result.
 
 The `GitTreeOperation` is caller code on the caller's contract: an exception it throws, and the `NullPointerException` of a
 `null` list or element it returns, propagate out of `compareAndSwap` unchanged, the reference untouched.
@@ -706,8 +761,9 @@ stores atomically, so there an attempt is lost only to another writer.
 Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-6[GDR-CORE-6].
 
 `InCoreMerger.merge(Repository, String ours, String theirs)` takes the full ids of two commits and runs
-`MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository)`, class `StrategySimpleTwoWayInCore`, always in core: a
-three-way merge over the merge base and both tips at path level only, never merging file contents
+`MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(inserter, repository.getConfig())`, class `StrategySimpleTwoWayInCore`,
+always in core. The inserter and its reader belong to the caller of that method, `InCoreMerger`, which closes both. It
+is a three-way merge over the merge base and both tips at path level only, never merging file contents
 (link:{jgit-src}/merge/StrategySimpleTwoWayInCore.java[`StrategySimpleTwoWayInCore`]). Its `NameConflictTreeWalk`:
 
 * takes an entry equal on both sides, or unchanged on one side, as it is, a subtree included;
@@ -728,8 +784,9 @@ itself, `Merger` parses the tips and walks to the merge base on a `RevWalk` of i
 commit-graph file lists from that file: the parents the file names would select the merge base, and the tree the file
 names would be merged (`InCoreMergerTest.malformedMergeBaseInACommitGraph` and `mergeBaseFromTheCommitObjects` show
 both with JGit's own merger). A clean merge inserts the merged tree through the merger's inserter but writes no
-commit and moves no reference; the caller builds the merge commit from the tree id. The empty tree of a merge without a
-common ancestor is served from memory and never written.
+commit and moves no reference; the caller builds the merge commit from the tree id. The names in the merged tree are not
+checked for the portability <<GDR-CORE-4>> asks of a put. The merge takes the entries of both sides as they are. The
+empty tree of a merge without a common ancestor is served from memory and never written.
 
 Before the merger runs, each of the three trees is opened as a tree. A commit is parsed without a look at the object
 its tree line names, and `RevWalk.parseTree`, with which the merger parses its base and its tips, takes the tree of a
@@ -767,7 +824,7 @@ of a merge without a merge base from memory, so the object database stays as it 
    since a `Conflicting` without a path would break its contract;
 ** `FAILED`, the detail naming the exception class, for an I/O failure; for a base or tip tree that reads but that the
    merger refuses; and for a tree too large to read in one piece (the `LargeObjectException` of
-   `ObjectLoader.getCachedBytes()` above the streaming threshold, as in <<GDR-CORE-4>> and <<GDR-CORE-10>>); and, with
+   `ObjectLoader.getCachedBytes()` above the streaming threshold, as in <<GDR-CORE-4>>); and, with
    the detail `CorruptObjectException`, for a tip, a merge base or a commit between them that JGit cannot parse
    (<<one-reader>>; `malformedTip`, `malformedMergeBase`); and, with the detail `IncorrectObjectTypeException`, for a
    tip or a merge base whose tree line names an object that is no tree.
@@ -817,7 +874,9 @@ Credentials are a `@Nullable org.eclipse.jgit.transport.CredentialsProvider` per
   `JGitText` and `TransportHttp`: `notAuthorized`, `noCredentialsProvider`, `authenticationNotSupported`,
   `serviceNotPermitted`
   (link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/resources/org/eclipse/jgit/internal/JGitText.properties[`JGitText.properties`]).
-* `UNREACHABLE`: every other transport failure.
+* `UNREACHABLE`: every other transport failure. The remote did not answer, or its answer cannot be used. Such an answer
+  is no repository at the URL, an incomplete pack or an object the check of `fetchCommit` refuses. So a retry does not
+  always help.
 * `REFUSED_BY_POLICY`: the effective URL after `insteadOf` rewriting is outside the remote policy or carries user
   information (<<url-user-information>>), a push names a remote with more than one push URL, or its `remoteRef` is no
   valid reference name below `refs/`; nothing is sent. A refused pre-push hook is `REFUSED_BY_POLICY` too, but later:
@@ -889,8 +948,7 @@ A leased update whose message is exactly one of `JGitRepositoryOperations.LOST_R
 its case, is `LEASE_REFUSED`: `failed to lock`, `invalid old id sent`, `already exists`, `no such ref`, `incorrect old
 value provided`, `failed to update ref`, `failed to update refs`, `reference already exists` and `reference does not
 exist` (the three of a JGit remote over HTTP by the owner's decision of 2026-12-25). These messages on a push without a lease, and
-every other message of a leased push, stay `REJECTED`. The set replaces the limit the owner accepted on 2026-11-24,
-under which `failed to update ref` was not recognised. The text is all the classification has, so three limits are
+every other message of a leased push, stay `REJECTED`. The text is all the classification has, so three limits are
 accepted (owner's decision of 2026-12-09):
 
 * A remote that words a lost race outside the set makes the leased push `REJECTED`. A save of `git-store` is then not
@@ -906,6 +964,23 @@ accepted (owner's decision of 2026-12-09):
   permission error on the remote's reference store gets it too. A save of `git-store` retries such a push until
   `save.max-attempts` runs out and then reports the lost lease; the failure does not go away on a retry. Recognising the
   wording as a lost race is kept, because without it a real lost race on a Git 2.49.0 remote would not be retried.
+
+A push is `OK` when the remote took the update. JGit 8.0.0 then also moves the local tracking reference, which in a
+clone of the library is the branch itself. Whether that reference followed is not part of the outcome: when it could not
+be written, the next fetch brings it.
+
+A detail, a log message and the string form of an input name the remote only when it can be a remote name. That is a
+valid reference name below `refs/remotes/`. Anything else, such as a URL with a password passed by mistake, is shown as
+`(not a remote name)`.
+
+`log`, `fetch`, `advertised` and `push` act on the repository at their root only: a directory that holds a `.git` entry,
+or a git directory. A path that is neither is `NOT_A_REPOSITORY`, also below a working tree, so none of them runs on a
+repository the caller did not name. `open` alone also finds the repository around a path, by walking up
+(link:{jgit-src}/lib/BaseRepositoryBuilder.java[`BaseRepositoryBuilder.findGitDir`]).
+
+A fetch ends with the automatic collection of JGit (`Repository.autoGC`) when `gc.auto` and the other settings of the
+repository ask for one. By default it runs on a thread of its own. The library sets none of them in a repository the
+caller keeps; for a new clone see <<GDR-CORE-3>>.
 
 A fetch writes an explicit destination, one of a refspec without a wildcard, only below `refs/`. JGit 8.0.0
 `FetchProcess` checks a destination only where the remote chooses part of it: `expandWildcard` and `wantTag` call
@@ -1001,9 +1076,9 @@ a whole transfer:
   its first one failed (`HttpClient.parseHTTP`).
   `HttpURLConnection.disconnect()` does not do this for HTTPS: the JDK (25.0.3
   `SSLSocketImpl.closeNotify`) sends an alert first and waits for the lock the blocked writer holds. The transfer
-  therefore gives each `HttpsURLConnection` a socket factory around its own, which layers the TLS socket of the
-  wrapped factory over a TCP socket it keeps (`HttpsClient.createSocket` and `afterConnect`), and closes that TCP
-  socket. Trust and host name verification are those of the wrapped factory and of the JDK, unchanged. The JDK
+  therefore gives its `HttpsURLConnection` objects one socket factory of the transfer, which layers the TLS socket of
+  the wrapped factory over a TCP socket it keeps (`HttpsClient.createSocket` and `afterConnect`), and closes that TCP
+  socket. The wrapped factory is the one on the trust store of the JVM (<<certificate-check>>). The JDK
   reuses an idle connection only for the same socket factory (`KeepAliveCache`), so a transfer reuses its own
   connections only: every transfer opens its connections anew, and those of a transfer that ended before its deadline
   stay idle with the JDK until its keep-alive time closes them.
@@ -1076,7 +1151,8 @@ reach the remote. JGit's `TransportHttp` reads the cookie file on construction a
 cookies to every request (link:{jgit-src}/transport/TransportHttp.java#L293[`TransportHttp`, line 293] and
 link:{jgit-src}/transport/TransportHttp.java#L1091-L1095[lines 1091-1095]). The library neither strips nor refuses them:
 the repository owner wrote them, the library writes neither, and every connection carrying them goes to a URL the policy
-admits, because the connection factory checks each connection, redirects included. `extraHeaderAndCookieFileReachRemote`
+admits, because the connection factory checks each connection, redirects included. They are sent by a fetch without
+credentials as well. `extraHeaderAndCookieFileReachRemote`
 of `JGitRepositoryOperationsTest` records that both reach the remote.
 
 A push has exactly one destination. JGit's `PushCommand` pushes to every push URL of a remote and reports one
@@ -1125,7 +1201,9 @@ The operations are `initCache` (create or open a bare cache repository), `fetchC
 * `fetchCommit` fetches one commit by full id from a URL the call's remote policy admits, within a transport timeout
   per read and the deadline of a transfer (<<transfer-deadline>>),
   and keeps it reachable under `refs/pinned/<id>`. The pin is the sign of a complete fetch (<<complete-fetch>>): a
-  commit with its pin is not fetched again, a commit without it is. A cached commit is parsed through
+  commit with its pin is not fetched again, a commit without it is. So `OK` for a pinned commit does not show that the
+  URL of the call serves it or that its credentials may read it. A cache is one domain of trust, and callers with
+  different rights do not share one. A cached commit is parsed through
   `RepositoryReader` (<<one-reader>>) before any transport, so one JGit cannot parse is `FAILED` with the detail
   `CorruptObjectException`, with and without its pin (`JGitCacheRepositoryTest.malformedCachedCommit`), and so is an
   ancestor or a tree of an unpinned cached commit that the fetch walks (`malformedParentOfCachedCommit`). User
@@ -1268,6 +1346,8 @@ of one path on every request, pays that walk each time; the walk is not cached. 
 the walk, a missing tree included, is `FAILED`. A path outside the path rule is `NOT_FOUND` with the detail
 `path: not a valid path`; a path no commit changed yields an empty list.
 
+The path rule (`isRepositoryPath`) refuses an unpaired surrogate, which has no UTF-8 form. JGit decodes a name that is not UTF-8 when it lists a tree. So the listed path does not name that entry when it is passed back to a read.
+
 A malformed commit or tree is `FAILED` too, with the detail `CorruptObjectException`, in `snapshot`, `history` and
 `changes` alike: each reads its commits and trees through the conversion described in <<one-reader>>, the parse of the
 resolved commit included. A commit `history` returns is described with both identities read through `author` and
@@ -1379,7 +1459,6 @@ such a tree are `FAILED`, detail `TreeTooLargeException` (`TreeBoundTest`).
 Reads that JGit makes inside an API the reader does not wrap stay outside it. Each keeps its own documented mapping of
 `LargeObjectException` to a result, and none is a conversion:
 
-* `GitNotes`: the note map and the note blob (`NoteMap.read`, `NoteMap.readTree`, the loader of the note);
 * `InCoreMerger`: the merge itself and the walk of the conflicting paths (`CanonicalTreeParser.reset`);
 * `InCoreWriter`: the `GitTreeSource` that builds the tree of a commit (`DirCache.read`, `NoteMap.readTree`);
 * `JGitWorktreeOperations`: the `DirCacheCheckout` of `worktreeAdd`.
@@ -1484,9 +1563,8 @@ The other classes of `git-core` read through it:
   write of `GitNotes` onto such a notes reference.
 * `readFile` of `JGitRepositoryOperations` parses the commit and finds the path through it; its package-private
   `parseCommit`, used by `changes`, `GitNotes` and `InCoreMerger`, reads through `parseAny`.
-* `GitNotes.read` parses the notes commit through it. Its catch of `IOException` and `LargeObjectException` stays a
-  result mapping, not a conversion: the remaining `LargeObjectException` is the size refusal of `NoteMap.read`,
-  `NoteMap.readTree` and the note blob's `getBytes()`.
+* `GitNotes.read` and `write` parse the notes commit through it, run `NoteMap` inside its `read` and read the note
+  through `readBlob` (<<GDR-CORE-10>>).
 * `InCoreMerger.merge` parses both tips through it and walks to the merge base through it, so a malformed tip, merge
   base or commit between them ends `NotMerged` `FAILED` with the detail `CorruptObjectException`. Its catches of `LargeObjectException` stay for the tree
   reads inside `StrategySimpleTwoWayInCore` (`CanonicalTreeParser.reset`, JGit 8.0.0), which `attempt` maps as a
@@ -1515,9 +1593,10 @@ must be a commit: parsed as it is (`RevWalk.parseAny`), no tree, blob or annotat
 pointing at a commit.
 
 * `read(Repository, String notesRef, String commitId)` reads the notes reference exactly, a symbolic one resolved to its
-  commit, and returns a caller-owned copy of the note. `NOT_FOUND` names the commit (`commit: not a full commit id`,
-  `commit: not found`), an absent notes reference (`notesRef: not found`) or an absent note (`note: not found`). A notes
-  reference at no commit is `FAILED`.
+  commit, and returns a caller-owned copy of the note. A note above the limit of `readFile`, 16 MiB, is
+  `REFUSED_BY_POLICY` with the detail `note: larger than the limit of 16 MiB`, before its content is read. `NOT_FOUND`
+  names the commit (`commit: not a full commit id`, `commit: not found`), an absent notes reference (`notesRef: not
+  found`) or an absent note (`note: not found`). A notes reference at no commit is `FAILED`.
 * `write(Repository, String notesRef, String commitId, byte[] note, GitCommitMetadata, int attempts)` sets the note, copied
   on entry, replacing an existing one, and returns the full id of the new notes commit.
 
@@ -1526,9 +1605,12 @@ The outcomes of `write`:
 * `NOT_FOUND` names the commit as for `read`; nothing is written.
 * `CONFLICT`: every attempt lost its race to another writer of the notes reference.
 * `FAILED`: an I/O or signing failure, an invalid `gpg.format`, a notes tree above the limit of the notes with this
-  note (`TreeTooLargeException`, below), or a notes tree too large to read in one piece. That is
-  the `LargeObjectException` of `NoteMap.readTree`, which parses each tree with `NoteParser` through
-  `CanonicalTreeParser.reset` and `ObjectLoader.getCachedBytes()` (link:{jgit-src}/notes/NoteParser.java[`NoteParser`]).
+  note (`TreeTooLargeException`, below), or a notes tree that JGit cannot parse, that is too large to read in one
+  piece or that holds two notes of one object (`CorruptObjectException`). The same result ends a write whose tree would
+  not hold every earlier note. JGit 8.0.0 `NoteParser` keeps one of two fan-out directories whose names differ in case
+  only. JGit 8.0.0 `NoteMap` parses each tree with `NoteParser` through `CanonicalTreeParser.reset` and
+  `ObjectLoader.getCachedBytes()` (link:{jgit-src}/notes/NoteParser.java[`NoteParser`]). `read` is `FAILED` for the
+  first two in the same way (`GitNotesTest`).
 * `REJECTED`: a notes reference at no commit, every other result of the update, and an absent notes reference whose name
   conflicts with an existing one, such as `refs/notes/a/b` while `refs/notes/a` exists. The conflict's detail is
   `refName: name conflict`, decided by the updater before the note is set, never a lost race (<<GDR-CORE-5>>).
@@ -1539,7 +1621,7 @@ For both, a notes reference not below `refs/notes/` or no valid reference name (
 note's content (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 A write is the compare-and-swap of <<GDR-CORE-5>> through `compareAndSwapTree`. Each attempt reads the notes tree the
-reference points at (`NoteMap.newEmptyMap()` for an absent reference), inserts the note as a blob, sets it for the
+reference points at (`NoteMap.newEmptyMap()` for an absent reference). It inserts the note as a blob, sets it for the
 commit and commits the map's tree, with the reference's commit as only parent. A lost race re-reads the tree the
 concurrent writer left and sets the note again, keeping the other writer's notes.
 
@@ -1554,6 +1636,12 @@ tree that names one subtree many times is refused after at most that many entrie
 stand for (`GitNotesLimitTest.repeatedSubtreeRefusedWithinBoundedReads`, `#repeatedSubtreeWithoutNotesRefused`). The
 bound of a branch tree (<<tree-bound>>) is not applied: 201,000 notes are read (`#readsAboveTheBoundOfABranchTree`).
 
+*Two notes of one object.* A notes tree can name one object by two paths. They are a flat entry and one below a fan-out
+directory, or its hex digits in both cases. Nothing tells which of the two counts, so such a tree is malformed.
+`GitNotes.notes`, `write` and `NotesChain` end with a `CorruptObjectException`. The exception of `notes` and
+`NotesChain` names the notes commit. `read` of one commit reads only the trees on the way to its note and does not see a
+second entry.
+
 The notes are returned in a sorted map, not a hash map: whoever writes a notes tree chooses its ids, and JGit 8.0.0
 `AnyObjectId.hashCode()` returns the second 32-bit word of an id (checked in the class file of `org.eclipse.jgit`
 8.0.0.202612020050-r), so ids that agree in those four bytes would land in one bucket (`#idsOfOneHash`).
@@ -1561,9 +1649,9 @@ The notes are returned in a sorted map, not a hash map: whoever writes a notes t
 *A chain of notes commits.* `NotesChain` reads the notes commits of one reference in the order it is given them and
 answers for each the notes it holds otherwise than the commit before. A fan-out directory both trees hold at the same
 place under one id is not entered, so a commit that adds one note costs the trees on its way. Only the ids of the
-notes are kept from one commit to the next. The answer is that of comparing two full reads: a rearranged fan-out moves a
-note and changes none, and a tree that names one object at several paths is read in full (`NotesChainTest`). The limit
-of a notes tree holds for every commit of the chain.
+notes are kept from one commit to the next. The answer is that of comparing two full reads. A rearranged fan-out moves a
+note and changes none, and a tree that names one object at several paths is malformed (`NotesChainTest`). The limit of a
+notes tree holds for every commit of the chain.
 
 `write` measures the tree its `NoteMap` wrote with the same walk before it returns it to the compare-and-swap, so a
 note that would put the tree above the limit is `FAILED` with the detail `TreeTooLargeException`, and the reference
@@ -2840,14 +2928,17 @@ no reference to it. Without it nothing changes: no credentials provider is set a
   JGit 8.0.0 `URIish` does not read as a scheme. The check runs before the remote policy is asked and before the cache
   is opened, so nothing is sent (`credentialsOverHttpsOnly`). A policy that admits remotes admits `https` only
   (<<GDR-CORE-2>>); the check also holds under a local-only policy.
-* *The host of the URL only.* JGit 8.0.0 `TransportHttp.connect` keeps its authentication method across a redirect
-  (link:{jgit-src}/transport/TransportHttp.java[`TransportHttp`]), so a request that follows an authenticated one to
-  another host would carry the `Authorization` header. The transport of `fetchCommit` opens every connection through
-  the connection factory that checks the policy of the input (<<GDR-CORE-2>>), which admits one origin. A redirect to
-  another host is `REFUSED_BY_POLICY` with the detail `redirect to <host> is outside the remote policy` before a
-  request is sent there, so neither the credentials nor a question for them reaches that host
-  (`CredentialEndToEndTest.redirectDoesNotCarryCredentials`, over HTTPS against a server that answers the first
-  request with a redirect: every recorded request went to the host of the URL).
+* *The origin of the URL only.* JGit 8.0.0 `TransportHttp` drops its authentication method when a redirect names another
+  host. It keeps it for another port of the same host (link:{jgit-src}/transport/TransportHttp.java[`TransportHttp`]). A
+  request that follows an authenticated one to that port would carry the `Authorization` header, and a new host could
+  ask the provider again. The transport of `fetchCommit` opens every connection through the connection factory that
+  checks the policy of the input (<<GDR-CORE-2>>). That policy admits one origin, its port included. A redirect to
+  another host or port is `REFUSED_BY_POLICY` with the detail `redirect to <host> is outside the remote policy` before a
+  request is sent there. So neither the credentials nor a question for them reaches that host.
+  `CredentialEndToEndTest.redirectDoesNotCarryCredentials` shows it for another host and `RedirectEndToEndTest` for
+  another port.
+* *Configured headers and cookies.* Anonymous means without credentials of the call. `http.extraHeader` and the cookies
+  of `http.cookieFile` are sent all the same (<<GDR-CORE-7>>).
 * *Refused credentials.* A remote that refuses the credentials, or asks for some when the input carries none, is
   `CREDENTIALS_INVALID` (<<GDR-CORE-7>>).
 
@@ -3211,12 +3302,18 @@ The unchecked exceptions below were read from the JGit 8.0.0 sources (tag `v8.0.
   (link:{jgit-src}/lib/Config.java[`Config`]), and its subclass `RevisionSyntaxException` of `Repository.resolve`.
 * `NoWorkTreeException`, an `IllegalStateException`, of `Repository.getWorkTree` for a repository without a working
   tree, which `worktreeList` and `worktreeRemove` reach for a linked working tree of a bare repository.
-* `LargeObjectException` of the tree reads of `DirCacheCheckout`, `NoteMap` and `StrategySimpleTwoWayInCore`. The one of
+* `LargeObjectException` of the tree reads of `DirCacheCheckout` and `StrategySimpleTwoWayInCore`. The one of
   `RevWalk.parseCommit`, which caches a commit up to 5 MiB (`RevWalk.getCachedBytes`,
   link:{jgit-src}/revwalk/RevWalk.java[`RevWalk`]), is converted by `RepositoryReader` (<<one-reader>>).
 * `InvalidObjectIdException`, `ArrayIndexOutOfBoundsException`, `ClassCastException` and `DateTimeException` of a
   malformed commit or tree, converted into `CorruptObjectException` by `RepositoryReader` (<<one-reader>>), the one
-  place that catches them.
+  place that catches them. The conversion goes by the type: one that the code a caller hands to `RepositoryReader.read`
+  raises itself is reported as a corrupt object too.
+* `IllegalArgumentException` of `BinaryDelta` for a damaged delta of a pack
+  (link:{jgit-src}/internal/storage/pack/BinaryDelta.java[`BinaryDelta`]). It is not caught and propagates.
+* `IllegalArgumentException` of `CommitBuilder.build` for a signature that is not ASCII
+  (link:{jgit-src}/lib/ObjectBuilder.java[`ObjectBuilder`]). It is not caught and propagates: the signature is the work
+  of the caller's `Signer` (<<GDR-CORE-4>>).
 * `UncheckedIOException` of the JDK stream `Files.list` for an I/O failure while the directory is read.
 * `Sha1CollisionException` of JGit's `SHA1` with collision detection on, which `BlobStreams.write` catches and returns as
   `FAILED` (<<GDR-CORE-16>>).
@@ -3318,8 +3415,7 @@ Three hand-written doubles stay, each for a reason EasyMock cannot meet:
   through that transport's own getters. A mocked abstract `Transport` would replace exactly the setters and getters
   under observation.
 * `InterceptingTransportProtocol` never handles its own delegate URL, so a marker that also occurs in the delegate's
-  path cannot make it select itself again. That recursion was the `StackOverflowError` of `publishLosesRace`, which the
-  test now reproduces with such a marker.
+  path cannot make it select itself again without end. `publishLosesRace` uses such a marker.
 * `TestSigner` is a working fake. It computes a signature over the payload JGit hands it, which the written commit
   carries and `TestSigner.verify` checks against the commit's own bytes. An expectation-based double records calls but
   produces no signature a commit could carry.
@@ -3568,3 +3664,34 @@ xref:../../doc/clients/pm-mcp-core.adoc[`pm-mcp-core`].
 Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-5[GDR-GEN-5].
 
 Build: `./mvnw clean verify`; CI runs on Java 25 and 27.
+
+[#GDR-GEN-6]
+=== GDR-GEN-6: Git Terms and Domain Terms
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-6[GDR-GEN-6].
+
+The public types of `git-core` that name a Git object carry the prefix `Git`, such as `GitTreeEdit`, `GitCommitMetadata`
+and `GitNotes`. The modules above name the lifecycle of a document: `git-store` has `Draft`, `ExplicitSave`,
+`DocumentFinalization` and `Checkpoints`. Review checks the rule; no build step does. `DomainTermAbsenceTest` checks
+another rule, the absence of the terms of the application (<<reactor-build-checks>>).
+
+[#GDR-GEN-7]
+=== GDR-GEN-7: Repositories of an Installation
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-7[GDR-GEN-7].
+
+The library prescribes no repository. The registry of `git-store` holds the repositories an installation names, each by
+its alias (xref:../../git-store/doc/design.adoc#GDR-STORE-1[`git-store` Design, GDR-STORE-1]). `git-directory` takes the
+alias of the catalogs and that of the persons from two keys, `directory.repository` and
+`directory.persons.repository`, so both can also name one repository. The default of two repositories is documented in
+xref:../../doc/adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012].
+
+[#GDR-GEN-8]
+=== GDR-GEN-8: Rotation of `persons`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-8[GDR-GEN-8].
+
+No single call rotates a repository. `git-messaging-inbox` carries the inboxes over, one root commit per recipient with
+the open messages (xref:../../git-messaging-inbox/doc/design.adoc#GDR-INBOX-8[`git-messaging-inbox` Design,
+GDR-INBOX-8]). No call covers the other steps: the root commit of `main`, the checkpoint chains and the move of catalogs
+that lie with the person entries.

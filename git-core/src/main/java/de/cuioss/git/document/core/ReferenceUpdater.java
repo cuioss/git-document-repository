@@ -330,8 +330,8 @@ public final class ReferenceUpdater {
      * <li>{@link GitOutcome#REFUSED_BY_POLICY}: {@code refName} is no valid reference name (JGit 8.0.0
      * {@code Repository.isValidRefName}); detail {@code refName: not a valid reference name}. Nothing is read or
      * written;</li>
-     * <li>{@link GitOutcome#NOT_FOUND}: {@code expectedOldId} is no full commit id; the detail names the field. Nothing
-     * is read or written;</li>
+     * <li>{@link GitOutcome#NOT_FOUND}: {@code expectedOldId} is no full commit id, or the zero id, which names no
+     * object; the detail names the field. Nothing is read or written;</li>
      * <li>{@link GitOutcome#CONFLICT}: the reference moved away from the expected id or is gone, or every attempt met a
      * held lock; the reference is left as the other writer left it;</li>
      * <li>{@link GitOutcome#FAILED}: an I/O failure, including {@link RefUpdate.Result#IO_FAILURE}, which is neither
@@ -363,6 +363,10 @@ public final class ReferenceUpdater {
             return GitResult.of(GitOutcome.NOT_FOUND, "expectedOldId: not a full commit id");
         }
         ObjectId expected = ObjectId.fromString(expectedOldId);
+        if (ObjectId.zeroId().equals(expected)) {
+            // JGit 8.0.0 reads the zero id as "the reference must not exist", which is no delete
+            return GitResult.of(GitOutcome.NOT_FOUND, "expectedOldId: the zero id");
+        }
         try {
             for (int attempt = 0; attempt < attempts; attempt++) {
                 RefUpdate.Result result = delete(repository, refName, expected);

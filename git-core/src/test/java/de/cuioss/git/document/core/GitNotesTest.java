@@ -41,22 +41,26 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 
+import de.cuioss.test.generator.Generators;
 import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.git.document.testing.MalformedObjects;
+import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
-import org.eclipse.jgit.errors.LargeObjectException;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.internal.storage.dfs.DfsRepository;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TagBuilder;
+import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.notes.NoteMap;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.treewalk.TreeWalk;
@@ -65,6 +69,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Notes on commits (GDR-CORE-10) against the in-memory and the local-repository fixtures of {@code git-testing}: a note
@@ -355,6 +362,146 @@ class GitNotesTest {
                     () -> assertEquals(broken, refId(repository, notesRef), "the notes reference is unchanged"));
         }
 
+        @ParameterizedTest(name = "{0}, in a directory: {1}")
+        @CsvSource({"IN_NAME, false", "IN_NAME, true", "IN_ID, false", "IN_ID, true"})
+        @DisplayName("GDR-CORE-10: a notes tree that ends inside an entry, its root or a directory, is FAILED as CorruptObjectException")
+        void cutNotesTree(TreeCut cut, boolean directory, @InMemory Repository repository) throws Exception {
+            var commit = TestCommits.commit(repository, null);
+            var id = commit.name();
+            var tree = directory
+                    ? MalformedObjects.truncatedDirectoryTree(repository, id.substring(0, 2), id.substring(2), cut)
+                    : MalformedObjects.truncatedTree(repository, id, cut);
+            var notesRef = notesRef();
+            var broken = MalformedObjects.commit(repository, tree, TestCommits.name());
+            TestCommits.setRef(repository, notesRef, broken);
+            var failed = GitResult.of(GitOutcome.FAILED, "CorruptObjectException");
+
+            assertAll(
+                    () -> assertEquals(failed, notes.read(repository, notesRef, id), "the read"),
+                    () -> assertEquals(failed, notes.write(repository, notesRef, id, noteContent(), metadata(), 1),
+                            "the write"),
+                    () -> assertEquals(broken, refId(repository, notesRef), "the notes reference is unchanged"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-10: a notes tree with two notes of one commit is malformed for a read of all notes and for a write")
+        void twoNotesOfOneCommit(@InMemory Repository repository) throws Exception {
+            var commit = TestCommits.commit(repository, null);
+            var other = TestCommits.commit(repository, null);
+            var notesRef = notesRef();
+            var twice = flatAndFannedOut(repository, commit);
+            TestCommits.setRef(repository, notesRef, twice);
+
+            var written = notes.write(repository, notesRef, other.name(), noteContent(), metadata(), 1);
+
+            try (RevWalk walk = RepositoryReader.walk(repository)) {
+                var parsed = RepositoryReader.parseCommit(walk, twice);
+                var reader = walk.getObjectReader();
+                var refused = assertThrows(CorruptObjectException.class, () -> GitNotes.notes(reader, parsed),
+                        "the read of all notes");
+                assertAll(
+                        () -> assertTrue(refused.getMessage().contains(twice.name()), "the notes commit is named"),
+                        () -> assertEquals(GitResult.of(GitOutcome.FAILED, "CorruptObjectException"), written,
+                                "the write"),
+                        () -> assertEquals(twice, refId(repository, notesRef), "the notes reference is unchanged"));
+            }
+        }
+
+        /**
+         * JGit 8.0.0 {@code NoteParser} reads the names of fan-out directories without regard to case and keeps the
+         * last of two, so a write on top of the tree would drop the notes below the other.
+         */
+        @ParameterizedTest(name = "one object below both: {0}")
+        @ValueSource(booleans = {true, false})
+        @DisplayName("GDR-CORE-10: a write onto two fan-out directories whose names differ in case only is refused, no note is lost")
+        void fanOutDirectoriesDifferingInCase(boolean sameObject, @InMemory Repository repository) throws Exception {
+            var other = TestCommits.commit(repository, null);
+            var notesRef = notesRef();
+            var first = Generators.strings("0123456789abcdef", 38, 38).next();
+            var second = sameObject ? first : Generators.strings("0123456789abcdef", 37, 37).next()
+                    + (first.endsWith("0") ? "1" : "0");
+            var twice = upperAndLowerCase(repository, first, second);
+            TestCommits.setRef(repository, notesRef, twice);
+
+            var written = notes.write(repository, notesRef, other.name(), noteContent(), metadata(), 1);
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.FAILED, "CorruptObjectException"), written, "the write"),
+                    () -> assertEquals(twice, refId(repository, notesRef), "the notes reference is unchanged"));
+        }
+
+        /** A notes commit with a note below {@code AB/} and one below {@code ab/}. */
+        private static ObjectId upperAndLowerCase(Repository repository, String upper, String lower)
+                throws IOException {
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                var root = new TreeFormatter();
+                root.append("AB", FileMode.TREE, inserter.insert(oneNote(inserter, upper)));
+                root.append("ab", FileMode.TREE, inserter.insert(oneNote(inserter, lower)));
+                var tree = inserter.insert(root);
+                inserter.flush();
+                return MalformedObjects.commit(repository, tree, TestCommits.name());
+            }
+        }
+
+        private static TreeFormatter oneNote(ObjectInserter inserter, String name) throws IOException {
+            var tree = new TreeFormatter();
+            tree.append(name, FileMode.REGULAR_FILE, inserter.insert(Constants.OBJ_BLOB, noteContent()));
+            return tree;
+        }
+
+        /** A notes commit whose tree holds a note of one commit at the root and another one below a directory. */
+        private static ObjectId flatAndFannedOut(Repository repository, ObjectId commit) throws IOException {
+            var id = commit.name();
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                var root = new TreeFormatter();
+                root.append(id.substring(0, 2), FileMode.TREE, inserter.insert(oneNote(inserter, id.substring(2))));
+                root.append(id, FileMode.REGULAR_FILE, inserter.insert(Constants.OBJ_BLOB, noteContent()));
+                var tree = inserter.insert(root);
+                inserter.flush();
+                return MalformedObjects.commit(repository, tree, TestCommits.name());
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-10: a note of 16 MiB is read, one a byte larger is refused by policy")
+        void noteAboveTheLimit(@InMemory Repository repository) throws Exception {
+            var largest = TestCommits.commit(repository, null);
+            var above = TestCommits.commit(repository, null);
+            var notesRef = notesRef();
+            int limit = 16 * 1024 * 1024;
+            write(repository, notesRef, largest, new byte[limit]);
+            write(repository, notesRef, above, new byte[limit + 1]);
+
+            var read = notes.read(repository, notesRef, largest.name());
+            var refused = notes.read(repository, notesRef, above.name());
+
+            assertAll(
+                    () -> assertEquals(limit, Objects.requireNonNull(read.value()).length, "the largest note is read"),
+                    () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, refused.outcome(), "the larger one is refused"),
+                    () -> assertEquals("note: larger than the limit of 16 MiB", refused.detail(), "the detail"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-10: a notes reference that points at no commit is a failure, and it stays")
+        void notesReferenceAtABlob(@InMemory Repository repository) throws Exception {
+            var commit = TestCommits.commit(repository, null);
+            var notesRef = notesRef();
+            ObjectId blob;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                blob = inserter.insert(Constants.OBJ_BLOB, noteContent());
+                inserter.flush();
+            }
+            TestCommits.setRef(repository, notesRef, blob);
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.FAILED, "IncorrectObjectTypeException"),
+                            notes.read(repository, notesRef, commit.name()), "the read"),
+                    () -> assertEquals(GitResult.of(GitOutcome.REJECTED, notesRef + ": points at no commit"),
+                            notes.write(repository, notesRef, commit.name(), noteContent(), metadata(), 1),
+                            "the write"),
+                    () -> assertEquals(blob, refId(repository, notesRef), "the notes reference is unchanged"));
+        }
+
         @Test
         @DisplayName("GDR-CORE-11: an abbreviated commit id is no full commit id and is not found")
         void abbreviatedCommit(@InMemory Repository repository) throws Exception {
@@ -583,7 +730,8 @@ class GitNotesTest {
          * A notes tree too large to be read in one piece, through the real JGit path: the in-memory database streams
          * every object at or above its reader's stream threshold ({@code DfsReaderOptions.setStreamFileThreshold}), and
          * JGit 8.0.0 {@code NoteMap.readTree} parses the tree through {@code CanonicalTreeParser.reset}, whose
-         * {@code ObjectLoader.getCachedBytes()} throws a {@code LargeObjectException} for a streamed object.
+         * {@code ObjectLoader.getCachedBytes()} throws a {@code LargeObjectException} for a streamed object, which the
+         * one reader converts.
          */
         @Test
         @DisplayName("GDR-CORE-10: a notes tree too large to be read in one piece is a failure naming the class")
@@ -599,7 +747,7 @@ class GitNotesTest {
             var result = notes.write(repository, notesRef, other.name(), noteContent(), metadata(), 2);
 
             assertAll(
-                    () -> assertEquals(GitResult.of(GitOutcome.FAILED, LargeObjectException.class.getSimpleName()),
+                    () -> assertEquals(GitResult.of(GitOutcome.FAILED, CorruptObjectException.class.getSimpleName()),
                             result, "the large tree is a failure naming the exception class"),
                     () -> assertEquals(head, refId(repository, notesRef), "the notes reference is unchanged"));
         }

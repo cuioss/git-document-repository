@@ -2568,8 +2568,8 @@ Proofs are Git notes on their subjects, so the pending work is read from Git. Wr
   `AnchorVerificationCostTest.readsGrowWithTheProofs` counts the trees for n and 2n proofs. The proofs, their order and
   every finding are those of a full read of each notes commit, also for an added, changed, removed and rewritten note
   and a rearranged fan-out (`NotesChainTest`, `AnchorVerificationCostTest`). A notes tree that names one object at
-  several paths is read in full at its commit, which the store never writes; a history of such trees costs what full
-  reads cost.
+  several paths, which the store never writes, is malformed: the verification is the passed-on `FAILED`
+  (`anchors: CorruptObjectException`, `AnchorVerificationTest`).
 +
 Measured with one proof per notes commit in a local bare repository on the build machine (2027-01-02,
 `AnchorVerificationCostTest` with `-Dgdr.measure.anchors=true`):

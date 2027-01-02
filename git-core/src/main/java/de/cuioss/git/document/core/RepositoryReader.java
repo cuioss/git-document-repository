@@ -93,9 +93,9 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A path of {@link #history(Repository, String, String, int)} and {@link #blame(Repository, String, String, LineRange)}
  * and the path prefix of {@link #snapshot(Repository, String, String)} follow one rule: a repository-relative path with
- * {@code /} between its segments, not blank, neither starting nor ending with {@code /}, and without an empty,
- * {@code .} or {@code ..} segment. A path outside the rule is {@link GitOutcome#NOT_FOUND} with a detail that names
- * the field and {@code not a valid path}.
+ * {@code /} between its segments, not blank, neither starting nor ending with {@code /}, without an empty,
+ * {@code .} or {@code ..} segment and without a NUL or an unpaired surrogate. A path outside the rule is
+ * {@link GitOutcome#NOT_FOUND} with a detail that names the field and {@code not a valid path}.
  * <p>
  * A detail names the input field and the reason, never a path or content (GDR-NFR-3); a failure detail names the
  * exception class only.
@@ -113,7 +113,7 @@ import org.jspecify.annotations.Nullable;
  * {@code JGitRepositoryOperations} reads its log, the two identities of every commit the log lists included, and
  * {@code readFile} through them as well. Reads that JGit makes
  * inside an API this class does not wrap stay outside it and keep their own documented mapping of
- * {@link LargeObjectException} to a result: the note blob and note map reads of {@code GitNotes}, the merge and the
+ * {@link LargeObjectException} to a result: the merge and the
  * walk of conflicting paths of {@code InCoreMerger}, the {@code GitTreeSource} of {@code InCoreWriter} and the
  * {@code DirCacheCheckout} of {@code JGitWorktreeOperations}. The blame runs JGit's {@code BlameGenerator} inside
  * {@link #read}, so its unchecked parse failures are converted like every other read.
@@ -411,6 +411,12 @@ public final class RepositoryReader {
      * Runs a read of objects, a tree walk or a commit walk among them, with JGit's unchecked parse failures converted
      * into the {@link CorruptObjectException} they mean (see the class description), naming the object the read starts
      * at. Every other member of this class that reads an object runs its read the same way.
+     * <p>
+     * The conversion goes by the type of the exception, not by who raised it: an
+     * {@link ArrayIndexOutOfBoundsException}, a {@link ClassCastException} or a {@link DateTimeException} of the
+     * caller's own code in {@code read} is reported as a corrupt object as well. Keep that code to the read itself. An
+     * {@link IllegalArgumentException} other than {@link InvalidObjectIdException}, as JGit 8.0.0 {@code BinaryDelta}
+     * raises for a damaged delta of a pack, is not converted and propagates.
      *
      * @param <T>  the result of the read
      * @param id   the object the read starts at, which names the exception
@@ -2075,8 +2081,10 @@ public final class RepositoryReader {
 
     /**
      * The path rule of the class, which the commit of listed paths from a working tree shares: a repository-relative
-     * path with {@code /} separators that is not blank, holds no NUL, which ends a name in a Git tree, neither starts nor
-     * ends with {@code /} and has no empty, {@code .} or {@code ..} segment. The rule reads the text only, never a repository or a file system.
+     * path with {@code /} separators that is not blank, holds no NUL, which ends a name in a Git tree, and no unpaired
+     * surrogate, which has no UTF-8 form, neither starts nor ends with {@code /} and has no empty, {@code .} or
+     * {@code ..} segment. The rule reads the text only, never a repository or a file system. It is the rule of a read;
+     * the one of a write is {@link InCoreWriter#isWritablePath(GitTreeEdit)}.
      *
      * @param path the path
      * @return whether the path keeps the rule
@@ -2088,7 +2096,8 @@ public final class RepositoryReader {
 
     /** The path rule of the reads, as {@link #isRepositoryPath(String)} states it. */
     private static boolean isValidPath(String path) {
-        if (path.isBlank() || path.indexOf('\0') >= 0 || path.startsWith("/") || path.endsWith("/")) {
+        if (path.isBlank() || path.indexOf('\0') >= 0 || path.startsWith("/") || path.endsWith("/")
+                || TextChecks.hasUnpairedSurrogate(path)) {
             return false;
         }
         for (String segment : path.split("/", -1)) {

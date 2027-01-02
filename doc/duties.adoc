@@ -361,18 +361,18 @@ match as parts of the whole value
 (xref:../git-timestamp/doc/design.adoc#debug-logging[`git-timestamp` Design, No credentialed request under debug logging],
 checked there in OpenJDK 25.0.3).
 
-A fetch, a push and a clone of `git-core` send the credential of the technical user through that implementation, and
-`git-core` does not refuse a transfer under such a value
-(xref:quality-report/security-boundary.adoc#SEC-A-9[SEC-A-9]). The operator does not set such a value in a process
-that holds the credential, and treats an output written under one as a secret. `git-timestamp` refuses more values
-for its own token (<<_configuration_and_wiring>>).
+A fetch, a push and a clone of `git-core` send the credential of the technical user through that implementation.
+`git-core` does not refuse a transfer under such a value. The operator does not set such a value in a process that holds
+the credential, and treats an output written under one as a secret. `git-timestamp` refuses more values for its own
+token (<<_configuration_and_wiring>>).
 
 [#_restoring_a_clone]
 === Restoring a Clone
 
-The draft expiry runs JGit's garbage collection, which deletes at once what no reference reaches. JGit reports no
-error for a directory of references it cannot list or a reference file it cannot read, so the drafts there would
-count as garbage (xref:quality-report/security-integrity.adoc#SEC-B-6[SEC-B-6], checked there in JGit 8.0.0). The
+The draft expiry runs JGit's garbage collection, which deletes at once what no reference reaches. JGit 8.0.0 reports
+no error for a directory of references it cannot list or a reference file it cannot read, so the drafts there would
+count as garbage (xref:../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23], which names the
+sources). The
 expiry therefore lists every reference with the checked listing of `git-core` before its first delete
 (xref:requirements/git-core.adoc#GDR-CORE-23[GDR-CORE-23]). It ends as `FAILED`, with nothing deleted and nothing
 collected, while that first listing fails: a directory below `refs/` cannot be listed or a reference file cannot be
@@ -569,7 +569,7 @@ unused instance.
 `git-timestamp` checks the form of `timestamp.url`, an absolute `https` URL with a host and without user information,
 and not which host it names (`TimestampConfiguration`). The module sends the token of `timestamp.credentials` to that
 URL. So the section belongs to the operator alone: whoever may change the URL receives the token, and can make the
-application call an internal `https` service (xref:quality-report/security-boundary.adoc#SEC-A-10[SEC-A-10]).
+application call an internal `https` service.
 
 [#_duties_described_here]
 == Duties Described Here

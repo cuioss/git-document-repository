@@ -21,13 +21,21 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import javax.net.ssl.HostnameVerifier;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocketFactory;
 
 
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
@@ -45,6 +53,8 @@ import de.cuioss.test.mockwebserver.dispatcher.ModuleDispatcherElement;
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
 import mockwebserver3.RecordedRequest;
+import okhttp3.tls.HandshakeCertificates;
+import okhttp3.tls.HeldCertificate;
 import org.eclipse.jgit.lib.Config;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.Repository;
@@ -65,6 +75,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The certificate check of a transport end to end (GDR-CORE-2, GDR-CORE-21): the JGit 8.0.0 HTTP transport talks to a
@@ -76,7 +87,7 @@ import org.junit.jupiter.params.provider.EnumSource;
  * ({@code HttpConfig.isSslVerify}), and a {@link CredentialsProvider} that answers its question to trust the
  * certificate with yes ({@code TransportHttp.trustInsecureSslConnection}), an answer it may write into the
  * configuration of the repository or of the user. The tests assert that neither reaches the server with a request, and
- * that no configuration is written.
+ * that no configuration is written. The same holds for the defaults of the JVM an application can replace.
  * <p>
  * The class installs a reader with a user configuration file of its own on top of the hermetic one, so a written user
  * configuration is seen; it runs isolated because the reader is global.
@@ -253,6 +264,119 @@ class CertificateCheckEndToEndTest {
                         "no request carries credentials to a server whose certificate is not trusted"),
                 () -> assertEquals(GitOutcome.UNREACHABLE, result.outcome(),
                         "the transport fails at the certificate; detail: " + result.detail()));
+    }
+
+    /**
+     * The defaults of an application that accepts every certificate and every host name, for the whole process. They
+     * are the default context, and the socket factory and the verifier every {@code HttpsURLConnection} starts with.
+     */
+    private static final class PermissiveDefaults implements AutoCloseable {
+
+        private final SSLContext context;
+        private final SSLSocketFactory sockets = HttpsURLConnection.getDefaultSSLSocketFactory();
+        private final HostnameVerifier verifier = HttpsURLConnection.getDefaultHostnameVerifier();
+
+        PermissiveDefaults() throws NoSuchAlgorithmException {
+            context = SSLContext.getDefault();
+            SSLContext permissive = new HandshakeCertificates.Builder().addInsecureHost(ADMITTED_HOST).build()
+                    .sslContext();
+            SSLContext.setDefault(permissive);
+            HttpsURLConnection.setDefaultSSLSocketFactory(permissive.getSocketFactory());
+            HttpsURLConnection.setDefaultHostnameVerifier((_, _) -> true);
+        }
+
+        @Override
+        public void close() {
+            SSLContext.setDefault(context);
+            HttpsURLConnection.setDefaultSSLSocketFactory(sockets);
+            HttpsURLConnection.setDefaultHostnameVerifier(verifier);
+        }
+    }
+
+    /** Sends every connection of the process through an HTTP proxy for as long as it is open. */
+    private static final class ThroughProxy implements AutoCloseable {
+
+        private final ProxySelector before = ProxySelector.getDefault();
+
+        ThroughProxy(MockWebServer proxy) {
+            ProxySelector.setDefault(ProxySelector.of(
+                    new InetSocketAddress(InetAddress.getLoopbackAddress(), proxy.getPort())));
+        }
+
+        @Override
+        public void close() {
+            ProxySelector.setDefault(before);
+        }
+    }
+
+    /** The control: under the permissive defaults a connection of the JDK gets the answer of the server. */
+    private static void assertPlainConnectionReaches(MockWebServer server) throws IOException {
+        var connection = (HttpsURLConnection) URI.create(repositoryUrl(server)).toURL().openConnection();
+        try {
+            assertEquals(401, connection.getResponseCode(), "the defaults accept the server");
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private GitResult<?> fetchWithCredentials(MockWebServer server) {
+        var operations = new JGitRepositoryOperations(RemotePolicy.localOnly());
+        return operations.fetchCommit(new GitFetchCommitInput(cache(operations), repositoryUrl(server), commitId(),
+                policy(server), new UsernamePasswordCredentialsProvider(DISTINCT.next(), DISTINCT.next())));
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-2: an untrusted certificate is refused although the defaults of the JVM accept every certificate and host name")
+    void permissiveDefaultsDoNotTrustTheCertificate(MockWebServer server) throws Exception {
+        try (var _ = new PermissiveDefaults()) {
+            assertPlainConnectionReaches(server);
+
+            assertNothingSent(fetchWithCredentials(server), server);
+        }
+    }
+
+    /**
+     * A server whose certificate the trust store of the JVM covers, issued for another host name: only the check of
+     * the name can refuse it. Through a proxy the same server answers the {@code CONNECT} first.
+     */
+    @ParameterizedTest(name = "through a proxy: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-CORE-2: a trusted certificate of another host is refused although the defaults of the JVM accept every host name")
+    void permissiveDefaultsDoNotTrustTheHostName(boolean proxied) throws Exception {
+        var certificate = new HeldCertificate.Builder().addSubjectAlternativeName("other.example.invalid").build();
+        try (var server = new MockWebServer();
+             var _ = TrustedServerCertificate.trust(certificate.certificate());
+             var _ = new PermissiveDefaults()) {
+            server.useHttps(new HandshakeCertificates.Builder().heldCertificate(certificate).build()
+                    .sslSocketFactory());
+            // the answers to the plain connection, then those to the fetch
+            enqueueUnauthorized(server, proxied, 1);
+            enqueueUnauthorized(server, proxied, 4);
+            server.start();
+            GitResult<?> result;
+            if (proxied) {
+                try (var _ = new ThroughProxy(server)) {
+                    assertPlainConnectionReaches(server);
+                    result = fetchWithCredentials(server);
+                }
+                assertEquals(3, server.getRequestCount(), "a tunnel and a request, then the tunnel of the fetch");
+            } else {
+                assertPlainConnectionReaches(server);
+                result = fetchWithCredentials(server);
+            }
+
+            assertNothingSent(result, server);
+        }
+    }
+
+    private static void enqueueUnauthorized(MockWebServer server, boolean proxied, int answers) {
+        if (proxied) {
+            server.enqueue(new MockResponse.Builder().inTunnel().build());
+        }
+        for (int answer = 0; answer < answers; answer++) {
+            server.enqueue(new MockResponse.Builder().code(401)
+                    .addHeader("WWW-Authenticate", "Basic realm=\"git\"").build());
+        }
     }
 
     private static String commitId() {

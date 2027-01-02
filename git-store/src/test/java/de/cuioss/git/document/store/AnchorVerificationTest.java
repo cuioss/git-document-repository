@@ -56,6 +56,7 @@ import de.cuioss.git.document.store.AnchorVerification.Finding;
 import de.cuioss.git.document.store.AnchorVerification.Kind;
 import de.cuioss.git.document.store.AnchorVerification.ProvenTime;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
@@ -1609,6 +1610,32 @@ class AnchorVerificationTest {
 
             assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
                     "anchors: CorruptObjectException"), result, "the corrupt notes tree as a read failure");
+        }
+
+        /** A notes tree that names one commit by a flat path and below a directory does not tell which proof counts. */
+        @Test
+        @DisplayName("GDR-STORE-17: two proofs of one commit in a notes tree are the passed-on FAILED, not a clean report")
+        void twoProofsOfOneCommit(@Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var started = start(repository);
+            String id = started.first().name();
+            ObjectId tree;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                ObjectId proof = inserter.insert(Constants.OBJ_BLOB, started.firstProof());
+                var below = new TreeFormatter();
+                below.append(id.substring(2), FileMode.REGULAR_FILE, proof);
+                var root = new TreeFormatter();
+                root.append(id.substring(0, 2), FileMode.TREE, inserter.insert(below));
+                root.append(id, FileMode.REGULAR_FILE, proof);
+                tree = inserter.insert(root);
+                inserter.flush();
+            }
+            setRef(repository, notesRef, MalformedObjects.commit(repository, tree, word(), tip(repository, notesRef)));
+
+            var result = AnchorVerification.verifyAnchors(repository, SignedAnchorProvider.verifier(anchorSigners()));
+
+            assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                    "anchors: CorruptObjectException"), result, "the malformed notes tree as a read failure");
         }
 
         /** A provider whose verify fails with what {@link #fail()} throws; it obtains nothing. */
