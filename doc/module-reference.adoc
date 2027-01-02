@@ -40,7 +40,8 @@ valid reference name is `REFUSED_BY_POLICY` before the transport, and every repo
 `InCoreMerger`, `RepositoryReader`, `GitNotes`. `GitNotes.notes` reads all notes of a notes commit by the form of a
 notes tree, with a limit of its own (`MAX_NOTES`: 1,000,000 notes and as many entries that are no note) and not the
 bound of a tree, and `write` refuses a note that would pass it before the reference moves (`FAILED`,
-`TreeTooLargeException`). `RepositoryReader` is the one reader of the commits, objects, blobs and
+`TreeTooLargeException`). `NotesChain` reads a history of notes commits, each against the one before, and answers the
+notes a commit changed. `RepositoryReader` is the one reader of the commits, objects, blobs and
 paths every module reads itself (static members on the caller's `RevWalk` or `ObjectReader`; its `walk` gives the one
 walk every module walks with, which reads every commit from its object and never from a commit-graph file, and the
 members that take a walk refuse another one whose reader has such a file in use; its `update` and `delete` run a
@@ -173,7 +174,8 @@ recorded as a fault (`StoreWriter.branchFaults()`, WARN `GIT_STORE-126` with the
 finalize, with `main` no finalize at all, and lets no checkpoint be made, while the other branches are fetched, held
 and written and a writer opens, after its open took every branch it could not check out of the clone (the next hold
 that can check it brings it back; until then `StoreWriter.takenOut()` names it for every writer of the clone and an
-index that reads it is stale) and unless the move of a branch was lost; `fetchFor(uses)` ends at the fault of a
+index that reads it is stale; `StoreWriter.timesTakenOut(branch)` counts how often it was out, so a component that
+answers from a state it read before notices a branch that returned meanwhile) and unless the move of a branch was lost; `fetchFor(uses)` ends at the fault of a
 branch its caller names and at no other; `fetch()` then ends as `FAILED` naming the
 first such branch, and while the file of a fetched tip is damaged the fetch goes branch by branch and leaves it
 unwritten. A fetch of every
@@ -197,6 +199,7 @@ given expected blob ids writes only onto the files its caller read (`CONFLICT` o
 `store.binaries.max-size` (default 16 MiB), a use may lower it and add a `BinaryCheck`; save and finalize copy every
 file by blob id. Anchoring:
 `anchor()`, `SignedAnchorProvider`, `VerifyAnchors`; the proofs are read with the limit of a notes tree (`GitNotes.notes` of `git-core`), and a due check that finds the most notes and a pending subject is `REFUSED` before a proof is asked for, so one more anchor never makes them unreadable.
+The verification reads each notes commit against the one before (`NotesChain` of `git-core`), so each proof is read once.
 `StoreWriter.Anchoring.reason()` and `GIT_STORE-111` tell why a subject got no proof; a detail of a provider is passed
 on only when it declares that text (`AnchorProvider.refusalDetails()`). A due checkpoint that is not made stops no
 version: a list of references above 16 MiB makes none (`GIT_STORE-118`), one not kept or not tagged ends the due check
@@ -283,7 +286,9 @@ that is current lists the branches also for a save, finalize or fetch that moved
 listing fails, one more listing of `refs/heads/` per such operation and index, so a fetch that ends at the hold still
 makes the finders `UNAVAILABLE`; `StoreWriter.subscribe` to a branch the clone does not answer throws
 `UncheckedIOException` (cause `ReferenceListingException`) and registers no listener while the branches cannot be
-listed in full. The
+listed in full; from inside a `SaveStep` or an anchor provider a due check calls it throws `IllegalStateException`. An index tells its
+contributor a path it cannot hand over, no regular file or one above 16 MiB, without the content
+(`IndexContributor.Document.withheld()`), and its source stays readable. The
 opening of the first writer of a clone in the JVM removes the lock files of references a process that ended left
 (package-private `LeftoverLocks`: `packed-refs.lock` and `+*.lock+` below `refs/`, WARN `GIT_STORE-123`). A text read as
 an object id is checked with `GitIdentity.isFullCommitId`, never `ObjectId.isId`. Log messages: `GitStoreLogMessages`. Details:
@@ -364,7 +369,7 @@ fields that hold personal data), built by
 and then key with each due deadline named. It answers from an index known to be current (`DocumentIndex.current`): a
 stale index, one a refresh changed while the search asked, an unreadable tag catalog and an unreadable state history
 are `UNAVAILABLE`; a malformed or unknown criterion is `MALFORMED` naming its position, and a document that cannot be
-decoded fails the whole search as `MALFORMED` naming its key; one that no longer matches its schema stays searchable
+decoded, or whose `document.yaml`, status or part is a symbolic link or larger than 16 MiB, fails the whole search as `MALFORMED` naming its key; one that no longer matches its schema stays searchable
 (GDR-FORMS-11).
 Workflow: `DocumentDialect`, `DocumentUnits`, `StageSet`, `DocumentDefinition`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `AccessCheck`, `LinkTargets` and
 `CatalogResolver` for the link fields (each a `TypedLink` of `git-store`; a text of neither form is `INVALID` at its
@@ -549,7 +554,8 @@ communication types from. They answer from memory and reread
 on every new commit of `main`. A reread that fails, as a result or by an unchecked exception, marks them stale (fail
 closed): every read answers `UNAVAILABLE` until the next commit of `main` is read. They answer `UNAVAILABLE` as well
 while `main` is missing from the clone because the open could not check it (`StoreWriter.takenOut()`), until the fetch
-that brings it back, and after the store told them that new commits of `main` could not be read
+that brings it back and until they read the returned `main`: each read compares how often `main` was out
+(`StoreWriter.timesTakenOut`) before and after it computes its answer. They do so also after the store told them that new commits of `main` could not be read
 (`CommitListener.missed`); a repository whose `main` was never pushed is empty. A save of an entry fetches `main`
 alone (`StoreWriter.fetchFor`), so a fault of another branch does not end it. Every read of a commit, tree or
 blob goes through `RepositoryReader` of `git-core`; the module keeps no conversion of its own. An entry holds the
@@ -591,7 +597,7 @@ which starts empty; the collection `inbox` is of the kind `PER_KEY`. Every write
 carries what a failed one left. A delivery saves with a `SaveReceipt`: when a listener or an index contributor throws
 after the save, the `Inbox` records the delivery as made and the `SendReceipt` of the send reports it. `Inbox` is the `Finder` of messages over `InboxQuery` (recipient, status, received after
 and before), oldest first, from a `StoreIndex` it owns: a stale index, or one a refresh changed while the search asked, is `UNAVAILABLE`, as it is while the reference file of an inbox is no reference and while an inbox is missing from the clone because the open could not check it (`StoreWriter.takenOut()`), which no call answers as an inbox without messages; each call fetches the branches it uses alone (`markDone` and `erase` one inbox, `expire` and `carryOpen` every inbox, those missing included) and ends as `FAILED` at a fault of one of them only, a file that is no message fails
-the searches of its recipient as `MALFORMED` naming its id. `markDone` takes the blob id the caller read, serves the
+the searches of its recipient as `MALFORMED` naming its id, one that is a symbolic link or larger than 16 MiB included. `markDone` takes the blob id the caller read, serves the
 caller's own inbox only, and is `OK` without a write for a message already done. `expire(caller, attestation, now)`
 (`messaging.inbox.retention`, default `P90D`, counted from done; one save per inbox, open messages and unreadable files
 kept), `erase(caller, attestation, recipient)` and `carryOpen(caller, attestation, target)` (a rotation: one signed root

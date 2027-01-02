@@ -108,7 +108,8 @@ value. A resolution, `CatalogResolver.resolve` included, reads only that value, 
 inside the save step of the store. Before the attach every read returns `UNAVAILABLE`.
 
 *Moves without a new commit.* A rewind of `main` to a delivered commit or to an ancestor of the subscription's start,
-and a deletion of `main`, call no listener; the value of the former tip stays until the next commit.
+and a deletion of `main`, call no listener; the value of the former tip stays until the next commit. When `main` is
+deleted while the clone lacks it (_A `main` the clone lacks_ below), every read answers `UNAVAILABLE` until then.
 
 The Git server rules both out. A rewind needs a force-push, which the protection of `main` forbids
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]). A deletion must be refused by the server
@@ -138,10 +139,19 @@ call too, unless its listener handles it
 not check `main` took it out of its clone (xref:../../git-store/doc/design.adoc#GDR-STORE-26[`git-store`,
 GDR-STORE-26]), and a read would find no `main` and answer as an empty repository. The answer is decided with every
 read, from the list of the store, so it holds for every writer of the clone and ends with the fetch that brings
-`main` back, which also delivers `main` to the listener. What is read while `main` is out is published stale, and a
-read that is told that `main` is out marks the published state stale, so the answer stays `UNAVAILABLE` between the
-return of `main` and the read of the returned `main`
-(`MainFaultTest.attachedDirectoryStaysUnavailableUntilTheReturnedMainIsRead`). A repository whose `main` was never pushed is in no such
+`main` back, which also delivers `main` to the listener.
+
+The published value keeps how often `main` had been taken out when it was read (`StoreWriter.timesTakenOut`): the count
+is read first, then whether `main` is out, then the tip, and what is read while `main` is out is published stale. A read
+answers from the value only when `main` is not out and the count is still that one, so the answer stays `UNAVAILABLE`
+between the return of `main` and the read of the returned `main`
+(`MainFaultTest.attachedDirectoryStaysUnavailableUntilTheReturnedMainIsRead`), whether or not a reader met `main` while it
+was out. Each read asks both before it computes its answer and once more afterwards. So a reader that is delayed
+for a whole cycle of taking `main` out, repair and fetch gives no answer of before
+(`MainFaultTest.readerStoppedForAWholeCycleDoesNotAnswerFromBefore`). `entry` and `find` compare the count of the
+catalogs too, which may lie in another clone. A write asks at its start only: its save works on the fetched tip. An answer it gives without a save, such as
+the entry a pair is bound to already or an author without an entry, comes from the value it started with. A
+repository whose `main` was never pushed is in no such
 list and is read as empty.
 
 *Commits that could not be read.* The listener of both is a `CommitListener` with `missed`: when the store could not

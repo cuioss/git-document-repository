@@ -281,6 +281,8 @@ class AllowedSignersTest {
                         "line 2: key malformed", principal, key),
                 () -> assertRefused(read(valid + valid + principal + " ssh-ed25519\n"), "line 3: key missing",
                         principal, key),
+                () -> assertRefused(read(valid + principal + " namespaces=\"git\" ssh-ed25519\n"),
+                        "line 2: key missing", principal, key),
                 () -> assertRefused(read(principal + "\n"), "line 1: key missing", principal, key));
     }
 

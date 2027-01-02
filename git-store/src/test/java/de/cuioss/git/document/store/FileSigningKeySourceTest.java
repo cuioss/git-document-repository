@@ -24,15 +24,19 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 import java.util.logging.LogRecord;
+import java.util.stream.Stream;
 
 
 import de.cuioss.test.generator.Generators;
@@ -44,6 +48,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The signing key source {@code file} of GDR-STORE-12, {@link FileSigningKeySource}, over the {@code openssh-key-v1}
@@ -217,6 +225,72 @@ class FileSigningKeySourceTest {
             for (String content : malformed) {
                 Path file = Files.writeString(keyFile(), content, US_ASCII);
                 assertBoth(StoreOutcome.REFUSED, "signing: key malformed", file);
+            }
+        }
+
+        /**
+         * Damages of the content of an unencrypted key file, each in one byte. The offsets are those of the file
+         * {@link TestKeys} writes: the magic, the cipher, the KDF and its options end at 35, the number of keys at 39,
+         * the public key blob at 94, its length of the key at 62; the private section starts at 98 with its two check
+         * integers, and its key type ends at 121, its public key at 157, its private key at 225, its comment at 233.
+         */
+        static Stream<Arguments> damages() {
+            return Stream.of(
+                    Arguments.of("two keys", 38, "signing: key malformed"),
+                    Arguments.of("the length of the public key", 61, "signing: key malformed"),
+                    Arguments.of("the second check integer", 105, "signing: key malformed"),
+                    Arguments.of("the key type of the private section", 120, "signing: key type not supported"),
+                    Arguments.of("the public key of the private section", 156, "signing: key malformed"),
+                    Arguments.of("the public half of the private key", 224, "signing: key malformed"),
+                    Arguments.of("the padding", 233, "signing: key malformed"));
+        }
+
+        /** Writes a valid key file, its content changed. */
+        private Path changed(UnaryOperator<byte[]> change) throws IOException {
+            Path file = keyFile();
+            TestKeys.ed25519().writePrivateKey(file);
+            String body = Files.readString(file, US_ASCII).replace(TestKeys.PRIVATE_BEGIN, "")
+                    .replace(TestKeys.PRIVATE_END, "").strip();
+            byte[] content = change.apply(Base64.getMimeDecoder().decode(body));
+            return Files.writeString(file, TestKeys.PRIVATE_BEGIN + "\n" + Base64.getEncoder().encodeToString(content)
+                    + "\n" + TestKeys.PRIVATE_END + "\n", US_ASCII);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("damages")
+        @DisplayName("GDR-STORE-12: a key file damaged in one field is REFUSED")
+        void damagedKey(String field, int offset, String detail) throws Exception {
+            Path intact = changed(content -> content);
+            Path damaged = changed(content -> {
+                content[offset] ^= 3;
+                return content;
+            });
+
+            assertAll(field,
+                    () -> assertTrue(source.publicKey(intact.toString()).isOk(), "the key is read without the damage"),
+                    () -> assertBoth(StoreOutcome.REFUSED, detail, damaged));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-12: a key file with bytes after the private section is REFUSED as key malformed")
+        void bytesAfterTheKey() throws Exception {
+            assertBoth(StoreOutcome.REFUSED, "signing: key malformed",
+                    changed(content -> Arrays.copyOf(content, content.length + 1)));
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        @DisplayName("GDR-STORE-12: a key file above 64 KiB is REFUSED as key malformed, one of 64 KiB is read")
+        void tooLarge(boolean above) throws Exception {
+            Path file = keyFile();
+            TestKeys.ed25519().writePrivateKey(file);
+            String key = Files.readString(file, US_ASCII);
+            Files.writeString(file, "\n".repeat(64 * 1024 + (above ? 1 : 0) - key.length()) + key, US_ASCII);
+
+            if (above) {
+                assertBoth(StoreOutcome.REFUSED, "signing: key malformed", file);
+            } else {
+                assertTrue(source.publicKey(file.toString()).isOk(), "the key is read at the limit");
             }
         }
 

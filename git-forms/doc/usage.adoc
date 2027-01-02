@@ -736,7 +736,8 @@ What a search answers instead of a list:
   (`tags.allOf[0]: no entry of its tag catalog`): an unknown kind, state, stage or tag is never an empty list;
 * `MALFORMED` for a document that cannot be read as one of its kind, naming its key: a file or a part that cannot be
   decoded, a part whose property `document.yaml` holds as well, data nested too deep, a file whose reserved key `gdr` is
-  no mapping or holds a state, a status that cannot be decoded, and a file that records another kind. The search fails as a whole and
+  no mapping or holds a state, a status that cannot be decoded, one of these files that is a symbolic link or larger than
+  16 MiB, and a file that records another kind. The search fails as a whole and
   returns no partial list.
 
 A document whose data can be decoded but no longer match its schema, after a value left an enumeration for example, is

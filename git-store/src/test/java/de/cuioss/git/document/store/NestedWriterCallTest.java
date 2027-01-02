@@ -18,6 +18,7 @@ package de.cuioss.git.document.store;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -229,6 +230,36 @@ class NestedWriterCallTest {
                         () -> assertInstanceOf(SaveResult.Saved.class, saved, () -> "the save completes: " + saved),
                         () -> assertTrue(afterwards.takenOut().isEmpty(), "an open after the save succeeds"));
             }
+        }
+    }
+
+    /**
+     * The step subscribes to a branch whose next move the same save makes. Without the refusal the listener is
+     * registered and called, and one that is handed a move while it subscribes runs under the transport lock.
+     */
+    @Test
+    @DisplayName("GDR-STORE-10: a subscription from a save step is refused, and its listener is never called")
+    void subscribeFromAStepIsRefused(@Remote LocalRemote remote) throws Exception {
+        var layout = layout(remote.repository());
+
+        try (var writer = open(remote)) {
+            var author = draft(writer, layout);
+            List<String> delivered = Collections.synchronizedList(new ArrayList<>());
+            AtomicReference<@Nullable IllegalStateException> refused = new AtomicReference<>();
+            var target = layout.target();
+
+            var saved = writer.save(author, ATTESTATION, layout.key(), Map.of(), word(), attempt -> {
+                refused.set(assertThrows(IllegalStateException.class,
+                        () -> writer.subscribe(target, (branch, commitId) -> delivered.add(commitId))));
+                return new SaveStep.Edits(List.of());
+            });
+
+            assertAll(
+                    () -> assertEquals("subscribe: refused inside a callback that holds a lock of the clone",
+                            Objects.requireNonNull(refused.get(), "the step was refused").getMessage(), "the detail"),
+                    () -> assertInstanceOf(SaveResult.Saved.class, saved, () -> "the save completes: " + saved),
+                    () -> assertEquals(List.of(), List.copyOf(delivered),
+                            "the refused listener is not called with the commit of the save"));
         }
     }
 

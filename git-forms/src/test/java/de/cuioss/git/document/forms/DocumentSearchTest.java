@@ -21,14 +21,17 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -57,10 +60,18 @@ import de.cuioss.git.document.store.TagCriteria;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import org.eclipse.jgit.dircache.DirCache;
+import org.eclipse.jgit.dircache.DirCacheEntry;
 import org.eclipse.jgit.internal.storage.dfs.DfsRepositoryDescription;
 import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository;
+import org.eclipse.jgit.lib.CommitBuilder;
+import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevWalk;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -68,6 +79,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The document search of GDR-FORMS-11 over a real {@link StoreIndex} of a {@code git-testing} local remote and the
@@ -523,6 +535,93 @@ class DocumentSearchTest {
         }
     }
 
+    /** Commits the files onto a reference as {@code commitAt} does, the one path with the given mode. */
+    private static ObjectId commitWithMode(Repository repository, String ref, Map<String, byte[]> files, String path,
+            FileMode mode, ObjectId parent) throws IOException {
+        var regular = DeadlineBoundariesTest.commitAt(repository, ref, files, T, parent);
+        try (ObjectInserter inserter = repository.newObjectInserter(); RevWalk walk = new RevWalk(repository)) {
+            DirCache index = DirCache.newInCore();
+            var builder = index.builder();
+            builder.addTree(new byte[0], DirCacheEntry.STAGE_0, walk.getObjectReader(),
+                    walk.parseCommit(regular).getTree());
+            builder.finish();
+            Objects.requireNonNull(index.getEntry(path), "the path is a file of the commit").setFileMode(mode);
+            var ident = new PersonIdent("fixture", "", T, ZoneOffset.UTC);
+            var commit = new CommitBuilder();
+            commit.setTreeId(index.writeTree(inserter));
+            commit.setParentId(parent);
+            commit.setAuthor(ident);
+            commit.setCommitter(ident);
+            commit.setMessage("fixture");
+            ObjectId id = inserter.insert(commit);
+            inserter.flush();
+            RefUpdate update = repository.updateRef(ref);
+            update.setNewObjectId(id);
+            update.setForceUpdate(true);
+            assertNotEquals(RefUpdate.Result.LOCK_FAILURE, update.update(), "the fixture reference is written");
+            return id;
+        }
+    }
+
+    /**
+     * Without the paths the index tells, a status that is a symbolic link reads as no status, so the document is
+     * answered in the initial state, and one above 16 MiB leaves its whole branch unread. The link and the file that
+     * repairs it have one blob id.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-FORMS-11: a document whose status is a symbolic link or larger than 16 MiB cannot be read, and has its state once repaired")
+    void statusThatIsNotHandedOver(boolean link, @Remote LocalRemote remote) throws Exception {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var key = item();
+        var ref = StoreReferences.target(key);
+        var status = DocumentStatus.path(directory(key) + DocumentLayout.DOCUMENT_FILE);
+        var whole = files(key, REVIEW, List.of(GIP), false);
+        Map<String, byte[]> broken = new LinkedHashMap<>(whole);
+        if (!link) {
+            broken.put(status, new byte[16 * 1024 * 1024 + 1]);
+        }
+        var tip = commitWithMode(remote.repository(), ref, broken, status,
+                link ? FileMode.SYMLINK : FileMode.REGULAR_FILE, main);
+        try (var search = open(remote, new TestCatalogs())) {
+            var whileBroken = search.find(DocumentQuery.kind("item"));
+            var initial = search.find(DocumentQuery.kind("item").withState("draft"));
+            DeadlineBoundariesTest.commitAt(remote.repository(), ref, whole, T, tip);
+
+            value(search.fixture().writer().fetch());
+
+            var repaired = value(search.find(DocumentQuery.kind("item")));
+            var detail = "documents: " + COLLECTION + "/" + key.id() + ": " + DocumentIndex.UNDECODABLE;
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, detail), whileBroken,
+                            "the document is there and cannot be read"),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, detail), initial,
+                            "and is not answered in the initial state"),
+                    () -> assertEquals(List.of(key), repaired.stream().map(DocumentIndex.Hit::key).toList(),
+                            "the repaired document is found"),
+                    () -> assertEquals(REVIEW, repaired.getFirst().entry().state(), "with its state"));
+        }
+    }
+
+    /** A file the entry of a document is not built from fails no search, whatever the index tells of it. */
+    @ParameterizedTest
+    @ValueSource(strings = {"README", "narrative/summary.adoc", "report.adoc"})
+    @DisplayName("GDR-FORMS-11: a symbolic link beside the files of its data leaves a document found with its state")
+    void linkBesideTheData(String beside, @Remote LocalRemote remote) throws Exception {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var key = item();
+        var path = directory(key) + beside;
+        Map<String, byte[]> files = new LinkedHashMap<>(files(key, REVIEW, List.of(GIP), false));
+        files.put(path, bytes(DocumentLayout.DOCUMENT_FILE));
+        commitWithMode(remote.repository(), StoreReferences.target(key), files, path, FileMode.SYMLINK, main);
+
+        try (var search = open(remote, new TestCatalogs())) {
+            var found = value(search.find(DocumentQuery.kind("item")));
+
+            assertEquals(List.of(REVIEW), found.stream().map(hit -> hit.entry().state()).toList());
+        }
+    }
+
     /**
      * The schema of the item with fields marked as personal data (GDR-FORMS-21): the name field, the field
      * {@code name} of every item of {@code people}, behind a reference, and the values of the free-form map
@@ -802,7 +901,7 @@ class DocumentSearchTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-11: a refresh that leaves a source unread during a search does not reach its answer")
+    @DisplayName("GDR-FORMS-11: a refresh that leaves a document behind during a search does not reach its answer")
     void refreshDuringTheSearch(@Remote LocalRemote remote) {
         var main = DocumentTransitionsTest.seedMain(remote);
         var first = item();
@@ -828,22 +927,30 @@ class DocumentSearchTest {
                 return known.tagCatalog(catalog);
             }
         };
-        try (var search = open(remote, catalogs)) {
+        var failing = new AtomicBoolean();
+        Function<IndexContributor<DocumentEntry>, IndexContributor<DocumentEntry>> wrap = contributor -> document -> {
+            if (failing.get() && document.key().equals(second)) {
+                throw new IllegalStateException("the contributor fails for the document");
+            }
+            return contributor.contribute(document);
+        };
+        try (var search = open(remote, catalogs, List.of(items()), wrap)) {
             during.set(() -> {
                 DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(first),
                         files(first, "closed", List.of(ACME), false), T.plusSeconds(60), firstTip);
-                // a file above the bound of a blob leaves its source unread, at its previous entries
+                // a document whose contributor fails keeps its previous entry, and the index is stale
                 DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(second),
-                        Map.of(directory(second) + DocumentLayout.DOCUMENT_FILE, new byte[16 * 1024 * 1024 + 1]),
-                        T.plusSeconds(60), secondTip);
-                value(search.fixture().writer().fetch());
+                        files(second, "closed", List.of(ACME), false), T.plusSeconds(60), secondTip);
+                failing.set(true);
+                var writer = search.fixture().writer();
+                assertThrows(IllegalStateException.class, writer::fetch, "the refresh ends at the document");
             });
 
             var found = search.find(tagged(GIP));
             var after = search.find(tagged(GIP));
 
             assertAll(
-                    () -> assertTrue(search.index().isStale(), "the refresh left a source unread"),
+                    () -> assertTrue(search.index().isStale(), "the refresh left a document behind"),
                     () -> assertEquals(sorted(first, second), value(found).stream().map(DocumentIndex.Hit::key).toList(),
                             "the index that was current when the search asked, not one source new and one old"),
                     () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, DocumentIndex.STALE), after,
