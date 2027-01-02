@@ -277,7 +277,7 @@ A NUL character also makes the commit malformed for Git. A clone with `transfer.
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
 
-*Fixed:* #314, `InCoreWriter` accepts the put when the same write deletes every file the parent holds below it, so the draft, the save and the finalize replace a directory by a file, in one draft and over two saves (`ReplacedDirectoryTest`). A put at a directory with a file nobody deleted stays refused.
+*Fixed in part:* #314, `InCoreWriter` accepts the put when the same write deletes every file the parent holds below it, so the draft, the save and the finalize replace a directory by a file, in one draft and over two saves (`ReplacedDirectoryTest`). A put at a directory is refused when the write deletes some of its files and leaves others. Left: a write that deletes none of them, such as a draft that only puts the file, removes the whole directory without a refusal (`InCoreWriter.replacedDirectories`), where GDR-STORE-3 asks for a conflict; the fix is with `libraries-iteration-2`.
 
 *Where:* `store/SaveTrees.java:172-204`, `:302-323`; `store/DocumentFinalization.java:759-773`; `git-core/src/main/java/de/cuioss/git/document/core/InCoreWriter.java:317-320`.
 
