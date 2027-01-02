@@ -144,7 +144,11 @@ import org.jspecify.annotations.Nullable;
  * the application performs for the first save: its one commit holds the edits and the status in the state the
  * transition leads to, with or without a change of content, and the next finalize gives the next version. In a
  * finalized state with such a transition {@link #complete} and {@link #reopen} are {@link
- * FormsOutcome#TRANSITION_REFUSED} with the detail {@value TransitionOutcomes#STAGE_AFTER_REOPENING}.
+ * FormsOutcome#TRANSITION_REFUSED} with the detail {@value TransitionOutcomes#STAGE_AFTER_REOPENING}. Every other
+ * transition of such a state takes no changed content, from the edits, a moved binary or the draft of the caller: it is
+ * {@link FormsOutcome#TRANSITION_REFUSED} with the detail {@value #CONTENT_AFTER_REOPENING}, before a right is asked
+ * and on every attempt of the save. Without changed content it is performed, and a finalize among them gives the next
+ * version. A finalize of a unit with review is refused for its approvals instead.
  * <p>
  * A {@link Change} may name the revision its reviewer saw ({@link #revision(DocumentKey)},
  * {@link Change#ofRevision(String)}) and a commit that holds it ({@link Change#reviewed(String)}), GDR-FORMS-19. Such a
@@ -262,6 +266,12 @@ public final class DocumentTransitions {
 
     /** The detail of a call with changed content in a state that offers no transition {@code save}. */
     static final String NO_SAVE = "content: the current state offers no save";
+
+    /**
+     * The detail of a call with changed content of another transition than {@code save} on a finalized document that
+     * transition reopens (GDR-FORMS-18).
+     */
+    static final String CONTENT_AFTER_REOPENING = "content: a finalized document is reopened by its first save";
 
     /** The detail of a transition whose identity verification the verifier refused. */
     static final String IDENTITY_NOT_VERIFIED_DETAIL = "identity: not verified";

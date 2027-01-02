@@ -339,8 +339,11 @@ character other than a line break or a tab, a line that starts with `---`, the s
 starts with a reserved key and a colon, such as `Actor:`. Check a message a user typed before the save, or show the
 detail, which names the rule (xref:design.adoc#_message_rules[Design, GDR-STORE-13], _Message_).
 
-To put a file in the place of a directory, delete every file of the directory in the same draft, or in an earlier save
-(`ReplacedDirectoryTest`).
+To put a file in the place of a directory, delete every file of the directory in the same draft write, or in an earlier
+one or an earlier save (`ReplacedDirectoryTest`). A draft write whose put leaves a file of the directory is the passed-on
+`CONFLICT`, `edits: a put replaces a file the write does not delete`, and so is a put below the path of a file the write
+does not delete. Nothing is written, and the draft stays as it is (`DroppedFileDraftTest`). Read the directory, and
+delete its files in the write that puts the file.
 
 The `SaveResult` is branched on with a `switch`:
 
@@ -799,7 +802,9 @@ A component that answers from a state it read from a branch also compares `write
 each time the branch is taken out: a branch that was out and has returned is in the list no more, and the state may be
 older than the returned branch.
 
-. Read the count, then ask whether `takenOut()` names the branch, then read the branch. Keep the count with the state.
+. Read the count, then ask whether `takenOut()` names the branch, then read the branch. Keep the count with the state. A
+  state read while the branch is out is not current: keep it as one you cannot answer from, since the count stays the
+  same when the branch returns.
 . Before you answer, and once more when the answer is computed, ask whether the branch is out and then compare the
   count. When the branch is out or the count differs, answer that you cannot tell.
 . The `CommitListener` of the branch is called with the returned branch. Read it there, with the new count. A branch the

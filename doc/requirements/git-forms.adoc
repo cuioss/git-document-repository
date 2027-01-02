@@ -474,7 +474,8 @@ Reopening is the act save]; the next version number is the owner's decision of 2
 * No other save may keep the content of such a document finalized: a stage operation on it must be refused until it is
   reopened.
 * The next finalize of the document must give the next version.
-* A transition the workflow declares from a finalized state must stay valid beside it.
+* A transition the workflow declares from a finalized state must stay valid beside it. It must take no changed content: a
+  call that would save some must be refused, on every attempt of its save, with nothing saved and no version created.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-18[GDR-FORMS-18].
 

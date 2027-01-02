@@ -156,7 +156,8 @@ class ReplacedDirectoryTest {
         var directory = word();
         try (var fixture = open(remote, Kind.PER_DOCUMENT, directory)) {
             var content = word();
-            fixture.draft(InputFixture.put(InputFixture.below(fixture.key(), directory), content));
+            fixture.draft(deletes(fixture, directory).getFirst(), deletes(fixture, directory).getLast(),
+                    InputFixture.put(InputFixture.below(fixture.key(), directory), content));
             assertInstanceOf(SaveResult.Saved.class, fixture.save(Map.of(), word()));
 
             var version = fixture.finalizeVersion();
@@ -197,7 +198,8 @@ class ReplacedDirectoryTest {
     void theirFileBelowTheDirectory(@Remote LocalRemote remote) throws Exception {
         var directory = word();
         try (var fixture = open(remote, Kind.PER_DOCUMENT, directory)) {
-            fixture.draft(InputFixture.put(InputFixture.below(fixture.key(), directory), word()));
+            fixture.draft(deletes(fixture, directory).getFirst(), deletes(fixture, directory).getLast(),
+                    InputFixture.put(InputFixture.below(fixture.key(), directory), word()));
             var theirs = fixture.theirs(fixture.target(), InputFixture.below(fixture.key(), directory + "/4"), word());
 
             var result = fixture.save(Map.of(), word());
@@ -220,7 +222,8 @@ class ReplacedDirectoryTest {
         var start = BranchHoldTest.commit(remote.repository(), StoreReferences.target(key), null, base);
         try (var fixture = InputFixture.open(remote, temp, key)) {
             var content = word();
-            fixture.draft(InputFixture.put(InputFixture.below(key, directory), content));
+            fixture.draft(new GitTreeEdit.Delete(InputFixture.below(key, directory + "/1")),
+                    InputFixture.put(InputFixture.below(key, directory), content));
             BranchHoldTest.commit(remote.repository(), fixture.target(), null, Map.of(kept, base.get(kept)), start);
 
             var result = fixture.save(Map.of(), word());

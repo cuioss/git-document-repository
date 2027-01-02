@@ -2064,7 +2064,8 @@ A call of another transition or of a stage operation that changes the content in
 asked, before the verifier and before any write (`TransitionRunner.contentRight`). The transition `save`
 itself needs its own right only, with edits, with changed content from the draft and without either. In a finalized
 state the transition `save` reopens the document and saves the content of its call; another call that changes the
-content there is `TRANSITION_REFUSED` with the same detail (<<GDR-FORMS-18>>).
+content there is `TRANSITION_REFUSED` with the detail `content: a finalized document is reopened by its first save`, also
+before a right is asked (<<GDR-FORMS-18>>).
 
 A call changes the content when it carries edits of the caller, and when it carries none but would save changed
 content from the draft of the caller. A transition on `save` or `finalize`, `complete` and `reopen` save that draft
@@ -3918,9 +3919,19 @@ before a right is asked and before anything is written. The application reopens 
 stage operation then. The library does not turn another call into a reopening: what a call does is the transition its
 caller named, and the trailer of its commit says so.
 
+*No other transition changes the content.* Beside `save` a unit may declare further transitions of the finalized state,
+such as one on `finalize` into another finalized state or one back to editing. Each of them takes no changed content, from
+the edits of the call, a binary or the draft of its caller: the call is `TRANSITION_REFUSED` with the detail
+`content: a finalized document is reopened by its first save`, before a right is asked and again on every attempt of the
+save, so a draft written during the call is refused too, and nothing is saved and no version created
+(`ReopeningTest#onlySaveChangesTheContent`, `#noOtherWayBackChangesTheContent`). Without changed content the transition
+is performed, and a finalize among them creates the next version (`ReopeningTest#finalizedAgainWithoutAChange`). In a
+unit that calls the review, a finalize out of the finalized state is decided by the conditions of the review instead:
+changed content has no approvals (<<GDR-FORMS-20>>).
+
 Tests: `ReopeningTest`: the first save of an approved document, its commit and the version `v2` of the next finalize; a
 reopening without a change; no reopening in a state that is not finalized or is frozen; a stage operation before and
-after the reopening. `ReviewTest#reopenedBySave` for the approvals of the next version, `DocumentUnitsTest` for the
+after the reopening; the other transitions of a finalized state with and without changed content. `ReviewTest#reopenedBySave` for the approvals of the next version, `DocumentUnitsTest` for the
 refusals of the unit.
 
 [#GDR-FORMS-19]
@@ -4139,7 +4150,10 @@ left the state or the named revision meanwhile ends the call, also before the ve
 save, as the step of the engine on the status, the
 records and the revision of the tip the attempt commits on; and for a resumed finalize on the fetched clone, on the tip
 it finalizes. Two approvals given at the same time write two files: the save that loses its push is applied again on the
-tip with the other one, and both count (`ReviewTest#simultaneousApprovals`).
+tip with the other one, and both count (`ReviewTest#simultaneousApprovals`). A finalize that loses its push to a request
+for changes is refused on its next attempt and creates no version (`ReviewTest#requestBeforeThePushOfAFinalize`), and an
+approval that loses it to the save of another person is refused as given on another revision
+(`ReviewTest#saveBeforeThePushOfAnApproval`).
 
 *A finalize out of a finalized state*, `supersede` of the default workflow, in a unit that calls the review: it needs
 the same approvals of the revision of the tip, and is `APPROVALS_MISSING` when it brings changed content, also with

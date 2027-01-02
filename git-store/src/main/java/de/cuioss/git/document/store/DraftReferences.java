@@ -35,6 +35,7 @@ import de.cuioss.git.document.core.ReferenceListing;
 import de.cuioss.git.document.core.ReferenceListingException;
 import de.cuioss.git.document.core.ReferenceUpdater;
 import de.cuioss.git.document.core.RepositoryReader;
+import de.cuioss.git.document.core.TreeTooLargeException;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.lib.FileMode;
@@ -69,6 +70,10 @@ import org.jspecify.annotations.Nullable;
  * attempt writes the first commit of the draft anew on its target branch or {@code main}. After
  * {@code save.max-attempts} attempts that all lost their draft or its publication, the write ends in
  * {@link GitOutcome#CONFLICT}, which may be retried.
+ * <p>
+ * No draft commit drops a file unseen: a put at the path of a directory that holds a file the same write does not
+ * delete, and one below such a file, is refused before the commit is written ({@link #DROPS_A_FILE}), for the first
+ * commit of a draft, for every later one against the tree it is written onto, and for a restore.
  * <p>
  * A detail names a reference, never a content, a pseudonym beyond the reference or an address (GDR-NFR-3).
  */
@@ -115,7 +120,8 @@ final class DraftReferences {
      * @return {@link StoreOutcome#OK} with the full id of the new draft commit, {@link StoreOutcome#MALFORMED} for an
      *         invalid pseudonym, or the passed-on Git outcome that prevented the write (for example
      *         {@link GitOutcome#NOT_FOUND} for an invalid path, {@link GitOutcome#CONFLICT} after every attempt lost
-     *         its race or its draft, {@link GitOutcome#FAILED} for an I/O failure)
+     *         its race or its draft, or with the detail {@value #DROPS_A_FILE} for a put that would drop a file the
+     *         edits do not delete, {@link GitOutcome#FAILED} for an I/O failure)
      * @throws NullPointerException if an argument is {@code null}
      */
     StoreResult<String> write(Author author, DocumentKey key, List<GitTreeEdit> edits, String message) {
@@ -185,6 +191,12 @@ final class DraftReferences {
                 refName + ": draft lost or not published on any attempt (" + attempts + ")"));
     }
 
+    /**
+     * The detail of a draft write with a put that would drop a file the write does not delete: a file below the path
+     * of the put, or one at a parent of it.
+     */
+    static final String DROPS_A_FILE = "edits: a put replaces a file the write does not delete";
+
     /** The detail, after the reference, of a restore whose draft was written since its caller read it. */
     static final String WRITTEN_SINCE_READ = ": written since it was read";
 
@@ -229,7 +241,8 @@ final class DraftReferences {
      * @param message  the commit message
      * @return {@link StoreOutcome#OK} with the full id of the new draft commit; the passed-on
      *         {@link GitOutcome#CONFLICT} when the draft does not exist, its tip is another commit or an unsettled
-     *         save applied another commit that holds the staged one, nothing written; the passed-on
+     *         save applied another commit that holds the staged one, or with the detail {@value #DROPS_A_FILE} when a
+     *         put would drop a file of the draft the edits do not delete, nothing written; the passed-on
      *         {@link GitOutcome#FAILED} when a record or the commit cannot be written, the draft left as it is; the
      *         non-successes of a draft write for the pseudonym and the paths
      */
@@ -255,6 +268,9 @@ final class DraftReferences {
             List<String> applied = AppliedDrafts.unsettled(repository, refName, restored.staged().name());
             if (!applied.stream().allMatch(expected.name()::equals)) {
                 return StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT, refName + APPLIED_ELSEWHERE));
+            }
+            if (dropsFile(copy, treeOf(expected))) {
+                return StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT, DROPS_A_FILE));
             }
             GitResult<String> written = writer.write(repository, List.of(expected.name()),
                     metadata(author, message), copy);
@@ -324,8 +340,9 @@ final class DraftReferences {
                 throw new DraftVanished();
             }
             try {
-                if (!holds(ObjectId.fromString(current), content)) {
-                    throw new Unmet(GitResult.of(GitOutcome.CONFLICT, Binaries.CHANGED_SINCE_READ));
+                Optional<String> conflict = conflict(ObjectId.fromString(current), content);
+                if (conflict.isPresent()) {
+                    throw new Unmet(GitResult.of(GitOutcome.CONFLICT, conflict.get()));
                 }
             } catch (IOException e) {
                 throw new Unmet(failure(alias, refName, e));
@@ -345,10 +362,44 @@ final class DraftReferences {
     }
 
     /**
+     * What keeps a draft write from being written onto a tree: a put that would drop a file the write does not delete,
+     * then an expected blob the tree does not hold.
+     *
+     * @param tree    the tree, or {@code null} for none
+     * @param content the write
+     * @return the detail of the conflict, or empty for none
+     * @throws IOException if the tree cannot be read
+     */
+    private Optional<String> conflict(@Nullable ObjectId tree, Content content) throws IOException {
+        if (dropsFile(content.edits(), tree)) {
+            return Optional.of(DROPS_A_FILE);
+        }
+        return holds(tree, content) ? Optional.empty() : Optional.of(Binaries.CHANGED_SINCE_READ);
+    }
+
+    /**
+     * {@link SaveTrees#dropsFile} for the tree a draft commit is written onto. A tree above the bound of a tree is left
+     * to {@link InCoreWriter}, which measures it before it writes and refuses the draft ({@link #notWritten}).
+     */
+    private boolean dropsFile(List<GitTreeEdit> edits, @Nullable ObjectId tree) throws IOException {
+        try {
+            return SaveTrees.dropsFile(repository, edits, tree);
+        } catch (TreeTooLargeException _) {
+            return false;
+        }
+    }
+
+    /** The tree of a commit. */
+    private ObjectId treeOf(ObjectId commit) throws IOException {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            return RepositoryReader.parseCommit(walk, commit).getTree().copy();
+        }
+    }
+
+    /**
      * Whether a tree holds the expected blobs: per path the blob with the expected id, or nothing at a path expected
      * absent by the zero id. A directory at an expected path holds no such blob, and it counts as nothing only when the
-     * write puts a file there and deletes files of the directory: the writer then refuses the put when one of them is
-     * left ({@link de.cuioss.git.document.core.InCoreWriter}). A write that deletes none would drop them unseen.
+     * write puts a file there, which then deletes every file of the directory ({@link #conflict}).
      *
      * @param tree    the tree, or {@code null} for none, which holds no path
      * @param content the write, whose expected blob ids are compared; without one the tree holds them
@@ -365,7 +416,7 @@ final class DraftReferences {
                 Optional<ObjectId> held = tree == null ? Optional.empty()
                         : RepositoryReader.findEntry(reader, expectation.getKey(), tree)
                         .filter(entry -> !FileMode.TREE.equals(entry.rawMode())
-                                || !replaces(content.edits(), expectation.getKey()))
+                                || !puts(content.edits(), expectation.getKey()))
                         .map(RepositoryReader.PathEntry::objectId);
                 if (!held.orElse(ObjectId.zeroId()).equals(expectation.getValue())) {
                     return false;
@@ -375,11 +426,9 @@ final class DraftReferences {
         return true;
     }
 
-    /** Whether the edits put a file at a path and delete one below it. */
-    private static boolean replaces(List<GitTreeEdit> edits, String path) {
-        return edits.stream().anyMatch(edit -> !(edit instanceof GitTreeEdit.Delete) && edit.path().equals(path))
-                && edits.stream().anyMatch(edit -> edit instanceof GitTreeEdit.Delete
-                && edit.path().startsWith(path + "/"));
+    /** Whether the edits put a file at a path. */
+    private static boolean puts(List<GitTreeEdit> edits, String path) {
+        return edits.stream().anyMatch(edit -> SaveTrees.isPut(edit) && edit.path().equals(path));
     }
 
     /**
@@ -397,16 +446,9 @@ final class DraftReferences {
         if (base.isEmpty() && start.isPresent()) {
             base = tip(start.get());
         }
-        if (!content.expected().isEmpty()) {
-            @Nullable ObjectId tree = null;
-            if (base.isPresent()) {
-                try (RevWalk walk = RepositoryReader.walk(repository)) {
-                    tree = RepositoryReader.parseCommit(walk, base.get()).getTree().copy();
-                }
-            }
-            if (!holds(tree, content)) {
-                return Optional.of(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT, Binaries.CHANGED_SINCE_READ)));
-            }
+        Optional<String> conflict = conflict(base.isPresent() ? treeOf(base.get()) : null, content);
+        if (conflict.isPresent()) {
+            return Optional.of(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT, conflict.get())));
         }
         List<String> parents = base.map(id -> List.of(id.name())).orElse(List.of());
         GitResult<String> written = writer.write(repository, parents, metadata(author, content.message()),
@@ -619,8 +661,8 @@ final class DraftReferences {
     }
 
     /**
-     * Ends a compare-and-swap whose expected blob ids the draft does not hold, or could not be compared with, before
-     * any commit is written; carries the result of the write and no stack trace, it is control flow within this class.
+     * Ends a compare-and-swap whose edits conflict with the draft ({@link #conflict}), or could not be compared with
+     * it, before any commit is written; carries the result of the write and no stack trace, it is control flow within this class.
      */
     private static final class Unmet extends RuntimeException {
 

@@ -22,6 +22,7 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.state;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
 import static de.cuioss.git.document.forms.IntegrityFixtures.REOPENING;
 import static de.cuioss.git.document.forms.IntegrityFixtures.REVIEWER;
@@ -37,19 +38,26 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
 
+import de.cuioss.git.document.forms.DocumentTransitions.Result;
+import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
+import de.cuioss.git.document.store.Caller;
+import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Reopening a finalized document by the transition {@code save} (GDR-FORMS-18) against a {@code git-testing} local
@@ -172,6 +180,126 @@ class ReopeningTest {
                             directory(key) + DocumentLayout.DOCUMENT_FILE), "reopened"),
                     () -> assertEquals(reopened.commitId(), Objects.requireNonNull(tip(remote.repository(), target))
                             .name(), "the stage operation saved in the reopened document"));
+        }
+    }
+
+    /**
+     * {@link IntegrityFixtures#REOPENING} whose state {@code approved} also has {@code republish}, a finalize into the
+     * finalized state {@code republished}, and {@code revise}, a save into {@code draft}; {@code republished} offers
+     * the same {@code revise} beside its reopening {@code save}.
+     */
+    private static final String BESIDE = REOPENING.replace("""
+                link next save [noop] ()
+                    do doc.reopen
+                        reopened -> draft
+            """, """
+                link next save [noop] ()
+                    do doc.reopen
+                        reopened -> draft
+                link next republish [noop] ()
+                    step-up no
+                    do doc.perform
+                        performed -> republished
+                link next revise [noop] ()
+                    do doc.perform
+                        performed -> draft
+
+            state republished
+                finalized
+                link next save [noop] ()
+                    do doc.reopen
+                        reopened -> draft
+                link next revise [noop] ()
+                    do doc.perform
+                        performed -> draft
+            """);
+
+    private static final Result REOPENED_FIRST = refused(FormsOutcome.TRANSITION_REFUSED,
+            "content: a finalized document is reopened by its first save");
+
+    /** How changed content reaches a call of another transition than {@code save}. */
+    enum Content {
+        EDITS, MOVED_BINARY, DRAFT, DRAFT_DURING_THE_CALL;
+
+        /** Calls a transition of the finalized state with the content. */
+        Result call(Fixture fixture, Caller caller, DocumentKey key, String transition) {
+            var writer = fixture.writer();
+            switch (this) {
+                case EDITS -> {
+                    return fixture.perform(caller, ATTESTATION, key, transition, List.of(summary(key, "Changed.\n")));
+                }
+                case MOVED_BINARY -> {
+                    byte[] bytes = DocumentTransitionsTest.bytes("A scan.\n");
+                    var scan = value(writer.binaries().upload(new ByteArrayInputStream(bytes), bytes.length));
+                    value(writer.binaries().draft(caller, key, List.of(),
+                            Map.of(directory(key) + "narrative/scan.adoc", scan), "Attach"));
+                }
+                case DRAFT -> value(writer.draft(caller, key, List.of(summary(key, "Changed.\n")), "Autosave"));
+                case DRAFT_DURING_THE_CALL -> TestPersons.beforeLookup(caller, 1, () -> value(
+                        writer.draft(caller, key, List.of(summary(key, "Changed.\n")), "Autosave")));
+            }
+            return perform(fixture, caller, key, transition);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Content.class)
+    @DisplayName("GDR-FORMS-18: a finalize out of a finalized state that save reopens takes no changed content")
+    void onlySaveChangesTheContent(Content content, @Remote LocalRemote remote) {
+        assertRefused(content, "republish", remote);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Content.class)
+    @DisplayName("GDR-FORMS-18: a transition back to editing beside the reopening save takes no changed content")
+    void noOtherWayBackChangesTheContent(Content content, @Remote LocalRemote remote) {
+        assertRefused(content, "revise", remote);
+    }
+
+    private void assertRefused(Content content, String transition, LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        var caller = TestPersons.caller("p-beside-" + transition);
+        try (var fixture = IntegrityFixtures.open(temp, remote, BESIDE)) {
+            submitted(fixture, key);
+            performed(perform(fixture, REVIEWER, key, "approve"));
+            var approved = tip(remote.repository(), target);
+            var main = tip(remote.repository(), StoreReferences.MAIN);
+
+            var result = content.call(fixture, caller, key, transition);
+
+            assertAll(
+                    () -> assertEquals(REOPENED_FIRST, result, "refused"),
+                    () -> assertEquals(approved, tip(remote.repository(), target), "nothing saved"),
+                    () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 2)), "no version"));
+        } finally {
+            TestPersons.forget(caller);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-18: a finalize out of a finalized state without changed content creates the next version")
+    void finalizedAgainWithoutAChange(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        try (var fixture = IntegrityFixtures.open(temp, remote, BESIDE)) {
+            submitted(fixture, key);
+            performed(perform(fixture, REVIEWER, key, "approve"));
+            // a draft that repeats the saved content, as an autosave of an unchanged form writes it
+            value(fixture.writer().draft(AUTHOR, key, List.of(summary(key, "A summary.\n")), "Autosave"));
+
+            var again = performed(perform(fixture, AUTHOR, key, "republish"));
+            var back = performed(perform(fixture, AUTHOR, key, "revise"));
+
+            assertAll(
+                    () -> assertEquals(2, Objects.requireNonNull(again.version()).number(), "the next version"),
+                    () -> assertEquals(files(remote.repository(), StoreReferences.version(key, 1))
+                                    .get(directory(key) + "narrative/summary.adoc"),
+                            files(remote.repository(), StoreReferences.version(key, 2))
+                                    .get(directory(key) + "narrative/summary.adoc"), "of the same content"),
+                    () -> assertNull(back.version(), "and the other way back to editing stays valid"));
         }
     }
 }

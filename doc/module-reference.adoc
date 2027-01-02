@@ -56,7 +56,8 @@ asks the size before it opens a blob. Its `treeWalk` is the one walk over trees:
 above the bound of a tree (`TreeBound`: 200,000 entries, 64 levels, no setting), and `InCoreWriter` and `InCoreMerger`
 measure a tree before JGit reads it, and the tree they write. A write of `InCoreWriter` replaces a directory by a file
 when it deletes every file the first parent holds below the put's path; with some deleted and one left out it is
-refused (`edits: overlapping path`), and a put without a delete below it replaces the directory unasked. Its `mergeBases` and `mergeBase` are the one merge-base read of every module
+refused (`edits: overlapping path`), and a put without a delete below it replaces the directory unasked, which
+`git-store` refuses before it writes a draft or a save. Its `mergeBases` and `mergeBase` are the one merge-base read of every module
 (no base is an ancestor of another, whatever the commit times; several bases: newest commit time, then lowest id;
 none: `NO_COMMON_ANCESTOR`), its `readIndex` reads a tree into an in-core index and answers one that holds a name
 twice as `FAILED` naming the class of JGit's `IllegalStateException`, for `InCoreWriter.write` and `worktreeAdd`, its `blame` follows renames while
@@ -191,7 +192,9 @@ commit (package-private `HoldStates`) and verifies only commits without one, unt
 records the draft commit it applies before its push (clone-only `refs/applying/`), so no later save applies it again;
 `AppliedDrafts` is the one rule that reads the applied commit, also for `git-forms`. `StoreWriter.restoreDraft` writes
 a draft commit that takes back staged changes only onto the draft commit its caller read (`CONFLICT` otherwise) and
-moves the record of an unsettled save before the draft, so no save takes back what was published. Binaries, reached through
+moves the record of an unsettled save before the draft, so no save takes back what was published. Every draft write, the
+first one, a later one and a restore, refuses a put that would drop a file it does not delete, one below the path of the
+put or one at a parent of it (`CONFLICT`, `edits: a put replaces a file the write does not delete`), nothing written. Binaries, reached through
 `writer.binaries()` (`Binaries`): `upload` streams content of a declared length into the clone under the clone-only
 `refs/uploads/<ulid>`, holding the maintenance lock while it reads the stream unless it has a transform, and returns a `BinaryRef`, which its `draft` or `newDraft` or a save step consumes once; a `draft`
 given expected blob ids writes only onto the files its caller read (`CONFLICT` otherwise, nothing written); `open` returns a
@@ -419,7 +422,9 @@ transition or of a stage operation that changes the content, with its edits or f
 current state offers no save`), nothing written. Rules for every writer, checked on every attempt of a save: a state
 marked `frozen` refuses every transition, stage operation and attached file (`DOCUMENT_FROZEN`, GDR-FORMS-17); the
 transition `save` of a finalized state reopens the document into the state editing starts in, with or without a change,
-and nothing else changes the content of a finalized document (GDR-FORMS-18); `Change.ofRevision(revision)` binds a call
+and nothing else changes the content of a finalized document: another transition of that state is `TRANSITION_REFUSED`
+with changed content (`content: a finalized document is reopened by its first save`; `APPROVALS_MISSING` for a finalize
+of a unit with review) and performed without (GDR-FORMS-18); `Change.ofRevision(revision)` binds a call
 to the content its reviewer saw, the digest `DocumentTransitions.revision(key)` answers, and `Change.reviewed(commitId)`
 to a commit in the history of the tip that holds it (`CHANGED_SINCE_REVIEW`, GDR-FORMS-19); the review (GDR-FORMS-20)
 has the acts `save`, `approve`, `changes`, `finalize` (with identity verification) and `withdraw`: a verdict names the

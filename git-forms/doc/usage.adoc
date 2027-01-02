@@ -410,9 +410,11 @@ transition. A call changes the content when it carries edits, and when it carrie
 content from the caller's draft: a transition on `save` or `finalize`, `complete` and `reopen` save the draft of
 their caller. A denial is `ACCESS_DENIED` with nothing written. In a state without the transition `save`, such a
 call, `attach` and `detach` are `TRANSITION_REFUSED` (`content: the current state offers no save`) with nothing
-written. In a finalized state only `save`, which reopens the document, takes content: in the default workflow
-`supersede` takes no edits. A draft of the caller that still holds changed content refuses them the same way, although
-`possible` lists them as granted: save or discard that draft first.
+written. In a finalized state only `save`, which reopens the document, takes content. Any other transition of such a state whose
+call changes the content is `TRANSITION_REFUSED` (`content: a finalized document is reopened by its first save`); a
+finalize of a unit with review, as `supersede` of the default workflow, is `APPROVALS_MISSING`. A draft of the caller
+that still holds changed content refuses these calls the same way, although `possible` lists them as granted: save or
+discard that draft first.
 
 So a user without the right of the transition `save` cannot bring content onto the branch by writing a draft through
 `StoreWriter.draft` and performing another transition without edits. The right is decided for the content the call found:
@@ -592,7 +594,8 @@ in the default workflow, and the next finalize creates the next version. It need
 identity verification, and reopens the document also without a change of content. The next version is reviewed anew: the
 verdicts are deleted and the list of the persons who saved is emptied. After a finalize that made no version the list
 and the requests for changes stay, and the approvals are deleted. A finalized state without the transition `save` takes
-no content. `complete` and `reopen` of a stage on a finalized document are `TRANSITION_REFUSED` (`stage: a finalized
+no content. Another transition of a finalized state with it takes none either, and is performed without a change of
+content (`ReopeningTest#onlySaveChangesTheContent`, `#finalizedAgainWithoutAChange`). `complete` and `reopen` of a stage on a finalized document are `TRANSITION_REFUSED` (`stage: a finalized
 document is reopened by its first save`) until it was reopened (xref:design.adoc#GDR-FORMS-18[Design, GDR-FORMS-18]).
 
 *The reviewed revision.* A call that decides about what a reviewer saw names the revision the application showed:
@@ -639,7 +642,8 @@ The acts are transitions like every other: `perform` takes their ids, and `possi
 |===
 |Act |What it does
 
-|`save` |saves content and stays in review. The approvals given before no longer count
+|`save` |saves content and stays in review. An approval counts for the revision it was given on only, and that of a person who
+saved content since the last version for none
 |`approve` |records the approval of its performer on the revision the call names
 |`changes` |records a request for changes of that revision; while it stands, nobody finalizes the revision
 |`finalize` |creates the version once the revision has its approvals and no request for changes; requires identity
@@ -1638,7 +1642,8 @@ under another template or schema than the check's. A save through `DocumentTrans
 the data of the attempt; for a document in a frozen state, put the file back on its branch.
 |`TRANSITION_REFUSED` |The workflow has no such transition or stage, the current state does not allow it, a stage
 does not apply, is already completed or is not completed, or the call changes content in a state without the
-transition `save` (`content: the current state offers no save`).
+transition `save` (`content: the current state offers no save`) or, by another transition than `save`, in a finalized
+state (`content: a finalized document is reopened by its first save`).
 |Nothing saved. The same call is refused again until the state or the stage status changes; read the current state and
 choose a transition or stage operation it allows.
 |`ACCESS_DENIED` |The `AccessCheck` returned `DENIED` for the right of the transition or stage operation (detail
