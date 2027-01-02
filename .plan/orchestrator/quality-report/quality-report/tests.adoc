@@ -200,10 +200,10 @@ xref:git-store-anchoring.adoc#STORE-E-18[STORE-E-18] and xref:git-timestamp.adoc
 
 *Fixed in part:* #315, a test that fails without its condition exists for these rows: `AnchorNotes` (`AnchorNotesTest.noteOnAnotherTipIsTakenBack`), `TimeStampTokens` (`Rfc3161VerifyTest.shouldExamineAtMost256Paths`), `SshSignatures` (`SshSignaturesTest.handBuiltBlob`), `DocumentFinalization` (`FinalizeVersionTest.numberedRepairAfterAnotherSave`), `JGitWorktreeOperations` (`JGitWorktreeOperationsTest.foreignFileBeforeTheClaimIsKept`), and the three smaller places `FileSigningKeySource` (`FileSigningKeySourceTest.damagedKey`, `bytesAfterTheKey`, `tooLarge`), `AllowedSigners` (`AllowedSignersTest.refusedKeys`) and `AnchorVerification.java:442` (`AnchorVerificationTest.checkpointTagWithoutAnObject`). The row of the shallow clone has `AnchorVerificationTest.shallowRepository`. The two rows of `TransitionStep` are open.
 
-*Closed on 2027-01-02:* the two rows of `TransitionStep` have `StateMovedTest` and `UnusableCounterTest` (#317).
-
 *Recommendation:* add one negative test per row of the table. Do not aim at the remaining uncovered lines for the sake of the
 number.
+
+*Closed on 2027-01-02:* the two rows of `TransitionStep` have `StateMovedTest` and `UnusableCounterTest` (#317).
 
 [#TEST-3]
 === TEST-3: Ten test classes use generators without the controller, so a failure names no seed
