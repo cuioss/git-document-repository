@@ -375,6 +375,21 @@ class MessagingSendTest {
         }
 
         @Test
+        @DisplayName("GDR-MSG-7: a current member named twice receives one message and is reported once")
+        void servesAMemberNamedTwiceOnce() {
+            var persons = new Persons();
+            String known = persons.member();
+
+            var reports = sent(messaging(persons).send(sender(), Attestation.empty(), List.of(known, known), body(),
+                    CommunicationType.INTERNAL));
+
+            assertAll("one delivery",
+                    () -> assertEquals(1, inbox.deliveries().size(), "the channel is called once"),
+                    () -> assertEquals(List.of(new DeliveryReport(known, CommunicationType.INTERNAL,
+                            MessagingOutcome.DELIVERED, CommunicationType.INTERNAL, null)), reports));
+        }
+
+        @Test
         @DisplayName("a send to no recipient runs and reports nothing")
         void noRecipientReportsNothing() {
             var persons = new Persons();

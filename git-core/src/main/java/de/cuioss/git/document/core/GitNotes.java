@@ -61,7 +61,8 @@ import org.jspecify.annotations.Nullable;
  * entries that are no note, the fan-out directories among them. The bound of a branch tree ({@link TreeBound}) is not
  * applied to it, since a notes tree grows by one entry with every annotated commit. {@link #notes} reads all notes of
  * a notes commit within that limit, and {@link #write} measures the tree it writes against it before the reference
- * moves, so no write of this class makes the notes of a reference unreadable for {@link #notes}.
+ * moves, so no write of this class makes the notes of a reference unreadable for {@link #notes}. A caller that reads
+ * the notes commits of a chain one after the other reads them through {@link NotesChain}, which reads what differs.
  * <p>
  * A commit is addressed by its full id and must be a commit itself: it is parsed as it is ({@code RevWalk.parseAny}),
  * so neither a tree, a blob nor an annotated tag, not even one that points at a commit, receives a note. A detail names
@@ -309,22 +310,31 @@ public final class GitNotes {
     }
 
     /** Walks the entries of one tree of the notes: the root, or a fan-out directory below fan-out directories. */
-    private static void walkLevel(ObjectReader reader, ObjectId tree, String prefix, Counted counted,
+    static void walkLevel(ObjectReader reader, ObjectId tree, String prefix, Counted counted,
             BiConsumer<ObjectId, ObjectId> note) throws IOException {
-        CanonicalTreeParser entry = new CanonicalTreeParser(null, reader, tree);
-        int rest = ID_LENGTH - prefix.length();
-        for (; !entry.eof(); entry.next(1)) {
-            // a name is read as text only once its bytes are hex digits, so of ASCII, whatever the charset
-            if (entry.getNameLength() == rest && isBlob(entry) && isHexName(entry)) {
-                counted.note();
-                note.accept(ObjectId.fromString(prefix + entry.getEntryPathString()), entry.getEntryObjectId());
-            } else {
-                counted.other();
-                if (rest > 2 && isFanOut(entry)) {
-                    walkLevel(reader, entry.getEntryObjectId(), prefix + entry.getEntryPathString(), counted, note);
-                }
+        for (var entry = new CanonicalTreeParser(null, reader, tree); !entry.eof(); entry.next(1)) {
+            walkEntry(reader, entry, prefix, counted, note);
+        }
+    }
+
+    /** Takes one entry of a tree of the notes: counts it, hands on a note, and walks a fan-out directory. */
+    static void walkEntry(ObjectReader reader, CanonicalTreeParser entry, String prefix, Counted counted,
+            BiConsumer<ObjectId, ObjectId> note) throws IOException {
+        // a name is read as text only once its bytes are hex digits, so of ASCII, whatever the charset
+        if (entry.getNameLength() == ID_LENGTH - prefix.length() && isBlob(entry) && isHexName(entry)) {
+            counted.note();
+            note.accept(ObjectId.fromString(prefix + entry.getEntryPathString()), entry.getEntryObjectId());
+        } else {
+            counted.other();
+            if (isEntered(entry, prefix)) {
+                walkLevel(reader, entry.getEntryObjectId(), prefix + entry.getEntryPathString(), counted, note);
             }
         }
+    }
+
+    /** Whether a walk enters an entry: a fan-out directory whose path leaves room for the rest of an id. */
+    static boolean isEntered(CanonicalTreeParser entry, String prefix) {
+        return ID_LENGTH - prefix.length() > 2 && isFanOut(entry);
     }
 
     /** Whether an entry holds content, as a note does: a file, an executable one or a symbolic link. */
@@ -351,21 +361,49 @@ public final class GitNotes {
     }
 
     /** The entries a walk of a notes tree met so far. */
-    private static final class Counted {
+    static final class Counted {
 
         private int notes;
         private int others;
 
-        void note() throws TreeTooLargeException {
-            if (++notes > MAX_NOTES) {
+        /** The number of notes, one per path. */
+        int notes() {
+            return notes;
+        }
+
+        /**
+         * The entries of a tree that differs from the counted one.
+         *
+         * @param less the entries of the counted tree the other one lacks
+         * @param more the entries of the other tree the counted one lacks
+         * @return the entries of the other tree
+         * @throws TreeTooLargeException if they are above the limit
+         */
+        Counted changed(Counted less, Counted more) throws TreeTooLargeException {
+            Counted changed = new Counted();
+            changed.notes = notes - less.notes + more.notes;
+            changed.others = others - less.others + more.others;
+            changed.check();
+            return changed;
+        }
+
+        private void check() throws TreeTooLargeException {
+            if (notes > MAX_NOTES) {
                 throw new TreeTooLargeException(MORE_THAN + " notes");
+            }
+            if (others > MAX_NOTES) {
+                throw new TreeTooLargeException(MORE_THAN + " entries that are no note");
             }
         }
 
+        void note() throws TreeTooLargeException {
+            notes++;
+            check();
+        }
+
         void other() throws TreeTooLargeException {
-            if (++others > MAX_NOTES) {
-                throw new TreeTooLargeException(MORE_THAN + " entries that are no note");
-            }
+            others++;
+            check();
         }
     }
 

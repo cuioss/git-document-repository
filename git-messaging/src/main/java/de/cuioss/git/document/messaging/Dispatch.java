@@ -63,7 +63,7 @@ final class Dispatch {
     /** The detail of a recipient without a contact when the fallback is off or reaches no type. */
     static final String NO_ADDRESS = "recipient: no contact of the type, and no fallback reached one";
 
-    /** The detail of a requested type whose own channel already serves the recipient. */
+    /** The detail of a requested type whose own channel was already called for the recipient. */
     static final String DROPPED_REQUESTED = "type: its channel is already used for this recipient";
 
     /** The detail of a fallback that lands on a used channel. */

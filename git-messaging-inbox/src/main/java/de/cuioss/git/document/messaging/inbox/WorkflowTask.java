@@ -54,4 +54,14 @@ List<String> holders) {
         Objects.requireNonNull(role, "role");
         holders = List.copyOf(Objects.requireNonNull(holders, "holders"));
     }
+
+    /**
+     * Renders the type only, never a pseudonym (GDR-NFR-3).
+     *
+     * @return the rendering
+     */
+    @Override
+    public String toString() {
+        return "WorkflowTask";
+    }
 }

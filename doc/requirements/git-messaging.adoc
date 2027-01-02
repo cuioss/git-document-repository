@@ -45,7 +45,7 @@ Design: xref:../../git-messaging/doc/design.adoc#GDR-MSG-2[GDR-MSG-2].
 * A delivery of every other type must carry the sender's pseudonym only: never authority, subject, name or
   attestation. A channel therefore receives them only for the type `INTERNAL`, when the application maps that type
   to it.
-* Each recipient must be resolved through `PersonDirectory` before any delivery.
+* Each recipient must be resolved through `PersonDirectory` before any delivery to that recipient.
 * A former member or an unknown pseudonym must receive nothing over any type, with the outcome `UNKNOWN_RECIPIENT`. A
   pseudonym is unknown when the directory answers as xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19] requires for a
   pseudonym without an entry or outside the provider's form.
@@ -67,9 +67,10 @@ Design: xref:../../git-messaging/doc/design.adoc#GDR-MSG-3[GDR-MSG-3].
   `{kind}` and `{id}` take the parts of the typed link. The template must hold `{id}`. The optional placeholder
   `{parts}` must take the pairs a link holds after its document, each as `/<name>/<id>`; a template without it must
   give the link to the document.
-* The filled link must be fully qualified, an absolute link with a scheme.
+* The filled link must be fully qualified, an absolute link with a scheme. With the scheme `http` or `https` it must
+  name a host. Its scheme must be none that carries a script or a document: `javascript`, `vbscript` or `data`.
 * A send without a document link must be refused as `MALFORMED`.
-* A configuration without the template, or with a template that gives no absolute link, must be refused at open as
+* A configuration without the template, or with a template that gives no such link, must be refused at open as
   `MALFORMED`.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
@@ -85,6 +86,8 @@ Design: xref:../../git-messaging/doc/design.adoc#GDR-MSG-4[GDR-MSG-4].
   id.
 * A mapping that names an id which no channel or more than one channel carries must be refused at open as
   `MALFORMED`.
+* A key of the section `messaging` the module does not know must be refused at open as `MALFORMED`, naming the key. The
+  section `messaging.inbox` must be accepted: it belongs to `git-messaging-inbox`.
 * The SPI must name each exception an implementation may throw; it must not declare a raw `Exception`,
   `RuntimeException`, `Throwable` or `Error`.
 * An expected failure of a channel must be returned as an outcome, not thrown: `FAILED`, `UNAVAILABLE` or a store

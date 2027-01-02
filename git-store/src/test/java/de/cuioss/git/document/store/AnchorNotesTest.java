@@ -34,6 +34,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -159,13 +160,17 @@ class AnchorNotesTest {
     }
 
     private Fixture open(LocalRemote remote, String providerId, Instant now) {
+        return open(remote, providerId, now, TestKeys.ed25519().source());
+    }
+
+    private Fixture open(LocalRemote remote, String providerId, Instant now, SigningKeySource source) {
         var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var operations = new ScriptedRepositoryOperations();
         var provider = new ScriptedAnchorProvider(providerId);
         var gitDir = temp.resolve(word() + ".git");
         var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(providerId), List.of(),
-                new StoreProviders(TestKeys.ed25519().source(), persons, provider), operations,
+                new StoreProviders(source, persons, provider), operations,
                 Clock.fixed(now, ZoneOffset.UTC)));
         return new Fixture(writer, operations, provider, user, gitDir);
     }
@@ -297,6 +302,36 @@ class AnchorNotesTest {
             assertTrue(result == RefUpdate.Result.NEW || result == RefUpdate.Result.FORCED
                     || result == RefUpdate.Result.FAST_FORWARD, () -> "the fixture note is written: " + result);
             return id;
+        }
+    }
+
+    /** A signing key source that runs an armed action once, before it answers the next call for its public key. */
+    private static final class ActingSource implements SigningKeySource {
+
+        private final TestKeys.Source delegate = TestKeys.ed25519().source();
+        private final AtomicReference<@Nullable Runnable> armed = new AtomicReference<>();
+
+        void beforeNextPublicKey(Runnable action) {
+            armed.set(action);
+        }
+
+        @Override
+        public String id() {
+            return delegate.id();
+        }
+
+        @Override
+        public StoreResult<byte[]> sign(String keyReference, byte[] data) {
+            return delegate.sign(keyReference, data);
+        }
+
+        @Override
+        public StoreResult<String> publicKey(String keyReference) {
+            @Nullable Runnable action = armed.getAndSet(null);
+            if (action != null) {
+                action.run();
+            }
+            return delegate.publicKey(keyReference);
         }
     }
 
@@ -538,6 +573,48 @@ class AnchorNotesTest {
         }
     }
 
+    /**
+     * The notes reference of the clone moves between the check of the tip and the write of the note, while the signing
+     * key source is asked, so the compare-and-swap of the write succeeds on another tip than the proof extends.
+     */
+    @Test
+    @DisplayName("GDR-STORE-17: a note written onto another tip than its proof extends is taken back and never pushed")
+    void noteOnAnotherTipIsTakenBack(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var main = commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+        var source = new ActingSource();
+        byte[] foreign = ("foreign " + word()).getBytes(StandardCharsets.US_ASCII);
+
+        try (var fixture = open(remote, "a" + word(), start(), source)) {
+            assertEquals(1, value(fixture.writer().anchor()).anchored().size(), "the first proof is stored");
+            var basis = tip(repository, fixture.notesRef());
+            var version = FixtureRefs.versionCommit(repository, StoreReferences.version(document(), 1),
+                    Instant.ofEpochSecond(200_000));
+            int pushes = notePushes(fixture).size();
+            ObjectId[] foreignTip = new ObjectId[1];
+            fixture.provider().beforeNextObtain(() -> source.beforeNextPublicKey(() -> {
+                try (Repository clone = new FileRepositoryBuilder().setGitDir(fixture.gitDir().toFile())
+                             .setMustExist(true).build()) {
+                    foreignTip[0] = note(clone, fixture.notesRef(), main, foreign);
+                } catch (IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            }));
+
+            var moved = fixture.anchor();
+
+            assertAll(
+                    () -> assertNotNull(foreignTip[0], "the tip moved while the note was written"),
+                    () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(version.name()),
+                                    "INCOMPLETE: " + fixture.notesRef() + ": " + AnchorNotes.TIP_MOVED), moved,
+                            "the due check ends"),
+                    () -> assertEquals(pushes, notePushes(fixture).size(), "no note is pushed"),
+                    () -> assertEquals(basis, tip(repository, fixture.notesRef()), "the remote keeps its chain"),
+                    () -> assertEquals(foreignTip[0], cloneTip(fixture, fixture.notesRef()),
+                            "the clone is back at the tip the note was written onto"));
+        }
+    }
+
     @Test
     @DisplayName("GDR-STORE-17: a tip that moved while the proof was obtained ends the due check; the next one chains on")
     void movedTipEndsDueCheckAndNextChainsOnRemoteProof(@Remote LocalRemote remote) throws Exception {
@@ -618,6 +695,34 @@ class AnchorNotesTest {
                                     "fetch: refused inside a callback that holds a lock of the clone"), nested.get(),
                             "the fetch of the provider is refused"),
                     () -> assertEquals(List.of(checkpoint.name()), anchoring.anchored(), "the due check completes"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a subscription from the anchor provider is refused, and its listener is never called")
+    void subscribeFromTheProviderIsRefused(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+
+        try (var fixture = open(remote)) {
+            List<String> delivered = new ArrayList<>();
+            AtomicReference<@Nullable IllegalStateException> refused = new AtomicReference<>();
+            var writer = fixture.writer();
+            fixture.provider().beforeNextObtain(() -> refused.set(assertThrows(IllegalStateException.class,
+                    () -> writer.subscribe(StoreReferences.MAIN, (branch, commitId) -> delivered.add(commitId)))));
+
+            var anchoring = fixture.anchor();
+            var checkpoint = checkpoint(repository, 1);
+            commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(200_000));
+            var fetched = fixture.writer().fetch();
+
+            assertAll(
+                    () -> assertEquals("subscribe: refused inside a callback that holds a lock of the clone",
+                            Objects.requireNonNull(refused.get(), "the provider was refused").getMessage(),
+                            "the detail"),
+                    () -> assertEquals(List.of(checkpoint.name()), anchoring.anchored(), "the due check completes"),
+                    () -> assertTrue(fetched.isOk(), () -> "a fetch moves main: " + fetched.detail()),
+                    () -> assertEquals(List.of(), delivered, "the refused listener is not called with its commit"));
         }
     }
 

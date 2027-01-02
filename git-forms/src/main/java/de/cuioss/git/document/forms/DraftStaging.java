@@ -16,7 +16,6 @@
 package de.cuioss.git.document.forms;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -102,12 +101,12 @@ final class DraftStaging {
      * <p>
      * The write puts whole files, so it must not overtake a write it did not see. The files read before it, the file
      * of the document or entry unless the caller edits it and the part of a stage operation, are compared with what the
-     * first parent of the written commit holds. A file that differs changed after it was read: the author wrote the
-     * draft meanwhile, an autosave for example, or, where there was no draft yet, the branch the new draft starts from
-     * moved. The transition is {@link Result.Conflicting} at those paths, and its draft is restored as that of an
-     * operation that is not performed, best effort, to what it held right before the write; the caller performs the
-     * transition again. A first parent that cannot be read for this comparison ends the transition with the failed
-     * read.
+     * first parent of the written commit holds. A file whose content or mode differs changed after it was read: the
+     * author wrote the draft meanwhile, an autosave for example, or, where there was no draft yet, the branch the new
+     * draft starts from moved. The transition is {@link Result.Conflicting} at those paths, and its draft is restored
+     * as that of an operation that is not performed, best effort, to what it held right before the write; the caller
+     * performs the transition again. A first parent that cannot be read for this comparison ends the transition with
+     * the failed read.
      *
      * @param call     the transition
      * @param draftRef the full name of the draft reference
@@ -117,15 +116,15 @@ final class DraftStaging {
     Drafted draftOf(TransitionCall call, String draftRef) {
         String documentPath = call.documentPath();
         EditSplit split = EditSplit.of(call.change().edits(), documentPath);
-        Optional<byte[]> content;
+        Optional<GitTreeEdit.Put> held;
         try {
-            content = split.edited ? split.content : draftContent(draftRef, call.key(), documentPath);
+            held = split.edited ? Optional.empty() : draftFile(draftRef, call.key(), documentPath);
         } catch (ReadFailure e) {
             return Drafted.ended(TransitionOutcomes.readFailed(e));
         }
-        Map<String, Optional<byte[]>> read = new LinkedHashMap<>();
+        Map<String, Optional<GitTreeEdit.Put>> read = new LinkedHashMap<>();
         if (!split.edited) {
-            read.put(documentPath, content);
+            read.put(documentPath, held);
         }
         List<GitTreeEdit> edits = new ArrayList<>(split.others);
         TransitionCall.@Nullable StageOperation operation = call.stageOperation();
@@ -135,7 +134,8 @@ final class DraftStaging {
                 return Drafted.ended(staged);
             }
         }
-        FormsResult<byte[]> encoded = withKind(content, documentPath);
+        FormsResult<byte[]> encoded = withKind(split.edited ? split.content : held.map(GitTreeEdit.Put::content),
+                documentPath);
         if (!encoded.isOk()) {
             return Drafted.ended(new Result.NotPerformed(encoded.outcome(), Objects.requireNonNull(encoded.detail())));
         }
@@ -189,17 +189,16 @@ final class DraftStaging {
      * the write, which therefore overtook a write of the author.
      *
      * @param commitId the full id of the draft commit the call wrote
-     * @param read     the content read before the write by path, empty for a path that held no file
+     * @param read     the file read before the write by path with its mode, empty for a path that held none
      * @return the overtaken paths, empty when there are none
      * @throws ReadFailure for an I/O failure while reading the clone
      */
-    private List<String> overtaken(String commitId, Map<String, Optional<byte[]>> read) {
+    private List<String> overtaken(String commitId, Map<String, Optional<GitTreeEdit.Put>> read) {
         CloneReader clone = context.reader();
         Optional<String> parent = clone.firstParent(commitId);
         List<String> overtaken = new ArrayList<>();
-        read.forEach((path, content) -> {
-            Optional<byte[]> held = parent.flatMap(id -> clone.readAt(id, path));
-            if (!Arrays.equals(held.orElse(null), content.orElse(null))) {
+        read.forEach((path, file) -> {
+            if (!parent.flatMap(id -> clone.fileAt(id, path)).equals(file)) {
                 overtaken.add(path);
             }
         });
@@ -428,27 +427,28 @@ final class DraftStaging {
      * @param operation the operation and its stage
      * @param draftRef  the full name of the draft reference
      * @param edits     the edits of the draft, to which the part is added
-     * @param read      the content read before the write by path, to which that of the part is added
+     * @param read      the files read before the write by path, to which that of the part is added
      * @return {@code null} when the part was staged, otherwise the result that ends the operation: the failed read of
      *         the clone, or the passed-on {@link StoreOutcome#MALFORMED} for a part that cannot be decoded and for one
      *         whose YAML would be longer than the reader takes
      */
     private @Nullable Result stagePart(TransitionCall call, TransitionCall.StageOperation operation, String draftRef,
-            List<GitTreeEdit> edits, Map<String, Optional<byte[]>> read) {
+            List<GitTreeEdit> edits, Map<String, Optional<GitTreeEdit.Put>> read) {
         Stage stage = operation.stage();
         String partPath = context.partPath(call.key(), stage);
         // a put by blob id stays, so the store refuses it (GDR-STORE-27) instead of the part replacing it unseen
         List<GitTreeEdit> own = edits.stream()
                 .filter(edit -> edit.path().equals(partPath) && !(edit instanceof GitTreeEdit.PutBlob)).toList();
         edits.removeAll(own);
-        Optional<byte[]> held;
+        Optional<GitTreeEdit.Put> held;
         try {
-            held = draftContent(draftRef, call.key(), partPath);
+            held = draftFile(draftRef, call.key(), partPath);
         } catch (ReadFailure e) {
             return TransitionOutcomes.readFailed(e);
         }
         read.put(partPath, held);
-        Optional<byte[]> content = own.isEmpty() ? held : edited(own.getLast());
+        Optional<GitTreeEdit.Put> source = own.isEmpty() ? held : edited(own.getLast());
+        Optional<byte[]> content = source.map(GitTreeEdit.Put::content);
         YamlDocumentCodec partCodec = context.codec().part(stage.part());
         Map<String, @Nullable Object> part = new LinkedHashMap<>();
         if (content.isPresent()) {
@@ -468,22 +468,24 @@ final class DraftStaging {
         if (!encoded.isOk()) {
             return new Result.NotPerformed(encoded.outcome(), Objects.requireNonNull(encoded.detail()));
         }
-        edits.add(new GitTreeEdit.Put(partPath, Objects.requireNonNull(encoded.value())));
+        edits.add(new GitTreeEdit.Put(partPath, Objects.requireNonNull(encoded.value()),
+                StageChecks.keptMode(source.map(GitTreeEdit.Put::mode))));
         return null;
     }
 
-    /** The content an edit of the call gives a file: that of a put, none for a deletion. */
-    private static Optional<byte[]> edited(GitTreeEdit edit) {
-        return edit instanceof GitTreeEdit.Put put ? Optional.of(put.content()) : Optional.empty();
+    /** The file an edit of the call gives: that of a put, none for a deletion. */
+    private static Optional<GitTreeEdit.Put> edited(GitTreeEdit edit) {
+        return edit instanceof GitTreeEdit.Put put ? Optional.of(put) : Optional.empty();
     }
 
     /**
-     * Reads a file of the document or entry from the draft of the author, else from the branch of the key.
+     * Reads a file of the document or entry with its mode from the draft of the author, else from the branch of the
+     * key.
      *
      * @throws ReadFailure for an I/O failure while reading the clone
      */
-    private Optional<byte[]> draftContent(String draft, DocumentKey key, String path) {
-        return context.reader().read(heldRef(draft, key), path);
+    private Optional<GitTreeEdit.Put> draftFile(String draft, DocumentKey key, String path) {
+        return context.reader().file(heldRef(draft, key), path);
     }
 
     /** The reference that holds the files of the author: the draft when it exists, else the branch of the key. */

@@ -58,7 +58,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * The three main classes for CI on a workflow unit that holds clauses of the application (GDR-FORMS-4, GDR-FORMS-16,
- * GDR-FORMS-20, ADR-0016), against a {@code git-testing} local remote with one kind and one version its submitter
+ * GDR-FORMS-20, ADR-0016), against a {@code git-testing} local remote with one kind and one version nobody
  * approved: with the option {@code --clause} a run answers as for the same unit without the clauses, and without it,
  * or with a keyword that is not declared, an unknown clause stays a refused unit.
  * <p>
@@ -99,7 +99,7 @@ class CiChecksApplicationClausesTest {
     /** The body of a unit with a clause of the application in the header, on a state and on a transition. */
     static String withApplicationClauses(String body) {
         String state = "state review\n";
-        String link = "    link next approve [noop] ()\n";
+        String link = "    link next submit [noop] ()\n";
         return "x-owner quality board\n" + body.replace(state, state + "    x-colour grey\n")
                 .replace(link, link + "        x-label Approve now\n");
     }
@@ -112,7 +112,7 @@ class CiChecksApplicationClausesTest {
                 Named.of("VerifyFourEyes", "four-eyes"));
     }
 
-    /** The version its submitter approved, and the calls of the three main classes on a unit. */
+    /** The version nobody approved, and the calls of the three main classes on a unit. */
     private Call call(String main, LocalRemote remote, DocumentKey key, String body) throws IOException {
         String name = "configuration-" + Integer.toHexString(body.hashCode());
         String configuration = PlacedFixtures.configuration(temp, name, DocumentTransitionsTest.perDocument(), body);
@@ -128,7 +128,7 @@ class CiChecksApplicationClausesTest {
         };
     }
 
-    private DocumentKey selfApproved(LocalRemote remote) {
+    private DocumentKey notApproved(LocalRemote remote) {
         seedMain(remote);
         var key = document();
         try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW)) {
@@ -143,9 +143,9 @@ class CiChecksApplicationClausesTest {
     @DisplayName("ADR-0016: with --clause a run answers as for the same unit without the clauses; without it, and"
             + " with a misspelled keyword beside a declared one, the unit is refused with 2")
     void readsAUnitWithClausesOfTheApplication(String main, @Remote LocalRemote remote) throws Exception {
-        var key = selfApproved(remote);
-        Call plain = call(main, remote, key, FourEyesTest.DISTINCT);
-        Call extended = call(main, remote, key, withApplicationClauses(FourEyesTest.DISTINCT));
+        var key = notApproved(remote);
+        Call plain = call(main, remote, key, IntegrityFixtures.REVIEWED_ONCE);
+        Call extended = call(main, remote, key, withApplicationClauses(IntegrityFixtures.REVIEWED_ONCE));
         int expected = "four-eyes".equals(main) ? VerifyFourEyes.SAME_PERSON : 0;
 
         var withoutClauses = plain.with();
@@ -186,8 +186,8 @@ class CiChecksApplicationClausesTest {
     @DisplayName("ADR-0016: an unknown place and a keyword the engine does not take are a usage error that does"
             + " not repeat the argument")
     void refusesAClauseItCannotDeclare(String main, @Remote LocalRemote remote) throws Exception {
-        var key = selfApproved(remote);
-        Call extended = call(main, remote, key, withApplicationClauses(FourEyesTest.DISTINCT));
+        var key = notApproved(remote);
+        Call extended = call(main, remote, key, withApplicationClauses(IntegrityFixtures.REVIEWED_ONCE));
         var notAClause = new Ran(2, List.of(), List.of(NOT_A_CLAUSE));
         var notAKeyword = new Ran(2, List.of(), List.of(NOT_A_KEYWORD));
 
@@ -228,9 +228,9 @@ class CiChecksApplicationClausesTest {
     @DisplayName("ADR-0016: an application with a main class of its own passes its dialect, whose clauses are read"
             + " with their checks")
     void runsWithTheDialectOfTheApplication(String main, @Remote LocalRemote remote) throws Exception {
-        var key = selfApproved(remote);
-        Call plain = call(main, remote, key, FourEyesTest.DISTINCT);
-        Call extended = call(main, remote, key, withApplicationClauses(FourEyesTest.DISTINCT));
+        var key = notApproved(remote);
+        Call plain = call(main, remote, key, IntegrityFixtures.REVIEWED_ONCE);
+        Call extended = call(main, remote, key, withApplicationClauses(IntegrityFixtures.REVIEWED_ONCE));
         DocumentDialect free = Objects.requireNonNull(DocumentDialect.standard().extendedBy(
                 new DocumentDialectTest.Free("x-owner", Set.of(Place.HEADER)),
                 new DocumentDialectTest.Free("x-colour", Set.of(Place.STATE)),
@@ -271,8 +271,8 @@ class CiChecksApplicationClausesTest {
     @MethodSource("mains")
     @DisplayName("ADR-0016: --clause stands in any order with the other options of a main class")
     void inAnyOrderWithTheOtherOptions(String main, @Remote LocalRemote remote) throws Exception {
-        var key = selfApproved(remote);
-        Call extended = call(main, remote, key, withApplicationClauses(FourEyesTest.DISTINCT));
+        var key = notApproved(remote);
+        Call extended = call(main, remote, key, withApplicationClauses(IntegrityFixtures.REVIEWED_ONCE));
         String seed = Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN)).name();
         String[] other = switch (main) {
             case "list" -> new String[]{ListDocuments.NAMES};

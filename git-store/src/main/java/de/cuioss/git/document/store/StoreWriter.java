@@ -473,17 +473,22 @@ public final class StoreWriter implements AutoCloseable {
      *                        trailer {@code Actor}
      * @param attestation     what the application attests about the caller, written after {@code Actor}
      * @param key             the document or entry
-     * @param expectedBlobIds the full blob id the caller loaded per repository-relative path; the zero id expects the
-     *                        path to be absent; empty for no check
+     * @param expectedBlobIds the full blob id the caller loaded per repository-relative path, compared at every path
+     *                        the draft or a step writes and without effect at another; the zero id expects the path to
+     *                        be absent; empty for no check
      * @param message         the commit message, before the trailers
      * @return {@link SaveResult.Saved} with the commit the target branch points at, {@link SaveResult.Conflicting}
      *         with every conflicting path, or {@link SaveResult.NotSaved} with the outcome that prevented the save, for
      *         example the non-success of the directory, {@link StoreOutcome#MALFORMED} for a malformed attestation (detail
      *         {@code attestation: trailer <n>: <rule>}), an attestation without a required trailer (detail
      *         {@code attestation: required trailer <n>: missing}), an invalid pseudonym, an expected blob id that is
-     *         no full object id (detail {@code expectedBlobIds: not a full object id}, never the value), a finalize
-     *         subject as the message, a message with a line that starts with {@code ---} (detail
-     *         {@code message: a line starts with ---}, never the message) or a draft that holds a gitlink (a submodule entry, mode {@code 160000}) among its
+     *         no full object id (detail {@code expectedBlobIds: not a full object id}, never the value), an expected
+     *         path that is no path of a repository (detail {@value Binaries#INVALID_EXPECTED_PATH}), a finalize
+     *         subject as the message, a message that could hide or imitate the trailers of the store (GDR-STORE-13) with
+     *         a control character other than a line break or a tab (detail {@code message: a control character}), a line
+     *         that starts with {@code ---} (detail {@code message: a line starts with ---}), the scissors line of Git
+     *         (detail {@code message: a scissors line}) or a line of the form of a reserved trailer (detail
+     *         {@code message: a line has the form of a reserved trailer}), never the message, or a draft that holds a gitlink (a submodule entry, mode {@code 160000}) among its
      *         changed paths (detail {@code draft: a gitlink path cannot be saved}, nothing written or pushed, the draft
      *         kept), {@link StoreOutcome#REFUSED} with the detail
      *         {@code write: refused inside a callback that holds a lock of the clone} for a call from a
@@ -528,8 +533,9 @@ public final class StoreWriter implements AutoCloseable {
      *                        trailer {@code Actor}
      * @param attestation     what the application attests about the caller, written after {@code Actor}
      * @param key             the document or entry
-     * @param expectedBlobIds the full blob id the caller loaded per repository-relative path; the zero id expects the
-     *                        path to be absent; empty for no check
+     * @param expectedBlobIds the full blob id the caller loaded per repository-relative path, compared at every path
+     *                        the draft or a step writes and without effect at another; the zero id expects the path to
+     *                        be absent; empty for no check
      * @param message         the commit message, before the trailers
      * @param receipt         the receipt of this call, confined to its thread
      * @return the results of {@link #save(Caller, Attestation, DocumentKey, Map, String)}
@@ -565,8 +571,9 @@ public final class StoreWriter implements AutoCloseable {
      *                        reference, the commit's author and the trailer {@code Actor}
      * @param attestation     what the application attests about the caller, written after {@code Actor}
      * @param key             the document or entry
-     * @param expectedBlobIds the full blob id the caller loaded per repository-relative path; the zero id expects the
-     *                        path to be absent; empty for no check
+     * @param expectedBlobIds the full blob id the caller loaded per repository-relative path, compared at every path
+     *                        the draft or a step writes and without effect at another; the zero id expects the path to
+     *                        be absent; empty for no check
      * @param message         the commit message, before the trailers
      * @param step            the per-attempt step
      * @return the results of {@link #save(Caller, Attestation, DocumentKey, Map, String)}, the non-success of the
@@ -601,8 +608,9 @@ public final class StoreWriter implements AutoCloseable {
      *                        reference, the commit's author and the trailer {@code Actor}
      * @param attestation     what the application attests about the caller, written after {@code Actor}
      * @param key             the document or entry
-     * @param expectedBlobIds the full blob id the caller loaded per repository-relative path; the zero id expects the
-     *                        path to be absent; empty for no check
+     * @param expectedBlobIds the full blob id the caller loaded per repository-relative path, compared at every path
+     *                        the draft or a step writes and without effect at another; the zero id expects the path to
+     *                        be absent; empty for no check
      * @param message         the commit message, before the trailers
      * @param step            the per-attempt step
      * @param receipt         the receipt of this call, confined to its thread
@@ -754,8 +762,12 @@ public final class StoreWriter implements AutoCloseable {
      *         remote could not be asked, and a repeated call returns it; {@link StoreOutcome#MALFORMED} for a
      *         malformed attestation (detail {@code attestation: trailer <n>: <rule>}), an attestation without a
      *         required trailer (detail {@code attestation: required trailer <n>: missing}), content without versions,
-     *         a pseudonym outside {@code [A-Za-z0-9-]+} or a gitlink among the paths the finalize would write (detail
-     *         {@code entry: a gitlink path cannot be finalized}); {@link StoreOutcome#REFUSED} with the detail
+     *         a pseudonym outside {@code [A-Za-z0-9-]+}, a gitlink among the paths the finalize would write (detail
+     *         {@code entry: a gitlink path cannot be finalized}) or a path it would put or delete whose name is not
+     *         UTF-8 (detail {@code entry: a name that is not UTF-8 cannot be finalized}); {@link StoreOutcome#REFUSED}
+     *         with the detail {@code <branch>: <n> changed paths outside the document} for a document whose own branch
+     *         changes paths on {@code main} that are not its own, nothing written or pushed;
+     *         {@link StoreOutcome#REFUSED} with the detail
      *         {@code write: refused inside a callback that holds a lock of the clone} for a call from a
      *         {@link SaveStep} or an anchor provider, nothing read or written; {@link StoreOutcome#REFUSED} with the detail
      *         {@code version: the highest version number 999999999 is reached} when the next version would exceed
@@ -1168,6 +1180,12 @@ public final class StoreWriter implements AutoCloseable {
      *                                      ({@link de.cuioss.git.document.core.ReferenceListingException}): the
      *                                      commits the clone holds could not be told from new ones, and the
      *                                      listener is not registered
+     * @throws IllegalStateException        if the calling thread holds a lock of the clone, inside a {@link SaveStep}
+     *                                      or an {@link AnchorProvider} call of a due check of the clone: the subscription
+     *                                      may call the listener before it returns, and a listener may ask for the
+     *                                      maintenance, draft, transport and anchoring locks, one of which the
+     *                                      operation around the callback holds. The listener is neither registered nor called; subscribe
+     *                                      outside the callback
      */
     public CommitListener.Subscription subscribe(String branch, CommitListener listener) {
         Objects.requireNonNull(branch, BRANCH);
@@ -1264,6 +1282,22 @@ public final class StoreWriter implements AutoCloseable {
      */
     public List<String> takenOut() {
         return binaries.storeClone().takenOut();
+    }
+
+    /**
+     * Returns how often a branch came into {@link #takenOut()} since the JVM first opened the clone, through whichever
+     * writer of the clone (GDR-STORE-26). A reader that answers from a state it derived from a branch uses it to notice
+     * that the branch was out in the meantime, also when it has returned by now: it reads the count, then the branch,
+     * and keeps the count with the state; before it answers it asks whether the branch is out and then compares the
+     * count, in this order. When the branch is out or the count differs, the state is not the current one, and the
+     * reader tells that it cannot answer until its {@link CommitListener} was called with the returned branch.
+     *
+     * @param branch the full name of the branch, {@code refs/heads/<branch>}
+     * @return the count, 0 for a branch never taken out; it never falls while the JVM runs
+     * @throws NullPointerException if {@code branch} is {@code null}
+     */
+    public long timesTakenOut(String branch) {
+        return binaries.storeClone().timesTakenOut(Objects.requireNonNull(branch, BRANCH));
     }
 
     /**

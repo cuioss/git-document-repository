@@ -247,7 +247,7 @@ final class TransitionStep implements SaveStep {
             return refuse(current.outcome(), Objects.requireNonNull(current.detail()), null);
         }
         AttemptWrite content = Objects.requireNonNull(current.value());
-        // the former save of a repeat advanced the status of its entry: the repeat writes none
+        // the former save of a repeat advanced the status of its entry: the repeat leaves the state
         @Nullable Outcome ended = entry == null ? notStarted(content) : endedRepeat(saved, entry, content.state());
         if (ended != null) {
             return ended;
@@ -257,9 +257,9 @@ final class TransitionStep implements SaveStep {
             return refuse(written.outcome(), Objects.requireNonNull(written.detail()), null);
         }
         content.document(Objects.requireNonNull(written.value()));
-        Optional<TransitionGuards.Refused> guard = guarded.attempt(attempt, directory(), content.document());
-        if (guard.isPresent()) {
-            return refuse(guard.get().outcome(), guard.get().detail(), null);
+        FormsResult<AttemptWrite> guard = guarded.attempt(attempt, directory(), content, entry != null);
+        if (!guard.isOk()) {
+            return refuse(guard.outcome(), Objects.requireNonNull(guard.detail()), null);
         }
         if (entry != null) {
             return intoEntry(saved, attempt, entry, content);
@@ -377,7 +377,7 @@ final class TransitionStep implements SaveStep {
 
     /**
      * Starts the attempt of a call that is no repeat: the document must be in a state a call writes in and in the
-     * one the transition leaves, and the engine advances its status.
+     * one the transition leaves.
      *
      * @param content what the attempt read
      * @return the refusal, or {@code null} for an attempt that continues
@@ -391,8 +391,7 @@ final class TransitionStep implements SaveStep {
         if (elsewhere.isPresent()) {
             return refuse(elsewhere.get().outcome(), elsewhere.get().detail(), null);
         }
-        FormsResult<AttemptWrite> advanced = guarded.advance(content);
-        return advanced.isOk() ? null : refuse(advanced.outcome(), Objects.requireNonNull(advanced.detail()), null);
+        return null;
     }
 
     /**
@@ -823,6 +822,7 @@ final class TransitionStep implements SaveStep {
             edits.add(new GitTreeEdit.Put(outputPath, Objects.requireNonNull(generated.value())));
         }
         edits.addAll(destination.further());
+        edits.addAll(written.records());
         return new Edits(edits, Map.of(), destination.moves());
     }
 

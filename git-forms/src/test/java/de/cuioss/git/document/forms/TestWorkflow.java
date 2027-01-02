@@ -55,9 +55,54 @@ record TestWorkflow(DocumentUnits units, StageSet stages) {
     /** The path a test names its stages and deadlines by; a refusal names it. */
     static final String STAGES_PATH = "workflows/w-stages.yaml";
 
-    /** The default workflow with its default deadlines. */
+    /**
+     * The workflow of a test that is not about the review: the states of the default unit, each transition declared by
+     * the unit itself, so {@code approve} finalizes without a verdict.
+     */
+    private static final String PLAIN = """
+            start draft
+
+            state draft
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
+                link next edit [noop] ()
+                    mechanism intermediate-save
+                    do doc.perform
+                        performed -> draft
+                link next submit [noop] ()
+                    do doc.perform
+                        performed -> review
+
+            state review
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> review
+                link next approve [noop] ()
+                    do doc.perform
+                        performed -> approved
+                link next rework [noop] ()
+                    do doc.perform
+                        performed -> draft
+
+            state approved
+                finalized
+                link next revise [noop] ()
+                    do doc.perform
+                        performed -> draft
+                link next supersede [noop] ()
+                    do doc.perform
+                        performed -> superseded
+
+            state superseded terminal superseded success
+                finalized
+            """;
+
+    /** The workflow of a test that is not about the review, with the default deadlines. */
     static TestWorkflow defaults() {
-        return new TestWorkflow(DocumentUnits.defaultUnits(), StageSet.defaultStages());
+        return new TestWorkflow(of(PLAIN).units(), StageSet.defaultStages());
     }
 
     /** The text of a unit of the id {@value #UNIT_ID} from its header clauses, its start state and its states. */
@@ -100,8 +145,9 @@ record TestWorkflow(DocumentUnits units, StageSet stages) {
     }
 
     /** The content of the status of a document in a state of a unit of the id {@value #UNIT_ID}, version 1. */
-    static byte[] status(String state) {
-        return DocumentStatus.encode(new Instance(new UnitRef(UNIT_ID, 1), state, List.of()));
+    static byte[] status(String state, String... editors) {
+        return DocumentStatus.encode(new DocumentStatus.Held(
+                new Instance(new UnitRef(UNIT_ID, 1), state, List.of()), List.of(editors)));
     }
 
     /** The path of the status of a document or entry from the path of its file. */

@@ -208,7 +208,7 @@ DocumentTransitions transitions =
 Source: `DocumentTransitionsTest.openChecked`. The person directory decides about every newly entered value of a field
 of the format `gdr-person` (see _Name persons in a document_ below); it must answer from memory, as `GitPersonDirectory`
 does, because it is asked while a save holds the store's locks. The verifier may be `null` only when no transition and
-no stage operation of the workflow requires identity verification. The default workflow requires it on `approve` and
+no stage operation of the workflow requires identity verification. The default workflow requires it on `finalize` and
 `supersede`. The access check may be `null` only when the workflow declares no right; the constructor without it is
 for such a workflow (`IdentityVerificationTest`). A `null` where the workflow needs one is an
 `IllegalArgumentException`.
@@ -245,22 +245,15 @@ state draft
             performed -> review
 
 state review
-    link next save [noop] ()
-        mechanism save
-        do doc.perform
-            performed -> review
-    link next approve [noop] ()
-        do doc.perform
-            performed -> approved
-    link next rework [noop] ()
-        do doc.perform
-            performed -> draft
+    call document.review(approvals = 0)
+        finalized -> approved
+        withdrawn -> draft
 
 state approved
     finalized
-    link next revise [noop] ()
-        do doc.perform
-            performed -> draft
+    link next save [noop] ()
+        do doc.reopen
+            reopened -> draft
     link next supersede [noop] ()
         do doc.perform
             performed -> superseded
@@ -278,11 +271,12 @@ deadlines:
   - { state: approved, review-interval: P1Y }
 ----
 
-Source: `DocumentUnits.DEFAULT_TEXT` and `StageSet.DEFAULT_TEXT`. `approve` and `supersede` enter a state marked
-`finalized`, so they are on the mechanism `finalize`; the others without a `mechanism` are on `save`. By default a
-transition on `finalize` requires identity verification and no other mechanism does; the clause `step-up` on a
-transition overrides it. The ids of the transitions are free: a transition such as `approve` or `publish` finalizes
-because of the state it enters.
+Source: `DocumentUnits.DEFAULT_TEXT` and `StageSet.DEFAULT_TEXT`. The state `review` calls the
+review the library ships, whose acts are `save`, `approve`, `changes`, `finalize` and `withdraw` (<<review>>).
+`supersede` and the act `finalize` enter a state marked `finalized`, so they are on the mechanism `finalize`; the others
+without a `mechanism` are on `save`. By default a transition on `finalize` requires identity verification and no other
+mechanism does; the clause `step-up` on a transition overrides it. The ids of the transitions are free: a transition
+such as `supersede` or `publish` finalizes because of the state it enters.
 
 === Write a workflow unit
 
@@ -340,8 +334,6 @@ The lines of a unit, in their order:
 |`workflow <id> version <n> format 1` |the id and the version of the unit, which the status of a document names;
 required
 |`scope document` |required
-|`reopen-on-save <state>` |optional; a state that is not finalized: the workflow gets the transition `gdr-reopen`, see
-<<rules-for-every-writer>>
 |`start <state>` |the initial state of a document; required
 |`migrate <state> -> <state>` |optional; where a document moves whose state the unit does not have, see <<_limits>>
 |`state <id>` |a state with transitions, followed by its clauses and its transitions
@@ -349,10 +341,14 @@ required
 name of the unit's own, `<class>` a class of the engine such as `success`
 |`link next <id> [noop] ()` |a transition of the state above it, followed by its clauses
 |`do doc.perform` and `performed -> <state>` |the end of a transition: the state it enters; required
+|`do doc.reopen` and `reopened -> <state>` |the end of the transition `save` of a finalized state: the state in which
+editing starts, see <<rules-for-every-writer>>
+|`call document.review(approvals = <n>)`, `finalized -> <state>`, `withdrawn -> <state>` |instead of transitions, on at
+most one state: the review, the approvals a finalize takes (`0`, `1` or `2`) and where its two ends lead, see <<review>>
 |===
 
 Every state must be reached from the start state. The clauses, each on a line of its own and at most once at its
-place:
+place, `review-right` once per act:
 
 [cols="1,1,4",options="header"]
 |===
@@ -369,15 +365,16 @@ finalized state, else `save`
 `finalize` does
 |transition |`right <right>` |the right a caller needs to perform the transition. A state takes no right: the right
 to change the content of a document in a state is the right of its transition `save`
-|transition |`distinct-from <ids>` |ids of transitions and the word `editors`, separated by blanks: who may not
-perform the transition, see <<rules-for-every-writer>>. Not on `intermediate-save`
+|state |`review-right <act> <right>` |on the state that calls the review, once per act: the right a caller needs to
+perform that act. An act without one is open to every caller
 |===
 
 The id of a state or a transition is a word in lower case of ASCII letters, digits, `_` and `-` that starts with a
-letter and is no word of the text format. The id of a transition is unique in the unit, at most 255 characters and
-does not start with `gdr-`. The one id that may stand in several states, once in each, is `save`: it is reserved for
-the transition that saves the content of its state, which leads back to that state on the mechanism `save` and
-takes neither `step-up yes` nor `distinct-from`. A value of `right` and of `notify` is written without a blank.
+letter and is no word of the text format. The id of a transition is unique in the unit, the acts of a called
+review included, at most 255 characters and does not start with `gdr-`. The one id that may stand in several states,
+once in each, is `save`: it is reserved for the transition that saves the content of its state. It is on the mechanism
+`save`, does not take `step-up yes` and leads back to its state, in a finalized state to the one in which editing
+starts. A value of `right` and of `notify` is written without a blank.
 
 Every other word is refused when the unit is loaded, as the passed-on `MALFORMED` naming the file, the line, the
 column and the rule (`workflows/approval.cwf:12:5: document.frozen`), at most five findings. The rules are listed in
@@ -413,8 +410,8 @@ transition. A call changes the content when it carries edits, and when it carrie
 content from the caller's draft: a transition on `save` or `finalize`, `complete` and `reopen` save the draft of
 their caller. A denial is `ACCESS_DENIED` with nothing written. In a state without the transition `save`, such a
 call, `attach` and `detach` are `TRANSITION_REFUSED` (`content: the current state offers no save`) with nothing
-written: in the default workflow `revise` and `supersede` take no edits, and the content of the next version
-changes in `draft`. A draft of the caller that still holds changed content refuses them the same way, although
+written. In a finalized state only `save`, which reopens the document, takes content: in the default workflow
+`supersede` takes no edits. A draft of the caller that still holds changed content refuses them the same way, although
 `possible` lists them as granted: save or discard that draft first.
 
 So a user without the right of the transition `save` cannot bring content onto the branch by writing a draft through
@@ -441,20 +438,22 @@ content, and every transition the workflow offers from that state, in the order 
 fetches nothing and asks the access check once per distinct right.
 
 * `granted()` is `YES`, `NO` or `UNKNOWN`. A transition that is not granted is listed with its `reason()`, so a user
-  interface shows it disabled and says why: `RIGHT_DENIED` (`NO`), `CHECK_UNDECIDED` (`UNKNOWN`: the check answered
-  `UNAVAILABLE` for that right; the other transitions are decided all the same) or `PERFORMER_EXCLUDED` (`NO`: its
-  `distinct-from` names the user, as the clone shows it, and performing it is `SAME_PERSON`).
+  interface shows it disabled and says why:
+** `RIGHT_DENIED` (`NO`): the check denied its right;
+** `CHECK_UNDECIDED` (`UNKNOWN`): the check answered `UNAVAILABLE` for that right; the other transitions are decided all
+   the same;
+** `SAVED_CONTENT` (`NO`), on `approve` and `changes`: the user saved content since the last version;
+** `VERDICT_GIVEN` (`NO`), on both: the user has given a verdict on this revision;
+** `CHANGES_REQUESTED` (`NO`), on `finalize`: somebody asks for changes of this revision;
+** `APPROVALS_MISSING` (`NO`), on `finalize`: the revision has too few approvals.
 * `editable()` is what the answer says about the transition `save` of the state, and `NO` in a state without one.
-  `granted()` covers the right and the performer of a transition only: another transition whose call changes the
-  content also needs `editable()`, and a transition can still be refused for the data when it is performed.
+  `granted()` covers the right of a transition and the conditions of the review only: another transition whose call
+  changes the content also needs `editable()`, and a transition can still be refused for the data when it is performed.
 * `frozen()` is `true` for a document in a frozen state: `editable()` is then `NO` and the list is empty.
-* In a workflow with `reopen-on-save`, the list of a finalized state that is not frozen ends with `gdr-reopen`
-  (`DocumentUnits.REOPEN_ID`), whose right is the right of the transition `save` of the state it reopens to.
 * A document that cannot be read, and a check that returns `null`, end the call without a list.
 
 Source: `PossibleTransitionsTest#oneTransitionForEachReason` and `undecidedContent`,
-`FrozenStateTest#possibleOfFrozenDocument`, `FourEyesTest#submitterDoesNotApprove`,
-`ReopenOnSaveTest#firstSaveReopens`.
+`FrozenStateTest#possibleOfFrozenDocument`, `ReviewTest#offerSaysWhy`.
 
 === Perform a transition
 
@@ -476,7 +475,7 @@ DocumentTransitions.Result result = transitions.perform(caller, attestation, key
 Source: `DocumentTransitionsTest.complete` and `DocumentTransitionsTest.Fixture#perform`; `data` is a
 `Map<String, @Nullable Object>` of the field values.
 
-The transitions `edit`, `submit`, `rework`, `submit`, `approve` of the default workflow do this:
+The transitions `edit`, `submit`, `withdraw`, `submit`, `finalize` of the default workflow do this:
 
 . write a draft;
 . save `review`;
@@ -491,7 +490,7 @@ state. A call without edits whose caller has no draft of the document writes no 
 saved from the tip of the target branch (xref:design.adoc#saves-from-the-step[Design, Saves from the Step Alone]).
 Every save and version commit of a transition carries the trailer `Transition: <id>` directly after `Actor`, so the
 history names the transition of each commit (`OperationTrailerTest`); a draft commit carries none.
-`approve` performed on a document in `draft` returns `NotPerformed` with `TRANSITION_REFUSED` and the detail
+`finalize` performed on a document in `draft` returns `NotPerformed` with `TRANSITION_REFUSED` and the detail
 `transition: not allowed in the current state` (`DocumentTransitionsTest#transitionRefused`).
 
 *Save a file a user loaded.* A file passed as an edit is written whole. When a user loads a document, changes one
@@ -519,11 +518,11 @@ submits the revision on screen gets `Conflicting` when another person saved the 
 [#rules-for-every-writer]
 === Declare the rules that hold for every writer
 
-Four rules hold whatever the application's user interface allows. Three are declared in the workflow unit, each off
-unless declared: a frozen state, reopen on save and distinct performers. The fourth, the reviewed commit, is declared
-nowhere: the application passes it with the call. `DocumentTransitions` checks them before it writes anything and on
-every attempt of a save; `Attachments`, which writes a draft and saves nothing, checks the frozen state and the right of
-the transition `save` once, before it writes the draft.
+Four rules hold whatever the application's user interface allows. Three are declared in the workflow unit: a frozen
+state, the reopening of a finalized document and the review by other persons (<<review>>). The fourth, the reviewed
+revision, is declared nowhere: the application passes it with the call. `DocumentTransitions` checks them before it
+writes anything and on every attempt of a save; `Attachments`, which writes a draft and saves nothing, checks the frozen
+state and the right of the transition `save` once, before it writes the draft.
 
 [source]
 ----
@@ -574,68 +573,106 @@ state released terminal done success
 ----
 
 Source: `IntegrityFixtures.WORKFLOW`, the unit of `FrozenStateTest` below its frontmatter, header and scope.
-`ReopenOnSaveTest` puts the line `reopen-on-save draft` before it; `FourEyesTest` sets the clauses of
-`approve` to `distinct-from submit` and those of `release` to `step-up no` and `distinct-from editors`.
 
 *A frozen state.* Once `release` has finalized a document into `released`, every transition, stage operation and
 intermediate save and every `attach` and `detach` is `DOCUMENT_FROZEN`, nothing written. A save that was started
 before and loses its push against that finalize is refused on its next attempt. No transition may leave a frozen
 state, and it is entered on `finalize` only (xref:design.adoc#GDR-FORMS-17[Design, GDR-FORMS-17]).
 
-*Reopen on save.* With `reopen-on-save`, the first save of a finalized document that is not frozen is the transition
-`gdr-reopen`, performed by the application with the edits of that save:
+*Reopening.* A finalized document changes by being reopened only: the transition `save` of its state, performed by the
+application with the edits of the first save:
 
 [source,java]
 ----
-transitions.perform(caller, attestation, key, DocumentUnits.REOPEN_ID, Change.of(edits, "Start the next version"));
+transitions.perform(caller, attestation, key, DocumentUnits.SAVE_ID, Change.of(edits, "Start the next version"));
 ----
 
-Source: `ReopenOnSaveTest#firstSaveReopens`. The one save commit holds the edits and the state `draft` and carries the
-trailer `Transition: gdr-reopen`; the next `approve` creates version 2. The transition needs the right of the
-transition `save` of the state it reopens to, which that state must have, and no identity verification. A transition the unit declares from a finalized state, `revise` here,
-stays valid beside it. No other save keeps the document finalized: `complete` and `reopen` of a stage on a finalized
-document are `TRANSITION_REFUSED` (`stage: a finalized document is reopened by its first save`) until `gdr-reopen`
-was performed, and a workflow with the option cannot declare a transition on `save` from a finalized state into a
-finalized state (xref:design.adoc#GDR-FORMS-18[Design, GDR-FORMS-18]).
+Source: `ReopeningTest#firstSaveReopens`. The one save commit holds the edits and the state editing starts in, `draft`
+in the default workflow, and the next finalize creates the next version. It needs the right of that transition and no
+identity verification, and reopens the document also without a change of content. The next version is reviewed anew: the
+verdicts are deleted and the list of the persons who saved is emptied. After a finalize that made no version the list
+and the requests for changes stay, and the approvals are deleted. A finalized state without the transition `save` takes
+no content. `complete` and `reopen` of a stage on a finalized document are `TRANSITION_REFUSED` (`stage: a finalized
+document is reopened by its first save`) until it was reopened (xref:design.adoc#GDR-FORMS-18[Design, GDR-FORMS-18]).
 
-*The reviewed commit.* A call that finalizes what a reviewer saw names the commit the application showed, the tip
-of the document's target branch at that time:
+*The reviewed revision.* A call that decides about what a reviewer saw names the revision the application showed:
 
 [source,java]
 ----
-transitions.perform(reviewer, attestation, key, "approve", Change.of(List.of(), "Approve").reviewed(shown));
+DocumentRevision shown = transitions.revision(key).value();
+// show the document at shown.commitId(), then
+transitions.perform(reviewer, attestation, key, "approve", Change.of(List.of(), "Approve").ofRevision(shown.revision()));
 ----
 
-Source: `ReviewedRevisionTest#reviewedTipIsFinalized`. When the branch has moved on, before or during the call, the
-call is `CHANGED_SINCE_REVIEW` with nothing saved: show the reviewer the current revision and perform again with its
-commit. Such a call carries no edits of content and its caller holds no draft with changed content, else it is
-`CHANGED_SINCE_REVIEW` too. A finalize can fail after its save; the tip of the branch is then the commit of that save.
-The retry passes the commit first reviewed, not the current tip, and is resumed. For a numbered
-kind the entry must be unchanged since the commit; saves of other entries do not count. `shown` is a full commit id;
-a call without `reviewed` finalizes the tip its save finds (xref:design.adoc#GDR-FORMS-19[Design, GDR-FORMS-19]).
+Source: `IntegrityFixtures.onRevision`, `NamedRevisionTest`. A revision is the digest of the content of a document:
+another value, file, file name or mode gives another one; a completed stage, a verdict and a regenerated output do not.
+When the document is at another revision, before or during the call, the call is `CHANGED_SINCE_REVIEW` with nothing
+saved: show the reviewer the current revision and perform again with it. Such a call carries no edits of content and its
+caller holds no draft with changed content, else it is `CHANGED_SINCE_REVIEW` too.
 
-*Distinct performers.* `distinct-from` on a transition lists transitions: the person who performed the newest of
-them since the last version may not perform it. `editors` in the list stands for every author of a save since the
-last version, whatever wrote the save: an edit, a stage operation or another transition. For a transition that leaves
-a finalized state, both count from the version before the one that state made, so the rule covers the people behind
-the version the document is in. `publish` from `approved` with `distinct-from submit` is refused for the person who
-submitted the approved version (`VerifyFourEyesTest#transitionOutOfAFinalizedState` reads such a history); with
-`distinct-from editors` it is refused for everyone who saved since the version before, the
-approver included, whose approval saved the commit that entered `approved`
-(`DistinctFromAfterVersionTest`). With the two clauses above,
-`approve` is refused for the person who submitted, `release` for everyone who saved the document since its last
-version, each as
-`SAME_PERSON`, before the identity verification and nothing saved. A call on a transition with `editors` carries no
-edits of content, and a commit an application writes through `StoreWriter` with the trailer of such a transition and
-changed content makes its author an editor. The detail names no person (xref:design.adoc#GDR-FORMS-20[Design, GDR-FORMS-20]).
+`reviewed(commitId)` names a commit, in addition or instead. It must lie in the history of the branch and hold the
+revision the branch is at. Name it to bind a finalize to a commit whose signatures you verified
+(xref:../../doc/duties.adoc#_signatures_at_run_time[Duties, Signatures at run time]). A finalize can fail after its
+save; the retry passes the revision or the commit first reviewed and is resumed. A finalize without either takes the tip
+its save finds (xref:design.adoc#GDR-FORMS-19[Design, GDR-FORMS-19]).
 
-The rule reads who performed a listed transition from its commit. A listed transition on `save` that stays in its state
-and changes nothing would leave none, so it is refused as `NOTHING_RECORDED`
-(`FourEyesTest#listedTransitionWithoutChange`); with an edit it is performed. A call that is repeated because its answer
-was lost is refused the same way when its first save reached the remote: read the commits of the document to tell the two
-apart, since that commit names the performer in its trailer `Actor`. For a sign-off without edits, give the
-sign-off a state of its own, such as `signed-off` between `review` and `approved`: the change of state is then the
-commit. A transition on `intermediate-save` cannot be listed.
+[#review]
+=== Have a document reviewed by other persons
+
+A state that calls `document.review` gives a document the acts of a review. With `approvals = 2`, a finalize takes the
+approval of two persons who saved nothing:
+
+[source]
+----
+state review
+    review-right approve approver
+    review-right changes approver
+    review-right finalize publisher
+    call document.review(approvals = 2)
+        finalized -> approved
+        withdrawn -> draft
+----
+
+The acts are transitions like every other: `perform` takes their ids, and `possible` lists them in the state that calls.
+
+[cols="1,4",options="header"]
+|===
+|Act |What it does
+
+|`save` |saves content and stays in review. The approvals given before no longer count
+|`approve` |records the approval of its performer on the revision the call names
+|`changes` |records a request for changes of that revision; while it stands, nobody finalizes the revision
+|`finalize` |creates the version once the revision has its approvals and no request for changes; requires identity
+verification
+|`withdraw` |leads back to editing
+|===
+
+[source,java]
+----
+transitions.perform(reviewer, attestation, key, "approve",
+        Change.of(List.of(), "Approve").ofRevision(shown.revision()).note("Figures checked."));
+FormsResult<List<ReviewRecord>> verdicts = transitions.reviews(key);
+----
+
+* `approve` and `changes` must name the revision or a commit, else they are `MALFORMED`; only they carry a note, at most
+  10,000 characters. The note stands in the record below `gdr/reviews/` and is never logged.
+* Nobody who saved content since the last version gives a verdict (`SAME_PERSON`), and nobody gives two on one revision
+  (`VERDICT_GIVEN`). Who wrote the draft does not matter: the person whose save brought it onto the branch counts.
+* A person who approved and then saves content is an editor. That approval counts no more, also when the content is put
+  back afterwards.
+* A person who approved may finalize. A finalize asks neither another person nor a right of its own unless the unit
+  declares one with `review-right`.
+* A request for changes is answered by changing the content: save first, then finalize. A finalize that changes the
+  content itself is refused while any request stands.
+* With `approvals = 0`, as in the default workflow, verdicts are recorded and a request for changes blocks the finalize;
+  no approval is needed.
+* Two persons who approve at the same time are both counted.
+* A transition out of a finalized state that finalizes again, as `supersede`, needs the approvals of the revision too.
+  A unit that calls the review may not finalize past it from another state.
+
+Source: `ReviewTest`. The state of the document is the calling state for every reader: a template, the search, the
+listing and the inbox show `review` (`ReviewTest#stateOfTheDocument`). `VerifyFourEyes` checks the approvals from CI
+(<<check-the-review-from-ci>>; xref:design.adoc#GDR-FORMS-20[Design, GDR-FORMS-20]).
 
 The rules hold for the writes of `DocumentTransitions` and `Attachments`. A save an application makes through
 `StoreWriter` directly is checked for none of them.
@@ -736,7 +773,8 @@ What a search answers instead of a list:
   (`tags.allOf[0]: no entry of its tag catalog`): an unknown kind, state, stage or tag is never an empty list;
 * `MALFORMED` for a document that cannot be read as one of its kind, naming its key: a file or a part that cannot be
   decoded, a part whose property `document.yaml` holds as well, data nested too deep, a file whose reserved key `gdr` is
-  no mapping or holds a state, a status that cannot be decoded, and a file that records another kind. The search fails as a whole and
+  no mapping or holds a state, a status that cannot be decoded, one of these files that is a symbolic link or larger than
+  16 MiB, and a file that records another kind. The search fails as a whole and
   returns no partial list.
 
 A document whose data can be decoded but no longer match its schema, after a value left an enumeration for example, is
@@ -1340,14 +1378,15 @@ In code, `new OutputCheck(kind, schema, units, template).check(repository, revis
 `MALFORMED`, naming neither kind (`OutputCheckTest.otherKindRecorded`). The main class is given a collection and no
 kind, so it does not compare the recorded kind.
 
-=== Check the distinct performers from CI
+[#check-the-review-from-ci]
+=== Check the review from CI
 
-`DocumentTransitions` refuses a transition whose `distinct-from` names its performer. `VerifyFourEyes` reports the
-versions in a repository that break the rule nevertheless, such as one finalized before the rule was declared or
-through `StoreWriter` under a transition's id. A version is a Git tag that points at the version commit of its
-document and number on `main` (`VersionTags` of `git-store`); a tag of that name anywhere else is none, ends no range
-of commits the rule reads, and is reported. It runs beside `VerifySignatures` of `git-store`, on the same clone and
-with the same allowed signers:
+`DocumentTransitions` decides a finalize by the persons and verdicts the document holds below `gdr/`. Whoever may push
+past the application can write such a file. `VerifyFourEyes` holds the files of every version, of the kinds whose
+workflow asks at least one approval, against the commits that made it, and reports a version they do not bear out. A
+version is a Git tag that points at the version commit of its document and number on `main` (`VersionTags` of
+`git-store`); a tag of that name anywhere else is none, ends no range of commits the check reads, and is reported. It
+runs beside `VerifySignatures` of `git-store`, on the same clone and with the same allowed signers:
 
 [source,text]
 ----
@@ -1372,34 +1411,35 @@ kinds=1 versions=3
 ----
 
 Source: `VerifyFourEyesCompletenessTest#printsWhatItChecked`. `kinds` counts the kinds of the alias whose workflow
-declares `distinct-from`, `versions` the versions of these kinds the run checks, those it reports as not checked for
-their path included; with `--since` the line ends with `left-out=<n>`, the versions the option leaves out, which
-`versions` does not count. A run over such kinds that finds no version of any of them, as on a clone made without its tags,
-prints `INCOMPLETE versions: no version to check` on standard error and ends with `2`, or with `1` when it has a
-finding (`#aCloneThatDoesNotHoldEverythingDoesNotPass`, `#aFindingKeepsItsExitCode`). So a job for a repository without a version fails until the first
-one is finalized: add it with the first version. An alias of which no kind declares the rule ends with `0` and
-`kinds=0 versions=0`. Compare the counts with what you expect: a run over the wrong alias or configuration
-directory shows there.
+calls the review with at least one approval, `versions` the versions of these kinds the run checks, those it reports as
+not checked for their path included; with `--since` the line ends with `left-out=<n>`, the versions the option leaves
+out, which `versions` does not count. A run over such kinds that finds no version of any of them, as on a clone made
+without its tags, prints `INCOMPLETE versions: no version to check` on standard error and ends with `2`, or with `1`
+when it has a finding (`#aCloneThatDoesNotHoldEverythingDoesNotPass`, `#aFindingKeepsItsExitCode`). A single kind
+without a version is named on standard error, `INCOMPLETE <kind>: no version to check`, and changes no exit code. So a
+job for a repository without a version fails until the first one is finalized: add it with the first version. An alias
+of which no kind asks approvals ends with `0` and `kinds=0 versions=0`. Compare the counts with what you expect: a run
+over the wrong alias or configuration directory shows there.
 
-*Give it the allowed signers.* The rule reads who performed a transition from the trailers of commits, and only a
+*Give it the allowed signers.* The check reads who saved and who approved from the trailers of commits, and only a
 valid signature says that the store wrote them. With `--allowed-signers <file>` the run verifies the commits of `main`
-as `VerifySignatures` does, a key restricted with `paths` included, and reports every version whose rule read a commit
+as `VerifySignatures` does, a key restricted with `paths` included, and reports every version whose check read a commit
 without a valid signature, the version commit included, as `<reference> <version commit> UNVERIFIED <transition>`,
-with the exit code `1` (`#anUnsignedCommitDecidesNoVersion`). A version that breaks the rule is `SAME_PERSON`
-whatever its signatures say (`#aSignedHistoryIsJudgedByTheRule`). The file must come from the trusted CI
+with the exit code `1` (`#anUnsignedCommitDecidesNoVersion`). A version with a problem of its own is reported with that
+problem whatever its signatures say (`#aSignedHistoryIsJudgedByTheRule`). The file must come from the trusted CI
 configuration, never from the checkout under verification, as for `VerifySignatures`
-(xref:../../git-store/doc/usage.adoc#_verify_signatures_and_anchors_from_ci[Using `git-store`, Verify signatures and anchors from CI]).
-Without the option the run prints
-`signatures: not read, the rule is applied to commits nobody verified (--allowed-signers)` on standard error and
-judges the trailers as they are: its `0` then says nothing about a commit pushed past the store.
+(xref:../../git-store/doc/usage.adoc#_verify_signatures_and_anchors_from_ci[Using `git-store`, Verify signatures and
+anchors from CI]). Without the option the run prints `signatures: not read, the rule is applied to commits nobody
+verified (--allowed-signers)` on standard error and judges the trailers as they are: its `0` then says nothing about a
+commit pushed past the store.
 
 Exit codes:
 
-* `0`: no checked version breaks the rule, the run read every version and, with `--allowed-signers`, no rule read a
+* `0`: no checked version has a problem, the run read every version and, with `--allowed-signers`, no check read a
   commit without a valid signature;
-* `1`: at least one version breaks the rule, each as one line `<reference> <version commit> SAME_PERSON <transition>`
-  per transition on standard output; or a rule read a commit without a valid signature (`UNVERIFIED`, as above); or
-  the run left something unread:
+* `1`: at least one version has a problem, one line `<reference> <version commit> <problem> <transition>` each on
+  standard output; or a check read a commit without a valid signature (`UNVERIFIED`, as above); or the run left
+  something unread:
 ** a tag of the name of a version that is none, one line `<reference> <object id> NOT_A_VERSION` on standard output
    (`ForeignVersionTagTest`);
 ** a version whose version commit holds no file of its document at a path of the run, one line
@@ -1417,23 +1457,34 @@ Exit codes:
   version for one that is not there (xref:../../git-core/doc/design.adoc#GDR-CORE-23[`git-core` Design, GDR-CORE-23];
   `VerifyFourEyesTest#versionTagThatIsNoReference`).
 
-A version whose version commit names no transition of the workflow, or no performer, has no rule to apply: it is
-reported on standard error as `not checked`, and that line does not change the exit code. With `--allowed-signers`
-a version commit without a valid signature that names a transition with the rule is `UNVERIFIED` all the same, also
-where it names no performer, and ends the run with `1`. No line names a person, a key or a principal.
+The problems of a version:
 
-The rule is applied to the transition of the version commit and to every commit between the version before and it
-that names a transition with `distinct-from`, so a rule on a transition on `save` is checked as well
-(`VerifyFourEyesTest#ruleOnASave`), and one on a transition out of a finalized state from the version before the one
-that state made (`VerifyFourEyesTest#transitionOutOfAFinalizedState`). The saves after the highest version of a
-document belong to no version yet and are checked with the version that will hold them.
+[cols="1,4",options="header"]
+|===
+|Problem |Meaning
 
-*The limit.* The check applies the workflow of `<configuration-dir>` as it is when the check runs. The repository of
-the documents does not hold the workflow, so the check cannot know the rule that was in force when a version was
-finalized: a version finalized before `distinct-from` was declared is judged by it. Pass `--since <commit>`, the full
-id of the commit of `main` from which the rule holds, to leave out the versions that commit holds; without it the
-whole history is checked (`VerifyFourEyesTest#reportsVersionsThatBreakTheRule`). A transition that was renamed or
-removed since is `not checked`.
+|`EDITOR_MISSING` |a commit since the version before changed content, and the list of the persons who saved leaves out
+its actor or it names none: content that came past `DocumentTransitions`
+|`REVIEWER_UNKNOWN` |a verdict names a person, and no commit of that person brought it in, or somebody brought it back
+after its removal
+|`APPROVALS_MISSING` |fewer approvals of the finalized revision, by persons who saved nothing, than the workflow asks.
+An approval of another revision does not count
+|`CHANGES_REQUESTED` |somebody asks for changes of the finalized revision, also when the request was removed past
+the application
+|`UNREADABLE` |the status or a verdict of the version cannot be read
+|===
+
+`<transition>` is the one the version commit names, `-` when it names none of the workflow. No line names a person, a
+key or a principal. The saves after the highest version of a document belong to no version yet and are checked with the
+version that will hold them.
+
+*The limit.* The check applies the workflow of `<configuration-dir>` as it is when the check runs. The repository of the
+documents does not hold the workflow, so the check cannot know the rule that was in force when a version was finalized:
+a version finalized before the workflow asked approvals is judged by what it asks now. Pass `--since <commit>`, the full
+id of the commit of `main` from which the rule holds, to leave out the versions that commit holds; without it the whole
+history is checked (`VerifyFourEyesTest#reportsVersionsThatBreakTheRule`). The same applies to the stages: declaring or
+removing a stage for a part that documents hold changes their revision. An approval of an open review is then given
+again, and the versions finalized before are left out with `--since`.
 
 [#ci-clauses]
 === Clauses of the application in the three main classes
@@ -1581,9 +1632,10 @@ stage, and perform again.
 on every finalize and on `complete`.
 |Nothing saved. `Result.Refused` holds the JSON Pointers of the missing fields; fill them, perform again.
 |`MISMATCH` |`OutputCheck` found an output that differs from the regenerated one, or is missing.
+A retry of a finalize that failed after its save met a tip with such an output.
 |Nothing written; the detail names the output paths only. The output was written outside a save of `git-forms`, or
 under another template or schema than the check's. A save through `DocumentTransitions` regenerates the output from
-the data of the attempt.
+the data of the attempt; for a document in a frozen state, put the file back on its branch.
 |`TRANSITION_REFUSED` |The workflow has no such transition or stage, the current state does not allow it, a stage
 does not apply, is already completed or is not completed, or the call changes content in a state without the
 transition `save` (`content: the current state offers no save`).
@@ -1596,23 +1648,25 @@ edits or from the caller's draft (`access: denied for changed content`).
 answers otherwise; `possible` tells beforehand.
 |`DOCUMENT_FROZEN` |The document is in a state marked `frozen`, on the clone or on the tip a save commits on.
 |Nothing written, and nothing changes the document any more. `possible` answers `frozen()`.
-|`CHANGED_SINCE_REVIEW` |The call names a reviewed commit, and the branch has moved on from it, or the call would save
-content of its own.
-|Nothing saved. Show the reviewer the current revision and perform again with its commit, without edits. The retry of a
-finalize that failed after its save is the exception: it passes the commit first reviewed, not the current tip.
-|`SAME_PERSON` |`distinct-from` of the transition names the caller: the last performer of a listed transition, or
-with `editors` an author of a save, since the last version, or since the version before it for a transition that
-leaves a finalized state.
-|Nothing saved, and the verifier was not called on a first call. Another person performs the transition; `possible`
-answers the reason `PERFORMER_EXCLUDED`.
-|`NOTHING_RECORDED` |A `distinct-from` lists the transition, and its save changed nothing, so no commit would name its
-performer.
-|Nothing saved. The draft held nothing the branch lacks and is settled, as after every save that changes nothing. Perform
-the transition with an edit, or give a sign-off without edits a state of its own.
+|`CHANGED_SINCE_REVIEW` |The call names a reviewed revision or commit, and the document is at another revision, or the
+call would save content of its own.
+|Nothing saved. Show the reviewer the current revision and perform again with it, without edits. The retry of a
+finalize that failed after its save passes the revision or commit first reviewed.
+|`SAME_PERSON` |The caller gives a verdict and saved content since the last version.
+|Nothing saved, and the verifier was not called on a first call. Another person gives it; `possible` answers the reason
+`SAVED_CONTENT`.
+|`VERDICT_GIVEN` |The caller has given a verdict on this revision.
+|Nothing saved. The first verdict stands; `possible` answers the reason of the same name.
+|`APPROVALS_MISSING` |The revision has fewer approvals of persons who saved nothing than the workflow asks, or the
+finalize brings changed content.
+|Nothing saved. Further persons approve; `possible` answers the reason of the same name.
+|`CHANGES_REQUESTED` |Somebody asks for changes of this revision.
+|Nothing saved. Change the content, which makes another revision, and have it approved; `possible` answers the reason of
+the same name.
 |`IDENTITY_NOT_VERIFIED` |The `IdentityVerifier` returned `NOT_VERIFIED`.
 |Nothing written. Perform again once the user is verified; every perform calls the verifier again.
-|`SAVED_NOT_FINALIZED` |The save succeeded, but the finalize only completed an earlier finalize, whose version holds
-an earlier save: for a numbered entry also when that save has the same data.
+|`SAVED_NOT_FINALIZED` |The save succeeded, but the finalize completed an earlier finalize, whose version holds an
+earlier save, and the second finalize of the same call created no version of the saved state either.
 |The saved state stays on the working or collection branch; perform the same transition again to finalize it. A new
 numbered entry is performed under `Result.NotPerformed.allocatedKey()`, which allocates no second number. Only a
 finalize that is not complete is performed again: once a version holds the commit that entered the state, the same
@@ -1716,7 +1770,7 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 * `kinds.yaml`, a workflow unit, a file of stages and deadlines and a template: at most 1 MiB each
   (`KindConfiguration.MAX_FILE_BYTES`, `DocumentUnits.MAX_FILE_BYTES`, `StageSet.MAX_FILE_BYTES`,
   `DocumentTemplate.MAX_TEMPLATE_BYTES`).
-* The status `gdr/status.yaml` of a document: at most 4,096 bytes. `git-forms` writes it; a larger one is
+* The status `gdr/status.yaml` of a document: at most 65,536 bytes. `git-forms` writes it; a larger one is
   `MALFORMED`.
 * A refusal of a workflow unit names at most five findings.
 * YAML and data: at most 128 nested levels, a number of at most 1,000 digits and an exponent of at most 1,000 in
@@ -1788,7 +1842,7 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   read the alias at the root, and for an alias with a path `ListDocuments` finds no document and reports none.
   `VerifyFourEyes` reports every version it finds no directory of at a path of the run and exits `1`; it takes the
   option once per path of the alias in the repository, `ListDocuments` and `VerifyOutput` take it once.
-* The rules of a workflow for every writer (frozen state, reopen on save, reviewed commit, distinct performers) hold
+* The rules of a workflow for every writer (frozen state, reopening, reviewed revision, review by other persons) hold
   for `DocumentTransitions` and `Attachments`; a save through `StoreWriter` directly is not checked.
 * A call accepts changes only to files in the directory of the document or entry it names. An edit, or a file the
   caller's draft changes, outside it or below its reserved directory `gdr/` refuses the call as `MALFORMED`, with
@@ -1805,11 +1859,11 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   the commits a version holds: a save after the highest version of a document is not checked before the next version.
   It needs the whole history and all tags, and refuses a shallow repository and a run that finds no version; without
   `--allowed-signers` it judges trailers nobody verified and says so.
-* `distinct-from` on a transition out of a finalized state reaches one version back. Behind a chain of finalized
-  states, such as `approved`, `signed`, `published`, the rule on the transition out of the second does not see the
-  people behind the first: declare the rule on the transition into each of them. Where a finalized state is entered
-  on `save`, or its finalize was left unfinished, the rule counts the commits of the version before as well and
-  refuses more people than it needs to.
+* The list of the persons who saved stands in the status of the document, a file of at most 65,536 bytes. A save whose
+  status would be longer is refused as `MALFORMED`, nothing saved; the next version starts a new list
+  (`SavedPersonsTest#listBeyondItsBound`). A note of a verdict has at most 10,000 characters.
+* A commit an application writes through `StoreWriter` directly puts nobody on that list: its author could approve.
+  `VerifyFourEyes` reports the version as `EDITOR_MISSING` when the workflow asks at least one approval.
 * A state that is renamed or removed in a workflow unit leaves the documents that are in it without a declared
   state, and so does a unit of another id. Such a document is read, listed and found with the state its status names,
   behind `?` where the unit declares a state of that name, and written by nothing: every transition, stage

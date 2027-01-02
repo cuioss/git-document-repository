@@ -215,7 +215,7 @@ final class ContentChange {
     }
 
     /** The data of a YAML file without the named keys of {@code gdr}, or {@code null} for no file or no mapping. */
-    private static @Nullable Map<String, @Nullable Object> data(Optional<byte[]> content, String... libraryKeys) {
+    static @Nullable Map<String, @Nullable Object> data(Optional<byte[]> content, String... libraryKeys) {
         @Nullable String text = content.map(YamlReader::decodeUtf8).orElse(null);
         if (text == null) {
             return null;

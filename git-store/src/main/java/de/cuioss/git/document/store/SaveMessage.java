@@ -19,8 +19,8 @@ import java.util.Objects;
 
 /**
  * The message of a save commit as the caller gave it, with the checked trailers of the caller's attestation: composed
- * into the commit message once the save knows its target, before anything is read from the clone. A message with a
- * line that starts with {@code ---} is refused ({@link IdentityTrailers#checkMessage}); a blank one is replaced by
+ * into the commit message once the save knows its target, before anything is read from the clone. A message that would
+ * hide or imitate the trailers of the store is refused ({@link IdentityTrailers#checkMessage}); a blank one is replaced by
  * {@link #defaultSubject}; a finalize subject, of whichever document and onto whichever branch, is reserved for a
  * finalize ({@value #FINALIZE_SUBJECT}); the trailers follow the subject ({@link IdentityTrailers#append}).
  *
@@ -51,8 +51,8 @@ record SaveMessage(IdentityTrailers.Checked identity, String message) {
      *
      * @param pseudonym the pseudonym of the author, written as the trailer {@code Actor}
      * @param key       the document or entry
-     * @return {@link StoreOutcome#OK} with the commit message; {@link StoreOutcome#MALFORMED} for a line that starts
-     *         with {@code ---} (detail {@value IdentityTrailers#MESSAGE_DIVIDER}) or a finalize subject (detail
+     * @return {@link StoreOutcome#OK} with the commit message; {@link StoreOutcome#MALFORMED} for a message
+     *         {@link IdentityTrailers#checkMessage} refuses (its detail) or a finalize subject (detail
      *         {@value #FINALIZE_SUBJECT}), never with the message; or the refusal of {@link IdentityTrailers#append}
      */
     StoreResult<String> compose(String pseudonym, DocumentKey key) {

@@ -172,7 +172,7 @@ class WorkflowStepUpTest {
         var requiring = workflow.transitions().stream().filter(Transition::stepUp).map(Transition::id)
                 .toList();
 
-        assertEquals(List.of("approve", "supersede"), requiring, "the finalize transitions of the default workflow");
+        assertEquals(List.of("finalize", "supersede"), requiring, "the finalize transitions of the default workflow");
     }
 
     @Test

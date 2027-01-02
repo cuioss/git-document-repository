@@ -284,15 +284,17 @@ class AnchorEngineTest {
     /** A per-document repository whose working branch forked from {@code main}, ready to finalize and to save. */
     private static DocumentKey forked(Repository remote) throws IOException {
         var key = document();
-        var main = commit(remote, StoreReferences.MAIN);
-        commit(remote, StoreReferences.target(key), main);
+        var base = Map.of(word(), word());
+        var main = BranchHoldTest.commit(remote, StoreReferences.MAIN, null, base);
+        BranchHoldTest.commit(remote, StoreReferences.target(key), null,
+                BranchHoldTest.files(base, InputFixture.below(key, word()), word()), main);
         return key;
     }
 
     private SaveResult.Saved save(StoreWriter writer, DocumentKey key) {
         var author = persons.caller(pseudonym());
         value(writer.draft(author, key,
-                List.of(new GitTreeEdit.Put(word(), word().getBytes(StandardCharsets.UTF_8))), word()));
+                List.of(InputFixture.put(InputFixture.below(key, word()), word())), word()));
         return assertInstanceOf(SaveResult.Saved.class, writer.save(author, ATTESTATION, key, Map.of(), word()),
                 "the save is saved");
     }
@@ -475,7 +477,7 @@ class AnchorEngineTest {
             var main = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, keys.unrestricted(), base);
             var key = document();
             BranchHoldTest.commit(remote.repository(), StoreReferences.target(key), keys.unrestricted(),
-                    BranchHoldTest.files(base, paths.inside(), word()), main);
+                    BranchHoldTest.files(base, InputFixture.below(key, word()), word()), main);
             var heldBranch = StoreReferences.HEADS + "c" + word();
             var offending = BranchHoldTest.commit(remote.repository(), heldBranch, keys.restricted(),
                     BranchHoldTest.files(base, paths.outside(), word()), main);

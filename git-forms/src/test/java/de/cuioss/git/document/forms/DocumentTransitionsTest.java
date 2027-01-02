@@ -342,6 +342,18 @@ class DocumentTransitionsTest {
         }
     }
 
+    /** Moves a reference to a commit the repository holds, forcing it. */
+    static void move(Repository repository, String ref, ObjectId commit) {
+        try {
+            RefUpdate update = repository.updateRef(ref);
+            update.setNewObjectId(commit);
+            update.setForceUpdate(true);
+            update.update();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     static @Nullable ObjectId tip(Repository repository, String ref) {
         try {
             Ref found = repository.exactRef(ref);
@@ -532,9 +544,12 @@ class DocumentTransitionsTest {
         return open(temp, remote, perDocumentDefinition(TestWorkflow.defaults()), new TestSigning(Integer.MAX_VALUE));
     }
 
-    /** Seeds {@code main} on the remote, which every finalize merges into. */
+    /**
+     * Seeds {@code main} on the remote, which every finalize merges into, without a file: a branch a test writes onto it
+     * holds the files of its document only, and would delete any other one.
+     */
     static ObjectId seedMain(LocalRemote remote) {
-        return commit(remote.repository(), StoreReferences.MAIN, Map.of("README.adoc", bytes("= Register\n")));
+        return commit(remote.repository(), StoreReferences.MAIN, Map.of());
     }
 
     private static List<GitTreeEdit> complete(DocumentKey key, String title) {
@@ -900,7 +915,7 @@ class DocumentTransitionsTest {
                     () -> assertEquals("= Second\nOwner: owner\nState: review\n\nA concurrent summary.\n", output,
                             "the data of the commit and the fragment of the moved tip"),
                     () -> assertEquals(FormsOutcome.OK,
-                            new OutputCheck(perDocument(), schema(), DocumentUnits.defaultUnits(), template()).check(remote.repository(), target)
+                            new OutputCheck(perDocument(), schema(), TestWorkflow.defaults().units(), template()).check(remote.repository(), target)
                                     .outcome(), "the committed output matches its data"));
         }
     }
@@ -1030,7 +1045,10 @@ class DocumentTransitionsTest {
             value(fixture.writer().fetch());
             assertInstanceOf(DocumentTransitions.Result.NotPerformed.class,
                     fixture.perform(author, ATTESTATION, key, "approve", List.of()), "the first finalize is refused");
-            var other = commit(remote.repository(), target, stored(document, "Other", "owner", "approved"),
+            Map<String, byte[]> further = new LinkedHashMap<>();
+            files(remote.repository(), target).forEach((path, text) -> further.put(path, bytes(text)));
+            further.put(directory(key) + "notes.txt", bytes("Another file"));
+            var other = commit(remote.repository(), target, further,
                     Objects.requireNonNull(tip(remote.repository(), target)));
             signing.allowEvery();
             // the fetch of the retry brings the other save; a third save lands before the finalize fetches

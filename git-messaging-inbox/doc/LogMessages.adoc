@@ -51,7 +51,8 @@ uses the draft; the draft expiry of the store deletes it.
 |GIT_MESSAGING_INBOX-102 |GIT_MESSAGING_INBOX |The retention kept the expired messages of one inbox: %s
 |Logged when `Inbox.expire` could not save one inbox: the outcome of the save. A later run removes the messages.
 |GIT_MESSAGING_INBOX-103 |GIT_MESSAGING_INBOX |The retention kept %s files that cannot be read as messages
-|Logged when `Inbox.expire` found such files: their number. Only `Inbox.erase` removes them, or a commit by hand.
+|Logged when `Inbox.expire` found such files, those no send writes included: their number. Only `Inbox.erase` removes
+them, or a commit by hand.
 |===
 
 == ERROR Level (200-299)

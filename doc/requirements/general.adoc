@@ -160,6 +160,8 @@ key source that cannot be reached; a save whose per-attempt step refused with it
   error response); the subject stays pending
 * a signing key source that refuses
 * a save whose per-attempt step refused; nothing is pushed (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3])
+* a finalize of a document whose branch changes paths outside it; detail
+  `<branch>: <n> changed paths outside the document` (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6])
 * a draft expiry from a thread holding the shared side of the clone's maintenance lock, such as a re-entering save
   step, instead of a deadlock; detail
   `maintenance: re-entered from a callback that holds the shared lock` (xref:git-store.adoc#GDR-STORE-7[GDR-STORE-7])
@@ -176,13 +178,18 @@ operator makes in that source; no operation raises it today, since `PersonDirect
 (xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19])
 |`MALFORMED` |malformed a|
 * start: a configuration that lacks a required key, or holds a malformed value, an invalid or duplicate alias, a
-  remote with user information or an anchor key equal to the commit-signing key, or names a provider that is missing,
-  not unique or whose id cannot be read
+  remote with user information, an unknown key in a section of `git-store` or an anchor key equal to the commit-signing
+  key, or names a provider that is missing, not unique or whose id cannot be read
 * a content a codec cannot decode
-* a save whose expected blob id is no full object id; the detail names the argument `expectedBlobIds`
+* a save whose expected blob id is no full object id, or whose expected path is no path of a repository; the detail
+  names the argument `expectedBlobIds`
   (xref:git-store.adoc#GDR-STORE-5[GDR-STORE-5])
 * a finalize that would write a gitlink; detail `entry: a gitlink path cannot be finalized`
   (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6])
+* a finalize that would change a path whose name is not UTF-8; detail
+  `entry: a name that is not UTF-8 cannot be finalized` (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6])
+* a save whose message could hide or imitate a trailer of the store; the detail names the rule, never the message
+  (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13])
 * a save of a draft holding a gitlink among its changed paths (without a merge base with the base: every entry of its
   tree); detail `draft: a gitlink path cannot be saved`
   (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3])
@@ -210,21 +217,27 @@ exactly its constants:
 |`INVALID` |invalid |schema validation, typed links, a newly entered person field value that is not a current member
 |`MANDATORY_FIELDS_MISSING` |mandatory fields missing |a transition that checks `required`
 (xref:git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2])
-|`MISMATCH` |mismatch |check of the generated output
+|`MISMATCH` |mismatch |check of the generated output, a finalize completed by a retry
+(xref:git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5])
 |`TRANSITION_REFUSED` |transition refused |workflow
 |`ACCESS_DENIED` |access denied |a transition, a stage operation or a change of content whose right the application's
 access check denies (xref:git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5])
 |`DOCUMENT_FROZEN` |document frozen |a transition, a stage operation, an intermediate save and an attached file in a
 frozen state (xref:git-forms.adoc#GDR-FORMS-17[GDR-FORMS-17])
-|`CHANGED_SINCE_REVIEW` |changed since review |a transition with a reviewed commit the branch has moved on from, or
-that would save content of its own (xref:git-forms.adoc#GDR-FORMS-19[GDR-FORMS-19])
-|`SAME_PERSON` |same person |a transition whose `distinct-from` names its performer
+|`CHANGED_SINCE_REVIEW` |changed since review |a transition that names a reviewed revision or commit the document is no
+longer at, or that would save content of its own (xref:git-forms.adoc#GDR-FORMS-19[GDR-FORMS-19])
+|`SAME_PERSON` |same person |a verdict of a review by a person who saved content since the last version
 (xref:git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20])
-|`NOTHING_RECORDED` |nothing recorded |a transition on `save` that a `distinct-from` lists, when its save changes
-nothing (xref:git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20])
+|`VERDICT_GIVEN` |verdict given |a second verdict of a person on one revision
+(xref:git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20])
+|`APPROVALS_MISSING` |approvals missing |a finalize of a revision with fewer approvals than the workflow asks
+(xref:git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20])
+|`CHANGES_REQUESTED` |changes requested |a finalize of a revision somebody asks to change
+(xref:git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20])
 |`IDENTITY_NOT_VERIFIED` |identity not verified |a transition that requires identity verification, when the
 application's verifier returns not verified (xref:git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7])
-|`SAVED_NOT_FINALIZED` |saved, not finalized |transition on `finalize` whose finalize completed only an earlier one
+|`SAVED_NOT_FINALIZED` |saved, not finalized |transition on `finalize` that completed an earlier finalize and created no
+version of its own state
 |`STAGES_OPEN` |stages open |the transition out of the initial state and every finalize while an applicable stage is
 open; a `complete` whose predecessor stage is open. The detail names the open stages
 (xref:git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2], xref:git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5])
@@ -262,8 +275,8 @@ ends without a delivery
 |`UNKNOWN_RECIPIENT` |unknown recipient |a former member, or a pseudonym the directory holds no entry for
 (xref:git-messaging.adoc#GDR-MSG-3[GDR-MSG-3])
 |`NO_CHANNEL` |no channel |a requested type that `messaging.channels` maps to no channel
-|`DROPPED` |dropped |a delivery left out because its channel already serves the recipient in this call: a fallback
-landing there, or the later of two requested types on one channel
+|`DROPPED` |dropped |a delivery left out because its channel was already called for the recipient in this send: a
+fallback landing there, or the later of two requested types on one channel
 |`FAILED` |failed |a channel that reports a failed delivery
 |`UNAVAILABLE` |unavailable |a channel that cannot be reached
 |===

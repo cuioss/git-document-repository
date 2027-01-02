@@ -20,7 +20,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
@@ -119,12 +118,10 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
     /** The published state, holding {@code null} until attached; a read is published whole. */
     private final AtomicReference<@Nullable Published> state = new AtomicReference<>();
 
-    /** How many reads of the tip of {@code main} began ({@link #load()}); counted under the monitor of the instance. */
-    private final AtomicLong loads = new AtomicLong();
-
     /**
      * The writer of the current attachment, which tells whether the clone lacks {@code main} unchecked
-     * ({@link StoreWriter#takenOut()}); holds {@code null} until attached. Read without the monitor of the instance.
+     * ({@link StoreWriter#takenOut()}) and how often that happened ({@link StoreWriter#timesTakenOut(String)}); holds
+     * {@code null} until attached. Read without the monitor of the instance.
      */
     private final AtomicReference<@Nullable StoreWriter> attachedWriter = new AtomicReference<>();
 
@@ -146,15 +143,24 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
      */
     private final Runnable afterFailedRead;
 
-    private Catalogs(DirectoryConfiguration configuration, Runnable afterSubscribe, Runnable afterFailedRead) {
+    /**
+     * Runs in a reader between its question whether {@code main} is out and the one how often it was; nothing outside a
+     * test, which uses it to take {@code main} out and bring it back in that window.
+     */
+    private final Runnable beforeCount;
+
+    private Catalogs(DirectoryConfiguration configuration, Runnable afterSubscribe, Runnable afterFailedRead,
+            Runnable beforeCount) {
         this.configuration = configuration;
         this.afterSubscribe = afterSubscribe;
         this.afterFailedRead = afterFailedRead;
+        this.beforeCount = beforeCount;
     }
 
-    /** The default of {@link #afterSubscribe} and {@link #afterFailedRead}: nothing runs in the window. */
+    /** The default of every seam of a test: nothing runs in the window. */
     private static void nothingInWindow() {
-        // outside a test nothing runs between the subscription and the first read, or a failed read and its stale mark
+        // outside a test nothing runs between the subscription and the first read, between a failed read and its stale
+        // mark, or between the two questions of a reader
     }
 
     /**
@@ -194,14 +200,30 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
      * @return as {@link #from(Map)}
      */
     static DirectoryResult<Catalogs> from(Map<String, ?> tree, Runnable afterSubscribe, Runnable afterFailedRead) {
+        return from(tree, afterSubscribe, afterFailedRead, Catalogs::nothingInWindow);
+    }
+
+    /**
+     * Builds the catalogs from the configuration, unattached, with every seam of a test, among them what runs in a
+     * reader between its question whether {@code main} is out and the one how often it was.
+     *
+     * @param tree            the root of the configuration
+     * @param afterSubscribe  what runs after the subscription and before the first read of an attach
+     * @param afterFailedRead what runs after a failed read of a refresh and before the stale mark
+     * @param beforeCount     what runs in a reader between its two questions
+     * @return as {@link #from(Map)}
+     */
+    static DirectoryResult<Catalogs> from(Map<String, ?> tree, Runnable afterSubscribe, Runnable afterFailedRead,
+            Runnable beforeCount) {
         Objects.requireNonNull(afterSubscribe, "afterSubscribe");
         Objects.requireNonNull(afterFailedRead, "afterFailedRead");
+        Objects.requireNonNull(beforeCount, "beforeCount");
         StoreResult<DirectoryConfiguration> configuration = DirectoryConfiguration.from(tree);
         if (!configuration.isOk()) {
             return DirectoryResult.passOn(configuration);
         }
         return DirectoryResult.ok(new Catalogs(Objects.requireNonNull(configuration.value()), afterSubscribe,
-                afterFailedRead));
+                afterFailedRead, beforeCount));
     }
 
     /**
@@ -227,6 +249,9 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
      *         subscribed then, no snapshot stays published, every read is {@link StoreOutcome#UNAVAILABLE} again and a
      *         later attach is possible
      * @throws NullPointerException if an argument is {@code null}
+     * @throws IllegalStateException if the call runs inside a {@link SaveStep} or an anchor provider of a writer of
+     *                              the clone, where the subscription is refused ({@code StoreWriter.subscribe}), after
+     *                              the same rollback
      * @throws java.io.UncheckedIOException if the clone holds no {@code main} yet and its branches cannot be listed
      *                              in full, as with a reference file that is no reference: the subscription is
      *                              refused ({@code StoreWriter.subscribe}), after the same rollback
@@ -380,7 +405,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         }
         Published current = state.get();
         if (current != null) {
-            state.set(new Published(current.snapshot(), true));
+            state.set(new Published(current.snapshot(), true, current.timesOut()));
         }
         return true;
     }
@@ -403,13 +428,13 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
      * @throws RuntimeException any other unchecked exception, which propagates unchanged
      */
     private synchronized StoreResult<CatalogSnapshot> load() {
-        loads.incrementAndGet();
         Repository repository = clone;
         if (repository == null) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
         }
-        // read before the tip: what is read while the clone lacks main stays stale once main returned, until the read
-        // of the returned main, so no reader meets the empty state as current in between
+        // the count first, then whether main is out, then the tip: when main is taken out after the count was read, the
+        // count kept with the state differs from then on; when it was out before, the state is published stale
+        long timesOut = timesMainTakenOut();
         boolean lacking = lacksMain();
         StoreResult<MainTip> tip = MainTip.read(repository, CatalogSnapshot.scope(configuration));
         if (!tip.isOk()) {
@@ -418,8 +443,8 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         MainTip read = Objects.requireNonNull(tip.value());
         Published current = state.get();
         CatalogSnapshot previous = current == null ? null : current.snapshot();
-        // not while the clone lacks main: a tip read then is read again and published stale, as the comment above says
-        if (!lacking && current != null && !current.stale()
+        // not when main was out since the published read: no reader is answered from a state with an older count
+        if (!lacking && current != null && !current.stale() && current.timesOut() == timesOut
                 && Objects.equals(current.snapshot().commitId(), read.commitId())) {
             return StoreResult.ok(current.snapshot());
         }
@@ -429,8 +454,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         } catch (IOException e) {
             return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, WHAT + ": " + e.getClass().getSimpleName()));
         }
-        // asked once more: a hold may have taken main out since the first answer, and the tip read is then none
-        state.set(new Published(loaded, lacking || lacksMain()));
+        state.set(new Published(loaded, lacking, timesOut));
         LOGGER.info(GitDirectoryLogMessages.INFO.CATALOGS_LOADED, configuration.repository(), loaded.commitId(),
                 loaded.catalogCount());
         return StoreResult.ok(loaded);
@@ -450,34 +474,33 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         if (current.stale()) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
         }
-        // counted before the question: a read that begins after it may be the read of the returned main
-        long begun = loads.get();
+        // main may be out now, or have been out and returned since the state was read; the count changes while main is
+        // out, so a reader that meets main as returned in the first question meets the new count in the second
         if (lacksMain()) {
-            // kept beyond the return of main, until the read of the returned main: a caller told that the state is
-            // not served is not answered from the state of before in between
-            markStaleUnlessRead(current, begun);
             return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
         }
-        return null;
+        beforeCount.run();
+        return timesMainTakenOut() == current.timesOut() ? null : StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
     }
 
     /**
-     * Marks the state a reader was told is not served, unless a read of the tip began since the reader counted them
-     * and the clone holds {@code main} again: a read that began before the branch was told as lacking is none of
-     * the returned {@code main}.
-     * Under the monitor of the instance, as {@link #load()} is. The fetch that brings {@code main} back calls the
-     * listener, which reads the tip: a reader that comes before that read marks the state, also when {@code main} is
-     * back already, and the read then publishes anew; a reader that was delayed beyond the beginning of that read
-     * marks nothing, so it never marks the state of the returned {@code main}. A read that began while the clone
-     * lacked {@code main} publishes stale itself.
+     * The answer a reader gives from a published state, or that the state is no longer served: asked again after the
+     * answer is computed, so a reader that was delayed while {@code main} was out, repaired and fetched does not give the
+     * answer of before.
      *
-     * @param checked the published state the reader was answered about
-     * @param begun   the reads that had begun before the reader asked whether the clone lacks {@code main}
+     * @param current the state the answer comes from
+     * @param answer  the answer
+     * @return the answer, or {@link StoreOutcome#UNAVAILABLE} with {@value #STALE}
      */
-    private synchronized void markStaleUnlessRead(Published checked, long begun) {
-        if (state.get() == checked && (loads.get() == begun || lacksMain())) {
-            state.set(new Published(checked.snapshot(), true));
-        }
+    private <V> StoreResult<V> answered(@Nullable Published current, StoreResult<V> answer) {
+        @Nullable StoreResult<V> meanwhile = unavailable(current);
+        return meanwhile == null ? answer : meanwhile;
+    }
+
+    /** {@link #answered(Published, StoreResult)} for an answer of this module. */
+    private <V> DirectoryResult<V> answered(@Nullable Published current, DirectoryResult<V> answer) {
+        @Nullable StoreResult<V> meanwhile = unavailable(current);
+        return meanwhile == null ? answer : DirectoryResult.passOn(meanwhile);
     }
 
     /**
@@ -489,6 +512,12 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
     private boolean lacksMain() {
         @Nullable StoreWriter attached = attachedWriter.get();
         return attached != null && attached.takenOut().contains(MainTip.MAIN);
+    }
+
+    /** How often {@code main} was taken out of the clone; 0 while detached, when no published state is left. */
+    long timesMainTakenOut() {
+        @Nullable StoreWriter attached = attachedWriter.get();
+        return attached == null ? 0 : attached.timesTakenOut(MainTip.MAIN);
     }
 
     /**
@@ -565,7 +594,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         if (unavailable != null) {
             return unavailable;
         }
-        return StoreResult.ok(Objects.requireNonNull(current).snapshot());
+        return answered(current, StoreResult.ok(Objects.requireNonNull(current).snapshot()));
     }
 
     /**
@@ -588,7 +617,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         if (unavailable != null) {
             return unavailable;
         }
-        return Objects.requireNonNull(current).snapshot().resolve(catalog, id);
+        return answered(current, Objects.requireNonNull(current).snapshot().resolve(catalog, id));
     }
 
     /**
@@ -612,7 +641,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         if (unavailable != null) {
             return unavailable;
         }
-        return Objects.requireNonNull(current).snapshot().retired(catalog, id);
+        return answered(current, Objects.requireNonNull(current).snapshot().retired(catalog, id));
     }
 
     /**
@@ -634,7 +663,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         if (unavailable != null) {
             return DirectoryResult.passOn(unavailable);
         }
-        return Objects.requireNonNull(current).snapshot().entry(reference);
+        return answered(current, Objects.requireNonNull(current).snapshot().entry(reference));
     }
 
     /**
@@ -679,10 +708,10 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         Optional<StoreResult<List<CatalogEntry>>> refusedTag = EntryTags.checkQuery(query.tags(),
                 configuration::tagCatalog, snapshot);
         if (refusedTag.isPresent()) {
-            return refusedTag.get();
+            return answered(current, refusedTag.get());
         }
-        return snapshot.listed(query.catalog(), query.includeRetired(), text == null ? null : SearchText.fold(text),
-                query.tags());
+        return answered(current, snapshot.listed(query.catalog(), query.includeRetired(),
+                text == null ? null : SearchText.fold(text), query.tags()));
     }
 
     /**
@@ -704,7 +733,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         if (unavailable != null) {
             return DirectoryResult.passOn(unavailable);
         }
-        return Objects.requireNonNull(current).snapshot().texts(catalog);
+        return answered(current, Objects.requireNonNull(current).snapshot().texts(catalog));
     }
 
     /**
@@ -743,8 +772,11 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
                 + "]";
     }
 
-    /** A published snapshot and whether the last read failed since. */
-    private record Published(CatalogSnapshot snapshot, boolean stale) {
+    /**
+     * A published snapshot, whether the last read failed since, and how often {@code main} had been taken out of the clone
+     * when the read began.
+     */
+    private record Published(CatalogSnapshot snapshot, boolean stale, long timesOut) {
     }
 
     /** The subscription of one attachment: closing it closes the store's subscription and detaches the catalogs. */

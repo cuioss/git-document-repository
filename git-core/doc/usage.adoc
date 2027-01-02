@@ -224,6 +224,9 @@ Source: `InCoreWriterTest.commitOnParent`, `metadata` and `put`.
 
 * The value is the full id of the new commit; no reference moves.
 * `GitTreeEdit.Put` takes an optional mode (`Mode.EXECUTABLE_FILE`, `Mode.SYMLINK`); the default is a regular file.
+* To put a file in the place of a directory, delete every file of the directory in the same write. A write that deletes
+  some of them and leaves one out is refused, `edits: overlapping path` (`InCoreWriterTest`). A put at the directory
+  without any delete below it is not refused: it replaces the directory with all its files.
 * A `GitCommitSigning` in place of `null` signs the commit with the caller's JGit `Signer`.
 
 === Stream a blob in and out
@@ -317,6 +320,9 @@ object. A notes tree holds at most 1,000,000 notes (`GitNotes.MAX_NOTES`) and as
 read above that limit throws a `TreeTooLargeException`, and a `write` that would pass it is `FAILED` with the detail
 `TreeTooLargeException` and leaves the reference where it was (`GitNotesLimitTest`). Every write measures the whole
 notes tree, so its cost grows with the number of notes.
+
+To read a history of notes commits, read each one with a `NotesChain`, oldest first, instead of `GitNotes.notes`: it
+answers the notes the commit changed and reads only the trees that differ from the commit before (`NotesChainTest`).
 
 === Take a snapshot of a revision
 

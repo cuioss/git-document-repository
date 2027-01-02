@@ -20,10 +20,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 
@@ -67,6 +69,9 @@ import org.jspecify.annotations.Nullable;
  * reader turns into a {@link ReadFailure} like any other. A reader serves the thread of one transition.
  */
 final class CloneReader {
+
+    /** What is read, in the message of a failed read. */
+    private static final String COMMIT = "commit";
 
     /** The reader of the changes between two commits, stateless. */
     private static final RepositoryReader READER = new RepositoryReader();
@@ -306,68 +311,96 @@ final class CloneReader {
         }
     }
 
+    /**
+     * A file of a directory a commit brought in: none of its parents holds that content at the path.
+     *
+     * @param path     the path of the file
+     * @param blobId   the full blob id of its content
+     * @param commitId the full id of the commit
+     * @param actors   the values of its trailer {@value VersionHistory#ACTOR}
+     */
+    record Introduced(String path, String blobId, String commitId, List<String> actors) {
+    }
+
+    /**
+     * What the commits of a history did to the files of a directory.
+     *
+     * @param introduced the files they brought in, those of the newest commit first
+     * @param removed    the paths one of them does not hold although a parent of it does, a merge included
+     */
+    record FileChanges(List<Introduced> introduced, Set<String> removed) {
+
+        /** Copies both. */
+        FileChanges {
+            introduced = List.copyOf(introduced);
+            removed = Set.copyOf(removed);
+        }
+    }
+
+    /**
+     * The files of a directory the commits in the history of a tip outside the history of given commits brought in and
+     * removed, those of a reserved directory included. A merge brings in a file no parent holds, and none it took over.
+     *
+     * @param tipCommitId the full id of the commit whose history is read
+     * @param holding     the full ids of the commits whose history is left out; empty for the whole history of the tip
+     * @param directory   the directory, without a trailing {@code /}
+     * @return the files brought in and the paths removed
+     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
+     */
+    FileChanges fileChanges(String tipCommitId, List<String> holding, String directory) {
+        ObjectId tipId = ObjectId.fromString(tipCommitId);
+        List<Introduced> introduced = new ArrayList<>();
+        Set<String> removed = new HashSet<>();
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            walk.markStart(RepositoryReader.parseCommit(walk, tipId));
+            for (String held : holding) {
+                walk.markUninteresting(RepositoryReader.parseCommit(walk, ObjectId.fromString(held)));
+            }
+            Optional<RevCommit> next = RepositoryReader.next(walk, tipId);
+            while (next.isPresent()) {
+                commitsRead++;
+                RevCommit commit = next.get();
+                if (changes(walk, commit, directory)) {
+                    List<String> actors = RepositoryReader.read(commit, COMMIT,
+                            () -> List.copyOf(commit.getFooterLines(VersionHistory.ACTOR)));
+                    List<Map<String, String>> before = Arrays.stream(commit.getParents())
+                            .map(parent -> savedCommit(parent.name()).blobIds(directory)).toList();
+                    Map<String, String> held = savedCommit(commit.name()).blobIds(directory);
+                    before.stream().flatMap(parent -> parent.keySet().stream()).filter(path -> !held.containsKey(path))
+                            .forEach(removed::add);
+                    held.forEach((path, blobId) -> {
+                        if (before.stream().noneMatch(parent -> blobId.equals(parent.get(path)))) {
+                            introduced.add(new Introduced(path, blobId, commit.name(), actors));
+                        }
+                    });
+                }
+                next = RepositoryReader.next(walk, tipId);
+            }
+            return new FileChanges(introduced, removed);
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+    }
+
     /** One commit of a walk, with what {@link #walkedOutside} reads of it. */
     private Walked walked(RevWalk walk, RevCommit commit, String directory, Map<String, Map<String, String>> listed)
             throws IOException {
         List<String> parents = Arrays.stream(commit.getParents()).map(RevCommit::name).toList();
         boolean changed = changes(walk, commit, directory) && changesContent(commit.name(), parents, directory, listed);
         // JGit 8.0.0 RevCommit.getFooterLines reads the message the walk retained with the commit
-        List<String> actors = changed ? RepositoryReader.read(commit, "commit",
+        List<String> actors = changed ? RepositoryReader.read(commit, COMMIT,
                 () -> List.copyOf(commit.getFooterLines(VersionHistory.ACTOR))) : List.of();
-        List<String> transitions = changed ? RepositoryReader.read(commit, "commit",
+        List<String> transitions = changed ? RepositoryReader.read(commit, COMMIT,
                 () -> List.copyOf(commit.getFooterLines(Attestation.TRANSITION))) : List.of();
         return new Walked(commit.name(), parents, commit.getCommitTime(), changed, actors, transitions);
-    }
-
-    /**
-     * The newest commit in the history of a commit that changed the content of the directory of a document or entry,
-     * in the order of the walk, newest commit time first: a commit that changed nothing but files of its reserved
-     * directory other than its status ({@link #changesContent}) is passed over. The walk is one and ends at that
-     * commit, so it
-     * parses no commit beyond it and the author and committer line of none.
-     *
-     * @param commitId  the full id of the commit whose history is read
-     * @param directory the directory of the document or entry, without a trailing {@code /}
-     * @return the full id of that commit; empty when no commit of the history changed the content of the directory
-     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
-     */
-    Optional<String> newestContentChange(String commitId, String directory) {
-        ObjectId id = ObjectId.fromString(commitId);
-        try (RevWalk walk = RepositoryReader.walk(repository)) {
-            walk.markStart(RepositoryReader.parseCommit(walk, id));
-            Optional<RevCommit> next = RepositoryReader.next(walk, id);
-            while (next.isPresent()) {
-                commitsRead++;
-                RevCommit commit = next.get();
-                if (changes(walk, commit, directory) && changesContent(commit.name(), directory)) {
-                    return Optional.of(commit.name());
-                }
-                next = RepositoryReader.next(walk, id);
-            }
-            return Optional.empty();
-        } catch (IOException e) {
-            throw new ReadFailure(e);
-        }
     }
 
     /**
      * Whether a commit that changed the directory of a document or entry changed a file of it outside its reserved
      * directory, or its status ({@link DocumentStatus}): a root commit when it holds such a file, any other commit
      * when the blob id or the mode of such a file differs from that of at least one parent. A transition is such a
-     * commit also when it changed the status alone, so the rules that read who performed what find it.
-     *
-     * @param commitId  the full id of the commit
-     * @param directory the directory of the document or entry, without a trailing {@code /}
-     * @return whether the commit changed the content of the directory or the status
-     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
-     */
-    boolean changesContent(String commitId, String directory) {
-        return changesContent(commitId, parents(commitId), directory, new HashMap<>());
-    }
-
-    /**
-     * {@link #changesContent(String, String)} for a commit whose parents are read, over the listings of the commits
-     * read so far, to which those of the commit and of its parents are added.
+     * commit also when it changed the status alone. The listings of the commits read so far are passed, and those of
+     * the commit and of its parents are added.
      */
     private boolean changesContent(String commitId, List<String> parents, String directory,
             Map<String, Map<String, String>> listed) {
@@ -547,21 +580,6 @@ final class CloneReader {
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             RevCommit commit = RepositoryReader.parseCommit(walk, id);
             return commit.getParentCount() == 0 ? Optional.empty() : Optional.of(commit.getParent(0).name());
-        } catch (IOException e) {
-            throw new ReadFailure(e);
-        }
-    }
-
-    /** The full ids of the parents of a commit, in their order; empty for a root commit. */
-    private List<String> parents(String commitId) {
-        ObjectId id = ObjectId.fromString(commitId);
-        commitsRead++;
-        try (RevWalk walk = RepositoryReader.walk(repository)) {
-            List<String> parents = new ArrayList<>();
-            for (RevCommit parent : RepositoryReader.parseCommit(walk, id).getParents()) {
-                parents.add(parent.name());
-            }
-            return List.copyOf(parents);
         } catch (IOException e) {
             throw new ReadFailure(e);
         }

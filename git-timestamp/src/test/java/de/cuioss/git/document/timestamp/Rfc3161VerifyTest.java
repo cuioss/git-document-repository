@@ -63,6 +63,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
@@ -354,6 +355,37 @@ class Rfc3161VerifyTest {
         var result = provider().verify(subject, token, new byte[0]);
 
         assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.UNTRUSTED, result);
+    }
+
+    /**
+     * Every carried certificate that names itself its issuer multiplies the paths of the search, which tries them in
+     * the order the token carries them: three leave the valid path within the 256 examined, seven put it beyond.
+     */
+    @ParameterizedTest
+    @CsvSource({"3, true", "7, false"})
+    @DisplayName("GDR-TSA-2: a token whose valid path comes after 256 others is untrusted")
+    void shouldExamineAtMost256Paths(int decoys, boolean verified) throws Exception {
+        var subject = subject();
+        var name = "many paths";
+        var issuing = TestCertificates.intermediate(ca, name);
+        var below = TestCertificates.signer(issuing, "tsa below many paths", true);
+        var carried = new ArrayList<TestCertificates.Issued>();
+        for (int count = 0; count < decoys; count++) {
+            carried.add(TestCertificates.ca(name));
+        }
+        carried.add(issuing);
+        carried.add(below);
+        byte[] token = TestTimestampAuthority.token(below, tstInfo(subject),
+                List.of(TestTimestampAuthority.signingCertificateV2(below)),
+                List.of(TestTimestampAuthority.certificatesField(carried.toArray(TestCertificates.Issued[]::new))));
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        if (verified) {
+            assertTrue(result.isOk(), () -> "verified: " + result.detail());
+        } else {
+            assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.UNTRUSTED, result);
+        }
     }
 
     @Test

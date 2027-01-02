@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -159,6 +160,16 @@ class PerKeyCollectionTest {
                     || result == RefUpdate.Result.FAST_FORWARD, () -> "the fixture reference is written: " + result);
             return id;
         }
+    }
+
+    /** Deletes the loose object of a blob. */
+    private static void deleteBlob(Repository repository, String content) throws IOException {
+        String id;
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            id = inserter.idFor(Constants.OBJ_BLOB, content.getBytes(StandardCharsets.UTF_8)).name();
+        }
+        Files.delete(repository.getDirectory().toPath().resolve("objects").resolve(id.substring(0, 2))
+                .resolve(id.substring(2)));
     }
 
     private static RevCommit parse(Repository repository, String revision) throws IOException {
@@ -523,15 +534,17 @@ class PerKeyCollectionTest {
             var collection = perKey();
             var readable = readable();
             var key = key(collection, readable);
-            commit(remote.repository(), StoreReferences.target(key),
-                    Map.of(file(key), "x".repeat(ExplicitSave.BLOB_LIMIT + 1)));
+            var content = content();
 
-            try (var writer = open(remote);
-                 var index = value(StoreIndex.open(writer, Map.of(collection, new Recorder())))) {
-                assertAll(
-                        () -> assertTrue(index.isStale(), "the branch is not read"),
-                        () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "for a key branch"),
-                        () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, readable));
+            try (var writer = open(remote)) {
+                commit(writer.repository(), StoreReferences.target(key), Map.of(file(key), content));
+                deleteBlob(writer.repository(), content);
+                try (var index = value(StoreIndex.open(writer, Map.of(collection, new Recorder())))) {
+                    assertAll(
+                            () -> assertTrue(index.isStale(), "the branch is not read"),
+                            () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "for a key branch"),
+                            () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, readable));
+                }
             }
         }
     }

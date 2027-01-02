@@ -1401,6 +1401,30 @@ class StageOperationsTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-5: an autosave that changes the mode of the part alone is not overwritten")
+    void autosavedModeBeforeStagingWriteIsKept(@Remote LocalRemote remote) {
+        var key = document();
+        var partPath = directory(key) + "parts/assessment.yaml";
+        var content = part("assessment", Map.of("finding", "early"));
+        var seeded = seed(remote, key, Map.of("relevant", true), Map.of("finding", "x"), null);
+        var caller = TestPersons.caller("p-mode");
+        try (var fixture = open(remote)) {
+            performed(fixture.perform(caller, ATTESTATION, key, "edit", List.of(new GitTreeEdit.Put(partPath,
+                    content, GitTreeEdit.Mode.EXECUTABLE_FILE))));
+            TestPersons.beforeLookup(caller, 1, () -> value(fixture.writer().draft(caller, key,
+                    List.of(new GitTreeEdit.Put(partPath, content)), "Autosave")));
+
+            var result = fixture.transitions().complete(caller, ATTESTATION, key, "assessment", change(List.of()));
+
+            assertAll(
+                    () -> assertEquals(new Result.Conflicting(List.of(partPath)), result, "nothing completed"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)), "nothing saved"));
+        } finally {
+            TestPersons.forget(caller);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: an autosave of the document file that lands during a transition is saved with it")
     void autosaveDuringTransitionIsSaved(@Remote LocalRemote remote) {
         var key = document();

@@ -92,6 +92,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The in-memory index against a {@code git-testing} local remote (GDR-STORE-9): the build at start from {@code main},
@@ -114,6 +115,9 @@ class StoreIndexTest {
 
     /** The attempts of every save and finalize. */
     private static final int ATTEMPTS = 3;
+
+    /** A content above the bound of a blob the index reads. */
+    private static final String OVERSIZED = "x".repeat(ExplicitSave.BLOB_LIMIT + 1);
 
     /** The fixed attestation of every save and finalize. */
     private static final Attestation ATTESTATION = Attestation.empty();
@@ -207,6 +211,16 @@ class StoreIndexTest {
         }
     }
 
+    /** Deletes the loose object of a content, so that the repository lacks the blob. */
+    private static void deleteBlob(Repository repository, String content) throws IOException {
+        String id;
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            id = inserter.idFor(Constants.OBJ_BLOB, content.getBytes(StandardCharsets.UTF_8)).name();
+        }
+        Files.delete(repository.getDirectory().toPath().resolve("objects").resolve(id.substring(0, 2))
+                .resolve(id.substring(2)));
+    }
+
     private static void delete(Repository repository, String ref) throws IOException {
         RefUpdate update = repository.updateRef(ref);
         update.setForceUpdate(true);
@@ -273,6 +287,7 @@ class StoreIndexTest {
         private volatile @Nullable String poison;
         private volatile @Nullable String unreadSuffix;
         private final List<Set<String>> handed = Collections.synchronizedList(new ArrayList<>());
+        private final List<Set<String>> withheld = Collections.synchronizedList(new ArrayList<>());
 
         @Override
         public boolean reads(String path) {
@@ -285,6 +300,7 @@ class StoreIndexTest {
             calls.add(document.key());
             sources.add(document.source());
             handed.add(Set.copyOf(document.files().keySet()));
+            withheld.add(document.withheld());
             Map<String, String> files = new TreeMap<>();
             document.files().forEach((path, bytes) -> files.put(path, new String(bytes, StandardCharsets.UTF_8)));
             @Nullable String poisoned = poison;
@@ -683,8 +699,8 @@ class StoreIndexTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-9: a snapshot indexes the files of a document, neither a symbolic link nor a gitlink beside them")
-        void snapshotLeavesOutLinks(@Remote LocalRemote remote) {
+        @DisplayName("GDR-STORE-9: a snapshot indexes the files of a document and tells a symbolic link, a gitlink and a file above 16 MiB beside them")
+        void snapshotTellsWhatItDoesNotHandOver(@Remote LocalRemote remote) {
             var repository = remote.repository();
             var layout = layout(repository);
             var events = new StoreEvents(updates -> {
@@ -692,17 +708,23 @@ class StoreIndexTest {
             });
             var link = path(layout.finalized(), "/" + word());
             var gitlink = path(layout.finalized(), "/" + word());
-            var tree = merged(layout.main(), Map.of(link, content(), gitlink, content()));
+            var large = path(layout.finalized(), "/" + word());
+            var tree = merged(layout.main(), Map.of(link, content(), gitlink, content(), large, OVERSIZED));
+            var recorder = new Recorder();
 
-            try (var index = value(StoreIndex.open(word(), repository, events, contributors(layout)))) {
+            try (var index = direct(repository, layout, recorder, events)) {
+                recorder.withheld.clear();
                 var commit = commit(repository, Constants.R_HEADS + word(), tree,
                         Map.of(link, FileMode.SYMLINK, gitlink, FileMode.GITLINK), layout.mainTip());
 
                 var snapshot = value(index.snapshot(commit.name()));
 
-                assertEquals(entry(filesOf(layout.finalized(), layout.main())),
-                        snapshot.entries(layout.documents()).get(layout.finalized()),
-                        "the files of the document, without the link and the gitlink");
+                assertAll(
+                        () -> assertEquals(entry(filesOf(layout.finalized(), layout.main())),
+                                snapshot.entries(layout.documents()).get(layout.finalized()),
+                                "the files of the document, without the content of the three"),
+                        () -> assertTrue(recorder.withheld.contains(Set.of(link, gitlink, large)),
+                                () -> "the contributor is told the three paths: " + recorder.withheld.size()));
             }
         }
 
@@ -1657,7 +1679,7 @@ class StoreIndexTest {
          */
         @Test
         @DisplayName("GDR-STORE-9: a retry accepted in a refresh that leaves its source unread is made again and published")
-        void acceptedRetryOfAnUnreadSourceIsMadeAgain(@Remote LocalRemote remote) {
+        void acceptedRetryOfAnUnreadSourceIsMadeAgain(@Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             var layout = layout(repository);
             List<String> ids = new ArrayList<>(List.of(Ulid.next(), Ulid.next()));
@@ -1667,11 +1689,12 @@ class StoreIndexTest {
             var recorder = new Recorder();
             var suffix = "/" + word() + ".bin";
             var poison = content();
+            var missing = content();
             var events = new StoreEvents(updates -> {
                 // no listeners
             });
             Map<String, String> failingTree = merged(layout.main(), Map.of(path(first, ".json"), poison,
-                    path(second, ".json"), poison, path(second, suffix), "x".repeat(ExplicitSave.BLOB_LIMIT + 1)));
+                    path(second, ".json"), poison, path(second, suffix), missing));
 
             try (var index = direct(repository, layout, recorder, events)) {
                 var before = tip(index, StoreReferences.MAIN);
@@ -1684,7 +1707,8 @@ class StoreIndexTest {
                 assertDoesNotThrow(() -> events.emit(toFailed), "both are skipped, main is published");
                 var moved = commit(repository, StoreReferences.MAIN,
                         merged(failingTree, Map.of(word() + ".txt", content())), failedAt);
-                // the contributor accepts both documents and reads every file, also the one above the bound
+                // the contributor accepts both documents and reads every file, also the one the clone lacks
+                deleteBlob(repository, missing);
                 recorder.poison = null;
                 recorder.unreadSuffix = null;
                 recorder.reset();
@@ -1700,7 +1724,7 @@ class StoreIndexTest {
 
                 assertAll(
                         () -> assertEquals(List.of(first), callsOfUnreadRefresh,
-                                "the first retry is accepted, the second ends at the file above the bound"),
+                                "the first retry is accepted, the second ends at the missing blob"),
                         () -> assertTrue(unreadLogged, "main is unread in that refresh"),
                         () -> assertEquals(failedAt, mainOfUnreadRefresh, "and keeps its previous entries"),
                         () -> assertEquals(moved, tip(index, StoreReferences.MAIN), "main is published at its new tip"),
@@ -3125,35 +3149,109 @@ class StoreIndexTest {
             }
         }
 
-        @Test
-        @DisplayName("GDR-STORE-9: a fetched blob above 16 MiB keeps the source's previous entries, never read whole")
-        void oversizedBlobKeepsPreviousEntries(@Remote LocalRemote remote) {
+        /**
+         * The index opens neither the target of a link nor a file above the bound. Without the paths it tells, the
+         * contributor takes the link for absent, and the large file leaves the whole source unread.
+         */
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        @DisplayName("GDR-STORE-9: a symbolic link and a fetched blob above 16 MiB are told to the contributor without content; the repaired file is read")
+        void pathWithoutContentIsTold(boolean link, @Remote LocalRemote remote) {
             var repository = remote.repository();
             var layout = layout(repository);
+            var recorder = new Recorder();
+            var beside = path(layout.working(), "/" + word());
+            var text = content();
+            var tree = merged(layout.workingTree(), Map.of(beside, link ? text : OVERSIZED));
+            var own = layout.workingTree().get(path(layout.working(), ".json"));
             var events = new StoreEvents(updates -> {
                 // no listeners
             });
 
-            try (var index = direct(repository, layout, new Recorder(), events)) {
+            try (var index = direct(repository, layout, recorder, events)) {
                 var before = tip(index, layout.workingBranch());
-                var entriesBefore = index.entries(layout.workingBranch(), layout.documents());
-                var mainBefore = tip(index, StoreReferences.MAIN);
-                var moved = commit(repository, layout.workingBranch(), merged(layout.workingTree(),
-                        Map.of(path(layout.working(), ".json"), "x".repeat(ExplicitSave.BLOB_LIMIT + 1))), before);
+                var told = commit(repository, layout.workingBranch(), tree,
+                        link ? Map.of(beside, FileMode.SYMLINK) : Map.of(), before);
+                recorder.withheld.clear();
+                events.emit(List.of(new StoreEvents.Update(layout.workingBranch(), before.name(), told.name())));
+                var withheldWhileThere = List.copyOf(recorder.withheld);
+                var tipWhileThere = tip(index, layout.workingBranch());
+                var entryWhileThere = index.entries(layout.workingBranch(), layout.documents()).get(layout.working());
+                var staleWhileThere = index.isStale();
+                recorder.withheld.clear();
+                // the file of the repair has the very blob of the link
+                var repaired = commit(repository, layout.workingBranch(),
+                        merged(layout.workingTree(), Map.of(beside, text)), told);
 
-                events.emit(List.of(new StoreEvents.Update(layout.workingBranch(), before.name(), moved.name())));
+                events.emit(List.of(new StoreEvents.Update(layout.workingBranch(), told.name(), repaired.name())));
 
-                String identifier = GitStoreLogMessages.WARN.INDEX_SOURCE_UNREAD.resolveIdentifierString();
                 assertAll(
-                        () -> assertEquals(before, tip(index, layout.workingBranch()),
-                                "the source keeps the commit it was indexed at"),
-                        () -> assertEquals(entriesBefore, index.entries(layout.workingBranch(), layout.documents()),
-                                "and its previous entries"),
-                        () -> assertEquals(mainBefore, tip(index, StoreReferences.MAIN), "main is unaffected"),
-                        () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, identifier),
-                        () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                                ExplicitSave.BlobTooLargeException.class.getSimpleName()));
+                        () -> assertEquals(List.of(Set.of(beside)), withheldWhileThere,
+                                "the contributor is told the one path"),
+                        () -> assertEquals(told, tipWhileThere, "the source is read"),
+                        () -> assertFalse(staleWhileThere, "and the index is current"),
+                        () -> assertEquals(own, entryWhileThere, "the other file is handed over"),
+                        () -> assertEquals(List.of(Set.of()), List.copyOf(recorder.withheld),
+                                "the repaired document is passed again, with every file"),
+                        () -> assertEquals(entry(Map.of(path(layout.working(), ".json"), own, beside, text)),
+                                index.entries(layout.workingBranch(), layout.documents()).get(layout.working()),
+                                "and its entry is that of both files"));
             }
+        }
+
+        /**
+         * The record of a document that failed holds every path as the tree lists it, also one the contributor does not
+         * read. The next commit changes the kind of such a path alone, which drops the record, and its refresh ends at
+         * another document, so nothing is published. The branch then returns to the commit the document failed at: no
+         * record is left to skip it, and the contributor, which accepts it by now, is called.
+         */
+        @Test
+        @DisplayName("GDR-STORE-9: a link the contributor does not read that becomes a file drops the record of its failed document")
+        void repairedLinkDropsTheRecord(@Remote LocalRemote remote) {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var recorder = new Recorder();
+            var suffix = "/" + word() + ".bin";
+            recorder.unreadSuffix = suffix;
+            var failing = layout.finalized();
+            var beside = path(failing, suffix);
+            var poison = content();
+            var poisonOfOther = content();
+            var other = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            var tree = merged(layout.main(), Map.of(path(failing, ".json"), poison, beside, content()));
+            var events = new StoreEvents(updates -> {
+                // no listeners
+            });
+
+            try (var index = direct(repository, layout, recorder, events)) {
+                recorder.poison = poison;
+                var failed = commit(repository, StoreReferences.MAIN, tree, Map.of(beside, FileMode.SYMLINK),
+                        layout.mainTip());
+                var toFailed = update(layout.mainTip(), failed);
+                assertThrows(IllegalStateException.class, () -> events.emit(toFailed), "the document is recorded");
+                recorder.poison = poisonOfOther;
+                var repaired = commit(repository, StoreReferences.MAIN,
+                        merged(tree, Map.of(path(other, ".json"), poisonOfOther)), failed);
+                var toRepaired = update(failed, repaired);
+                assertThrows(IllegalStateException.class, () -> events.emit(toRepaired),
+                        "another document ends the refresh at the repaired link");
+                recorder.poison = null;
+                forceTo(repository, StoreReferences.MAIN, failed);
+                recorder.withheld.clear();
+
+                events.emit(update(repaired, failed));
+
+                assertAll(
+                        () -> assertEquals(Set.of(Set.of()), Set.copyOf(recorder.withheld),
+                                "the document is passed again, and a path it does not read is not told"),
+                        () -> assertTrue(String.valueOf(index.entries(StoreReferences.MAIN, layout.documents())
+                                .get(failing)).contains(poison), "and has the entry of its content"),
+                        () -> assertFalse(index.isStale(), "the index holds no record"));
+            }
+        }
+
+        private static List<StoreEvents.Update> update(ObjectId before, ObjectId after) {
+            return List.of(new StoreEvents.Update(StoreReferences.MAIN, before.name(), after.name()));
         }
 
         /**

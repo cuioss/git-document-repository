@@ -22,6 +22,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.store.DocumentKey;
@@ -58,6 +59,12 @@ import org.jspecify.annotations.Nullable;
 final class TransitionSave {
 
     private static final CuiLogger LOGGER = new CuiLogger(DocumentTransitions.class);
+
+    /** The end of the detail of a resumed finalize whose tip holds another output than the library's. */
+    private static final String FOREIGN_OUTPUT = ": not the generated output";
+
+    /** The finalizes one transition makes: one that may complete an earlier finalize only, and one of its own. */
+    private static final int FINALIZES = 2;
 
     private final StoreWriter writer;
     private final TransitionContext context;
@@ -216,7 +223,7 @@ final class TransitionSave {
         Result saved = unchanged.fromStep(call, receipt, watch);
         Result result = saved instanceof Result.Performed written
                 && call.transition().mechanism() == Mechanism.FINALIZE
-                ? finalizeVersion(call, call.key(), written.commitId(), null, receipt)
+                ? finalizeVersion(call, call.key(), new Pin(written.commitId(), written.commitId()), null, receipt)
                 : saved;
         // a call that wrote nothing because the tip holds what it would write is performed at that tip
         if (result instanceof Result.Performed performed && receipt.commitId().isEmpty()) {
@@ -390,8 +397,7 @@ final class TransitionSave {
      * allocated a running number (GDR-FORMS-9) continues with the key of that number: the finalize finalizes the entry
      * under it, {@link Result.Performed#key()} reports it, and so does {@link Result.NotPerformed#allocatedKey()} of a
      * finalize that failed or created no version of the saved state, under which the caller performs the transition
-     * again. A transition a {@code distinct-from} lists is refused when its save wrote no commit
-     * ({@link TransitionGuards#mustBeRecorded}), whether the save ran no step or its tree equalled the tip.
+     * again.
      * <p>
      * A save that repeats the first save of a new entry after a lost answer ({@link TransitionStep#published}) continues
      * with the key of the entry that save created, as one that allocated the number. When it wrote nothing, the
@@ -408,14 +414,10 @@ final class TransitionSave {
             saved = performed.commitId();
         } else if (!step.wrote(commitId)) {
             Optional<String> published = step.published();
-            if (published.isPresent()) {
-                // a repeat that wrote nothing: the commit of the former save is the caller's, the tip may be another's
-                // the receipt holds that commit already
-                if (call.transition().mechanism() != Mechanism.FINALIZE) {
-                    saved = published.get();
-                }
-            } else if (context.guards().mustBeRecorded(call)) {
-                return TransitionOutcomes.nothingRecorded(call, receipt);
+            // a repeat that wrote nothing: the commit of the former save is the caller's, the tip may be another's, and
+            // the receipt holds that commit already
+            if (published.isPresent() && call.transition().mechanism() != Mechanism.FINALIZE) {
+                saved = published.get();
             }
         }
         @Nullable DocumentKey allocated = step.allocated()
@@ -425,7 +427,7 @@ final class TransitionSave {
         }
         DocumentKey key = allocated == null ? call.key() : allocated;
         return call.transition().mechanism() == Mechanism.FINALIZE
-                ? finalizeVersion(call, key, saved, allocated, receipt)
+                ? finalizeVersion(call, key, new Pin(saved, saved), allocated, receipt)
                 : new Result.Performed(saved, key, null);
     }
 
@@ -442,14 +444,22 @@ final class TransitionSave {
      * @param tipCommitId the full id of the tip of the target branch, which holds the saved state
      * @param receipt     the receipt of the call, in which the finalize records what it wrote
      * @return the refusal of the checks, or the result of the finalize, see
-     *         {@link #finalizeVersion(TransitionCall, DocumentKey, String, DocumentKey, SaveReceipt)}
+     *         {@link #finalizeVersion(TransitionCall, DocumentKey, Pin, DocumentKey, SaveReceipt)}
      */
     Result resumeFinalize(TransitionCall call, String tipCommitId, SaveReceipt receipt) {
-        @Nullable Result refused = checkResumed(call, tipCommitId);
-        if (refused != null) {
-            return refused;
+        // the version must hold the commit that entered the state; a later commit of the tip may have saved no content
+        FormsResult<Optional<String>> entered;
+        try {
+            entered = context.enteredThrough(tipCommitId, call.documentPath(), call.transition());
+        } catch (ReadFailure e) {
+            return TransitionOutcomes.readFailed(e);
         }
-        return finalizeVersion(call, call.key(), tipCommitId, null, receipt);
+        if (!entered.isOk()) {
+            return TransitionOutcomes.notPerformed(entered);
+        }
+        var pin = new Pin(tipCommitId, Objects.requireNonNull(entered.value()).orElse(tipCommitId));
+        @Nullable Result refused = checkResumed(call, pin);
+        return refused == null ? finalizeVersion(call, call.key(), pin, null, receipt) : refused;
     }
 
     /**
@@ -457,15 +467,19 @@ final class TransitionSave {
      * failures a save of the store maps: a {@link ReadFailure} of the clone reader, an I/O failure reading the saved
      * commit, and an {@link UncheckedIOException} of the checks, for example of a {@link CatalogResolver} for its own
      * I/O failure, end the transition as the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}; every
-     * other exception of the checks propagates unchanged to the caller of the transition, with nothing written.
+     * other exception of the checks propagates unchanged to the caller of the transition, with nothing written. A tip
+     * whose generated output is not the library's ends it with {@link FormsOutcome#MISMATCH} ({@link #ownOutput}).
      *
      * @return {@code null} when the tip passes the checks; otherwise the result that ends the transition
      */
-    private @Nullable Result checkResumed(TransitionCall call, String tipCommitId) {
+    private @Nullable Result checkResumed(TransitionCall call, Pin pin) {
         TransitionStep check = context.step(call, () -> FormsResult.ok(Map.of()));
         try {
-            if (check.checkSaved(context.reader().savedCommit(tipCommitId)) instanceof SaveStep.Edits) {
-                return null;
+            if (check.checkSaved(context.reader().savedCommit(pin.commitId()))
+                    instanceof SaveStep.Edits(List<GitTreeEdit> edits, _, _)) {
+                String output = context.directory(call.key()) + "/" + DocumentLayout.OUTPUT_FILE;
+                return ownOutput(call.key(), pin, edits, output) ? null
+                        : new Result.NotPerformed(FormsOutcome.MISMATCH, output + FOREIGN_OUTPUT);
             }
         } catch (ReadFailure e) {
             return TransitionOutcomes.readFailed(e);
@@ -476,60 +490,92 @@ final class TransitionSave {
     }
 
     /**
+     * Whether the tip of a resumed finalize holds the generated output of the library. The output is no content, so a
+     * change of it alone changes no revision, and a resumed finalize writes none: the output of the tip must be the one
+     * generated from its data now, or, since the template may have changed meanwhile, that of the commit that entered
+     * the state while the content is still the same.
+     *
+     * @param edits  the edits a save of the tip would write, the output of a kind that generates one among them
+     * @param output the path of the output
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    private boolean ownOutput(DocumentKey key, Pin pin, List<GitTreeEdit> edits, String output) {
+        Optional<GitTreeEdit> generated = edits.stream().filter(edit -> edit.path().equals(output)).findFirst();
+        if (generated.isEmpty()) {
+            return true;
+        }
+        Optional<GitTreeEdit.Put> held = context.reader().fileAt(pin.commitId(), output);
+        if (held.equals(generated)) {
+            return true;
+        }
+        var guards = context.guards();
+        return held.equals(context.reader().fileAt(pin.entering(), output))
+                && guards.revisionAt(key, pin.commitId()).equals(guards.revisionAt(key, pin.entering()));
+    }
+
+    /**
+     * What a finalize is pinned to.
+     *
+     * @param commitId the full id of the commit the store finalizes
+     * @param entering the full id of the commit that entered the finalized state, which the version must hold, and
+     *                 with it the content of {@code commitId}
+     */
+    private record Pin(String commitId, String entering) {
+    }
+
+    /**
      * The finalize of a transition on {@code finalize}, pinned to the commit the transition saved, or that a resumed
      * transition found on the tip: a new version commit is written only from that commit, so the version holds exactly
      * the saved state. When an earlier version of the document is merged but its reference is missing, the store only
-     * completes that version. It reports {@link Version#newerSaveExists()} when the saved commit is newer than what
-     * that version merged; for a numbered entry it compares only the entry's files, so a version written for an earlier
-     * save of the same bytes is reported as not newer. Such a version of a numbered entry is checked as a resumed
-     * finalize checks the highest version ({@link TransitionContext#versionHolds}): the newest commit of the saved
-     * commit's history that changed the entry's file must be in the history of the version's {@code Source-Commit},
-     * which is never compared with the saved commit for equality, because the collection branch is shared and the
-     * saved commit of a resumed finalize can be the save of another entry. A completed version of another save, newer
-     * by the store or not held by that check, leaves the transition {@link FormsOutcome#SAVED_NOT_FINALIZED}, and
-     * performing it again finalizes the saved state. A failure leaves the saved state in place, and so does a branch
-     * that moved after the save, which the store refuses with the passed-on outcome it returns; no compensating write
-     * is made. A failed finalize, a finalize whose version cannot be checked (a failed read of the clone or a history
-     * that cannot be read) and a finalize that created no version of the saved state carry the key of the running
-     * number the save of this call allocated, under which the caller performs the transition again: the retry resumes
-     * the finalize and allocates no second number.
+     * completes that version, whatever the pin says. So the version is read: it must hold the commit that entered the
+     * state ({@link TransitionContext#versionHolds}) and be made from the content of the pinned commit
+     * ({@link TransitionContext#finalizedCommit}, {@link TransitionGuards#revisionAt}), which a later save within the
+     * state may have changed. When it is not, the earlier finalize is complete now and the document is finalized once
+     * more, pinned to the same commit. A version that does not hold it then either leaves the transition {@link
+     * FormsOutcome#SAVED_NOT_FINALIZED}. A failure leaves the saved state in place, and so does a branch that moved
+     * after the save, which the store refuses with the passed-on outcome it returns; no compensating write is made. A
+     * failed finalize, a finalize whose version cannot be read and a finalize that created no version of the saved
+     * state carry the key of the running number the save of this call allocated, under which the caller performs the
+     * transition again: the retry resumes the finalize and allocates no second number. A retry is refused when the
+     * earlier finalize was completed here and only the later save within the state was not finalized: the finalize that
+     * entered the state is complete then, and that content enters the next version, as every save after a completed
+     * finalize does.
      *
+     * @param pin       what the version is made from and must hold
      * @param allocated the key of the running number the save of this call allocated; {@code null} when it allocated
      *                  none, and for a resumed finalize
      * @param receipt   the receipt of the transition; the finalize records in a receipt of its own, before its events
      *                  are emitted, which {@link #takeOver} carries over, also when the finalize throws
      */
-    private Result finalizeVersion(TransitionCall call, DocumentKey key, String savedCommitId,
-            @Nullable DocumentKey allocated, SaveReceipt receipt) {
-        var finalizeReceipt = new SaveReceipt();
-        StoreResult<Version> finalized;
-        try {
-            finalized = writer.finalizeVersion(call.caller(), call.commitAttestation(), key, savedCommitId,
-                    finalizeReceipt);
-        } finally {
-            takeOver(receipt, finalizeReceipt);
-        }
-        if (!finalized.isOk()) {
-            return TransitionOutcomes.passOn(finalized, allocated);
-        }
-        Version version = Objects.requireNonNull(finalized.value());
-        if (version.newerSaveExists()) {
-            return TransitionOutcomes.savedNotFinalized(allocated);
-        }
-        if (context.numbered()) {
-            FormsResult<Boolean> holds;
+    private Result finalizeVersion(TransitionCall call, DocumentKey key, Pin pin, @Nullable DocumentKey allocated,
+            SaveReceipt receipt) {
+        for (int attempt = 0; attempt < FINALIZES; attempt++) {
+            StoreResult<Version> finalized = finalizePinned(call, key, pin.commitId(), receipt);
+            if (!finalized.isOk()) {
+                return TransitionOutcomes.passOn(finalized, allocated);
+            }
+            Version version = Objects.requireNonNull(finalized.value());
             try {
-                holds = context.versionHolds(version.commitId(), key, savedCommitId);
+                if (context.versionHolds(version.commitId(), key, pin.entering())
+                        && context.guards().revisionAt(key, context.finalizedCommit(version.commitId()))
+                        .equals(context.guards().revisionAt(key, pin.commitId()))) {
+                    return new Result.Performed(version.commitId(), key, version);
+                }
             } catch (ReadFailure e) {
                 return TransitionOutcomes.readFailed(e, allocated);
             }
-            if (!holds.isOk()) {
-                return TransitionOutcomes.notPerformed(holds, allocated);
-            }
-            if (!Boolean.TRUE.equals(holds.value())) {
-                return TransitionOutcomes.savedNotFinalized(allocated);
-            }
         }
-        return new Result.Performed(version.commitId(), key, version);
+        return TransitionOutcomes.savedNotFinalized(allocated);
+    }
+
+    /** One finalize of the store, whose receipt is carried over also when it throws. */
+    private StoreResult<Version> finalizePinned(TransitionCall call, DocumentKey key, String commitId,
+            SaveReceipt receipt) {
+        var finalizeReceipt = new SaveReceipt();
+        try {
+            return writer.finalizeVersion(call.caller(), call.commitAttestation(), key, commitId, finalizeReceipt);
+        } finally {
+            takeOver(receipt, finalizeReceipt);
+        }
     }
 }

@@ -94,7 +94,7 @@ import org.jspecify.annotations.Nullable;
  * {@code refs/heads/<collection>} or of {@code refs/heads/main}. Each is read from its branch, and from {@code main}
  * only when the branch does not hold it; a draft, which no branch holds, is not listed. Of a document only
  * {@value DocumentLayout#DOCUMENT_FILE}, bounded at {@value OutputCheck#MAX_FILE_BYTES} bytes, and its status, the
- * file {@code status.yaml} of its reserved directory, bounded at 4096 bytes, are read, through
+ * file {@code status.yaml} of its reserved directory, bounded at 65536 bytes, are read, through
  * {@link RepositoryReader} of {@code git-core}. Nothing is written: no reference, no object and no index file.
  * <p>
  * A line holds five columns, separated by one tabulator, kinds in the order of the configuration, documents and

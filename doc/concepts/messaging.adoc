@@ -56,8 +56,8 @@ example `https://app.example/{alias}/{kind}/{id}`, and the typed link `<alias>/<
 `git-store` (xref:../requirements/git-store.adoc#GDR-STORE-28[GDR-STORE-28]).
 
 |Communication types
-|`INTERNAL` and `EMAIL`, which every application has, and the open ids of the communication-type catalog of PLAN-07,
-such as `CommunicationType.of("teams")`.
+|`INTERNAL` and `EMAIL`, which every application has, and the open ids of the communication-type catalog
+(xref:../requirements/git-directory.adoc#GDR-DIR-16[GDR-DIR-16]), such as `CommunicationType.of("teams")`.
 |===
 
 Every message carries a document link. A `send` without one is `MALFORMED`. A configuration without the link template,
@@ -282,7 +282,7 @@ application's duty, as for an attestation.
 
 == Open Questions
 
-. *Attachments.* Deferred until PLAN-21's binary content service exists (D16).
+. *Attachments.* They are wanted (D16). How a body names them, and what a channel receives of them, is open.
 . *Assignment of a document or a task to a person.* Deferred (D16). The proposal is a typed-link field naming the
   person, plus an inbox task for the person it names.
 . *Messages to every holder of a tag*, as asked in

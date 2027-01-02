@@ -91,7 +91,10 @@ Configuration].
 |`store.binaries.max-size` |no |16 MiB, a positive number of bytes
 |===
 
-Keys outside this list are ignored, because the tree is shared with the modules above `git-store`.
+A key outside this list stops the start in the sections `save`, `drafts`, `fetch`, `signing`, `commit`, `anchor` and
+`store` and in an entry of `repositories`: `MALFORMED`, detail `<key> is unknown`, such as
+`signing.allowed-signer is unknown`. Keys of every other section are ignored, because the tree is shared with the modules
+above `git-store` and the application; a misspelled name of a section is ignored too.
 
 == Wiring order
 
@@ -295,6 +298,10 @@ record that cannot be written ends the call as the passed-on `FAILED` with the d
 A save and a finalize copy binaries by blob id (xref:design.adoc#GDR-STORE-27[GDR-STORE-27]). They read no content of
 a binary stored whole; for a deltified one see the known limits below.
 
+WARNING: `open` does not check a commit id. It opens the file at every commit the clone holds, the content of a held
+branch and the draft of another user included. Never pass on a commit id from a request unchecked: open the tip or a
+version, or compare the id with those the application gave out to that user.
+
 WARNING: Every binary stays in every clone and in the remote's history. An erasure cannot remove it from history.
 
 [cols="2,3"]
@@ -323,8 +330,17 @@ SaveResult result = writer.save(caller, attestation, key, Map.of(), message);
 ----
 
 Source: `CommitListenerTest.save`. The map holds the expected blob id per path the caller loaded: the zero id expects
-the path absent, an empty map checks nothing. A lost lease is retried up to `save.max-attempts`. A message with a line
-that starts with `---` is `MALFORMED`, nothing written.
+the path absent, an empty map checks nothing. It is compared at every path the save writes, by the draft or by a step,
+and has no effect at another path. A path that is no path of a repository, such as one with a leading `/`, is
+`MALFORMED`. A lost lease is retried up to `save.max-attempts`.
+
+A message that could hide or imitate the trailers of the store is `MALFORMED`, nothing written: one with a control
+character other than a line break or a tab, a line that starts with `---`, the scissors line of Git, or a line that
+starts with a reserved key and a colon, such as `Actor:`. Check a message a user typed before the save, or show the
+detail, which names the rule (xref:design.adoc#_message_rules[Design, GDR-STORE-13], _Message_).
+
+To put a file in the place of a directory, delete every file of the directory in the same draft, or in an earlier save
+(`ReplacedDirectoryTest`).
 
 The `SaveResult` is branched on with a `switch`:
 
@@ -471,6 +487,14 @@ branch
 (`FinalizeVersionTest`). The returned `Version` holds the reference, the commit id,
 the number and `newerSaveExists`. A document has at most 999999999 versions; the finalize after `v999999999` is
 `REFUSED`, nothing written (`FinalizeVersionTest`).
+
+The finalize of a document with its own branch takes only paths of that document onto `main`. When the branch changes
+another path, as after a push past the application, it is `REFUSED`, detail
+`<branch>: <n> changed paths outside the document`, nothing written. The document is finalized again once a commit took
+those changes back on the branch. So do not stage files outside the document in its draft: the save accepts them, the
+finalize does not. A changed file whose name is not UTF-8 is `MALFORMED`, detail
+`entry: a name that is not UTF-8 cannot be finalized`, also when the branch deletes a file of such a name that `main`
+holds (`FinalizedPathsTest`).
 
 The pinned form finalizes the commit a `Saved` returned, with one exception (see
 <<_a_pinned_finalize_can_complete_an_earlier_finalize>>):
@@ -771,6 +795,17 @@ and this holds for every writer open on the clone. Its indexes and listeners rea
 fetch that can check it, without a new open, also when the branch returns at the tip they read before
 (xref:design.adoc#GDR-STORE-26[Design, GDR-STORE-26]). A branch that was never pushed is in no such list.
 
+A component that answers from a state it read from a branch also compares `writer.timesTakenOut(branch)`, which grows
+each time the branch is taken out: a branch that was out and has returned is in the list no more, and the state may be
+older than the returned branch.
+
+. Read the count, then ask whether `takenOut()` names the branch, then read the branch. Keep the count with the state.
+. Before you answer, and once more when the answer is computed, ask whether the branch is out and then compare the
+  count. When the branch is out or the count differs, answer that you cannot tell.
+. The `CommitListener` of the branch is called with the returned branch. Read it there, with the new count. A branch the
+  remote deleted while it was out does not return and calls no listener: the component cannot tell until the branch has
+  a new commit.
+
 A component that uses some branches only fetches with `writer.fetchFor(uses)`, `uses` a predicate over full branch
 names: it ends as `FAILED` only at the fault of a branch it names, so a fault of another branch does not end its
 call. Name every branch the call reads or writes; a call that reads every branch of a kind names the kind.
@@ -779,7 +814,8 @@ call. Name every branch the call reads or writes; a call that reads every branch
 inside the provider of an anchoring, as `REFUSED` with the detail
 `fetch: refused inside a callback that holds a lock of the clone`,
 `write: refused inside a callback that holds a lock of the clone` or
-`open: refused inside a callback that holds a lock of the clone`, before anything is written.
+`open: refused inside a callback that holds a lock of the clone`, before anything is written. `subscribe` has no result
+and throws an `IllegalStateException` there, and no listener is registered or called.
 The refusal covers the clone of the running operation. A step or a provider that calls a writer of another clone is
 not supported: a listener of that clone that writes to the first one would wait for it for good. Call them after the
 callback returned. An `IndexContributor` and a `CommitListener` may call them.
@@ -1309,9 +1345,9 @@ corrects the remote:
   `VerifyAnchors` reports as `NO_PROOF`. Roll the alias over to a further repository
   (<<_place_an_alias_and_roll_it_over>>) well before the limit is reached: the rollover moves new documents only, and
   the earlier repository goes on writing one note for every further version of its documents and for every checkpoint
-  it makes. Leave it the notes that work still needs; the later repository anchors none of its subjects. The run of
-  `VerifyAnchors` reads the notes of every notes commit, so its time grows with the square of the number of proofs:
-  measure it for the number of versions a repository is to hold.
+  it makes. Leave it the notes that work still needs; the later repository anchors none of its subjects. A run of
+  `VerifyAnchors` reads each proof once, so its time grows with the number of proofs
+  (xref:design.adoc#GDR-STORE-17[Design, GDR-STORE-17], _Cost of the verification_).
 * `INCOMPLETE`, `anchor: TreeTooLargeException`, and from `VerifyAnchors` `anchors: TreeTooLargeException`: the notes
   reference on the remote holds more than 1,000,000 notes, or as many entries that are no note, which the store never
   writes (`AnchorNotesLimitTest.notesTreeAboveItsLimit`).
@@ -1472,8 +1508,9 @@ configuration report the finding again; the stored proof is the operator's to ex
      from its commits; an exception of a listener reached by an operation made from within another listener's call
      also leaves that call, unless that listener handles it.
 * *Bounded reads.* Every blob the store reads into memory is bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`). A larger
-  document file can be written to a draft, saved and finalized, which copy it by id. It cannot be indexed or read by a
-  save step. A blob within the bound stored as a delta against a larger object still loads that object, and the
+  document file can be written to a draft, saved and finalized, which copy it by id. A save step cannot read it, and the
+  index tells its contributor the path without the content
+  (xref:extending.adoc#_indexcontributor[Extending `git-store`, `IndexContributor`]). A blob within the bound stored as a delta against a larger object still loads that object, and the
   signature verification and the hold load a larger commit stored as a delta or delta base whole (JGit 8.0.0, accepted
   by the owner on 2026-12-03, xref:design.adoc#GDR-STORE-21[GDR-STORE-21]).
 * *Size of a repository.* The tree of a branch holds at most 200,000 entries, files and directories together, on 64
@@ -1535,6 +1572,7 @@ configuration report the finding again; the stored proof is the operator's to ex
   and finalize that copies it: JGit 8.0.0 `Pack.load` rebuilds a delta in one array. A clone packs its own uploads whole
   and never deltifies a blob above 1 MiB (xref:design.adoc#GDR-STORE-27[GDR-STORE-27]).
 * The index and the restore of earlier files by `git-forms` read every file whole, binaries included, bounded at
-  16 MiB. With `store.binaries.max-size` above 16 MiB, a larger binary leaves the index of its source stale and ends
-  such a restore as `FAILED`. Every smaller binary is loaded on each index refresh. Both are open questions to the
+  16 MiB. With `store.binaries.max-size` above 16 MiB, a larger binary is told to the contributor of the index without
+  its content and ends such a restore as `FAILED`. Every smaller binary a contributor reads is loaded when its document
+  is read. Both reads are open questions to the
   owner (xref:../../doc/adr/0015-Binary_content_is_streamed_never_held_in_memory.adoc[ADR-0015]).

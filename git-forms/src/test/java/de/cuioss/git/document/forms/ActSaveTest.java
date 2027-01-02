@@ -58,14 +58,36 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code save} is reserved for the act that saves the content of its state, stays in that state on the mechanism
  * {@code save} and may stand once in each state, while every other id stays unique in the unit; another act that
  * carries changed content asks its own right and the right of the act {@code save} of its state and is refused in a
- * state that offers none; and the transition {@code gdr-reopen} asks the right of the act {@code save} of the state
- * it reopens to.
+ * state that offers none; and the act {@code save} that reopens a finalized document asks its own right.
  * <p>
  * The units, the rules, the rights, the outcomes and the details are the contract and kept as literals; ULIDs are
  * generated.
  */
 @DisplayName("The act save of a state (GDR-FORMS-5, ADR-0019)")
 class ActSaveTest {
+
+    /** A workflow whose finalized state is reopened by {@code save}, which carries the formatted clause. */
+    private static final String REOPENING = """
+            start draft
+
+            state draft
+                link next save [noop] ()
+                    mechanism save
+                    right edit
+                    do doc.perform
+                        performed -> draft
+                link next approve [noop] ()
+                    step-up no
+                    do doc.perform
+                        performed -> approved
+
+            state approved
+                finalized
+                link next save [noop] ()
+                    %s
+                    do doc.reopen
+                        reopened -> draft
+            """;
 
     private static final Caller AUTHOR = TestPersons.caller("p-author");
 
@@ -228,8 +250,8 @@ class ActSaveTest {
         }
 
         @Test
-        @DisplayName("ADR-0019, answer 1: the act save requires no identity verification and declares no"
-                + " distinct-from, and stands once in its state")
+        @DisplayName("ADR-0019, answer 1: the act save requires no identity verification and stands"
+                + " once in its state")
         void saveCarriesARightOnly() {
             var unit = """
                     start draft
@@ -268,15 +290,13 @@ class ActSaveTest {
             assertAll(
                     () -> assertEquals(malformed("workflows/w.cwf:9:5: document.save"),
                             parse(unit.formatted("step-up yes")), "identity verification on the act save"),
-                    () -> assertEquals(malformed("workflows/w.cwf:9:5: document.save"),
-                            parse(unit.formatted("distinct-from submit")), "distinct-from on the act save"),
                     () -> assertTrue(parse(unit.formatted("step-up no")).isOk(), "step-up no says what holds anyway"),
                     () -> assertEquals(malformed("workflows/w.cwf:13:5: verify.graph"), twice,
                             "the act save twice in one state"));
         }
 
         @Test
-        @DisplayName("GDR-FORMS-5: the default unit offers the act save in draft and in review, without a right")
+        @DisplayName("GDR-FORMS-5: the default unit offers the act save in draft, review and approved, without a right")
         void defaultUnit() {
             var units = DocumentUnits.defaultUnits();
 
@@ -285,58 +305,21 @@ class ActSaveTest {
                             null)), units.transition("save", "draft"), "draft"),
                     () -> assertEquals(FormsResult.ok(new Transition("save", "review", "review", Mechanism.SAVE, false,
                             null)), units.transition("save", "review"), "review"),
-                    () -> assertEquals(List.of("revise", "supersede"),
-                            units.transitions("approved").stream().map(Transition::id).toList(),
-                            "approved offers none"),
+                    () -> assertEquals(FormsResult.ok(new Transition("save", "approved", "draft", Mechanism.SAVE, false,
+                            null)), units.transition("save", "approved"), "approved, which it reopens"),
                     () -> assertEquals(List.of("save", "edit", "submit"),
                             units.transitions("draft").stream().map(Transition::id).toList(), "the acts of draft"));
         }
 
         @Test
-        @DisplayName("GDR-FORMS-18: gdr-reopen asks the right of the act save of the state it reopens to")
-        void reopeningAsksTheRightOfSave() {
-            var units = TestWorkflow.of("""
-                    reopen-on-save draft
-                    start draft
+        @DisplayName("GDR-FORMS-18: the act save of a finalized state carries the right of its own")
+        void reopeningCarriesItsRight() {
+            var units = TestWorkflow.of(REOPENING.formatted("right reopen")).units();
 
-                    state draft
-                        link next save [noop] ()
-                            mechanism save
-                            right edit
-                            do doc.perform
-                                performed -> draft
-                        link next approve [noop] ()
-                            right approve
-                            do doc.perform
-                                performed -> approved
-
-                    state approved terminal done success
-                        finalized
-                    """).units();
-
-            assertEquals(List.of(new Transition("gdr-reopen", "approved", "draft", Mechanism.SAVE, false, "edit")),
-                    units.transitions("approved"), "the right of the act save of draft");
+            assertEquals(List.of(new Transition("save", "approved", "draft", Mechanism.SAVE, false, "reopen")),
+                    units.transitions("approved"), "the right of the transition");
         }
 
-        @Test
-        @DisplayName("GDR-FORMS-18: reopen-on-save names a state that offers the act save")
-        void reopeningNeedsTheActSave() {
-            var parsed = parse("""
-                    reopen-on-save draft
-                    start draft
-
-                    state draft
-                        link next approve [noop] ()
-                            do doc.perform
-                                performed -> approved
-
-                    state approved terminal done success
-                        finalized
-                    """);
-
-            assertEquals(malformed("workflows/w.cwf:6:1: document.reopen-on-save"), parsed,
-                    "the place of the clause and the rule");
-        }
     }
 
     @Nested
@@ -385,42 +368,24 @@ class ActSaveTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-18: a call of gdr-reopen asks the right of the act save of the state it reopens to,"
-                + " and a denial writes nothing")
+        @DisplayName("GDR-FORMS-18: a call that reopens asks the right of the act save of the finalized state once, and"
+                + " a denial writes nothing")
         void reopeningCallAsksTheRightOfSave(@Remote LocalRemote remote) {
             var key = document();
             seed(remote, key, "approved");
             var seeded = tip(remote.repository(), StoreReferences.target(key));
-            var check = new Recording(Map.of("edit", AccessResult.DENIED));
-            var reopening = """
-                    reopen-on-save draft
-                    start draft
-
-                    state draft
-                        link next save [noop] ()
-                            mechanism save
-                            right edit
-                            do doc.perform
-                                performed -> draft
-                        link next approve [noop] ()
-                            step-up no
-                            do doc.perform
-                                performed -> approved
-
-                    state approved terminal done success
-                        finalized
-                    """;
+            var check = new Recording(Map.of("reopen", AccessResult.DENIED));
             try (var fixture = DocumentTransitionsTest.openChecked(temp, remote,
-                         perDocumentDefinition(TestWorkflow.of(reopening)), new TestSigning(Integer.MAX_VALUE),
+                         perDocumentDefinition(TestWorkflow.of(REOPENING.formatted("right reopen"))), new TestSigning(Integer.MAX_VALUE),
                          DocumentTransitionsTest.VERIFY_EVERY, check)) {
                 value(fixture.writer().fetch());
 
-                var denied = fixture.perform(AUTHOR, ATTESTATION, key, DocumentUnits.REOPEN_ID, retitled(key));
+                var denied = fixture.perform(AUTHOR, ATTESTATION, key, "save", retitled(key));
 
                 assertAll(
                         () -> assertEquals(refused(FormsOutcome.ACCESS_DENIED, "access: denied"), denied,
-                                "denied by the right of the act save of draft"),
-                        () -> assertEquals(List.of("edit"), check.rights(), "the one right asked"),
+                                "denied by the right of the transition"),
+                        () -> assertEquals(List.of("reopen"), check.rights(), "the one right asked"),
                         () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
                                 "nothing written"));
             }

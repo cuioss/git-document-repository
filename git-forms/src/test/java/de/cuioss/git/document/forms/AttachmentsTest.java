@@ -108,7 +108,7 @@ class AttachmentsTest {
     }
 
     private static Attachments attachments(Fixture fixture) {
-        return new Attachments(fixture.writer(), kind(null), schema(), DocumentUnits.defaultUnits(), null);
+        return new Attachments(fixture.writer(), kind(null), schema(), TestWorkflow.defaults().units(), null);
     }
 
     private static InputStream stream(byte[] content) {
@@ -213,7 +213,7 @@ class AttachmentsTest {
                                     "name", "Offer 2026 (final).PDF", "media-type", PDF, "size",
                                     (long) CONTENT.length))), document.get("gdr"),
                             "the entry is stored under gdr.files, beside the kind"),
-                    () -> assertEquals(new String(TestWorkflow.status("review"), StandardCharsets.UTF_8),
+                    () -> assertEquals(new String(TestWorkflow.status("review", "p-author"), StandardCharsets.UTF_8),
                             onBranch.get(TestWorkflow.statusPath(directory(key) + DocumentLayout.DOCUMENT_FILE)),
                             "the state of the save lies in the status"),
                     () -> assertArrayEquals(CONTENT, fromBranch, "opened at the target branch"));
@@ -346,7 +346,7 @@ class AttachmentsTest {
         var key = document();
         var unread = new Unread();
         try (var fixture = open(remote, 4L, null)) {
-            var attachments = new Attachments(fixture.writer(), kind(4L), schema(), DocumentUnits.defaultUnits(), null);
+            var attachments = new Attachments(fixture.writer(), kind(4L), schema(), TestWorkflow.defaults().units(), null);
 
             var tooLarge = attachments.attach(AUTHOR, key, "a.pdf", PDF, unread, 5, "Attach");
             var atLimit = attachments.attach(AUTHOR, key, "a.pdf", PDF, stream(bytes("%PDF")), 4, "Attach");
@@ -368,7 +368,7 @@ class AttachmentsTest {
         var key = document();
         var unread = new Unread();
         try (var fixture = open(remote, 1_000L, 8L)) {
-            var raising = new Attachments(fixture.writer(), kind(1_000L), schema(), DocumentUnits.defaultUnits(), null);
+            var raising = new Attachments(fixture.writer(), kind(1_000L), schema(), TestWorkflow.defaults().units(), null);
             var unlimited = attachments(fixture);
 
             var aboveStore = raising.attach(AUTHOR, key, "a.pdf", PDF, unread, 9, "Attach");

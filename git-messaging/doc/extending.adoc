@@ -76,11 +76,16 @@ and the filled link. Every type other than `internal`
 type `internal` only
 |===
 
+The address is the value the person directory holds for the contact. The module does not check it. Validate it for the
+protocol of the channel before use, line breaks included: in a mail header, a line break starts another header.
+
 An external channel receives no name. A channel that needs one asks its own source; the libraries hand a name to no
-channel they do not own. The link is an absolute `java.net.URI`; the body keeps the typed link.
+channel they do not own. The link is an absolute `java.net.URI`; the body keeps the typed link. A channel that
+keeps messages and reads them back can hold them to the rules of a send: `MessageBody.refusal()` and
+`Delivery.linkRefusal(link)`.
 
 A channel mapped to several types receives the type of each delivery in `delivery.type()`. For one recipient and send
-it is called once, with the first of its types that reaches the recipient.
+it is called once, with the first of its types a delivery is attempted for.
 
 *Implementation.* A class implementing `MessageChannel`, in a module that requires
 `de.cuioss.git.document.messaging`. The smallest one in the repository is the test channel `LoadedChannel`:

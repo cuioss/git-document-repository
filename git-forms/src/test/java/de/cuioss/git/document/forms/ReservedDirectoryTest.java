@@ -46,8 +46,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -66,13 +64,9 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
-import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
-import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.PersonIdent;
-import org.eclipse.jgit.lib.Repository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -108,7 +102,6 @@ class ReservedDirectoryTest {
     private static final String NOTE = "note";
     private static final String SUBMIT = "submit";
     private static final String APPROVE = "approve";
-    private static final String RELEASE = "release";
     private static final String TRIAGE = "triage";
     private static final String FILE_NAME = "offer.txt";
     private static final String MEDIA_TYPE = "text/plain";
@@ -388,9 +381,6 @@ class ReservedDirectoryTest {
         private static final Result MOVED = refused(FormsOutcome.CHANGED_SINCE_REVIEW,
                 "review: the branch has moved since the reviewed commit");
 
-        private static final Result SAME_PERSON = refused(FormsOutcome.SAME_PERSON,
-                "distinct-from: the performer wrote a commit the transition names");
-
         private static final String KINDS = """
                 kinds:
                   - id: item
@@ -432,25 +422,18 @@ class ReservedDirectoryTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-20: distinct-from: editors names nobody for a commit of the reserved directory alone,"
-                + " and names the writer of a content file")
-        void editorsNamesNobody(@Remote LocalRemote remote) {
+        @DisplayName("GDR-FORMS-20: who wrote the reserved directory alone saved no content and gives a verdict")
+        void reservedCommitMakesNoEditor(@Remote LocalRemote remote) {
             seedMain(remote);
             var key = document();
-            var other = document();
-            try (var fixture = open(remote, false, FourEyesTest.DISTINCT)) {
+            try (var fixture = open(remote, false, IntegrityFixtures.REVIEWED_ONCE)) {
                 submitted(fixture, key);
-                submitted(fixture, other);
                 library(fixture, REVIEWER, key, reservedPut(key, STATUS));
-                library(fixture, REVIEWER, other, content(other, CONTENT));
 
-                var released = perform(fixture, REVIEWER, key, RELEASE);
-                var control = perform(fixture, REVIEWER, other, RELEASE);
+                var finalized = IntegrityFixtures.approved(fixture, REVIEWER, key);
 
-                assertAll(
-                        () -> assertEquals(1, Objects.requireNonNull(performed(released).version()).number(),
-                                "the writer of the reserved directory alone is no editor"),
-                        () -> assertEquals(SAME_PERSON, control, "the writer of a content file is one"));
+                assertEquals(1, Objects.requireNonNull(finalized.version()).number(),
+                        "the writer of the reserved directory alone approves");
             }
         }
 
@@ -464,7 +447,9 @@ class ReservedDirectoryTest {
                 var key = inReview(fixture, numbered);
                 var first = performed(perform(fixture, REVIEWER, key, APPROVE));
                 var versionCommit = tip(remote.repository(), StoreReferences.MAIN);
-                library(fixture, THIRD, key, reservedPut(key, STATUS));
+                for (int write = 0; write < LIBRARY_WRITES; write++) {
+                    library(fixture, THIRD, key, reservedPut(key, STATUS + "# " + write + "\n"));
+                }
 
                 var repeated = perform(fixture, REVIEWER, key, APPROVE);
 
@@ -480,125 +465,19 @@ class ReservedDirectoryTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-5: the version of an entry holds its saved state across commits of the reserved"
-                + " directory alone, more of them than its first pages hold, and not across a commit of content")
-        void versionHoldsAcrossIt(@Remote LocalRemote remote) {
-            seedMain(remote);
-            var definition = defined(numbered(), schema(), IntegrityFixtures.workflow(WORKFLOW), null);
-            try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
-                         new TestSigning(Integer.MAX_VALUE))) {
-                var key = inReview(fixture, true);
-                var version = Objects.requireNonNull(performed(perform(fixture, REVIEWER, key, APPROVE)).version());
-                var context = new TransitionContext(fixture.bareClone(), definition,
-                        DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index()),
-                        TestPersons.DIRECTORY);
-                var libraryWrite = "";
-                for (int write = 0; write < LIBRARY_WRITES; write++) {
-                    libraryWrite = library(fixture, THIRD, key, reservedPut(key, "a: " + write + "\n"));
-                }
-                var afterLibrary = libraryWrite;
-                var withContent = library(fixture, THIRD, key, content(key, CONTENT));
-
-                assertAll(
-                        () -> assertEquals(FormsResult.ok(true),
-                                context.versionHolds(version.commitId(), key, afterLibrary),
-                                "the version holds the state after the writes of the library"),
-                        () -> assertEquals(FormsResult.ok(false),
-                                context.versionHolds(version.commitId(), key, withContent),
-                                "a commit of content is one the version does not hold"));
-            }
-        }
-
-        @Test
-        @DisplayName("GDR-FORMS-5: the version check of an entry reads no commit older than the newest one that"
-                + " changed its content")
-        void versionReadStopsAtTheContentChange(@Remote LocalRemote remote) throws Exception {
-            seedMain(remote);
-            var definition = defined(numbered(), schema(), IntegrityFixtures.workflow(WORKFLOW), null);
-            try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
-                         new TestSigning(Integer.MAX_VALUE))) {
-                var key = inReview(fixture, true);
-                var clone = fixture.bareClone();
-                var scratch = "refs/heads/scratch";
-                var file = directory(key) + DocumentLayout.DOCUMENT_FILE;
-                var first = DocumentTransitionsTest.commit(clone, scratch, Map.of(file, bytes("title: first\n")));
-                var unreadable = MalformedObjects.withoutAuthorCommit(clone, clone.parseCommit(first).getTree());
-                Map<String, byte[]> content = Map.of(file, bytes("title: second\n"));
-                var changed = DocumentTransitionsTest.commit(clone, scratch, content, unreadable);
-                var once = DocumentTransitionsTest.commit(clone, scratch,
-                        Map.of(file, bytes("title: second\n"), reserved(key), bytes(STATUS)), changed);
-                var twice = DocumentTransitionsTest.commit(clone, scratch,
-                        Map.of(file, bytes("title: second\n"), reserved(key), bytes("a: 2\n")), once);
-                var version = versionOf(clone, changed, content);
-                var context = new TransitionContext(clone, definition,
-                        DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index()),
-                        TestPersons.DIRECTORY);
-
-                assertEquals(FormsResult.ok(true), context.versionHolds(version.name(), key, twice.name()),
-                        "decided by the commit that changed the content, the commit below it unread");
-            }
-        }
-
-        @Test
-        @DisplayName("GDR-FORMS-5: below a merge that changed nothing the version check takes the newest content"
-                + " change of either side, in the order of the walk")
-        void versionReadKeepsBothSidesOfAMerge(@Remote LocalRemote remote) {
-            seedMain(remote);
-            var definition = defined(numbered(), schema(), IntegrityFixtures.workflow(WORKFLOW), null);
-            try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
-                         new TestSigning(Integer.MAX_VALUE))) {
-                var key = inReview(fixture, true);
-                var clone = fixture.bareClone();
-                var scratch = "refs/heads/scratch";
-                var file = directory(key) + DocumentLayout.DOCUMENT_FILE;
-                Map<String, byte[]> same = Map.of(file, bytes("title: same\n"));
-                Map<String, byte[]> withReserved = Map.of(file, bytes("title: same\n"), reserved(key), bytes(STATUS));
-                var base = DocumentTransitionsTest.commit(clone, scratch, at(1), Map.of(file, bytes("title: base\n")));
-                var left = DocumentTransitionsTest.commit(clone, scratch, at(2), same, base);
-                var other = DocumentTransitionsTest.commit(clone, scratch, at(3), withReserved, base);
-                var reservedOnly = DocumentTransitionsTest.commit(clone, scratch, at(4), withReserved, left);
-                var merge = DocumentTransitionsTest.commit(clone, scratch, at(5), withReserved, reservedOnly, other);
-                var context = new TransitionContext(clone, definition,
-                        DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index()),
-                        TestPersons.DIRECTORY);
-
-                assertAll(
-                        () -> assertEquals(FormsResult.ok(false),
-                                context.versionHolds(versionOf(clone, left, same).name(), key, merge.name()),
-                                "the newest content change is on the other side, which the source does not hold"),
-                        () -> assertEquals(FormsResult.ok(true),
-                                context.versionHolds(versionOf(clone, other, same).name(), key, merge.name()),
-                                "a source that holds it"));
-            }
-        }
-
-        /** A commit that names a source commit in the trailer of a version commit. */
-        private static ObjectId versionOf(Repository clone, ObjectId source, Map<String, byte[]> files) {
-            return DocumentTransitionsTest.savedBy(clone, "refs/heads/scratch-version",
-                    new DocumentTransitionsTest.Performed("p-fixture",
-                            APPROVE + "\n" + TransitionContext.SOURCE_COMMIT + ": " + source.name()),
-                    files);
-        }
-
-        /** The author and committer of a fixture commit at a second of its own, which orders the walk. */
-        private static PersonIdent at(int second) {
-            return new PersonIdent("fixture", "", Instant.ofEpochSecond(1_700_000_000L + second), ZoneOffset.UTC);
-        }
-
-        @Test
-        @DisplayName("GDR-FORMS-20: VerifyFourEyes passes a version whose finalizer wrote the reserved directory alone"
-                + " before it, and reports one whose finalizer wrote a content file")
+        @DisplayName("GDR-FORMS-20: VerifyFourEyes passes a version whose reviewer wrote the reserved directory alone"
+                + " before it, and reports one whose content a commit changed that no list names")
         void verifyFourEyesPasses(@Remote LocalRemote remote) throws Exception {
             seedMain(remote);
             var key = document();
             var other = document();
-            try (var fixture = open(remote, false, WORKFLOW)) {
+            try (var fixture = open(remote, false, IntegrityFixtures.REVIEWED_ONCE)) {
                 submitted(fixture, key);
                 submitted(fixture, other);
                 library(fixture, REVIEWER, key, reservedPut(key, STATUS));
-                library(fixture, REVIEWER, other, content(other, CONTENT));
-                performed(perform(fixture, REVIEWER, key, RELEASE));
-                performed(perform(fixture, REVIEWER, other, RELEASE));
+                library(fixture, THIRD, other, content(other, CONTENT));
+                IntegrityFixtures.approved(fixture, REVIEWER, key);
+                IntegrityFixtures.approved(fixture, REVIEWER, other);
             }
             Path configuration = temp.toRealPath().resolve("configuration");
             Files.createDirectories(configuration.resolve("schemas"));
@@ -606,7 +485,7 @@ class ReservedDirectoryTest {
             Files.writeString(configuration.resolve(KindConfiguration.FILE), KINDS);
             Files.writeString(configuration.resolve("schemas/item.schema.json"), DocumentTransitionsTest.SCHEMA);
             Files.writeString(configuration.resolve("workflows/approval.yaml"),
-                    TestWorkflow.text(FourEyesTest.DISTINCT));
+                    TestWorkflow.text(IntegrityFixtures.REVIEWED_ONCE));
             var ran = PlacedFixtures.fourEyes(remote.repository().getDirectory().toString(),
                     configuration.toString(), "register");
 
@@ -615,7 +494,7 @@ class ReservedDirectoryTest {
                     () -> assertEquals(VerifyFourEyes.SAME_PERSON, ran.code(), "the control breaks the rule"),
                     () -> assertEquals(List.of(reference + " "
                             + Objects.requireNonNull(tip(remote.repository(), reference)).name()
-                            + " SAME_PERSON release"), ran.out(), "only the version whose finalizer wrote content"),
+                            + " EDITOR_MISSING finalize"), ran.out(), "only the version whose list leaves out the writer of a content file"),
                     () -> assertEquals(List.of(), ran.err(), "no failure"));
         }
     }
