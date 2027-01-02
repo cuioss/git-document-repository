@@ -1527,7 +1527,7 @@ writer; whether it calls the listeners depends on whether the document failed be
   (_Listeners_). While every operation moves that source, each refresh ends at the retry and publishes nothing: the
   index keeps the state it published last until an operation leaves the source where it is, whose refresh skips the
   document. A file the
-  index cannot read, one above the bound of a blob for example, is no contributor failure and writes no record: it
+  index cannot read, one whose blob is missing for example, is no contributor failure and writes no record: it
   leaves its whole source unread (_Per-source failure_ above).
 * *Held documents.* A source published while it skips a document carries that document (`Source.held`): its entry is
   older than the content of the indexed commit, or missing. A refresh reads every held document of a source again,
@@ -1722,7 +1722,7 @@ The caller subscribes again once the file is repaired
 the exception leaves, so an emission that reached it meanwhile delivers nothing.
 
 *Refused inside a callback.* `subscribe` throws an `IllegalStateException` on a thread that holds a lock of the clone,
-inside a `SaveStep` or an anchor provider (`RepositoryGuard.insideCallback`), before it registers the listener or
+inside a `SaveStep` or an anchor provider a due check calls (`RepositoryGuard.insideCallback`), before it registers the listener or
 reads a start. It has no result to answer the refusal with, as `fetch` and `save` do. A subscription may hand its
 listener a move that was queued meanwhile, and the listener may ask for any lock of the clone, so it would wait under
 the locks of the running operation (`NestedWriterCallTest`).

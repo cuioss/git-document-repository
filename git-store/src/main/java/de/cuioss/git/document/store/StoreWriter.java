@@ -1181,7 +1181,7 @@ public final class StoreWriter implements AutoCloseable {
      *                                      commits the clone holds could not be told from new ones, and the
      *                                      listener is not registered
      * @throws IllegalStateException        if the calling thread holds a lock of the clone, inside a {@link SaveStep}
-     *                                      or an {@link AnchorProvider} call of a writer of the clone: the subscription
+     *                                      or an {@link AnchorProvider} call of a due check of the clone: the subscription
      *                                      may call the listener before it returns, and a listener may ask for the
      *                                      maintenance, draft, transport and anchoring locks, one of which the
      *                                      operation around the callback holds. The listener is neither registered nor called; subscribe

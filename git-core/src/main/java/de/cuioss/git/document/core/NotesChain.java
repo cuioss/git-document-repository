@@ -184,13 +184,18 @@ public final class NotesChain {
         return now.eof() ? -1 : old.pathCompare(now);
     }
 
-    /** Compares two entries of one name. */
+    /**
+     * Compares two entries at the same place of the order. They have one name only when their names are of one length:
+     * JGit 8.0.0 {@code Paths.compare} reads the end of the name of a directory as a slash, so {@code ab} and the
+     * malformed {@code ab/x} are equal to it.
+     */
     private void compareEntry(CanonicalTreeParser old, CanonicalTreeParser now, String prefix, Difference difference)
             throws IOException {
-        if (old.getEntryRawMode() == now.getEntryRawMode() && old.idEqual(now)) {
+        boolean sameName = old.getNameLength() == now.getNameLength();
+        if (sameName && old.getEntryRawMode() == now.getEntryRawMode() && old.idEqual(now)) {
             return;
         }
-        if (GitNotes.isEntered(old, prefix) && GitNotes.isEntered(now, prefix)) {
+        if (sameName && GitNotes.isEntered(old, prefix) && GitNotes.isEntered(now, prefix)) {
             compare(old.getEntryObjectId(), now.getEntryObjectId(), prefix + now.getEntryPathString(), difference);
         } else {
             removed(old, prefix, difference);

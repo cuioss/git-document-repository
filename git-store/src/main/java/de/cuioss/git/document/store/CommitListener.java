@@ -32,7 +32,8 @@ package de.cuioss.git.document.store;
  * commit of that source ({@link StoreIndex}). A listener may call the store, a save included:
  * the commits that call adds to the listener's own branch are delivered to it after it returned, and listeners that
  * save onto each other's branches never deadlock. A listener cannot be subscribed from inside a {@link SaveStep} or an
- * {@link AnchorProvider} call, whose thread holds a lock of the store: {@link StoreWriter#subscribe} refuses it there.
+ * {@link AnchorProvider} call of a due check, whose thread holds a lock of the store: {@link StoreWriter#subscribe}
+ * refuses it there.
  * <p>
  * A listener handles its own failures and throws nothing; the store catches nothing around the call. An exception it
  * throws propagates unchanged to the caller of the save, finalize or fetch that triggered the call, or of

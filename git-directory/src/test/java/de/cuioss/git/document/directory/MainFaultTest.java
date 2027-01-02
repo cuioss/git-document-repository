@@ -29,6 +29,7 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -57,6 +58,7 @@ import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.IndexContributor;
 import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.SaveResult;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.SigningKeySource;
 import de.cuioss.git.document.store.StoreIndex;
@@ -505,7 +507,7 @@ class MainFaultTest {
             value(persons.attach(writer, repository, catalogs));
             var caller = bound(persons, word(), new Membership(word(), word()));
             var key = new DocumentKey(PersonSave.PERSONS, value(persons.pseudonym(caller.authority(), caller.subject())));
-            writer.saveFromStep(caller, attestation(), key, word(), attempt -> {
+            var saved = writer.saveFromStep(caller, attestation(), key, word(), attempt -> {
                 assertThrows(IllegalStateException.class, () -> late.attach(writer, repository));
                 assertThrows(IllegalStateException.class, () -> latePersons.attach(writer, repository, catalogs));
                 return new SaveStep.Edits(List.of());
@@ -513,6 +515,7 @@ class MainFaultTest {
             var detached = late.current();
 
             assertAll(
+                    () -> assertInstanceOf(SaveResult.Saved.class, saved, () -> "the step ran: " + saved),
                     () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, Catalogs.NOT_ATTACHED), detached),
                     () -> assertEquals(DirectoryOutcome.OK, late.attach(writer, repository).outcome()),
                     () -> assertEquals(DirectoryOutcome.OK, latePersons.attach(writer, repository, catalogs).outcome()));

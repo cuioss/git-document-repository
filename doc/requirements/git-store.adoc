@@ -230,7 +230,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-9[GDR-STORE-9].
   may lag and log a warning that names the alias and no reference. Such a move must hold back no move of another line
   of the branch.
 * The store must keep no listener progress; work that must not be lost must be derivable from the Git state at start.
-* A subscription from inside a save step or an anchor provider must be refused before any listener is called.
+* A subscription from inside a save step or an anchor provider a due check calls must be refused before any listener is called.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-10[GDR-STORE-10].
 

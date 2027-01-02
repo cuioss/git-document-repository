@@ -318,7 +318,7 @@ class AnchorVerificationCostTest {
             history.commit(history.tree(notes));
             notes.put(changed, history.proof());
             history.commit(history.tree(notes));
-            ObjectId removed = subjects.get(5).equals(checkpoint) ? subjects.get(6) : subjects.get(5);
+            ObjectId removed = subjects.get(subjects.get(5).equals(checkpoint) ? 6 : 5);
             ObjectId note = notes.remove(removed);
             history.commit(history.tree(notes));
             notes.put(removed, note);

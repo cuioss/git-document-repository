@@ -286,7 +286,7 @@ that is current lists the branches also for a save, finalize or fetch that moved
 listing fails, one more listing of `refs/heads/` per such operation and index, so a fetch that ends at the hold still
 makes the finders `UNAVAILABLE`; `StoreWriter.subscribe` to a branch the clone does not answer throws
 `UncheckedIOException` (cause `ReferenceListingException`) and registers no listener while the branches cannot be
-listed in full; from inside a `SaveStep` or an anchor provider it throws `IllegalStateException`. An index tells its
+listed in full; from inside a `SaveStep` or an anchor provider a due check calls it throws `IllegalStateException`. An index tells its
 contributor a path it cannot hand over, no regular file or one above 16 MiB, without the content
 (`IndexContributor.Document.withheld()`), and its source stays readable. The
 opening of the first writer of a clone in the JVM removes the lock files of references a process that ended left

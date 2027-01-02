@@ -119,6 +119,9 @@ final class RepositoryGuard {
     /** The name of the action argument, in the message of its null check. */
     private static final String ACTION = "action";
 
+    /** The name of the branch argument, in the message of its null check. */
+    private static final String BRANCH = "branch";
+
     private final ReentrantReadWriteLock maintenance = new ReentrantReadWriteLock();
     private final ReentrantLock transport = new ReentrantLock();
     private final ReentrantLock anchoring = new ReentrantLock();
@@ -268,7 +271,7 @@ final class RepositoryGuard {
      * @return whether the call added the branch; {@code false} for one an earlier hold told already
      */
     boolean takeOut(String branch) {
-        return takenOut.add(Objects.requireNonNull(branch, "branch"));
+        return takenOut.add(Objects.requireNonNull(branch, BRANCH));
     }
 
     /**
@@ -278,7 +281,7 @@ final class RepositoryGuard {
      * @param branch the full name of the branch
      */
     void keep(String branch) {
-        takenOut.remove(Objects.requireNonNull(branch, "branch"));
+        takenOut.remove(Objects.requireNonNull(branch, BRANCH));
     }
 
     /**
@@ -288,7 +291,7 @@ final class RepositoryGuard {
      * @param branch the full name of the branch
      */
     void countTakenOut(String branch) {
-        timesTakenOut.merge(Objects.requireNonNull(branch, "branch"), 1L, Long::sum);
+        timesTakenOut.merge(Objects.requireNonNull(branch, BRANCH), 1L, Long::sum);
     }
 
     /**

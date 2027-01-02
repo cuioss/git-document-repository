@@ -348,6 +348,31 @@ class NotesChainTest {
         advance(Map.of(path(id, 2), blob()), "the chain goes on");
     }
 
+    /**
+     * JGit compares the end of the name of a directory as a slash, so {@code ab} and {@code ab/x} compare as equal
+     * (JGit 8.0.0 {@code Paths.compare}). No walk enters the second one.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-CORE-10: a directory whose name holds a slash never passes for the fan-out directory before it")
+    void directoryWithASlashInItsName(boolean slashFirst) throws Exception {
+        var id = ObjectId.fromString(id());
+        var name = id.name().substring(0, 2);
+        ObjectId below = MalformedObjects.rawModeTree(repository, id.name().substring(2),
+                FileMode.REGULAR_FILE.getBits(), blob());
+        var names = slashFirst ? List.of(name + "/x", name) : List.of(name, name + "/x");
+
+        for (String directory : names) {
+            var commit = RepositoryReader.parseCommit(walk, MalformedObjects.commit(repository,
+                    MalformedObjects.rawModeTree(repository, directory, FileMode.TREE.getBits(), below),
+                    TestCommits.name()));
+            Map<ObjectId, ObjectId> full = GitNotes.notes(reader, commit);
+            chain.advance(commit);
+
+            assertEquals(full.get(id), chain.note(id), () -> "the note as a full read finds it below " + directory);
+        }
+    }
+
     @Test
     @DisplayName("GDR-CORE-9: the most notes are read, and a commit that adds one more is refused as in a full read")
     void limitOfTheNotes() throws Exception {

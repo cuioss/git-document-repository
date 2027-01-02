@@ -1168,7 +1168,7 @@ class FinalizeVersionTest {
             var collection = collection(Kind.NUMBERED);
             var key = entry(collection);
             var path = collection.name() + "/" + key.id() + ".json";
-            var savedAgain = sameEntry ? path : collection.name() + "/" + entry(collection).id() + ".json";
+            var savedAgain = sameEntry ? path : collection.name() + "/" + key.id() + "0.json";
             var reference = StoreReferences.version(key, 1);
             var base = files(word());
             var start = commit(remote.repository(), StoreReferences.MAIN, base);
