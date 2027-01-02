@@ -164,7 +164,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
   undo a finalize.
 * A finalize whose save succeeded and whose version was not created must be completed by performing the same
   transition again, and by no other transition: the commit that entered the state must name the performed
-  transition.
+  transition. It must be refused when the generated output was changed since that save: no version may hold another
+  output than the library generated.
 * A finalize that only completes an earlier one of the document must finalize its own saved state as well, so that both
   versions exist. When no version holds its saved state after that, the outcome must be saved, not finalized.
 * A finalize must count as complete when a version (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]) holds the commit
@@ -253,7 +254,7 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-6[GDR-FORMS-6].
 == GDR-FORMS-7: Identity Verification per Transition
 
 * A transition may declare with the clause `step-up` whether it requires identity verification. Without it,
-  a `finalize` transition (every approval is one) must require it; every other must not.
+  a `finalize` transition must require it; every other, a verdict of the review (<<GDR-FORMS-20>>) included, must not.
 * An `intermediate-save` transition and the transition `save` of a state (<<GDR-FORMS-5>>) must not require it; a
   workflow declaring it for one must be refused on loading.
 * A transition requiring it must call the application's verifier once per perform, after the access check
@@ -544,8 +545,8 @@ Separation of duties is the atom of the shipped review unit]; the limits of the 
 * A check must hold every version in the history of a repository whose workflow asks at least one approval against its
   commits, and run from CI without the application. It must report a list that leaves out the author of a commit that
   changed content since the version before, a record of a verdict that no commit of the person it names brought in or
-  that another person brought back, and a version whose revision lacks an approval or has a request for changes, one
-  that was removed since the version before included. The authors are the trailers of the commits
+  that was brought back after a commit removed it, and a version whose revision lacks an approval or has a request for
+  changes, one that was removed since the version before included. The authors are the trailers of the commits
   (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
 * What a version is must be decided by the rule of the store (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]), for the
   list and for the check alike: a Git tag that has the name of a version and is none must end no range of commits they

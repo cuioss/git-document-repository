@@ -470,7 +470,8 @@ top-level property or, with a JSON Pointer, a field at any depth, also in a part
 earlier version that cannot be decoded neither ends nor dates the time in a state; `Deadlines.statuses` computes `OPEN`,
 `MET` or `MISSED` over the library index entry (GDR-FORMS-6), from an index known to be current only (`UNAVAILABLE`
 otherwise, as the search); the documents with a due deadline are a search. A finalize left unfinished is resumed only by
-the transition its entering commit names in the trailer `Transition`; a finalize is complete when a version holds that
+the transition its entering commit names in the trailer `Transition`, and not when the generated output was changed
+since (`MISMATCH`); a finalize is complete when a version holds that
 entering commit; a finalize that only completed an earlier one finalizes its own saved state in the same call, and is
 `SAVED_NOT_FINALIZED` only when no version holds it then. A completed one is not performed again after a save within the
 finalized state (`TRANSITION_REFUSED`). A key of a numbered kind that is no ULID and names no entry, neither on the tip

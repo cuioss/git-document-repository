@@ -20,10 +20,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 
@@ -321,18 +323,34 @@ final class CloneReader {
     }
 
     /**
-     * The files of a directory the commits in the history of a tip outside the history of given commits brought in,
-     * those of a reserved directory included. A merge brings in a file no parent holds, and none it took over.
+     * What the commits of a history did to the files of a directory.
+     *
+     * @param introduced the files they brought in, those of the newest commit first
+     * @param removed    the paths one of them does not hold although a parent of it does, a merge included
+     */
+    record FileChanges(List<Introduced> introduced, Set<String> removed) {
+
+        /** Copies both. */
+        FileChanges {
+            introduced = List.copyOf(introduced);
+            removed = Set.copyOf(removed);
+        }
+    }
+
+    /**
+     * The files of a directory the commits in the history of a tip outside the history of given commits brought in and
+     * removed, those of a reserved directory included. A merge brings in a file no parent holds, and none it took over.
      *
      * @param tipCommitId the full id of the commit whose history is read
      * @param holding     the full ids of the commits whose history is left out; empty for the whole history of the tip
      * @param directory   the directory, without a trailing {@code /}
-     * @return the files, those of the newest commit first
+     * @return the files brought in and the paths removed
      * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
      */
-    List<Introduced> introduced(String tipCommitId, List<String> holding, String directory) {
+    FileChanges fileChanges(String tipCommitId, List<String> holding, String directory) {
         ObjectId tipId = ObjectId.fromString(tipCommitId);
         List<Introduced> introduced = new ArrayList<>();
+        Set<String> removed = new HashSet<>();
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             walk.markStart(RepositoryReader.parseCommit(walk, tipId));
             for (String held : holding) {
@@ -347,7 +365,10 @@ final class CloneReader {
                             () -> List.copyOf(commit.getFooterLines(VersionHistory.ACTOR)));
                     List<Map<String, String>> before = Arrays.stream(commit.getParents())
                             .map(parent -> savedCommit(parent.name()).blobIds(directory)).toList();
-                    savedCommit(commit.name()).blobIds(directory).forEach((path, blobId) -> {
+                    Map<String, String> held = savedCommit(commit.name()).blobIds(directory);
+                    before.stream().flatMap(parent -> parent.keySet().stream()).filter(path -> !held.containsKey(path))
+                            .forEach(removed::add);
+                    held.forEach((path, blobId) -> {
                         if (before.stream().noneMatch(parent -> blobId.equals(parent.get(path)))) {
                             introduced.add(new Introduced(path, blobId, commit.name(), actors));
                         }
@@ -355,7 +376,7 @@ final class CloneReader {
                 }
                 next = RepositoryReader.next(walk, tipId);
             }
-            return List.copyOf(introduced);
+            return new FileChanges(introduced, removed);
         } catch (IOException e) {
             throw new ReadFailure(e);
         }

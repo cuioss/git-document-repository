@@ -24,6 +24,7 @@ import java.util.Optional;
 
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.SaveResult;
@@ -58,6 +59,9 @@ import org.jspecify.annotations.Nullable;
 final class TransitionSave {
 
     private static final CuiLogger LOGGER = new CuiLogger(DocumentTransitions.class);
+
+    /** The end of the detail of a resumed finalize whose tip holds another output than the library's. */
+    private static final String FOREIGN_OUTPUT = ": not the generated output";
 
     /** The finalizes one transition makes: one that may complete an earlier finalize only, and one of its own. */
     private static final int FINALIZES = 2;
@@ -443,10 +447,6 @@ final class TransitionSave {
      *         {@link #finalizeVersion(TransitionCall, DocumentKey, Pin, DocumentKey, SaveReceipt)}
      */
     Result resumeFinalize(TransitionCall call, String tipCommitId, SaveReceipt receipt) {
-        @Nullable Result refused = checkResumed(call, tipCommitId);
-        if (refused != null) {
-            return refused;
-        }
         // the version must hold the commit that entered the state; a later commit of the tip may have saved no content
         FormsResult<Optional<String>> entered;
         try {
@@ -454,10 +454,12 @@ final class TransitionSave {
         } catch (ReadFailure e) {
             return TransitionOutcomes.readFailed(e);
         }
-        return entered.isOk()
-                ? finalizeVersion(call, call.key(),
-                new Pin(tipCommitId, Objects.requireNonNull(entered.value()).orElse(tipCommitId)), null, receipt)
-                : TransitionOutcomes.notPerformed(entered);
+        if (!entered.isOk()) {
+            return TransitionOutcomes.notPerformed(entered);
+        }
+        var pin = new Pin(tipCommitId, Objects.requireNonNull(entered.value()).orElse(tipCommitId));
+        @Nullable Result refused = checkResumed(call, pin);
+        return refused == null ? finalizeVersion(call, call.key(), pin, null, receipt) : refused;
     }
 
     /**
@@ -465,15 +467,19 @@ final class TransitionSave {
      * failures a save of the store maps: a {@link ReadFailure} of the clone reader, an I/O failure reading the saved
      * commit, and an {@link UncheckedIOException} of the checks, for example of a {@link CatalogResolver} for its own
      * I/O failure, end the transition as the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}; every
-     * other exception of the checks propagates unchanged to the caller of the transition, with nothing written.
+     * other exception of the checks propagates unchanged to the caller of the transition, with nothing written. A tip
+     * whose generated output is not the library's ends it with {@link FormsOutcome#MISMATCH} ({@link #ownOutput}).
      *
      * @return {@code null} when the tip passes the checks; otherwise the result that ends the transition
      */
-    private @Nullable Result checkResumed(TransitionCall call, String tipCommitId) {
+    private @Nullable Result checkResumed(TransitionCall call, Pin pin) {
         TransitionStep check = context.step(call, () -> FormsResult.ok(Map.of()));
         try {
-            if (check.checkSaved(context.reader().savedCommit(tipCommitId)) instanceof SaveStep.Edits) {
-                return null;
+            if (check.checkSaved(context.reader().savedCommit(pin.commitId()))
+                    instanceof SaveStep.Edits(List<GitTreeEdit> edits, _, _)) {
+                String output = context.directory(call.key()) + "/" + DocumentLayout.OUTPUT_FILE;
+                return ownOutput(call.key(), pin, edits, output) ? null
+                        : new Result.NotPerformed(FormsOutcome.MISMATCH, output + FOREIGN_OUTPUT);
             }
         } catch (ReadFailure e) {
             return TransitionOutcomes.readFailed(e);
@@ -481,6 +487,30 @@ final class TransitionSave {
             return TransitionOutcomes.stepFailed(call.key(), e);
         }
         return TransitionOutcomes.fromCapture(check);
+    }
+
+    /**
+     * Whether the tip of a resumed finalize holds the generated output of the library. The output is no content, so a
+     * change of it alone changes no revision, and a resumed finalize writes none: the output of the tip must be the one
+     * generated from its data now, or, since the template may have changed meanwhile, that of the commit that entered
+     * the state while the content is still the same.
+     *
+     * @param edits  the edits a save of the tip would write, the output of a kind that generates one among them
+     * @param output the path of the output
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    private boolean ownOutput(DocumentKey key, Pin pin, List<GitTreeEdit> edits, String output) {
+        Optional<GitTreeEdit> generated = edits.stream().filter(edit -> edit.path().equals(output)).findFirst();
+        if (generated.isEmpty()) {
+            return true;
+        }
+        Optional<GitTreeEdit.Put> held = context.reader().fileAt(pin.commitId(), output);
+        if (held.equals(generated)) {
+            return true;
+        }
+        var guards = context.guards();
+        return held.equals(context.reader().fileAt(pin.entering(), output))
+                && guards.revisionAt(key, pin.commitId()).equals(guards.revisionAt(key, pin.entering()));
     }
 
     /**

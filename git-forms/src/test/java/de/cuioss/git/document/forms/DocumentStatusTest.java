@@ -197,10 +197,20 @@ class DocumentStatusTest {
         void otherOpenCall() {
             var units = DocumentUnitsTest.units(IntegrityFixtures.REVIEWED);
 
-            assertAll(Stream.of("unit: default@1\nstate: asked\n",
-                    "unit: default@1\nstate: other\ncalls:\n"
-                            + "  - { unit: document.review@1, entry: review, state: review, args: { approvals: 2 } }\n",
-                    "unit: default@1\nstate: asked\ncalls:\n  - { unit: other@1, entry: review, state: review, args: {} }\n")
+            assertAll(Stream.of("""
+                            unit: default@1
+                            state: asked
+                            """, """
+                            unit: default@1
+                            state: other
+                            calls:
+                              - { unit: document.review@1, entry: review, state: review, args: { approvals: 2 } }
+                            """, """
+                            unit: default@1
+                            state: asked
+                            calls:
+                              - { unit: other@1, entry: review, state: review, args: {} }
+                            """)
                     .map(status -> () -> assertEquals(malformed("state: not declared by the workflow"),
                             instance(DocumentStatus.of(Optional.of(bytes(status)), STATUS, units)), status)));
         }

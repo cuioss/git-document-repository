@@ -38,7 +38,10 @@ public enum FormsOutcome implements FormsResult.Outcome {
     /** Mandatory fields missing: raised by a transition that checks {@code required} (GDR-FORMS-2). */
     MANDATORY_FIELDS_MISSING,
 
-    /** Mismatch: raised by the check of the generated output against its data. */
+    /**
+     * Mismatch: raised by the check of the generated output against its data, and by a resumed finalize whose tip holds
+     * another output than the library generated (GDR-FORMS-5); no version is made then.
+     */
     MISMATCH,
 
     /**

@@ -745,4 +745,69 @@ class ReviewTest {
                     () -> assertEquals(1, version(resumed), "the approved revision"));
         }
     }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: an unfinished finalize is not completed with an output that was changed after its save")
+    void outputChangedAfterTheSave(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var signing = new TestSigning(3);
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, approvedOnce(DocumentTransitionsTest.template()),
+                     signing)) {
+            var entered = unfinished(fixture, remote, key, signing);
+            var output = directory(key) + DocumentLayout.OUTPUT_FILE;
+            Map<String, byte[]> changed = new LinkedHashMap<>();
+            files(remote.repository(), StoreReferences.target(key)).forEach((path, text) -> changed.put(path,
+                    bytes(path.equals(output) ? "= Foreign\n" : text)));
+            commit(remote.repository(), StoreReferences.target(key), changed, entered);
+
+            var refused = act(fixture, AUTHOR, key, "finalize");
+            var version = tip(remote.repository(), StoreReferences.version(key, 1));
+            DocumentTransitionsTest.move(remote.repository(), StoreReferences.target(key), entered);
+            value(fixture.writer().fetch());
+            var resumed = act(fixture, AUTHOR, key, "finalize");
+
+            assertAll(
+                    () -> assertEquals(refused(FormsOutcome.MISMATCH, output + ": not the generated output"), refused,
+                            "the output of somebody else"),
+                    () -> assertNull(version, "no version holds it"),
+                    () -> assertEquals(1, version(resumed), "the output of the library"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: an unfinished finalize is completed with the output of its save, also when the template"
+            + " changed since")
+    void templateChangedAfterTheSave(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var key = document();
+        var signing = new TestSigning(3);
+        var elsewhere = Files.createDirectory(temp.resolve("elsewhere"));
+        var template = Objects.requireNonNull(DocumentTemplate.parse("templates/item.adoc.tpl",
+                bytes("= Changed {{title}}\n")).value());
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, approvedOnce(DocumentTransitionsTest.template()),
+                     signing);
+             var later = DocumentTransitionsTest.open(elsewhere, remote, approvedOnce(template),
+                     new TestSigning(Integer.MAX_VALUE))) {
+            unfinished(fixture, remote, key, signing);
+            value(later.writer().fetch());
+
+            assertEquals(1, version(act(later, AUTHOR, key, "finalize")), "the version");
+        }
+    }
+
+    private static DocumentDefinition approvedOnce(DocumentTemplate template) {
+        return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), DocumentTransitionsTest.schema(),
+                IntegrityFixtures.workflow(IntegrityFixtures.REVIEWED_ONCE), template);
+    }
+
+    /** Approves a document and finalizes it up to its save; returns the commit of that save. */
+    private static ObjectId unfinished(Fixture fixture, LocalRemote remote, DocumentKey key, TestSigning signing) {
+        submitted(fixture, key);
+        performed(act(fixture, REVIEWER, key, "approve"));
+        assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), act(fixture, AUTHOR, key, "finalize").outcome(),
+                "the finalize fails after its save");
+        signing.allowEvery();
+        return Objects.requireNonNull(tip(remote.repository(), StoreReferences.target(key)));
+    }
 }

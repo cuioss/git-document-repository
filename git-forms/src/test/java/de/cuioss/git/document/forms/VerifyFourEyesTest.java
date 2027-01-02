@@ -67,9 +67,13 @@ import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import org.eclipse.jgit.lib.ObjectId;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The check of the versions of a repository against the review their workflow asks (GDR-FORMS-20), run against the
@@ -208,12 +212,18 @@ class VerifyFourEyesTest {
     /** Commits files onto the working branch of a document by hand, as whoever may push can. */
     private static void pushed(LocalRemote remote, Fixture fixture, DocumentKey key, Performed performed,
             Map<String, byte[]> changed) {
+        pushed(remote, fixture, key, performed, changed, List.of());
+    }
+
+    private static void pushed(LocalRemote remote, Fixture fixture, DocumentKey key, Performed performed,
+            Map<String, byte[]> changed, List<ObjectId> merged) {
         var target = StoreReferences.target(key);
+        List<ObjectId> parents = new ArrayList<>(List.of(Objects.requireNonNull(tip(remote.repository(), target))));
+        parents.addAll(merged);
         Map<String, byte[]> files = new LinkedHashMap<>();
         files(remote.repository(), target).forEach((path, content) -> files.put(path, bytes(content)));
         files.putAll(changed);
-        savedBy(remote.repository(), target, performed, files,
-                Objects.requireNonNull(tip(remote.repository(), target)));
+        savedBy(remote.repository(), target, performed, files, parents.toArray(ObjectId[]::new));
         value(fixture.writer().fetch());
     }
 
@@ -387,10 +397,11 @@ class VerifyFourEyesTest {
         value(fixture.writer().fetch());
     }
 
-    @Test
+    @ParameterizedTest(name = "by a merge: {0}")
+    @ValueSource(booleans = {false, true})
     @DisplayName("GDR-FORMS-20: an approval that was deleted and that another person brought back is REVIEWER_UNKNOWN and"
             + " does not count")
-    void approvalBroughtBack(@Remote LocalRemote remote) throws Exception {
+    void approvalBroughtBack(boolean merged, @Remote LocalRemote remote) throws Exception {
         seedMain(remote);
         var ofTheFormerVersion = document();
         var ofThisVersion = document();
@@ -398,17 +409,19 @@ class VerifyFourEyesTest {
             submitted(fixture, ofTheFormerVersion);
             performed(onRevision(fixture, REVIEWER, ofTheFormerVersion, "approve"));
             var former = approvalOf(remote, ofTheFormerVersion);
+            var formerCommit = approvedCommit(remote, ofTheFormerVersion);
             performed(onRevision(fixture, AUTHOR, ofTheFormerVersion, "finalize"));
             performed(perform(fixture, AUTHOR, ofTheFormerVersion, "save"));
             performed(perform(fixture, AUTHOR, ofTheFormerVersion, "submit"));
-            pushed(remote, fixture, ofTheFormerVersion, new Performed("p-author", "save"), former);
+            broughtBack(remote, fixture, ofTheFormerVersion, former, merged ? formerCommit : null);
             performed(onRevision(fixture, AUTHOR, ofTheFormerVersion, "finalize"));
 
             submitted(fixture, ofThisVersion);
             performed(onRevision(fixture, REVIEWER, ofThisVersion, "approve"));
             var deleted = approvalOf(remote, ofThisVersion);
+            var deletedCommit = approvedCommit(remote, ofThisVersion);
             without(remote, fixture, ofThisVersion, deleted.keySet().iterator().next());
-            pushed(remote, fixture, ofThisVersion, new Performed("p-author", "save"), deleted);
+            broughtBack(remote, fixture, ofThisVersion, deleted, merged ? deletedCommit : null);
             performed(onRevision(fixture, AUTHOR, ofThisVersion, "finalize"));
         }
 
@@ -420,6 +433,17 @@ class VerifyFourEyesTest {
                                 broughtBack(remote, ofTheFormerVersion, 2), broughtBack(remote, ofThisVersion, 1))
                                 .flatMap(List::stream).sorted().toList(), ran.out().stream().sorted().toList(),
                         "the first version of the one and nothing else is sound"));
+    }
+
+    private static ObjectId approvedCommit(LocalRemote remote, DocumentKey key) {
+        return Objects.requireNonNull(tip(remote.repository(), StoreReferences.target(key)));
+    }
+
+    /** Commits the file of an approval again, past the library: alone, or by merging a commit that holds it. */
+    private static void broughtBack(LocalRemote remote, Fixture fixture, DocumentKey key, Map<String, byte[]> approval,
+            @Nullable ObjectId merged) {
+        pushed(remote, fixture, key, new Performed("p-author", "save"), approval,
+                merged == null ? List.of() : List.of(merged));
     }
 
     private static List<String> broughtBack(LocalRemote remote, DocumentKey key, int number) {

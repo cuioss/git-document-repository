@@ -117,7 +117,8 @@ import org.jspecify.annotations.Nullable;
  * <li>every {@value VersionHistory#ACTOR} of a commit that changed content since the version before must be in the
  * list, else the version is {@value #EDITOR_MISSING}, and so is one with such a commit that names nobody;</li>
  * <li>every record must have been brought in by a commit whose {@value VersionHistory#ACTOR} is the person it names,
- * and since the version before by no commit of another person, else the version is {@value #REVIEWER_UNKNOWN};</li>
+ * and since the version before neither by another person nor after a commit removed it, else the version is {@value
+ * #REVIEWER_UNKNOWN};</li>
  * <li>the approvals of persons who changed no content, by the list and by the commits, on the revision the version
  * holds must be as many as the workflow asks, and nobody may ask for changes of it, a request that was removed past
  * the library included: else the version is {@code APPROVALS_MISSING} or {@code CHANGES_REQUESTED};</li>
@@ -656,9 +657,12 @@ public final class VerifyFourEyes {
                     problems.add(EDITOR_MISSING);
                 }
                 Map<String, String> blobIds = held.blobIds(ReviewRecords.inDirectory(directory));
-                List<CloneReader.Introduced> introduced = introduced(holding(version.before()));
+                List<CloneReader.FileChanges> sinceBefore = changes(holding(version.before()));
+                List<CloneReader.Introduced> introduced = introduced(sinceBefore);
+                Set<String> removed = new HashSet<>();
+                sinceBefore.forEach(changes -> removed.addAll(changes.removed()));
                 List<ReviewRecord> verdicts = new ArrayList<>(borneOut(Objects.requireNonNull(records.value()),
-                        blobIds, introduced));
+                        blobIds, introduced, removed));
                 verdicts.addAll(removedRequests(blobIds, introduced));
                 String revision = ContentRevision.of(ContentChange.Side.of(held, directory),
                         placement.rules().scope(directory));
@@ -690,15 +694,17 @@ public final class VerifyFourEyes {
 
             /**
              * The records a commit of the person they name brought in. A record whose file a commit since the version
-             * before brought in is sought there: every commit that did so must be one of that person, so an approval a
-             * reopening deleted counts no more when another person brings it back. A record the version took over from
-             * the one before is sought in the whole history.
+             * before removed is none of them: a reopening ended it or somebody took it away, and the library never
+             * writes a record again, so whoever brought it back, by a commit or by a merge, came past the library. A
+             * record a commit since then brought in is sought there, and every commit that did so must be one of that
+             * person. A record the version took over from the one before is sought in the whole history.
              */
             private List<ReviewRecord> borneOut(List<ReviewRecord> records, Map<String, String> blobIds,
-                    List<CloneReader.Introduced> sinceBefore) {
+                    List<CloneReader.Introduced> sinceBefore, Set<String> removed) {
                 List<ReviewRecord> borneOut = new ArrayList<>();
                 List<ReviewRecord> takenOver = new ArrayList<>();
-                for (ReviewRecord held : records) {
+                for (ReviewRecord held : records.stream()
+                        .filter(held -> !removed.contains(ReviewRecords.path(directory, held.id()))).toList()) {
                     List<CloneReader.Introduced> own = at(held, sinceBefore);
                     if (own.isEmpty()) {
                         takenOver.add(held);
@@ -708,7 +714,7 @@ public final class VerifyFourEyes {
                     }
                 }
                 if (!takenOver.isEmpty()) {
-                    List<CloneReader.Introduced> ever = introduced(List.of());
+                    List<CloneReader.Introduced> ever = introduced(changes(List.of()));
                     takenOver.stream().filter(held -> broughtIn(held, blobIds, at(held, ever))).forEach(borneOut::add);
                 }
                 if (borneOut.size() < records.size()) {
@@ -757,10 +763,15 @@ public final class VerifyFourEyes {
                 return removed;
             }
 
-            /** The files below the directory of the records the commits of the version outside a history brought in. */
-            private List<CloneReader.Introduced> introduced(List<String> bound) {
-                return tips.stream().flatMap(tip -> source.files()
-                        .introduced(tip, bound, ReviewRecords.inDirectory(directory)).stream()).toList();
+            /** What the commits of the version outside a history did to the files of the records. */
+            private List<CloneReader.FileChanges> changes(List<String> bound) {
+                return tips.stream().map(tip -> source.files()
+                        .fileChanges(tip, bound, ReviewRecords.inDirectory(directory))).toList();
+            }
+
+            /** The files such commits brought in. */
+            private static List<CloneReader.Introduced> introduced(List<CloneReader.FileChanges> changes) {
+                return changes.stream().flatMap(change -> change.introduced().stream()).toList();
             }
 
             /** The commits whose history a bounding version holds; none for no bound. */

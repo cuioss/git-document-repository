@@ -258,7 +258,13 @@ final class TransitionContext {
         return RunningNumbers.Tip.of(clone, StoreReferences.target(key));
     }
 
-    private String directory(DocumentKey key) {
+    /**
+     * The directory of a document or entry.
+     *
+     * @param key the document or entry, of the collection of the kind
+     * @return its repository-relative path, without a trailing {@code /}
+     */
+    String directory(DocumentKey key) {
         return Objects.requireNonNull(layout.directory(key.id()).value(), VALID_KEY);
     }
 

@@ -1839,6 +1839,12 @@ state is read. For example, a `save` of `approved` to `approved` can remove a re
 tip ends the call with the outcome and findings a finalize of it through a save returns (`MANDATORY_FIELDS_MISSING` for
 a missing required field), and nothing is written.
 
+The output on the tip must be the library's, since its change alone changes no revision
+(`TransitionSave.ownOutput`): the one generated from the tip's data now or, because the template may have changed
+meanwhile (`ReviewTest#templateChangedAfterTheSave`), that of the commit that entered the state while the content is the
+same. Any other ends the call as `MISMATCH` with the detail `<path>: not the generated output`
+(`ReviewTest#outputChangedAfterTheSave`), and no version is made. A save that reopens the document generates it again.
+
 A tip that passes runs only `StoreWriter.finalizeVersion(caller, attestation, key, tip)`, pinned to that tip: no second
 write of the status, no draft, none of the caller's edits, no second verification. The finalize fetches first, so a branch that
 moved since the clone was read is refused by the pin, nothing written. Each failure of the first finalize is thus
@@ -3979,8 +3985,16 @@ edits of content, and its caller holds no draft with changed content.
 
 *The generated output is not part of the revision.* The save of a finalize regenerates it from the approved content, and
 a change of a `report.adoc` alone between the named commit and the tip lets no unapproved content pass: the version
-holds the output the library generates. A record of the review that changes between the two is read on the tip the
-attempt commits on, and a further approval or a request for changes counts there (<<GDR-FORMS-20>>).
+holds the output the library generates. A resumed finalize saves nothing and refuses a tip with another output
+(<<GDR-FORMS-5>>). A record of the review that changes between the two is read on the tip the attempt commits on, and a
+further approval or a request for changes counts there (<<GDR-FORMS-20>>).
+
+*What `main` alone holds.* The store merges the finalized commit into `main`. Nothing of this library writes a file of a
+document onto `main` but the finalize, so only somebody who may push to `main` can add one there, and the merge takes it
+into the version (`DocumentTransitionsFinalizeRetryTest#fileThatMainAloneHolds`). The library does not look for it: who
+may push to `main` can write a whole version as well. `VerifyFourEyes` computes the revision from the version itself, so
+where the workflow asks an approval, none counts for it (`APPROVALS_MISSING`, <<GDR-FORMS-20>>). Protect `main` against
+every other writer.
 
 *The form.* A revision is 64, a commit id 40 hexadecimal digits in lower case. Another text is the passed-on
 `MALFORMED` (`review: not a revision`, `review: not a full commit id`), and so is either on a transition on
@@ -4216,9 +4230,10 @@ finalized (`Source-Commit`) that the version before does not hold:
 * `EDITOR_MISSING`: a commit that changed content (`ContentChange`, against its first parent) names an `Actor` the list
   leaves out, or none. A commit past `DocumentTransitions` is found this way.
 * `REVIEWER_UNKNOWN`: a record that no commit whose `Actor` is the person it names brought in with the bytes the version
-  holds, or that somebody else brought in too since the version before: an approval a reopening deleted does not count
-  again when another person brings it back (`VerifyFourEyesTest#approvalBroughtBack`). A record the version took over
-  from the one before is sought in the whole history.
+  holds, that somebody else brought in too since the version before, or whose file a commit since then removed: an
+  approval a reopening deleted does not count again when somebody brings it back, by a commit or by a merge
+  (`VerifyFourEyesTest#approvalBroughtBack`). A record the version took over from the one before is sought in the whole
+  history.
 * `APPROVALS_MISSING`: the records borne out hold fewer approvals, on the revision of the version, of persons neither
   the list nor a commit names as an editor, than the workflow asks. An approval of another revision does not count.
 * `CHANGES_REQUESTED`: one of them asks for changes of that revision, or a commit since the version before brought in

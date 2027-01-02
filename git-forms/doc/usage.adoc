@@ -1465,7 +1465,8 @@ The problems of a version:
 
 |`EDITOR_MISSING` |a commit since the version before changed content, and the list of the persons who saved leaves out
 its actor or it names none: content that came past `DocumentTransitions`
-|`REVIEWER_UNKNOWN` |a verdict names a person, and no commit of that person brought it in, or another person brought it back
+|`REVIEWER_UNKNOWN` |a verdict names a person, and no commit of that person brought it in, or somebody brought it back
+after its removal
 |`APPROVALS_MISSING` |fewer approvals of the finalized revision, by persons who saved nothing, than the workflow asks.
 An approval of another revision does not count
 |`CHANGES_REQUESTED` |somebody asks for changes of the finalized revision, also when the request was removed past
@@ -1631,6 +1632,7 @@ stage, and perform again.
 on every finalize and on `complete`.
 |Nothing saved. `Result.Refused` holds the JSON Pointers of the missing fields; fill them, perform again.
 |`MISMATCH` |`OutputCheck` found an output that differs from the regenerated one, or is missing.
+A retry of a finalize that failed after its save met an output changed since.
 |Nothing written; the detail names the output paths only. The output was written outside a save of `git-forms`, or
 under another template or schema than the check's. A save through `DocumentTransitions` regenerates the output from
 the data of the attempt.
