@@ -30,6 +30,7 @@ import static de.cuioss.git.document.forms.IntegrityFixtures.WORKFLOW;
 import static de.cuioss.git.document.forms.IntegrityFixtures.perform;
 import static de.cuioss.git.document.forms.IntegrityFixtures.performed;
 import static de.cuioss.git.document.forms.IntegrityFixtures.refused;
+import static de.cuioss.git.document.forms.IntegrityFixtures.savedSummary;
 import static de.cuioss.git.document.forms.IntegrityFixtures.submitted;
 import static de.cuioss.git.document.forms.IntegrityFixtures.summary;
 import static de.cuioss.git.document.forms.IntegrityFixtures.trailers;
@@ -315,7 +316,7 @@ class ReopeningTest {
             submitted(fixture, key);
             performed(perform(fixture, REVIEWER, key, "approve"));
             // a draft that repeats the saved content, as an autosave of an unchanged form writes it
-            value(fixture.writer().draft(AUTHOR, key, List.of(summary(key, "A summary.\n")), "Autosave"));
+            value(fixture.writer().draft(AUTHOR, key, List.of(summary(key, savedSummary(remote, key))), "Autosave"));
 
             var again = performed(perform(fixture, AUTHOR, key, "republish"));
             var back = performed(perform(fixture, AUTHOR, key, "withdraw"));
