@@ -73,7 +73,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 @DisplayName("Versions: a completed finalize, a key without an entry, versions not checked")
 class VersionRulesTest {
 
-    /** A workflow whose finalized state has a transition on the mechanism save that stays in it, and one stage. */
+    /** A workflow that saves content in the state its finalize enters, which is not marked finalized. */
     private static final String STAYING = """
             start draft
 
@@ -96,12 +96,16 @@ class VersionRulesTest {
                     do doc.perform
                         performed -> review
                 link next approve [noop] ()
+                    mechanism finalize
                     step-up no
                     do doc.perform
                         performed -> approved
 
             state approved
-                finalized
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> approved
                 link next annotate [noop] ()
                     mechanism save
                     do doc.perform
@@ -144,7 +148,7 @@ class VersionRulesTest {
     @ParameterizedTest(name = "an entry of a numbered kind: {0}, the save is a stage operation: {1}")
     @CsvSource({"false,false", "false,true", "true,false"})
     @DisplayName("GDR-FORMS-5: a finalize whose version exists is not performed again after a save within the"
-            + " finalized state")
+            + " state it entered")
     void completedFinalizeIsNotRepeated(boolean numbered, boolean stage, @Remote LocalRemote remote) {
         seedMain(remote);
         var kind = numbered ? DocumentTransitionsTest.numbered() : DocumentTransitionsTest.perDocument();

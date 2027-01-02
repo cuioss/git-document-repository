@@ -597,6 +597,20 @@ final class TransitionContext {
     }
 
     /**
+     * The commit a version was made from: the one its trailer {@value #SOURCE_COMMIT} names, and the version commit
+     * itself when it carries none. The tree of a version commit is a merge, which may hold files of {@code main} that
+     * the finalized commit lacks, so what was finalized is read from this commit.
+     *
+     * @param versionCommitId the full id of the version commit
+     * @return the full id of the finalized commit
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone and a trailer that names no commit id
+     */
+    String finalizedCommit(String versionCommitId) {
+        List<String> sources = clone.trailerIds(versionCommitId, SOURCE_COMMIT);
+        return sources.isEmpty() ? versionCommitId : sources.getLast();
+    }
+
+    /**
      * The step of a save of a call, merging the file against a base.
      *
      * @param call the transition

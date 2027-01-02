@@ -1739,11 +1739,12 @@ The pin guards only the writing of a new version commit. When an earlier finaliz
 but its version is missing, the store completes that finalize by creating the version, whatever the pin says
 (xref:../../git-store/doc/usage.adoc#_a_pinned_finalize_can_complete_an_earlier_finalize_instead[Using `git-store`, A
 pinned finalize can complete an earlier finalize instead]). So `TransitionSave.finalizeVersion` reads the version it was
-given: it must hold the commit that entered the state (<<complete-finalize>>) and the content of the pinned commit,
-which a later save within the state may have changed
-(`DocumentTransitionsFinalizeRetryTest#completedVersionWithoutTheLaterSave`). When it does not, the earlier finalize is
-complete now, and the document is finalized once more, pinned to the same commit. Both versions then exist, and the call
-is `Performed` with the second one
+given: it must hold the commit that entered the state (<<complete-finalize>>) and be made from the content of the
+pinned commit, which a later save within the state may have changed
+(`DocumentTransitionsFinalizeRetryTest#completedVersionWithoutTheLaterSave`). That content is read from the commit its
+trailer `Source-Commit` names, since the merge may hold files of `main` that commit lacks
+(`#fileThatMainAloneHolds`). When it does not, the earlier finalize is complete now, and the document is finalized once
+more, pinned to the same commit. Both versions then exist, and the call is `Performed` with the second one
 (`DocumentTransitionsFinalizeRetryTest#numberedCompletionOfEarlierSaveIsFinalizedToo`).
 
 The transition returns `NotPerformed` with `SAVED_NOT_FINALIZED` and the detail
@@ -1843,8 +1844,11 @@ write of the status, no draft, none of the caller's edits, no second verificatio
 moved since the clone was read is refused by the pin, nothing written. Each failure of the first finalize is thus
 repaired by a retry, or ends with the passed-on failure and nothing written: `UNREACHABLE`, a lease lost on every
 attempt, `REJECTED`, an `INCOMPLETE` push of the version, `REFUSED` of the signing key source, the `CONFLICT` of the
-pin. After `SAVED_NOT_FINALIZED` the retry finalizes the saved state. Every other transition whose `from` is not the
-current state stays `TRANSITION_REFUSED`, and so does a finalize transition whose finalize is complete.
+pin. After `SAVED_NOT_FINALIZED` the retry finalizes the saved state. One case is left: a retry that completed the
+earlier finalize and then failed to finalize a later save within the state. The finalize that entered the state is
+complete then, so a further retry is `TRANSITION_REFUSED`, and the later content enters the next version, as every save
+after a completed finalize does. Every other transition whose `from` is not the current state stays
+`TRANSITION_REFUSED`, and so does a finalize transition whose finalize is complete.
 
 Tests: `DocumentTransitionsFinalizeRetryTest`; `FinalizeResumeByTransitionTest` for the transition of the entering
 commit.
@@ -3955,11 +3959,12 @@ is.
 *Where it is checked.*
 
 . On the clone, after the access check and before the verifier (`TransitionGuards.movedOn`): a clone that shows the
-  branch moved on from the named commit ends the call. A call that names a revision alone, a clone that does not hold
+  branch moved on from the named commit refuses the call. A call that names a revision alone, a clone that does not hold
   the commit and one whose branch is behind it decide nothing yet: the clone may be behind the remote. Nor are the
-  conditions of the review asked there when the clone holds another revision than the named one. When they refuse the
-  call on the clone, the branch is fetched and they are asked once more, since a verdict of another instance changes no
-  revision (`ReviewTest#approvalOfAnotherInstance`).
+  conditions of the review asked there when the clone holds another revision than the named one. When the clone refuses
+  the call for the named commit or for these conditions, the branches are fetched and both are asked once more: another
+  instance may have restored the reviewed content (`ReviewTest#restoredBeforeTheFetch`), and a verdict it recorded
+  changes no revision (`ReviewTest#approvalOfAnotherInstance`). A fetch that fails ends the call with its own outcome.
 . On every attempt of the save, against the tip the attempt commits on (`TransitionGuards.attempt`): the tip must hold
   what was reviewed, and the attempt must write no changed content (`ContentChange`, <<rights>>). This is the check
   that decides: an attempt re-applied on a tip another writer pushed is refused.

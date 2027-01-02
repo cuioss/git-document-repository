@@ -607,6 +607,28 @@ class DocumentTransitionsFinalizeRetryTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-FORMS-5: a file of the document that main alone holds makes its version no unfinished one")
+    void fileThatMainAloneHolds(@Remote LocalRemote remote) {
+        var key = inReview(remote);
+        var main = Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN));
+        var foreign = directory(key) + "extra.txt";
+        Map<String, byte[]> held = new TreeMap<>();
+        files(remote.repository(), StoreReferences.MAIN).forEach((path, text) -> held.put(path, bytes(text)));
+        held.put(foreign, bytes("past the application"));
+        commit(remote.repository(), StoreReferences.MAIN, held, main);
+        try (var fixture = open(remote, new ScriptedOperations())) {
+            value(fixture.writer().fetch());
+
+            var approved = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
+
+            assertAll(
+                    () -> assertEquals(1, Objects.requireNonNull(approved.version()).number(), "the version"),
+                    () -> assertEquals("past the application",
+                            files(remote.repository(), StoreReferences.MAIN).get(foreign), "main keeps the file"));
+        }
+    }
+
     /** A workflow of a numbered kind whose first transition is a finalize. */
     private static final String FINALIZE_FIRST = """
             start draft

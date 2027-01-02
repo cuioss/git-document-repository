@@ -56,10 +56,10 @@ import org.jspecify.annotations.Nullable;
  * finalize checks its data, {@code required} included, before it finalizes it. It runs a {@code complete} or {@code
  * reopen} of a stage the same way ({@link #operate}): the current state, the lookup of the stage, the rights of the
  * operation and of the transition {@code save} of the state, the one call of the verifier when the stage requires it
- * for the operation, and the save of the self-loop of the current state. {@link TransitionQueries}
- * answers what a caller may do in the current state without doing it. Every result of a transition or stage operation is logged as {@code
- * GIT_FORMS-2} or {@code GIT_FORMS-3} with the mechanism and the commit id or the name of the outcome only, under the
- * logger of {@link DocumentTransitions}.
+ * for the operation, and the save of the self-loop of the current state. {@link TransitionQueries} answers what a
+ * caller may do in the current state without doing it. Every result of a transition or stage operation is logged as
+ * {@code GIT_FORMS-2} or {@code GIT_FORMS-3} with the mechanism and the commit id or the name of the outcome only,
+ * under the logger of {@link DocumentTransitions}.
  */
 final class TransitionRunner {
 
@@ -379,7 +379,9 @@ final class TransitionRunner {
      * of changed content in a state without the transition {@code save}, its own right, then the right of that
      * transition when the call saves changed content, then, on the clone and before the verifier, the files the draft
      * of the caller changes (GDR-FORMS-22), the reviewed revision and, when the clone holds what the call names, the
-     * conditions of the review (GDR-FORMS-20). The save checks them again on every attempt.
+     * conditions of the review (GDR-FORMS-20). When one of these two refuses the call, the branches are fetched and
+     * both are asked once more, after the state of the document; a fetch that fails ends the call. The save checks them
+     * again on every attempt.
      *
      * @param invocation the caller, its pseudonym and the key of the call
      * @param found      the transition

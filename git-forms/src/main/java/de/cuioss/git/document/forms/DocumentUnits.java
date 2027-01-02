@@ -67,8 +67,8 @@ import org.jspecify.annotations.Nullable;
  * {@value #MAX_NAME_LENGTH} characters. The one id that may stand in several states, once in each, is
  * {@value #SAVE_ID}: the transition that saves the content of a document in its state. It stays in that state on the
  * mechanism {@code save}, and its right is the right a caller needs to change the content there ({@link #save}). In a
- * finalized state it may instead reopen the document, with the action {@value DocumentDialect#REOPEN_ACTION}, into the
- * state editing starts in (GDR-FORMS-18). A right stands on a transition only; a state carries none.
+ * finalized state it must reopen the document, with the action {@value DocumentDialect#REOPEN_ACTION}, into the state
+ * editing starts in (GDR-FORMS-18). A right stands on a transition only; a state carries none.
  * <p>
  * One state of a unit may call the review the library ships, {@code document.review} (GDR-FORMS-20). The acts of the
  * review are then the transitions of that state: {@code save}, {@code approve} and {@code changes}, which stay in it,
@@ -88,17 +88,18 @@ import org.jspecify.annotations.Nullable;
  * with a condition; {@code document.route-target}: an entry, an exit or an input of the unit, or a transition that
  * leads to no state of it; {@code document.transition-id}: an id another transition or the review has, with the
  * reserved prefix or too long; {@code document.save}: a transition {@value #SAVE_ID} that leaves its state without
- * reopening a finalized one, is on another mechanism than {@code save} or requires identity verification, a reopening
- * by another transition, from a state that is not finalized or is frozen, or into a state that is finalized or offers
- * no transition {@value #SAVE_ID}, and beside a reopening a transition on {@code save} into a finalized state; {@code
- * document.frozen}: a frozen state that is not finalized, is the start state, is left, or is entered on another
- * mechanism than {@code finalize}; {@code document.intermediate-save}: a transition on {@code intermediate-save} that
- * changes the state or requires identity verification; {@code document.review}: a second state that calls the review, a
- * call in a finalized state, with a condition or whose ends lead elsewhere than to a finalized and to another, not
- * finalized state, a right of the review on a state that does not call it, and in a unit that asks approvals another
- * transition that finalizes a document; {@code document.scope}: a unit of another scope or with the id of the review).
- * The detail names the file, the line and the column of each finding and its rule ({@code workflows/approval.cwf:12:5:
- * document.frozen}), never a word of the text (GDR-NFR-3). The units are immutable and may serve every thread.
+ * reopening a finalized one, stays in a finalized one, is on another mechanism than {@code save} or requires identity
+ * verification, a reopening by another transition, from a state that is not finalized or is frozen, or into a state
+ * that is finalized or offers no transition {@value #SAVE_ID}, and beside a reopening a transition on {@code save} into
+ * a finalized state; {@code document.frozen}: a frozen state that is not finalized, is the start state, is left, or is
+ * entered on another mechanism than {@code finalize}; {@code document.intermediate-save}: a transition on {@code
+ * intermediate-save} that changes the state or requires identity verification; {@code document.review}: a second state
+ * that calls the review, a call in a finalized state, with a condition or whose ends lead elsewhere than to a finalized
+ * and to another, not finalized state, a right of the review on a state that does not call it, and in a unit that calls
+ * it another transition that finalizes a document; {@code document.scope}: a unit of another scope or with the id of
+ * the review). The detail names the file, the line and the column of each finding and its rule ({@code
+ * workflows/approval.cwf:12:5: document.frozen}), never a word of the text (GDR-NFR-3). The units are immutable and may
+ * serve every thread.
  *
  * @since 0.1
  */
