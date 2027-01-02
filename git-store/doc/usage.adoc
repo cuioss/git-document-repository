@@ -1370,8 +1370,9 @@ corrects the remote:
   (`AnchorNotes.current`, `ExplicitSave.BLOB_LIMIT`). Other reads of the store give this detail too, so it alone does
   not name the cause.
 * `anchor: the highest checkpoint number 999999999 is taken`, logged as `GIT_STORE-118`: somebody pushed a checkpoint
-  tag of that number. No checkpoint follows it, and the versions are still anchored. Find who may push tags, and
-  remove that tag on the remote (<<_protect_the_references_on_the_git_server>>).
+  tag of that number or of one shortly before it. No checkpoint follows, and the versions are still anchored. Find who
+  may push tags (<<_protect_the_references_on_the_git_server>>). Then remove on the remote every checkpoint tag above
+  the last one that follows the sequence of the store.
 * `anchor: refs/tags/checkpoints/<n>: not kept`, `anchor: the local tag of a kept checkpoint was not written` and
   `anchor: a due checkpoint was not written: <outcome>`: a due checkpoint was not made, logged as `GIT_STORE-118`.
   The proofs of the pending versions were asked for before the due check ended; when one of them got none, the
@@ -1385,8 +1386,8 @@ corrects the remote:
 For a newest proof that cannot be continued, the endings are `no proof predecessor is identified on the notes tip`,
 `anchor: BlobTooLargeException` of a note, `signed: previous proof unreadable` and, for a proof dated ahead,
 `signed: clock behind the previous proof`. The repair is to set the
-notes reference of the provider on the remote back to the notes commit before the one that added that note, as the
-one deliberate exception to its protection. The subject of that note is then pending, and the next due check proves
+notes reference of the provider on the remote back to the notes commit before the one that added that note. This is
+the one deliberate exception to its protection. The subject of that note is then pending, and the next due check proves
 it again; the store logs the change as `GIT_STORE-120`. When the note is in the first notes commit of the provider,
 no commit lies before it: the repair is then to delete the notes reference on the remote, under the same exception.
 A first notes commit the store wrote holds this one note, so no other proof goes with it. One written by somebody

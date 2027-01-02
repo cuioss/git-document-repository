@@ -86,8 +86,8 @@ Each interface has `String id()`, the value configuration names the provider by.
    `SIGNATURE_INVALID`, `CHAIN_BROKEN`). `previous` is the previous proof as bytes, empty for the first.
 ** The id names the notes reference `refs/notes/anchors/<id>`. So `anchor.provider` takes the alias alphabet
    `[a-z0-9-]+` (<<GDR-STORE-1>>); another id is refused at start as `MALFORMED`, `anchor.provider is malformed`
-   (<<GDR-STORE-20>>). The id `checkpoints` is refused the same way: its kept proofs would lie below
-   `refs/anchoring/checkpoints/`, the place of the kept checkpoints, whose repair would delete them.
+   (<<GDR-STORE-20>>). The id `checkpoints` is refused the same way. Its kept proofs would lie below
+   `refs/anchoring/checkpoints/`, where the repair of the kept checkpoints would delete them.
 ** A reference name cannot contain, among others, a space, `~`, `^`, `:`, `?`, `*`, `[`, `\`, two consecutive dots or
    ASCII control characters (link:https://git-scm.com/docs/git-check-ref-format[git-check-ref-format(1)]). An id of
    `[a-z0-9-]+` has none of them, nor a dot or slash, so the notes writer and the verifier share one valid name.
@@ -2404,9 +2404,9 @@ subjects in every case below, and tells the checkpoint afterwards (`CheckpointsT
   on, so the due check is a success. A checkpoint with a larger list would end every later due check and every
   verification. The repository has then outgrown its checkpoints; the alias is rolled over (<<GDR-STORE-31>>).
 * *The highest checkpoint number is taken.* A checkpoint number has at most nine digits, and a reader takes no tag
-  above 999999999 for a checkpoint. The store reaches that number only when somebody pushed a tag of it. A due check
-  then makes no checkpoint and ends as `INCOMPLETE`, `anchor: the highest checkpoint number 999999999 is taken`, also
-  logged as `GIT_STORE-118` (`CheckpointsTest.noCheckpointAfterTheHighestNumber`).
+  above 999999999 for a checkpoint. The store reaches that number only after somebody pushed a tag of it or of one
+  shortly before it. A due check then makes no checkpoint and ends as `INCOMPLETE`,
+  `anchor: the highest checkpoint number 999999999 is taken`, also logged as `GIT_STORE-118` (`CheckpointsTest.noCheckpointAfterTheHighestNumber`).
 * *The commit is not kept, or its local tag is not written.* The checkpoint commit must be held by the local-only
   reference `refs/anchoring/checkpoints/<n>` before its tag is pushed, and the local tag is written before the push.
   When one of them cannot be written, or the commit cannot be signed or written, the due check ends as `INCOMPLETE`
@@ -2625,6 +2625,7 @@ without a new signature unless the notes tip moved (<<anchoring-implementation>>
 
 *The statement names no repository.* A chain therefore also verifies in a fork or a restored copy of the repository.
 Use one anchor key per repository: the allowed signers of one repository then refuse the proofs of every other.
+`anchor.signed.key` is one value of a configuration, so this takes a configuration per repository.
 
 *No path restriction for anchor keys.* An anchor key signs statements, not commits, so a path scope would have nothing
 to apply to, and a key listed with one must not count as unrestricted (<<GDR-STORE-26>>). Every route refuses it:

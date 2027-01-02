@@ -140,8 +140,8 @@ so it cannot break the header.
 
 Each file of `timestamp.trust`:
 
-* must not itself be a symbolic link (`LinkOption.NOFOLLOW_LINKS`, which covers the last element of the path only), and
-  must be a regular file of at most 1 MiB;
+* must be a regular file of at most 1 MiB and no symbolic link. `LinkOption.NOFOLLOW_LINKS` covers the last element of
+  the path only, so a link among its directories is followed;
 * must be ASCII throughout and carry at least one complete `CERTIFICATE` block, from a line
   `-----BEGIN CERTIFICATE-----` to the next line `-----END CERTIFICATE-----`
   (link:{rfc}/rfc7468#section-5.1[RFC 7468, 5.1]); text outside the blocks is ignored;
@@ -224,9 +224,9 @@ An interrupt of the waiting thread, in the wait for the headers or in the body r
 `rfc3161: interrupted while waiting for the authority`; the interrupt flag stays set. (OpenJDK 25.0.3's
 `ResponseSubscribers.HttpResponseInputStream` reports an interrupted body read as an `IOException` caused by the
 `InterruptedException`.) Every other I/O failure is `rfc3161: authority unreachable: <class>`, the simple name of the
-exception class. A refused connection is a `ConnectException`, a failed TLS check an `SSLHandshakeException`
-(`ProductionTransportTest`). The message of the exception is left out, since it may name the host. A reply body not
-complete at the deadline is `rfc3161: authority unreachable` alone.
+exception class. A refused connection is a `ConnectException` (`Rfc3161ObtainTest`), a failed TLS check an
+`SSLHandshakeException` (`ProductionTransportTest`). The message of the exception is left out, since it may name the host. A
+reply body not complete at the deadline is `rfc3161: authority unreachable` alone.
 
 [#debug-logging]
 ==== No credentialed request under debug logging
@@ -478,7 +478,7 @@ The module assembles the candidate paths itself, depth-first from the exact sign
 Only a certificate of `timestamp.trust` that is one of a CA ends a path: its basic constraints assert `cA`
 (link:{rfc}/rfc5280#section-4.2.1.9[RFC 5280, 4.2.1.9]). The PKIX validation does not ask this of its anchor, so the
 module does. Any other certificate, a CA certificate of version 1 included, vouches only for the tokens it signs
-itself. The validity of the certificate that ends a path is not checked: the trust anchor is an input of the
+itself. The validity of the certificate that ends a path is not checked. The trust anchor is an input of the
 validation and no part of the path (RFC 5280, 6.1).
 
 A path whose last certificate is issued under the name of such a certificate is validated by
@@ -576,8 +576,8 @@ A `tsa` that names no name of the signer is refused with the detail
   with both signing certificate attributes; a path is built through one carried intermediate and past an intermediate
   of the same subject name; a missing intermediate, a cyclic set of carried certificates and an intermediate expired
   at the token's time are untrusted;
-* the certificate that ends a path: a signer below a certificate of `timestamp.trust` that is no CA, and one below a
-  carried intermediate that is no CA, are untrusted. A path of 16 certificates verifies, one of 17 does not;
+* the certificate that ends a path: a signer below a trusted or a carried certificate that is no CA is untrusted. One
+  below a trusted CA certificate that has expired verifies. A path of 16 certificates verifies, one of 17 does not;
 * an encapsulated content of another type than `id-ct-TSTInfo`, and an imprint of another hash algorithm;
 * `sid`: an issuer repeating the name as `PrintableString` verifies, another name and a malformed one are an unknown
   signer; a subject key identifier names the signer, another key identifier names none;

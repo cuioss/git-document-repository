@@ -34,9 +34,9 @@ time the token states.
 |ID |Component |Message |Description
 |GIT_TIMESTAMP-100 |GIT_TIMESTAMP |Timestamp authority unavailable for repository %s, object %s: %s
 |Logged when the timestamp authority could not be reached (connection refused, timeout or another I/O failure), or when
-the shared HTTPS client could not be built and the authority was not contacted: the repository alias, the object id
-and the detail of the outcome `UNAVAILABLE`, for an I/O failure with the class of the exception. The subject stays
-pending.
+the shared HTTPS client could not be built and the authority was not contacted. It holds the repository alias, the
+object id and the detail of the outcome `UNAVAILABLE`. The detail of an I/O failure ends with the class of the
+exception. The subject stays pending.
 |GIT_TIMESTAMP-101 |GIT_TIMESTAMP |Timestamp authority refused for repository %s, object %s: %s
 |Logged when the timestamp authority refused or answered with an error (a status other than granted, another HTTP
 status than 200, another media type, an unreadable reply, a nonce or imprint other than requested, a token that does

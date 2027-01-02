@@ -243,7 +243,7 @@ final class AnchorNotes {
      *
      * @return the tip with the newest proof; with an empty proof without a notes reference or when its history adds no
      *         note at all; empty when the newest notes commit that adds a note adds several, or adds one that is no
-     *         base64, so no predecessor can be identified and no proof may be built on the tip
+     *         base64 or empty, so no predecessor can be identified and no proof may be built on the tip
      * @throws IOException if the notes cannot be read
      */
     Optional<Tip> current() throws IOException {

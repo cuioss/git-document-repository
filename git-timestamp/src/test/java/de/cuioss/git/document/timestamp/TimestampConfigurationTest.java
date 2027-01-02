@@ -64,6 +64,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class TimestampConfigurationTest {
 
     private static final String URL = "https://tsa.example.org/tsa";
+    private static final String UNNAMED_KEY = "timestamp: a key is unknown";
 
     private static String caPem;
     private static String twoCertificatesPem;
@@ -178,10 +179,10 @@ class TimestampConfigurationTest {
                 Arguments.of("credential", "timestamp.credential is unknown"),
                 Arguments.of("timestamp.url", "timestamp.timestamp.url is unknown"),
                 Arguments.of("k".repeat(64), "timestamp." + "k".repeat(64) + " is unknown"),
-                Arguments.of("k".repeat(65), "timestamp: a key is unknown"),
-                Arguments.of("credentials\n", "timestamp: a key is unknown"),
-                Arguments.of("", "timestamp: a key is unknown"),
-                Arguments.of(7, "timestamp: a key is unknown"));
+                Arguments.of("k".repeat(65), UNNAMED_KEY),
+                Arguments.of("credentials\n", UNNAMED_KEY),
+                Arguments.of("", UNNAMED_KEY),
+                Arguments.of(7, UNNAMED_KEY));
     }
 
     @ParameterizedTest(name = "[{index}]")

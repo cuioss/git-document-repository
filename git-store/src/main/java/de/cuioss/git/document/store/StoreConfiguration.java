@@ -645,7 +645,8 @@ Signing signing, Anchor anchor, Directory directory, Commit commit, Binaries bin
      * The section {@code anchor}.
      *
      * @param provider           the id of the active anchor provider ({@code anchor.provider}), of the form
-     *                           {@code [a-z0-9-]+} when read by {@link StoreConfiguration#from(Map, RemotePolicy)};
+     *                           {@code [a-z0-9-]+} and not {@code checkpoints} when read by
+     *                           {@link StoreConfiguration#from(Map, RemotePolicy)};
      *                           {@code null} when none is active, so nothing is anchored
      * @param versions           whether the commit of every version is anchored ({@code anchor.versions}),
      *                           default {@code true}

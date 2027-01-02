@@ -114,7 +114,7 @@ provider is never usable through configuration alone: it never reaches the netwo
 `rfc3161` as `MALFORMED` (`StoreProviders.unique`).
 +
 On the class path `StoreProviders.load` does not find this provider at all. The artifact declares it in its
-`module-info.java` only and holds no file in `META-INF/services`, which a provider on the class path needs
+`module-info.java` only. A provider on the class path needs a file in `META-INF/services`, which the artifact lacks
 (link:https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/ServiceLoader.html[Java SE 25,
 `ServiceLoader`]). The instance of `from` works on both paths.
 . Anchor and verify through the store:
@@ -137,7 +137,7 @@ the `git-testing` local remote. The same configured instance serves the verifica
 === Trust an authority
 
 Put the certificate of the authority's signer, or of a CA above it, into `timestamp.trust`. When the authority changes
-its certificate, add the new one and never remove one a stored proof needs: every verification checks the old tokens
+its certificate, add the new one and never remove one a stored proof needs. Every verification checks the old tokens
 against the present `timestamp.trust`. A signer certificate
 verifies when it is in `timestamp.trust` and valid at the time the token states, or has a PKIX certification path at
 that time to a certificate of `timestamp.trust`, built only from the certificates the token carries
@@ -171,12 +171,14 @@ and imprint, and verifies by every rule above. On any other outcome the store ke
 |===
 |Outcome |When
 
-|`UNAVAILABLE` |The authority cannot be reached (`rfc3161: authority unreachable: <class>`, with the class of the
-exception: `ConnectException` for a refused connection, `SSLHandshakeException` for a failed TLS check), the deadline of
-30 seconds passed, the thread was interrupted while waiting (`rfc3161: interrupted while waiting for the authority`), or
-the shared HTTPS client cannot be built, because the JVM default TLS context is not available or because the builder of
-the HTTPS client refuses an argument (`rfc3161: the HTTPS client cannot be built`), then without contacting the
-authority; logged as `GIT_TIMESTAMP-100`
+|`UNAVAILABLE` a|Logged as `GIT_TIMESTAMP-100`:
+
+* The authority cannot be reached: `rfc3161: authority unreachable: <class>`, with the class of the exception. It is
+  `ConnectException` for a refused connection and `SSLHandshakeException` for a failed TLS check.
+* The reply body was not complete within the deadline of 30 seconds: `rfc3161: authority unreachable`.
+* The thread was interrupted while waiting: `rfc3161: interrupted while waiting for the authority`.
+* The shared HTTPS client cannot be built: `rfc3161: the HTTPS client cannot be built`. The authority is not contacted.
+  The JVM default TLS context is not available, or the builder of the client refuses an argument.
 |`REFUSED` |An error status; another HTTP status than 200, a redirect included (never followed); another media type
 than `application/timestamp-reply`; a reply above 1 MiB or unreadable; a token with another nonce or imprint; a token
 that does not verify against `timestamp.trust`; a credentialed request under debug logging (below). Logged as
@@ -344,8 +346,8 @@ xref:LogMessages.adoc[Log Messages for git-timestamp].
   proof. Compare the times of `Report.times()` with what you expect.
 * The accuracy and the policy of a token are neither evaluated nor reported. Both can be read from the stored token
   (<<_verify_a_proof_with_openssl>>).
-* No renewal. RFC 3161 advises to timestamp a token again at a later date, because the key of an authority has a finite
-  lifetime (link:{rfc}/rfc3161#section-4[RFC 3161, 4], item 3). The module adds no later timestamp to a stored token.
+* No renewal. The key of an authority has a finite lifetime, so RFC 3161 advises to timestamp a token again later
+  (link:{rfc}/rfc3161#section-4[RFC 3161, 4], item 3). The module adds no later timestamp to a stored token.
 * No main class verifies the proofs of `rfc3161` from CI. An application calls `AnchorVerification.verifyAnchors`, and a
   single proof is checked with OpenSSL (<<_verify_a_proof_with_openssl>>).
 * The validity of a CA certificate of `timestamp.trust` is not checked: an expired one still ends a path. Take a

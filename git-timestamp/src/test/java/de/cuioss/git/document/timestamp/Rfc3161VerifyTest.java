@@ -545,6 +545,21 @@ class Rfc3161VerifyTest {
     }
 
     @Test
+    @DisplayName("GDR-TSA-2: a trusted CA certificate expired at the token's time still ends a path (RFC 5280, 6.1)")
+    void shouldAcceptPathToExpiredTrustedCa() throws Exception {
+        var subject = subject();
+        Instant now = Instant.now();
+        var expired = TestCertificates.intermediate(ca, "expired trusted ca", now.minus(Duration.ofDays(10)),
+                now.minus(Duration.ofDays(5)));
+        var below = TestCertificates.signer(expired, "tsa below expired trusted ca", true);
+
+        var result = provider(expired.certificate()).verify(subject,
+                TestTimestampAuthority.token(below, tstInfo(subject), true), new byte[0]);
+
+        assertTrue(result.isOk(), () -> "verified: " + result.detail());
+    }
+
+    @Test
     @DisplayName("GDR-TSA-2: no issuer is retrieved over AIA even when the JVM enables it; CertPathBuilder would")
     void shouldRetrieveNoIssuerOverAia() throws Exception {
         // the PKIX builder of OpenJDK reads the property once per JVM, so the case runs in a JVM of its own
