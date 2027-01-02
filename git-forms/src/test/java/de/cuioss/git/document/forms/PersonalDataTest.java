@@ -36,6 +36,7 @@ import java.util.stream.Stream;
 
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.testing.GitGenerators;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -51,6 +52,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * <p>
  * The keyword, the schema texts, the pointers and the details are the contract and kept as literals.
  */
+@EnableGeneratorController
 @DisplayName("Personal data marked in a schema (GDR-FORMS-21)")
 class PersonalDataTest {
 

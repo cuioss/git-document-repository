@@ -142,8 +142,9 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
      * @param catalogs    the resolver that declares the tag catalogs and resolves the tags of a query
      * @throws NullPointerException     if an argument or a definition is {@code null}
      * @throws IllegalArgumentException if no definition is given, two definitions share the id of their kind or their
-     *                                  collection, the kinds name more than one repository, or the collection or the
-     *                                  layout of a kind cannot be created; the message names the rule only
+     *                                  collection, the kinds name more than one repository, the index was opened
+     *                                  without the collection of a kind, or the collection or the layout of a kind
+     *                                  cannot be created; the message names the rule only
      */
     public DocumentIndex(Collection<DocumentDefinition> definitions, StoreIndex<DocumentEntry> index, Repository clone,
             CatalogResolver catalogs) {
@@ -151,6 +152,21 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
         this.index = Objects.requireNonNull(index, "index");
         this.clone = Objects.requireNonNull(clone, "clone");
         this.catalogs = Objects.requireNonNull(catalogs, "catalogs");
+        requireIndexed(index, kinds.values().stream().map(Searched::collection).toList());
+    }
+
+    /**
+     * Refuses an index that was opened without one of the collections. It holds none of the documents there, so an
+     * answer from it would say that there is none.
+     *
+     * @param index       the index
+     * @param collections the collections an answer covers
+     * @throws IllegalArgumentException if the index lacks one of them; the message names the rule only
+     */
+    static void requireIndexed(StoreIndex<?> index, List<DocumentCollection> collections) {
+        if (!Set.copyOf(index.collections()).containsAll(collections)) {
+            throw new IllegalArgumentException("index: opened without a collection of the kinds");
+        }
     }
 
     /**

@@ -44,6 +44,7 @@ import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.git.document.testing.MalformedObjects;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -69,6 +70,7 @@ import org.junit.jupiter.api.io.TempDir;
  * ULIDs are fixed so that the times they encode are known. The name of a document is generated, being a value the tool
  * only carries.
  */
+@EnableGeneratorController
 @DisplayName("ListDocuments (GDR-FORMS-16)")
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
 class ListDocumentsTest {
@@ -388,6 +390,17 @@ class ListDocumentsTest {
 
         assertEquals(List.of(line("assessments/" + FIRST, "2016-07-30T23:54:10Z", "assessment", "draft",
                 "first\\u000asecond\\u0009third")), ran.lines(), "a line feed and a tabulator are escaped");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: a format character of a name is escaped")
+    void invisibleCharactersOfAName(@LocalRepository Repository repository) throws Exception {
+        commit(repository, FIRST_BRANCH, Map.of(FIRST_PATH, bytes("subject: \"first\\u202Esecond\\u200B\"\n")));
+
+        var ran = list(repository, ListDocuments.NAMES);
+
+        assertEquals(List.of(line("assessments/" + FIRST, "2016-07-30T23:54:10Z", "assessment", "draft",
+                "first\\u202esecond\\u200b")), ran.lines(), "an override of the direction and a zero width space");
     }
 
     @Test
