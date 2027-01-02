@@ -302,8 +302,8 @@ final class SaveTrees {
     }
 
     /** Whether the tree holds a path below the path that the draft did not change. */
-    private static boolean holdsUnchangedBelow(Repository repository, String path, Set<String> changed, AnyObjectId tree)
-            throws IOException {
+    private static boolean holdsUnchangedBelow(Repository repository, String path, Set<String> changed,
+            AnyObjectId tree) throws IOException {
         try (TreeWalk below = RepositoryReader.treeWalk(repository)) {
             below.addTree(tree);
             below.setRecursive(true);
@@ -350,8 +350,8 @@ final class SaveTrees {
     /**
      * Whether a put of a draft write would drop a file the write does not name: one below the path of the put, whose
      * directory the put replaces, or one at a parent of the path, which the put turns into a directory
-     * ({@link #overlaps}). Two puts that overlap each other, and a write with an invalid path, are left to the writer of
-     * the commit, which refuses them.
+     * ({@link #overlaps}). Two puts that overlap each other, and a write with an invalid path, are left to the writer
+     * of the commit, which refuses them.
      *
      * @param repository the clone
      * @param edits      the edits of the draft write

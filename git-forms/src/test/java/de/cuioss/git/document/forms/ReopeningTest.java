@@ -186,7 +186,8 @@ class ReopeningTest {
     /**
      * {@link IntegrityFixtures#REOPENING} whose state {@code approved} also has {@code republish}, a finalize into the
      * finalized state {@code republished}, {@code jot}, an intermediate save, and {@code revise}, a save into
-     * {@code draft}; {@code republished} offers the same {@code revise} beside its reopening {@code save}.
+     * {@code draft}; {@code republished} offers {@code withdraw}, a save into {@code draft} as well, beside its
+     * reopening {@code save}.
      */
     private static final String BESIDE = REOPENING.replace("""
                 link next save [noop] ()
@@ -213,7 +214,7 @@ class ReopeningTest {
                 link next save [noop] ()
                     do doc.reopen
                         reopened -> draft
-                link next revise [noop] ()
+                link next withdraw [noop] ()
                     do doc.perform
                         performed -> draft
             """);
@@ -315,7 +316,7 @@ class ReopeningTest {
             value(fixture.writer().draft(AUTHOR, key, List.of(summary(key, "A summary.\n")), "Autosave"));
 
             var again = performed(perform(fixture, AUTHOR, key, "republish"));
-            var back = performed(perform(fixture, AUTHOR, key, "revise"));
+            var back = performed(perform(fixture, AUTHOR, key, "withdraw"));
 
             assertAll(
                     () -> assertEquals(2, Objects.requireNonNull(again.version()).number(), "the next version"),

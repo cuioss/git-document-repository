@@ -477,14 +477,15 @@ class LostAnswerNumberingTest {
             var repeat = fixture.perform(author, ATTESTATION, draft, transition, newEntry(draft, "Entry"));
 
             assertUnseen(unseen);
+            assertAll(
+                    () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, unfinished.outcome(), "before the version"),
+                    () -> assertEquals(Optional.of(detail), unfinished.detail(), "with the rule of the state"));
             var version = assertInstanceOf(Result.Performed.class, resumed,
                     () -> "the finalize is resumed: " + resumed.outcome() + " " + resumed.detail()).version();
             var performed = assertInstanceOf(Result.Performed.class, repeat,
                     () -> "the repeat is performed: " + repeat.outcome() + " " + repeat.detail());
             assertAll(
-                    () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, unfinished.outcome(), "before the version"),
-                    () -> assertEquals(Optional.of(detail), unfinished.detail(), "with the rule of the state"),
-                    () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, finished.outcome(), "and after it"),
+                    () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, finished.outcome(), "after the version"),
                     () -> assertEquals(Optional.of(detail), finished.detail(), "with the same rule"),
                     () -> assertEquals(version, performed.version(), "the repeat answers the version of the entry"),
                     () -> assertEquals(published, tip(remote.repository()), "no call wrote a save commit"));
