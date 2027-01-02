@@ -175,6 +175,8 @@ Consider a second fetch branch by branch after such a failure, so that the other
 
 *Severity:* medium. *Category:* security claim. *Verified:* reproduced.
 
+*Fixed:* #314, fixed with xref:git-store-save.adoc#STORE-A-2[STORE-A-2]: a save refuses the scissors line and a control character other than a line break or a tab (GDR-STORE-13, `SaveInputTest`).
+
 *Where:* `store/IdentityTrailers.java:450-458`.
 
 *Claimed:* "every save and version commit carries the application's attestation, checkable with stock Git as before" (ADR 0009, lines 124-125).
@@ -215,6 +217,8 @@ Without the last one, the store would hash with SHA-512 for every unknown name.
 A test with hand-built blobs showed that the code refuses all these cases today.
 
 *Recommendation:* Add one parameterised test over hand-built blobs with the expected reason per case. Assert the reason in `malformed` too.
+
+*Fixed:* #315, `SshSignaturesTest.handBuiltBlob` holds a hand-built blob per case, each with its expected reason: a wrong preamble, version 0 and 2, bytes after the blob and after the signature, an unknown hash name, another signature type, a longer and a shorter signature, and the accepted hash `sha256`. `malformed` asserts the reason of each input. The signature length has no reason of its own: the JDK refuses such a signature as well, so a test cannot tell which of the two refused it.
 
 [#STORE-D-4]
 === STORE-D-4: The store accepts keys that OpenSSH rejects
