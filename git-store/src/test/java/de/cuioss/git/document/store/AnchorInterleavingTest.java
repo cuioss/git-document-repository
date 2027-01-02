@@ -50,9 +50,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 
-import de.cuioss.git.document.store.AnchorFixtures.MovableClock;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
+import de.cuioss.git.document.store.AnchorFixtures.MovableClock;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;

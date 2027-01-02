@@ -52,9 +52,9 @@ import java.util.Map;
 import java.util.Set;
 
 
-import de.cuioss.git.document.store.AnchorFixtures.MovableClock;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RemotePolicy;
+import de.cuioss.git.document.store.AnchorFixtures.MovableClock;
 import de.cuioss.git.document.store.AnchorVerification.Finding;
 import de.cuioss.git.document.store.AnchorVerification.Kind;
 import de.cuioss.git.document.store.AnchorVerification.ProvenTime;

@@ -427,7 +427,7 @@ class Rfc3161VerifyTest {
 
     private static byte[] openssl(String name) throws IOException {
         try (InputStream in = Objects.requireNonNull(
-                Rfc3161VerifyTest.class.getResourceAsStream("/openssl/" + name), name)) {
+                     Rfc3161VerifyTest.class.getResourceAsStream("/openssl/" + name), name)) {
             return in.readAllBytes();
         }
     }

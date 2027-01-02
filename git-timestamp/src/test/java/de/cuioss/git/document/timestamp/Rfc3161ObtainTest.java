@@ -324,8 +324,8 @@ class Rfc3161ObtainTest {
         var request = TimeStampRequests.request(ObjectId.fromString("dff528fa7f919a6b1b462b49287c88f8a5dac084"), nonce);
 
         assertEquals("3041" + "020101" + "302f" + "300b0609608648016503040201"
-                        + "0420586eea4e6011cc2775728922790ad809c8c87785d7b4f168d5e4db24ab7073d3"
-                        + "02080123456789abcdef" + "0101ff",
+                + "0420586eea4e6011cc2775728922790ad809c8c87785d7b4f168d5e4db24ab7073d3"
+                + "02080123456789abcdef" + "0101ff",
                 HexFormat.of().formatHex(request.encoded()), "version 1, SHA-256 imprint, nonce, certReq");
     }
 

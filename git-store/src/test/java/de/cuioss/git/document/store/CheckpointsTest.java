@@ -44,11 +44,11 @@ import java.util.Objects;
 import java.util.TreeMap;
 
 
-import de.cuioss.git.document.store.AnchorFixtures.MovableClock;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.ReferenceListingException;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
+import de.cuioss.git.document.store.AnchorFixtures.MovableClock;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
@@ -65,7 +65,6 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
-import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TagBuilder;
 import org.eclipse.jgit.lib.TreeFormatter;
