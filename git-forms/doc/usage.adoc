@@ -448,8 +448,7 @@ fetches nothing and asks the access check once per distinct right.
 ** `APPROVALS_MISSING` (`NO`), on `finalize`: the revision has too few approvals.
 * `editable()` is what the answer says about the transition `save` of the state, and `NO` in a state without one.
   `granted()` covers the right of a transition and the conditions of the review only: another transition whose call
-changes the
-  content also needs `editable()`, and a transition can still be refused for the data when it is performed.
+  changes the content also needs `editable()`, and a transition can still be refused for the data when it is performed.
 * `frozen()` is `true` for a document in a frozen state: `editable()` is then `NO` and the list is empty.
 * A document that cannot be read, and a check that returns `null`, end the call without a list.
 

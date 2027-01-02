@@ -116,9 +116,9 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
   within the unit, except the id `save`. That id is reserved for the transition that saves the content of its state: it
   must run on the mechanism `save`, must not require identity verification (<<GDR-FORMS-7>>) and may stand once in each
   state. It must lead back to its own state, and in a finalized state to one that is not finalized (<<GDR-FORMS-18>>). A
-unit
-  that declares it otherwise must be refused on loading. The acts of a review the unit calls (<<GDR-FORMS-20>>) count as
-  transitions of the unit. A value of the application on a state or a transition must be a clause that an extension of
+  unit that declares it otherwise must be refused on loading. The acts of a review the unit calls (<<GDR-FORMS-20>>)
+  count as transitions of the unit. A value of the application on a state or a transition must be a clause that an
+  extension of
 the
   dialect declares; every other unknown word must be refused on loading. An id that starts with `gdr-` is reserved
   for the library and must be refused on loading.
@@ -178,13 +178,11 @@ the
   finalizes, and whether the user may perform it: yes, no or unknown. A transition that is not granted must carry
   its reason, one of a closed set: the right is denied, the access check could not decide, or a condition of the review
   refuses it (<<GDR-FORMS-20>>): the user saved content, the user has given a verdict, changes are requested or
-approvals
-  are missing. An access check that cannot decide a right must not fail the
-  answer: the transitions of that right must be unknown and every other decided. A document that cannot be read
-  must fail it. The answer must say for the document whether the user may change the content, which is what it says
-  about the transition `save` of the state, and whether the document is frozen (<<GDR-FORMS-17>>). It must be
-  computed from the rules that decide the transition, ask the access check once for each distinct right, and write
-  and fetch nothing.
+  approvals are missing. An access check that cannot decide a right must not fail the answer: the transitions of that
+  right must be unknown and every other decided. A document that cannot be read must fail it. The answer must say for
+  the document whether the user may change the content, which is what it says about the transition `save` of the state,
+  and whether the document is frozen (<<GDR-FORMS-17>>). It must be computed from the rules that decide the transition,
+  ask the access check once for each distinct right, and write and fetch nothing.
 * Every save and version commit of a transition must carry the id of the transition, and every save commit of a stage
   operation the stage and the operation, as a trailer (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
 * A workflow of a per-document kind may declare stages within a document, each bound to one split part, with

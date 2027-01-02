@@ -32,9 +32,8 @@ exception.
 * It never decides a right; a workflow declares rights as names, and it asks the application's `AccessCheck`.
 * It enforces the rules that hold for every writer, on every write it makes: the frozen state (`DOCUMENT_FROZEN`), the
   review by other persons (`SAME_PERSON`, `VERDICT_GIVEN`, `APPROVALS_MISSING`, `CHANGES_REQUESTED`) a workflow
-declares,
-  and the reviewed revision a call names (`CHANGED_SINCE_REVIEW`). A save an application makes through `StoreWriter`
-  directly is not checked.
+  declares, and the reviewed revision a call names (`CHANGED_SINCE_REVIEW`). A save an application makes through
+  `StoreWriter` directly is not checked.
 * It resolves a catalog link through the `CatalogResolver` the application passes, for example the catalogs of
   `git-directory`.
 * It checks a newly entered person field against the `PersonDirectory` of `git-store` that the transitions take,

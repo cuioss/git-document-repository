@@ -3880,9 +3880,7 @@ Source: `ReopeningTest#firstSaveReopens`.
 * *The review starts anew.* The save that reopens a document ends every approval. When no content was saved since the
   last version, it deletes all records of the review and empties the list. Otherwise, as after a finalize whose version
   was not created, the list stays (<<saved-persons>>) and so does a request for changes, which is in no version yet;
-  only
-the
-  approvals are deleted (`ReviewTest#reopenedAfterAnUnfinishedFinalize`).
+  only the approvals are deleted (`ReviewTest#reopenedAfterAnUnfinishedFinalize`).
 * *An unfinished finalize.* A finalized state is on the branch with the save of its finalize, also when the version
   was not created (<<GDR-FORMS-5>>). `save` leaves such a state like every transition out of it. What becomes of the
   unfinished finalize depends on how far it came:
@@ -4151,8 +4149,8 @@ only those whose workflow calls the review and asks at least one approval are re
   `INCOMPLETE versions: no version to check` on standard error and ends with `2`: a clone made without its tags
   gives that, and so does a repository before its first version. The count is that of the run, not of each kind:
   a kind that asks approvals and has no version is named on standard error, `INCOMPLETE <kind>: no version to check`,
-which
-  changes no exit code (`VerifyFourEyesTest#kindWithoutAVersionIsNamed`). A finding of the same run, as a tag of the
+  which changes no exit code (`VerifyFourEyesTest#kindWithoutAVersionIsNamed`). A finding of the same run, as a tag of
+  the
 name of
   a version that is none, keeps the exit code `1`.
 * An alias of which no kind asks approvals has nothing to check: `kinds=0 versions=0` and the exit code `0`.

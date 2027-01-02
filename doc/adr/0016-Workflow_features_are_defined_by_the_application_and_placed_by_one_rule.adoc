@@ -276,22 +276,18 @@ state published terminal published success
 * *The reviewed revision.* A transition may be given the revision its reviewer saw, a digest of the content. It is
   performed only while the document is at that revision, and saves no content of its own; otherwise it is
   `CHANGED_SINCE_REVIEW` (owner, 2026-12-08). A commit may be named in addition: it lies in the history of the branch
-and
-  holds the revision. The files below the reserved directory `gdr/` of a document, the generated output and the
-completion
-  of a stage are no content of a revision
+  and holds the revision. The files below the reserved directory `gdr/` of a document, the generated output and the
+  completion of a stage are no content of a revision
   (xref:0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019]).
 * *The review.* A state calls the review the library ships with the number of approvals a finalize takes, none to two. A
   verdict is given on one revision by a person who saved no content since the last version, once per person; a request
-for
-  changes keeps its revision from being finalized, also where no approval is asked. The persons who saved stand as a
-list
-  in the status of the document and the verdicts as records beside it, so the step that commits decides on the files of
-  the tip. The calling state names the right of each act; an act without one is open, and the library fixes no name
-  (owner, 2027-01-01). The default unit calls the review and asks no approval (owner, 2027-01-01). Whoever may push can
-  write such a file, so the main class `VerifyFourEyes` holds the list and the records of a version against the trailers
-  `Actor` of its commits in CI, without the application. That check applies the workflow as it is configured when it
-  runs, from the commit given with `--since` (owner, 2026-12-08).
+  for changes keeps its revision from being finalized, also where no approval is asked. The persons who saved stand as a
+  list in the status of the document and the verdicts as records beside it, so the step that commits decides on the
+  files of the tip. The calling state names the right of each act; an act without one is open, and the library fixes no
+  name (owner, 2027-01-01). The default unit calls the review and asks no approval (owner, 2027-01-01). Whoever may push
+  can write such a file, so the main class `VerifyFourEyes` holds the list and the records of a version against the
+  trailers `Actor` of its commits in CI, without the application. That check applies the workflow as it is configured
+  when it runs, from the commit given with `--since` (owner, 2026-12-08).
 
 A deadline rule is a mechanism and no such rule: an `offset` on the date of a field, a field that ends the deadline
 (`met-by`) and the status open, met or missed are computed on request and never stored. The field of an offset is
