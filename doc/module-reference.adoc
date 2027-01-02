@@ -53,7 +53,9 @@ reads `log` and `readFile` through it, `log` also the author and committer of ev
 `LargeObjectException` included, into `CorruptObjectException` with the JGit exception as its cause. Its `readBlob`
 asks the size before it opens a blob. Its `treeWalk` is the one walk over trees: it ends with a `TreeTooLargeException`
 above the bound of a tree (`TreeBound`: 200,000 entries, 64 levels, no setting), and `InCoreWriter` and `InCoreMerger`
-measure a tree before JGit reads it, and the tree they write. Its `mergeBases` and `mergeBase` are the one merge-base read of every module
+measure a tree before JGit reads it, and the tree they write. A write of `InCoreWriter` replaces a directory by a file
+when it deletes every file the first parent holds below the put's path; with some deleted and one left out it is
+refused (`edits: overlapping path`), and a put without a delete below it replaces the directory unasked. Its `mergeBases` and `mergeBase` are the one merge-base read of every module
 (no base is an ancestor of another, whatever the commit times; several bases: newest commit time, then lowest id;
 none: `NO_COMMON_ANCESTOR`), its `readIndex` reads a tree into an in-core index and answers one that holds a name
 twice as `FAILED` naming the class of JGit's `IllegalStateException`, for `InCoreWriter.write` and `worktreeAdd`, its `blame` follows renames while
@@ -127,7 +129,8 @@ and from its `GIT_DEFAULT_REF_FORMAT`; it does not support tests that run concur
 == `git-store`
 
 Package `de.cuioss.git.document.store`. Foundation: `StoreOutcome`, `StoreResult`, `Codec`, `RepositoryRegistry`,
-`StoreConfiguration` (over the package-private `ConfigurationTree`), the services `SigningKeySource`, `AnchorProvider`
+`StoreConfiguration` (over the package-private `ConfigurationTree`; an unknown key in a section only `git-store` reads
+is `MALFORMED`, GDR-STORE-20), the services `SigningKeySource`, `AnchorProvider`
 and `PersonDirectory`, selected by `StoreProviders`. Paths: `StoreWriter` (drafts, save, finalize, expiry, fetch,
 listeners, `repository()` for its bare clone) and `StoreIndex` with `IndexContributor`. `StoreWriter.draftFinder()` is
 the `Finder` of a user's drafts (`DraftFinder`) over `DraftQuery` (the pseudonym), in key order; a closed writer and a draft that
@@ -154,7 +157,12 @@ and follows `Source-Commit` to the commits a version was made from, a named comm
 tag of that name form is foreign, gives the next finalize no number but its taken name (the next number is the lowest
 free one above the highest version), is not anchored and is reported by `VerifyAnchors` (`NOT_A_VERSION`). Only a
 finalize writes a version commit: a save whose message carries the finalize subject of any document is `MALFORMED`
-on every branch, also while `main` does not exist. A key of
+on every branch, also while `main` does not exist. So is a save whose message holds a control character other than a line
+break or a tab, a line that starts with `---`, the scissors line of Git or a line of the form of a reserved trailer
+(GDR-STORE-13). A finalize of a document whose branch changes paths outside it is `REFUSED` with their number
+(owner's decision of 2027-01-01), and one that changes a name that is not UTF-8 is `MALFORMED` (GDR-STORE-6). The
+expected blob ids of a save are compared at every path the draft or the step writes, and an expected path that is no path
+of a repository is `MALFORMED` (GDR-STORE-5). A key of
 `signing.allowed-signers` may be restricted with `paths`; a commit outside them is `OUTSIDE_PATHS`, and the
 package-private `BranchHold` holds its branch before it on every open and fetch (`heldBranches()`), refusing saves and
 finalizes onto it; while a key is restricted it holds a commit above 16 MiB the same way. With and without a restricted
@@ -185,7 +193,7 @@ moves the record of an unsettled save before the draft, so no save takes back wh
 `writer.binaries()` (`Binaries`): `upload` streams content of a declared length into the clone under the clone-only
 `refs/uploads/<ulid>`, holding the maintenance lock while it reads the stream unless it has a transform, and returns a `BinaryRef`, which its `draft` or `newDraft` or a save step consumes once; a `draft`
 given expected blob ids writes only onto the files its caller read (`CONFLICT` otherwise, nothing written); `open` returns a
-`BinaryContent` stream; `upload` and `open` are bounded by
+`BinaryContent` stream and checks no commit id, which an application must not take from a request unchecked; `upload` and `open` are bounded by
 `store.binaries.max-size` (default 16 MiB), a use may lower it and add a `BinaryCheck`; save and finalize copy every
 file by blob id. Anchoring:
 `anchor()`, `SignedAnchorProvider`, `VerifyAnchors`; the proofs are read with the limit of a notes tree (`GitNotes.notes` of `git-core`), and a due check that finds the most notes and a pending subject is `REFUSED` before a proof is asked for, so one more anchor never makes them unreadable.

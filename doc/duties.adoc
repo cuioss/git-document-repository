@@ -24,9 +24,10 @@ from the outside.
 the working, collection and per-key branches, on the version and checkpoint tags and on `refs/notes`. Forbid every
 force-push and every deletion by anybody else.
 |operator
-|Versions and person entries can be rewritten, and versions and proofs deleted or moved. A commit pushed onto a
-working branch reaches `main` with the next finalize. The verification classes report a rewritten or foreign
-reference, but not a removal that takes its proof along.
+|Versions and person entries can be rewritten, and versions and proofs deleted or moved. What a commit
+pushed onto a working branch changes in its document reaches `main` with the next finalize, and a change outside the
+document refuses that finalize. The verification classes report a rewritten or foreign reference, but not a removal that
+takes its proof along.
 |xref:../git-store/doc/usage.adoc#_protect_the_references_on_the_git_server[Using `git-store`, Protect the references on the Git server]
 
 |Decide who may read each repository.
@@ -468,6 +469,12 @@ The libraries know pseudonyms, roles and the names of rights. Who may do what is
 |The libraries check no reader; a transition without a right is open to every caller, and so is the content of a
 document in a state whose transition `save` declares none.
 |xref:concepts/identity-and-signing.adoc#_one_technical_user[Identity and Signing, One Technical User]
+
+|Take no commit id from a request unchecked when a file is opened with `Binaries.open`.
+|application
+|A user reads the content of a held branch, or the draft of another user, whose commit id they know: the store opens
+every commit of the clone.
+|xref:../git-store/doc/usage.adoc#_upload_and_download_a_binary[Using `git-store`, Upload and download a binary]
 
 |Decide who may write the entry of another person, and who may set whose tags.
 |application

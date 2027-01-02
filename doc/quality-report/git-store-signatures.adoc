@@ -175,6 +175,8 @@ Consider a second fetch branch by branch after such a failure, so that the other
 
 *Severity:* medium. *Category:* security claim. *Verified:* reproduced.
 
+*Fixed:* #314, fixed with xref:git-store-save.adoc#STORE-A-2[STORE-A-2]: a save refuses the scissors line and a control character other than a line break or a tab (GDR-STORE-13, `SaveInputTest`).
+
 *Where:* `store/IdentityTrailers.java:450-458`.
 
 *Claimed:* "every save and version commit carries the application's attestation, checkable with stock Git as before" (ADR 0009, lines 124-125).

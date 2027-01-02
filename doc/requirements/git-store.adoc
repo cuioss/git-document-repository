@@ -71,6 +71,10 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-2[GDR-STORE-2].
   caller read; a draft written since must be left as it is. When a save applied that commit without learning whether
   its push was published, the record of the save must be moved before the draft, and a record that cannot be written
   must leave the draft as it is, so the next save never takes back what was published.
+* A draft or a step that deletes every file below a directory and puts a file at its path must be saved as the file in
+  place of the directory. A put at a directory that keeps a file nobody deleted must be a conflict.
+* A message that could hide the trailers of the store from stock Git, or show other ones in their place, must be refused
+  before anything is written (<<GDR-STORE-13>>).
 * The result must report one of: saved, conflict, malformed, refused, unavailable, not found, failed, rejected,
   unreachable, refused by policy, credentials expired or invalid.
 
@@ -92,6 +96,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-4[GDR-STORE-4].
 
 * A save must accept, per file, the blob id the caller loaded (`expectedBlobId`); when it differs on the fetched tip,
   the save must report a conflict, not overwrite. A file saved without one must overwrite a concurrent change.
+* An expected blob id must be compared for every path the save writes, by the draft or by its per-attempt step. At a
+  path the save does not write it must have no effect, but for a path a former save of the draft wrote (below).
+* An expected path that is no path of a repository must be refused before anything is read or written, never ignored.
 * The caller's own save must be no conflict. Where a former save of the draft was published without its answer
   (<<GDR-STORE-3>>), a file must count as expected also when the tip holds what that save wrote to it.
 * A change somebody else made to such a file after that save must be a conflict of the repeat, also when the draft
@@ -114,6 +121,10 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-5[GDR-STORE-5].
   not exist.
 * The next number must be the lowest number above the highest version whose tag name is free. A tag that is no version
   must block no finalize.
+* A finalize of a document with a branch of its own must change only paths of that document on `main`. A finalize whose
+  branch changes another path must be refused with nothing written or pushed, and its detail must give the number of
+  those paths.
+* A finalize must refuse a changed path whose name is not UTF-8, with nothing written or pushed.
 * `n` must not exceed 999999999. A finalize whose next version would exceed it must be refused with nothing written or
   pushed.
 * For a numbered collection it must copy only the entry's paths from the collection branch onto `main`; a path
@@ -138,7 +149,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-5[GDR-STORE-5].
   creates a version tag, nobody force-pushes `main`, and nobody moves or deletes a version tag.
 
 Source: the owner's decision of 2026-12-30 that a finalize of a state that is the newest version returns that
-version.
+version, and the owner's decision of 2027-01-01 that a finalize of a branch with changes outside its document is
+refused.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-6[GDR-STORE-6].
 
@@ -250,6 +262,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-12[GDR-STORE-12].
 * Every version commit must carry, last, the trailer `Source-Commit` with the full id of the finalized source commit.
 * `Actor`, `Transition`, `Stage`, `Identity-Verification` and `Source-Commit` are reserved to the store: an
   attestation using one of them is malformed.
+* Stock Git must read the trailers of every save commit as the store wrote them. A caller's message must be malformed
+  when it holds a control character other than a line break or a tab, a line that starts with `---`, the scissors line
+  of Git, or a line of the form of a reserved trailer.
 
 Source: the owner's confirmation of 2026-12-16 of the trailer `Source-Commit` last on every version commit, and the
 owner's decision of 2026-12-23 of the trailer of the operation and of the five reserved keys.
@@ -408,6 +423,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-19[GDR-STORE-19].
   `commit.required-trailers has more than 32 distinct keys`: the rule, never a key.
 * `anchor.provider`, when present, must match `[a-z0-9-]+` (<<GDR-STORE-15>>). `signing.key-source` and
   `directory.persons.provider` need only be non-blank.
+* An unknown key in a section only `git-store` reads, or in an entry of `repositories`, must stop the start as
+  `MALFORMED`, detail `<key> is unknown` with its dotted key, never a value. Keys of every other section must be
+  ignored.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-20[GDR-STORE-20].
 
@@ -630,6 +648,8 @@ Q18 of 2026-12-08.
   blob id, reading none.
 * The store must open a document's file as a stream at the tip of its target branch, at a commit or at a version.
   A file above the limit must be refused unopened.
+* The store must not check whether the caller may read the commit it opens. An application must not take the commit id
+  from a request unchecked: the commit of a held branch and that of another user's draft open as well.
 * Upload, save with its push and download must allocate no buffer of the content's size.
 * Each refusal must be a result, not an exception.
 

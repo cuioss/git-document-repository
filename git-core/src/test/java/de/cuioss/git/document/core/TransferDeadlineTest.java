@@ -245,8 +245,8 @@ class TransferDeadlineTest {
     @Test
     @DisplayName("SEC-A-1: a request the server does not read is ended at the deadline, although a write has no timeout")
     void blockedWriteEndsAtTheDeadline() throws Exception {
-        TransferDeadline deadline = TransferDeadline.start(SHORT);
         long started = System.nanoTime();
+        TransferDeadline deadline = TransferDeadline.start(SHORT);
         try (deadline) {
             HttpConnection connection = open(deadline, "POST");
             connection.setDoOutput(true);

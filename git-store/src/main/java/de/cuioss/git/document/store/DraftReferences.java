@@ -37,6 +37,7 @@ import de.cuioss.git.document.core.ReferenceUpdater;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
+import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
@@ -323,7 +324,7 @@ final class DraftReferences {
                 throw new DraftVanished();
             }
             try {
-                if (!holds(ObjectId.fromString(current), content.expected())) {
+                if (!holds(ObjectId.fromString(current), content)) {
                     throw new Unmet(GitResult.of(GitOutcome.CONFLICT, Binaries.CHANGED_SINCE_READ));
                 }
             } catch (IOException e) {
@@ -345,14 +346,17 @@ final class DraftReferences {
 
     /**
      * Whether a tree holds the expected blobs: per path the blob with the expected id, or nothing at a path expected
-     * absent by the zero id. A directory at an expected path holds no such blob.
+     * absent by the zero id. A directory at an expected path holds no such blob, and it counts as nothing only when the
+     * write puts a file there and deletes files of the directory: the writer then refuses the put when one of them is
+     * left ({@link de.cuioss.git.document.core.InCoreWriter}). A write that deletes none would drop them unseen.
      *
-     * @param tree     the tree, or {@code null} for none, which holds no path
-     * @param expected the blob id per path; empty holds
+     * @param tree    the tree, or {@code null} for none, which holds no path
+     * @param content the write, whose expected blob ids are compared; without one the tree holds them
      * @return whether every expectation is met
      * @throws IOException if the tree cannot be read
      */
-    private boolean holds(@Nullable ObjectId tree, Map<String, ObjectId> expected) throws IOException {
+    private boolean holds(@Nullable ObjectId tree, Content content) throws IOException {
+        Map<String, ObjectId> expected = content.expected();
         if (expected.isEmpty()) {
             return true;
         }
@@ -360,6 +364,8 @@ final class DraftReferences {
             for (Map.Entry<String, ObjectId> expectation : expected.entrySet()) {
                 Optional<ObjectId> held = tree == null ? Optional.empty()
                         : RepositoryReader.findEntry(reader, expectation.getKey(), tree)
+                        .filter(entry -> !FileMode.TREE.equals(entry.rawMode())
+                                || !replaces(content.edits(), expectation.getKey()))
                         .map(RepositoryReader.PathEntry::objectId);
                 if (!held.orElse(ObjectId.zeroId()).equals(expectation.getValue())) {
                     return false;
@@ -367,6 +373,13 @@ final class DraftReferences {
             }
         }
         return true;
+    }
+
+    /** Whether the edits put a file at a path and delete one below it. */
+    private static boolean replaces(List<GitTreeEdit> edits, String path) {
+        return edits.stream().anyMatch(edit -> !(edit instanceof GitTreeEdit.Delete) && edit.path().equals(path))
+                && edits.stream().anyMatch(edit -> edit instanceof GitTreeEdit.Delete
+                && edit.path().startsWith(path + "/"));
     }
 
     /**
@@ -391,7 +404,7 @@ final class DraftReferences {
                     tree = RepositoryReader.parseCommit(walk, base.get()).getTree().copy();
                 }
             }
-            if (!holds(tree, content.expected())) {
+            if (!holds(tree, content)) {
                 return Optional.of(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT, Binaries.CHANGED_SINCE_READ)));
             }
         }
