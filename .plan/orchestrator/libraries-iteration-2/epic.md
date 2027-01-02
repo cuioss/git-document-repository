@@ -54,13 +54,13 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 > ↪ Archived to history.md § "Queue annotations settled up to the landings of PLAN-56 and PLAN-57 (2026-12-30)" — the landing of PLAN-58, the runs of PLAN-56 and PLAN-57
 > ↪ Archived to history.md § "Queue annotations settled up to the landings of PLAN-59 and PLAN-61 (2026-12-30)" — the landings of PLAN-56 and PLAN-57, the runs of PLAN-59, PLAN-60 and PLAN-61
 > ↪ Archived to history.md § "Queue annotations settled up to the landings of PLAN-60, PLAN-62 and PLAN-63 (2026-12-31)" — the landings of PLAN-59 and PLAN-61, the runs of PLAN-60, PLAN-62 and PLAN-63
-- **PLAN-60 (#308 `adf5c0f9`), PLAN-62 (#310 `851da60b`) and PLAN-63 (#311 `f4d10738`) shipped 2026-12-30 and 31**, no blocker, no major (landings/ of each). The majors of PLAN-56 and PLAN-59, five medium findings and step 3 of ADR-0019 are done.
-- **PLAN-64, PLAN-65 and PLAN-66 were emitted 2026-12-31 and run, confirmed 2027-01-01** (operator: "All three"). PLAN-64 (WS-09, 6 deliverables): step 4 of ADR-0019, the review. PLAN-65 (WS-08, 6): STORE-A-2, A-3, A-4, B-2, B-3, D-2, NEW-CORE-B-1, SEC-B-2. PLAN-66 (WS-08, 5): the cost of `VerifyAnchors`, STORE-D-3, TEST-2, m2 and m3 of PLAN-60, m1 and m2 of PLAN-59.
-  They share documents; PLAN-65 and PLAN-66 share the test package of `git-store`, PLAN-64 and PLAN-66 that of `git-forms`. TEST-2 is split between PLAN-64 (the rows on `TransitionStep`) and PLAN-66.
+> ↪ Archived to history.md § "Queue annotations settled up to the landings of PLAN-64, PLAN-65 and PLAN-66 (2027-01-02)" — the landings of PLAN-60, PLAN-62 and PLAN-63, the runs of PLAN-64, PLAN-65 and PLAN-66
+- **PLAN-65 (#314 `38f7ffe5`), PLAN-66 (#315 `ec24b0a2`) and PLAN-64 (#317 `e619ba7c`) shipped 2027-01-02**, no blocker. PLAN-65 and PLAN-64 left one major each, see Open Defects. Step 4 of ADR-0019 is done.
+- **The quality report and its findings belong to the epic `quality-report` from now on** (moved there on the ledger branch); it marks there what is fixed. Both epics share the 3 slots and one land.
 - **#296 `666e3a56` moved the module paragraphs of `AGENTS.md` to `doc/module-reference.adoc`** (operator, outside the epic): a spec staged from now on names that file.
 - The operator sends the 29 corrections of the client pages to `cui-workflow`; they stand in the same archived message. 3 and 12 are incomplete (landings/PLAN-54.md).
-- Waiting minors: none without a plan. m2 of landings/PLAN-54.md, m1 of landings/PLAN-62.md and m1 and m4 of landings/PLAN-63.md go with PLAN-64.
-- **After these three, no medium finding of the quality report is without a plan.** Candidates: step 5 of ADR-0019 after PLAN-64; the ADR for a later repository that anchors the subjects of an earlier one.
+- Waiting minors: m1 and m2 of landings/PLAN-64.md, m1 of landings/PLAN-65.md, m1 and m2 of landings/PLAN-66.md go with the plan for the two majors.
+- Candidates: the plan for the two majors; step 5 of ADR-0019, free since PLAN-64; the ADR for a later repository that anchors the subjects of an earlier one.
 - The Audit-Notary side of WS-06 is `handover-audit-notary.md`, carried by the operator; nothing is written there from this epic.
 - Closed: the emit of PLAN-30 and PLAN-31, the landings of PLAN-10 and PLAN-29 (history.md:2637-2653).
 
@@ -411,6 +411,10 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   (3) *`subscribe` inside a save step can call a listener under the transport lock* (85): refused as the other nested calls are. Follow-up: deliverable 2 of PLAN-66.
 - **2026-12-31 — the review, the save and finalize findings, and the proofs are the next plans, all emitted at once** (question tool: "All three"; the question named the shared documents and test packages): PLAN-64, PLAN-65 and PLAN-66. Not chosen: the review with the findings alone; the two `git-store` plans alone; the review alone. Two questions go to the owner in the runs: what the default unit
   asks of a review (PLAN-64), and whether a finalize may carry a path outside its document (PLAN-65). SEC-B-2 stays open until that answer.
+- 2027-01-02 — **handle-open: three items decided by the orchestrator, none put to the operator** (threshold 70, the knob). Read at `7dded25e`. The items with a marker are not decided again.
+  (1) *A draft that puts a file at a directory whose files it does not delete* (85): refused, as GDR-STORE-3 asks and the guide tells the caller to delete the files; the two tests that hold the opposite change. Follow-up named: one deliverable of the plan for the two majors.
+  (2) *The test for two approvals at the same time* (90): it has to lose a push (`ScriptedOperations.beforePush`), for a verdict and for a reviewed finalize. Follow-up named: one deliverable of the same plan.
+  (3) *Changed content with a second finalize of a finalized document, in a unit without the review* (75): refused, since GDR-FORMS-18 lets only the act `save` change it. Follow-up named: the same plan, with the sentences m2 of landings/PLAN-64.md, m1 of landings/PLAN-65.md, m1 and m2 of landings/PLAN-66.md.
 
 ## Open Defects
 
@@ -426,20 +430,23 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
 > ↪ Archived to history.md § "PLAN-60 closed the empty answer after an open that could not check main (#308)" — PLAN-60 shipped 2026-12-30 (#308 `adf5c0f9`, landings/PLAN-60.md)
 > ↪ Archived to history.md § "PLAN-60 closed the calls that end at the fault of another branch (#308)" — PLAN-60, the same landing
 > ↪ Archived to history.md § "PLAN-62 closed the refusal of the clauses of an application (#310)" — PLAN-62 shipped 2026-12-30 (#310 `851da60b`, landings/PLAN-62.md)
-- **10 medium findings of the report carry no `*Fixed:*` line at `f4d10738`, and no high one is open** (counted 2026-12-31 over
-  `doc/quality-report/`; operator, 2026-12-25: after the high ones). All have a plan: STORE-A-2, A-3, A-4, B-2, B-3, D-2, NEW-CORE-B-1, SEC-B-2 in PLAN-65, STORE-D-3 in PLAN-66, TEST-2 in PLAN-64 and PLAN-66.
-  [decided 2026-12-25, handle-open (5): stays; the next group is staged on the operator's word when a slot is free; see Decisions]
-  [keep: open_item — retire with the landings of PLAN-64, PLAN-65 and PLAN-66]
+> ↪ Archived to history.md § "The medium findings of the quality report are planned and landed (#314, #315, #317)" — PLAN-64, PLAN-65 and PLAN-66 shipped 2027-01-02; what is left of STORE-A-3 is the next entry
+- **A draft that puts a file at the path of a directory, without deleting its files, removes them all, and save and finalize publish that** (landings/PLAN-65.md M1, major): GDR-STORE-3 asks for a conflict, two tests of
+  `ReplacedDirectoryTest` hold the opposite, and the design of `git-core` and the line of STORE-A-3 say that the store refuses it.
+  [decided 2027-01-02, handle-open (1): refused; see Decisions]
+  [keep: open_item — staged on the operator's word]
+- **The test for two approvals at the same time runs them one after the other** (landings/PLAN-64.md M1, major): `ReviewTest.simultaneousApprovals` loses no push, and the design cites it as the proof. By reading the code is right.
+  [decided 2027-01-02, handle-open (2): the test loses a push; see Decisions]
+  [keep: open_item — staged on the operator's word]
 > ↪ Archived to history.md § "PLAN-60 closed the cost of opening an index (#308)" — PLAN-60, the same landing; what still grows with documents times working branches is a stated limit
-- **`VerifyAnchors` reads the notes of every notes commit**, so its time grows with the square of the number of proofs, and a repository whose
-  anchor notes are full stays full: each checkpoint it still makes has no proof (landings/PLAN-46.md; the usage guide of `git-store` states
-  both). Whether a later repository of the alias may anchor the subjects of an earlier one is the owner's. No plan.
-  [decided 2026-12-29, handle-open (4), operator: both; the cost staged 2026-12-31 as deliverable 1 of PLAN-66, the later repository with an ADR of its own; see Decisions]
+> ↪ Archived to history.md § "PLAN-66 closed the cost of VerifyAnchors (#315)" — PLAN-66 shipped 2027-01-02 (#315 `ec24b0a2`, landings/PLAN-66.md); what is left is the next entry
+- **A repository whose anchor notes are full stays full:** each checkpoint it still makes has no proof (landings/PLAN-46.md; stated in the usage guide of `git-store`).
+  [decided 2026-12-29, handle-open (4), operator: a later repository of the alias may anchor the subjects of an earlier one, with an ADR of its own; see Decisions]
   [keep: open_item — staged on the operator's word]
 > ↪ Archived to history.md § "PLAN-61 closed the verification by commit id (#305)" — PLAN-61 shipped 2026-12-30 (#305 `4cbf983f`, landings/PLAN-61.md)
 > ↪ Archived to history.md § "Open defects settled by cleanup and handle-open (2026-12-29)" — the wait for the transport lock, an accepted and documented limit; what #227 and #229 closed
 - **Landing records are incomplete:** the `/land-spec` runs send `total_tokens` unknown by design, and `review-gate` counts 0 review-body
-  findings where the runs handled some (#227: 7, #229: 3, #234: 4, #236 and #242: 13, #243: 3, #248: 2, #249: 2, #250: 2; for #255, #256, #259, #260, #262, #268, #272, #275, #276, #278, #279, #280, #285, #286, #289, #291, #293, #295, #297, #305, #307, #308, #310 and #311 the gate counts 6, 2, 2, 2, 8, 3, 2, 3, 3, 2, 8, 8, 3, 2, 4, 1, 2, 1, 4, 2, 1, 1, 1 and 4 but reads none as handled after the merge). For #236, #242, #248, #249, #250, #255, #256, #259, #260, #262, #266, #268, #272, #275, #276, #278, #279, #280, #285, #286, #289, #293, #295, #297, #298, #302, #305, #307, #308, #310 and #311 the Sonar count was
+  findings where the runs handled some (#227: 7, #229: 3, #234: 4, #236 and #242: 13, #243: 3, #248: 2, #249: 2, #250: 2; for #255, #256, #259, #260, #262, #268, #272, #275, #276, #278, #279, #280, #285, #286, #289, #291, #293, #295, #297, #305, #307, #308, #310, #311, #314, #315 and #317 the gate counts 6, 2, 2, 2, 8, 3, 2, 3, 3, 2, 8, 8, 3, 2, 4, 1, 2, 1, 4, 2, 1, 1, 1, 4, 1, 1 and 6 but reads none as handled after the merge). For #236, #242, #248, #249, #250, #255, #256, #259, #260, #262, #266, #268, #272, #275, #276, #278, #279, #280, #285, #286, #289, #293, #295, #297, #298, #302, #305, #307, #308, #310, #311, #314, #315 and #317 the Sonar count was
   not re-verified either: the read is `undecidable` after a merge. plan-marshall's to fix; reconcile by re-reading `review-gate` and the PR.
   [decided 2026-12-25, handle-open (6): stays, plan-marshall's to fix; see Decisions]
   [keep: open_item — recurs for every landing until the lane and the gate record them]

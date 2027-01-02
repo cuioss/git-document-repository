@@ -3461,3 +3461,26 @@ Unchanged since generation 4; its full text is `history.md:2000-2038`.
   Cause: for each working branch the refresh lists every file of the whole collection and then keeps one document (`StoreIndex.java:985`, `files` and `contribute`).
   [decided 2026-12-29, handle-open (1); staged 2026-12-30 as deliverable 5 of PLAN-60]
   [keep: open_item — retire with its landing]
+
+## Queue annotations settled up to the landings of PLAN-64, PLAN-65 and PLAN-66 (2027-01-02)
+
+- **PLAN-60 (#308 `adf5c0f9`), PLAN-62 (#310 `851da60b`) and PLAN-63 (#311 `f4d10738`) shipped 2026-12-30 and 31**, no blocker, no major (landings/ of each). The majors of PLAN-56 and PLAN-59, five medium findings and step 3 of ADR-0019 are done.
+- **PLAN-64, PLAN-65 and PLAN-66 were emitted 2026-12-31 and run, confirmed 2027-01-01** (operator: "All three"). PLAN-64 (WS-09, 6 deliverables): step 4 of ADR-0019, the review. PLAN-65 (WS-08, 6): STORE-A-2, A-3, A-4, B-2, B-3, D-2, NEW-CORE-B-1, SEC-B-2. PLAN-66 (WS-08, 5): the cost of `VerifyAnchors`, STORE-D-3, TEST-2, m2 and m3 of PLAN-60, m1 and m2 of PLAN-59.
+  They share documents; PLAN-65 and PLAN-66 share the test package of `git-store`, PLAN-64 and PLAN-66 that of `git-forms`. TEST-2 is split between PLAN-64 (the rows on `TransitionStep`) and PLAN-66.
+- Waiting minors: none without a plan. m2 of landings/PLAN-54.md, m1 of landings/PLAN-62.md and m1 and m4 of landings/PLAN-63.md go with PLAN-64.
+- **After these three, no medium finding of the quality report is without a plan.** Candidates: step 5 of ADR-0019 after PLAN-64; the ADR for a later repository that anchors the subjects of an earlier one.
+
+## The medium findings of the quality report are planned and landed (#314, #315, #317)
+
+- **10 medium findings of the report carry no `*Fixed:*` line at `f4d10738`, and no high one is open** (counted 2026-12-31 over
+  `doc/quality-report/`; operator, 2026-12-25: after the high ones). All have a plan: STORE-A-2, A-3, A-4, B-2, B-3, D-2, NEW-CORE-B-1, SEC-B-2 in PLAN-65, STORE-D-3 in PLAN-66, TEST-2 in PLAN-64 and PLAN-66.
+  [decided 2026-12-25, handle-open (5): stays; the next group is staged on the operator's word when a slot is free; see Decisions]
+  [keep: open_item — retire with the landings of PLAN-64, PLAN-65 and PLAN-66]
+
+## PLAN-66 closed the cost of VerifyAnchors (#315)
+
+- **`VerifyAnchors` reads the notes of every notes commit**, so its time grows with the square of the number of proofs, and a repository whose
+  anchor notes are full stays full: each checkpoint it still makes has no proof (landings/PLAN-46.md; the usage guide of `git-store` states
+  both). Whether a later repository of the alias may anchor the subjects of an earlier one is the owner's. No plan.
+  [decided 2026-12-29, handle-open (4), operator: both; the cost staged 2026-12-31 as deliverable 1 of PLAN-66, the later repository with an ADR of its own; see Decisions]
+  [keep: open_item — staged on the operator's word]

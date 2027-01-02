@@ -2,10 +2,10 @@
   "id": "PLAN-66",
   "slug": "proofs-read-once-and-refusals-tested",
   "workstream": "WS-08",
-  "status": "running",
+  "status": "shipped",
   "lane": "runbook",
   "plan_marshall_plan_id": "rb-66-proofs-read-once-and-refusals-tested",
-  "pr": "",
-  "landing": "",
+  "pr": "#315",
+  "landing": "landings/PLAN-66.md",
   "seq": 66
 }
