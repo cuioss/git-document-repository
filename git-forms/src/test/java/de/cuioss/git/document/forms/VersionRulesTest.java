@@ -73,7 +73,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 @DisplayName("Versions: a completed finalize, a key without an entry, versions not checked")
 class VersionRulesTest {
 
-    /** A workflow whose finalized state has a save that stays in it, and one stage. */
+    /** A workflow whose finalized state has a transition on the mechanism save that stays in it, and one stage. */
     private static final String STAYING = """
             start draft
 
@@ -102,10 +102,6 @@ class VersionRulesTest {
 
             state approved
                 finalized
-                link next save [noop] ()
-                    mechanism save
-                    do doc.perform
-                        performed -> approved
                 link next annotate [noop] ()
                     mechanism save
                     do doc.perform

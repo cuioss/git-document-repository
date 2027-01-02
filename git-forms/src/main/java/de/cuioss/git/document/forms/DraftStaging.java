@@ -441,14 +441,15 @@ final class DraftStaging {
         List<GitTreeEdit> own = edits.stream()
                 .filter(edit -> edit.path().equals(partPath) && !(edit instanceof GitTreeEdit.PutBlob)).toList();
         edits.removeAll(own);
-        Optional<byte[]> held;
+        Optional<GitTreeEdit.Put> held;
         try {
-            held = draftContent(draftRef, call.key(), partPath);
+            held = context.reader().file(heldRef(draftRef, call.key()), partPath);
         } catch (ReadFailure e) {
             return TransitionOutcomes.readFailed(e);
         }
-        read.put(partPath, held);
-        Optional<byte[]> content = own.isEmpty() ? held : edited(own.getLast());
+        read.put(partPath, held.map(GitTreeEdit.Put::content));
+        Optional<GitTreeEdit.Put> source = own.isEmpty() ? held : edited(own.getLast());
+        Optional<byte[]> content = source.map(GitTreeEdit.Put::content);
         YamlDocumentCodec partCodec = context.codec().part(stage.part());
         Map<String, @Nullable Object> part = new LinkedHashMap<>();
         if (content.isPresent()) {
@@ -468,13 +469,14 @@ final class DraftStaging {
         if (!encoded.isOk()) {
             return new Result.NotPerformed(encoded.outcome(), Objects.requireNonNull(encoded.detail()));
         }
-        edits.add(new GitTreeEdit.Put(partPath, Objects.requireNonNull(encoded.value())));
+        edits.add(new GitTreeEdit.Put(partPath, Objects.requireNonNull(encoded.value()),
+                StageChecks.keptMode(source.map(GitTreeEdit.Put::mode))));
         return null;
     }
 
-    /** The content an edit of the call gives a file: that of a put, none for a deletion. */
-    private static Optional<byte[]> edited(GitTreeEdit edit) {
-        return edit instanceof GitTreeEdit.Put put ? Optional.of(put.content()) : Optional.empty();
+    /** The file an edit of the call gives: that of a put, none for a deletion. */
+    private static Optional<GitTreeEdit.Put> edited(GitTreeEdit edit) {
+        return edit instanceof GitTreeEdit.Put put ? Optional.of(put) : Optional.empty();
     }
 
     /**

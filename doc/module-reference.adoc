@@ -427,7 +427,8 @@ revision and may carry a note of at most 10,000 characters, is refused to a pers
 (`SAME_PERSON`) and for a second time on one revision (`VERDICT_GIVEN`), and a finalize takes the approvals of its
 revision by persons not on the list (`APPROVALS_MISSING`) and no request for changes, also with no approval asked
 (`CHANGES_REQUESTED`); `DocumentTransitions.reviews(key)` returns the verdicts as `ReviewRecord`, of which a reopening
-deletes the approvals, and the others too when no content was saved since the last version. The main class `+VerifyFourEyes [--path <path>]... [--clause <place>:<keyword>]... [--since <commit>]
+deletes the approvals, and the others too when no content was saved since the last version.
+The main class `+VerifyFourEyes [--path <path>]... [--clause <place>:<keyword>]... [--since <commit>]
 [--allowed-signers <file>] <git-dir> <configuration-dir> <alias>+` holds the list and the verdicts of every version
 against the trailers `Actor` of its commits and prints `<reference> <version commit> <problem> <transition>` for
 `EDITOR_MISSING`, `REVIEWER_UNKNOWN`, `APPROVALS_MISSING`, `CHANGES_REQUESTED` and `UNREADABLE`, by the workflow as
