@@ -85,7 +85,10 @@ public final class GitCoreLogMessages {
     @UtilityClass
     public static final class WARN {
 
-        /** A remote was refused by the remote policy before any contact: the URL without user information. */
+        /**
+         * A remote was refused by the remote policy before any contact with the refused host: the URL without user
+         * information, or for a redirect its host.
+         */
         public static final LogRecord REMOTE_REFUSED = LogRecordModel.builder()
                 .template("Refused remote %s: outside the remote policy")
                 .prefix(PREFIX)
@@ -155,6 +158,16 @@ public final class GitCoreLogMessages {
                 .template("Ended the transfer with %s: not complete within the deadline of %s")
                 .prefix(PREFIX)
                 .identifier(107)
+                .build();
+
+        /**
+         * The staging directory of a clone could not be removed: its path, for the operator to delete it, and the
+         * simple class name of the failure.
+         */
+        public static final LogRecord STAGING_NOT_REMOVED = LogRecordModel.builder()
+                .template("Could not remove the clone staging directory %s: %s")
+                .prefix(PREFIX)
+                .identifier(108)
                 .build();
     }
 }

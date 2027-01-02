@@ -21,7 +21,8 @@ operations interface in place of the JGit implementation.
 |`GitTreeOperation` |argument of `ReferenceUpdater.compareAndSwap` |the compare-and-swap, once per attempt
 |JGit `Signer` |`GitCommitSigning`, a component of `GitCommitMetadata` |`InCoreWriter.write` and every operation that
 writes through it, once per signed commit
-|JGit `CredentialsProvider` |`FetchInput`, `PushInput`, `CloneInput` |the transport of fetch, push and clone
+|JGit `CredentialsProvider` |`FetchInput`, `PushInput`, `CloneInput`, `GitFetchCommitInput`
+(xref:design.adoc#GDR-CORE-21[Design, GDR-CORE-21]) |the transport of fetch, push, clone and `fetchCommit`
 |`RepositoryOperations`, `WorktreeOperations` |a consumer's own implementation |the consumer's code
 |===
 
@@ -56,7 +57,8 @@ stays in the object database, unreferenced.
 
 *Contract.* JGit's interface `org.eclipse.jgit.lib.Signer` (checked against JGit 8.0.0).
 `InCoreWriter` calls `signObject` with the repository, its `GpgConfig`, the commit, the committer, and the `signingKey`
-and `credentials` of the `GitCommitSigning`.
+and `credentials` of the `GitCommitSigning`. The signer sets the signature on the commit it is given
+(`ObjectBuilder.setGpgSignature`). The signature is ASCII text.
 
 *Implementation.* Use a signer of JGit or another library, or implement the interface. `git-core` brings no signer.
 The SSH signer of `git-store` is not public, so a caller of `git-core` cannot pass it.
@@ -65,7 +67,9 @@ The SSH signer of `git-store` is not public, so a caller of `git-core` cannot pa
 A `GitCommitMetadata` without signing writes an unsigned commit.
 
 *Failure behaviour.* A `GitAPIException`, `IOException` or `JGitInternalException` of the signer ends the write
-`FAILED` with the exception class (`InCoreWriter.writeCommit`); any other unchecked one propagates unchanged. An
+`FAILED` with the exception class (`InCoreWriter.writeCommit`); any other unchecked one propagates unchanged. A signer
+that returns without a signature ends the write `FAILED` with the detail `signing: no signature`. For a signature that
+is not ASCII, JGit 8.0.0 `CommitBuilder.build` throws an `IllegalArgumentException`, which propagates. An
 invalid `gpg.format` ends the write `FAILED` before the signer is called.
 
 === JGit `CredentialsProvider`
@@ -75,7 +79,8 @@ invalid `gpg.format` ends the write `FAILED` before the signer is called.
 *Implementation.* Usually JGit's `UsernamePasswordCredentialsProvider`, built by the application from its secret
 store.
 
-*Registration.* The optional `credentials` of `FetchInput`, `PushInput` or `CloneInput`.
+*Registration.* The optional `credentials` of `FetchInput`, `PushInput`, `CloneInput` or `GitFetchCommitInput`. Those
+of a `GitFetchCommitInput` are sent over `https` only (xref:design.adoc#GDR-CORE-21[Design, GDR-CORE-21]).
 
 *What the provider is asked.* The transport asks for a user and a password. It never asks the provider to trust a
 certificate: JGit 8.0.0 `TransportHttp` would put that question, an informational message with

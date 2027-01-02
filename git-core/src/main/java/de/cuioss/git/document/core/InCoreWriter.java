@@ -116,6 +116,9 @@ public final class InCoreWriter {
     /** The input field of the edits. */
     private static final String EDITS = "edits";
 
+    /** The detail of a commit whose signer returned and set no signature. */
+    static final String NO_SIGNATURE = "signing: no signature";
+
     /** The detail of an edit whose path overlaps another path as a file and a directory. */
     private static final String OVERLAPPING = EDITS + ": overlapping path";
 
@@ -153,11 +156,12 @@ public final class InCoreWriter {
      * {@link RepositoryReader#readIndex}), a tree of the first parent or of the commit
      * itself above the bound ({@link TreeBound}, {@code TreeTooLargeException}), or an invalid {@code gpg.format} of the configuration when the commit is signed
      * ({@code IllegalArgumentException} of JGit 8.0.0 {@code GpgConfig}); the detail names the exception class, by its
-     * binary name for an anonymous class.</li>
+     * binary name for an anonymous class. A signer that sets no signature is {@code signing: no signature}.</li>
      * </ul>
      * <p>
      * An unchecked exception of the caller's {@code Signer}, other than a {@link JGitInternalException}, propagates
-     * unchanged.
+     * unchanged, and so does the {@link IllegalArgumentException} JGit 8.0.0 {@code CommitBuilder.build} raises for a
+     * signature that is not ASCII.
      *
      * @param repository the repository whose object database receives the objects
      * @param parents    the full commit ids of the parents, in order; empty for a root commit, whose tree holds only the
@@ -327,8 +331,8 @@ public final class InCoreWriter {
      * decides a put with a delete below it, follows when that tree is read ({@link #checkAgainstTree(DirCache, List)}).
      */
     private static Optional<String> checkPaths(List<GitTreeEdit> edits) {
-        ObjectChecker strict = new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
-        ObjectChecker plain = new ObjectChecker();
+        ObjectChecker strict = checker(true);
+        ObjectChecker plain = checker(false);
         Map<String, String> deletedByKey = new HashMap<>();
         Map<String, String> putByKey = new HashMap<>();
         for (GitTreeEdit edit : edits) {
@@ -360,9 +364,7 @@ public final class InCoreWriter {
         if (edit instanceof GitTreeEdit.PutBlob putBlob && !GitIdentity.isFullCommitId(putBlob.blobId())) {
             return Optional.of(EDITS + ": not a full blob id");
         }
-        try {
-            checker.checkPath(edit.path());
-        } catch (CorruptObjectException _) {
+        if (!passes(checker, edit.path())) {
             return Optional.of(EDITS + ": invalid path");
         }
         boolean delete = edit instanceof GitTreeEdit.Delete;
@@ -373,6 +375,63 @@ public final class InCoreWriter {
             return Optional.of(EDITS + ": duplicate path");
         }
         return Optional.empty();
+    }
+
+    /**
+     * Whether the path of an edit passes the check of a single path that {@link #write} applies to it. A path a put
+     * creates passes the checks for every host, those of Windows and macOS included. A path a delete removes passes
+     * those JGit 8.0.0 {@link ObjectChecker} applies on every host. Neither may hold an unpaired surrogate. An edit
+     * that fails ends the write as {@code edits: invalid path}. The check reads the text only. Two paths of one write,
+     * and a path and the tree it is written to, are compared by {@link #collide(String, String)}.
+     *
+     * @param edit the edit
+     * @return whether its path can be written
+     * @throws NullPointerException if {@code edit} is {@code null}
+     */
+    public static boolean isWritablePath(GitTreeEdit edit) {
+        return passes(checker(!(Objects.requireNonNull(edit, "edit") instanceof GitTreeEdit.Delete)), edit.path());
+    }
+
+    /** The checker of a path: for every host where the path creates a name, otherwise JGit's rules alone. */
+    private static ObjectChecker checker(boolean createsName) {
+        return new ObjectChecker().setSafeForWindows(createsName).setSafeForMacOS(createsName);
+    }
+
+    private static boolean passes(ObjectChecker checker, String path) {
+        if (TextChecks.hasUnpairedSurrogate(path)) {
+            return false;
+        }
+        try {
+            checker.checkPath(path);
+            return true;
+        } catch (CorruptObjectException _) {
+            return false;
+        }
+    }
+
+    /**
+     * Whether two paths cannot both lie in a working tree on a file system that ignores case or composition. Both reach
+     * one file or one directory under two spellings, as {@code readme} and {@code README}, or {@code Docs/a} and
+     * {@code docs/b}. Equal paths do not collide, and neither do two paths whose common levels are all spelled alike.
+     * So a file and a directory of one spelling, as {@code docs} and {@code docs/a}, answer {@code false}, although
+     * {@link #write} refuses them together. The comparison is that of {@link #comparisonKey(String)}, by which
+     * {@link #write} refuses such paths as {@code edits: duplicate path}.
+     *
+     * @param one   a path
+     * @param other another path
+     * @return whether the two collide
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public static boolean collide(String one, String other) {
+        List<String> names = prefixes(Objects.requireNonNull(one, "one"));
+        List<String> others = prefixes(Objects.requireNonNull(other, "other"));
+        for (int level = 0; level < Math.min(names.size(), others.size()); level++) {
+            if (!names.get(level).equals(others.get(level))) {
+                // the first level spelled differently decides: below it the paths are apart, or already collide
+                return comparisonKey(names.get(level)).equals(comparisonKey(others.get(level)));
+            }
+        }
+        return false;
     }
 
     /** Whether one of the keys is a directory of another one: two puts, or two deletes, of which one lies below the other. */
@@ -565,10 +624,10 @@ public final class InCoreWriter {
     }
 
     /**
-     * Signs the commit when the metadata carries a signing; empty when it was signed or carries none, the failure
-     * when the configuration names an invalid {@code gpg.format}: JGit 8.0.0 {@code GpgConfig} reads it through
-     * {@code Config.getEnum}, which throws an {@link IllegalArgumentException} for an unknown value. Only that
-     * construction is guarded, so an unchecked exception of the caller's signer propagates.
+     * Signs the commit when the metadata carries a signing. Empty when it was signed or carries none. A signer that set
+     * no signature or an invalid {@code gpg.format} of the configuration is the failure. JGit 8.0.0 {@code GpgConfig}
+     * reads it through {@code Config.getEnum}, which throws an {@link IllegalArgumentException} for an unknown value.
+     * Only that construction is guarded, so an unchecked exception of the caller's signer propagates.
      */
     private static Optional<GitResult<String>> sign(Repository repository, GitCommitMetadata metadata,
             CommitBuilder commit) throws IOException, GitAPIException {
@@ -584,7 +643,8 @@ public final class InCoreWriter {
         }
         signing.signer().signObject(repository, config, commit, metadata.committer(), signing.signingKey(),
                 signing.credentials());
-        return Optional.empty();
+        return commit.getGpgSignature() == null ? Optional.of(GitResult.of(GitOutcome.FAILED, NO_SIGNATURE))
+                : Optional.empty();
     }
 
     /**

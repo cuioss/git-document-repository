@@ -72,6 +72,8 @@ class RemotePolicyTest {
     @CsvSource({
             "file:///tmp/x.git, true",
             "/tmp/x.git, true",
+            "//host/share/x.git, false",
+            "file:////host/share/x.git, false",
             "https://github.com/cuioss/x.git, false",
             "git@github.com:cuioss/x.git, false"
     })
@@ -113,7 +115,8 @@ class RemotePolicyTest {
 
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"https:example.invalid", "http://example.invalid", "https://example.invalid:0",
-            "https://example.invalid:65536"})
+            "https://example.invalid:65536", "https://example.invalid/org", "https://example.invalid//",
+            "https://example.invalid?a=b", "https://example.invalid/#part", "https://user@example.invalid"})
     @DisplayName("GDR-CORE-2: the canonical constructor refuses what httpsOrigin refuses (URLs are the policy grammar)")
     void canonicalConstructorRefusesOrigin(String origin) {
         var uri = URI.create(origin);
@@ -149,6 +152,23 @@ class RemotePolicyTest {
     }
 
     @Test
+    @DisplayName("GDR-CORE-2: an origin may end with the slash of its root, and a refused one names no part of itself")
+    void originOfTheRootPath() throws Exception {
+        // a distinct value: found in no message by chance
+        var path = distinctTexts.next();
+        var policy = RemotePolicy.httpsOrigin(URI.create("https://github.com/"));
+        var origin = URI.create("https://github.com/" + path);
+
+        var refusal = assertThrows(IllegalArgumentException.class, () -> RemotePolicy.httpsOrigin(origin),
+                "an origin with a path is refused");
+
+        assertAll(
+                () -> assertTrue(policy.permits(new URIish("https://github.com/cuioss/x.git")),
+                        "the root path is an origin"),
+                () -> assertFalse(refusal.getMessage().contains(path), "the message names no part of the origin"));
+    }
+
+    @Test
     @DisplayName("GDR-CORE-2: an origin with explicit port 443 admits a remote with an omitted port")
     void explicitDefaultPort() throws Exception {
         var policy = RemotePolicy.httpsOrigin(URI.create("https://github.com:443"));
@@ -157,25 +177,15 @@ class RemotePolicyTest {
     }
 
     @Test
-    @DisplayName("PLAN-02 (f), GDR-NFR-3: toString renders the origin as scheme, host and port, never user, path or query")
+    @DisplayName("GDR-NFR-3: toString renders the origin as scheme, host and port")
     void toStringRendersOriginOnly() {
-        // distinct values: none occurs by chance in the generated host or in another of them
-        var user = distinctTexts.next();
-        var password = distinctTexts.next();
-        var path = distinctTexts.next();
-        var query = distinctTexts.next();
         var host = Generators.letterStrings(4, 12).next().toLowerCase(Locale.ROOT) + ".example.invalid";
-        var origin = URI.create("https://" + user + ":" + password + "@" + host + ":8443/" + path + "?" + query);
 
-        var rendered = new RemotePolicy(origin).toString();
+        var rendered = new RemotePolicy(URI.create("https://" + host + ":8443/")).toString();
 
         assertAll(
                 () -> assertEquals("RemotePolicy[https://" + host + ":8443]", rendered,
                         "the origin is rendered as scheme, host and port"),
-                () -> assertFalse(rendered.contains(user), "no user name is rendered"),
-                () -> assertFalse(rendered.contains(password), "no password is rendered"),
-                () -> assertFalse(rendered.contains(path), "no path is rendered"),
-                () -> assertFalse(rendered.contains(query), "no query is rendered"),
                 () -> assertEquals("RemotePolicy[localOnly]", RemotePolicy.localOnly().toString(),
                         "a policy without origin is rendered as local only"));
     }

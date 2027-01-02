@@ -95,8 +95,7 @@ class TransferDeadlineTest {
                 .getServerSocketFactory().createServerSocket(0);
         Thread.ofPlatform().daemon().name("endless-server").start(this::accept);
         // last, so that a failure above leaves the trust of the JVM as it was
-        trusted = TrustedServerCertificate.trust(new HandshakeCertificates.Builder()
-                .addTrustedCertificate(certificate.certificate()).build().sslContext());
+        trusted = TrustedServerCertificate.trust(certificate.certificate());
     }
 
     @AfterEach

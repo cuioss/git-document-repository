@@ -26,11 +26,13 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.net.ssl.SSLContext;
 
 
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.git.document.core.RepositoryOperations.GitFetchCommitInput;
+import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.test.generator.Generators;
@@ -49,6 +51,7 @@ import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.HttpConfig;
+import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,7 +60,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The redirect refusal of GDR-CORE-2 end to end (PLAN-02 residual (d)): the JGit 8.0.0 HTTP transport talks to a CUI
+ * The redirect refusal of GDR-CORE-2 end to end: the JGit 8.0.0 HTTP transport talks to a CUI
  * MockWebServer over HTTPS on the loopback interface, whose answer to the first request
  * ({@code GET .../info/refs?service=git-upload-pack}) is a {@code 302} to the same server under the host
  * {@value #REDIRECT_HOST}, which the policy, admitting {@code https://localhost:<port>} only, refuses. Both the
@@ -97,9 +100,12 @@ class RedirectEndToEndTest {
 
     private @Nullable TrustedServerCertificate trusted;
 
+    /** The port of a second server on the admitted host the redirect names, or 0 when no test started one. */
+    private final AtomicInteger otherPort = new AtomicInteger();
+
     @BeforeEach
-    void trustServer(SSLContext context) {
-        trusted = TrustedServerCertificate.trust(context);
+    void trustServer(MockWebServer server, SSLContext context) {
+        trusted = TrustedServerCertificate.trust(server, context);
     }
 
     @AfterEach
@@ -111,7 +117,7 @@ class RedirectEndToEndTest {
 
     /**
      * Answers every request with a {@code 302} to the same path and query on the same port under
-     * {@value #REDIRECT_HOST}.
+     * {@value #REDIRECT_HOST}, or under {@value #ADMITTED_HOST} on {@link #otherPort} when a test sets it.
      *
      * @return the dispatcher of the mock server
      */
@@ -125,7 +131,9 @@ class RedirectEndToEndTest {
 
             @Override
             public Optional<MockResponse> handleGet(RecordedRequest request) {
-                var location = "https://" + REDIRECT_HOST + ":" + request.getUrl().port() + request.getTarget();
+                var location = otherPort.get() == 0
+                        ? "https://" + REDIRECT_HOST + ":" + request.getUrl().port() + request.getTarget()
+                        : "https://" + ADMITTED_HOST + ":" + otherPort.get() + request.getTarget();
                 return Optional.of(new MockResponse.Builder().code(302).addHeader("Location", location).build());
             }
 
@@ -191,6 +199,38 @@ class RedirectEndToEndTest {
         assertEquals(GitResult.of(GitOutcome.REFUSED_BY_POLICY, REFUSED_DETAIL), result,
                 "the redirect is refused by its host");
         assertOnlyFirstRequest(server);
+    }
+
+    /**
+     * JGit 8.0.0 {@code TransportHttp.redirect} keeps the authentication of a request for another port of the same
+     * host. So the policy alone keeps the credentials from the second server.
+     */
+    @Test
+    @DisplayName("GDR-CORE-2: fetchCommit refuses a redirect to another port of the admitted host, which gets no request")
+    void fetchCommitRefusesRedirectToAnotherPort(MockWebServer server, SSLContext context) throws Exception {
+        var operations = new JGitRepositoryOperations(RemotePolicy.localOnly());
+        var cache = temp.resolve(TestCommits.name() + ".git");
+        assertTrue(operations.initCache(cache).isOk(), "the cache repository is initialised");
+        var commit = Generators.strings("0123456789abcdef", 40, 40).next();
+        var credential = GitGenerators.credentials().next();
+        var certificate = TrustedServerCertificate.issue(ADMITTED_HOST);
+        try (var other = new MockWebServer();
+             var _ = TrustedServerCertificate.trust(TrustedServerCertificate.presentedBy(server, context),
+                     certificate.certificate())) {
+            other.useHttps(TrustedServerCertificate.serving(certificate));
+            other.start();
+            otherPort.set(other.getPort());
+
+            var result = operations.fetchCommit(new GitFetchCommitInput(cache, repositoryUrl(server), commit,
+                    policy(server), new UsernamePasswordCredentialsProvider(credential.username(), credential.token())));
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.REFUSED_BY_POLICY,
+                                    "redirect to " + ADMITTED_HOST + " is outside the remote policy"), result,
+                            "the other port is outside the policy"),
+                    () -> assertEquals(1, server.getRequestCount(), "the first server got the one request"),
+                    () -> assertEquals(0, other.getRequestCount(), "the other port got no request"));
+        }
     }
 
     @Test

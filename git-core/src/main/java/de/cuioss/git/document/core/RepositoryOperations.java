@@ -52,9 +52,11 @@ public interface RepositoryOperations {
 
     /**
      * Opens a repository: the one whose working tree contains {@code root}, or the bare repository whose git
-     * directory is {@code root}.
+     * directory is {@code root}. This operation alone searches the parent directories of {@code root}: {@link #log},
+     * {@link #fetch}, {@link #advertised} and {@link #push} take the root itself, and a path below it is
+     * {@link GitOutcome#NOT_A_REPOSITORY} there.
      *
-     * @param root a working-tree root or the git directory of a bare repository
+     * @param root a directory in a working tree, or the git directory of a bare repository
      * @return {@link GitOutcome#OK} with the repository facts, {@link GitOutcome#NOT_A_REPOSITORY} or
      *         {@link GitOutcome#FAILED}
      */
@@ -127,7 +129,7 @@ public interface RepositoryOperations {
      * {@code CorruptObjectException} as well. The identities of a parent the walk reads only to order the history are
      * not read.
      *
-     * @param root     a working-tree root or the git directory of a bare repository
+     * @param root     a working-tree root or the git directory of a bare repository; no parent directory is searched
      * @param revision the start revision: {@code HEAD}, a reference by its short or full name, or a full commit id
      * @param maxCount the maximum number of commits; a value below 1 is taken as 1
      * @return {@link GitOutcome#OK} with the commits, {@link GitOutcome#NOT_FOUND} for an unknown, abbreviated or
@@ -172,9 +174,11 @@ public interface RepositoryOperations {
      * @param input the input
      * @return {@link GitOutcome#OK} with the updated references, {@link GitOutcome#REJECTED} for a reference update
      *         that was rejected, {@link GitOutcome#FAILED} for one that failed (a lock or I/O failure included),
-     *         {@link GitOutcome#REFUSED_BY_POLICY} (nothing was sent), {@link GitOutcome#NOT_FOUND} for an unknown
-     *         remote, {@link GitOutcome#UNREACHABLE}, {@link GitOutcome#CREDENTIALS_INVALID},
-     *         {@link GitOutcome#NOT_A_REPOSITORY} or {@link GitOutcome#FAILED} for any other failure
+     *         {@link GitOutcome#REFUSED_BY_POLICY} (nothing was sent to the refused host),
+     *         {@link GitOutcome#NOT_FOUND} for an unknown
+     *         remote, {@link GitOutcome#UNREACHABLE}, also for an answer that cannot be used,
+     *         {@link GitOutcome#CREDENTIALS_INVALID}, {@link GitOutcome#NOT_A_REPOSITORY} or {@link GitOutcome#FAILED}
+     *         for any other failure
      */
     GitResult<List<RefUpdate>> fetch(FetchInput input);
 
@@ -230,11 +234,12 @@ public interface RepositoryOperations {
      * whatever its cause. A caller that retries on {@link GitOutcome#LEASE_REFUSED} bounds its attempts.
      * <p>
      * A refusal by the policy, of a URL with user information, of a remote reference that is no valid reference name
-     * below {@code refs/} or by more than one push destination happens before any contact, so nothing is sent. JGit
-     * 8.0.0 {@code Transport.findRemoteRefUpdatesFor} completes a remote reference outside {@code refs/} to a branch
-     * and then finds no lease for it, so such a push would run without its lease. A
-     * refused pre-push hook is different: JGit 8.0.0 {@code PushProcess} runs the hook after it read the remote's
-     * reference advertisement, so the remote was contacted, but before any reference update or object is sent.
+     * below {@code refs/} or by more than one push destination happens before any contact with the refused host, so
+     * nothing is sent to it. A refused redirect was sent by the admitted host. JGit 8.0.0
+     * {@code Transport.findRemoteRefUpdatesFor} completes a remote reference outside {@code refs/} to a branch and then
+     * finds no lease for it, so such a push would run without its lease. A refused pre-push hook is different: JGit
+     * 8.0.0 {@code PushProcess} runs the hook after it read the remote's reference advertisement, so the remote was
+     * contacted, but before any reference update or object is sent.
      * <p>
      * The push ends at a deadline for the whole transfer, as {@link #fetch(FetchInput)} does. A push that is
      * {@link GitOutcome#UNREACHABLE}, by the deadline or otherwise, may have reached the remote: the outcome says that
@@ -245,8 +250,8 @@ public interface RepositoryOperations {
      *         {@link GitOutcome#LEASE_REFUSED} for a leased push that lost a race on the remote reference,
      *         {@link GitOutcome#REFUSED_BY_POLICY} (a URL outside the policy or with user information, a remote
      *         reference that is no valid reference name below {@code refs/} or more
-     *         than one push destination, nothing was sent; or a refused pre-push hook, after the advertisement was read
-     *         and before any update was sent), {@link GitOutcome#AMBIGUOUS} for
+     *         than one push destination, nothing was sent to the refused host; or a refused pre-push hook, after the
+     *         advertisement was read and before any update was sent), {@link GitOutcome#AMBIGUOUS} for
      *         an ambiguous local reference, {@link GitOutcome#NOT_FOUND}
      *         for an unknown remote or an unknown, abbreviated or unsupported local reference,
      *         {@link GitOutcome#UNREACHABLE}, {@link GitOutcome#CREDENTIALS_INVALID},
@@ -278,14 +283,16 @@ public interface RepositoryOperations {
      * fetched, also when the cache holds its object, so a call that is {@link GitOutcome#OK} holds a commit
      * {@link #readFile(ReadFileInput)} can read, in a cache only this operation writes. The fetch is not shallow: the remote sends the history of the commit
      * along, and neither the number nor the size of the fetched objects is bounded. Only the fetched commit is pinned.
+     * {@link GitOutcome#OK} for a pinned commit therefore does not show that this URL serves the commit or that these
+     * credentials may read it. Callers with different rights must not share a cache.
      * <p>
      * The fetch is anonymous unless the input carries credentials (GDR-CORE-21): user information in the URL is
      * removed before the transport sees it, and the process-wide credentials provider of JGit is never used. The
      * credentials of the input are those of this one call. They are sent over {@code https} only: with credentials, a
      * URL of any other scheme, a local path included, is refused before the policy is asked and before anything is
-     * opened. They go to the host of the URL only: the policy of the input admits one origin, the transport opens
-     * every connection through it, and a redirect to another host is refused before a request is sent there, so
-     * neither the credentials nor the question for them reaches that host.
+     * opened. They go to the host of the URL only. The policy of the input admits one origin, and the transport opens
+     * every connection through it. A redirect to another host or port is refused before a request is sent there. So
+     * neither the credentials nor the question for them reaches it.
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the commit id, {@link GitOutcome#REFUSED_BY_POLICY} if the directory of the
@@ -294,7 +301,8 @@ public interface RepositoryOperations {
      *         start a process (nothing was sent), or if the remote redirects to a host outside the policy (nothing was
      *         sent to that host), {@link GitOutcome#NOT_FOUND} if
      *         the commit is no full commit id, {@link GitOutcome#UNSERVED} if the remote does not serve the commit,
-     *         {@link GitOutcome#UNREACHABLE} if the remote did not answer or the fetch was not complete within the
+     *         {@link GitOutcome#UNREACHABLE} if the remote did not answer, its answer cannot be used (no repository, an
+     *         incomplete answer or an object JGit's object check refuses) or the fetch was not complete within the
      *         deadline, {@link GitOutcome#CREDENTIALS_INVALID} if
      *         the remote refuses the credentials or asks for some and the input carries none,
      *         {@link GitOutcome#NOT_A_REPOSITORY} if the cache is no repository, or {@link GitOutcome#FAILED}
@@ -582,14 +590,14 @@ public interface RepositoryOperations {
 
         /**
          * Renders the input without the credentials, neither their content nor whether the input carries any
-         * (GDR-NFR-3).
+         * (GDR-NFR-3). A remote that is no remote name, such as a URL, is not rendered.
          *
          * @return the rendering
          */
         @Override
         public String toString() {
-            return "FetchInput[root=" + root + ", remote=" + remote + ", refSpecs=" + refSpecs + ", prune=" + prune
-                    + "]";
+            return "FetchInput[root=" + root + ", remote=" + JGitRepositoryOperations.shownRemote(remote)
+                    + ", refSpecs=" + refSpecs + ", prune=" + prune + "]";
         }
 
         /**
@@ -648,14 +656,15 @@ public interface RepositoryOperations {
 
         /**
          * Renders the input without the credentials, neither their content nor whether the input carries any
-         * (GDR-NFR-3).
+         * (GDR-NFR-3). A remote that is no remote name, such as a URL, is not rendered.
          *
          * @return the rendering
          */
         @Override
         public String toString() {
-            return "PushInput[root=" + root + ", remote=" + remote + ", localRef=" + localRef + ", remoteRef="
-                    + remoteRef + ", expectedRemoteHead=" + expectedRemoteHead + "]";
+            return "PushInput[root=" + root + ", remote=" + JGitRepositoryOperations.shownRemote(remote)
+                    + ", localRef=" + localRef + ", remoteRef=" + remoteRef + ", expectedRemoteHead="
+                    + expectedRemoteHead + "]";
         }
 
         /**

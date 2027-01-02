@@ -128,7 +128,10 @@ class RepositoryOperationsRecordsTest {
                 new CloneInput(path(), url, List.of(), telling, false).toString(),
                 CloneInput.builder().gitDir(path()).url(url).credentials(telling).toString(),
                 new GitFetchCommitInput(path(), url, text(), RemotePolicy.localOnly(), telling).toString(),
-                GitFetchCommitInput.builder().cache(path()).url(url).credentials(telling).toString());
+                GitFetchCommitInput.builder().cache(path()).url(url).credentials(telling).toString(),
+                // a URL where the name of a remote belongs
+                new FetchInput(path(), url, List.of(), null, false).toString(),
+                new PushInput(path(), url, text(), text(), null, null).toString());
 
         assertAll(forms.stream().<Executable>map(form -> () -> assertFalse(form.contains(secret), form)));
     }
@@ -158,7 +161,7 @@ class RepositoryOperationsRecordsTest {
     }
 
     @Test
-    @DisplayName("PLAN-02 (f), GDR-NFR-3: the fetch-commit input renders its URL without user information and query")
+    @DisplayName("GDR-NFR-3: the fetch-commit input renders its URL without user information and query")
     void gitFetchCommitInputRendersNoSecret() {
         var credential = GitGenerators.credentials().next();
         // distinct values: their marker occurs in no other part of the rendering, so a removed token or query cannot

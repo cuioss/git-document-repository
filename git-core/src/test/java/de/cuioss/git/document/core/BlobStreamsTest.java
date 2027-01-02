@@ -400,6 +400,39 @@ class BlobStreamsTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-16: a target that fails is a failure naming the class, with the bytes before it written")
+        void copyIntoFailingTarget(@InMemory Repository repository) {
+            var content = largeContent();
+            var id = ObjectId.fromString(written(repository, content));
+            var accepted = new ByteArrayOutputStream();
+            var target = new OutputStream() {
+
+                @Override
+                public void write(int octet) throws IOException {
+                    write(new byte[]{(byte) octet}, 0, 1);
+                }
+
+                @Override
+                public void write(byte[] bytes, int offset, int length) throws IOException {
+                    if (accepted.size() > 0) {
+                        throw new IOException("the caller's target failed");
+                    }
+                    accepted.write(bytes, offset, length);
+                }
+            };
+
+            try (ObjectReader reader = repository.newObjectReader()) {
+                var result = streams.copy(reader, id, content.length, target);
+
+                assertAll(
+                        () -> assertEquals(GitResult.of(GitOutcome.FAILED, "IOException"), result, "the failure"),
+                        () -> assertArrayEquals(Arrays.copyOf(content, accepted.size()), accepted.toByteArray(),
+                                "the bytes before the failure"),
+                        () -> assertTrue(accepted.size() < content.length, "the copy ended at the failure"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-CORE-16: a missing object or one that is no blob is not found")
         void missingOrNoBlob(@InMemory Repository repository) throws Exception {
             ObjectId tree;

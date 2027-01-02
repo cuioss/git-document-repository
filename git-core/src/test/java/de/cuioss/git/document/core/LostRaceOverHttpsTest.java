@@ -104,12 +104,12 @@ class LostRaceOverHttpsTest {
     }
 
     @BeforeEach
-    void serve(SSLContext context) throws IOException {
+    void serve(MockWebServer server, SSLContext context) throws IOException {
         served = new FileRepositoryBuilder().setGitDir(temp.resolve(TestCommits.name() + ".git").toFile()).setBare()
                 .build();
         served.create(true);
         // last, so that a failure above leaves the trust of the JVM as it was
-        trusted = TrustedServerCertificate.trust(context);
+        trusted = TrustedServerCertificate.trust(server, context);
     }
 
     @AfterEach

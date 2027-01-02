@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
@@ -36,6 +37,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
@@ -44,6 +46,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
@@ -51,6 +56,7 @@ import java.util.stream.Stream;
 import de.cuioss.git.document.core.RepositoryOperations.CloneInput;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
+import de.cuioss.git.document.core.RepositoryOperations.GitFetchCommitInput;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
 import de.cuioss.git.document.core.RepositoryOperations.ReadFileInput;
 import de.cuioss.git.document.core.RepositoryOperations.RefUpdate;
@@ -74,6 +80,7 @@ import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.TransportException;
+import org.eclipse.jgit.internal.storage.file.GC;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Config;
 import org.eclipse.jgit.lib.ConfigConstants;
@@ -270,6 +277,36 @@ class JGitRepositoryOperationsTest {
                     () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, operations.fetch(FetchInput.builder()
                                     .root(plain).remote(ORIGIN).refSpecs(List.of()).build()).outcome(),
                             "fetch refuses a plain directory"));
+        }
+
+        @ParameterizedTest(name = "the directory exists: {0}")
+        @ValueSource(booleans = {false, true})
+        @DisplayName("GDR-CORE-7: log, fetch, advertised and push act on no repository around the path, open finds it")
+        void pathBelowACheckout(boolean exists, @Remote LocalRemote remote) throws Exception {
+            var root = temp.resolve(TestCommits.name());
+            assertTrue(operations.init(root, TestCommits.name()).isOk(), "the repository is initialised");
+            var ref = branchRef();
+            try (Repository around = new FileRepositoryBuilder().setWorkTree(root.toFile()).setMustExist(true)
+                         .build()) {
+                TestCommits.commitOn(around, ref);
+                TestCommits.addRemote(around, ORIGIN, remote.uri().toString());
+            }
+            var below = root.resolve(TestCommits.name());
+            if (exists) {
+                Files.createDirectory(below);
+            }
+            var fetch = FetchInput.builder().root(below).remote(ORIGIN).refSpecs(List.of()).build();
+            var push = PushInput.builder().root(below).remote(ORIGIN).localRef(ref).remoteRef(ref).build();
+
+            assertAll(
+                    () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, operations.log(below, ref, 1).outcome(), "log"),
+                    () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, operations.fetch(fetch).outcome(), "fetch"),
+                    () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, operations.advertised(fetch).outcome(),
+                            "advertised"),
+                    () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, operations.push(push).outcome(), "push"),
+                    () -> assertNull(remote.repository().exactRef(ref), "the remote is unchanged"),
+                    () -> assertEquals(GitOutcome.OK, operations.open(below).outcome(),
+                            "open finds the repository around the path"));
         }
 
         @Test
@@ -503,6 +540,28 @@ class JGitRepositoryOperationsTest {
             }
         }
 
+        @ParameterizedTest(name = "[{0}]")
+        @ValueSource(strings = {"|", " "})
+        @DisplayName("GDR-CORE-2: a URL that is no URI is refused before any connection, and no part of it is named")
+        void urlThatIsNoUri(String character) {
+            // a distinct value: found in no detail and no record by chance
+            var name = distinctTexts.next();
+            var gitDir = temp.resolve(TestCommits.name() + ".git");
+            assertTrue(operations.initCache(gitDir).isOk(), "the cache repository is initialised");
+
+            var result = operations.fetchCommit(new GitFetchCommitInput(gitDir,
+                    "https://" + ADMITTED_HOST + "/" + name + character + name + ".git", ObjectId.zeroId().name(),
+                    RemotePolicy.httpsOrigin(URI.create("https://" + ADMITTED_HOST)), null));
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.REFUSED_BY_POLICY, "not a URL"), result,
+                            "the URL is refused"),
+                    () -> assertFalse(TestLoggerFactory.getTestHandler().getRecordsAsString().contains(name),
+                            "no record names a part of the URL"));
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                    GitCoreLogMessages.WARN.REMOTE_REFUSED.resolveIdentifierString());
+        }
+
         @Test
         @DisplayName("GDR-CORE-2: a transport whose own URL is outside the policy is refused before any connection")
         void transportUrlChecked(@LocalRepository Repository repository) throws Exception {
@@ -620,6 +679,61 @@ class JGitRepositoryOperationsTest {
             }
             LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.INFO,
                     GitCoreLogMessages.INFO.CLONE_CREATED.resolveIdentifierString());
+        }
+
+        /**
+         * JGit 8.0.0 ends a fetch with {@code Repository.autoGC}. In the background it takes {@code gc.log.lock} first
+         * and releases it on the executor; the executor of this test runs nothing, so a lock that was taken stays.
+         */
+        @Test
+        @DisplayName("GDR-CORE-3: the garbage collection after the fetch runs within the clone and leaves no lock and no setting")
+        void noBackgroundCollection(@Remote LocalRemote remote) throws Exception {
+            TestCommits.commitOn(remote.repository(), branchRef());
+            var gitDir = temp.resolve(TestCommits.name() + ".git");
+            var never = new ThreadPoolExecutor(0, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>()) {
+
+                @Override
+                public void execute(Runnable command) {
+                    // the collection is accepted and never runs
+                }
+            };
+            GC.setExecutor(never);
+            try {
+                assertTrue(operations.cloneIfMissing(input(gitDir, remote.uri().toString())).isOk(), "cloned");
+            } finally {
+                // JGit falls back to its own executor
+                GC.setExecutor(null);
+                never.shutdown();
+            }
+
+            try (Repository clone = openBare(gitDir)) {
+                assertAll(
+                        () -> assertFalse(Files.exists(gitDir.resolve("gc.log.lock")), "no lock is left"),
+                        () -> assertFalse(clone.getConfig().getSections().contains("gc"),
+                                "the clone keeps the collection of its later fetches as configured"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-3: a staging directory that cannot be removed is logged as WARN with its path")
+        void stagingNotRemoved() throws Exception {
+            var parent = Files.createDirectory(temp.resolve(TestCommits.name()));
+            assumeTrue(Files.getFileStore(parent).supportsFileAttributeView(PosixFileAttributeView.class),
+                    "permissions are POSIX ones");
+            var staging = Files.createDirectory(parent.resolve("." + TestCommits.name() + ".staging-1"));
+            Files.createFile(staging.resolve(TestCommits.name()));
+            Files.setPosixFilePermissions(staging, PosixFilePermissions.fromString("r-x------"));
+            try {
+                assumeFalse(Files.isWritable(staging), "an account that ignores permissions removes the directory");
+
+                JGitRepositoryOperations.removeStaging(staging);
+            } finally {
+                Files.setPosixFilePermissions(staging, PosixFilePermissions.fromString("rwx------"));
+            }
+
+            LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
+                    GitCoreLogMessages.WARN.STAGING_NOT_REMOVED.resolveIdentifierString());
+            LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, staging.toString());
         }
 
         @Test
@@ -1307,6 +1421,36 @@ class JGitRepositoryOperationsTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-2: a URL outside the policy that insteadOf, pushInsteadOf or pushurl names is refused without contact")
+        void rewrittenOutsideThePolicy(@LocalRepository Repository client) throws Exception {
+            var admitted = "https://" + FOREIGN_HOST + "/";
+            var httpsOnly = new JGitRepositoryOperations(RemotePolicy.httpsOrigin(URI.create("https://" + FOREIGN_HOST)));
+            // a gone local remote: contacting it would be unreachable, so refused by policy proves no contact
+            var outside = temp.resolve(TestCommits.name()).toUri().toString();
+            TestCommits.addRemote(client, ORIGIN, admitted + TestCommits.name() + ".git");
+            var ref = branchRef();
+            TestCommits.commitOn(client, ref);
+            var config = client.getConfig();
+
+            config.setString("url", outside, "insteadOf", admitted);
+            config.save();
+            var fetched = httpsOnly.fetch(fetch(client));
+            config.unsetSection("url", outside);
+            config.setString("url", outside, "pushInsteadOf", admitted);
+            config.save();
+            var pushInsteadOf = httpsOnly.push(push(client, ref, null));
+            config.unsetSection("url", outside);
+            config.setString("remote", ORIGIN, "pushurl", outside);
+            config.save();
+            var pushUrl = httpsOnly.push(push(client, ref, null));
+
+            assertAll(
+                    () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, fetched.outcome(), "insteadOf"),
+                    () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, pushInsteadOf.outcome(), "pushInsteadOf"),
+                    () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, pushUrl.outcome(), "pushurl"));
+        }
+
+        @Test
         @DisplayName("an unknown remote and an unknown local reference are not found")
         void notFound(@Remote LocalRemote remote, @LocalRepository Repository client) throws Exception {
             TestCommits.addRemote(client, ORIGIN, remote.uri().toString());
@@ -1489,6 +1633,25 @@ class JGitRepositoryOperationsTest {
         }
 
         @Test
+        @DisplayName("GDR-NFR-3: a URL passed as the name of a remote is not found, and neither its token nor its user is rendered")
+        void urlAsRemote(@LocalRepository Repository client) throws Exception {
+            var ref = branchRef();
+            TestCommits.commitOn(client, ref);
+            var fetch = FetchInput.builder().root(dir(client)).remote(url).refSpecs(List.of()).build();
+            var push = PushInput.builder().root(dir(client)).remote(url).localRef(ref).remoteRef(ref).build();
+            var results = List.of(operations.fetch(fetch), operations.advertised(fetch), operations.push(push));
+
+            assertAll(Stream.concat(
+                    results.stream().<Executable>map(result -> () -> assertAll(
+                            () -> assertEquals(GitOutcome.NOT_FOUND, result.outcome(), "no such remote"),
+                            () -> assertEquals("remote (not a remote name)", result.detail(), "the detail"),
+                            () -> assertNoSecret(result))),
+                    Stream.of(fetch.toString(), push.toString()).map(rendered -> () -> assertAll(
+                            () -> assertFalse(rendered.contains(token), "no token"),
+                            () -> assertTrue(rendered.contains("(not a remote name)"), "the placeholder")))));
+        }
+
+        @Test
         @DisplayName("GDR-CORE-7: a refused clone renders neither the token nor the user")
         void refusedClone() {
             var input = CloneInput.builder().gitDir(temp.resolve(TestCommits.name() + ".git")).url(url)
@@ -1585,11 +1748,11 @@ class JGitRepositoryOperationsTest {
     }
 
     @Nested
-    @DisplayName("PLAN-02 hardening")
+    @DisplayName("Hardening")
     class Hardening {
 
         @Test
-        @DisplayName("PLAN-02 (b), GDR-CORE-7: a fetch whose tracking reference update meets a held lock is not OK")
+        @DisplayName("GDR-CORE-7: a fetch whose tracking reference update meets a held lock is not OK")
         void fetchUpdateNotWritten(@Remote LocalRemote remote, @LocalRepository Repository client) throws Exception {
             TestCommits.addRemote(client, ORIGIN, remote.uri().toString());
             var ref = branchRef();
@@ -1610,7 +1773,7 @@ class JGitRepositoryOperationsTest {
         }
 
         @Test
-        @DisplayName("PLAN-02 (c), GDR-CORE-7: the clone's fetch, a fetch and a push run with the transport timeout")
+        @DisplayName("GDR-CORE-7: the clone's fetch, a fetch and a push run with the transport timeout")
         void transportTimeout(@LocalRepository Repository client) throws Exception {
             var marker = TestCommits.name();
             var url = temp.resolve(marker).toUri().toString();
@@ -1637,7 +1800,7 @@ class JGitRepositoryOperationsTest {
         }
 
         @Test
-        @DisplayName("PLAN-02 (e), GDR-NFR-3: the stored origin of a clone carries no user information of the URL")
+        @DisplayName("GDR-NFR-3: the stored origin of a clone carries no user information of the URL")
         void cloneStoresNoUserInformation() {
             var credential = GitGenerators.credentials().next();
             var marker = TestCommits.name();
@@ -1722,7 +1885,7 @@ class JGitRepositoryOperationsTest {
             var parent = Files.createDirectories(temp.resolve(TestCommits.name()));
             var gitDir = parent.resolve(TestCommits.name() + ".git");
             var url = "//" + distinctTexts.next() + "/" + distinctTexts.next() + "/repo.git";
-            // pinned local-only: a policy that admits local paths cannot be the reason of the refusal
+            // pinned local-only: the policy that admits local paths
             var localOnly = new JGitRepositoryOperations(RemotePolicy.localOnly());
             var parsed = new URIish(url);
 
@@ -1731,8 +1894,8 @@ class JGitRepositoryOperationsTest {
 
             assertAll(
                     () -> assertNull(parsed.getHost(), "JGit parses the value as a local path without a host"),
-                    () -> assertTrue(RemotePolicy.localOnly().permits(parsed),
-                            "the local-only policy would admit the parsed value"),
+                    () -> assertFalse(RemotePolicy.localOnly().permits(parsed),
+                            "the local-only policy refuses the parsed value as well"),
                     () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, result.outcome(), "the value is refused"),
                     () -> assertEquals("not a URL", result.detail(), "the detail carries nothing of the value"),
                     () -> assertEquals(List.of(), entries(parent), "neither a clone nor a staging directory is made"));
@@ -1797,7 +1960,7 @@ class JGitRepositoryOperationsTest {
         }
 
         @Test
-        @DisplayName("PLAN-02 (g): an anonymous exception class is named by its binary name, never a blank detail")
+        @DisplayName("an anonymous exception class is named by its binary name, never a blank detail")
         void anonymousFailureNamed() {
             var anonymous = new IOException() {
 
@@ -1815,7 +1978,7 @@ class JGitRepositoryOperationsTest {
         }
 
         @Test
-        @DisplayName("PLAN-02 (g): an empty path is rendered non-blank in the detail of an operation")
+        @DisplayName("an empty path is rendered non-blank in the detail of an operation")
         void emptyPathNamed() {
             var input = new ReadFileInput(Path.of(""), ObjectId.zeroId().name(), TestCommits.name());
 
@@ -1832,7 +1995,7 @@ class JGitRepositoryOperationsTest {
     }
 
     @Nested
-    @DisplayName("PLAN-02 residuals (c), (e), (f)")
+    @DisplayName("Hooks and lost races")
     class Residuals {
 
         /** The host the policy of the HTTP test admits; nothing connects to it. */
@@ -1857,7 +2020,7 @@ class JGitRepositoryOperationsTest {
 
         @ParameterizedTest(name = "{0}")
         @ValueSource(strings = {"pre-receive", "update", "post-receive"})
-        @DisplayName("PLAN-02 (c), GDR-CORE-1: a native receive hook of the remote is never run by a push")
+        @DisplayName("GDR-CORE-1: a native receive hook of the remote is never run by a push")
         void remoteReceiveHookNeverRun(String hookName, @Remote LocalRemote remote,
                 @LocalRepository Repository client) throws Exception {
             // JGit 8.0.0 runs native hooks only through GitHook (FS.runHookIfPresent). The library itself creates the
@@ -1886,7 +2049,7 @@ class JGitRepositoryOperationsTest {
         }
 
         @Test
-        @DisplayName("PLAN-02 (c), GDR-CORE-1: a configured receive-pack program of a local remote is never run")
+        @DisplayName("GDR-CORE-1: a configured receive-pack program of a local remote is never run")
         void receivePackProgramNeverRun(@Remote LocalRemote remote, @LocalRepository Repository client)
                 throws Exception {
             // JGit 8.0.0 PushCommand keeps its own receivePack, RemoteConfig.DEFAULT_RECEIVE_PACK unless set, and
@@ -1913,7 +2076,7 @@ class JGitRepositoryOperationsTest {
         }
 
         @Test
-        @DisplayName("PLAN-02 (c), GDR-CORE-1: a configured upload-pack program of a local remote is refused, never run")
+        @DisplayName("GDR-CORE-1: a configured upload-pack program of a local remote is refused, never run")
         void uploadPackProgramRefused(@Remote LocalRemote remote, @LocalRepository Repository client)
                 throws Exception {
             // JGit 8.0.0 FetchCommand keeps remote.<name>.uploadpack (Transport.applyConfig), and TransportLocal.openFetch
@@ -1942,7 +2105,7 @@ class JGitRepositoryOperationsTest {
         }
 
         @Test
-        @DisplayName("PLAN-02 (e): http.extraHeader and http.cookieFile of the repository configuration reach the remote")
+        @DisplayName("http.extraHeader and http.cookieFile of the repository configuration reach the remote")
         void extraHeaderAndCookieFileReachRemote(@LocalRepository Repository repository) throws Exception {
             // pins JGit 8.0.0 TransportHttp: every request carries http.getExtraHeaders() and the cookies of
             // http.cookieFile that match the URL; the library neither strips nor refuses them
@@ -1979,12 +2142,12 @@ class JGitRepositoryOperationsTest {
         }
 
         @Test
-        @DisplayName("PLAN-02 (f), GDR-CORE-3: a clone published concurrently is opened and the staging is removed")
+        @DisplayName("GDR-CORE-3: a clone published concurrently is opened and the staging is removed")
         void publishLosesRace(@Remote LocalRemote remote) throws Exception {
             var ref = branchRef();
             TestCommits.commitOn(remote.repository(), ref);
-            // the marker occurs in the delegate's own path, the case that once recursed into a StackOverflowError:
-            // the intercepting protocol must not select itself for the fetch from its delegate
+            // the marker occurs in the delegate's own path as well: the intercepting protocol must not take the URL of
+            // its delegate for its own
             var marker = Path.of(remote.uri().getPath()).getFileName().toString();
             var parent = Files.createDirectories(temp.resolve(TestCommits.name()));
             var gitDir = parent.resolve(TestCommits.name() + ".git");
@@ -2019,7 +2182,7 @@ class JGitRepositoryOperationsTest {
         }
 
         @Test
-        @DisplayName("PLAN-02 (f), GDR-CORE-3: a clone whose mirrored references are not written is not published")
+        @DisplayName("GDR-CORE-3: a clone whose mirrored references are not written is not published")
         void mirroredRefsNotWritten(@Remote LocalRemote remote) throws Exception {
             var ref = branchRef();
             TestCommits.commitOn(remote.repository(), ref);
@@ -2048,7 +2211,7 @@ class JGitRepositoryOperationsTest {
         }
 
         @Test
-        @DisplayName("PLAN-02 (f), GDR-NFR-3: a refused redirect is logged REMOTE_REFUSED by its host only")
+        @DisplayName("GDR-NFR-3: a refused redirect is logged REMOTE_REFUSED by its host only")
         void refusedRedirectLogged(@Remote LocalRemote remote, @LocalRepository Repository client) throws Exception {
             // distinct values: found in no log text by chance, so the absence assertions below hold for every seed
             var user = distinctTexts.next();

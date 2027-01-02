@@ -32,8 +32,8 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-1[GDR-CORE-1].
 * It must be checked before every fetch and push; a violating remote must be refused without network contact.
 * A transport whose URL carries user information, written in the configuration or added by a rewrite of it, must be
   refused without network contact: only the credentials of the call authenticate a transport.
-* Every HTTPS connection must verify the certificate of its server. No Git configuration and no answer of the
-  caller's credentials provider may switch that check off.
+* Every HTTPS connection must verify the certificate and the host name of its server. No Git configuration, no answer
+  of the caller's credentials provider and no default of the process may switch that check off.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-2[GDR-CORE-2].
 
@@ -143,6 +143,9 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-9[GDR-CORE-9].
 * The library must read and write notes on a commit under a caller-named notes reference, such as
   `refs/notes/anchors/rfc3161`.
 * Writing a note must use the compare-and-swap of <<GDR-CORE-5>> on the notes reference.
+* A note must be read up to the size limit of a file (<<GDR-CORE-8>>). A larger one must be refused before its content
+  is read.
+* A notes tree with two notes of one object is malformed. Every read of all notes and every write must refuse it.
 * The library must read all notes of a notes commit, by the form of a notes tree, up to a limit of its own on the
   number of notes and on the number of entries that are no note. A notes tree above the limit must end the read with
   the failure of a tree above the bound (<<GDR-CORE-9>>), after a number of reads the limit bounds.

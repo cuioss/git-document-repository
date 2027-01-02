@@ -71,6 +71,11 @@ import org.eclipse.jgit.util.sha1.Sha1CollisionException;
  * below that size in memory. Two writes of the same content racing each other may both pass the check and reach the
  * parser's collision check that way.
  * <p>
+ * The collision detection needs the SHA-1 implementation JGit 8.0.0 uses by default. The setting
+ * {@code core.sha1Implementation = jdkNative} of the user configuration, or the system property
+ * {@code org.eclipse.jgit.util.sha1.implementation} with that value, selects {@code SHA1Native}. Its
+ * {@code setDetectCollision} does nothing, so a colliding content is then not caught.
+ * <p>
  * <b>Read.</b> {@link #open(ObjectReader, AnyObjectId, long)} and {@link #copy(ObjectReader, AnyObjectId, long,
  * OutputStream)} ask the size of the blob first, refuse one above the limit unopened, and open it through
  * {@link RepositoryReader#openBlob(ObjectReader, AnyObjectId, long, int)} with the stream-file threshold of the

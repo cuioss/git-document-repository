@@ -26,9 +26,11 @@ import org.jspecify.annotations.Nullable;
 /**
  * Which remote URLs the transport may contact (GDR-CORE-2).
  * <p>
- * {@link #httpsOrigin(URI)} admits only {@code https} URLs of that host and port. {@link #localOnly()} admits
- * repositories on the local disk ({@code file://} or a plain path), which involve no network and no credential, and
- * refuses every network remote.
+ * {@link #httpsOrigin(URI)} admits only {@code https} URLs of that host and port. An origin with user information, a
+ * path other than {@code /}, a query or a fragment is refused, since no such part would narrow what is admitted.
+ * {@link #localOnly()} admits repositories on the local disk ({@code file://} or a plain path), which involve no
+ * network and no credential, and refuses every network remote. A path that starts with {@code //} is refused as well:
+ * such a path, as {@code //host/share}, can name another host.
  * <p>
  * A port is either omitted, which means 443, or explicit within 1 to 65535. An explicit port outside that range is
  * refused on the origin and on the remote: JGit 8.0.0 {@link URIish} keeps a parsed port 0 but omits it when it formats
@@ -50,15 +52,16 @@ public record RemotePolicy(@Nullable URI origin) {
      *
      * @param origin the HTTPS origin, or {@code null} for local repositories only
      * @throws IllegalArgumentException if the origin is not an absolute {@code https} URI with a host and, if explicit,
-     *                                  a port within 1 to 65535
+     *                                  a port within 1 to 65535, or holds user information, a path other
+     *                                  than {@code /}, a query or a fragment
      */
     public RemotePolicy {
         if (origin != null && (!"https".equalsIgnoreCase(origin.getScheme()) || origin.getHost() == null
-                || !validPort(origin.getPort()))) {
+                || !validPort(origin.getPort()) || holdsMoreThanOrigin(origin))) {
             // the message renders no part of the origin: it may carry user information (GDR-NFR-3)
             throw new IllegalArgumentException(
                     "not an https origin: an absolute https URI with a host and, if explicit, "
-                            + "a port within 1 to 65535 is required");
+                            + "a port within 1 to 65535, and nothing else, is required");
         }
     }
 
@@ -69,7 +72,8 @@ public record RemotePolicy(@Nullable URI origin) {
      * @return a policy admitting exactly that origin
      * @throws NullPointerException     if {@code origin} is {@code null}
      * @throws IllegalArgumentException if the origin is not an absolute {@code https} URI with a host and, if explicit,
-     *                                  a port within 1 to 65535
+     *                                  a port within 1 to 65535, or holds user information, a path other
+     *                                  than {@code /}, a query or a fragment
      */
     public static RemotePolicy httpsOrigin(URI origin) {
         return new RemotePolicy(Objects.requireNonNull(origin, "origin"));
@@ -93,7 +97,7 @@ public record RemotePolicy(@Nullable URI origin) {
     public boolean permits(URIish uri) {
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         if (origin == null) {
-            return uri.getHost() == null && (scheme.isEmpty() || "file".equals(scheme));
+            return uri.getHost() == null && (scheme.isEmpty() || "file".equals(scheme)) && !namesHost(uri.getPath());
         }
         URI allowed = origin;
         return "https".equals(scheme) && allowed.getHost().equalsIgnoreCase(uri.getHost()) && validPort(uri.getPort())
@@ -101,9 +105,8 @@ public record RemotePolicy(@Nullable URI origin) {
     }
 
     /**
-     * Renders the policy without user information, path or query of the origin (GDR-NFR-3): the origin as scheme,
-     * host and, if explicit, port, e.g. {@code RemotePolicy[https://example.org:8443]}, and
-     * {@code RemotePolicy[localOnly]} for a policy without origin.
+     * Renders the policy: the origin as scheme, host and, if explicit, port, e.g.
+     * {@code RemotePolicy[https://example.org:8443]}, and {@code RemotePolicy[localOnly]} for a policy without origin.
      *
      * @return the rendering
      */
@@ -117,8 +120,20 @@ public record RemotePolicy(@Nullable URI origin) {
         return "RemotePolicy[" + shown.getScheme().toLowerCase(Locale.ROOT) + "://" + shown.getHost() + port + "]";
     }
 
+    /** Whether the URI names more than scheme, host and port: a policy that ignored it would admit more than it says. */
+    private static boolean holdsMoreThanOrigin(URI origin) {
+        String path = origin.getRawPath();
+        return origin.getRawUserInfo() != null || origin.getRawQuery() != null || origin.getRawFragment() != null
+                || path != null && !path.isEmpty() && !"/".equals(path);
+    }
+
     private static boolean validPort(int port) {
         return port == -1 || port >= 1 && port <= MAX_PORT;
+    }
+
+    /** Whether a local path starts with {@code //}, the POSIX and UNC form that can name another host. */
+    private static boolean namesHost(@Nullable String path) {
+        return path != null && path.startsWith("//");
     }
 
     private static int port(int port) {

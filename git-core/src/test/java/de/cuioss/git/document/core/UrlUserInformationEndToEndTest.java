@@ -109,8 +109,8 @@ class UrlUserInformationEndToEndTest {
     private @Nullable TrustedServerCertificate trusted;
 
     @BeforeEach
-    void trustServer(SSLContext context) {
-        trusted = TrustedServerCertificate.trust(context);
+    void trustServer(MockWebServer server, SSLContext context) {
+        trusted = TrustedServerCertificate.trust(server, context);
     }
 
     @AfterEach

@@ -58,6 +58,7 @@ import de.cuioss.test.generator.TypedGenerator;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.easymock.EasyMock;
 import org.eclipse.jgit.errors.LargeObjectException;
+import org.eclipse.jgit.lib.AbbreviatedObjectId;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.ConfigConstants;
 import org.eclipse.jgit.lib.Constants;
@@ -83,6 +84,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -370,6 +372,52 @@ class InCoreWriterTest {
                     () -> assertNull(result.value(), "a failure carries no commit"),
                     () -> assertEquals(IOException.class.getSimpleName(), result.detail(),
                             "the detail names the exception class, never its message"));
+        }
+
+        /** A signer double whose {@code signObject} sets the given signature on the object, or none. */
+        private static Signer setting(@Nullable GpgSignature signature) throws Exception {
+            Signer signer = EasyMock.niceMock(Signer.class);
+            signer.signObject(EasyMock.anyObject(), EasyMock.anyObject(), EasyMock.anyObject(), EasyMock.anyObject(),
+                    EasyMock.anyObject(), EasyMock.anyObject());
+            EasyMock.expectLastCall().andStubAnswer(() -> {
+                if (signature != null) {
+                    ((CommitBuilder) EasyMock.getCurrentArgument(2)).setGpgSignature(signature);
+                }
+                return null;
+            });
+            EasyMock.replay(signer);
+            return signer;
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: a signer that sets no signature is a failure, no unsigned commit is written")
+        void signerWithoutSignature(@LocalRepository Repository repository) throws Exception {
+            var plain = metadata();
+            var metadata = new GitCommitMetadata(plain.author(), plain.committer(), plain.message(),
+                    new GitCommitSigning(setting(null), null, null));
+
+            var result = writer.write(repository, List.of(), metadata, List.of(put(TestCommits.name(), content())));
+
+            assertEquals(GitResult.of(GitOutcome.FAILED, "signing: no signature"), result, "no commit is returned");
+            try (ObjectReader reader = repository.newObjectReader()) {
+                for (int first = 0; first < 256; first++) {
+                    for (var id : reader.resolve(AbbreviatedObjectId.fromString(String.format("%02x", first)))) {
+                        assertNotEquals(Constants.OBJ_COMMIT, reader.open(id).getType(), "no commit is inserted");
+                    }
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: a signature that is not ASCII breaks the contract of a signer, JGit's exception propagates")
+        void signatureThatIsNotAscii(@InMemory Repository repository) throws Exception {
+            var plain = metadata();
+            var metadata = new GitCommitMetadata(plain.author(), plain.committer(), plain.message(),
+                    new GitCommitSigning(setting(new GpgSignature("\u00e9".getBytes(UTF_8))), null, null));
+            List<String> parents = List.of();
+            var edits = List.of(put(TestCommits.name(), content()));
+
+            assertThrows(IllegalArgumentException.class, () -> writer.write(repository, parents, metadata, edits));
         }
 
         @Test
@@ -678,6 +726,70 @@ class InCoreWriterTest {
             NotFound.assertNothingWritten(repository, result, "edits: invalid path", content);
         }
 
+        /**
+         * Paths of each rule, and whether a put and a delete of them can be written.
+         *
+         * @return the path, the answer for a put and the answer for a delete
+         */
+        static Stream<Arguments> writablePaths() {
+            return Stream.of(
+                    Arguments.of("dir/file.txt", true, true),
+                    Arguments.of("aux.txt", false, true),
+                    Arguments.of("a:b", false, true),
+                    Arguments.of(".git/config", false, false),
+                    Arguments.of("", false, false),
+                    Arguments.of("dir//file", false, false),
+                    Arguments.of("a\uD800", false, false),
+                    Arguments.of("\uDC00a/b", false, false),
+                    Arguments.of("\uD83D\uDE00", true, true));
+        }
+
+        @ParameterizedTest(name = "[{0}]")
+        @MethodSource("writablePaths")
+        @DisplayName("GDR-CORE-4: the public path check answers as the write does, for a put, a put of a blob and a delete")
+        void isWritablePath(String path, boolean put, boolean delete, @InMemory Repository repository) throws Exception {
+            var content = content();
+            var parent = commitWithTree(repository, Map.of(TestCommits.name(), content));
+            var edits = Map.of(
+                    put(path, content), put,
+                    new GitTreeEdit.PutBlob(path, blobId(content).name()), put,
+                    new GitTreeEdit.Delete(path), delete);
+
+            assertAll(edits.entrySet().stream().<Executable>map(edit -> () -> assertAll(
+                    () -> assertEquals(edit.getValue(), InCoreWriter.isWritablePath(edit.getKey()), "the check"),
+                    () -> assertEquals(edit.getValue() ? null : "edits: invalid path",
+                            writer.write(repository, List.of(parent.name()), metadata(), List.of(edit.getKey()))
+                                    .detail(), "the write"))));
+        }
+
+        /**
+         * Pairs of paths and whether they collide.
+         *
+         * @return the two paths and the answer
+         */
+        static Stream<Arguments> pathPairs() {
+            return Stream.of(
+                    Arguments.of("readme", "README", true),
+                    Arguments.of("\u00e9", "e\u0301", true),
+                    Arguments.of("Docs/a", "docs/b", true),
+                    Arguments.of("Docs/a", "docs", true),
+                    Arguments.of("docs/a/x", "docs/A/y", true),
+                    Arguments.of("readme", "readme", false),
+                    Arguments.of("docs/a", "docs/b", false),
+                    Arguments.of("docs/a", "docs", false),
+                    Arguments.of("a/readme", "b/README", false),
+                    Arguments.of("docs", "docs2", false));
+        }
+
+        @ParameterizedTest(name = "[{0}] [{1}]")
+        @MethodSource("pathPairs")
+        @DisplayName("GDR-CORE-4: two paths collide when a file or a directory of both is spelled two ways, in either order")
+        void collide(String one, String other, boolean collides) {
+            assertAll(
+                    () -> assertEquals(collides, InCoreWriter.collide(one, other), "in this order"),
+                    () -> assertEquals(collides, InCoreWriter.collide(other, one), "in the other order"));
+        }
+
         @Test
         @DisplayName("GDR-CORE-4: two paths equal without case are a duplicate, nothing is written")
         void caseFoldDuplicate(@InMemory Repository repository) {
@@ -950,6 +1062,23 @@ class InCoreWriterTest {
                     () -> assertEquals(parent, commit.getParent(0).getId(), "the parent is the former tip"),
                     () -> assertEquals(Map.of(kept, keptContent), files(repository, commit),
                             "the name is gone and the other file kept"));
+        }
+
+        /** JGit 8.0.0 encodes an unpaired surrogate as {@code ?}, so the delete would name the other file. */
+        @Test
+        @DisplayName("GDR-CORE-4: a delete of a name with an unpaired surrogate is refused, the file JGit would take for it stays")
+        void deleteOfUnpairedSurrogate(@InMemory Repository repository) throws Exception {
+            var refName = GitIdentity.branchRef(TestCommits.name());
+            var parent = commitWithTree(repository, Map.of("a?", content()));
+            TestCommits.setRef(repository, refName, parent);
+
+            var result = updater.compareAndSwap(repository, refName, metadata(),
+                    _ -> List.of(new GitTreeEdit.Delete("a\uD800")), 1);
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.NOT_FOUND, "edits: invalid path"), result, "refused"),
+                    () -> assertEquals(parent, Objects.requireNonNull(repository.exactRef(refName)).getObjectId(),
+                            "the file stays"));
         }
 
         @Test

@@ -23,7 +23,7 @@ import java.util.TreeMap;
 import java.util.function.BiConsumer;
 
 
-import org.eclipse.jgit.errors.LargeObjectException;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -90,6 +90,12 @@ public final class GitNotes {
     /** The input field of the commit. */
     private static final String COMMIT = "commit";
 
+    /** What a read of the notes names in the exception it converts. */
+    static final String NOTES_TREE = "notes tree";
+
+    /** The detail of a note larger than {@link JGitRepositoryOperations#READ_FILE_LIMIT_BYTES}. */
+    static final String LARGER_THAN_LIMIT = "note: larger than the limit of 16 MiB";
+
     /** The reason of a detail that names an input field no object answers to. */
     private static final String NOT_FOUND_REASON = ": not found";
 
@@ -117,17 +123,19 @@ public final class GitNotes {
      * <ul>
      * <li>{@link GitOutcome#OK}: the value is the note's content, a copy owned by the caller;</li>
      * <li>{@link GitOutcome#REFUSED_BY_POLICY}: {@code notesRef} is not below {@code refs/notes/} or no valid
-     * reference name; the detail names the field only;</li>
+     * reference name; the detail names the field only. Or the note is larger than the 16 MiB of
+     * {@link JGitRepositoryOperations#READ_FILE_LIMIT_BYTES}, asked before its content is read (detail
+     * {@code note: larger than the limit of 16 MiB});</li>
      * <li>{@link GitOutcome#NOT_FOUND}: {@code commitId} is no full commit id or no commit of the repository
      * (detail {@code commit: not a full commit id} or {@code commit: not found}), the notes reference does not exist
      * ({@code notesRef: not found}), or the commit has no note under it ({@code note: not found});</li>
-     * <li>{@link GitOutcome#FAILED}: an I/O failure, a notes reference that points at no commit included; a commit or
-     * a notes commit JGit cannot parse, read through {@link RepositoryReader} ({@code CorruptObjectException}, with the
-     * JGit exception as its cause); or a notes tree or note too large to be read in one piece
-     * ({@code LargeObjectException} of JGit 8.0.0 {@code NoteMap.read}, {@code NoteMap.readTree} or
-     * {@code ObjectLoader.getBytes()}, mapped by its class name, not converted); the detail names the exception
-     * class.</li>
+     * <li>{@link GitOutcome#FAILED}: an I/O failure, a notes reference that points at no commit included; or a commit,
+     * a notes commit or a notes tree JGit cannot parse, a tree that ends inside an entry and one too large to be read
+     * in one piece included ({@code CorruptObjectException} of {@link RepositoryReader}, with the JGit exception as its
+     * cause); the detail names the exception class.</li>
      * </ul>
+     * The lookup reads the trees on the way to the one note only. A second entry for the same commit at another path is
+     * therefore not seen here; {@link #notes}, which reads the whole tree, refuses such a tree.
      *
      * @param repository the repository
      * @param notesRef   the full name of the notes reference, e.g. {@code refs/notes/commits}
@@ -156,15 +164,18 @@ public final class GitNotes {
             if (notesCommit == null) {
                 return GitResult.of(GitOutcome.NOT_FOUND, NOTES_REF + NOT_FOUND_REASON);
             }
-            NoteMap notes = NoteMap.read(reader, RepositoryReader.parseCommit(walk, notesCommit));
-            ObjectId note = notes.get(commit.get());
+            RevCommit notes = RepositoryReader.parseCommit(walk, notesCommit);
+            // JGit 8.0.0 NoteMap reads the root in read() and a fan-out directory in get()
+            @Nullable ObjectId note = RepositoryReader.<@Nullable ObjectId>read(notes, NOTES_TREE,
+                    () -> NoteMap.read(reader, notes).get(commit.get()));
             if (note == null) {
                 return GitResult.of(GitOutcome.NOT_FOUND, "note: not found");
             }
-            return GitResult.ok(reader.open(note, Constants.OBJ_BLOB).getBytes());
-        } catch (IOException | LargeObjectException e) {
-            // a result mapping, not a conversion: the remaining LargeObjectException is the size refusal of JGit
-            // 8.0.0 NoteMap.read, NoteMap.readTree and the note blob's getBytes(), APIs RepositoryReader does not wrap
+            int limit = Math.toIntExact(JGitRepositoryOperations.READ_FILE_LIMIT_BYTES);
+            return RepositoryReader.readBlob(reader, note, limit)
+                    .map(GitResult::ok)
+                    .orElseGet(() -> GitResult.of(GitOutcome.REFUSED_BY_POLICY, LARGER_THAN_LIMIT));
+        } catch (IOException e) {
             return JGitRepositoryOperations.failure(e);
         }
     }
@@ -176,7 +187,8 @@ public final class GitNotes {
      * The note is copied on entry, so a later change of the caller's array changes nothing written. Every attempt
      * reads the notes tree of the reference's current commit ({@code NoteMap.readTree}; an empty map,
      * {@code NoteMap.newEmptyMap()}, for a reference that does not exist yet), inserts the note as a blob, sets it for
-     * the commit and writes the map as the tree of the next notes commit.
+     * the commit and writes the map as the tree of the next notes commit. The size of the note is not checked: one
+     * above 16 MiB is written, and {@link #read} refuses it.
      * <p>
      * The outcomes:
      * <ul>
@@ -188,13 +200,12 @@ public final class GitNotes {
      * detail names the field. Nothing is written;</li>
      * <li>{@link GitOutcome#CONFLICT}: every attempt lost its race against another writer of the notes reference;
      * the reference is left as the other writers left it;</li>
-     * <li>{@link GitOutcome#FAILED}: an I/O or a signing failure, a notes tree too large to be read in one piece
-     * ({@code LargeObjectException}: JGit 8.0.0 {@code NoteMap.readTree} parses each tree through
-     * {@code CanonicalTreeParser.reset}, which reads it with {@code ObjectLoader.getCachedBytes()}), or an invalid
-     * {@code gpg.format} when the notes commit is signed; the detail names the exception class. A notes tree that
-     * would be above the limit of the notes with this note ({@link #MAX_NOTES}) is such a failure too
-     * ({@link TreeTooLargeException}): the tree is measured before the notes commit is written, and the reference is
-     * left as it was;</li>
+     * <li>{@link GitOutcome#FAILED}: an I/O or a signing failure, a notes tree JGit cannot parse, one that ends inside
+     * an entry, one too large to be read in one piece, one that holds two notes of one object and one whose rewrite
+     * would lose a note included ({@code CorruptObjectException}), or an invalid {@code gpg.format} when the notes
+     * commit is signed; the detail names the exception class. A notes tree that would be above the limit of the notes
+     * with this note ({@link #MAX_NOTES}) is such a failure too ({@link TreeTooLargeException}): the tree is measured
+     * before the notes commit is written, and the reference is left as it was;</li>
      * <li>{@link GitOutcome#REJECTED}: the notes reference does not exist and its name conflicts with an existing
      * reference, e.g. {@code refs/notes/a/b} while {@code refs/notes/a} exists (detail {@code refName: name conflict},
      * decided before the note is set, never retried as a lost race), the notes reference points at no commit, or the
@@ -238,13 +249,22 @@ public final class GitNotes {
             return JGitRepositoryOperations.failure(e);
         }
         return updater.compareAndSwapTree(repository, notesRef, metadata, (reader, inserter, notesTree) -> {
-            NoteMap notes = notesTree == null ? NoteMap.newEmptyMap() : NoteMap.readTree(reader, notesTree);
-            notes.set(commit, inserter.insert(Constants.OBJ_BLOB, content));
-            ObjectId written = notes.writeTree(inserter);
-            // measured before the commit is written, so the reference never moves to a tree notes() refuses
+            ObjectId blob = inserter.insert(Constants.OBJ_BLOB, content);
+            SortedMap<ObjectId, ObjectId> expected = notesTree == null ? new TreeMap<>()
+                    : notes(reader, notesTree, notesTree);
+            expected.put(commit.copy(), blob);
+            ObjectId written = RepositoryReader.read(notesTree == null ? commit : notesTree, NOTES_TREE, () -> {
+                NoteMap notes = notesTree == null ? NoteMap.newEmptyMap() : NoteMap.readTree(reader, notesTree);
+                notes.set(commit, blob);
+                return notes.writeTree(inserter);
+            });
+            // read before the commit is written, so the reference never moves to a tree notes() refuses
             try (ObjectReader ofInserter = inserter.newReader()) {
-                walk(ofInserter, written, (_, _) -> {
-                });
+                if (!notes(ofInserter, written, written).equals(expected)) {
+                    // JGit 8.0.0 NoteParser keeps one of two fan-out directories whose names differ in case only
+                    throw new CorruptObjectException(notesTree == null ? written : notesTree,
+                            NOTES_TREE + ": a note would be lost");
+                }
             }
             return written;
         }, attempts);
@@ -264,7 +284,9 @@ public final class GitNotes {
      * JGit 8.0.0 {@code NoteMap} is not iterated: its iterator ({@code NoteMap.iterator}, {@code FanoutBucket}) wraps
      * an {@link IOException} of a lazily loaded fan-out bucket in a raw {@link RuntimeException} and knows no limit.
      * A notes tree may come from a remote and be malformed; JGit 8.0.0 {@code CanonicalTreeParser} reads a tree that
-     * ends inside an entry past its end, which {@link RepositoryReader#read} converts.
+     * ends inside an entry past its end, which {@link RepositoryReader#read} converts. A tree with a second note for
+     * one object, at another path or under its hex digits in the other case, is malformed as well. Nothing tells which
+     * of the two counts.
      *
      * @param reader      the caller's reader
      * @param notesCommit the parsed notes commit
@@ -274,8 +296,9 @@ public final class GitNotes {
      *         a hash map of them slow
      * @throws TreeTooLargeException                          if the tree holds more than {@value #MAX_NOTES} notes or
      *                                                        more than as many entries that are no note
-     * @throws org.eclipse.jgit.errors.CorruptObjectException if JGit cannot parse a tree of the notes, named by the
-     *                                                        notes commit, with the JGit exception as its cause
+     * @throws org.eclipse.jgit.errors.CorruptObjectException if JGit cannot parse a tree of the notes, with the JGit
+     *                                                        exception as its cause, or the tree holds two notes of
+     *                                                        one object; named by the notes commit
      * @throws IOException                                    if a tree is missing or cannot be read
      * @throws NullPointerException                           if an argument is {@code null}
      */
@@ -283,30 +306,31 @@ public final class GitNotes {
             throws IOException {
         Objects.requireNonNull(reader, "reader");
         Objects.requireNonNull(notesCommit, "notesCommit");
-        SortedMap<ObjectId, ObjectId> notes = new TreeMap<>();
-        walk(reader, notesCommit, notesCommit.getTree(), notes::put);
-        return notes;
-    }
-
-    /** Walks a notes tree that belongs to no commit yet; a malformed tree is named by the tree. */
-    private static void walk(ObjectReader reader, ObjectId tree, BiConsumer<ObjectId, ObjectId> note)
-            throws IOException {
-        walk(reader, tree, tree, note);
+        return notes(reader, notesCommit, notesCommit.getTree());
     }
 
     /**
-     * Walks a notes tree within the limit and hands on every note.
+     * Reads a notes tree within the limit.
      *
-     * @param named the object a malformed tree is named by
-     * @param note  receives the annotated object and the blob of its note
+     * @param named the object a malformed tree is named by: its commit, or the tree when it belongs to no commit yet
      */
-    private static void walk(ObjectReader reader, AnyObjectId named, ObjectId tree,
-            BiConsumer<ObjectId, ObjectId> note) throws IOException {
-        RepositoryReader.read(named, "notes tree", () -> {
-            Counted counted = new Counted();
-            walkLevel(reader, tree, "", counted, note);
+    private static SortedMap<ObjectId, ObjectId> notes(ObjectReader reader, AnyObjectId named, ObjectId tree)
+            throws IOException {
+        SortedMap<ObjectId, ObjectId> notes = new TreeMap<>();
+        Counted counted = new Counted();
+        RepositoryReader.read(named, NOTES_TREE, () -> {
+            walkLevel(reader, tree, "", counted, notes::put);
             return counted;
         });
+        if (counted.notes() != notes.size()) {
+            throw twoNotesOfOneObject(named);
+        }
+        return notes;
+    }
+
+    /** The failure of a notes tree that names one object by two paths. */
+    static CorruptObjectException twoNotesOfOneObject(AnyObjectId named) {
+        return new CorruptObjectException(named, NOTES_TREE + ": two notes of one object");
     }
 
     /** Walks the entries of one tree of the notes: the root, or a fan-out directory below fan-out directories. */

@@ -35,6 +35,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.MalformedObjects;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -59,6 +60,7 @@ import org.junit.jupiter.api.Test;
  * {@link MalformedObjects#noteLeafTree}), so a tree of a million notes costs three objects. The sizes are literals,
  * being the contract.
  */
+@EnableGeneratorController
 @HermeticGitConfiguration
 @DisplayName("GitNotes, the limit of a notes tree (GDR-CORE-9)")
 class GitNotesLimitTest {

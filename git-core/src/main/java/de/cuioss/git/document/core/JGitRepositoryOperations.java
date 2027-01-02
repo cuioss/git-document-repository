@@ -229,6 +229,9 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     /** The rendering of a reference name that is blank in a detail. */
     static final String BLANK_REF = "(blank reference name)";
 
+    /** The rendering of a remote name that can name no remote, such as a URL (GDR-NFR-3). */
+    static final String NOT_A_REMOTE_NAME = "(not a remote name)";
+
     /** The references that keep the pinned commits of a cache repository reachable. */
     static final String PINNED_REFS = "refs/pinned/";
 
@@ -765,15 +768,15 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         }
     }
 
-    /** Removes the staging directory of this attempt, and only that one. */
-    private static void removeStaging(@Nullable Path staging) {
+    /** Removes the staging directory of this attempt, and only that one; a failure is logged with its path. */
+    static void removeStaging(@Nullable Path staging) {
         if (staging == null) {
             return;
         }
         try {
             FileUtils.delete(staging.toFile(), FileUtils.RECURSIVE | FileUtils.SKIP_MISSING | FileUtils.RETRY);
         } catch (IOException e) {
-            LOGGER.debug("Could not remove the clone staging directory %s: %s", staging, failureName(e));
+            LOGGER.warn(WARN.STAGING_NOT_REMOVED, staging, failureName(e));
         }
     }
 
@@ -832,6 +835,11 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 // the caller fetches: the clone holds its remote and no reference
                 return GitResult.ok(info(repository));
             }
+            // JGit 8.0.0 Transport.fetch ends with Repository.autoGC, which by default collects on a thread of its own
+            // and takes gc.log.lock before it knows whether there is anything to collect: that thread would work in
+            // the directory the publishing move takes away. In the staging directory it runs within the fetch.
+            config.setBoolean(ConfigConstants.CONFIG_GC_SECTION, null, ConfigConstants.CONFIG_KEY_AUTODETACH, false);
+            config.save();
             return withinDeadline(cloneDeadline, ORIGIN, display(uri), deadline -> {
                 FetchResult fetched = git.fetch().setRemote(ORIGIN)
                         .setRecurseSubmodules(FetchRecurseSubmodulesMode.NO)
@@ -840,6 +848,9 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                         .setTransportConfigCallback(guardedTransport(input.credentials(), deadline)).call();
                 requireMirroredRefs(fetched);
                 linkHead(repository, fetched.getAdvertisedRef(Constants.HEAD));
+                // the section holds nothing else in a repository this call created
+                config.unsetSection(ConfigConstants.CONFIG_GC_SECTION, null);
+                config.save();
                 return GitResult.ok(info(repository));
             });
         }
@@ -981,7 +992,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     public GitResult<List<GitCommitInfo>> log(Path root, String revision, int maxCount) {
         Objects.requireNonNull(root, "root");
         Objects.requireNonNull(revision, REVISION);
-        try (Repository repository = openRepository(root); RevWalk walk = RepositoryReader.walk(repository)) {
+        try (Repository repository = openAt(root); RevWalk walk = RepositoryReader.walk(repository)) {
             GitResult<ObjectId> start = resolveRevision(repository, revision, REVISION);
             if (!start.isOk()) {
                 return withoutValue(start);
@@ -1011,8 +1022,8 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     @Override
     public GitResult<List<RefUpdate>> fetch(FetchInput input) {
         Objects.requireNonNull(input, INPUT_ARGUMENT);
-        String target = REMOTE_PREFIX + input.remote();
-        try (Repository repository = openRepository(input.root()); Git git = Git.wrap(repository)) {
+        String target = REMOTE_PREFIX + shownRemote(input.remote());
+        try (Repository repository = openAt(input.root()); Git git = Git.wrap(repository)) {
             Optional<GitResult<List<RefUpdate>>> refused = checkRemote(repository, input.remote(), false);
             if (refused.isPresent()) {
                 return refused.get();
@@ -1046,8 +1057,8 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     @Override
     public GitResult<SortedMap<String, String>> advertised(FetchInput input) {
         Objects.requireNonNull(input, INPUT_ARGUMENT);
-        String target = REMOTE_PREFIX + input.remote();
-        try (Repository repository = openRepository(input.root()); Git git = Git.wrap(repository)) {
+        String target = REMOTE_PREFIX + shownRemote(input.remote());
+        try (Repository repository = openAt(input.root()); Git git = Git.wrap(repository)) {
             Optional<GitResult<SortedMap<String, String>>> refused = checkRemote(repository, input.remote(), false);
             if (refused.isPresent()) {
                 return refused.get();
@@ -1171,8 +1182,8 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             // then looks the lease up under the completed name, so the push would run without its lease
             return GitResult.of(GitOutcome.REFUSED_BY_POLICY, REFUSED_REMOTE_REF);
         }
-        String target = REMOTE_PREFIX + input.remote();
-        try (Repository repository = openRepository(input.root()); Git git = Git.wrap(repository)) {
+        String target = REMOTE_PREFIX + shownRemote(input.remote());
+        try (Repository repository = openAt(input.root()); Git git = Git.wrap(repository)) {
             Optional<GitResult<RefUpdate>> refused = checkRemote(repository, input.remote(), true);
             if (refused.isPresent()) {
                 return refused.get();
@@ -1735,7 +1746,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             throws URISyntaxException {
         List<URIish> uris = remoteUris(repository, remote, push);
         if (uris.isEmpty()) {
-            return Optional.of(GitResult.of(GitOutcome.NOT_FOUND, REMOTE_PREFIX + remote));
+            return Optional.of(GitResult.of(GitOutcome.NOT_FOUND, REMOTE_PREFIX + shownRemote(remote)));
         }
         for (URIish uri : uris) {
             if (!remotePolicy.permits(uri)) {
@@ -1754,7 +1765,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
 
     private static String describeRemote(Repository repository, String remote, boolean push)
             throws URISyntaxException {
-        return REMOTE_PREFIX + remote + " ("
+        return REMOTE_PREFIX + shownRemote(remote) + " ("
                 + remoteUris(repository, remote, push).stream().map(JGitRepositoryOperations::display)
                 .collect(Collectors.joining(", "))
                 + ")";
@@ -1785,13 +1796,14 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             return refusedCapability(refusal.get());
         }
         if (failure instanceof URISyntaxException) {
-            return GitResult.of(GitOutcome.REFUSED_BY_POLICY, REMOTE_PREFIX + remote + " has no valid URL");
+            return GitResult.of(GitOutcome.REFUSED_BY_POLICY,
+                    REMOTE_PREFIX + shownRemote(remote) + " has no valid URL");
         }
         if (cause(failure, NoRemoteRepositoryException.class).isPresent()) {
             return GitResult.of(GitOutcome.UNREACHABLE, target + ": no repository");
         }
         if (failure instanceof InvalidRemoteException) {
-            return GitResult.of(GitOutcome.NOT_FOUND, REMOTE_PREFIX + remote);
+            return GitResult.of(GitOutcome.NOT_FOUND, REMOTE_PREFIX + shownRemote(remote));
         }
         if (failure instanceof org.eclipse.jgit.api.errors.TransportException
                 || cause(failure, TransportException.class).isPresent()) {
@@ -1812,15 +1824,12 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     }
 
     /**
-     * Opens the repository at {@code root}: the working tree containing a {@code .git} entry, the bare repository whose
-     * git directory {@code root} is, or the repository found by walking up from {@code root}.
+     * Opens the repository at {@code root} or the one around it, for {@link #open(Path)} only: as
+     * {@link #openAt(Path)}, otherwise the repository found by walking up from {@code root}.
      */
     private Repository openRepository(Path root) throws IOException {
-        if (Files.exists(root.resolve(Constants.DOT_GIT))) {
-            return new FileRepositoryBuilder().setFS(fs).setMustExist(true).setWorkTree(root.toFile()).build();
-        }
-        if (RepositoryCache.FileKey.isGitRepository(root.toFile(), fs)) {
-            return openGitDir(root);
+        if (isRepositoryRoot(root)) {
+            return openAt(root);
         }
         var builder = new FileRepositoryBuilder().setFS(fs).setMustExist(true);
         builder.findGitDir(root.toFile());
@@ -1828,6 +1837,25 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             throw new RepositoryNotFoundException(root.toFile());
         }
         return builder.build();
+    }
+
+    /**
+     * Opens the repository at {@code root} itself: the working tree containing a {@code .git} entry, or the repository
+     * whose git directory {@code root} is. A path that is neither is no repository, also below a working tree. An
+     * operation that reads, fetches or pushes never acts on a repository the caller did not name.
+     */
+    private Repository openAt(Path root) throws IOException {
+        if (!isRepositoryRoot(root)) {
+            throw new RepositoryNotFoundException(root.toFile());
+        }
+        return Files.exists(root.resolve(Constants.DOT_GIT))
+                ? new FileRepositoryBuilder().setFS(fs).setMustExist(true).setWorkTree(root.toFile()).build()
+                : openGitDir(root);
+    }
+
+    private boolean isRepositoryRoot(Path root) {
+        return Files.exists(root.resolve(Constants.DOT_GIT))
+                || RepositoryCache.FileKey.isGitRepository(root.toFile(), fs);
     }
 
     private Repository openGitDir(Path gitDir) throws IOException {
@@ -2021,13 +2049,11 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * {@link #guardedTransport(CredentialsProvider)} under a given policy: that of the operations for a named remote,
      * that of the input for {@code fetchCommit}.
      * <p>
-     * It is also what keeps credentials at the host they are meant for. JGit 8.0.0 {@code TransportHttp.connect} keeps
-     * its authentication method across a redirect ({@code setURI(newUri)} and {@code authAttempts = 1}, the
-     * {@code authMethod} unchanged), so a request that follows an authenticated one to another host would carry the
-     * {@code Authorization} header, and a {@code 401} of that host would ask the provider again. A policy that admits
-     * remotes admits one origin, and {@link #guard} opens no connection outside it, so no request is sent to another
-     * host at all.
-     *
+     * It is also what keeps credentials at the origin they are meant for. JGit 8.0.0 {@code TransportHttp.redirect}
+     * drops the authentication method when a redirect names another host and keeps it for another port of the same
+     * host. So a request that follows an authenticated one to that port would carry the {@code Authorization} header. A
+     * {@code 401} of a new host would ask the provider again. A policy that admits remotes admits one origin, its port
+     * included, and {@link #guard} opens no connection outside it, so no request is sent to either.
      * <p>
      * The transport is bound to the deadline of its transfer first ({@link TransferDeadline#bind}), so the factory of
      * the policy is the outer one and the one of the deadline opens only a connection the policy admitted.
@@ -2165,9 +2191,11 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * {@code http.sslVerify} of the Git configuration, or {@code false} once a provider answered its question to trust
      * a certificate with yes, to {@code GitSession.configure(connection, sslVerify)} of the factory, and the session of
      * {@code JDKHttpConnectionFactory} then accepts every certificate and every host name. The session of this factory
-     * passes {@code true} whatever it is given, so the credentials of a call reach only a server whose certificate the
-     * JVM trusts for the admitted host name. A certificate authority of the operator's own belongs into the trust
-     * store of the JVM.
+     * passes {@code true} whatever it is given. The JDK defaults such a connection would then start with are replaced
+     * as well. {@link TransferDeadline} gives every {@code HttpsURLConnection} a socket factory on the trust store of
+     * the JVM and a host name verifier that admits no other name. So a permissive default of the process does not reach
+     * it. The credentials of a call therefore reach only a server whose certificate the trust store of the JVM covers
+     * for the admitted host name. A certificate authority of the operator's own belongs into that trust store.
      */
     static final class PolicyCheckedConnectionFactory implements HttpConnectionFactory2 {
 
@@ -2221,7 +2249,16 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             }
         }
 
+        /**
+         * Requires a URL the policy admits. JGit 8.0.0 {@code URIish(URL)} throws a raw {@link RuntimeException} for a
+         * URL that is no URI, as one with a blank or a {@code |} in its path. So that is asked first.
+         */
         private URL checked(URL url) {
+            try {
+                url.toURI();
+            } catch (URISyntaxException _) {
+                throw RemoteRefusedException.notAUri();
+            }
             var uri = new URIish(url);
             if (!policy.permits(uri)) {
                 throw new RemoteRefusedException(uri, true);
@@ -2231,8 +2268,8 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     }
 
     /**
-     * Aborts a command whose transport would contact a destination outside the policy, before it connects, or whose
-     * HTTP server answered its first request in another protocol than the smart one.
+     * Aborts a command whose transport would contact a destination outside the policy, or one whose URL is no URI,
+     * before it connects, or whose HTTP server answered its first request in another protocol than the smart one.
      */
     static final class RemoteRefusedException extends RuntimeException {
 
@@ -2248,7 +2285,9 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             /** The URL of the transport carries user information. */
             USER_INFORMATION,
             /** The server of an HTTP transport does not speak the smart protocol. */
-            NOT_SMART_HTTP
+            NOT_SMART_HTTP,
+            /** The URL of an HTTP connection is no URI. */
+            NOT_A_URI
         }
 
         /** The refused destination. */
@@ -2277,6 +2316,16 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             return new RemoteRefusedException(uri, Reason.NOT_SMART_HTTP, "no server of the smart HTTP protocol");
         }
 
+        /** The refusal of an HTTP connection whose URL is no URI; it holds no part of that URL. */
+        static RemoteRefusedException notAUri() {
+            return new RemoteRefusedException(new URIish(), Reason.NOT_A_URI, "the URL of a connection is no URI");
+        }
+
+        /** Whether the URL of the connection is no URI, so that {@link #uri()} names nothing. */
+        boolean isNotAUri() {
+            return reason == Reason.NOT_A_URI;
+        }
+
         /** Whether the destination is refused for the user information of its URL, not by the policy. */
         boolean userInformation() {
             return reason == Reason.USER_INFORMATION;
@@ -2299,9 +2348,14 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
 
     /**
      * The refusal of a destination: a redirect is named by its host only, a URL with user information without it
-     * (GDR-NFR-3), and a server that does not speak the smart HTTP protocol by the URL of its transport.
+     * (GDR-NFR-3), a server that does not speak the smart HTTP protocol by the URL of its transport, and a URL that is
+     * no URI, such as one with a {@code |} in its path, by no part of it.
      */
     private static <V> GitResult<V> refused(RemoteRefusedException refusal) {
+        if (refusal.isNotAUri()) {
+            LOGGER.warn(WARN.REMOTE_REFUSED, NOT_A_URL);
+            return GitResult.of(GitOutcome.REFUSED_BY_POLICY, NOT_A_URL_DETAIL);
+        }
         if (refusal.userInformation()) {
             return GitResult.of(GitOutcome.REFUSED_BY_POLICY, display(refusal.uri()) + USER_INFORMATION_IN_URL);
         }
@@ -2349,6 +2403,15 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     static String shown(Path path) {
         String rendered = path.toString();
         return rendered.isBlank() ? BLANK_PATH : rendered;
+    }
+
+    /**
+     * Renders the remote name of a call for a detail or a rendering of its input. It is the name itself when it can
+     * name a remote, otherwise {@link #NOT_A_REMOTE_NAME}. A caller that passes a URL where the name belongs passes its
+     * user information with it. No URL with a scheme is a valid reference name below {@code refs/remotes/} (GDR-NFR-3).
+     */
+    static String shownRemote(String remote) {
+        return Repository.isValidRefName(Constants.R_REMOTES + remote) ? remote : NOT_A_REMOTE_NAME;
     }
 
     /** Renders a reference name for a detail, never blank: a blank name is replaced by {@link #BLANK_REF}. */
